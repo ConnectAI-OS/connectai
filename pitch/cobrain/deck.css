@@ -118,9 +118,9 @@ a {
   display: none;
   width: 100%;
   min-height: min(76vh, 760px);
-  aspect-ratio: 16 / 9;
-  padding: clamp(34px, 5vw, 74px);
-  overflow: hidden;
+  height: auto;
+  padding: clamp(34px, 5vw, 74px) clamp(34px, 5vw, 74px) 64px;
+  overflow: visible;
   background:
     linear-gradient(135deg, rgba(255,255,255,0.86), rgba(255,255,255,0.62)),
     var(--paper);
