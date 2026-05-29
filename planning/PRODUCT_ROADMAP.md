@@ -1,7 +1,7 @@
 # CoBrain Product Roadmap
 
 > Versioned release plan for CoBrain. Date: 2026-05-29.
-> Reads on top of `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (the what and the how: architecture, phases, MVP slices, connection model), `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), `planning/COMPETITIVE_LANDSCAPE.md` (where CoBrain sits), and `planning/BUSINESS_ANGLES.md` (the business model and sequencing). This document does not re-derive any of that. It sequences the build into versioned releases, sets success criteria, and names the north star. Where a claim is made, it points back to the source doc.
+> Reads on top of `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (the what and the how: architecture, phases, MVP slices, connection model), `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `planning/COMPETITIVE_LANDSCAPE.md` (where CoBrain sits). This document does not re-derive any of that. It sequences the build into versioned releases, sets success criteria, and names the north star. Where a claim is made, it points back to the source doc.
 
 ---
 
@@ -147,7 +147,7 @@ Phase 4 is open-ended and continuous (Pivot section 10 describes it as ongoing "
 
 The north star is set by the reframe doc, which is explicit that for an SMB the headcount being replaced is the owner's own hours (Reframe section 5, "Burn tokens, not headcount").
 
-**North star: owner-hours removed, and decisions made without the owner in the loop.** Not "tokens per employee." We make money when workers burn tokens doing real work, so the alignment is to push more of the business through the loop rather than ration it (Reframe section 5; pricing per `BUSINESS_ANGLES.md` Angle 1).
+**North star: owner-hours removed, and decisions made without the owner in the loop.** Not "tokens per employee." We make money when workers burn tokens doing real work, so the alignment is to push more of the business through the loop rather than ration it (Reframe section 5).
 
 Supporting metrics, each tied to a thing the docs say must be true:
 

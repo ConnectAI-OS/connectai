@@ -146,7 +146,7 @@ interface Connector {
 
 - A single inference chokepoint package (the one good rule worth keeping from the current design): all model calls go through it, enforced by lint, so model routing and cost controls live in one place.
 - **Model routing by task:** a cheap fast model (Haiku-class) for high-volume derive/classify on ingest; a strong model (Opus/Sonnet-class) only for proposal drafting and reasoning; the computer-use model for browser sessions.
-- **Cost governance:** per-workspace token budgets and the cheap-model-on-ingest split keep the "burn tokens, not headcount" economics from becoming "burn tokens indiscriminately." This matters because the pricing model bills 120% of inference.
+- **Cost governance:** per-workspace token budgets and the cheap-model-on-ingest split keep the "burn tokens, not headcount" economics from becoming "burn tokens indiscriminately." This matters because inference is a real, usage-driven cost that has to be governed rather than left to run unbounded.
 
 ### 2.7 Multi-tenancy, isolation, and security
 

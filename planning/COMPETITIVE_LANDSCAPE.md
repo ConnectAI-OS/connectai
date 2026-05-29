@@ -16,7 +16,7 @@ No verified player today occupies the full intersection:
 
 **non-technical owner-operator + whole-company (all pillars) + ingests the tools you already use + derives a durable company brain + proposes actions you approve with one tap + learns from your edits.**
 
-Each near-competitor misses at least one piece. The defensible wedge is the combination, and specifically the learning-from-the-owner's-edits loop on top of an ingested company brain. That is also exactly the part to keep proprietary (see `BUSINESS_ANGLES.md`).
+Each near-competitor misses at least one piece. The defensible wedge is the combination, and specifically the learning-from-the-owner's-edits loop on top of an ingested company brain.
 
 ## Direct threats (the three to watch)
 
@@ -60,13 +60,13 @@ The codebase CoBrain forks from. Production-grade on four of the five self-impro
 | Ingests your existing tools to derive a brain | Partial | Partial | Connectors/RAG | No | Yes (core) |
 | Learns from the owner's edits | No | Claimed (memory) | Claimed (enterprise) | No | Yes (core) |
 | Proactive one-tap approve | Limited | Partial | No | No | Yes (core) |
-| Open source | No | Partial (skills CLI) | No | Yes (MIT) | Harness possibly (see angles) |
+| Open source | No | Partial (skills CLI) | No | Yes (MIT) | No (hosted) |
 | Entry price | $29/mo | $99/mo | Custom | Free self-host | TBD |
 
 ## What to defend and what to attack
 
 - **Attack:** the breadth players (Motion, Lindy) have no learning brain; the learning claimants (Gooseworks, Ema) are GTM-only or enterprise; the OSS players are developer substrate with no memory. The intersection is open.
-- **Defend:** the company brain + the edit-driven learning loop. This is the moat, the retention mechanism, and the thing that is hard to copy because it accrues per business over time. Keep it proprietary even if a harness layer is open-sourced.
+- **Defend:** the company brain + the edit-driven learning loop. This is the moat, the retention mechanism, and the thing that is hard to copy because it accrues per business over time.
 - **Watch:** Motion adding a learning layer; Gooseworks expanding from GTM to whole-company; the speed of the OSS frontier (Paperclip-style entrants appear weekly).
 
 ## Verification notes

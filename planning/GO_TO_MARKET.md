@@ -1,9 +1,9 @@
 # Go-To-Market
 
 > How CoBrain reaches its first paying owner-operators, and the wedge it uses to get there. As of May 2026.
-> Companion to `COMPETITIVE_LANDSCAPE.md` (where we sit), `BUSINESS_ANGLES.md` (how we make money), `SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `SELF_IMPROVING_COMPANY_PIVOT.md` (what we build first). This doc does not restate those. It assumes them.
+> Companion to `COMPETITIVE_LANDSCAPE.md` (where we sit), `SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `SELF_IMPROVING_COMPANY_PIVOT.md` (what we build first). This doc does not restate those. It assumes them.
 
-CoBrain is the self-improving company OS for SMB owner-operators. The loop: ingest the tools a business already uses, derive a company brain, propose actions, the owner approves with one tap, the system learns from the edits. The hosted vertical product (Angle 1 in `BUSINESS_ANGLES.md`) is the GTM surface. Everything below sequences how that product finds its first users and grows.
+CoBrain is the self-improving company OS for SMB owner-operators. The loop: ingest the tools a business already uses, derive a company brain, propose actions, the owner approves with one tap, the system learns from the edits. The hosted vertical product is the GTM surface. Everything below sequences how that product finds its first users and grows.
 
 ---
 
@@ -84,31 +84,9 @@ The first-run north star: an owner connects one tool and approves a genuinely us
 
 ---
 
-## 4. Pricing presentation
+## 4. Pricing (working assumption)
 
-The model (from `BUSINESS_ANGLES.md` Angle 1, aligned with the reframe's "burn tokens, not headcount") has three components:
-
-| Component | Amount | What the owner is paying for |
-|-----------|--------|------------------------------|
-| Per-worker subscription | ~$30/mo per worker | The always-on worker: ingestion, the derived brain, the daily proposals. |
-| Inference pass-through | 120% of LLM inference cost | The actual reasoning and drafting the worker does. We make money when the worker does real work, not when it sits idle. |
-| Platform fee on GPV | ~0.5% on customer payments routed through Stripe Connect | Money the worker actually moves (invoices collected, payments taken). |
-
-How to present it to an owner-operator (not as three line items in a pitch, but as one honest story):
-
-- **Lead with the alignment, not the arithmetic.** "We charge a flat $30 a month per worker, and we only make more when the worker actually does more work for you. We are not a per-seat tax that bills you the same whether it helps or not." This is a genuinely healthier alignment than per-seat SaaS, and it is worth saying out loud (it is the reframe's "burn tokens, not headcount" point translated to the owner: the thing being replaced is *your own hours*).
-- **Frame the inference pass-through as transparency, not a markup.** "You pay the cost of the AI's thinking plus a small margin, itemized. When a worker is doing more for you, you see exactly why the bill moved." Pair this with the per-workspace token budgets and cheap-model-on-ingest split from `SELF_IMPROVING_COMPANY_PIVOT.md` § 2.6 so the number never surprises anyone.
-- **Frame the GPV fee as shared upside.** "When the worker collects an invoice you would otherwise have chased, we take half a percent. If it moves no money, we charge nothing on that line."
-
-### The outcome-based pricing experiment (the differentiator)
-
-Per `BUSINESS_ANGLES.md` Angle 4: Sierra proved outcome-based pricing at enterprise scale (pay per resolution), but **nobody has translated "pay when the AI actually books the meeting or collects the invoice" to the SMB owner-operator tier.**
-
-We present this as an *experiment offered inside* the hosted product, not as the whole pricing model:
-
-- **The pitch:** "Don't pay for the AI's effort. Pay when it gets you the result. You pay when it books the meeting. You pay when it collects the invoice. No result, no charge on that action."
-- **Why it is a moat in the GTM, not just a price:** it is something the breadth competitors structurally cannot match. Motion's $29/mo seat price is a flat tax on access; it has no notion of paying for a booked meeting. An outcome line is a different *shape* of relationship with the customer, and it pairs naturally with the GPV platform fee already in the model (both are "we win when you win").
-- **How to roll it out:** prototype it as an opt-in pricing track for one or two high-signal outcomes (a booked meeting, a collected invoice) inside the beta, measure whether owners prefer it and whether it converts better, and only then decide whether it becomes a headline or stays a niche track. Treat it as a learning experiment, not a launch commitment.
+Monetization will be a hosted subscription. The exact pricing and packaging are deliberately deferred and will be decided later, once the loop is proven on real businesses. The only commitment at this stage is a principle: CoBrain prices as a partner aligned with the value delivered to the owner (the hours saved, the outcomes produced), not a flat per-seat tax that bills the same whether it helps or not. How that principle resolves into specific numbers and tiers is an open question we will answer with evidence from the beta, not pre-commit here.
 
 ---
 
@@ -120,7 +98,7 @@ A staged sequence that protects the trust posture and proves the loop before cha
 
 - **Who:** a small cohort (target on the order of 10 to 30) of home-services owners and a few solo professionals, hand-selected so we can sit with each one through onboarding.
 - **Goal:** validate the MVP-1 loop on real businesses (`SELF_IMPROVING_COMPANY_PIVOT.md` § 9): an unanswered email produces a card, the owner edits and approves, the reply sends, and the edit measurably shifts the next draft. The success test is qualitative first: does the loop *feel* good, and does the owner trust the card enough to tap it.
-- **Why hand-picked and small:** the moat is the brain and the edit-driven loop, and both need real owner behavior to validate. A small cohort lets us watch every edit, debug trust failures in person, and avoid a public stumble while ingestion of sensitive tools is still hardening. This is also where we run the outcome-based pricing experiment from § 4.
+- **Why hand-picked and small:** the moat is the brain and the edit-driven loop, and both need real owner behavior to validate. A small cohort lets us watch every edit, debug trust failures in person, and avoid a public stumble while ingestion of sensitive tools is still hardening.
 - **What we instrument:** activation (connected a tool and approved a real action in session one), the edit signal (are owners editing before approving, and does the next draft improve), and retention (do they come back to the feed daily).
 
 ### Stage 2: Referral and word-of-mouth in vertical communities
@@ -128,12 +106,6 @@ A staged sequence that protects the trust posture and proves the loop before cha
 - **Mechanism:** the beachhead verticals have dense, trust-based communities (trade associations, local contractor groups, supplier networks, profession-specific forums and groups). Word travels fast inside them, and a trade owner trusts another trade owner far more than an ad.
 - **Move:** turn satisfied beta owners into referrers with a simple, honest referral incentive, and seed the loop-in-action content from § 6 into the communities where these owners already gather. Grow within a vertical before jumping to the next, because the brain, the connectors, and the proof points all compound within a vertical.
 - **Sequencing of verticals:** home services first (the beachhead), then solo professional practices, then e-commerce sole operators as browser-use breadth lands. Each new vertical reuses the connector and content investment of the prior one.
-
-### Stage 3 (later): the open-source harness as a developer-distribution channel
-
-- **What:** per `BUSINESS_ANGLES.md` Angle 2, once the hosted product works, open-source the connection-and-harness substrate (the `Connector` contract, the loop scaffolding, the ingestion plumbing) under FSL to win developer mindshare and pull in the long tail of connectors via community contribution.
-- **Kept strictly distinct from the hosted product.** The derived company brain, the learning loop, and the managed multi-tenant ingestion stay proprietary. The open harness is a distribution and connector-contribution channel, not the revenue product, and not a thing we point owner-operators at. This is the n8n/Sentry shape adapted to keep the crown jewels in.
-- **Why later, not now:** stars are not ARR (Paperclip went 0 to 44k stars with zero revenue and no moat). Open-sourcing before the hosted loop is proven would accelerate commoditization of the category without capturing value. This stage is gated on Stage 1 succeeding.
 
 ---
 
@@ -155,10 +127,10 @@ The three GTM risks that most threaten the plan, with how we hold each.
 |------|---------------------|----------------|
 | **Trust: ingesting sensitive tools** | The wedge requires connecting Gmail, books, CRM, and comms, an owner's most sensitive systems, before they have any reason to trust us. This is the single biggest adoption objection, and it is sharpest in exactly the high-value segments (solo professionals) we want next. | Lead with the privacy posture as a *marketed feature*, not an apology (from the reframe): derived-durable storage, the brain learns from your edits and outcomes, never from stored customer messages. Use the accountant/bookkeeper partner channel as a trust bridge. Hand-hold the private-beta cohort through connection in person. Make the action ledger and reversibility visible so the owner sees exactly what was done. |
 | **Over-automation of relationships** | For most SMBs the relationship *is* the business. An owner who feels CoBrain is impersonating them, or who gets burned by one bad autonomous send, churns and warns their whole community. The word-of-mouth that powers Stage 2 cuts both ways. | Be opinionated in both product and positioning that CoBrain augments the owner's relationships and never impersonates the owner's face (the reframe's "humans at the edge"). High-stakes, novel, or emotional moments always stay with the owner. Nothing mutating happens without a tap. Position explicitly as "we remove the busywork, you keep the relationships," which is also the strongest answer to the "AI replaces you" fear. |
-| **Commoditization speed** | The frontier moves weekly (Paperclip-style entrants appear constantly). The specific danger: Motion adds a learning brain and out-distributes us, or the category commoditizes before we capture the beachhead. | Compete on the moat, not on breadth: per-business brain accrual and the edit-driven learning loop are what a fast follower cannot copy quickly, because they accrue per business over time. Win a vertical deeply (dense proof, dense referral) rather than racing breadth thinly. Hold the open-source harness for Stage 3 precisely so we do not accelerate the category's commoditization before the hosted moat is real. |
+| **Commoditization speed** | The frontier moves weekly (Paperclip-style entrants appear constantly). The specific danger: Motion adds a learning brain and out-distributes us, or the category commoditizes before we capture the beachhead. | Compete on the moat, not on breadth: per-business brain accrual and the edit-driven learning loop are what a fast follower cannot copy quickly, because they accrue per business over time. Win a vertical deeply (dense proof, dense referral) rather than racing breadth thinly. |
 
 ---
 
 ## 8. The GTM in one paragraph
 
-CoBrain reaches its first owner-operators by being the only AI company OS that earns trust by *showing*, not describing: a home-services owner connects the Gmail and scheduling tool they already use, and within minutes CoBrain proposes a real reply to a real lead that went cold while they were on a job, one tap to send. That onboarding wedge (ingest your tools, watch it propose your first action) is the funnel, the demo, and the activation event, and it is the hardest thing for the breadth players to copy. We win a vertical deeply through hand-picked beta, peer referral, and content showing the loop in motion, bridged by the accountants and bookkeepers who already hold the owner's trust. We price as a partner, not a tax: flat per-worker, transparent inference pass-through, a small fee only on money actually moved, and an outcome-based track no SMB competitor offers. And we defend the one thing a fork cannot take, the per-business brain and the edit-driven learning loop, holding the open-source harness as a later distribution channel rather than a starting line.
+CoBrain reaches its first owner-operators by being the only AI company OS that earns trust by *showing*, not describing: a home-services owner connects the Gmail and scheduling tool they already use, and within minutes CoBrain proposes a real reply to a real lead that went cold while they were on a job, one tap to send. That onboarding wedge (ingest your tools, watch it propose your first action) is the funnel, the demo, and the activation event, and it is the hardest thing for the breadth players to copy. We win a vertical deeply through hand-picked beta, peer referral, and content showing the loop in motion, bridged by the accountants and bookkeepers who already hold the owner's trust. We price as a partner aligned with the value delivered rather than a per-seat tax, with the specifics still to be decided. And we defend the one thing a fork cannot take, the per-business brain and the edit-driven learning loop.
