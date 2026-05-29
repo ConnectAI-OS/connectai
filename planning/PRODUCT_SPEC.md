@@ -1,6 +1,6 @@
 # CoBrain Product Specification
 
-> Product details for CoBrain: the self-improving company OS for SMB owner-operators.
+> Product details for CoBrain: the self-improving company OS. The first-cohort buyer is the AI-native founder; the larger market it generalizes to is the SMB owner-operator.
 > Date: 2026-05-29.
 > This is the **product** doc: who it is for, the principles that govern it, the screens the owner actually touches, and what ships when. It deliberately does not restate architecture or strategy. For those, read the companions:
 > - Architecture, connection model, the loop, MVP sequencing: `planning/SELF_IMPROVING_COMPANY_PIVOT.md`
@@ -19,7 +19,16 @@ The loop, stated as the owner experiences it: connect your tools once, get a dai
 
 ## 2. The target user
 
-**A non-technical SMB owner-operator.** A plumber, a salon owner, a three-person agency, a freelance consultant, a small e-commerce shop. The defining traits:
+**The first-cohort buyer is the AI-native founder.** The YC-batch-type founder who saw Blomfield's talk, already believes the self-improving-company thesis, and wants to live it in their own company. They are technical or technical-adjacent, run a small fast-moving company, already work in Gmail and Google Calendar all day, and feel the pain of context scattered across tools. They are the early adopter who will connect their tools on day one, ask the brain hard questions, and tolerate a thin first slice because they buy the direction. This is who MVP-0 is built for.
+
+The defining traits of the first-cohort buyer:
+
+- They run a small, fast-moving company and wear most of the hats themselves.
+- They already believe the thesis: a connected, queryable, self-improving company brain is the future, and they want it for their own business now.
+- Their scarcest resource is their own hours and their own attention; context is scattered across tools and nothing remembers it for them.
+- They will happily connect tools, query the brain, and approve a small action, and they will give sharp feedback because they care about the direction.
+
+**The expansion market CoBrain generalizes to is the non-technical SMB owner-operator.** A plumber, a salon owner, a three-person agency, a freelance consultant, a small e-commerce shop. This is the much larger, later market the product grows into once the brain and the loop are proven with the AI-native founder. The defining traits of the expansion buyer:
 
 - They run the whole business themselves or with a tiny team. They *are* Sales, Finance, Marketing, and Operations.
 - They will never write a skill file, configure a workflow, or read an API doc. They have no engineer and never will.
@@ -28,10 +37,13 @@ The loop, stated as the owner experiences it: connect your tools once, get a dai
 
 ### Core jobs they hire CoBrain for
 
-1. **"Stop things from falling through the cracks."** Unanswered customer emails, overdue invoices, leads that went cold, a follow-up they meant to send three days ago. CoBrain watches the tools they already work in and surfaces the thing that needs doing before it costs them money.
-2. **"Draft the boring reply for me, in my voice."** The owner does not want a blank box. They want a ready-to-send draft that already sounds like them, so the job is reduced to read, maybe tweak, tap send.
-3. **"Tell me what I am missing."** Plain-English observations about the state of the business that the owner would not have spotted on their own ("reply rate dropped, three leads cooled this week").
-4. **"Get better at running *my* business specifically over time."** The longer they use it, the less they have to correct it. That improvement is the retention mechanism and the moat (see reframe memo § 4).
+These jobs hold for both cohorts; the AI-native founder leans on the query and reflection jobs first, the owner-operator on the cracks and the drafts.
+
+1. **"Make my company queryable."** Context is scattered across Gmail, Calendar, and the rest of the stack. CoBrain ingests it into a durable brain the founder can ask across sources and across time ("what did we agree at the April review", "what changed this week").
+2. **"Stop things from falling through the cracks."** Unanswered customer emails, overdue invoices, leads that went cold, a follow-up they meant to send three days ago. CoBrain watches the tools they already work in and surfaces the thing that needs doing before it costs them money.
+3. **"Draft the boring reply for me, in my voice."** The user does not want a blank box. They want a ready-to-send draft that already sounds like them, so the job is reduced to read, maybe tweak, tap send.
+4. **"Tell me what I am missing."** Plain-English observations about the state of the business that the user would not have spotted on their own ("reply rate dropped, three leads cooled this week").
+5. **"Get better at running *my* business specifically over time."** The longer they use it, the less they have to correct it. That improvement is the retention mechanism and the moat (see reframe memo § 4).
 
 What they are explicitly **not** hiring it for: a new dashboard to log into, another system of record to maintain, or an autopilot that sends things without asking.
 
@@ -54,7 +66,7 @@ These are load-bearing. Every screen and interaction in this spec derives from t
 
 ## 4. Key surfaces
 
-Five surfaces define the product. Each is described by purpose, what is on it, and the key interactions.
+Six surfaces define the product. Each is described by purpose, what is on it, and the key interactions. In MVP-0 the **query and reflection surface** (§ 4.2) is first-class, the take-action surface (§ 4.3) exists in a **thin form** for two action types (send a Gmail, create or update a Calendar event) plus read-only proffered insights, and the full propose-approve-send-learn loop lands in MVP-1.
 
 ### 4.1 Onboarding and connection flow
 
@@ -94,13 +106,32 @@ Five surfaces define the product. Each is described by purpose, what is on it, a
 +-----------------------------------------------------------+
 ```
 
-### 4.2 The take-action feed (the daily surface)
+### 4.2 The query and reflection surface (first-class in MVP-0)
 
-**Purpose.** The home screen and the entire daily product. The owner opens CoBrain to a stream of insight cards, each a thing CoBrain noticed paired with a ready-to-approve action. This is where owner-hours get removed.
+**Purpose.** Let the user ask their own company anything and get a grounded answer. In MVP-0 this is the headline surface for the AI-native founder: connect Gmail and Google Calendar, then query the brain across sources and across time. It is the proof that the company is now queryable.
 
 **What is on it.**
 
-- A reverse-chronological / priority-ranked stream of **insight cards** (anatomy in § 4.3).
+- An ask box where the user types a question in plain language. The brain answers from the derived zone, grounded with breadcrumbs back to the source.
+- Coverage of four query shapes:
+  - **Semantic** ("what do we know about Acme's contract concerns").
+  - **Cross-source** (an answer that stitches Gmail threads and Calendar events together).
+  - **Temporal / reflective** ("what changed this week", "what did we agree at the April review").
+  - **Procedural / policy** ("what is my refund policy") answered from the authoritative-version store by exact lookup, not fuzzy similarity.
+- Every answer shows its grounding (the source breadcrumbs) and, during cold start, a freshness and coverage indicator ("answered from your last 30 days; full history still loading").
+
+**Key interactions.**
+
+- Ask a question, read a grounded answer, tap a breadcrumb to verify against the source.
+- See freshness/coverage while the full history backfills asynchronously after connection.
+
+### 4.3 The take-action feed (the daily surface)
+
+**Purpose.** The home screen and the entire daily product. The user opens CoBrain to a stream of insight cards, each a thing CoBrain noticed paired with a ready-to-approve action. This is where owner-hours get removed. In MVP-0 this surface ships in **thin form**: read-only proffered insights from a minimal scheduled pass, plus two approval-gated action types (send a Gmail, create or update a Calendar event). The full propose-approve-send-learn loop with drafted replies and edit-driven learning lands in MVP-1.
+
+**What is on it.**
+
+- A reverse-chronological / priority-ranked stream of **insight cards** (anatomy in § 4.4).
 - Light grouping or filtering by pillar (Sales, Finance, Marketing, Operations) so the owner can triage, but the default is a single unified feed. CoBrain decides priority; the owner does not manage a backlog.
 - An empty state that is reassuring, not alarming: "All clear. CoBrain is watching your tools and will surface anything that needs you."
 - A subtle indicator of what CoBrain is currently sensing or deriving, so the feed never feels dead.
@@ -112,7 +143,7 @@ Five surfaces define the product. Each is described by purpose, what is on it, a
 - Dismiss or snooze a card.
 - Tap into a card for the full rationale and the source breadcrumb if the owner wants to verify before approving.
 
-### 4.3 Anatomy of an insight card
+### 4.4 Anatomy of an insight card
 
 **Purpose.** The atomic unit of the product. A card has to make a proposed action trustworthy and approvable in a glance, and it has to be where the training signal is captured.
 
@@ -151,7 +182,7 @@ Five surfaces define the product. Each is described by purpose, what is on it, a
 +-----------------------------------------------------------+
 ```
 
-### 4.4 The company brain view
+### 4.5 The company brain view
 
 **Purpose.** Make the durable asset legible and controllable. The owner can see, at any time, what CoBrain has learned about their business, and can correct or revert any of it. This is the trust surface: the brain is not a black box.
 
@@ -172,7 +203,7 @@ Five surfaces define the product. Each is described by purpose, what is on it, a
 - Revert any item to a prior version.
 - Review pending brain mutations the learning loop has proposed (see § 5), and approve or decline each.
 
-### 4.5 Connection management
+### 4.6 Connection management
 
 **Purpose.** Keep the owner's connected tools healthy with minimal attention, and make re-authentication a single obvious action when a connection drifts.
 
@@ -215,7 +246,7 @@ The flow, owner-facing:
 1. The owner edits a draft and approves. The action sends via the connector.
 2. CoBrain's learning pass consumes the edit diff, the decision, and (later) the outcome.
 3. The learning pass **proposes** a brain mutation: a refined voice trait, a new policy inferred from a repeated edit, an updated entity fact.
-4. The proposed mutation is **not** applied silently. It surfaces for the owner to approve (in the company brain view, § 4.4) or is auto-applied only for low-stakes, high-confidence voice refinements, with the change visible and revertible.
+4. The proposed mutation is **not** applied silently. It surfaces for the owner to approve (in the company brain view, § 4.5) or is auto-applied only for low-stakes, high-confidence voice refinements, with the change visible and revertible.
 5. On approval, the mutation is written to the brain, versioned and reversible.
 
 The owner experiences this as "I corrected it once, and it stopped making that mistake." The privacy posture holds throughout: the owner is editing *their own outbound draft*, not stored inbound customer content.
@@ -236,22 +267,34 @@ When the loop repeatedly cannot act because a needed tool is not connected ("rep
 
 ## 6. MVP feature list and roadmap
 
-Tied to the MVP sequencing in pivot doc § 9 and § 10. The goal of MVP is to close the entire loop once, end to end, on the source already in hand (Gmail).
+Tied to the MVP sequencing in pivot doc § 9 and § 10. The first release proves the company is connected and queryable with a small proof of action; the full action-and-learning loop is the release after; connection scaling is the release after that.
 
-### MVP-1: prove the loop on Gmail (API connector)
+### MVP-0: connected and queryable, plus a small proof of action
+
+The first release, built for the AI-native founder. What ships:
+
+- **Onboarding with Gmail and Google Calendar connection** (§ 4.1, API paths). One-click connect, tokens to vault, brain seeded from recent history.
+- **The query and reflection surface** (§ 4.2) as the headline: semantic, cross-source, temporal/reflective, and procedural/policy queries against the durable grounded brain, every answer grounded with breadcrumbs.
+- **Procedural / policy queries in scope**: an authoritative-version store plus exact-lookup so "what is my refund policy" returns the current authoritative version.
+- **Read-only proffered insights** via a minimal scheduled pass, surfaced as read-only cards in the take-action feed (§ 4.3). This is a light scheduled pass, not the full durable loop runtime.
+- **A small proof of action (thin slice)**: two action types behind the approval gate, send a Gmail and create or update a Google Calendar event, each recorded in the action ledger (§ 4.4 controls in thin form).
+- **Cold start**: the first grounded answer runs against a bounded recent window within minutes of connecting, full history backfills asynchronously, and freshness/coverage are surfaced.
+- **A minimal company brain view** (§ 4.5): at least the voice summary and any learned policies, visible and revertible.
+
+Success test (from pivot doc § 9): a founder connects Gmail and Google Calendar and, within minutes, gets a grounded answer against a bounded recent window (freshness/coverage shown) or a useful read-only proffered insight; semantic, cross-source, temporal/reflective, and procedural/policy queries all return grounded answers; and the founder can approve a small action (send a Gmail or create/update a Calendar event) that executes and lands in the ledger.
+
+What is explicitly **not** in MVP-0: general actioning across tools, the edit-driven learning loop, browser connectors, multiple insight types, a heavy raw data store, the full brain view, cross-business meta-learning.
+
+### MVP-1: the action and learning loop on Gmail (API connector)
 
 What ships:
 
-- **Onboarding with Gmail OAuth connection** (§ 4.1, Gmail path only). One-click connect, tokens to vault, brain seeded from recent email history.
-- **The take-action feed** (§ 4.2) with **one insight type end to end**: "unanswered customer email older than N hours" produces a card with a drafted reply in the owner's voice.
-- **The insight card** (§ 4.3) with the full approve / edit / reject controls and the SideBySide layout.
+- **The full take-action feed** (§ 4.3) with **one insight type end to end**: "unanswered customer email older than N hours" produces a card with a drafted reply in the owner's voice, replacing MVP-0's read-only proffered insights with the propose-approve-send loop.
+- **The insight card** (§ 4.4) with the full approve / edit / reject controls and the SideBySide layout.
 - **Send on approval** via the lifted Gmail connector, through the approval gate, recorded in the action ledger.
-- **First learning capture** (§ 5): the owner's edit is captured, an inferred voice/preference mutation is proposed and written to the brain on owner approval, and the next draft measurably shifts.
-- **A minimal company brain view** (§ 4.4): at least the voice summary and any learned policies, visible and revertible.
+- **Edit-driven learning capture** (§ 5): the owner's edit is captured, an inferred voice/preference mutation is proposed and written to the brain on owner approval, and the next draft measurably shifts.
 
 Success test (from pivot doc § 9): an unanswered email produces a card, the owner edits the draft and approves, the reply sends, and the edit measurably shifts the next draft. If that feels good, the thesis is real.
-
-What is explicitly **not** in MVP-1: browser connectors, multiple insight types, a heavy raw data store, the full brain view, cross-business meta-learning.
 
 ### MVP-2: prove the connection-scaling thesis (browser connector)
 
@@ -259,11 +302,11 @@ What ships:
 
 - **The browser connection flow** (§ 4.1, long-tail path): owner logs in once in a streamed session, session captured to the vault.
 - **One long-tail, web-based, owner-operated tool** onboarded as a working source and action target, with zero hand-written API code. Chosen for a web UI (not native-only), owner-operates-their-own-account, and low anti-bot risk.
-- **Connection management** (§ 4.5) with connected / action-required / re-auth, including session-expiry and layout-drift detection that flips to action-required.
+- **Connection management** (§ 4.6) with connected / action-required / re-auth, including session-expiry and layout-drift detection that flips to action-required.
 
 Success test (from pivot doc § 9): a tool CoBrain wrote zero API code for becomes a working source and action target, onboarded by a one-time login.
 
-### Later: breadth and depth (Phase 4)
+### Later: breadth and depth (Phase 5)
 
 - More insight types across Sales, Finance, Marketing, Operations.
 - More sources, pulled in by the connection-gap signal (§ 5.5).

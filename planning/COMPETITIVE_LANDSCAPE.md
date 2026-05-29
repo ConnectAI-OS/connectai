@@ -14,9 +14,9 @@ Only one camp is a direct threat to CoBrain's specific bet. Naming the split is 
 
 No verified player today occupies the full intersection:
 
-**non-technical owner-operator + whole-company (all pillars) + ingests the tools you already use + derives a durable company brain + proposes actions you approve with one tap + learns from your edits.**
+**whole-company (all pillars) + ingests the tools you already use + derives a durable company brain + proposes actions you approve with one tap + learns from your edits.**
 
-Each near-competitor misses at least one piece. The defensible wedge is the combination, and specifically the learning-from-the-owner's-edits loop on top of an ingested company brain.
+The first target is the AI-native founder who already believes the self-improving-company thesis and wants this loop as a building block they buy rather than build. The same intersection generalizes to the non-technical owner-operator as the broad expansion market. Each near-competitor misses at least one piece. The defensible wedge is the combination, and specifically the learning-from-the-owner's-edits loop on top of an ingested company brain.
 
 ## Direct threats (the three to watch)
 
@@ -33,7 +33,7 @@ The strongest threat on breadth, price, and distribution. Positioned as "the Mic
 ### Ema (ema.ai)
 Owns the literal phrase "universal AI employee" and markets "learns, adapts, evolves" on top of a proprietary multi-model fusion. Enterprise, non-technical end-users, value-based custom pricing, 200+ connectors.
 - **Where it wins:** the naming, and enterprise-grade trust.
-- **Where CoBrain differentiates:** Ema is enterprise and RAG-flavored, not "learns from a solo owner's one-tap edits." The risk here is positional: CoBrain should not sound like a downmarket Ema. Lead with the owner-operator and the edit-driven learning, not "universal AI employee."
+- **Where CoBrain differentiates:** Ema is enterprise and RAG-flavored, not "learns from a founder's one-tap edits." The risk here is positional: CoBrain should not sound like a downmarket Ema. Lead with the AI-native founder and the edit-driven learning (generalizing to the owner-operator), not "universal AI employee."
 
 ## The open-source players (substrate, not SMB apps)
 
@@ -55,7 +55,7 @@ The codebase CoBrain forks from. Production-grade on four of the five self-impro
 
 | Dimension | Motion | Gooseworks | Ema | Paperclip (OSS) | CoBrain |
 |-----------|--------|------------|-----|-----------------|---------|
-| Target user | SMB, non-tech | SMB GTM, semi-tech | Enterprise | Developers | SMB owner-operator, non-tech |
+| Target user | SMB, non-tech | SMB GTM, semi-tech | Enterprise | Developers | AI-native founder first, owner-operator next |
 | Whole-company (all pillars) | Yes | GTM only | Yes | Org of agents | Yes |
 | Ingests your existing tools to derive a brain | Partial | Partial | Connectors/RAG | No | Yes (core) |
 | Learns from the owner's edits | No | Claimed (memory) | Claimed (enterprise) | No | Yes (core) |

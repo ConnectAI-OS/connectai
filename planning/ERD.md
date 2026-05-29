@@ -9,7 +9,7 @@
 
 ## 1. Scope and conventions
 
-This document models the durable assets CoBrain owns (pivot § 2): the connection registry and its credential/session references, the two-zone data lake, the company brain (derived entities and versioned facts), the insight/proposal queue and its state machine, the action ledger, and the learning state. It deliberately does **not** model a normalized per-vendor record mirror. The source systems stay the systems of record (pivot § 2, "Do not own"); CoBrain reads live or ingests-and-derives.
+This document models the durable assets CoBrain owns (pivot § 2): the connection registry and its credential/session references, the two-zone data lake, the company brain (derived entities, versioned facts, and the authoritative-version procedural store behind `lookup_policy`), the insight/proposal queue and its state machine, the action ledger (which also backs the MVP-0 small action proof, the approval-gated Gmail send and Calendar event), and the learning state. It deliberately does **not** model a normalized per-vendor record mirror. The source systems stay the systems of record (pivot § 2, "Do not own"); CoBrain reads live or ingests-and-derives.
 
 Conventions used here, kept ORM-agnostic on purpose:
 
@@ -23,6 +23,8 @@ This is a data model, not an architecture doc. For the why and how of each abstr
 ---
 
 ## 2. Privacy constraints (binding on this model)
+
+> **Status: this section models the RECOMMENDED DEFAULT (derived-durable, raw-ephemeral), PENDING the blocking privacy-posture decision (TASK-1, `engineering.md` Q-4).** The decision gates only the episode raw-retention zone, not the vault/Gmail lift or the derived schema. If the founder instead chooses **governed-raw**, this model gains an encrypted, per-tenant, retention-bounded raw zone (replacing the ephemeral `LakeRecordRaw` posture) and the privacy rule below is formally rewritten. Until then, treat the constraints below as the working default.
 
 The pivot's recommended posture (pivot § 5, reframe § 3) is **derived-durable, raw-ephemeral**, and this model encodes it:
 
@@ -47,6 +49,7 @@ erDiagram
     Workspace ||--o{ ActionLedgerEntry : "owns"
     Workspace ||--o{ BrainMutation : "owns"
     Workspace ||--o{ LearningSignal : "owns"
+    Workspace ||--o{ ProceduralRecord : "owns"
 
     ConnectorType ||--o{ Connection : "typed by"
     Connection ||--o{ ConnectionSession : "authenticated by"
@@ -57,6 +60,7 @@ erDiagram
     DerivedEntity ||--o{ BrainFact : "described by"
     DerivedEntity ||--o{ DerivedEntity : "supersedes"
     BrainFact ||--o{ BrainFact : "supersedes"
+    ProceduralRecord ||--o{ ProceduralRecord : "supersedes"
 
     Insight ||--|| ProposedAction : "carries"
     ProposedAction ||--o| ActionLedgerEntry : "executes as"
@@ -71,7 +75,7 @@ erDiagram
 Notes on the diagram:
 
 - `Connection` to `ConnectionSession` is one-to-many because re-auth (after expiry, the `ACTION_REQUIRED` lifecycle) creates a new session row; only one is active at a time.
-- `BrainFact` and `DerivedEntity` self-reference via `supersedesId`: append-and-supersede, never destructive overwrite (pivot § 2.2). The chain is the version history.
+- `BrainFact`, `DerivedEntity`, and `ProceduralRecord` self-reference via `supersedesId`: append-and-supersede, never destructive overwrite (pivot § 2.2). The chain is the version history. Supersession is deterministic key-match by default (`engineering.md` ADR-3).
 - `Insight` and `ProposedAction` are modeled as a one-to-one pair (an insight always carries exactly one proposed action in the MVP). They could be merged into one table in build; they are split here to keep the state machine on the proposal explicit.
 - `BrainMutation` is the owner-approved write that supersedes a fact or entity. It is the only sanctioned path to a durable brain change (pivot § 8).
 
@@ -160,8 +164,9 @@ A synthesized entity in the company brain: a customer, a lead, an invoice subjec
 | `entityKey` | string | Stable logical key across versions (the thing being described). |
 | `kind` | enum | `CUSTOMER` / `LEAD` / `INVOICE` / `PROJECT` / `OTHER` (extensible). |
 | `attributes` | json | Derived attributes (no raw bodies; derived knowledge only). |
-| `embedding` | vector? | pgvector embedding for hybrid retrieval (pivot § 2.2). |
-| `supersedesId` | fk DerivedEntity? | Prior version this row replaces. Null for the first version. |
+| `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. Bi-temporal status, defaulted to `APPROVED`, unused by MVP-0 query paths (mirrors `BrainFact`; `engineering.md` ADR-3, TR-3). |
+| `embedding` | vector? | pgvector embedding (dimension pinned at 1536, revisable pre-launch) for hybrid retrieval (pivot § 2.2; `engineering.md` ADR-6). |
+| `supersedesId` | fk DerivedEntity? | Prior version this row replaces (supersession by deterministic key-match on `entityKey` by default). Null for the first version. |
 | `supersededAt` | timestamp? | Set when a newer version supersedes this row. Null = current. |
 | `breadcrumb` | json | `{ provider, externalId, permalink }` to re-fetch live (pivot § 2.2). |
 | `createdAt` | timestamp | When this version was written. |
@@ -178,9 +183,10 @@ The atomic unit of the company brain: a voice cue, a policy ("never discount ove
 | `kind` | enum | `VOICE` / `POLICY` / `PREFERENCE` / `DECISION` / `PATTERN` / `CONTEXT`. |
 | `statement` | string | The derived fact in plain language (derived knowledge, not raw content). |
 | `confidence` | float | Model confidence in the fact (0 to 1). |
+| `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. Bi-temporal status. Ships now defaulted to `APPROVED` and unused by MVP-0 query paths, so the MVP-1 owner-approval gate needs no migration (`engineering.md` ADR-3, TR-3). |
 | `derivedEntityId` | fk DerivedEntity? | Entity this fact is about, if entity-scoped. |
-| `embedding` | vector? | pgvector embedding for hybrid retrieval (pivot § 2.2). |
-| `supersedesId` | fk BrainFact? | Prior version this row replaces. Null for the first version. |
+| `embedding` | vector? | pgvector embedding (dimension pinned at 1536, revisable pre-launch) for hybrid retrieval (pivot § 2.2; `engineering.md` ADR-6). |
+| `supersedesId` | fk BrainFact? | Prior version this row replaces (supersession by deterministic key-match on `factKey` by default). Null for the first version. |
 | `supersededAt` | timestamp? | Set when superseded. Null = current. |
 | `breadcrumb` | json | `{ provider, externalId, permalink }` back to the source (pivot § 2.2). |
 | `sourceRawId` | string? | Breadcrumb only to the (already-expired) raw record; not an FK to durable content. |
@@ -221,7 +227,7 @@ The action the loop proposes alongside an insight, drafted in the owner's voice 
 
 ### 4.10 ActionLedgerEntry (the audit / outcome record)
 
-The audit surface (pivot § 2.7): every act (API or browser), with actor, input, outcome, and, for browser-use actions, a **screenshot reference**. The lean successor to the current two-phase hash-chain audit (pivot § 3, "Audit log + hash chain: defer / simplify"). Also a learning input (the outcome).
+The audit surface (pivot § 2.7): every act (API or browser), with actor, input, outcome, and, for browser-use actions, a **screenshot reference**. The lean successor to the current two-phase hash-chain audit (pivot § 3, "Audit log + hash chain: defer / simplify"). Also a learning input (the outcome). In MVP-0 this is the action ledger for the small action proof: each approved Gmail send or Calendar create/update writes one entry here on execution (`engineering.md` ADR-8, TR-9). The full general-actioning use across all connectors is MVP-1.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -272,6 +278,24 @@ The supervision signal (pivot § 8, § 2.9 approve-to-learn; reframe § 3). Capt
 | `actionLedgerEntryId` | fk ActionLedgerEntry? | The execution outcome linked back as a signal. |
 | `connectionGapSignal` | json? | Optional "no connected tool can see X; connect Y" signal (pivot § 8 piece 3). |
 | `createdAt` | timestamp | When captured. |
+
+### 4.13 ProceduralRecord (authoritative-version policy / procedure store)
+
+The procedural memory behind `lookup_policy` (`engineering.md` ADR-1, ADR-4, TR-7). Holds the company's procedures and policies ("what is our refund policy", "how do we usually handle X") as authoritative versions: each logical procedure has exactly one current version, and prior versions are retained for reversibility. Bi-temporal like `BrainFact`: append-and-supersede, never destructive. Durable derived knowledge, not raw content.
+
+| Field | Type | Notes |
+|-------|------|-------|
+| `id` | id | Stable identifier (per version row). |
+| `workspaceId` | fk Workspace | Tenant scope. |
+| `procedureKey` | string | Stable logical key across versions (the procedure / policy being described). |
+| `title` | string | Short label, e.g. `refund_policy`, `how_we_handle_chargebacks`. |
+| `statement` | string | The current procedure / policy in plain language (derived knowledge, not raw content). |
+| `isCurrent` | bool | Current-version flag. Exactly one current version per `procedureKey`; `lookup_policy` resolves to it. |
+| `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. Bi-temporal status, defaulted to `APPROVED`, unused by MVP-0 query paths (mirrors `BrainFact`). |
+| `supersedesId` | fk ProceduralRecord? | Prior version this row replaces (deterministic key-match on `procedureKey`). Null for the first version. |
+| `supersededAt` | timestamp? | Set when a newer version supersedes this row. Null = current. |
+| `breadcrumb` | json | `{ provider, externalId, permalink }` to the source the policy was derived from. |
+| `createdAt` | timestamp | When this version was written. |
 
 ---
 

@@ -35,7 +35,7 @@ flowchart TD
 
 Two layers are load-bearing and recur in every mature system: a **lossless episode log** (raw, canonical, never thrown away) and a **derived knowledge layer** (entities, facts, summaries) distilled from it. The episode log is the source of truth and the citation anchor; the derived layer is what agents query and what gets superseded over time. The derived layer is the Company Brain from `SELF_IMPROVING_COMPANY_PIVOT.md` §2.2.
 
-**Gating dependency.** The Phase 0 privacy posture decision (`PIVOT` §5: derived-durable vs governed-raw) gates the episode log's retention. The decisions below assume the recommended default (derived-durable, raw-ephemeral): the episode log holds derived/diarized content plus breadcrumbs durably, and raw bodies are transient or governed. If governed-raw is chosen, the episode tables gain an encrypted, retention-bounded raw zone but the rest of the pipeline is unchanged.
+**Gating dependency.** The Phase 0 privacy posture decision (`PIVOT` §5: derived-durable vs governed-raw) gates **only the episode raw-retention zone**, not the rest of the pipeline. The decisions below assume the recommended default (derived-durable, raw-ephemeral): the episode log holds derived/diarized content plus breadcrumbs durably, and raw bodies are transient or governed. If governed-raw is chosen, the episode tables gain an encrypted, retention-bounded raw zone but the schema, retrieval, typed tools, and brain layer are unchanged. The brain schema (ED-12 through ED-15) and the query layer can be built in parallel with the posture decision; only the raw-retention zone waits on it.
 
 ---
 
@@ -111,7 +111,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 **Revisit.** See the scale-up triggers in §9.
 
 ### ED-13: Bi-temporal facts, invalidate-don't-delete
-**Decision.** Every fact row carries two timelines: valid time (`valid_from`, `valid_to`, when it was true in the world) and transaction time (`ingested_at`, `expired_at`, when CoBrain recorded/retracted it), plus a `supersedes_id` pointer and a `status` enum (`proposed`/`approved`/`rejected`) and `episode_id` provenance. Updates **close the old row (set `valid_to`/`expired_at`) and insert a new one**, never mutate in place. When a new fact contradicts a temporally overlapping one, an LLM detects the contradiction and invalidates the old fact as of the new fact's valid time.
+**Decision.** Every fact row carries two timelines: valid time (`valid_from`, `valid_to`, when it was true in the world) and transaction time (`ingested_at`, `expired_at`, when CoBrain recorded/retracted it), plus a `supersedes_id` pointer and a `status` enum (`proposed`/`approved`/`rejected`) and `episode_id` provenance. The `status` column **ships now, defaulted** (new facts default to a sensible status rather than blocking the schema on the approval workflow). Updates **close the old row (set `valid_to`/`expired_at`) and insert a new one**, never mutate in place. Supersession is **deterministic key-match by default**: a new fact on the same `(subject_entity, predicate)` key closes the prior overlapping row as of the new fact's valid time. LLM contradiction detection for non-key-aligned conflicts is a fast-follow, layered on once the deterministic path is solid.
 **Why.** This is the Zep/Graphiti bi-temporal model, implemented as plain Postgres columns. It makes "what's true now", "what was true at time T", corrections, and full audit all answerable, and reversibility is free (clear `expired_at`). No graph DB required.
 **Options not taken.** Single valid-time only (loses audit); naive `updated_at` only (loses world-time and history, cannot answer "what was true then").
 
@@ -120,7 +120,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 **Why.** Retrieval differs by type: procedural memory wants the *authoritative current version* by exact lookup (not top-k similarity), episodic wants temporal scoping, semantic wants entity resolution. Collapsing them into one similarity index gives wrong answers for policy and time questions. Borrow the bi-temporal idea (ED-13) rather than adopting a memory framework wholesale.
 
 ### ED-15: pgvector configuration
-**Decision.** Require **pgvector >= 0.8** (for iterative index scans). Use **HNSW** (not IVFFlat) for the vector index. Set `hnsw.iterative_scan = strict_order` so filtered semantic search ("semantic search within this customer's records") returns enough post-filter rows. Use the `vector` type for embeddings up to 2000 dims, `halfvec` up to 4000. Tune `maintenance_work_mem` (1GB+ for builds), `effective_cache_size` (about 75% RAM), and watch `work_mem` under concurrency. Note index builds block writes on the table.
+**Decision.** Require **pgvector >= 0.8** (for iterative index scans). Use **HNSW** (not IVFFlat) for the vector index. Set `hnsw.iterative_scan = strict_order` so filtered semantic search ("semantic search within this customer's records") returns enough post-filter rows. **Pin the embedding dimension at 1536 and use the `vector` type** (1536 fits `vector` directly and is well under its 2000-dim ceiling; `halfvec` reaches 4000 if a larger model is ever pinned). Tune `maintenance_work_mem` (1GB+ for builds), `effective_cache_size` (about 75% RAM), and watch `work_mem` under concurrency. Note index builds block writes on the table.
 **Why.** HNSW gives 95%+ recall out of the box, absorbs inserts without rebuilds, and a small business brain is far below the scale where IVFFlat's memory/build-time advantages matter. Pre-0.8 filtered HNSW could return fewer than `LIMIT` rows under a selective `WHERE`; iterative scan fixes that, and filtered semantic search is a core CoBrain pattern.
 
 ---
@@ -131,8 +131,8 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 **Decision.** Run dense (pgvector HNSW) and sparse/keyword (`tsvector`/`ts_rank`, or a Postgres BM25 extension such as ParadeDB) in parallel and fuse with **Reciprocal Rank Fusion** (`k = 60`).
 **Why.** Dense misses exact tokens (IDs, SKUs, names, "PO-4471", "refund"); BM25 misses paraphrase. Hybrid is the current minimum-viable baseline and beats either alone. RRF uses only rank (not incompatible raw scores), is tuning-free, and is buildable directly in SQL.
 
-### ED-17: Cross-encoder reranker, managed first
-**Decision.** After fusion, rerank the top 50-100 candidates with a cross-encoder reranker and keep the top about 10. Start with a managed reranker (Cohere or Voyage); self-host an open reranker (BGE-class) later if cost demands. Do not adopt ColBERT/ColPali late-interaction at MVP.
+### ED-17: Cross-encoder reranker, managed first, as a fast-follow
+**Decision.** Ship **RRF fusion first** (ED-16) as the retrieval baseline; add the cross-encoder reranker as a **fast-follow** once the typed-tool retrieval is grounded and queryable. When it lands, rerank the top 50-100 fused candidates and keep the top about 10. Start with a managed reranker (Cohere or Voyage); self-host an open reranker (BGE-class) later if cost demands. Do not adopt ColBERT/ColPali late-interaction at MVP.
 **Why.** Reranking gains rise sharply at about 50 candidates and plateau by 100; returning more than top-10 after rerank adds little. Late interaction (per-token embeddings) is an order of magnitude more storage and is justified for high-accuracy or visually-rich-document domains, not a text-first brain. (Flag: the "best" reranker shifts monthly; pick on CoBrain's own eval set.)
 
 ---
@@ -197,14 +197,15 @@ This is the load-bearing subsystem: an agent has a reasoning intent and the syst
 
 ## 10. Build order, mapped to releases
 
-The engineering decisions land across the `PRODUCT_ROADMAP.md` releases:
+The engineering decisions land across the `PRODUCT_ROADMAP.md` releases. The query-first slice (MVP-0) carries the brain schema, retrieval, typed tools, procedural memory, cold-start, and the small action path; the action-and-learning loop and preference/policy *mining* move to the next release:
 
 | Release | Engineering decisions delivered |
 |---------|-------------------------------|
-| **v0.1 Foundation** | ED-1, ED-2, ED-3 (episode log + canonical model), ED-12, ED-13, ED-14, ED-15 (the brain schema on Postgres + pgvector). The Phase 0 privacy posture decision settles the episode retention zone. |
-| **v0.5 MVP-1 (Gmail loop)** | ED-5, ED-6 (segment + chunk Gmail), ED-7, ED-8, ED-9, ED-10 (synthesis for the one insight type and the first preference), ED-16, ED-17 (hybrid retrieval + rerank), ED-18, ED-19, ED-20, ED-21 (the first typed intent tools, e.g. unanswered-email -> `get_customer_history` + `lookup_policy`), ED-22 (incremental synthesis on cron), ED-24, ED-25 (eval gates). |
-| **v0.7 MVP-2 (browser-use)** | ED-4 only as needed (consume provider diarization if a transcript source is connected); the connector work itself is in `PIVOT` §2.4-2.5. Brain pipeline is largely unchanged; a new source just produces more episodes. |
-| **v1.0 Breadth** | More typed intent tools (ED-21 expanded: cold leads, overdue invoices, reply-rate drops), ED-11 cluster summaries matured, ED-23 temporal tools, and the §9 scale-up triggers as they fire. |
+| **v0.1 Foundation** | ED-1, ED-2, ED-3 (episode log + canonical model), ED-12, ED-13, ED-15 (the brain schema on Postgres + pgvector). The Phase 0 privacy posture decision settles the episode retention zone. |
+| **v0.5 MVP-0 (Connected + Queryable)** | ED-5, ED-6 (segment + chunk Gmail and Calendar), ED-7, ED-8, ED-9 (synthesis into entities and facts), **ED-14 (the three memory types, including procedural memory) is IN MVP-0** because policy/procedural queries are in scope: the authoritative-version store plus exact-lookup retrieval ships here. ED-16, ED-17 (hybrid retrieval + rerank: RRF-first, the cross-encoder reranker as a fast-follow), ED-18, ED-19, ED-20, ED-21 (the typed intent tools, including `lookup_policy`, `get_customer_history`, `semantic_search`), ED-23 (the temporal/reflective tools `whats_changed` and `as_of`), ED-22 (incremental synthesis on cron, plus the light scheduled pass that produces read-only proffered insights), ED-24, ED-25 (eval gates). Tenancy is enforced inside the retrieval primitive itself (the `workspaceId` filter baked into the query, ED-18), grounded by the pgvector filtered-scan guarantee (ED-15) and the typed-tool boundary (ED-16). Cold start: the first grounded answer runs against a bounded recent window within minutes of connecting, with full history backfilling asynchronously and freshness/coverage surfaced. The small action path (send Gmail, create/update Calendar event) is a thin slice through the approval gate and the action ledger; no learning loop yet. |
+| **v0.7 MVP-1 (the action and learning loop)** | The `LoopOrchestrator` (PIVOT §2.3) replaces MVP-0's light scheduled pass, ED-10 (preference and policy *mining* from the owner's communications, written `proposed` until approved), and the edit-driven learning capture that writes inferred preferences back to the brain. Builds on the MVP-0 brain and tools. |
+| **v0.9 MVP-2 (browser-use)** | ED-4 only as needed (consume provider diarization if a transcript source is connected); the connector work itself is in `PIVOT` §2.4-2.5. Brain pipeline is largely unchanged; a new source just produces more episodes. |
+| **v1.0 Breadth** | More typed intent tools (ED-21 expanded: cold leads, overdue invoices, reply-rate drops), ED-11 cluster summaries matured, and the §11 scale-up triggers as they fire. |
 
 The brain pipeline is built once in v0.1/v0.5 and then mostly *fed* by new connectors; new sources add episodes, not new pipeline.
 
@@ -226,8 +227,8 @@ Each is gated by a measured signal, not a guess:
 ## 12. Open engineering decisions still needed
 
 - **Privacy posture (Phase 0, blocking).** Derived-durable vs governed-raw. Gates the episode retention zone and the lake schema (`PIVOT` §5).
-- **Embedding model.** A strong general-purpose embedding model in the roughly 1024-1536 dim range fits `vector` directly. Choose on a CoBrain eval set (domain is business comms), not a leaderboard; decide self-hosted vs API by cost and data-residency. To be benchmarked in v0.1.
-- **Reranker vendor.** Cohere vs Voyage vs self-host. Decide on the §9 eval set during v0.5.
+- **Embedding model.** The **dimension is pinned at 1536** (`vector` type, ED-15). The specific model is still open: a strong general-purpose embedding model at 1536 dims, chosen on a CoBrain eval set (domain is business comms), not a leaderboard; decide self-hosted vs API by cost and data-residency. To be benchmarked in v0.1.
+- **Reranker vendor.** Cohere vs Voyage vs self-host. The reranker is a **fast-follow after RRF** (ED-17); decide the vendor on the §9 eval set when it lands.
 - **BM25 in Postgres.** Native `tsvector`/`ts_rank` vs a dedicated extension (ParadeDB) for proper BM25. Start with `tsvector`, measure, escalate if keyword quality is the gap.
 - **Contradiction-detection model.** Which model runs the bi-temporal supersession check (ED-13); cost vs accuracy. Decide in v0.5.
 

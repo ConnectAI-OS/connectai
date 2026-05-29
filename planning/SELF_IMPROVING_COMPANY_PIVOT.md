@@ -333,15 +333,27 @@ Every mutation passes an owner approval gate, is versioned, and is reversible. "
 
 ## 9. MVP: the thinnest slice that proves the thesis
 
-Goal: close the entire loop once, end to end, on the source we already have.
+The first release proves the brain is grounded and queryable, with a small proof of action. The full action-and-learning loop is the slice after, and connection scaling is the slice after that.
 
-**MVP-1 (prove the loop, API connector):**
-1. New greenfield repo/package. Lift the vault (`lib/vault/*`) and the Gmail connector (`lib/communication/providers/gmail/*`, `lib/email/oauth/*`).
+**MVP-0 (Connected + Queryable, plus a small proof of action):**
+1. New greenfield repo/package. Lift the vault (`lib/vault/*`) and the Gmail connector (`lib/communication/providers/gmail/*`, `lib/email/oauth/*`); add Google Calendar as the second core API connector.
 2. Minimal lake: derived zone only (skip a heavy raw store; synthesize on ingest, keep breadcrumbs).
-3. `LoopOrchestrator` + the reason/propose stages over the derived zone.
-4. One insight type end to end (e.g. "unanswered customer email older than N hours" → drafted reply in the owner's voice).
-5. The take-action card UI: approve / edit / reject.
-6. Capture the approve/edit as the first learning signal; write the inferred preference back to the brain on owner approval.
+3. A durable grounded company brain that supports semantic, cross-source, and temporal/reflective queries (the owner can ask the brain questions and get grounded answers across sources and across time).
+4. Procedural / policy queries **in scope**: an authoritative-version store plus a `lookup_policy` tool that returns the current authoritative version by exact lookup, not top-k similarity.
+5. Read-only proffered insights via a **minimal scheduled pass** (not the full durable loop runtime): the system surfaces useful observations as read-only cards.
+6. A **small proof of action (thin slice only)**: send an email via Gmail, and create or update a Google Calendar event. Each is approval-gated and logged to the action ledger.
+7. Cold start: the first grounded answer runs against a bounded recent window within minutes of connecting; full history backfills asynchronously; freshness and coverage are surfaced.
+8. Cross-workspace leak is treated as top severity: tenancy is enforced inside the retrieval primitive itself (the workspace filter is applied at the index query, not only in the tool wrappers) and tested directly.
+
+Deferred to MVP-1: general actioning across tools, the edit-driven learning loop, and the browser-use connectors.
+
+Success test: a founder connects Gmail and Google Calendar, and within minutes gets a grounded answer (or a useful read-only proffered insight) against a bounded recent window, with freshness/coverage shown; semantic, cross-source, temporal/reflective, and procedural/policy queries all return grounded answers; and the founder can approve a small action (send a Gmail or create/update a Calendar event) that executes through the approval gate and lands in the ledger.
+
+**MVP-1 (the action and learning loop, API connector):**
+1. `LoopOrchestrator` + the reason/propose stages over the derived zone, replacing MVP-0's light scheduled pass.
+2. One insight type end to end (e.g. "unanswered customer email older than N hours" → drafted reply in the owner's voice).
+3. The full take-action card UI: approve / edit / reject.
+4. Capture the approve/edit as the learning signal; write the inferred preference back to the brain on owner approval.
 
 Success test: an unanswered email produces a card, the owner edits the draft and approves, the reply sends, and the edit measurably shifts the next draft. If that feels good, the thesis is real.
 
@@ -359,21 +371,24 @@ Success test: a tool we wrote zero API code for becomes a working source and act
 Independent enough to parallelize after the foundation lands.
 
 **Phase 0: Decisions (week 1, blocking).**
-- Settle the § 5 privacy posture (derived-durable vs governed-raw). Gates the lake schema.
+- Settle the § 5 privacy posture (derived-durable vs governed-raw). Gates only the raw-retention zone of the lake.
 - Confirm greenfield repo location and the new data store choice for the lake.
-- Pick the MVP-1 insight type and the MVP-2 browser-use proof tool.
+- Confirm the MVP-0 core tools (Gmail plus Google Calendar) and the small action types. Pick the MVP-1 insight type and the MVP-2 browser-use proof tool.
 
 **Phase 1: Foundation.**
 - Stand up the greenfield repo. Lift the vault. Lift the Gmail connector. Recreate the inference chokepoint and a lean approval-gate + action-ledger.
 - Define the `Connector`, `Insight`/`Proposal`, and `BrainFact` abstractions and the lake schema.
 
-**Phase 2: The loop (MVP-1).**
-- `LoopOrchestrator` + derive + reason + propose. One insight type. The take-action card UI. First learning capture. Close the loop on Gmail.
+**Phase 2: Connected + Queryable (MVP-0).**
+- Connect Gmail plus Google Calendar. Build the durable grounded company brain (derive into entities/facts/summaries). Stand up semantic, cross-source, temporal/reflective, and procedural/policy queries (authoritative-version store + `lookup_policy`). Read-only proffered insights via a minimal scheduled pass. The thin action slice: send a Gmail and create/update a Calendar event, each approval-gated and ledgered. Cold start against a bounded recent window with async backfill. Tenancy enforced inside the retrieval primitive.
 
-**Phase 3: Connection scaling (MVP-2).**
+**Phase 3: The action and learning loop (MVP-1).**
+- `LoopOrchestrator` replacing the light scheduled pass + derive + reason + propose. One insight type. The full take-action card UI. Edit-driven learning capture. Close the loop on Gmail.
+
+**Phase 4: Connection scaling (MVP-2).**
 - `Connector` abstraction generalized. Browser-use session capture + agent + sandboxing. One long-tail tool onboarded by login.
 
-**Phase 4: Breadth + depth.**
+**Phase 5: Breadth + depth.**
 - More insight types. More sources (driven by the connection-gap signal from § 8). Harden the learning loop. Reintroduce the heavier audit machinery only when compliance demands it.
 
 ---
