@@ -1,0 +1,309 @@
+# CoBrain Product Specification
+
+> Product details for CoBrain: the self-improving company OS for SMB owner-operators.
+> Date: 2026-05-29.
+> This is the **product** doc: who it is for, the principles that govern it, the screens the owner actually touches, and what ships when. It deliberately does not restate architecture or strategy. For those, read the companions:
+> - Architecture, connection model, the loop, MVP sequencing: `planning/SELF_IMPROVING_COMPANY_PIVOT.md`
+> - Thesis, human-at-the-edge, edits-as-training-signal: `planning/SELF_IMPROVING_COMPANY_REFRAME.md`
+> - The white space CoBrain occupies and the competitors to watch: `planning/COMPETITIVE_LANDSCAPE.md`
+
+---
+
+## 1. What CoBrain is, in one sentence
+
+CoBrain ingests the tools a business already uses, derives a durable company brain, runs continuous agents that propose actions, and lets the owner approve each one with a single tap, learning from every edit the owner makes.
+
+The loop, stated as the owner experiences it: connect your tools once, get a daily feed of "here is what I noticed, here is what I would do," tap to approve, and the system gets better at your business every time you correct it.
+
+---
+
+## 2. The target user
+
+**A non-technical SMB owner-operator.** A plumber, a salon owner, a three-person agency, a freelance consultant, a small e-commerce shop. The defining traits:
+
+- They run the whole business themselves or with a tiny team. They *are* Sales, Finance, Marketing, and Operations.
+- They will never write a skill file, configure a workflow, or read an API doc. They have no engineer and never will.
+- Their scarcest resource is their own hours. The headcount CoBrain replaces is the owner's own unpaid overtime (see "burn tokens, not headcount" in the reframe memo).
+- For most of them, the relationship *is* the business. They cannot afford a bad autonomous message going out under their name.
+
+### Core jobs they hire CoBrain for
+
+1. **"Stop things from falling through the cracks."** Unanswered customer emails, overdue invoices, leads that went cold, a follow-up they meant to send three days ago. CoBrain watches the tools they already work in and surfaces the thing that needs doing before it costs them money.
+2. **"Draft the boring reply for me, in my voice."** The owner does not want a blank box. They want a ready-to-send draft that already sounds like them, so the job is reduced to read, maybe tweak, tap send.
+3. **"Tell me what I am missing."** Plain-English observations about the state of the business that the owner would not have spotted on their own ("reply rate dropped, three leads cooled this week").
+4. **"Get better at running *my* business specifically over time."** The longer they use it, the less they have to correct it. That improvement is the retention mechanism and the moat (see reframe memo § 4).
+
+What they are explicitly **not** hiring it for: a new dashboard to log into, another system of record to maintain, or an autopilot that sends things without asking.
+
+---
+
+## 3. Product principles
+
+These are load-bearing. Every screen and interaction in this spec derives from them.
+
+| Principle | What it means for the product |
+|-----------|-------------------------------|
+| **Human at the edge** | Nothing that mutates the outside world (a sent email, a changed record, an issued refund) happens without an explicit owner tap. The owner is the governor of their own business. High-stakes, novel, or emotional situations are routed *to* the owner, never around them. |
+| **One-tap approval** | The default, happy-path interaction is a single tap to approve a fully-formed proposed action. The draft is already written in the owner's voice. Approval is the common case, not editing. |
+| **Max three interactions to approve** | From seeing a card to a completed action, a correct proposal must cost the owner at most three interactions (read, optional edit, approve). This is the SideBySide discipline carried forward. If approving a routine action ever takes more than three touches, the surface has failed. |
+| **Derived knowledge, not raw customer content** | The durable company brain holds synthesized intelligence (voice, policies, entities, playbooks) plus breadcrumbs back to the source. It does not durably store raw inbound customer messages. Learning happens from the owner's edits to their own outbound drafts, which sidesteps the privacy wall entirely (see pivot doc § 5). |
+| **Ingest where they already work** | CoBrain meets the business in Gmail, the CRM, the scheduler, the accounting tool. It never asks the owner to adopt a new destination, re-enter data, or change how they work. "If it was not recorded, it did not happen to the AI" is satisfied by connecting their tools, not by data entry. |
+| **Ephemeral software, durable brain** | The brain is the asset and is preserved preciously. Prompts, drafts, dashboards, and the agent code on top are regenerable. When a better model ships, the owner's workers get smarter by re-deriving from the brain, with no migration and no action from the owner. |
+
+---
+
+## 4. Key surfaces
+
+Five surfaces define the product. Each is described by purpose, what is on it, and the key interactions.
+
+### 4.1 Onboarding and connection flow
+
+**Purpose.** Get the owner from signup to a populated take-action feed with the least possible effort, by connecting the tools they already use. Onboarding *is* connecting, and connecting *is* seeding the brain.
+
+**What is on it.**
+
+- A short welcome that frames CoBrain in the owner's terms: "Connect the tools you already use. CoBrain learns your business and starts surfacing what needs doing. You approve everything."
+- A **connect-your-tools** step presenting two connection mechanisms behind one consistent surface (the owner does not need to understand the difference, but the flow differs):
+  - **Gmail (API connector, OAuth).** A "Connect Gmail" button launches the standard Google OAuth consent screen. The owner authorizes, tokens land in the vault, the connection flips to connected. This connector already exists and is lifted (see pivot doc § 3).
+  - **A long-tail tool (browser connector, one-time login).** For a tool with no usable API (a niche CRM, an industry scheduler), the owner picks it from a list, and CoBrain streams an interactive remote browser to them. The owner logs in *once*, in that controlled session, clearing their own 2FA. CoBrain snapshots the authenticated session (cookies and local storage) and encrypts it into the vault. No password is ever stored or typed by an agent. (See pivot doc § 4b.)
+- A "first brain seed" moment: after the first connection, CoBrain shows it is deriving the company brain ("Reading your last 90 days of email to learn your voice and customers"). The hire wizard's existing business-context collection seeds the rest.
+
+**Key interactions.**
+
+- One OAuth click for Gmail.
+- One guided login for each browser-connected tool, in a streamed session the owner controls.
+- Skippable connections: the owner can connect one tool, see value, and add more later (connection gaps are surfaced by the loop itself, see § 5.5).
+
+**Textual screen sketch.**
+
+```
++-----------------------------------------------------------+
+|  Welcome to CoBrain                                       |
+|  Connect the tools you already use. You approve every     |
+|  action. Nothing sends without your tap.                  |
+|                                                           |
+|  Your tools                                               |
+|  +-----------------------------+  +--------------------+   |
+|  | Gmail            [Connect]  |  | + Add another tool |   |
+|  | one-click sign-in           |  | log in once, we    |   |
+|  +-----------------------------+  | capture the session|   |
+|                                   +--------------------+   |
+|                                                           |
+|  Once connected, CoBrain reads recent history to learn    |
+|  your voice and customers. This takes a minute.           |
++-----------------------------------------------------------+
+```
+
+### 4.2 The take-action feed (the daily surface)
+
+**Purpose.** The home screen and the entire daily product. The owner opens CoBrain to a stream of insight cards, each a thing CoBrain noticed paired with a ready-to-approve action. This is where owner-hours get removed.
+
+**What is on it.**
+
+- A reverse-chronological / priority-ranked stream of **insight cards** (anatomy in § 4.3).
+- Light grouping or filtering by pillar (Sales, Finance, Marketing, Operations) so the owner can triage, but the default is a single unified feed. CoBrain decides priority; the owner does not manage a backlog.
+- An empty state that is reassuring, not alarming: "All clear. CoBrain is watching your tools and will surface anything that needs you."
+- A subtle indicator of what CoBrain is currently sensing or deriving, so the feed never feels dead.
+
+**Key interactions.**
+
+- Scroll the feed.
+- Act on a card in place (approve / edit / reject) without leaving the feed.
+- Dismiss or snooze a card.
+- Tap into a card for the full rationale and the source breadcrumb if the owner wants to verify before approving.
+
+### 4.3 Anatomy of an insight card
+
+**Purpose.** The atomic unit of the product. A card has to make a proposed action trustworthy and approvable in a glance, and it has to be where the training signal is captured.
+
+**What is on a card.**
+
+1. **Plain-English observation.** What CoBrain noticed, in the owner's terms, no jargon. "This customer emailed about a refund twice and hasn't gotten a reply in 4 days."
+2. **Proposed action, drafted in the owner's voice.** Not a suggestion to write something. The actual draft, ready to send, derived from the brain's model of how the owner writes. The editable output pane.
+3. **Rationale.** Why CoBrain is proposing this, briefly. "Refund questions left unanswered are your top churn driver, and your policy allows refunds under $50 without review."
+4. **Confidence.** A simple, honest signal of how sure CoBrain is. Low-confidence or novel situations are visibly flagged and bias toward "review carefully," not "tap fast."
+5. **The controls: Approve / Edit / Reject.**
+   - **Approve** executes the action via the connector (API or browser) through the approval gate. One tap, happy path.
+   - **Edit** opens the draft for inline correction. The owner fixes the tone, a fact, a name. Then approves. The edit is the highest-value training signal in the product.
+   - **Reject** declines the action, optionally with a one-tap reason ("not now," "wrong call," "I will handle this myself"). Rejection is also signal.
+
+**Layout follows SideBySide.** Source / observation on the left, read-only. Proposed action on the right, editable. Three interactions max to approve a correct card.
+
+**Textual screen sketch.**
+
+```
++-----------------------------------------------------------+
+|  SALES  -  high confidence                                |
+|                                                           |
+|  Noticed: Maria asked about her booking twice and         |
+|  hasn't heard back in 2 days.                             |
+|                                                           |
+|  +-- I'd send this (in your voice) --------------------+  |
+|  | Hi Maria, so sorry for the delay! Yes, your 3pm     |  |
+|  | Thursday slot is confirmed. See you then.           |  |
+|  | [ editable ]                                        |  |
+|  +-----------------------------------------------------+  |
+|                                                           |
+|  Why: unanswered booking questions are your #1 cancel     |
+|  reason. View original email.                             |
+|                                                           |
+|        [ Reject ]      [ Edit ]      [  Approve & send ]  |
++-----------------------------------------------------------+
+```
+
+### 4.4 The company brain view
+
+**Purpose.** Make the durable asset legible and controllable. The owner can see, at any time, what CoBrain has learned about their business, and can correct or revert any of it. This is the trust surface: the brain is not a black box.
+
+**What is on it.** The derived knowledge, organized into the categories the owner can reason about:
+
+- **Voice.** How the owner writes: tone, greetings, sign-offs, formality, phrases they use and avoid. Shown as a short readable summary plus example snippets, derived from approved and edited drafts.
+- **Policies.** The rules the business runs by, stated plainly. "Never discount more than 10%." "Always offer a Tuesday slot." "Refunds under $50 don't need my review." Each policy is editable and can be added by hand.
+- **Entities.** The people, customers, accounts, and things the business deals with, and what CoBrain knows about each (with breadcrumbs back to the source, never a durable copy of raw content).
+- **Playbooks.** The repeatable plays CoBrain has learned ("when a lead goes quiet for 5 days, send a light re-engagement note").
+
+**Every brain item is owner-approved and reversible.** Each fact, policy, or playbook shows when and why it was learned, and offers a one-tap revert to the previous version. Brain changes are versioned (append-and-supersede, never destructive), so the history is always diffable. (See pivot doc § 2.2.)
+
+**Key interactions.**
+
+- Browse what CoBrain knows, by category.
+- Edit or delete any learned item.
+- Add a policy or fact by hand.
+- Revert any item to a prior version.
+- Review pending brain mutations the learning loop has proposed (see § 5), and approve or decline each.
+
+### 4.5 Connection management
+
+**Purpose.** Keep the owner's connected tools healthy with minimal attention, and make re-authentication a single obvious action when a connection drifts.
+
+**What is on it.** A list of connected tools, each with a clear status:
+
+- **Connected.** Working, ingesting on its cadence. Shows last-synced time.
+- **Action required.** Something needs the owner. The two main causes, in plain English:
+  - A **session expired** (a browser-connected tool logged the owner out). Resolution: "Log in again to reconnect," reopening the one-time login flow.
+  - A **layout drifted** (a browser-connected tool changed its UI enough that CoBrain's smoke check no longer recognizes the page). CoBrain flips the connection to action-required rather than acting blindly, and tells the owner plainly. (See pivot doc § 2.5 and § 4b.)
+- **Not connected.** Tools CoBrain suggests connecting, often surfaced because the loop hit a gap (see § 5.5).
+
+**Key interactions.**
+
+- One-tap re-auth that reopens OAuth (Gmail) or the streamed one-time login (browser tools).
+- Add a new tool (routes back to the connection flow in § 4.1).
+- Disconnect a tool (revokes the session/credential in the vault).
+
+**One CTA per problem.** Following the AlertBanner discipline: never surface a connection problem without the single action that resolves it.
+
+---
+
+## 5. The training-signal interaction (approve / edit / reject)
+
+This is the mechanism that makes CoBrain *self-improving* rather than just *helpful*, and it is the moat (see reframe memo § 3 and § 4). It is worth specifying as its own thing because the whole product bends around it.
+
+### 5.1 What gets captured
+
+Every owner decision on a card is supervision:
+
+- **Approve as-is.** A positive signal: the proposal was right. The draft, the timing, and the policy applied were all correct.
+- **Edit then approve.** The richest signal. The diff between what CoBrain drafted and what the owner actually sent teaches the brain the owner's voice, a missing fact, or a policy nuance. This works at *any* volume, even for a solo operator, because a single edit is high-signal.
+- **Reject.** A negative signal. The proposal was wrong: wrong action, wrong moment, or something the owner wants to keep for themselves.
+
+The action's downstream **outcome** (did the reply get a response, did the invoice get paid) is also captured in the action ledger and fed back.
+
+### 5.2 How it feeds the brain
+
+The flow, owner-facing:
+
+1. The owner edits a draft and approves. The action sends via the connector.
+2. CoBrain's learning pass consumes the edit diff, the decision, and (later) the outcome.
+3. The learning pass **proposes** a brain mutation: a refined voice trait, a new policy inferred from a repeated edit, an updated entity fact.
+4. The proposed mutation is **not** applied silently. It surfaces for the owner to approve (in the company brain view, § 4.4) or is auto-applied only for low-stakes, high-confidence voice refinements, with the change visible and revertible.
+5. On approval, the mutation is written to the brain, versioned and reversible.
+
+The owner experiences this as "I corrected it once, and it stopped making that mistake." The privacy posture holds throughout: the owner is editing *their own outbound draft*, not stored inbound customer content.
+
+### 5.3 Why edits beat statistics
+
+A solo SMB does not generate enough volume for statistical learning. The edit channel is explicit-knowledge accretion, not statistics: one correction is enough to add a durable fact. This is why the product invests so heavily in making the edit interaction frictionless and in surfacing what was learned from it.
+
+### 5.4 The governor and the training signal are the same surface
+
+The take-action card does double duty. It is the human-at-the-edge governor (nothing sends without a tap) and the training signal (the edit teaches the brain). The owner does not do two jobs. They do the one job they were always going to do, approve their own outbound work, and CoBrain learns from it for free.
+
+### 5.5 The connection-gap signal
+
+When the loop repeatedly cannot act because a needed tool is not connected ("replies about invoices keep failing because no connected tool can see invoices"), CoBrain surfaces a **connect-your-accounting-tool** prompt in the feed and in connection management. Breadth growth is pulled by real need, not pushed by a setup checklist. Filling the gap is a one-time login, not an engineering project. (See pivot doc § 8.)
+
+---
+
+## 6. MVP feature list and roadmap
+
+Tied to the MVP sequencing in pivot doc § 9 and § 10. The goal of MVP is to close the entire loop once, end to end, on the source already in hand (Gmail).
+
+### MVP-1: prove the loop on Gmail (API connector)
+
+What ships:
+
+- **Onboarding with Gmail OAuth connection** (§ 4.1, Gmail path only). One-click connect, tokens to vault, brain seeded from recent email history.
+- **The take-action feed** (§ 4.2) with **one insight type end to end**: "unanswered customer email older than N hours" produces a card with a drafted reply in the owner's voice.
+- **The insight card** (§ 4.3) with the full approve / edit / reject controls and the SideBySide layout.
+- **Send on approval** via the lifted Gmail connector, through the approval gate, recorded in the action ledger.
+- **First learning capture** (§ 5): the owner's edit is captured, an inferred voice/preference mutation is proposed and written to the brain on owner approval, and the next draft measurably shifts.
+- **A minimal company brain view** (§ 4.4): at least the voice summary and any learned policies, visible and revertible.
+
+Success test (from pivot doc § 9): an unanswered email produces a card, the owner edits the draft and approves, the reply sends, and the edit measurably shifts the next draft. If that feels good, the thesis is real.
+
+What is explicitly **not** in MVP-1: browser connectors, multiple insight types, a heavy raw data store, the full brain view, cross-business meta-learning.
+
+### MVP-2: prove the connection-scaling thesis (browser connector)
+
+What ships:
+
+- **The browser connection flow** (§ 4.1, long-tail path): owner logs in once in a streamed session, session captured to the vault.
+- **One long-tail, web-based, owner-operated tool** onboarded as a working source and action target, with zero hand-written API code. Chosen for a web UI (not native-only), owner-operates-their-own-account, and low anti-bot risk.
+- **Connection management** (§ 4.5) with connected / action-required / re-auth, including session-expiry and layout-drift detection that flips to action-required.
+
+Success test (from pivot doc § 9): a tool CoBrain wrote zero API code for becomes a working source and action target, onboarded by a one-time login.
+
+### Later: breadth and depth (Phase 4)
+
+- More insight types across Sales, Finance, Marketing, Operations.
+- More sources, pulled in by the connection-gap signal (§ 5.5).
+- The full company brain view with entities and playbooks.
+- A hardened learning loop and proposed-mutation review queue.
+- Cross-business structural meta-learning that lifts the day-one baseline worker (privacy-first, structure only, never content; see reframe memo § 4).
+- On-demand generated views (the owner asks for a report, a worker generates a disposable one).
+
+---
+
+## 7. Edge cases and guardrails
+
+These are non-negotiable. CoBrain runs on someone's livelihood, so the failure modes are designed around, not patched later.
+
+### 7.1 High-stakes, novel, or emotional situations stay with the owner
+
+CoBrain detects when a situation is high-stakes (a refund above the auto-approve threshold, a legal-adjacent question), novel (a pattern it has not seen for this business), or emotional (an angry or distressed customer). In these cases it does **not** draft a confident one-tap action. It surfaces the situation, flags it clearly, and hands it to the owner with low or no proposed action. The product is opinionated that a human stays in the relationship-defining moments. (See reframe memo § 5.)
+
+### 7.2 Nothing mutating happens without a tap
+
+There is no autopilot mode in the MVP. Every action that touches the outside world (send, edit a record, issue a refund) passes the approval gate and requires an explicit owner approval. Read and derive are autonomous; act is never.
+
+### 7.3 Brain mutations are reversible
+
+Every change to the company brain is owner-approved, versioned (append-and-supersede), diffable, and one-tap revertible. A self-improving system that drifts on someone's business is frightening, so the governor is built in: the owner can always see what changed, why, and undo it. (See pivot doc § 8 and reframe memo § 6.)
+
+### 7.4 Never impersonate, always augment
+
+CoBrain removes the busywork and keeps the owner in their relationships. It does not present itself as the owner to the owner's customers in a way that replaces the human bond. Drafts are the owner's to approve and own. For most SMBs the relationship is the entire business, so the product augments the owner's relationships rather than impersonating the owner's face. This is positioning as much as design. (See reframe memo § 5 and § 6.)
+
+### 7.5 Connection drift fails safe
+
+A browser connector that no longer recognizes the page does not guess and act. It flips the connection to action-required and tells the owner plainly, with a one-tap re-auth. Acting blindly on a drifted UI is the kind of error an owner-operator cannot absorb, so the system stops instead. (See pivot doc § 2.5.)
+
+### 7.6 Privacy as a marketed feature
+
+The brain stores derived intelligence and breadcrumbs, not raw customer content. The learning loop learns from the owner's edits to their own outbound drafts and from outcomes, never from stored inbound messages. This is a trust feature CoBrain leads with, not a constraint it apologizes for. (See reframe memo § 6 and pivot doc § 5.)
+
+---
+
+## 8. How CoBrain differs from the field (product framing)
+
+For the full analysis see `COMPETITIVE_LANDSCAPE.md`. In product terms, the thing no competitor combines is this whole sentence: a **non-technical owner-operator** runs their **whole company**, CoBrain **ingests the tools they already use** to **derive a durable brain**, runs continuous agents that **propose actions they approve with one tap**, and **learns from their edits**. Breadth players (Motion) have no learning brain. Learning claimants (Gooseworks, Ema) are GTM-only or enterprise. Open-source players (Paperclip) are developer substrate with no memory. The defensible product is the intersection, and specifically the edit-driven learning loop on top of an ingested company brain.

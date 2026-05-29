@@ -18,6 +18,11 @@ It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow
 | `planning/SELF_IMPROVING_COMPANY_PIVOT.md` | Architecture, keep-vs-rebuild, connection model, MVP, workstreams |
 | `planning/COMPETITIVE_LANDSCAPE.md` | Competitive field and the white space |
 | `planning/BUSINESS_ANGLES.md` | Business models, including the open-source angle |
+| `planning/PRODUCT_ROADMAP.md` | Versioned releases, success criteria, north-star metrics |
+| `planning/PRODUCT_SPEC.md` | Product details: user, principles, surfaces, MVP features |
+| `planning/GO_TO_MARKET.md` | Segments, positioning, pricing, launch |
+| `planning/BUSINESS_PLAN.md` | Revenue model, unit economics, break-even |
+| `planning/ERD.md` | Proposed (pre-code) core data model |
 
 ## Conventions
 

@@ -1,0 +1,183 @@
+# CoBrain Product Roadmap
+
+> Versioned release plan for CoBrain. Date: 2026-05-29.
+> Reads on top of `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (the what and the how: architecture, phases, MVP slices, connection model), `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), `planning/COMPETITIVE_LANDSCAPE.md` (where CoBrain sits), and `planning/BUSINESS_ANGLES.md` (the business model and sequencing). This document does not re-derive any of that. It sequences the build into versioned releases, sets success criteria, and names the north star. Where a claim is made, it points back to the source doc.
+
+---
+
+## Product vision
+
+CoBrain is the commoditized self-improving company OS for SMB owner-operators. The owner connects the tools their business already runs on, and CoBrain ingests that activity, derives a durable Company Brain (voice, policies, entities, history), and runs a continuous agent loop that proposes "here is what I noticed, here is what I would do, tap to approve." The owner approves with one tap, edits before approving, or rejects, and every one of those decisions is the training signal that teaches the workers their business specifically. The customer manages nothing: connections are ours to run (hybrid API plus browser-use), the lake is ours to hold (Postgres plus pgvector for the derived-durable zone, an ephemeral or governed raw buffer), and the loop runtime is ours to keep alive. This is the part of Blomfield's five-layer loop that Stafr never built, the learning layer, shipped out of the box for the tens of millions of owner-operators who will never hire an engineer to build it for themselves (see `SELF_IMPROVING_COMPANY_REFRAME.md` sections 1 and 7). The defensible wedge is the full intersection no competitor occupies today: non-technical owner-operator, whole-company, ingests the tools you already use, derives a durable brain, proposes one-tap actions, learns from your edits (see `COMPETITIVE_LANDSCAPE.md`).
+
+---
+
+## Release map
+
+The releases map directly onto the phases and MVP slices defined in `SELF_IMPROVING_COMPANY_PIVOT.md` sections 9 and 10. Nothing here invents new scope; it labels and sequences what those sections already specify.
+
+| Release | Maps to (pivot doc) | One-line goal |
+|---------|---------------------|---------------|
+| **v0.1** | Phase 0 (decisions, week 1, blocking) plus Phase 1 (foundation) | Settle the gating decisions, stand up the greenfield repo, lift the vault and Gmail connector, define the core abstractions |
+| **v0.5** | Phase 2 / MVP-1 | Prove the loop end to end on Gmail: unanswered-email insight, drafted reply, approve or edit, learn |
+| **v0.7** | Phase 3 / MVP-2 | Prove connection-scaling with one browser-use long-tail tool onboarded by a single login |
+| **v1.0** | Phase 4 | Breadth of insight types and sources (pulled by the connection-gap signal), harden the learning loop |
+
+Timeline language throughout is relative sequencing and rough week or month ranges. No calendar dates are asserted, consistent with the pivot doc, which dates its phases only as "week 1" and otherwise leaves sequencing relative.
+
+---
+
+## v0.1: Foundation and the gating decisions
+
+Maps to **Phase 0** (decisions, week 1, blocking) and **Phase 1** (foundation) of `SELF_IMPROVING_COMPANY_PIVOT.md` section 10. This release ships no owner-facing loop. It settles the blocking decisions and lays the infrastructure the loop needs.
+
+### Scope
+
+| Item | Detail | Source |
+|------|--------|--------|
+| Privacy posture decision | Settle derived-durable vs governed-raw. This gates the lake schema and the privacy-rule rewrite. The recommended default is derived-durable, raw-ephemeral. | Pivot section 5, section 10 Phase 0; Reframe section 3 Piece 2 |
+| Repo and store decisions | Confirm greenfield repo location, confirm Postgres plus pgvector for the derived zone. | Pivot section 10 Phase 0, section 2.2 |
+| Pick the proof targets | Choose the MVP-1 insight type and the MVP-2 browser-use proof tool. | Pivot section 10 Phase 0 |
+| Lift the vault | Lift `lib/vault/*` wholesale: Infisical in prod, AES-256-GCM dev fallback, `cred_<id>` convention, with its `Credential` metadata table. | Pivot section 3 (lift wholesale), section 10 Phase 1 |
+| Lift the Gmail connector | Lift `lib/communication/providers/gmail/*` plus `lib/email/oauth/*`: OAuth, token refresh, read, send, realtime watch plus webhook. First API connector, already done. | Pivot section 3, section 4a |
+| Recreate the inference chokepoint | Single legal entry point for inference, enforced by lint, with model routing by task. | Pivot section 2.6, section 3 |
+| Lean approval gate plus action ledger | Reimplement the approval-gate pattern (pause, create review item, resume idempotently) against the new proposal model. The ledger is the audit surface and the learning signal. Defer the SOC2-grade hash chain. | Pivot section 2.7, section 3 |
+| Define core abstractions | `Connector`, `Insight` / `Proposal`, `BrainFact` / derived entity, `LoopOrchestrator`, plus the lake schema. | Pivot section 6, section 10 Phase 1 |
+
+### Success criteria (the test that proves it works)
+
+- The privacy posture is recorded as a decision, and the lake schema reflects it. This is "the single most important thing to settle in week one" (Pivot section 5), so the release is not done until it is settled, not deferred.
+- The vault is operational in the greenfield repo: a credential round-trips through Infisical under the `cred_<id>` convention with no plaintext in the DB.
+- The Gmail connector authenticates a real account, reads a thread, and can send, all through the lifted OAuth path.
+- All model calls route through the single inference chokepoint, enforced by the lint rule (a direct provider import fails the build).
+- The `Connector`, `Insight` / `Proposal`, and `BrainFact` interfaces compile and the lake schema migrates clean.
+
+### Rough timeline
+
+Phase 0 decisions occupy week 1 and are blocking (Pivot section 10). Foundation work follows immediately. Target for v0.1 as a whole: roughly the first 3 to 5 weeks, front-loaded by the week-1 decision gate.
+
+---
+
+## v0.5: MVP-1, prove the loop on Gmail
+
+Maps to **Phase 2** and **MVP-1** of `SELF_IMPROVING_COMPANY_PIVOT.md` (section 9 MVP-1, section 10 Phase 2). Goal: close the entire loop once, end to end, on the source we already have.
+
+### Scope
+
+| Item | Detail | Source |
+|------|--------|--------|
+| Minimal lake, derived zone only | Skip a heavy raw store. Synthesize on ingest, keep breadcrumbs (provider plus external id plus permalink). | Pivot section 9 MVP-1, section 2.2 |
+| `LoopOrchestrator` plus reason and propose stages | The per-workspace continuous loop over the derived zone. Hybrid trigger model: a new-data event from ingestion wakes the loop, plus a periodic tick for time-based signals. Built on a durable step engine (Inngest recommended for the MVP). | Pivot section 2.3, section 6, section 10 Phase 2 |
+| One insight type end to end | "Unanswered customer email older than N hours" becomes a drafted reply in the owner's voice. | Pivot section 9 MVP-1, section 6 stage 4 |
+| Take-action card UI | A feed card: plain-English observation, proposed action drafted in the owner's voice, one tap to approve, edit before approving, or reject. Reuse the SideBySide discipline (source read-only, editable output, three interactions max). | Pivot section 7; Reframe section 3 Piece 3 |
+| First learning capture | Capture the approve or edit as the first learning signal. On owner approval of the mutation, write the inferred preference back to the brain (versioned, reversible). | Pivot section 8, section 9 MVP-1 |
+
+### Success criteria (the test that proves it works)
+
+This is the pivot doc's stated MVP-1 success test, verbatim in intent (Pivot section 9):
+
+- An unanswered email produces a card.
+- The owner edits the draft and approves.
+- The reply sends through the Gmail connector.
+- The edit measurably shifts the next draft (the learning signal lands in the brain and changes subsequent proposals).
+
+"If that feels good, the thesis is real" (Pivot section 9). The whole point of v0.5 is to reach that judgment.
+
+### Rough timeline
+
+Follows v0.1 directly. The loop runtime is "the hardest rebuild" (Pivot section 2.3), so expect this to be the longest single release: roughly 4 to 8 weeks after foundation lands.
+
+---
+
+## v0.7: MVP-2, prove connection-scaling with browser-use
+
+Maps to **Phase 3** and **MVP-2** of `SELF_IMPROVING_COMPANY_PIVOT.md` (section 9 MVP-2, section 10 Phase 3). Goal: prove that onboarding a new tool is configuration plus a one-time login, not an engineering project.
+
+### Scope
+
+| Item | Detail | Source |
+|------|--------|--------|
+| Generalize the `Connector` abstraction | Make API and browser-use sit behind one interface so the loop never knows which mechanism backs a connection. Adding a tool becomes a registry entry plus a one-time login, not a loop code change. | Pivot section 2.4, section 9 MVP-2 |
+| Browser-use session capture | Owner logs in once in a hosted/controlled session, clears their own 2FA, we snapshot `storageState` and encrypt it into the vault under `cred_<id>`. No raw passwords stored. | Pivot section 2.5, section 4b |
+| Vision-driven read/act agent plus sandboxing | A computer-use plus DOM-hybrid agent with a bounded action budget, one sandboxed browser context per workspace. Every mutating action routes through the approval gate; every action plus a screenshot lands in the action ledger. Managed remote-browser infra recommended (buy for MVP-2), interface kept provider-agnostic. | Pivot section 2.5, section 4b |
+| Per-connector resilience | A layout smoke-check flips the connection to `ACTION_REQUIRED` rather than acting blindly when the page no longer looks as expected. Periodic cadence only, never high-frequency. | Pivot section 2.5, section 4b |
+| Onboard one long-tail tool | Pick by: web UI (not native-only), owner operates their own account, low anti-bot risk. Never browser-drive a source with a sanctioned API. (Granola is a candidate as a source but is native-app-first; validate web-driveability before committing, otherwise choose another long-tail tool.) | Pivot section 9 MVP-2, section 4b |
+
+### Success criteria (the test that proves it works)
+
+This is the pivot doc's stated MVP-2 success test (Pivot section 9):
+
+- A tool CoBrain wrote zero API code for becomes a working source and action target.
+- It is onboarded by a one-time login alone.
+- The browser-use agent reads from it into the lake and executes an approved action against it, with the action and a screenshot recorded in the ledger.
+
+### Rough timeline
+
+Follows v0.5. Browser-use is greenfield (no existing infra in the repo) and is the second MVP workstream, explicitly after the loop is proven on Gmail (Pivot section 4b). Rough range: 4 to 6 weeks.
+
+---
+
+## v1.0: Breadth and depth, hardened learning
+
+Maps to **Phase 4** of `SELF_IMPROVING_COMPANY_PIVOT.md` section 10. Goal: grow the surface area of what CoBrain can notice and act on, with breadth pulled by real need rather than pushed speculatively.
+
+### Scope
+
+| Item | Detail | Source |
+|------|--------|--------|
+| More insight types | Beyond unanswered-email: cold leads, overdue invoices, repeat unanswered customer questions, reply-rate drops. Each is an observation, proposed action, rationale, confidence. | Pivot section 6 stage 3, section 10 Phase 4; Reframe section 3 Piece 3 |
+| More sources, pulled by the gap signal | Breadth growth is pulled by the connection-gap signal: "replies about invoices keep failing because no tool here can see invoices, connect your accounting tool." The browser-use model fills the gap without an engineering project. | Pivot section 8, section 10 Phase 4 |
+| Harden the learning loop | Brain updates, reasoning-context updates, and connection-gap signals all matured. Every mutation owner-approved, versioned, reversible. Detecting and surfacing the gap is in scope; full automatic tool synthesis stays out (see below). | Pivot section 8, section 10 Phase 4 |
+| Reintroduce heavier audit only as needed | Bring back the heavier audit machinery (the deferred hash chain) only when compliance demands it. | Pivot section 10 Phase 4, section 2.7 |
+| Cross-business structural meta-learning (foundation) | Begin learning from the structure of what works across the population, never from stored customer content, to lift the day-one baseline worker. This is the real flywheel. | Reframe section 4 |
+
+### Success criteria (the test that proves it works)
+
+- Multiple distinct insight types run concurrently in production for a real workspace, each producing approvable cards.
+- At least one new source is connected because the connection-gap signal surfaced the need (breadth was pulled, not pushed).
+- Across a workspace's history, edit magnitude trends down over time (the learning loop is measurably working; see metrics below).
+- Every brain and context mutation in the period is owner-approved, versioned, and reversible, with a working diff and revert.
+
+### Rough timeline
+
+Phase 4 is open-ended and continuous (Pivot section 10 describes it as ongoing "breadth plus depth"). Treat v1.0 as the threshold where multiple insight types and at least one gap-pulled source are live, roughly 2 to 4 months after v0.7, then continuous thereafter.
+
+---
+
+## North-star and metrics
+
+The north star is set by the reframe doc, which is explicit that for an SMB the headcount being replaced is the owner's own hours (Reframe section 5, "Burn tokens, not headcount").
+
+**North star: owner-hours removed, and decisions made without the owner in the loop.** Not "tokens per employee." We make money when workers burn tokens doing real work, so the alignment is to push more of the business through the loop rather than ration it (Reframe section 5; pricing per `BUSINESS_ANGLES.md` Angle 1).
+
+Supporting metrics, each tied to a thing the docs say must be true:
+
+| Metric | What it proves | Source |
+|--------|----------------|--------|
+| **Proposal acceptance rate** | The loop proposes things the owner actually wants. Approve, edit, reject is the supervision channel. | Pivot section 7; Reframe section 3 Piece 3 |
+| **Edit magnitude trending down** | The learning is working. If the brain is absorbing the owner's voice and preferences, the owner should need to edit less over time. This is the direct readout of the v0.5 and v1.0 learning success criteria. | Pivot section 8, section 9 MVP-1 |
+| **Time-to-first-value at onboarding** | The "manage nothing" promise holds. The owner connects tools and gets a useful, approvable card quickly. The brain is seeded at onboarding. | Reframe section 3 Piece 2; Pivot section 7 |
+| **Sources connected per workspace** | Breadth of signal, which mitigates the low-volume-per-business risk (richer signal even for a solo operator) and is the lever the connection-gap signal pulls. | Pivot section 11, section 8; Reframe section 6 |
+
+---
+
+## Explicitly out of scope (for now)
+
+These are deliberately deferred, each grounded in the source docs. Naming them protects the schedule and the trust posture.
+
+- **Full automatic tool synthesis.** Detecting and surfacing the connection gap is in scope and cheap; generating new tools end to end is too far and too risky for someone's livelihood (Pivot section 8; Reframe section 3 Piece 3).
+- **Multi-tenant cross-business content sharing.** Cross-business learning is structural and privacy-first (it learns from the shape of what works, never from stored customer content). Sharing customer content across businesses is never in scope (Reframe section 4; Pivot section 2.7).
+- **Enterprise compliance machinery.** The SOC2-grade two-phase hash-chain audit is deferred. The lean action ledger is the audit surface for the MVP; the heavier machinery returns only when compliance demands it (Pivot section 2.7, section 3, section 10 Phase 4).
+- **Governed-raw retention, until the privacy decision is made.** A full encrypted, per-tenant, retention-bounded raw store is an option, but it makes CoBrain a PII custodian with the security obligations that follow. It stays out until the Phase 0 posture decision is settled and, if chosen, formally rewrites the privacy rule (Pivot section 5; Reframe section 3 Piece 2).
+
+---
+
+## Gating dependency: the Phase 0 privacy posture decision
+
+The single hard prerequisite for the lake, and therefore for everything downstream of v0.1.
+
+A lake that durably holds communications collides head-on with the existing rule (`.claude/rules/database.md`) that forbids persisting provider message bodies, subjects, sender names, and message IDs. The vision and that rule cannot both be literally true (Reframe section 3 Piece 2; Pivot section 5). The posture must be chosen consciously before the lake schema is built:
+
+- **Default (recommended): derived-durable, raw-ephemeral.** Durably store only synthesized intelligence plus breadcrumbs. Preserves the trust posture, relaxes the rule minimally, still feeds learning.
+- **Option: governed raw retention.** Per-tenant, encrypted, retention-bounded, opt-in. Accepts that CoBrain becomes a PII custodian and requires formally rewriting the privacy rule with new security obligations.
+
+This decision "gates the lake schema and the privacy-rule rewrite" and is "the single most important thing to settle in week one" (Pivot section 5). Until it is settled, v0.1 cannot finalize the lake schema, and the governed-raw path stays out of scope (see above). It is listed first in Phase 0 of the pivot doc's workstream sequencing for exactly this reason (Pivot section 10).
