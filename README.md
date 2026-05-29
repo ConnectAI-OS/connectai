@@ -18,5 +18,6 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 - **`planning/GO_TO_MARKET.md`**: segments and beachhead, positioning and wedge, launch sequence, channels.
 - **`planning/BUSINESS_PLAN.md`**: business model (hosted subscription, specifics deferred), market, cost structure, risks.
 - **`planning/ERD.md`**: the proposed (pre-code) core data model derived from the architecture.
+- **`planning/ENGINEERING_ROADMAP.md`**: the granular engineering decision log, especially how heterogeneous data is diarized/synthesized into a brain with semantic and intent-based query patterns.
 
 CoBrain lifts hardened pieces (credential vault, the Gmail connector) from the existing Stafr codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.

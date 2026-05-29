@@ -22,6 +22,7 @@ It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow
 | `planning/GO_TO_MARKET.md` | Segments, positioning, launch |
 | `planning/BUSINESS_PLAN.md` | Business model (deferred), market, cost structure |
 | `planning/ERD.md` | Proposed (pre-code) core data model |
+| `planning/ENGINEERING_ROADMAP.md` | Granular engineering decisions: the brain pipeline (ingest, synthesize, intent query) |
 
 ## Conventions
 
