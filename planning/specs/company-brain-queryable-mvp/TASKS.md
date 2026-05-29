@@ -13,14 +13,15 @@ domain: product
 depends: []
 complexity: small
 reqs: [REQ-W2]
-owner: unassigned
-status: todo
+owner: founder
+status: done
 ---
-## TASK-1: Confirm the privacy posture (blocking, raw-retention zone only)
+## TASK-1: Confirm the privacy posture (RESOLVED)
 **What:** Decide derived-durable vs governed-raw for the episode raw-retention zone.
-**Why:** Gates only the episode raw-retention zone and the privacy-rule rewrite, not the vault/Gmail lift (TASK-3) or the derived schema (TASK-4 derived tables).
-**Definition of Done:** Posture recorded as a decision; the raw-retention zone can proceed.
-**Reference:** See `engineering.md` Q-4 and `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 5.
+**Why:** Gated only the episode raw-retention zone and the privacy-rule rewrite, not the vault/Gmail lift (TASK-3) or the derived schema (TASK-4 derived tables).
+**Resolution (founder, 2026-05-29):** Posture = **derived-durable, raw-ephemeral**. CoBrain durably stores only synthesized intelligence plus breadcrumbs; raw provider bodies are transient during ingest (the TTL-bounded raw zone) then dropped, and re-fetched live when needed. The governed-raw alternative is not adopted. The raw-retention zone can proceed.
+**Definition of Done:** Met. Posture recorded as a decision; raw-retention zone unblocked.
+**Reference:** See `engineering.md` Q-4 (RESOLVED), `planning/ERD.md` section 2 (RESOLVED banner), `INGESTION.md` section 1, and `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 5.
 
 ---
 id: TASK-2
@@ -55,18 +56,18 @@ status: todo
 ---
 id: TASK-4
 domain: engineering
-depends: [TASK-1]
+depends: []
 complexity: large
 reqs: [REQ-U2, REQ-U4, REQ-S3]
 owner: unassigned
-status: blocked
+status: todo
 ---
 ## TASK-4: Build the brain schema (episodes, bi-temporal facts, vector, edges)
-**What:** Episode log, bi-temporal fact store with supersession (deterministic key-match) and the additive defaulted `status` column, pgvector HNSW index pinned to dimension 1536, edge tables, all workspace-scoped. The derived schema does not wait on the privacy posture; only the episode raw-retention zone does.
+**What:** Canonical durable `Episode` plus the TTL-bounded ephemeral raw zone (derived-durable, raw-ephemeral), bi-temporal fact store with supersession (deterministic key-match) and the additive defaulted `status` column, separate chunk/embedding tables with a pgvector HNSW index pinned to dimension 1536, the authoritative-version procedural store, summaries, and the append-only integrity-hashed action ledger, all workspace-scoped.
 **Why:** The store every query hits, and the basis for temporal reflection.
-**Definition of Done:** Schema migrates clean on Postgres >= pgvector 0.8; bi-temporal columns (including `status`), breadcrumbs, and a pinned 1536 `vector` present.
-**Note on dependency:** The TASK-1 privacy posture blocks only the episode raw-retention zone of this schema, not the derived fact/entity/procedural tables; the derived schema can proceed in parallel.
-**Reference:** See `engineering.md` ADR-1, ADR-2, ADR-3, ADR-6.
+**Definition of Done:** Schema migrates clean on Postgres >= pgvector 0.8; the durable `Episode` plus ephemeral raw zone, bi-temporal columns (`valid_from`/`valid_to`, `ingested_at`/`expired_at`, including `status`), breadcrumbs, and a pinned 1536 `vector` are present.
+**Note on dependency:** The privacy posture is RESOLVED (TASK-1, derived-durable raw-ephemeral), so this task is no longer blocked on it. The schema now reflects the settled posture: a durable canonical `Episode` with non-sensitive metadata plus a breadcrumb, and a transient TTL-bounded raw zone dropped after synthesis.
+**Reference:** See `engineering.md` ADR-1, ADR-2, ADR-3, ADR-6; `planning/ERD.md` sections 4.6 to 4.16; `INGESTION.md`.
 
 ---
 id: TASK-5
@@ -324,7 +325,7 @@ status: blocked
 
 ```mermaid
 graph TD
-  TASK-1[TASK-1: privacy posture]
+  TASK-1[TASK-1: privacy posture RESOLVED]
   TASK-2[TASK-2: 2nd source + golden set]
   TASK-3[TASK-3: lift vault + Gmail]
   TASK-4[TASK-4: brain schema]
@@ -345,7 +346,6 @@ graph TD
   TASK-19[TASK-19: Slack connector]
   TASK-20[TASK-20: Granola connector]
 
-  TASK-1 --> TASK-4
   TASK-3 --> TASK-5
   TASK-4 --> TASK-5
   TASK-5 --> TASK-6

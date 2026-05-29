@@ -16,9 +16,9 @@ Build on the Stafr substrate (Approach A). Lift the credential vault and Gmail c
 "It already gets my business" within minutes of connecting, against a bounded recent window first while full history fills in behind it (freshness and coverage both visible). Every answer is grounded, cited, and freshness-stamped, and the system declines rather than fabricates when it cannot ground. Reflection ("what did this look like 3 months ago", "what changed this week") and procedural/policy lookups ("what is our refund policy", "how do we usually handle X") are expressible in plain language. Insight arrives by pull (the founder asks) or push (CoBrain proffers a read-only insight via a minimal scheduled pass). The founder can review, edit, and approve a drafted email send or calendar event, which then executes and is logged; nothing leaves or changes without an explicit approval. Stale or disconnected sources are visibly flagged, never presented as current.
 
 ## Open questions
-- Privacy posture (derived-durable vs governed-raw) is blocking, but gates only the episode raw-retention zone, not the vault/Gmail lift or the derived schema.
-- The golden query/temporal eval set (second source confirmed as Google Calendar).
-- Embedding model choice (dimension pinned at 1536 for the migration, revisable pre-launch) and the eval harness shape (RAGAS plus a deterministic intent/tenancy regression suite that tests the retrieval primitive directly).
+- Privacy posture is RESOLVED: derived-durable, raw-ephemeral (founder, 2026-05-29). Durably store only synthesized intelligence plus breadcrumbs; raw bodies are transient during ingest then dropped, and re-fetched live when needed. This unblocks the raw-retention zone.
+- The golden query/temporal eval set (second source confirmed as Google Calendar; launch ingestion set is Gmail plus Slack plus Granola, built Gmail and Calendar first, then Slack, then Granola).
+- Embedding model: default pinned at a strong general embedding, 1536 dimensions, pgvector `vector`, benchmarked before launch. Eval harness shape is settled in `retrieval-tools-and-eval.md` and `engineering.md` Q-2: RAGAS-style context-recall and faithfulness tracked, with intent-routing accuracy and zero-cross-workspace as the hard gates.
 
 ## Domain documents
 - [Product](product.md), owner: product

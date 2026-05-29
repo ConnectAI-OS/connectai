@@ -122,10 +122,10 @@ These security requirements derive from `security-review.md`; see it for the ful
 
 ## Open Questions
 
-- **Q-1:** Embedding model choice, blocking: no, owner: eng. The schema migration pins a default dimension of 1536 (pgvector `vector`), revisable pre-launch (ADR-6).
-- **Q-2:** Eval harness shape: RAGAS for answer quality plus a deterministic intent-routing/tenancy regression suite that tests the retrieval primitive directly, blocking: no, owner: eng.
-- **Q-3:** The second MVP API source is Google Calendar (decided). Slack and Granola are then added as first-class API connectors to reach the GTM ingestion goal (Granola plus Slack plus Gmail). Google Drive and SharePoint are the on-deck document stores covered post-MVP-0 by browser-use connectors (browser agents), not custom API integrations. Blocking: no, owner: product + eng.
-- **Q-4:** Privacy posture confirmation (derived-durable vs governed-raw) gates only the episode raw-retention zone, not the vault/Gmail lift or the derived schema, blocking: yes (for the raw zone), owner: founder.
+- **Q-1 (RESOLVED, pinned default):** Embedding model. The default is a strong general embedding at **1536 dimensions** (pgvector `vector` type), pinned for the schema migration so it does not block, with an HNSW index. The specific model is benchmarked before launch; a model change is detectable via the stored `model` field and re-indexable without a structural migration (ADR-6; ERD.md section 4.9). Owner: eng.
+- **Q-2:** Eval harness. The canonical home for the retrieval-tool vocabulary and the eval design is `retrieval-tools-and-eval.md`; see it for the full harness. Shape: RAGAS-style context-recall and faithfulness for answer quality, plus a deterministic intent-routing and tenancy regression suite that tests the retrieval primitive directly. **Gating bars (hard gates):** intent-routing accuracy and zero-cross-workspace results must pass on every build. **Tracked but not gating:** context-recall and faithfulness are measured and trended, not merge-blocking. Blocking: no, owner: eng.
+- **Q-3 (DECIDED):** The launch ingestion set is **Gmail + Slack + Granola** as first-class API connectors (the GTM goal), with **Google Calendar** as the second source. **Build order: Gmail + Calendar first, then Slack, then Granola.** Google Drive and SharePoint are the on-deck document stores covered post-MVP-0 by browser-use connectors (browser agents), not custom API integrations. See `INGESTION.md` for per-source design. Blocking: no, owner: product + eng.
+- **Q-4 (RESOLVED):** Privacy posture is **derived-durable, raw-ephemeral** (founder decision, 2026-05-29). CoBrain durably stores only synthesized intelligence plus breadcrumbs; raw provider bodies are transient during ingest (the TTL-bounded raw zone) then dropped, and re-fetched live when needed. The governed-raw alternative is not adopted. This resolves the previously blocking Phase-0 raw-retention item; the raw-retention zone can proceed (ERD.md section 2; INGESTION.md section 1; TASK-1). Owner: founder.
 
 ---
 
@@ -134,4 +134,6 @@ These security requirements derive from `security-review.md`; see it for the ful
 - **Product Requirements:** `product.md`
 - **Design Brief:** `design-brief.md`
 - **Tasks:** `TASKS.md`
+- **Ingestion design (per-source episode mapping, re-sync, cold-start):** `INGESTION.md`
+- **Data model:** `planning/ERD.md`
 - **Full decision log:** `planning/ENGINEERING_ROADMAP.md`, `planning/SELF_IMPROVING_COMPANY_PIVOT.md`

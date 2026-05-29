@@ -1,0 +1,167 @@
+# Ingestion Design: CoBrain MVP-0, per-source episode mapping and re-sync
+
+> **Status: PROPOSED. Pre-code. Companion to `engineering.md` (the MVP-0 ADRs and TRs) and `../../ERD.md` (the canonical `Episode` model and the derived brain).** Nothing here is committed. Treat mappings as intent.
+>
+> Date: 2026-05-29.
+
+This document is the per-source ingestion design for MVP-0. It specifies how each connected source maps onto the canonical `Episode` (ERD.md section 4.6), what synthesis derives durably versus drops under the resolved privacy posture, the scheduled re-sync cadence, and the cold-start behavior that delivers a first grounded answer within minutes. It closes with the synthesis cost controls that bound spend across all sources.
+
+---
+
+## 1. Settled context this design assumes
+
+- **Privacy posture (RESOLVED): derived-durable, raw-ephemeral** (founder, 2026-05-29; engineering.md Q-4; ERD.md section 2). Durably store only synthesized intelligence plus breadcrumbs. Raw provider bodies are transient during ingest (the `EpisodeRaw` zone, TTL-bounded), then dropped, and re-fetched live when needed. This resolves the previously blocking Phase-0 item.
+- **Single privileged user per workspace** (engineering.md SR-3). All retrieval runs with that one user's visibility; source-ACL-aware multi-user retrieval is post-MVP. This shapes the Slack design (DMs/private channels, section 3).
+- **Launch ingestion set: Gmail + Slack + Granola as first-class API connectors** (the GTM goal), with Google Calendar as the second source built immediately after Gmail. **Build order: Gmail + Calendar first, then Slack, then Granola.** Google Drive + SharePoint are on deck via browser-use connectors, post-MVP-0 (engineering.md Q-3; TASKS.md TASK-19, TASK-20).
+- **Two-zone ingestion** (engineering.md ADR-1; ERD.md sections 4.6, 4.7): every source maps to a durable canonical `Episode` (non-sensitive metadata + breadcrumb) plus a transient `EpisodeRaw` (the raw payload, TTL, dropped after synthesis).
+- **Scheduled re-sync, not real-time** (engineering.md ADR-5). The brain serves data as of the last completed sync, with freshness and coverage exposed.
+- **Cold-start: bounded recent window first, async backfill** (engineering.md ADR-7). First grounded answer within minutes against a recent window; full history fills in behind it.
+- **Synthesis is shared, not per-source.** Every source's `Episode` rows flow through one synthesis pipeline (extract, resolve, atomic bi-temporal facts, summaries, chunk + embed). A new source produces more episodes, not a new pipeline (TASKS.md TASK-6).
+
+---
+
+## 2. Ingestion pipeline shape (shared across sources)
+
+Each source connector does the same five steps; only the read-shape differs.
+
+1. **Read** the source via the connector (`API` for MVP-0 sources), bounded by the sync cursor (incremental) or the cold-start window (first sync).
+2. **Map** each source unit to a canonical `Episode` row (durable, non-sensitive metadata + breadcrumb) and write the raw payload to the transient `EpisodeRaw` zone (object storage, TTL).
+3. **Synthesize** from `EpisodeRaw`: extract atomic facts, resolve entities, produce summaries, derive chunks, embed chunks (ERD.md sections 4.8 to 4.13). All durable outputs are derived text, never verbatim raw bodies.
+4. **Drop** the raw payload: once synthesis completes, mark `EpisodeRaw.synthesizedAt` and let the TTL lifecycle delete it (raw-ephemeral). The durable `Episode` keeps only the breadcrumb.
+5. **Advance** the sync cursor (`Connection.syncCursor`) and stamp `Connection.lastSyncAt` plus `Connection.coverageWindowStart`.
+
+What is derived durably (all sources): atomic bi-temporal `BrainFact` rows, resolved `DerivedEntity` rows, `Summary` rows (episode/entity/cluster), `Chunk` + `Embedding` for retrieval, `ProceduralRecord` rows where a policy/procedure is stated, and a breadcrumb on every one. What is dropped (all sources): the raw body, subject/snippet/preview, sender/participant display names and addresses, and the provider message ids beyond the breadcrumb's `externalId` (ERD.md section 2; .claude/rules/database.md sensitive fields).
+
+---
+
+## 3. Per-source design
+
+### 3.1 Gmail (build first)
+
+**Connector:** lifted from the Stafr substrate (OAuth, token refresh, read, send, watch); engineering.md TASK-3, Approach.
+
+**Canonical Episode mapping.** One Gmail **thread** maps to one `Episode` of `kind = EMAIL_THREAD`. The thread is the unit, not the individual message: a thread is the conversational episode, and threading it keeps a reply in context with what it answers.
+- `externalId` = Gmail thread id (`gmail.threadId`).
+- `occurredAt` = latest message time in the thread (valid-time anchor); the synthesis pass also records per-message times into facts for finer temporal queries.
+- `participantsHash` = stable hashed handles of the thread participants (for entity resolution), never display names or addresses.
+- `breadcrumb` = `{ provider: "gmail", externalId: threadId, permalink: gmail-thread-url }`.
+
+**Threading.** Messages are grouped by Gmail's `threadId`; replies, forwards, and quoted history within a thread fold into the one episode. A new message on an existing thread re-opens that episode for incremental synthesis (it does not create a new episode), so the brain sees the conversation evolve.
+
+**Derived vs dropped.** Derived durably: who corresponds with whom (resolved into `DerivedEntity` of `kind = PERSON` / `CUSTOMER` / `LEAD`), the substance of the exchange as atomic facts and an episode summary, any stated policy ("our refund window is 30 days") into a `ProceduralRecord`, and chunks/embeddings over the derived text. Dropped after synthesis: the raw message bodies, subjects, snippets, sender display names, and the per-message provider ids. The breadcrumb permits a live re-fetch when an agent needs the original.
+
+**Send action (MVP-0 small action proof).** Gmail send is one of the two bounded actions (engineering.md ADR-8, TR-9; ERD.md section 4.15). A drafted reply is approval-gated, executed via the connector's send on approval, and written append-only to the action ledger with a redacted body sentinel (never the real body) and an attributable approver (ERD.md section 4.16; SR-9).
+
+**Re-sync cadence.** Scheduled incremental re-sync (engineering.md ADR-5, TR-4) using Gmail's `historyId` as the `syncCursor`: each tick fetches only the history delta since the last cursor, touching only changed threads. Default cadence is a frequent poll for the recent window (for example every 15 minutes) and a less frequent full-coverage reconcile (for example daily) to catch any history gaps. Cadence is a tunable, not a contract.
+
+**Cold-start.** On connect, ingest and synthesize a bounded recent window first (for example the last N days of threads), compute the first grounded answer against that window within minutes (engineering.md ADR-7, TR-8), then backfill the full accessible mailbox asynchronously. `Connection.coverageWindowStart` records how far back the brain has synthesized; the UI surfaces both freshness (`lastSyncAt`) and coverage (the window so far), expanding as the backfill completes.
+
+### 3.2 Google Calendar (build first, alongside Gmail)
+
+**Connector:** new API connector (OAuth, refresh, read events, create/update event); engineering.md TASK-16. Also the connector the small action path writes events through.
+
+**Canonical Episode mapping.** One calendar **event** maps to one `Episode` of `kind = CALENDAR_EVENT`.
+- `externalId` = the event id.
+- `occurredAt` = the event start time (valid-time anchor).
+- `participantsHash` = hashed attendee handles, never display names or addresses.
+- `breadcrumb` = `{ provider: "google_calendar", externalId: eventId, permalink: event-html-link }`.
+
+**Derived vs dropped.** Derived durably: meetings as episodes (who met, when, recurring patterns), attendees resolved into `DerivedEntity` rows (and cross-resolved with Gmail correspondents and Granola speakers, section 4), and a short episode summary. Dropped after synthesis: raw event descriptions/notes bodies and attendee display names/addresses, kept only as breadcrumbs.
+
+**Create/update action target (MVP-0 small action proof).** Calendar create/update is the second of the two bounded actions (engineering.md ADR-8, TR-9). A drafted event (create or update) is approval-gated, executed on approval, and written append-only to the action ledger with an attributable approver.
+
+**Re-sync cadence.** Scheduled incremental re-sync using Calendar's sync token as the `syncCursor` (changed-events-only delta). Default cadence aligns with Gmail (frequent recent poll, daily reconcile).
+
+**Cold-start.** Bounded recent window first (upcoming plus recent past events), first answer within minutes, then backfill older history asynchronously, surfacing freshness and coverage like Gmail.
+
+### 3.3 Slack (build second)
+
+**Connector:** new API connector (OAuth, token refresh, read messages and threads); engineering.md TASK-19. Reuses the shared ingestion and synthesis pipeline.
+
+**Canonical Episode mapping.** A Slack **channel thread** maps to one `Episode` of `kind = CHAT_THREAD`; a non-threaded channel run of messages is bucketed into a time-windowed episode so the channel does not become one unbounded episode.
+- `externalId` = `channelId + ":" + threadTs` (or `channelId + ":" + windowStartTs` for non-threaded buckets).
+- `occurredAt` = the thread's latest message ts (valid-time anchor).
+- `participantsHash` = hashed member handles, never display names.
+- `breadcrumb` = `{ provider: "slack", externalId, permalink: slack-archive-link }`.
+
+**Threading.** Slack's `thread_ts` groups a reply chain into one episode (the same thread-as-episode model as Gmail). A new reply on an existing thread re-opens that episode for incremental synthesis.
+
+**DMs and private channels under the single-user boundary (SR-3).** MVP-0 assumes a single privileged user per workspace and is not source-ACL-aware (engineering.md SR-3). Ingestion is therefore scoped to what that one privileged user is entitled to see, and only that. The default launch scope is **public channels the user belongs to**; DMs and private channels are **opt-in per connection** (via `Connection.config` channel/scope allowlist) and, when included, are ingested under that single user's own access only. Because there is no per-recipient ACL filtering at retrieval yet, the system must never blend another member's private visibility into the one user's answers; multi-user, ACL-aware ingestion of DMs/private channels is gated behind source-ACL-aware retrieval (SR-3) and is post-MVP. As with every source, raw message bodies and display names are dropped after synthesis; only derived knowledge plus breadcrumbs persist.
+
+**Derived vs dropped.** Derived durably: decisions, commitments, and patterns stated in channels as atomic facts; people resolved into `DerivedEntity` rows and cross-resolved with email/calendar/meeting identities (section 4); stated policies into `ProceduralRecord`; channel/topic cluster summaries. Dropped after synthesis: raw message text, attachments, and member display names, kept only as breadcrumbs.
+
+**Re-sync cadence.** Scheduled incremental re-sync using each channel's latest ingested `ts` as the per-channel `syncCursor`, fetching only newer messages. Default cadence matches the recent-poll / daily-reconcile pattern; high-traffic channels can carry a tighter poll via `Connection.config`.
+
+**Cold-start.** Bounded recent window first (recent messages in the in-scope channels), first answer within minutes, then backfill older channel history asynchronously, surfacing freshness and coverage.
+
+### 3.4 Granola (build third)
+
+**Connector:** new API connector (auth plus token refresh, read speaker-attributed meeting transcripts); engineering.md TASK-20. Meeting transcripts are the office-hours signal that regenerates the brain (ENGINEERING_ROADMAP.md ED-4).
+
+**Canonical Episode mapping.** One Granola **meeting transcript** maps to one `Episode` of `kind = MEETING_TRANSCRIPT`.
+- `externalId` = the meeting/transcript id.
+- `occurredAt` = the meeting time (valid-time anchor).
+- `participantsHash` = hashed speaker handles from the provider's diarization, never display names.
+- `breadcrumb` = `{ provider: "granola", externalId: meetingId, permalink: granola-note-link }`.
+
+**Consume the provider's speaker diarization (do not re-run it).** Granola supplies speaker-attributed turns. The pipeline **consumes that diarization as-is** and does not re-run its own. Each diarized speaker is **mapped to a resolved `DerivedEntity`** (a `PERSON`): the speaker label/handle resolves, deterministically where a key exists and via cascading resolution otherwise, to the same person entity used by Gmail correspondents, Calendar attendees, and Slack members (section 4). This is what lets "what did Maya commit to in last week's call" join across the meeting transcript and the email follow-up.
+
+**Derived vs dropped.** Derived durably: who said what was decided/committed (as atomic facts attributed to the resolved speaker entity), the meeting summary, action items and decisions, stated policies into `ProceduralRecord`, and chunks/embeddings over the derived statements. Dropped after synthesis: the raw verbatim transcript text and any raw speaker display names, kept only as breadcrumbs for live re-fetch.
+
+**Re-sync cadence.** Scheduled incremental re-sync using a Granola sync token / latest-meeting cursor as the `syncCursor`. Meetings are bursty and discrete; a periodic poll (for example hourly, plus a daily reconcile) is sufficient since a transcript appears once and is then stable.
+
+**Cold-start.** Bounded recent window first (recent meetings), first answer within minutes, then backfill older meeting history asynchronously, surfacing freshness and coverage.
+
+### 3.5 Google Drive and SharePoint (ON DECK, post-MVP-0, browser-use)
+
+> **On deck, not in MVP-0.** Drive and SharePoint are document stores covered by **browser-use connectors** (browser agents), not custom API integrations, and they land with the browser-use slice after MVP-1 (engineering.md Q-3; TASKS.md "On deck" note). No API connector task exists for them. This section records the intended design so the connector abstraction and the security envelope are settled ahead of build.
+
+**One-time session-capture flow to the vault.** The owner performs a one-time login in a controlled browser context; the captured `storageState` (cookies + local storage) is encrypted into the vault under `cred_<id>` as a `BROWSER_STORAGE_STATE` `ConnectionSession` (ERD.md section 4.5). The DB holds only the vault key, never the session (engineering.md SR-6; CLAUDE.md no-secrets rule). Sessions get short retention with forced re-auth.
+
+**Sandbox.** One sandboxed, network-isolated browser context per workspace (engineering.md SR-6). The browser agent runs the captured session inside that sandbox; contexts are not shared across workspaces.
+
+**Read loop.** The browser agent navigates the document store using the captured session, reading document content into the same two-zone ingestion model: each document maps to an `Episode` of `kind = DOCUMENT` (durable metadata + breadcrumb), the raw document body lands in the transient `EpisodeRaw` zone, synthesis derives facts/summaries/chunks, and the raw body is dropped. Browser acts (if any) write an `ActionLedgerEntry` with a `screenshotRef` (ERD.md section 4.16).
+
+**SSRF egress filtering (SR-7).** Both the browser agent and any live breadcrumb re-fetch enforce SSRF egress filtering: block private IP ranges and cloud metadata endpoints, and allowlist the provider domains (engineering.md SR-7; security-review.md). Any URL the agent or a re-fetch would hit is checked against the allowlist and the private-range/metadata denylist before the request leaves.
+
+---
+
+## 4. Entity resolution across sources
+
+Resolution turns per-source identities into shared `DerivedEntity` rows so a query can join an email correspondent, a calendar attendee, a Slack member, and a Granola speaker into one person (ERD.md section 4.10; TASKS.md TASK-6).
+
+- **Deterministic keys first.** Where a stable key exists (a shared email handle, a workspace member id), resolve deterministically on it.
+- **Cascading resolution otherwise.** Fall back to hashed-handle and name-derived matching with a confidence threshold; ambiguous matches stay separate rather than over-merging.
+- **Granola speakers map to resolved entities.** The provider's diarized speaker labels resolve into the same `PERSON` entities the other sources use (section 3.4). This cross-source identity is the join key for "across email and the call" questions.
+- **Append-and-supersede.** A better resolution supersedes the prior `DerivedEntity` version (deterministic key-match on `entityKey`); the chain is the reversible history (ERD.md section 4.10, ADR-3).
+
+---
+
+## 5. Synthesis cost controls
+
+Synthesis runs an LLM extraction per episode, so a large mailbox or a busy Slack can run up cost. These controls bound it (engineering.md Technical Risks; ERD.md section 4.1).
+
+- **Per-workspace synthesis budget.** Each workspace carries an optional daily synthesis token/cost ceiling (`Workspace.dailySynthesisBudget`, plus the broader `Workspace.tokenBudget`; ERD.md section 4.1). When a workspace hits its ceiling, synthesis defers the remaining backlog to the next window rather than overspending; the query path still serves what is already synthesized, with coverage surfaced.
+- **Bounded window first, backfill throttled.** Cold-start synthesizes only the recent window (engineering.md ADR-7), so the expensive full-history pass is async and throttled, not a connect-time spike. The backfill runs at a rate-limited drip under the daily budget.
+- **Incremental, changed-only synthesis.** Scheduled re-sync touches only changed episodes via the per-source `syncCursor` (engineering.md TR-4); unchanged episodes are never re-synthesized. Re-opening a thread re-synthesizes only that thread.
+- **Per-source poll rate limits.** Each connector's re-sync cadence (section 3) is rate-limited and respects provider API quotas; high-traffic sources (Slack) carry tighter polls only where configured, not globally.
+- **Batched extraction.** Synthesis batches episodes into extraction calls where the source shape allows, amortizing per-call overhead.
+- **Idempotent synthesis.** Synthesis keys off `Episode.synthesizedAt` and the supersession chain, so a retried or replayed pass does not double-derive facts or double-spend.
+
+---
+
+## 6. Freshness and coverage (exposed on every source)
+
+Every source exposes two signals the answer surface must carry (engineering.md ADR-5, ADR-7, TR-5, TR-8):
+
+- **Freshness:** `Connection.lastSyncAt`, the "as of" timestamp of the last completed re-sync. Stale or disconnected sources flip to `ACTION_REQUIRED` (ERD.md section 4.4; engineering.md TR-6) and their data is flagged stale, never presented as current.
+- **Coverage:** `Connection.coverageWindowStart`, how far back the brain has synthesized so far, expanding as the async backfill completes. The first answer carries a coverage indicator, not just freshness, until the backfill finishes.
+
+---
+
+## 7. Cross-references
+
+- **Data model:** `../../ERD.md` (canonical `Episode` section 4.6, `EpisodeRaw` section 4.7, derived brain sections 4.8 to 4.13, action ledger section 4.16).
+- **Engineering ADRs/TRs/SRs:** `engineering.md` (ADR-1 two-layer store, ADR-5 scheduled re-sync, ADR-6 hybrid retrieval + 1536 embedding, ADR-7 cold-start, ADR-8 small action path; TR-4, TR-8; SR-3, SR-6, SR-7, SR-9; Q-3, Q-4).
+- **Tasks:** `TASKS.md` (TASK-3 lift Gmail, TASK-5 ingest + re-sync, TASK-6 synthesis, TASK-16 Calendar, TASK-19 Slack, TASK-20 Granola, plus the on-deck Drive/SharePoint note).
+- **Architecture rationale:** `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (section 2 connector abstraction, section 5 data lake), `planning/ENGINEERING_ROADMAP.md` (ED-4 meeting signal).
