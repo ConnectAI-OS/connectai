@@ -43,6 +43,7 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 - REQ-S2: While a connection is in an action-required state (expired session or failed auth), the system shall mark that source's data as stale and prompt reconnection, answering from last-synced data with a staleness flag rather than presenting it as current.
 - REQ-S3: While answering any query, the system shall scope all retrieval to the requesting workspace.
 - REQ-S4: While serving an answer, the system shall expose data freshness (the "as of" timestamp or last sync).
+- REQ-S5: While operating in MVP-0, the system shall assume a single privileged user per workspace; multi-user access (with source-ACL filtering of retrieval) is out of MVP-0 scope and is a prerequisite before more than one user queries a workspace.
 
 ### Optional
 - REQ-O1: Where a source exposes a sanctioned API, the system shall use an API connector (MVP); where it does not, the system shall use a browser-use connector (post-MVP).
@@ -75,6 +76,7 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 - General actioning across all connected tools (the full take-action loop). MVP-1.
 - The edit-driven learning loop that updates the brain from approvals and edits. MVP-1.
 - Browser-use connectors for the long tail, including the on-deck document stores Google Drive and SharePoint (covered by browser agents, not custom API integrations). The slice after MVP-1.
+- Multi-user access within a workspace. MVP-0 assumes a single privileged user per workspace (the founder); enabling more than one user requires source-ACL-aware retrieval so the brain does not flatten source-system permissions. Deferred until that filtering exists.
 
 ## Acceptance Criteria
 

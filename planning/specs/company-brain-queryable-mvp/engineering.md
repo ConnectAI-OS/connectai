@@ -91,6 +91,22 @@ _Lightweight ADRs. The full decision log is `planning/ENGINEERING_ROADMAP.md`; t
 - **TR-8:** On connect, the system shall synthesize a bounded recent window first and serve a first grounded answer within minutes, then backfill full history asynchronously, surfacing both freshness and coverage, traces to REQ-E1, REQ-S4.
 - **TR-9:** The small action path shall execute a Gmail send or a Calendar create/update only after explicit owner approval and shall write each execution to the action ledger, traces to REQ-U6, REQ-E5, REQ-O5.
 
+## Security requirements
+
+_These requirements fold the threat-model mitigations into the build. Source and per-finding detail: `security-review.md`._
+
+- **SR-1:** `workspaceId` shall be runtime-bound from the authenticated session and shall never be a model-settable tool argument (CRITICAL).
+- **SR-2:** The retrieval primitive (hybrid search) shall take `workspaceId` as a non-optional argument and filter at the index query (default-deny); the tenancy regression suite shall test the primitive directly (CRITICAL).
+- **SR-3:** MVP-0 assumes a single privileged user per workspace; source-ACL-aware retrieval is required before multi-user access.
+- **SR-4:** All ingested content shall be treated as untrusted data, not instructions; every external action shall pass the approval gate (the gate is the action boundary and is enforced server-side, never only in the UI).
+- **SR-5:** Brain-poisoning controls: provenance on every fact; procedural/policy facts require owner confirmation (status defaulted to require confirmation) before being treated as authoritative; supersession limited to same-source/high-confidence matches.
+- **SR-6:** Captured browser sessions and credentials shall live only in the vault, encrypted, never in the DB or logs; short retention with forced re-auth; one sandboxed, network-isolated browser context per workspace.
+- **SR-7:** SSRF egress filtering for browser agents and live breadcrumb re-fetch: block private IP ranges and cloud metadata endpoints; allowlist provider domains.
+- **SR-8:** Third-party services that see content (reranker, inference, managed browser, durable-step engine) require data-processing agreements and no-retention modes; document the egress map.
+- **SR-9:** The action ledger shall be append-only and integrity-checkable (per-row hash) with attributable approvals; logging records action metadata and redacted references, never comms bodies.
+
+These security requirements derive from `security-review.md`; see it for the full threat analysis and per-finding rationale.
+
 ## Dependencies and Risks
 
 **External Dependencies:**
