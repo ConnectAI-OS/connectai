@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>CoBrain - VC Pitch Deck</title>
+    <link rel="stylesheet" href="./deck.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="mark">C</span> CoBrain / VC Deck</div>
+      <nav class="nav" aria-label="Deck controls">
+        <a href="./index.html">Index</a>
+        <a href="./main.md">Source</a>
+        <button type="button" data-prev>Prev</button>
+        <span class="counter"><span data-current>1</span>/<span data-total>14</span></span>
+        <button type="button" data-next>Next</button>
+      </nav>
+    </header>
+
+    <main class="deck">
+      <section class="slide cover">
+        <p class="version">Raising a pre-seed round</p>
+        <div class="title-lockup">
+          <p class="kicker">CoBrain</p>
+          <h1>The single setup-and-agent layer that makes your whole business queryable and actionable by an agent.</h1>
+          <p class="lead">CoBrain connects the tools a company already uses, derives a durable company brain from them, proposes the next action, and executes approved work through an agent loop. Connections, records, transcripts, emails, sales actions, playbooks, and docs, unified into one brain the agent acts on.</p>
+        </div>
+        <p class="small">Pre-users, pre-revenue. The goal of this round is to prove one self-improving company loop end to end.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">The thesis</p>
+        <h2>Do not bolt AI onto the Roman legion. Build the company as a self-improving loop, and commoditize it.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">Blomfield's argument: most companies are organized like a Roman legion, nested hierarchies where humans are the conduit for information up and down. Do not bolt AI onto that (copilots, +20-30%, a more powerful engine on the old machine). Reimagine the company as recursive, self-improving loops. The decisive moment is the learning layer that watches what worked and what failed and regenerates itself so the same task succeeds tomorrow.</p>
+          </div>
+          <div class="grid cols-2">
+            <div class="card"><h3>YC built it by hand</h3><p>Engineers wrote the monitoring agent and merged the PRs into their own codebase.</p></div>
+            <div class="card"><h3>The AI-native founder wants it</h3><p>The founder who saw this talk will not stand up a platform team to build a learning loop.</p></div>
+            <div class="card dark"><h3>CoBrain commoditizes it</h3><p>The engineer-who-improves-the-system, shipped out of the box.</p></div>
+            <div class="card"><h3>Generalizes to any company</h3><p>A salon, a three-person agency, a plumber: the broad market that will never write a skill file.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">The missing layer</p>
+        <h2>A self-improving loop has five layers. The market shipped four. The fifth is the whole game.</h2>
+        <div class="matrix">
+          <div class="head">Layer</div><div class="head">What it does</div><div class="head">State of the market</div><div class="head">Why it matters</div>
+          <div>1. Sensor</div><div>Emails, tickets, cancellations, code changes, telemetry</div><div>Shipped</div><div>The loop sees the business</div>
+          <div>2. Policy</div><div>What it can do, what needs permission, what is logged</div><div>Shipped</div><div>Autonomy stays governed</div>
+          <div>3. Tools</div><div>Deterministic APIs: query the DB, read the calendar</div><div>Shipped</div><div>The loop can act</div>
+          <div>4. Quality gate</div><div>Evals, safety filters, human review for high-risk</div><div>Shipped</div><div>The loop is trustworthy</div>
+          <div>5. Learning</div><div>Sees where it fails, regenerates, loops back</div><div>Missing</div><div>The company gets better at <em>your</em> business</div>
+        </div>
+        <p class="footnote">The proof of layer five: a monitoring agent watches every query, sees one fail, asks what would have fixed it (a tool, a skills file, a database view, an index), writes the code overnight, and opens a merge request an agent reviews and deploys. The same query succeeds next morning. The company improves while you sleep. Breadth without that is a faster sidekick (+20-30%), not a self-improving company.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Solution</p>
+        <h2>CoBrain is a managed self-improving company OS. The customer manages nothing.</h2>
+        <div class="flow">
+          <div class="step"><span class="num">1</span><h3>Connect</h3><p>Authorize the tools the business already uses.</p></div>
+          <div class="step"><span class="num">2</span><h3>Derive</h3><p>Make the company legible: diarize and synthesize the activity into the Company Brain. If it was not recorded, it did not happen to the AI.</p></div>
+          <div class="step"><span class="num">3</span><h3>Notice</h3><p>Find cold leads, overdue work, and missed replies.</p></div>
+          <div class="step"><span class="num">4</span><h3>Propose</h3><p>Draft the next action in the owner's voice.</p></div>
+          <div class="step"><span class="num">5</span><h3>Learn</h3><p>The one-tap approve or edit teaches the brain.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Product</p>
+        <h2>The daily surface is not a dashboard. It is a take-action feed.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">The owner opens CoBrain and sees: what we noticed, what we recommend, why, and what happens if approved. One tap to act, edit before approving, or reject.</p>
+            <div class="tag-row">
+              <span class="tag">Approve</span>
+              <span class="tag">Edit</span>
+              <span class="tag">Reject</span>
+              <span class="tag">Explain</span>
+            </div>
+          </div>
+          <div class="quote">
+            <h3>Example card</h3>
+            <p>"Three leads went cold while you were on a job. I drafted re-engagement replies in your voice, using the Tuesday-slot rule from your brain. Approve to send."</p>
+            <p class="small">Action: review and send 3 drafts. Improvement captured: the edit the owner makes before approving teaches the worker their voice and updates the brain.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Connections</p>
+        <h2>Browser-use covers the long tail, so onboarding a tool is a login, not an engineering project.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>API connectors where they exist</h3><p>First-class APIs for high-volume, well-API'd systems like Gmail, lifted from the existing Stafr codebase.</p></div>
+          <div class="card"><h3>Browser agents for the long tail</h3><p>A secured browser-use agent operates the niche scheduler or web tool the way the owner would.</p></div>
+          <div class="card"><h3>No integration treadmill</h3><p>One <code>Connector</code> interface, two mechanisms behind it. A new tool is configuration plus a one-time login.</p></div>
+        </div>
+        <p class="footnote">The answer to "how do you integrate with everything?" is: we do not need to start there.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Trust and privacy</p>
+        <h2>Autonomy is earned, visible, and governed. Privacy is a marketed feature, not an apology.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Human at the edge</h3><p>The brain sits in the middle with all the data, emails, DMs, and knowhow; humans sit at the edge where intelligence meets reality, novel situations, and high-stakes calls. The approval gate is that edge: high-impact actions need a tap before anything external happens.</p></div>
+          <div class="card"><h3>Session vault</h3><p>The owner logs in once; CoBrain stores the session securely (vault lifted from Stafr), never raw passwords.</p></div>
+          <div class="card"><h3>Action ledger</h3><p>Every approved action records what happened, why, and the outcome.</p></div>
+          <div class="card"><h3>Derived-durable brain</h3><p>We store synthesized intelligence and breadcrumbs, not a permanent archive of every private message. Brain changes are versioned and reversible.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">MVP wedge</p>
+        <h2>Prove the loop on one source, then prove the connection model scales.</h2>
+        <div class="timeline">
+          <div class="timeline-row"><strong>MVP-1</strong><span>Use Gmail as the first high-signal source. Detect an unanswered customer email, draft a reply in the owner's voice, capture the edit, improve the next draft.</span></div>
+          <div class="timeline-row"><strong>MVP-2</strong><span>Add one browser-use tool with no custom API integration, onboarded by a single login. Prove a tool we wrote zero API code for becomes a working source and action target.</span></div>
+          <div class="timeline-row"><strong>Proof</strong><span>A card appears, the owner edits and approves, the action executes, and the next proposal reflects the edit.</span></div>
+          <div class="timeline-row"><strong>Expansion</strong><span>Communication first, then sales, support, finance, and operations, pulled by the connection-gap signal.</span></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why now</p>
+        <h2>The infrastructure for self-improving companies is finally possible, and the buyer already believes the thesis.</h2>
+        <div class="grid cols-3">
+          <div class="metric"><strong>36.2M</strong><span>Small businesses in the U.S. alone.</span></div>
+          <div class="metric"><strong>58%</strong><span>Small businesses already using generative AI.</span></div>
+          <div class="metric"><strong>40%</strong><span>Enterprise apps Gartner expects to include task-specific agents by 2026.</span></div>
+        </div>
+        <p class="footnote">Companies now reach demo day with about 5x more revenue per employee than 18 months ago. The constraint is becoming token usage, not headcount. CoBrain is how a company spends tokens to get better, not how it adds people. The small-business numbers above are the broad market CoBrain generalizes to.</p>
+        <p class="sources">Sources: <a href="https://advocacy.sba.gov/2025/06/30/new-advocacy-report-shows-the-number-of-small-businesses-in-the-u-s-exceeds-36-million/">SBA Office of Advocacy, 2025</a>; <a href="https://www.uschamber.com/technology/artificial-intelligence/u-s-chambers-latest-empowering-small-business-report-shows-majority-of-businesses-in-all-50-states-are-embracing-ai">U.S. Chamber of Commerce, 2025</a>; <a href="https://www.gartner.com/en/newsroom/press-releases/2025-08-26-gartner-predicts-40-percent-of-enterprise-apps-will-feature-task-specific-ai-agents-by-2026-up-from-less-than-5-percent-in-2025">Gartner, 2025</a>.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Competitive white space</p>
+        <h2>No verified player occupies the full intersection. The wedge is the combination.</h2>
+        <div class="matrix">
+          <div class="head">Player</div><div class="head">What they are</div><div class="head">Where they stop</div><div class="head">CoBrain's line</div>
+          <div>Motion</div><div>Broad suite, real distribution</div><div>No learning brain</div><div>Breadth without a brain is a faster sidekick</div>
+          <div>Gooseworks</div><div>Coworkers that learn</div><div>GTM only; you direct it</div><div>We learn across the whole company, from your tools</div>
+          <div>Ema</div><div>"Universal AI employee"</div><div>Enterprise and RAG-flavored</div><div>We learn from a solo owner's one-tap edits</div>
+          <div>CoBrain</div><div>Owner-operator, whole-company, ingested brain</div><div>The unoccupied intersection</div><div>Learns from your edits on top of an ingested brain</div>
+        </div>
+        <p class="footnote">The full intersection: non-technical owner-operator, whole-company, ingests your tools, derives a durable brain, one-tap approve, learns from your edits.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Moat</p>
+        <h2>The defensible asset is not prompts. It is the company's improvement state.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Per-business compounding brain</h3><p>Voice, policies, customers, workflows, and edge cases accrue over time. Leaving means abandoning it and starting any competitor from zero.</p></div>
+          <div class="card"><h3>Cross-business structural learning</h3><p>Privacy-first. Better day-one baselines from the shape of what works across the population, never from stored customer content.</p></div>
+          <div class="card"><h3>Governed execution history</h3><p>Approvals, edits, rejections, and outcomes become the proprietary signal a fork cannot take.</p></div>
+          <div class="card"><h3>Ephemeral software, durable brain</h3><p>We store the brain and the data preciously. The dashboards on top are regenerable and disposable as models improve. The durable asset is the comprehension, not the UI.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Business model</p>
+        <h2>Sell the self-improving service, not seats.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Managed setup</h3><p>Concierge onboarding for first loops, source connections, and Company Brain seeding.</p></div>
+          <div class="card"><h3>Monthly platform</h3><p>The brain, the feed, the approval system, the connectors, and the action ledger.</p></div>
+          <div class="card"><h3>Usage upside</h3><p>Rewarded as more of the business runs through the loop, aligned with owner-hours removed.</p></div>
+        </div>
+        <p class="footnote">Specific pricing and packaging are deliberately deferred. The principle: price as a partner aligned with the value delivered, not a per-seat tax.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Fundraise plan</p>
+        <h2>This round proves whether owners will trust CoBrain to run and improve how their business operates.</h2>
+        <div class="matrix">
+          <div class="head">Milestone</div><div class="head">What ships</div><div class="head">What it proves</div><div class="head">Investor signal</div>
+          <div>Loop MVP</div><div>Gmail -> take-action card -> approved send -> improved next draft</div><div>The self-improvement loop feels real</div><div>Product magic</div>
+          <div>Browser-use proof</div><div>One long-tail tool operated through a secured browser session</div><div>No integration treadmill</div><div>Breadth path</div>
+          <div>Design partners</div><div>Hand-picked home-services owners running one real loop weekly</div><div>Trust and retention</div><div>Seed narrative</div>
+          <div>Metrics</div><div>Acceptance rate, edit magnitude down, action completion, owner-hours removed</div><div>The loop measurably improves</div><div>Defensible evidence</div>
+        </div>
+      </section>
+
+      <section class="slide cover">
+        <p class="version">The ask</p>
+        <div class="title-lockup">
+          <p class="kicker">Pre-seed</p>
+          <h1>Make the self-improving company a building block any owner can buy.</h1>
+          <p class="lead">The first milestone is simple: CoBrain notices a real improvement, proposes the right action in the owner's voice, executes after a one-tap approval, and makes the next loop better.</p>
+        </div>
+        <p class="small">CoBrain starts with one loop on Gmail. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.</p>
+      </section>
+    </main>
+
+    <script src="./deck.js"></script>
+  </body>
+</html>
