@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stafr - Platform Investor Deck</title>
+    <link rel="stylesheet" href="./deck.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="mark">S</span> Stafr / Platform</div>
+      <nav class="nav" aria-label="Deck controls">
+        <a href="./index.html">Index</a>
+        <a href="./platform.md">Source</a>
+        <button type="button" data-prev>Prev</button>
+        <span class="counter"><span data-current>1</span>/<span data-total>14</span></span>
+        <button type="button" data-next>Next</button>
+      </nav>
+    </header>
+
+    <main class="deck">
+      <section class="slide cover">
+        <p class="version">Pre-seed investor deck</p>
+        <div class="title-lockup">
+          <p class="kicker">Company learning layer</p>
+          <h1>The operating system for self-improving business loops.</h1>
+          <p class="lead">Stafr sits across the tools a company already uses, turns work into machine-readable context, and lets AI workers execute through governed loops.</p>
+        </div>
+        <p class="small">Honest status: no users or revenue. This is a platform thesis with an initial product wedge.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Fragmentation</p>
+        <h2>Every company has a brain. It is just scattered.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>CRM</h3><p>Customers, leads, pipeline, deal history.</p></div>
+          <div class="card"><h3>Inbox</h3><p>Promises, objections, support, buying signals.</p></div>
+          <div class="card"><h3>Docs</h3><p>Policies, strategy, playbooks, product notes.</p></div>
+          <div class="card"><h3>Code</h3><p>Implementation, incidents, review norms, tests.</p></div>
+        </div>
+        <p class="footnote">Today these systems store fragments. They do not learn together.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Category gap</p>
+        <h2>Systems of record are not systems of improvement.</h2>
+        <div class="matrix">
+          <div class="head">Layer</div><div class="head">Old category</div><div class="head">What it stores</div><div class="head">What it lacks</div>
+          <div>CRM</div><div>Sales system</div><div>Customers and deals</div><div>Judgment and follow-through</div>
+          <div>ATS</div><div>Hiring system</div><div>Candidates and stages</div><div>Learning from interviews</div>
+          <div>BI</div><div>Analytics system</div><div>Dashboards</div><div>Autonomous response</div>
+          <div>Automation</div><div>Workflow tool</div><div>Rules and triggers</div><div>Memory and policy-aware judgment</div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Thesis</p>
+        <h2>The missing layer is company learning plus governed action.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">Stafr becomes the layer that connects company context to execution: it knows what happened, what the policy is, what tools can be used, and how the result changed the next run.</p>
+          </div>
+          <div class="grid">
+            <div class="card dark"><h3>Context</h3><p>Recorded signals and durable memory.</p></div>
+            <div class="card dark"><h3>Execution</h3><p>AI workers call tools inside existing systems.</p></div>
+            <div class="card dark"><h3>Learning</h3><p>Outcomes and corrections update policy and future behavior.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Product architecture</p>
+        <h2>Stafr is built as ports, adapters, workers, memory, and audit.</h2>
+        <div class="flow">
+          <div class="step"><span class="num">1</span><h3>Adapters</h3><p>Connect to HubSpot, QuickBooks, Stripe, email, code, and native modules.</p></div>
+          <div class="step"><span class="num">2</span><h3>Context</h3><p>Normalize business data into module-aware workspace context.</p></div>
+          <div class="step"><span class="num">3</span><h3>Workers</h3><p>Persistent agents with tools, schedules, skills, and memory.</p></div>
+          <div class="step"><span class="num">4</span><h3>Runtime</h3><p>Durable runs, tool dispatch, approvals, audit, and resumability.</p></div>
+          <div class="step"><span class="num">5</span><h3>Learning</h3><p>Corrections and outcomes improve the next loop.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why agents need infrastructure</p>
+        <h2>Autonomy without governance does not survive production.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Policy</h3><p>Which actions are allowed, which require approval, and when to escalate.</p></div>
+          <div class="card"><h3>Audit</h3><p>Every run, tool call, approval, and outcome needs a durable journal.</p></div>
+          <div class="card"><h3>Memory</h3><p>Workers must remember company-specific corrections without exposing secrets.</p></div>
+        </div>
+        <p class="footnote">This is why Stafr is a platform, not a prompt wrapper.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Loop engine</p>
+        <h2>Each business function uses the same primitive.</h2>
+        <div class="diagram">
+          <div class="loop">
+            <div class="loop-center">Stafr<br />Loop</div>
+            <div class="node n1">Observe</div>
+            <div class="node n2">Plan under policy</div>
+            <div class="node n3">Execute tools</div>
+            <div class="node n4">Gate quality</div>
+            <div class="node n5">Write memory</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Use cases</p>
+        <h2>One platform, many loops.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Communication</h3><p>Unify customer context, draft replies, learn tone and escalation patterns.</p></div>
+          <div class="card"><h3>Hiring</h3><p>Turn interviews, rubrics, and outcomes into a better hiring operating system.</p></div>
+          <div class="card"><h3>Code</h3><p>Convert bugs, support pain, review feedback, and incidents into better patches and tests.</p></div>
+          <div class="card"><h3>Sales</h3><p>Monitor pipeline, execute follow-up, learn from reply and close patterns.</p></div>
+          <div class="card"><h3>Finance</h3><p>Track invoices, orders, reconciliation, exceptions, and approval flows.</p></div>
+          <div class="card"><h3>Operations</h3><p>Create dashboards and workflows on demand from company context.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why now</p>
+        <h2>Enterprise software is becoming agentic.</h2>
+        <div class="grid cols-3">
+          <div class="metric"><strong>40%</strong><span>Enterprise applications Gartner expects to include task-specific agents by 2026.</span></div>
+          <div class="metric"><strong>$450B+</strong><span>Potential agentic AI enterprise app revenue by 2035 in Gartner's best-case scenario.</span></div>
+          <div class="metric"><strong>46%</strong><span>Leaders Microsoft says already use agents to fully automate workstreams or processes.</span></div>
+        </div>
+        <p class="sources">Sources: <a href="https://www.gartner.com/en/newsroom/press-releases/2025-08-26-gartner-predicts-40-percent-of-enterprise-apps-will-feature-task-specific-ai-agents-by-2026-up-from-less-than-5-percent-in-2025">Gartner, 2025</a>; <a href="https://blogs.microsoft.com/blog/2025/04/23/the-2025-annual-work-trend-index-the-frontier-firm-is-born/">Microsoft Work Trend Index, 2025</a>.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Wedge</p>
+        <h2>Land where pain is concrete. Expand where context compounds.</h2>
+        <div class="timeline">
+          <div class="timeline-row"><strong>Land</strong><span>One worker, one painful loop: lead follow-up, inbox, hiring, or support-to-product.</span></div>
+          <div class="timeline-row"><strong>Learn</strong><span>Capture approvals, corrections, outcomes, tool traces, and recurring process patterns.</span></div>
+          <div class="timeline-row"><strong>Expand</strong><span>Add adjacent workers and modules using the same company memory and policy layer.</span></div>
+          <div class="timeline-row"><strong>Platform</strong><span>Become the operational layer that coordinates work across existing systems.</span></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Competition</p>
+        <h2>Stafr is not trying to replace every system of record.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Automation tools</h3><p>Connect apps with rules. Stafr closes loops with judgment, memory, and outcomes.</p></div>
+          <div class="card"><h3>Copilots</h3><p>Help individuals work faster. Stafr runs durable jobs for the business.</p></div>
+          <div class="card"><h3>Vertical SaaS</h3><p>Owns a single function. Stafr coordinates across functions and tools.</p></div>
+          <div class="card"><h3>Internal agents</h3><p>Hard to govern, audit, and scale. Stafr packages the control plane.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Moat</p>
+        <h2>The platform compounds in four places.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Data gravity</h3><p>Runs, corrections, approvals, and outcomes become proprietary context.</p></div>
+          <div class="card"><h3>Policy library</h3><p>Reusable patterns for safe autonomy across business functions.</p></div>
+          <div class="card"><h3>Adapter network</h3><p>Every integration expands where workers can observe and act.</p></div>
+          <div class="card"><h3>Trust UI</h3><p>Audit, review, approvals, and run history make autonomy legible.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Business model</p>
+        <h2>A platform model with usage expansion.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Base platform</h3><p>Workspace, memory, audit, modules, approval workflows.</p></div>
+          <div class="card"><h3>Worker layer</h3><p>Paid workers by function, capability, schedule, and autonomy level.</p></div>
+          <div class="card"><h3>Execution layer</h3><p>Usage for runs, tool calls, token-heavy workflows, premium connectors, managed setup.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Status</p>
+        <h2>What is real today, and what must be proven next.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Real</h3><p>Product thesis, repo foundation, module adapter architecture, agent runtime design, worker-centric dashboard direction.</p></div>
+          <div class="card"><h3>Not real yet</h3><p>No users, no revenue, no design-partner proof, no measured improvement curves.</p></div>
+          <div class="card"><h3>Proof target</h3><p>One loop that clearly improves from run 1 to run 10 with lower correction rate and faster cycle time.</p></div>
+          <div class="card"><h3>Next milestone</h3><p>Design partners using Stafr to run one real business workflow end to end.</p></div>
+        </div>
+      </section>
+
+      <section class="slide cover">
+        <p class="version">The ask</p>
+        <div class="title-lockup">
+          <p class="kicker">Pre-seed placeholder</p>
+          <h1>Build the learning layer for the AI-native company.</h1>
+          <p class="lead">Use of funds: ship the first governed loop, prove design-partner improvement, build the adapter and memory layer, and grow from one worker to the company operating system.</p>
+        </div>
+      </section>
+    </main>
+
+    <script src="./deck.js"></script>
+  </body>
+</html>

@@ -20,4 +20,10 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 - **`planning/ERD.md`**: the proposed (pre-code) core data model derived from the architecture.
 - **`planning/ENGINEERING_ROADMAP.md`**: the granular engineering decision log, especially how heterogeneous data is diarized/synthesized into a brain with semantic and intent-based query patterns.
 
+## Pitch
+
+`pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to CoBrain (see the naming note in the founding-strategy PR).
+
+## Lifting from Stafr
+
 CoBrain lifts hardened pieces (credential vault, the Gmail connector) from the existing Stafr codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.
