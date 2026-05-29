@@ -9,7 +9,7 @@ The setup-and-agent layer for the self-improving company.
 
 CoBrain sits across the tools a company already uses, ingests them into a durable company brain, and runs a continuous agent loop that proposes the next action for one-tap approval.
 
-Honest status: no users or revenue. This is a platform thesis with an initial product wedge on Gmail.
+Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable, with a thin proof of action, built on Gmail first.
 
 ## 2. Fragmentation
 
@@ -41,7 +41,7 @@ A self-improving loop has five layers: the sensor layer (emails, tickets, cancel
 
 CoBrain is built as connections, a data lake, a continuous loop, and an action ledger.
 
-1. Connections ingest from the tools the business already uses (API connectors plus browser-use for the long tail).
+1. Connections ingest from the tools the business already uses: Granola, Slack, and Gmail as first-class connectors by go-to-market, with document stores like Drive and SharePoint on deck via browser-use for the long tail.
 2. Data lake makes the company legible (if it was recorded, it happened to the AI) and derives a durable Company Brain. Because you cannot pump 100,000 hours into a context window, it diarizes, aggregates, and synthesizes the business into breadcrumbs back to the source.
 3. Loop runtime senses new data, reasons over the brain and action history, and proposes the next action.
 4. Approval gate routes every mutating action through one tap, recording it in the action ledger.
@@ -91,11 +91,11 @@ Sources:
 
 ## 10. Wedge
 
-Land where the brain is real and missing. Expand where context compounds.
+Land connected and queryable, prove the learning loop, then scale the connection model.
 
-- Land: Gmail, one painful loop (the unanswered customer email).
-- Learn: capture approvals, edits, rejections, and outcomes as the brain accrues.
-- Expand: add sources pulled by the connection-gap signal, not pushed speculatively.
+- MVP-0: connect Granola, Slack, and Gmail; derive the brain; answer semantic, cross-source, temporal, and policy queries; surface proffered insights; and prove a small approved action (a Gmail send or a Calendar event). Build starts on Gmail first.
+- MVP-1: the full take-action plus edit-driven learning loop, where approvals, edits, rejections, and outcomes improve the next proposal.
+- MVP-2: scale connections with browser-use, covering Drive and SharePoint with no custom API integration.
 - Platform: become the brain layer that coordinates work across the owner's existing tools.
 
 ## 11. Competition
@@ -143,4 +143,4 @@ What is not real yet:
 
 Ask: build the brain layer for the self-improving company.
 
-Use of funds: ship the first governed loop on Gmail, prove design-partner improvement, build the connection and lake layer, and grow from one loop to the company OS.
+Use of funds: ship MVP-0 (connect Granola, Slack, and Gmail, derive the queryable brain, and prove a small approved action), then the MVP-1 learning loop, then MVP-2 browser-use scale, and grow from there to the company OS.

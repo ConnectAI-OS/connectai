@@ -240,7 +240,7 @@ The integration burden is the thing that kills breadth. Each API connector is we
 
 ### 4a. API connectors (the few high-value, high-volume, well-API'd sources)
 
-Where a good API and OAuth exist and volume is high, use them. Gmail is the reference implementation and is already built. This path stays for email and the small set of tools that deserve first-class, fast, reliable integration. Do not browser-drive Gmail; it has a great API and aggressive anti-automation.
+Where a good API and OAuth exist and volume is high, use them. Gmail is the reference implementation and is already built. This path stays for email and the small set of tools that deserve first-class, fast, reliable integration. The GTM ingestion goal is to have Granola plus Slack plus Gmail connected as first-class API connectors by go-to-market: these are the high-signal sources, so they earn hand-built integrations. (Build sequence: Gmail first as the cheapest first proof plus Google Calendar as the cheap action-proof target, then Slack and Granola to reach the GTM ingestion goal.) Do not browser-drive Gmail; it has a great API and aggressive anti-automation.
 
 ### 4b. Browser-use connectors (the long tail, "less managed")
 
@@ -260,6 +260,8 @@ For everything else, an agent operates the tool through its web UI the way a per
 - **Terms of service / anti-bot.** Many tools prohibit automation; some (Google) actively block it. Browser-use is for the long tail where the owner is operating their own account in their own tool. Never browser-drive a source that has a sanctioned API (use the API). Track per-connector ToS risk explicitly.
 - **Speed and cost.** Browser-use is slow and token-heavy. Use it for periodic ingestion and approved one-off actions, not high-frequency loops.
 - **Blast radius.** An authenticated session is powerful. Sandbox each session (isolated browser context per workspace), scope what the agent may do, and route every mutating action through the approval gate.
+
+Google Drive and SharePoint are the on-deck document stores this model covers: rather than building a custom API integration for each store, browser agents (browser-use connectors) read them through their web UI under a one-time login. This is the concrete payoff of the browser-use thesis: cover the document stores without building each integration.
 
 **Net:** one `Connector` abstraction exposes `read()` and `act()`; the runtime does not know or care whether a given connection is API-backed or browser-backed. Adding a long-tail tool is: define the connector config, have the owner log in once, done. This is greenfield (no existing browser-use infra in the repo) and is the second MVP workstream, after the loop is proven on Gmail.
 

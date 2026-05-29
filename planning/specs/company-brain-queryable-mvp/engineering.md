@@ -108,7 +108,7 @@ _Lightweight ADRs. The full decision log is `planning/ENGINEERING_ROADMAP.md`; t
 
 - **Q-1:** Embedding model choice, blocking: no, owner: eng. The schema migration pins a default dimension of 1536 (pgvector `vector`), revisable pre-launch (ADR-6).
 - **Q-2:** Eval harness shape: RAGAS for answer quality plus a deterministic intent-routing/tenancy regression suite that tests the retrieval primitive directly, blocking: no, owner: eng.
-- **Q-3:** The second MVP API source is Google Calendar (decided). Further sources (a CRM, docs) are post-MVP-0, blocking: no, owner: product + eng.
+- **Q-3:** The second MVP API source is Google Calendar (decided). Slack and Granola are then added as first-class API connectors to reach the GTM ingestion goal (Granola plus Slack plus Gmail). Google Drive and SharePoint are the on-deck document stores covered post-MVP-0 by browser-use connectors (browser agents), not custom API integrations. Blocking: no, owner: product + eng.
 - **Q-4:** Privacy posture confirmation (derived-durable vs governed-raw) gates only the episode raw-retention zone, not the vault/Gmail lift or the derived schema, blocking: yes (for the raw zone), owner: founder.
 
 ---

@@ -278,15 +278,47 @@ status: blocked
 **Definition of Done:** An approved draft email sends via Gmail and an approved calendar event is created/updated; both write a ledger entry; nothing executes without approval.
 **Reference:** See `engineering.md` ADR-8, TR-9; `product.md` AC-6; `design-brief.md` key moment 5.
 
+---
+id: TASK-19
+domain: engineering
+depends: [TASK-3, TASK-5]
+complexity: medium
+reqs: [REQ-U1, REQ-E1, REQ-E2]
+owner: unassigned
+status: blocked
+---
+## TASK-19: Slack API connector (GTM ingestion goal)
+**What:** Build the Slack API connector (OAuth, token refresh, read messages and threads) on the lifted vault and tool bus, registered as a source that ingests into the episode log and re-syncs on schedule.
+**Why:** Slack is part of the GTM ingestion goal (Granola plus Slack plus Gmail are the first-class connectors to have connected by go-to-market). It reuses the ingestion and synthesis pipeline; a new source produces more episodes, not new pipeline.
+**Definition of Done:** A real Slack workspace authenticates, reads messages and threads into the episode log, and re-syncs on schedule.
+**Reference:** See `engineering.md` Q-3, Approach; `product.md` REQ-U1; `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 4a.
+
+---
+id: TASK-20
+domain: engineering
+depends: [TASK-3, TASK-5]
+complexity: medium
+reqs: [REQ-U1, REQ-E1, REQ-E2]
+owner: unassigned
+status: blocked
+---
+## TASK-20: Granola API connector (GTM ingestion goal)
+**What:** Build the Granola connector (auth plus token refresh, read speaker-attributed meeting transcripts) on the lifted vault and tool bus, registered as a source that ingests into the episode log and re-syncs on schedule. Consume the provider's diarization (do not re-run it).
+**Why:** Granola is part of the GTM ingestion goal (Granola plus Slack plus Gmail). Meeting transcripts are the office-hours signal that regenerates the brain; it reuses the ingestion and synthesis pipeline.
+**Definition of Done:** A real Granola account authenticates, reads speaker-attributed transcripts into the episode log, and re-syncs on schedule.
+**Reference:** See `engineering.md` Q-3, Approach; `product.md` REQ-U1; `planning/ENGINEERING_ROADMAP.md` ED-4; `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 4a.
+
+> **On deck (post-MVP-0, not tasked here):** Google Drive and SharePoint are the on-deck document stores, covered by browser-use connectors (browser agents) rather than custom API integrations, and they land with the browser-use slice after MVP-1. No API connector task is created for them.
+
 ## Task Summary
 
 | Domain | Count | Complexity Breakdown |
 |--------|-------|----------------------|
-| Engineering | 13 | 3 large (schema, synthesis, typed tools), the rest small/medium (foundation, retrieval, connectors, procedural store, action path) |
+| Engineering | 15 | 3 large (schema, synthesis, typed tools), the rest small/medium (foundation, retrieval, connectors including Slack and Granola, procedural store, action path) |
 | Design | 3 | 3 medium |
 | Product | 2 | 2 small |
 
-**Total Estimated Effort:** 18 tasks, engineering-heavy; the three large tasks (brain schema, synthesis pipeline, typed retrieval tools) are the critical path. The Google Calendar connector, procedural store, and small action path are medium and partly parallel. Design and product tasks are smaller and partly parallel.
+**Total Estimated Effort:** 20 tasks, engineering-heavy; the three large tasks (brain schema, synthesis pipeline, typed retrieval tools) are the critical path. The Google Calendar connector, the Slack and Granola connectors (the GTM ingestion goal), the procedural store, and the small action path are medium and partly parallel. The Slack and Granola connectors reuse the ingestion and synthesis pipeline (a new source produces more episodes, not new pipeline), so they do not extend the critical path. Google Drive and SharePoint are on deck via browser-use connectors, post-MVP-0. Design and product tasks are smaller and partly parallel.
 
 ## Dependency Graph
 
@@ -310,6 +342,8 @@ graph TD
   TASK-16[TASK-16: Google Calendar connector]
   TASK-17[TASK-17: procedural store + lookup_policy]
   TASK-18[TASK-18: small action path]
+  TASK-19[TASK-19: Slack connector]
+  TASK-20[TASK-20: Granola connector]
 
   TASK-1 --> TASK-4
   TASK-3 --> TASK-5
@@ -329,6 +363,10 @@ graph TD
   TASK-8 --> TASK-17
   TASK-9 --> TASK-18
   TASK-16 --> TASK-18
+  TASK-3 --> TASK-19
+  TASK-5 --> TASK-19
+  TASK-3 --> TASK-20
+  TASK-5 --> TASK-20
 ```
 
 ---

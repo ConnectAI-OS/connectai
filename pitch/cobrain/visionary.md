@@ -53,7 +53,7 @@ CoBrain turns every approval, edit, rejection, and outcome into the training sig
 
 CoBrain is the take-action feed for the self-improving company.
 
-- Connect the tools the business already uses (Gmail first, the long tail via browser-use).
+- Connect the tools the business already uses (Granola, Slack, and Gmail first; Drive and SharePoint on deck via browser-use).
 - Derive a durable Company Brain. You cannot pump 100,000 hours into a context window, so CoBrain diarizes, aggregates, and synthesizes the business into its important parts, then hands the agent breadcrumbs back to the source.
 - Propose: each day, a feed of "here is what I noticed, here is what I would do, tap to approve."
 - Govern: the company brain sits in the middle, humans sit at the edge where the intelligence makes contact with reality. The approval gate is that edge; the action ledger is the audit surface.
@@ -120,12 +120,12 @@ Pre-seed, pre-revenue, strategy-first.
 
 - Built: the founding strategy and architecture in the planning docs, the keep-vs-rebuild line (lift the vault and Gmail connector from Stafr, rebuild the loop), the connection model, and the derived-durable lake design.
 - Not yet: no users, no revenue, no claimed traction.
-- Next: prove one loop end to end on Gmail, then one browser-use tool by a single login.
+- Next: MVP-0, connect Granola, Slack, and Gmail, derive a queryable brain, and prove a small approved action (a Gmail send or a Calendar event). Then MVP-1, the edit-driven learning loop. Then MVP-2, browser-use scale to Drive and SharePoint.
 
 ## 13. Ask
 
 Fund the commoditized self-improving company.
 
-Use of funds: ship the loop on Gmail, prove the connection model scales with browser-use, onboard a hand-picked design-partner cohort, and prove one loop measurably improves from the owner's edits.
+Use of funds: ship MVP-0 (connect Granola, Slack, and Gmail, derive a queryable brain, prove a small approved action), then the MVP-1 edit-driven learning loop, then MVP-2 browser-use scale, onboarding a hand-picked design-partner cohort along the way.
 
-CoBrain starts with one loop for owner-operators. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.
+CoBrain starts connected and queryable, with a thin proof of action. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.

@@ -9,7 +9,7 @@ The single setup-and-agent layer that makes every part of your business queryabl
 
 CoBrain connects the tools a company already uses, derives a durable company brain from them, proposes the next action, and executes approved work through an agent loop. It is the AI-native building block: connections, records, transcripts, emails, sales actions, playbooks, and docs unified into one brain the agent acts on.
 
-Pre-users, pre-revenue. The goal of this round is to prove one self-improving company loop end to end.
+Pre-users, pre-revenue. The goal of this round is MVP-0: prove the company is connected and queryable, with a thin proof that an approved action executes.
 
 ## 2. The thesis
 
@@ -51,8 +51,8 @@ Improvement captured: the edit the owner makes before approving teaches the work
 
 CoBrain works with the customer's existing stack before we build every integration.
 
-- API connectors where they exist: first-class APIs for high-volume, well-API'd systems like Gmail (lifted from the existing Stafr codebase).
-- Browser agents for the long tail: a secured browser-use agent operates the niche scheduler or web tool the way the owner would.
+- First-class connectors by go-to-market: Granola, Slack, and Gmail, the high-signal sources every owner already lives in. The build starts on Gmail first (the cheapest), with Calendar as the action-proof target.
+- On deck via browser agents: document stores like Google Drive and SharePoint are covered by a secured browser-use agent, not a custom API integration each. This is the concrete proof of the browser-use-for-the-long-tail thesis.
 - No integration treadmill: onboarding a new tool becomes configuration and a one-time login, not a multi-week engineering project.
 
 The answer to "how do you integrate with everything?" is: we do not need to start there. One `Connector` interface, two mechanisms behind it.
@@ -69,12 +69,12 @@ Autonomy is earned, visible, and governed. Privacy is a marketed feature, not an
 
 ## 8. MVP Wedge
 
-Prove the loop on one source, then prove the connection model scales.
+MVP-0: connected and queryable, plus a small proof of action. Then the full learning loop, then browser-use scale.
 
-- MVP-1: Gmail as the first high-signal source. Detect an unanswered customer email, draft a reply in the owner's voice, capture the edit, improve the next draft.
-- MVP-2: one browser-use tool with no custom API integration, onboarded by a single login.
-- Proof: a card appears, the owner edits and approves, the action executes, the next proposal reflects the edit.
-- Expansion: communication first, then sales, support, finance, and operations, pulled by the connection-gap signal.
+- MVP-0 (first release): connect the company's core tools, derive a grounded company brain, and answer semantic, cross-source, temporal/reflective, and policy ("how do we usually...") queries. Surface read-only proffered insights. Plus a thin approval-gated proof of action: send an email via Gmail or create a Google Calendar event, each approved and logged. The point is to prove connected-and-queryable with a thin proof that approved action executes. Build starts on Gmail first; Calendar is the action-proof target.
+- MVP-1 (next release): the full take-action plus edit-driven learning loop. The owner edits before approving, the brain captures the edit, and the next proposal gets better.
+- MVP-2 (after that): browser-use connection scaling. One long-tail tool onboarded by a single login, with no custom API integration.
+- Success milestone: a founder gets a real insight (by querying or proffered) and can approve a small action that executes. Better-by-learning is deferred to MVP-1.
 
 ## 9. Why Now
 
@@ -120,17 +120,17 @@ Specific pricing and packaging are deliberately deferred. The principle holds: p
 
 ## 13. Fundraise Plan
 
-This round proves whether owners will trust CoBrain to run and improve how their business operates.
+This round proves whether owners will trust a brain derived from their tools, and whether an approved action executes cleanly.
 
-- Loop MVP: Gmail -> take-action card -> approved send -> improved next draft.
-- Browser-use proof: one long-tail tool operated through a secured browser session.
-- Design partners: a hand-picked cohort of home-services owners running one real loop weekly.
-- Metrics: proposal acceptance rate, edit magnitude trending down, action completion, owner-hours removed.
+- MVP-0: connect Granola, Slack, and Gmail -> derive the brain -> answer semantic, cross-source, temporal, and policy queries -> approve a small action (Gmail send or Calendar event) that executes and logs.
+- MVP-1: the full take-action plus edit-driven learning loop, where the owner's edit improves the next proposal.
+- MVP-2: browser-use proof, one long-tail tool (Drive or SharePoint) operated through a secured browser session.
+- Metrics: query coverage and grounding, time to first insight, action completion. Acceptance rate and edit magnitude land with MVP-1.
 
 ## 14. Ask
 
 Make the self-improving company a building block any owner can buy.
 
-The first milestone is simple: CoBrain notices a real improvement, proposes the right action in the owner's voice, executes after a one-tap approval, and makes the next loop better.
+The first milestone is simple: a founder gets a real insight from a brain derived from their tools, by asking or by a proffered card, and approves a small action that executes and logs.
 
-CoBrain starts with one loop on Gmail. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.
+CoBrain starts connected and queryable, with a thin proof of action. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.

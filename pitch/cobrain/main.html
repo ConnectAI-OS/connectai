@@ -26,7 +26,7 @@
           <h1>The single setup-and-agent layer that makes your whole business queryable and actionable by an agent.</h1>
           <p class="lead">CoBrain connects the tools a company already uses, derives a durable company brain from them, proposes the next action, and executes approved work through an agent loop. Connections, records, transcripts, emails, sales actions, playbooks, and docs, unified into one brain the agent acts on.</p>
         </div>
-        <p class="small">Pre-users, pre-revenue. The goal of this round is to prove one self-improving company loop end to end.</p>
+        <p class="small">Pre-users, pre-revenue. The goal of this round is MVP-0: prove the company is connected and queryable, with a thin proof that an approved action executes.</p>
       </section>
 
       <section class="slide">
@@ -96,8 +96,8 @@
         <p class="kicker">Connections</p>
         <h2>Browser-use covers the long tail, so onboarding a tool is a login, not an engineering project.</h2>
         <div class="grid cols-3">
-          <div class="card"><h3>API connectors where they exist</h3><p>First-class APIs for high-volume, well-API'd systems like Gmail, lifted from the existing Stafr codebase.</p></div>
-          <div class="card"><h3>Browser agents for the long tail</h3><p>A secured browser-use agent operates the niche scheduler or web tool the way the owner would.</p></div>
+          <div class="card"><h3>First-class connectors by GTM</h3><p>Granola, Slack, and Gmail, the high-signal sources every owner already lives in. The build starts on Gmail first (cheapest), with Calendar as the action-proof target.</p></div>
+          <div class="card"><h3>On deck via browser agents</h3><p>Document stores like Google Drive and SharePoint are covered by a secured browser-use agent, not a custom API integration each. The concrete proof of the long-tail thesis.</p></div>
           <div class="card"><h3>No integration treadmill</h3><p>One <code>Connector</code> interface, two mechanisms behind it. A new tool is configuration plus a one-time login.</p></div>
         </div>
         <p class="footnote">The answer to "how do you integrate with everything?" is: we do not need to start there.</p>
@@ -116,12 +116,12 @@
 
       <section class="slide">
         <p class="kicker">MVP wedge</p>
-        <h2>Prove the loop on one source, then prove the connection model scales.</h2>
+        <h2>MVP-0: connected and queryable, plus a small proof of action. Then the learning loop, then browser-use scale.</h2>
         <div class="timeline">
-          <div class="timeline-row"><strong>MVP-1</strong><span>Use Gmail as the first high-signal source. Detect an unanswered customer email, draft a reply in the owner's voice, capture the edit, improve the next draft.</span></div>
-          <div class="timeline-row"><strong>MVP-2</strong><span>Add one browser-use tool with no custom API integration, onboarded by a single login. Prove a tool we wrote zero API code for becomes a working source and action target.</span></div>
-          <div class="timeline-row"><strong>Proof</strong><span>A card appears, the owner edits and approves, the action executes, and the next proposal reflects the edit.</span></div>
-          <div class="timeline-row"><strong>Expansion</strong><span>Communication first, then sales, support, finance, and operations, pulled by the connection-gap signal.</span></div>
+          <div class="timeline-row"><strong>MVP-0</strong><span>Connect the core tools, derive a grounded brain, and answer semantic, cross-source, temporal/reflective, and policy ("how do we usually...") queries. Surface read-only proffered insights. Plus a thin approval-gated proof of action: send an email via Gmail or create a Google Calendar event, each approved and logged. Build starts on Gmail first; Calendar is the action-proof target.</span></div>
+          <div class="timeline-row"><strong>MVP-1</strong><span>The full take-action plus edit-driven learning loop. The owner edits before approving, the brain captures the edit, and the next proposal gets better.</span></div>
+          <div class="timeline-row"><strong>MVP-2</strong><span>Browser-use connection scaling. One long-tail tool onboarded by a single login, with no custom API integration.</span></div>
+          <div class="timeline-row"><strong>Success</strong><span>A founder gets a real insight (by querying or proffered) and approves a small action that executes. Better-by-learning is deferred to MVP-1.</span></div>
         </div>
       </section>
 
@@ -174,13 +174,13 @@
 
       <section class="slide">
         <p class="kicker">Fundraise plan</p>
-        <h2>This round proves whether owners will trust CoBrain to run and improve how their business operates.</h2>
+        <h2>This round proves whether owners trust a brain derived from their tools, and whether an approved action executes cleanly.</h2>
         <div class="matrix">
           <div class="head">Milestone</div><div class="head">What ships</div><div class="head">What it proves</div><div class="head">Investor signal</div>
-          <div>Loop MVP</div><div>Gmail -> take-action card -> approved send -> improved next draft</div><div>The self-improvement loop feels real</div><div>Product magic</div>
-          <div>Browser-use proof</div><div>One long-tail tool operated through a secured browser session</div><div>No integration treadmill</div><div>Breadth path</div>
-          <div>Design partners</div><div>Hand-picked home-services owners running one real loop weekly</div><div>Trust and retention</div><div>Seed narrative</div>
-          <div>Metrics</div><div>Acceptance rate, edit magnitude down, action completion, owner-hours removed</div><div>The loop measurably improves</div><div>Defensible evidence</div>
+          <div>MVP-0</div><div>Connect Granola, Slack, Gmail -> derive brain -> answer queries -> approve a Gmail send or Calendar event</div><div>Connected, queryable, and action executes</div><div>Product magic</div>
+          <div>MVP-1</div><div>The full take-action plus edit-driven learning loop</div><div>The owner's edit improves the next proposal</div><div>Self-improvement</div>
+          <div>MVP-2</div><div>One long-tail tool (Drive or SharePoint) via a secured browser session</div><div>No integration treadmill</div><div>Breadth path</div>
+          <div>Metrics</div><div>Query coverage and grounding, time to first insight, action completion (edit magnitude lands with MVP-1)</div><div>The brain is real and acts</div><div>Defensible evidence</div>
         </div>
       </section>
 
@@ -189,9 +189,9 @@
         <div class="title-lockup">
           <p class="kicker">Pre-seed</p>
           <h1>Make the self-improving company a building block any owner can buy.</h1>
-          <p class="lead">The first milestone is simple: CoBrain notices a real improvement, proposes the right action in the owner's voice, executes after a one-tap approval, and makes the next loop better.</p>
+          <p class="lead">The first milestone is simple: a founder gets a real insight from a brain derived from their tools, by asking or by a proffered card, and approves a small action that executes and logs.</p>
         </div>
-        <p class="small">CoBrain starts with one loop on Gmail. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.</p>
+        <p class="small">CoBrain starts connected and queryable, with a thin proof of action. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.</p>
       </section>
     </main>
 

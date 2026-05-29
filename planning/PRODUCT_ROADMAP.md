@@ -18,9 +18,9 @@ The releases map directly onto the phases and MVP slices defined in `SELF_IMPROV
 | Release | Maps to (pivot doc) | One-line goal |
 |---------|---------------------|---------------|
 | **v0.1** | Phase 0 (decisions, week 1, blocking) plus Phase 1 (foundation) | Settle the gating decisions, stand up the greenfield repo, lift the vault and Gmail connector, define the core abstractions |
-| **v0.5 (MVP-0)** | Phase 2 / MVP-0 (Connected + Queryable) | Connect Gmail plus Google Calendar, stand up the durable grounded company brain, answer semantic / cross-source / temporal / procedural queries, offer read-only proffered insights on a scheduled pass, and prove a small approval-gated action (send a Gmail, create or update a Calendar event) |
+| **v0.5 (MVP-0)** | Phase 2 / MVP-0 (Connected + Queryable) | Connect Gmail first (cheapest first proof) plus Google Calendar (the action-proof target), then add Slack and Granola to reach the GTM ingestion goal (Granola plus Slack plus Gmail as the first-class connectors). Stand up the durable grounded company brain, answer semantic / cross-source / temporal / procedural queries, offer read-only proffered insights on a scheduled pass, and prove a small approval-gated action (send a Gmail, create or update a Calendar event) |
 | **v0.7 (MVP-1)** | Phase 3 / MVP-1 (the action and learning loop) | Prove the full propose-approve-send-LEARN loop on Gmail: unanswered-email insight, drafted reply, approve or edit, and the edit measurably shifts the next draft |
-| **v0.9 (MVP-2)** | Phase 4 / MVP-2 (connection scaling) | Prove connection-scaling with one browser-use long-tail tool onboarded by a single login |
+| **v0.9 (MVP-2)** | Phase 4 / MVP-2 (connection scaling) | Prove connection-scaling with one browser-use long-tail tool onboarded by a single login. Google Drive and SharePoint are the on-deck document stores covered by browser agents (no custom API integration), the concrete payoff of the browser-use thesis |
 | **v1.0** | Phase 5 | Breadth of insight types and sources (pulled by the connection-gap signal), harden the learning loop |
 
 Timeline language throughout is relative sequencing and rough week or month ranges. No calendar dates are asserted, consistent with the pivot doc, which dates its phases only as "week 1" and otherwise leaves sequencing relative.
@@ -66,7 +66,7 @@ Maps to **Phase 2** and **MVP-0** of `SELF_IMPROVING_COMPANY_PIVOT.md` (section 
 
 | Item | Detail | Source |
 |------|--------|--------|
-| Connect the core tools | Gmail first (lifted), plus Google Calendar. Both API connectors, OAuth, tokens to the vault. | Pivot section 9 MVP-0, section 4a |
+| Connect the core tools | Gmail first (lifted, the cheapest first proof), plus Google Calendar (the cheap source and the action-proof target). Both API connectors, OAuth, tokens to the vault. Then add Slack and Granola as first-class API connectors to reach the GTM ingestion goal: Granola plus Slack plus Gmail are the high-signal first-class sources to have connected by go-to-market. Google Drive and SharePoint are on deck, covered by browser agents (see v0.9), not custom API integrations. | Pivot section 9 MVP-0, section 4a |
 | Durable grounded company brain | The derived zone: episode log plus the derived knowledge layer (entities, facts, summaries), grounded with breadcrumbs (provider plus external id plus permalink). The asset the queries run over. | Pivot section 9 MVP-0, section 2.2 |
 | Semantic, cross-source, and temporal/reflective queries | The owner can ask questions of the brain and get grounded answers that span sources and time ("what changed this week", "what did we agree at the April review"). | Pivot section 9 MVP-0, section 6 |
 | Procedural / policy queries (in scope) | An authoritative-version store plus a `lookup_policy` tool so "what is my refund policy" returns the current authoritative version by exact lookup, not top-k similarity. | Pivot section 9 MVP-0; Eng ED-14 |
@@ -135,7 +135,7 @@ Maps to **Phase 4** and **MVP-2** of `SELF_IMPROVING_COMPANY_PIVOT.md` (section 
 | Browser-use session capture | Owner logs in once in a hosted/controlled session, clears their own 2FA, we snapshot `storageState` and encrypt it into the vault under `cred_<id>`. No raw passwords stored. | Pivot section 2.5, section 4b |
 | Vision-driven read/act agent plus sandboxing | A computer-use plus DOM-hybrid agent with a bounded action budget, one sandboxed browser context per workspace. Every mutating action routes through the approval gate; every action plus a screenshot lands in the action ledger. Managed remote-browser infra recommended (buy for MVP-2), interface kept provider-agnostic. | Pivot section 2.5, section 4b |
 | Per-connector resilience | A layout smoke-check flips the connection to `ACTION_REQUIRED` rather than acting blindly when the page no longer looks as expected. Periodic cadence only, never high-frequency. | Pivot section 2.5, section 4b |
-| Onboard one long-tail tool | Pick by: web UI (not native-only), owner operates their own account, low anti-bot risk. Never browser-drive a source with a sanctioned API. (Granola is a candidate as a source but is native-app-first; validate web-driveability before committing, otherwise choose another long-tail tool.) | Pivot section 9 MVP-2, section 4b |
+| Onboard one long-tail tool | Pick by: web UI (not native-only), owner operates their own account, low anti-bot risk. Never browser-drive a source with a sanctioned API. Google Drive and SharePoint are the on-deck document stores this proves out: cover them via browser agents (browser-use connectors) rather than building each integration, the concrete payoff of the browser-use thesis. (Granola is connected first-class via API to reach the GTM ingestion goal, so it is not the browser-use proof; pick a long-tail web tool for the proof.) | Pivot section 9 MVP-2, section 4b |
 
 ### Success criteria (the test that proves it works)
 

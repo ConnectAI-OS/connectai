@@ -22,7 +22,7 @@ First make all of the company's data queryable, then make it actionable. The fou
 _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior only._
 
 ### Ubiquitous
-- REQ-U1: The system shall connect to the tools a company already uses (email, chat, meeting transcripts, CRM, calendar, docs) and ingest their data into a unified store. MVP-0 connects Gmail and Google Calendar via API connectors.
+- REQ-U1: The system shall connect to the tools a company already uses (email, chat, meeting transcripts, CRM, calendar, docs) and ingest their data into a unified store. MVP-0 connects Gmail first and Google Calendar via API connectors; Slack and Granola are added as first-class API connectors to reach the GTM ingestion goal (Granola plus Slack plus Gmail). Google Drive and SharePoint are on deck, covered post-MVP-0 by browser-use connectors (browser agents) rather than custom API integrations.
 - REQ-U2: The system shall derive a durable company brain (entities, facts, preferences and policies, summaries) from ingested data, with every derived fact traceable to its source.
 - REQ-U3: The system shall answer natural-language queries about the business across all connected sources, returning grounded answers with citations to source.
 - REQ-U4: The system shall answer temporal and reflective queries, both what was true at a past point in time and what has changed over a given period.
@@ -62,7 +62,7 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 **MVP-0: Connected + Queryable (plus a small proof of action).**
 
 **In Scope:**
-- Connect the company's core existing tools via API connectors: Gmail first, plus Google Calendar (both cheap).
+- Connect the company's core existing tools via API connectors: Gmail first (the cheapest first proof), plus Google Calendar (the cheap action-proof target), then Slack and Granola to reach the GTM ingestion goal (Granola plus Slack plus Gmail are the first-class connectors to have connected by go-to-market).
 - Derive a grounded, source-traceable company brain (episodes to bi-temporal facts to summaries) with breadcrumbs.
 - Answer cross-source natural-language queries with citations.
 - Answer temporal and reflective queries (point-in-time and what-changed).
@@ -74,7 +74,7 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 **Out of Scope (deferred to MVP-1 and beyond):**
 - General actioning across all connected tools (the full take-action loop). MVP-1.
 - The edit-driven learning loop that updates the brain from approvals and edits. MVP-1.
-- Browser-use connectors for the long tail. The slice after MVP-1.
+- Browser-use connectors for the long tail, including the on-deck document stores Google Drive and SharePoint (covered by browser agents, not custom API integrations). The slice after MVP-1.
 
 ## Acceptance Criteria
 

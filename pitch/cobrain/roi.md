@@ -7,9 +7,9 @@ Narrative: CoBrain removes the owner's busywork and gives back owner-hours by tu
 
 Burn tokens, not headcount. Run the whole business without adding people.
 
-CoBrain connects the tools a business already uses, derives a company brain, and each day proposes the work it would do, one tap to approve. The constraint becomes token usage, not hiring. The owner keeps the relationships; CoBrain removes the after-hours admin.
+CoBrain connects the tools a business already uses, derives a company brain you can query, and surfaces the insights and small actions it would take, one tap to approve. The constraint becomes token usage, not hiring. The owner keeps the relationships; CoBrain removes the after-hours admin.
 
-Honest status: pre-users, pre-revenue. The first milestone is design-partner proof.
+Honest status: pre-users, pre-revenue. The first milestone (MVP-0) is connected and queryable, with a thin proof of action.
 
 ## 2. Pain
 
@@ -36,7 +36,7 @@ CoBrain difference: a self-improving loop with an ingested brain, one-tap approv
 
 CoBrain turns the tools the business already uses into managed self-improving loops.
 
-The owner connects Gmail (and later a scheduler via a one-time browser-use login), CoBrain derives the brain, and the take-action feed proposes real work in the owner's voice. One tap to approve, edit before approving, or reject.
+The owner connects their core tools (Granola, Slack, and Gmail first, with Drive and SharePoint on deck via browser-use), CoBrain derives the brain, and the owner can query it and get proffered insights. The first release also proves a small approved action: a Gmail send or a Calendar event, each logged.
 
 ## 5. ROI Loops
 
@@ -63,10 +63,10 @@ The investor proof is run-to-run improvement and owner-hours removed, not generi
 
 Simple enough for an owner. Strong enough for governed execution.
 
-1. Connect the tools you already use (Gmail first; long-tail tools by a one-time login).
-2. CoBrain derives the brain and surfaces a real first card within minutes.
-3. Approve, edit, or reject. Nothing external happens without a tap.
-4. The edit teaches the brain. The next proposal gets better.
+1. Connect the tools you already use (Granola, Slack, and Gmail first; Drive and SharePoint on deck via a one-time browser-use login).
+2. CoBrain derives the brain. Ask it questions and get a real proffered insight within minutes.
+3. Approve a small action (a Gmail send or a Calendar event). Nothing external happens without a tap, and every action is logged.
+4. The edit-driven learning loop, where the edit teaches the brain and the next proposal gets better, lands in the next release.
 
 ## 8. Market Timing
 
@@ -121,10 +121,10 @@ Specific pricing is deliberately deferred. The principle: price as a partner ali
 No fake traction. The proof plan is explicit.
 
 Now: pre-users, pre-revenue, founding strategy and architecture in the planning docs.
-First proof: an unanswered email on Gmail becomes a card, the owner edits and approves, the reply sends, the next draft improves.
-Then: one browser-use tool onboarded by a single login, proving the connection model scales.
-Next: a hand-picked cohort of home-services owners running one real loop weekly.
+MVP-0: connect Granola, Slack, and Gmail, derive a queryable brain, surface proffered insights, and prove a small approved action (a Gmail send or a Calendar event) that executes and logs. Build starts on Gmail first.
+MVP-1: the full take-action plus edit-driven learning loop, where the owner's edit improves the next proposal.
+MVP-2: one browser-use tool (Drive or SharePoint) onboarded by a single login, proving the connection model scales.
 
 Ask: back the engine that gives owner-operators their hours back.
 
-Use of funds: ship the first loop on Gmail, recruit design partners, prove owner-hours removed and run-to-run improvement, then expand from one loop into the self-improving company OS.
+Use of funds: ship MVP-0 (connected, queryable, with a thin proof of action), recruit design partners, then the MVP-1 learning loop and MVP-2 browser-use scale on the way to the self-improving company OS.
