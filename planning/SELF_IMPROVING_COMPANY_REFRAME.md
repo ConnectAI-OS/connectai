@@ -1,7 +1,7 @@
-# Stafr as the Commoditized Self-Improving Company
+# CoBrain as the Commoditized Self-Improving Company
 
 > Strategy and reframing memo. Date: 2026-05-28.
-> Frame borrowed from Tom Blomfield's "recursive self-improving AI loop" talk (which itself draws on Diana's YC talk and Jack Dorsey). This memo maps that frame onto Stafr, names what we already have, and lays out the missing half and why building it is the moat.
+> Frame borrowed from Tom Blomfield's "recursive self-improving AI loop" talk (which itself draws on Diana's YC talk and Jack Dorsey). This memo maps that frame onto CoBrain, names what Stafr already has, and lays out the missing half and why building it is the moat.
 
 ---
 
@@ -19,7 +19,7 @@ Now the key move for us. **Stafr is already selling the org chart of Blomfield's
 
 But what we ship today is layers one through four. We ship workers that sense, decide, act, and prove what they did. That is the operating company. It is real and it is good. It is also, in Blomfield's terms, still the sidekick. The +20-30%. The part that makes the loop self-improving, the part that is the actual moat, is the part we have not built.
 
-**"Commoditize this concept" means exactly this:** YC built its self-improving loop by hand, with an engineering team writing the monitoring agent and merging PRs into their own codebase. A plumber, a salon owner, or a three-person agency will never do that. The thing to commoditize is the engineer-who-improves-the-system-overnight. That capability has to ship inside Stafr, out of the box, for an owner-operator who will never write a skill file. If we do that, every small business gets a self-improving company for thirty dollars a worker per month. That is the whole game.
+**"Commoditize this concept" means exactly this:** YC built its self-improving loop by hand, with an engineering team writing the monitoring agent and merging PRs into their own codebase. A plumber, a salon owner, or a three-person agency will never do that. The thing to commoditize is the engineer-who-improves-the-system-overnight. That capability has to ship inside CoBrain, out of the box, for an owner-operator who will never write a skill file. If we do that, every small business gets a self-improving company for thirty dollars a worker per month. That is the whole game.
 
 ---
 
@@ -41,7 +41,7 @@ The reframing in one sentence: **Stafr has built a company that can operate, dec
 
 ## 3. The missing half: three pieces
 
-The missing half is not "Layer 5" in the abstract. It is three concrete pieces. Stafr should be **the connection layer, a data lake, and the agent runtime on top of it.** The defining constraint: the customer must never have to manage another system. They authorize connections to the tools they already use, and everything else is ours to run.
+The missing half is not "Layer 5" in the abstract. It is three concrete pieces. CoBrain should be **the connection layer, a data lake, and the agent runtime on top of it.** The defining constraint: the customer must never have to manage another system. They authorize connections to the tools they already use, and everything else is ours to run.
 
 ### Piece 1: core connections (ingest from where the business already works)
 
@@ -55,7 +55,7 @@ This is the architectural reversal, and it is about the *shape and burden* of ow
 
 The current design (`SALES_WORKBENCH_DESIGN.md`, `CLAUDE.md`) owns a **normalized, per-system OLTP mirror**: `HubSpotContact`, `SalesforceContact`, each with its own schema, sync worker, and reconciliation. That is a migration and a sync pipeline per integration, and it quietly turns Stafr into a system the customer has to think about.
 
-The target is a **source-agnostic, schema-on-read data lake.** Everything the connectors ingest lands in one place; the agents do the structuring at read time; adding an integration is "wire up ingestion," not "model another vendor's schema." The customer manages nothing. Stafr owns the lake, the derived intelligence, its own operational/audit record, and the runtime. It does not own a per-vendor record mirror that the customer has to treat as a system of record.
+The target is a **source-agnostic, schema-on-read data lake.** Everything the connectors ingest lands in one place; the agents do the structuring at read time; adding an integration is "wire up ingestion," not "model another vendor's schema." The customer manages nothing. CoBrain owns the lake, the derived intelligence, its own operational/audit record, and the runtime. It does not own a per-vendor record mirror that the customer has to treat as a system of record.
 
 This collapses the per-adapter burden that the current design signs up for, and it makes the agents self-learning over three things at once: the ingested data, how that data got digested, and the actions previously taken.
 
@@ -64,11 +64,11 @@ This collapses the per-adapter burden that the current design signs up for, and 
 Blomfield points at the resolution: "you cannot pump 100,000 hours of recordings into a context window. You have to diarize it, aggregate it down, synthesize it into the important parts, and give the AI breadcrumbs." That maps to a two-zone lake:
 
 - **Durable zone = derived intelligence.** Diarized, synthesized knowledge and breadcrumbs (entities, decisions, preferences, links back to the source). This is what the brain and the learning loop run on. It is not raw customer content, so it stays within the spirit of the privacy rule.
-- **Raw zone = ephemeral or tightly governed.** Raw bodies held only transiently during ingestion-and-synthesis and then dropped, with live re-fetch from the source when an agent genuinely needs the original. A full encrypted, per-tenant, retention-bounded raw store is an option for businesses that want total recall, but it makes Stafr a PII honeypot and requires formally rewriting the privacy rule with new security obligations.
+- **Raw zone = ephemeral or tightly governed.** Raw bodies held only transiently during ingestion-and-synthesis and then dropped, with live re-fetch from the source when an agent genuinely needs the original. A full encrypted, per-tenant, retention-bounded raw store is an option for businesses that want total recall, but it makes CoBrain a PII honeypot and requires formally rewriting the privacy rule with new security obligations.
 
 Recommendation: default to derived-durable with ephemeral raw. It preserves the trust posture, relaxes the rule minimally, and still feeds the learning loop. **This is the open decision to settle before building the lake.**
 
-The derived layer is what was elsewhere called the Company Brain: the per-business store of voice, policies (never discount over 10%, always offer a Tuesday slot), customer patterns, and playbooks that every worker reads as context at dispatch. The YC user-manual example maps directly: a stale hand-written manual regenerated into a living one from accumulated recordings, updated monthly. Stafr's version is seeded at hire (the wizard already collects business context) and regenerated from the lake.
+The derived layer is what was elsewhere called the Company Brain: the per-business store of voice, policies (never discount over 10%, always offer a Tuesday slot), customer patterns, and playbooks that every worker reads as context at dispatch. The YC user-manual example maps directly: a stale hand-written manual regenerated into a living one from accumulated recordings, updated monthly. CoBrain's version is seeded at hire (the existing Stafr wizard already collects business context) and regenerated from the lake.
 
 ### Piece 3: the autonomous insight generator + "take this action" approval flow
 
@@ -86,21 +86,21 @@ The learning loop consumes what Stafr already records (`RunArtifact`, verifier v
 
 Two distinct defensibilities come out of the loop, and they compound.
 
-**Single-customer lock-in, earned through learning.** The longer a business runs Stafr, the better its workers get at *that* business specifically. Leaving means abandoning the accumulated brain and starting any competitor's workers from zero. This is QuickBooks/Gusto-grade switching cost, but earned by getting better rather than by hostage data entry. It is also honest: the customer keeps what the lock-in is made of.
+**Single-customer lock-in, earned through learning.** The longer a business runs CoBrain, the better its workers get at *that* business specifically. Leaving means abandoning the accumulated brain and starting any competitor's workers from zero. This is QuickBooks/Gusto-grade switching cost, but earned by getting better rather than by hostage data entry. It is also honest: the customer keeps what the lock-in is made of.
 
-**Cross-business structural meta-learning, privacy-first.** Stafr observes thousands of SMB loops. The *structure* of what works, never the private content, can lift the global skill catalog. For example: "reply-to-lead skills that read the thread before drafting satisfy the verifier 40% more often." That insight makes Stafr's day-one baseline worker better than anything a customer could wire up themselves with raw Claude. This is the real flywheel. It must be built to learn from outcomes, verifier verdicts, and the shape of owner edits, never from stored customer messages.
+**Cross-business structural meta-learning, privacy-first.** CoBrain observes thousands of SMB loops. The *structure* of what works, never the private content, can lift the global skill catalog. For example: "reply-to-lead skills that read the thread before drafting satisfy the verifier 40% more often." That insight makes CoBrain's day-one baseline worker better than anything a customer could wire up themselves with raw Claude. This is the real flywheel. It must be built to learn from outcomes, verifier verdicts, and the shape of owner edits, never from stored customer messages.
 
-The combination is the defensible position: your workers get personally better at your business, and everyone's baseline workers get better because Stafr has seen the whole population. A DIY agent gets neither for free.
+The combination is the defensible position: your workers get personally better at your business, and everyone's baseline workers get better because CoBrain has seen the whole population. A DIY agent gets neither for free.
 
 ---
 
-## 5. Blomfield's other implications, mapped to Stafr
+## 5. Blomfield's other implications, mapped to CoBrain
 
 **Burn tokens, not headcount.** For an SMB the headcount being replaced is the owner's own hours. So our north-star metric is not "tokens per employee," it is "owner-hours removed" and "decisions made without the owner in the loop." Our pricing (120% of inference cost plus $30 per worker per month, plus the Stripe Connect platform fee) is already aligned: we make money when workers burn tokens doing real work, so we are incentivized to push more of the business through the loop rather than to ration it. Worth stating explicitly; it is a healthier alignment than per-seat SaaS.
 
 **Ephemeral software, durable context.** Store the brain and the skills preciously; treat prompts, recipes, and dashboards as regenerable. The architectural principle that follows: when Opus N+1 ships, every customer's workers should get smarter by re-deriving from the durable brain with no migration and no customer action. We should be designing the brain as the asset and everything above it as disposable, exactly as Blomfield argues for internal software. The on-demand-dashboard point ("Codex can one-shot most internal dashboards") is a longer-horizon version of the same idea: eventually the owner asks for a view and a worker generates it, disposable by design.
 
-**Humans at the edge.** Our SideBySide and approval gate *are* the edge. The principle: never pull the owner out of high-stakes, novel, or emotional moments (an angry customer, a refund judgment, a legal-adjacent question), and pull them out of everything routine, capturing their edits at the edge to feed the brain. For most small businesses the relationship is the entire business, so Stafr should be opinionated that it augments the owner's relationships rather than impersonating the owner's face. That is also better positioning against the "AI replaces you" fear: we remove the busywork, you keep the relationships.
+**Humans at the edge.** Our SideBySide and approval gate *are* the edge. The principle: never pull the owner out of high-stakes, novel, or emotional moments (an angry customer, a refund judgment, a legal-adjacent question), and pull them out of everything routine, capturing their edits at the edge to feed the brain. For most small businesses the relationship is the entire business, so CoBrain should be opinionated that it augments the owner's relationships rather than impersonating the owner's face. That is also better positioning against the "AI replaces you" fear: we remove the busywork, you keep the relationships.
 
 ---
 
@@ -117,4 +117,4 @@ A memo that only argues one side is not useful.
 
 ## 7. The thesis in one paragraph
 
-Stafr today is an AI-native operating company you can hire in an afternoon: workers that sense, decide, act, and audit across Sales, Finance, Marketing, and Operations. That is four of Blomfield's five layers, and it is already past the "co-pilot bolted onto a legion" trap that he warns about. The missing half is the self-improving company: workers that get measurably better at *your* business every week, taught by nothing more than the edits you would make anyway, governed by a one-tap approval you already trust. Build that half, the per-business Company Brain plus the edit-driven learning loop, and Stafr stops being a better sidekick and becomes the thing Blomfield is describing, commoditized for the tens of millions of owner-operators who will never hire an engineer to build it for themselves.
+Stafr today is an AI-native operating company you can hire in an afternoon: workers that sense, decide, act, and audit across Sales, Finance, Marketing, and Operations. That is four of Blomfield's five layers, and it is already past the "co-pilot bolted onto a legion" trap that he warns about. The missing half is the self-improving company: workers that get measurably better at *your* business every week, taught by nothing more than the edits you would make anyway, governed by a one-tap approval you already trust. Build that half, the per-business Company Brain plus the edit-driven learning loop, and CoBrain becomes the thing Blomfield is describing, commoditized for the tens of millions of owner-operators who will never hire an engineer to build it for themselves.
