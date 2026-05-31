@@ -26,11 +26,35 @@ describe("CoBrain app scaffold", () => {
     expect(screen.getByText("Email reply")).toBeTruthy();
     expect(screen.getByText("Browser plan")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Approve & send" }));
+    const emailReplyPill = screen.getByText("Reply draft waiting on owner review").closest("button");
+    expect(emailReplyPill).toBeTruthy();
 
-    expect(screen.getByText(/Resolved as approved/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-    expect(screen.queryByText(/Resolved as approved/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Accept Reply draft waiting on owner review/i }));
+    expect(emailReplyPill?.getAttribute("data-decision-state")).toBe("approved");
+    fireEvent.click(screen.getByRole("button", { name: /Undo Reply draft waiting on owner review/i }));
+    expect(emailReplyPill?.getAttribute("data-decision-state")).toBe("pending");
+  });
+
+  it("renders urgent Command Center work as compact decision pills", () => {
+    window.history.pushState({}, "", "/");
+    render(<App />);
+
+    const urgentSection = screen.getByLabelText("Needs you now decision queue");
+    const urgentPill = screen.getByText("Reply draft waiting on owner review").closest("button");
+
+    expect(urgentSection.textContent).toContain("1 needs addressing");
+    expect(urgentPill?.getAttribute("data-decision-state")).toBe("pending");
+
+    fireEvent.click(screen.getByRole("button", { name: /Accept Reply draft waiting on owner review/i }));
+    expect(urgentPill?.getAttribute("data-decision-state")).toBe("approved");
+
+    fireEvent.click(screen.getByRole("button", { name: /Undo Reply draft waiting on owner review/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Deny Reply draft waiting on owner review/i }));
+    expect(urgentPill?.getAttribute("data-decision-state")).toBe("rejected");
+
+    fireEvent.click(screen.getByRole("button", { name: /Undo Reply draft waiting on owner review/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Skip Reply draft waiting on owner review/i }));
+    expect(urgentPill?.getAttribute("data-decision-state")).toBe("snoozed");
   });
 
   it("renders Manual as a five-task launcher that opens page workspaces", () => {

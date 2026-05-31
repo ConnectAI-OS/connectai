@@ -210,6 +210,10 @@ function riskLabel(card: InsightActionCard) {
   return "For awareness";
 }
 
+function needsCountLabel(count: number) {
+  return `${count} ${count === 1 ? "needs" : "need"} addressing`;
+}
+
 function LiveWorkRow({ item }: { item: LiveWorkItem }) {
   return (
     <div className="cc-work-row">
@@ -380,6 +384,101 @@ function InsightActionCardView({
             {primaryActionLabel}
           </Button>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+interface NeedsYouNowQueueProps {
+  cards: InsightActionCard[];
+  cardStates: Record<string, CardUiState>;
+  onDecision: (cardId: string, decision: LocalDecision) => void;
+  onUndo: (cardId: string) => void;
+}
+
+function NeedsYouNowQueue({ cards, cardStates, onDecision, onUndo }: NeedsYouNowQueueProps) {
+  const unresolvedCount = cards.filter((card) => !cardStates[card.id]?.decision).length;
+
+  return (
+    <Card accent="ochre" className="cc-needs-panel">
+      <div className="cc-section-heading">
+        <div>
+          <h2>
+            <span className="cc-urgent-dot" />
+            {sectionCopy.needs_you_now.title}
+          </h2>
+          <p>{sectionCopy.needs_you_now.description}</p>
+        </div>
+        <Pill tone={unresolvedCount > 0 ? "danger" : "forest"}>{needsCountLabel(unresolvedCount)}</Pill>
+      </div>
+
+      <div aria-label="Needs you now item pills" className="cc-needs-pill-list">
+        {cards.map((card) => {
+          const decision = cardStates[card.id]?.decision ?? "pending";
+          const type = cardTypeCopy[card.cardType];
+
+          return (
+            <div className="cc-need-pill-row" key={card.id}>
+              <button
+                className="cc-need-pill"
+                data-decision-state={decision}
+                type="button"
+                onClick={() => {
+                  if (decision === "pending") {
+                    onDecision(card.id, card.proposedAction ? "approved" : "resolved");
+                  }
+                }}
+              >
+                <span className="cc-need-pill__type">{type.icon}{type.label}</span>
+                <strong>{card.title}</strong>
+                <small>{riskLabel(card)}</small>
+              </button>
+              <div className="cc-need-pill-actions" aria-label={`${card.title} quick decisions`}>
+                {decision === "pending" ? (
+                  <>
+                    <button
+                      aria-label={`Accept ${card.title}`}
+                      className="cc-pill-action cc-pill-action--accept"
+                      onClick={() => onDecision(card.id, card.proposedAction ? "approved" : "resolved")}
+                      type="button"
+                    >
+                      <Check size={14} />
+                      <span>Accept</span>
+                    </button>
+                    <button
+                      aria-label={`Deny ${card.title}`}
+                      className="cc-pill-action cc-pill-action--deny"
+                      onClick={() => onDecision(card.id, "rejected")}
+                      type="button"
+                    >
+                      <XCircle size={14} />
+                      <span>Deny</span>
+                    </button>
+                    <button
+                      aria-label={`Skip ${card.title}`}
+                      className="cc-pill-action cc-pill-action--skip"
+                      onClick={() => onDecision(card.id, "snoozed")}
+                      type="button"
+                    >
+                      <PauseCircle size={14} />
+                      <span>Skip</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    aria-label={`Undo ${card.title}`}
+                    className="cc-pill-action cc-pill-action--undo"
+                    onClick={() => onUndo(card.id)}
+                    type="button"
+                  >
+                    <RotateCcw size={14} />
+                    <span>Undo</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
     </Card>
   );
@@ -575,31 +674,34 @@ export function CommandCenterPage() {
       <div className="cc-content-grid">
         <main className="cc-feed">
           {groupedCards.map(({ section, cards }) => (
-            <section className="cc-feed-section" key={section}>
-              <div className="cc-section-heading">
-                <div>
-                  <h2>
-                    {section === "needs_you_now" ? <span className="cc-urgent-dot" /> : null}
-                    {sectionCopy[section].title}
-                  </h2>
-                  <p>{sectionCopy[section].description}</p>
+            section === "needs_you_now" ? (
+              <section aria-label="Needs you now decision queue" className="cc-feed-section" key={section}>
+                <NeedsYouNowQueue cards={cards} cardStates={cardStates} onDecision={handleDecision} onUndo={handleUndo} />
+              </section>
+            ) : (
+              <section className="cc-feed-section" key={section}>
+                <div className="cc-section-heading">
+                  <div>
+                    <h2>{sectionCopy[section].title}</h2>
+                    <p>{sectionCopy[section].description}</p>
+                  </div>
+                  <Pill tone="outline">{cards.length}</Pill>
                 </div>
-                <Pill tone="outline">{cards.length}</Pill>
-              </div>
-              <div className="cc-section-cards">
-                {cards.map((card) => (
-                  <InsightActionCardView
-                    card={card}
-                    key={card.id}
-                    onDecision={handleDecision}
-                    onDraftChange={handleDraftChange}
-                    onEditToggle={handleEditToggle}
-                    onUndo={handleUndo}
-                    state={cardStates[card.id] ?? { draft: draftForCard(card), editing: false }}
-                  />
-                ))}
-              </div>
-            </section>
+                <div className="cc-section-cards">
+                  {cards.map((card) => (
+                    <InsightActionCardView
+                      card={card}
+                      key={card.id}
+                      onDecision={handleDecision}
+                      onDraftChange={handleDraftChange}
+                      onEditToggle={handleEditToggle}
+                      onUndo={handleUndo}
+                      state={cardStates[card.id] ?? { draft: draftForCard(card), editing: false }}
+                    />
+                  ))}
+                </div>
+              </section>
+            )
           ))}
         </main>
         <CommandCenterRail connectedSources={connectedSources} proposalCount={proposalCount} unresolvedNeeds={unresolvedNeeds} />
