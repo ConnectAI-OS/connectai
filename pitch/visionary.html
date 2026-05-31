@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stafr - Visionary Investor Deck</title>
+    <link rel="stylesheet" href="./deck.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="mark">S</span> Stafr / Visionary</div>
+      <nav class="nav" aria-label="Deck controls">
+        <a href="./index.html">Index</a>
+        <a href="./visionary.md">Source</a>
+        <button type="button" data-prev>Prev</button>
+        <span class="counter"><span data-current>1</span>/<span data-total>13</span></span>
+        <button type="button" data-next>Next</button>
+      </nav>
+    </header>
+
+    <main class="deck">
+      <section class="slide cover">
+        <p class="version">Pre-seed investor deck</p>
+        <div class="title-lockup">
+          <p class="kicker">The AI-native company</p>
+          <h1>Stafr builds self-improving companies.</h1>
+          <p class="lead">The next company will not be managed as a hierarchy of people passing information around. It will be run as a set of business loops that observe, act, and improve.</p>
+        </div>
+        <p class="small">Honest status: no users or revenue yet. This deck sells the company we are building.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">The old operating model</p>
+        <h2>Companies were designed like Roman legions.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">Orders move down. Information moves up. Humans become the routing layer for every decision.</p>
+            <ul class="plain-list">
+              <li>Knowledge lives in heads, meetings, Slack, email, docs, and tools.</li>
+              <li>Most work never becomes reusable operating intelligence.</li>
+              <li>Adding headcount increases coordination load.</li>
+            </ul>
+          </div>
+          <div class="grid cols-2">
+            <div class="card"><h3>CEO</h3><p>Strategy bottleneck</p></div>
+            <div class="card"><h3>Managers</h3><p>Status translation</p></div>
+            <div class="card"><h3>Teams</h3><p>Manual handoffs</p></div>
+            <div class="card"><h3>Tools</h3><p>Disconnected records</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">The new operating model</p>
+        <h2>AI makes the company itself programmable.</h2>
+        <p class="lead">When work is recorded, policies are explicit, tools are callable, and feedback is captured, a company can improve while it operates.</p>
+        <div class="flow">
+          <div class="step"><span class="num">1</span><h3>Sensors</h3><p>Email, calls, CRM, tickets, code, analytics, interviews.</p></div>
+          <div class="step"><span class="num">2</span><h3>Policy</h3><p>What to do, what to ask, what to log, what to avoid.</p></div>
+          <div class="step"><span class="num">3</span><h3>Tools</h3><p>Deterministic APIs for execution inside real systems.</p></div>
+          <div class="step"><span class="num">4</span><h3>Gates</h3><p>Approvals, evals, safety filters, audit trails.</p></div>
+          <div class="step"><span class="num">5</span><h3>Learning</h3><p>Corrections and outcomes update the next run.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Problem</p>
+        <h2>Business knowledge evaporates every day.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Communication</h3><p>Customer context lives in inboxes, DMs, call notes, and memory.</p></div>
+          <div class="card"><h3>Hiring</h3><p>Interview signal is scattered across resumes, scorecards, calls, and manager taste.</p></div>
+          <div class="card"><h3>Code and product</h3><p>Incidents, PR comments, support pain, and roadmap decisions rarely compound.</p></div>
+        </div>
+        <p class="footnote">If it is not captured as context, it did not happen to the company's intelligence.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Insight</p>
+        <h2>The moat is not the first run. The moat is run 10.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">Stafr turns every correction, approval, customer reply, failed run, and successful action into training signal for the next business loop.</p>
+          </div>
+          <div class="timeline">
+            <div class="timeline-row"><strong>Run 1</strong><span>Worker executes with the current company context.</span></div>
+            <div class="timeline-row"><strong>Review</strong><span>Human corrects judgment, tone, policy, or next action.</span></div>
+            <div class="timeline-row"><strong>Memory</strong><span>Correction is stored as durable operating knowledge.</span></div>
+            <div class="timeline-row"><strong>Run 10</strong><span>The business process improves without re-training the human team.</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Product</p>
+        <h2>Stafr is the HR dashboard for AI-native operations.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Hire workers</h3><p>Sales, finance, marketing, operations, workbench.</p></div>
+          <div class="card"><h3>Give tools</h3><p>CRM, email, calendar, billing, code, docs, and custom APIs.</p></div>
+          <div class="card"><h3>Set policy</h3><p>Approval rules, risk thresholds, brand voice, operating constraints.</p></div>
+          <div class="card"><h3>Watch loops</h3><p>Runs, memory, audit trails, outcomes, and improvement over time.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">What this enables</p>
+        <h2>Every function becomes a recursive business loop.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Sales loop</h3><p>Detect stale leads, draft outreach, send or request approval, learn from replies.</p></div>
+          <div class="card"><h3>Hiring loop</h3><p>Compare candidates to rubric, improve interview prompts, learn from hires and rejects.</p></div>
+          <div class="card"><h3>Code loop</h3><p>Read incidents and PR feedback, propose fixes, open reviewable patches, update engineering memory.</p></div>
+          <div class="card"><h3>Customer loop</h3><p>Classify feedback, route action, update docs and product backlog, improve future responses.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why now</p>
+        <h2>The market is moving from copilots to digital labor.</h2>
+        <div class="grid cols-3">
+          <div class="metric"><strong>$2.6T-$4.4T</strong><span>Estimated annual global economic value from genAI use cases.</span></div>
+          <div class="metric"><strong>40%</strong><span>Enterprise apps Gartner expects to include task-specific AI agents by 2026.</span></div>
+          <div class="metric"><strong>82%</strong><span>Leaders Microsoft says expect to use digital labor in the next 12-18 months.</span></div>
+        </div>
+        <p class="sources">Sources: <a href="https://www.mckinsey.com/capabilities/tech-and-ai/our-insights/The-economic-potential-of-generative-AI-The-next-productivity-frontier">McKinsey, 2023</a>; <a href="https://www.gartner.com/en/newsroom/press-releases/2025-08-26-gartner-predicts-40-percent-of-enterprise-apps-will-feature-task-specific-ai-agents-by-2026-up-from-less-than-5-percent-in-2025">Gartner, 2025</a>; <a href="https://blogs.microsoft.com/blog/2025/04/23/the-2025-annual-work-trend-index-the-frontier-firm-is-born/">Microsoft Work Trend Index, 2025</a>.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Market</p>
+        <h2>Start with small companies. Become the operating layer for any company.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">Owner-operated businesses and startups feel the pain first: they need more output, but cannot add full departments.</p>
+          </div>
+          <div class="grid">
+            <div class="metric"><strong>36.2M</strong><span>Small businesses in the U.S.</span></div>
+            <div class="metric"><strong>58%</strong><span>Small businesses already using generative AI, according to U.S. Chamber.</span></div>
+          </div>
+        </div>
+        <p class="sources">Sources: <a href="https://advocacy.sba.gov/2025/06/30/new-advocacy-report-shows-the-number-of-small-businesses-in-the-u-s-exceeds-36-million/">SBA Office of Advocacy, 2025</a>; <a href="https://www.uschamber.com/technology/artificial-intelligence/u-s-chambers-latest-empowering-small-business-report-shows-majority-of-businesses-in-all-50-states-are-embracing-ai">U.S. Chamber of Commerce, 2025</a>.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Moat</p>
+        <h2>Stafr compounds around operational context.</h2>
+        <div class="matrix">
+          <div class="head">Layer</div><div class="head">Day 1</div><div class="head">Month 6</div><div class="head">Why it matters</div>
+          <div>Context</div><div>Imported docs and tools</div><div>Runs, messages, approvals, corrections</div><div>Company-specific operating memory</div>
+          <div>Tools</div><div>Core module actions</div><div>Connected systems and custom workflows</div><div>Execution surface gets broader</div>
+          <div>Policy</div><div>Default approvals</div><div>Learned rules by function</div><div>Trust boundaries become explicit</div>
+          <div>Outcomes</div><div>Manual review</div><div>Measured improvement loops</div><div>More autonomy where it is earned</div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Business model</p>
+        <h2>Charge for the new unit of work: governed AI execution.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Workspace subscription</h3><p>Core operating dashboard, memory, audit, approvals, modules.</p></div>
+          <div class="card"><h3>Worker tiers</h3><p>Function-specific workers priced by capability and autonomy level.</p></div>
+          <div class="card"><h3>Usage</h3><p>Execution volume, token-heavy runs, premium integrations, managed setup.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Status</p>
+        <h2>Pre-seed, pre-revenue, product-first.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Built</h3><p>Monorepo, runtime architecture, module adapter model, worker dashboard direction.</p></div>
+          <div class="card"><h3>Not yet</h3><p>No users, no revenue, no claimed traction. We will not fake signal.</p></div>
+          <div class="card"><h3>Next</h3><p>Design partners, first repeatable loops, measurable run-to-run improvement.</p></div>
+        </div>
+      </section>
+
+      <section class="slide cover">
+        <p class="version">The ask</p>
+        <div class="title-lockup">
+          <p class="kicker">Pre-seed placeholder</p>
+          <h1>Fund the first self-improving business loop OS.</h1>
+          <p class="lead">Use of funds: ship the loop engine, onboard design partners, prove one wedge with measurable business improvement, and expand from workers to the company brain.</p>
+        </div>
+        <p class="small">Stafr starts as AI workers for owner-operators. The long-term company is the operating system for AI-native businesses.</p>
+      </section>
+    </main>
+
+    <script src="./deck.js"></script>
+  </body>
+</html>

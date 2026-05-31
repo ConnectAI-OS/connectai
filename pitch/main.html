@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Stafr - VC Pitch Deck</title>
+    <link rel="stylesheet" href="./deck.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="mark">S</span> Stafr / VC Deck</div>
+      <nav class="nav" aria-label="Deck controls">
+        <a href="./index.html">Index</a>
+        <a href="./main.md">Source</a>
+        <button type="button" data-prev>Prev</button>
+        <span class="counter"><span data-current>1</span>/<span data-total>14</span></span>
+        <button type="button" data-next>Next</button>
+      </nav>
+    </header>
+
+    <main class="deck">
+      <section class="slide cover">
+        <p class="version">Raising $500k pre-seed</p>
+        <div class="title-lockup">
+          <p class="kicker">Stafr</p>
+          <h1>The service that makes companies self-improving.</h1>
+          <p class="lead">Stafr connects to the tools a company already uses, finds where the business can improve, proposes the next action, and executes approved work through AI agents.</p>
+        </div>
+        <p class="small">Pre-users, pre-revenue. The goal of this round is to prove one self-improving business loop end to end.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Problem</p>
+        <h2>Companies generate improvement signals every day. Almost none of them change how the company operates.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Customers</h3><p>Replies, objections, churn reasons, support pain, refund requests, praise, complaints.</p></div>
+          <div class="card"><h3>Operations</h3><p>Missed follow-ups, repeated manual work, slow handoffs, inconsistent processes.</p></div>
+          <div class="card"><h3>Product and team</h3><p>Bugs, code reviews, hiring notes, meeting decisions, roadmap tradeoffs.</p></div>
+        </div>
+        <p class="footnote">The signal exists. The self-improvement system does not.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Status quo</p>
+        <h2>Today, improvement depends on a human noticing, synthesizing, and acting.</h2>
+        <div class="matrix">
+          <div class="head">Current answer</div><div class="head">What it gives you</div><div class="head">What still breaks</div><div class="head">Why it matters</div>
+          <div>Dashboards</div><div>Visibility</div><div>They show problems but do not fix the loop</div><div>Insight dies without action</div>
+          <div>Meetings / retros</div><div>Discussion</div><div>Episodic, manual, easy to forget</div><div>Improvement is not continuous</div>
+          <div>Managers</div><div>Coordination</div><div>Expensive routing layer for information</div><div>Headcount adds overhead</div>
+          <div>Copilots</div><div>Individual productivity</div><div>Still need a human driver</div><div>The company itself does not self-improve</div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Solution</p>
+        <h2>Stafr is a managed improvement engine for the whole company.</h2>
+        <div class="flow">
+          <div class="step"><span class="num">1</span><h3>Connect</h3><p>Link the tools the company already uses.</p></div>
+          <div class="step"><span class="num">2</span><h3>Derive</h3><p>Synthesize operating knowledge into the Company Brain.</p></div>
+          <div class="step"><span class="num">3</span><h3>Notice</h3><p>Find recurring friction and missed opportunities.</p></div>
+          <div class="step"><span class="num">4</span><h3>Act</h3><p>Propose and execute approved work through AI agents.</p></div>
+          <div class="step"><span class="num">5</span><h3>Improve</h3><p>Use approvals, edits, rejections, and outcomes to improve the next loop.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Product</p>
+        <h2>The daily surface is not a dashboard. It is a take-action feed.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">The company opens Stafr and sees: what we noticed, what we recommend, why, and what will happen if approved.</p>
+            <div class="tag-row">
+              <span class="tag">Approve</span>
+              <span class="tag">Edit</span>
+              <span class="tag">Reject</span>
+              <span class="tag">Explain</span>
+            </div>
+          </div>
+          <div class="quote">
+            <h3>Example card</h3>
+            <p>"Three qualified leads have not received a follow-up in 5 days. I drafted re-engagement emails in your voice and added a shorter onboarding explanation based on last week's objection pattern."</p>
+            <p class="small">Action: review and send 3 drafts. Improvement captured: objection playbook updated after approval.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why browser-use matters</p>
+        <h2>Stafr can work with the customer's existing stack before we build every integration.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>API connectors where obvious</h3><p>Use first-class APIs for high-volume systems like Gmail when they are reliable and sanctioned.</p></div>
+          <div class="card"><h3>Browser agents for the long tail</h3><p>A secured browser-use agent operates existing tools the way an employee would.</p></div>
+          <div class="card"><h3>No integration treadmill</h3><p>New tools become connection configuration and one-time login, not a multi-week engineering project.</p></div>
+        </div>
+        <p class="footnote">The pitch answer to "how do you integrate with everything?" is: we do not need to start there.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Trust model</p>
+        <h2>Autonomy is earned, visible, and governed.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Human at the edge</h3><p>High-impact actions require approval before anything external happens.</p></div>
+          <div class="card"><h3>Session vault</h3><p>Users log in once; Stafr stores sessions securely, not raw passwords.</p></div>
+          <div class="card"><h3>Action ledger</h3><p>Every approved action records what happened, why, and the outcome.</p></div>
+          <div class="card"><h3>Reversible brain</h3><p>Company Brain changes are versioned, diffable, and owner-approved.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">MVP wedge</p>
+        <h2>Prove the loop on one source, then prove the connection model.</h2>
+        <div class="timeline">
+          <div class="timeline-row"><strong>MVP-1</strong><span>Use Gmail as the first high-signal source. Detect unanswered customer emails, draft replies, collect edits, and improve future drafts.</span></div>
+          <div class="timeline-row"><strong>MVP-2</strong><span>Add one browser-use tool with no custom API integration. Show Stafr can read and act inside a customer's existing web app.</span></div>
+          <div class="timeline-row"><strong>Proof</strong><span>A card appears, the user edits and approves, the action executes, and the next proposal reflects the edit.</span></div>
+          <div class="timeline-row"><strong>Expansion</strong><span>The same pattern moves from communication to sales, support, hiring, finance, code, and operations.</span></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why now</p>
+        <h2>The infrastructure for self-improving companies is finally possible.</h2>
+        <div class="grid cols-3">
+          <div class="metric"><strong>36.2M</strong><span>Small businesses in the U.S. alone.</span></div>
+          <div class="metric"><strong>58%</strong><span>Small businesses already using generative AI.</span></div>
+          <div class="metric"><strong>40%</strong><span>Enterprise apps Gartner expects to include task-specific agents by 2026.</span></div>
+        </div>
+        <p class="sources">Sources: <a href="https://advocacy.sba.gov/2025/06/30/new-advocacy-report-shows-the-number-of-small-businesses-in-the-u-s-exceeds-36-million/">SBA Office of Advocacy, 2025</a>; <a href="https://www.uschamber.com/technology/artificial-intelligence/u-s-chambers-latest-empowering-small-business-report-shows-majority-of-businesses-in-all-50-states-are-embracing-ai">U.S. Chamber of Commerce, 2025</a>; <a href="https://www.gartner.com/en/newsroom/press-releases/2025-08-26-gartner-predicts-40-percent-of-enterprise-apps-will-feature-task-specific-ai-agents-by-2026-up-from-less-than-5-percent-in-2025">Gartner, 2025</a>.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Market</p>
+        <h2>This is not another point AI app. It is the operating layer above the tools companies already use.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">Every company has repeated work. Every repeated workflow creates signals. Stafr turns those signals into better company behavior.</p>
+          </div>
+          <div class="grid cols-2">
+            <div class="card"><h3>Software</h3><p>Stafr reads and acts across existing tools.</p></div>
+            <div class="card"><h3>Labor</h3><p>Stafr does work that used to require headcount or founder time.</p></div>
+            <div class="card"><h3>Consulting</h3><p>Stafr turns advice and playbooks into operating behavior.</p></div>
+            <div class="card dark"><h3>Self-improvement</h3><p>Stafr closes the loop and keeps making the business sharper.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Moat</p>
+        <h2>The defensible asset is not prompts. It is improvement state.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Company-specific compounding</h3><p>The longer Stafr runs, the better it understands that company's voice, policies, customers, workflows, and edge cases.</p></div>
+          <div class="card"><h3>Cross-company structural patterns</h3><p>Stafr can improve baseline loops from outcome patterns without training on private customer content.</p></div>
+          <div class="card"><h3>Connection breadth</h3><p>Browser-use plus API connectors gives Stafr a practical path across the messy long tail of business software.</p></div>
+          <div class="card"><h3>Governed execution history</h3><p>Approvals, edits, rejections, and outcomes become the proprietary signal competitors do not have.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Privacy posture</p>
+        <h2>Stafr should default to derived-durable, raw-ephemeral.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Durable</h3><p>Synthesized operating knowledge: voice, preferences, policies, entities, decisions, playbooks, outcomes, and breadcrumbs.</p></div>
+          <div class="card"><h3>Ephemeral</h3><p>Raw communication content is used to derive the brain, then dropped or re-fetched live from the source when needed.</p></div>
+          <div class="card"><h3>Why it matters</h3><p>The product can self-improve without becoming a permanent archive of every private message by default.</p></div>
+          <div class="card"><h3>Enterprise option</h3><p>Governed raw retention can be opt-in later for customers that explicitly want total recall.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Business model</p>
+        <h2>Sell the self-improving service, not seats.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Managed setup</h3><p>Concierge onboarding for first loops, source connections, and Company Brain seeding.</p></div>
+          <div class="card"><h3>Monthly platform</h3><p>Workspace subscription for the brain, feed, approval system, connectors, and action ledger.</p></div>
+          <div class="card"><h3>Usage upside</h3><p>Execution and inference volume scales as Stafr runs more work for the company.</p></div>
+        </div>
+        <p class="footnote">Pre-seed pricing is a hypothesis. The proof is repeated use and measurable loop improvement.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Fundraise plan</p>
+        <h2>$500k proves whether companies will trust Stafr to improve how they operate.</h2>
+        <div class="matrix">
+          <div class="head">Milestone</div><div class="head">What ships</div><div class="head">What it proves</div><div class="head">Investor signal</div>
+          <div>Loop MVP</div><div>Gmail -> take-action card -> approved send -> improved next draft</div><div>The self-improvement loop feels real</div><div>Product magic</div>
+          <div>Browser-use proof</div><div>One long-tail tool operated through secured browser session</div><div>No integration treadmill</div><div>Breadth path</div>
+          <div>Design partners</div><div>5-10 companies running one real loop weekly</div><div>Trust and retention</div><div>Seed narrative</div>
+          <div>Metrics</div><div>Correction rate, approval rate, action completion, owner interventions</div><div>Loop quality improves</div><div>Defensible evidence</div>
+        </div>
+      </section>
+
+      <section class="slide cover">
+        <p class="version">The ask</p>
+        <div class="title-lockup">
+          <p class="kicker">$500k pre-seed</p>
+          <h1>Make companies self-improving.</h1>
+          <p class="lead">The first product milestone is simple: Stafr notices a real business improvement, proposes the right action, executes after approval, and makes the next loop better.</p>
+        </div>
+        <p class="small">Stafr starts with one loop. The company becomes the service layer that improves how any business operates.</p>
+      </section>
+    </main>
+
+    <script src="./deck.js"></script>
+  </body>
+</html>

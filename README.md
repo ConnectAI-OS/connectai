@@ -13,6 +13,17 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 - **`planning/SELF_IMPROVING_COMPANY_REFRAME.md`**: the why. Maps the five-layer self-improving-company loop and where the opportunity sits.
 - **`planning/SELF_IMPROVING_COMPANY_PIVOT.md`**: the what and how. Greenfield build plan, system architecture, the hybrid API + browser-use connection model, and a two-slice MVP.
 - **`planning/COMPETITIVE_LANDSCAPE.md`**: the field. Where CoBrain sits against Stafr, Gooseworks, Motion, Ema, Paperclip, Goose, and the rest.
-- **`planning/BUSINESS_ANGLES.md`**: the business models on the table, including the open-source agent-harness angle.
+- **`planning/PRODUCT_ROADMAP.md`**: versioned releases (v0.1 foundation, v0.5 prove the loop on Gmail, v0.7 browser-use, v1.0 breadth), success criteria, and the north-star metrics.
+- **`planning/PRODUCT_SPEC.md`**: the product details. Target user, principles, the key surfaces (onboarding/connect, the take-action feed, the insight card, the brain view), and the MVP feature list.
+- **`planning/GO_TO_MARKET.md`**: segments and beachhead, positioning and wedge, launch sequence, channels.
+- **`planning/BUSINESS_PLAN.md`**: business model (hosted subscription, specifics deferred), market, cost structure, risks.
+- **`planning/ERD.md`**: the proposed (pre-code) core data model derived from the architecture.
+- **`planning/ENGINEERING_ROADMAP.md`**: the granular engineering decision log, especially how heterogeneous data is diarized/synthesized into a brain with semantic and intent-based query patterns.
+
+## Pitch
+
+`pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to CoBrain (see the naming note in the founding-strategy PR).
+
+## Lifting from Stafr
 
 CoBrain lifts hardened pieces (credential vault, the Gmail connector) from the existing Stafr codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.

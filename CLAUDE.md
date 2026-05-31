@@ -1,0 +1,31 @@
+# CLAUDE.md: CoBrain
+
+> The self-improving company OS. Connect a business's tools, derive a company brain, propose actions the owner approves with one tap, learn from every edit.
+
+This repo is in the founding-strategy phase. No product code yet. The source of truth for direction lives in `planning/`.
+
+## What CoBrain is
+
+A continuous agent loop per business: sense (ingest connected tools) → derive (synthesize a company brain) → reason → propose (insight + drafted action) → act (on one-tap approval) → learn (from the owner's edits). The owner is the human at the edge; nothing mutating happens without approval.
+
+It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow builder. The durable assets are the connection sessions, the derived company brain, the action ledger, and the learning state. CoBrain deliberately does not own a normalized per-vendor record mirror: the source systems stay the systems of record.
+
+## Required reading (in order)
+
+| Doc | What it covers |
+|-----|----------------|
+| `planning/SELF_IMPROVING_COMPANY_REFRAME.md` | The thesis and where the opportunity sits |
+| `planning/SELF_IMPROVING_COMPANY_PIVOT.md` | Architecture, keep-vs-rebuild, connection model, MVP, workstreams |
+| `planning/COMPETITIVE_LANDSCAPE.md` | Competitive field and the white space |
+| `planning/PRODUCT_ROADMAP.md` | Versioned releases, success criteria, north-star metrics |
+| `planning/PRODUCT_SPEC.md` | Product details: user, principles, surfaces, MVP features |
+| `planning/GO_TO_MARKET.md` | Segments, positioning, launch |
+| `planning/BUSINESS_PLAN.md` | Business model (deferred), market, cost structure |
+| `planning/ERD.md` | Proposed (pre-code) core data model |
+| `planning/ENGINEERING_ROADMAP.md` | Granular engineering decisions: the brain pipeline (ingest, synthesize, intent query) |
+
+## Conventions
+
+- **No em dashes in prose.** Use commas, colons, periods, or parentheses.
+- Lift hardened code (vault, Gmail connector) from the `crew-workforce` Stafr codebase; rebuild the agent loop. The pivot doc has the exact keep/rebuild table with file paths.
+- Privacy posture is the week-one blocking decision (pivot doc § 5): default to derived-durable, raw-ephemeral.
