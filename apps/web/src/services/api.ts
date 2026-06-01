@@ -77,14 +77,17 @@ export async function apiRequest<T>(
   path: string,
   { method, body, headers = {}, signal }: ApiRequestOptions,
 ): Promise<T> {
+  const hasBody = body !== undefined;
   const response = await fetch(buildUrl(path), {
     method,
     signal,
     headers: {
-      "Content-Type": CONTENT_TYPE_JSON,
+      // Only declare a JSON content type when there is actually a body, so
+      // bodyless GETs stay CORS-simple and semantically correct.
+      ...(hasBody ? { "Content-Type": CONTENT_TYPE_JSON } : {}),
       ...headers,
     },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: hasBody ? JSON.stringify(body) : undefined,
   });
 
   const parsed = (await parseJsonSafe(response)) as ApiEnvelope<T> | null;
