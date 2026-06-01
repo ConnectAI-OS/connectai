@@ -91,9 +91,12 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  // 3. Import @cobrain/database AFTER DATABASE_URL is set so the singleton binds the test DB.
+  // 3. cf-1: build our OWN client bound to THIS test's throwaway DB via the factory, NOT the
+  //    process-wide singleton. Under vitest singleFork both integration files share one process,
+  //    so the singleton would bind whichever beforeAll ran first; the factory client is isolated
+  //    to this DB_URL and carries the same $extends tenancy guard + runWithWorkspace ALS.
   const db = await import("@cobrain/database");
-  prisma = db.prisma;
+  prisma = db.createPrismaClient(DB_URL);
 
   // 4. Seed two workspaces + users. These pre-auth writes run with no ALS context, so the
   //    $extends backstop does not assert them (User-by-create is exempt by "context present").
@@ -109,9 +112,10 @@ beforeAll(async () => {
     data: { workspaceId: wsB.id, authSubjectId: SUBJECT_B, email: "b@example.com" },
   });
 
-  // 5. Build the server (imports the stubbed firebase-admin + the test-bound Prisma singleton).
+  // 5. Build the server with our factory-built client (NOT the singleton) so the auth hook +
+  //    routes run against THIS test's DB. Imports the stubbed firebase-admin.
   const serverModule = await import("../../src/index.js");
-  app = serverModule.buildServer();
+  app = serverModule.buildServer(prisma);
   await app.ready();
 });
 

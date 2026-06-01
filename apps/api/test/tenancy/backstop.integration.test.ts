@@ -54,15 +54,19 @@ beforeAll(async () => {
   );
   await waitForPostgres();
 
-  process.env["DATABASE_URL"] = DB_URL;
   process.env["NODE_ENV"] = "test";
 
   sh(
     `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
   );
 
+  // cf-1: build our OWN client bound to THIS test's throwaway DB via the factory, instead of the
+  // process-wide singleton. Under vitest singleFork both integration files share one process; the
+  // singleton would bind whichever file's beforeAll set DATABASE_URL first, leaving the other file
+  // pointed at the wrong/disconnected client. The factory client carries the same $extends tenancy
+  // guard + runWithWorkspace ALS, so the backstop fires identically.
   const db = await import("@cobrain/database");
-  prisma = db.prisma;
+  prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 
   // Seed two workspaces + a user in A. These pre-auth writes run with NO ambient context, so the
@@ -146,6 +150,54 @@ describe("tenancy backstop fires under ambient context (cor-0)", () => {
       }),
     );
     expect(row?.id).toBe(userId);
+  });
+
+  // cf-0 (security): OR is a UNION, so an unscoped OR branch widens to other tenants. The where
+  // is scoped ONLY IF every branch is scoped to the active workspace.
+  it("THROWS for OR with one scoped + one UNSCOPED branch (OR-union leak, cf-0)", async () => {
+    await expect(
+      withWs(workspaceAId, () =>
+        prisma.user.findMany({
+          where: { OR: [{ workspaceId: workspaceAId }, { id: "some-other-id" }] },
+        }),
+      ),
+    ).rejects.toThrow(/Tenancy violation/);
+  });
+
+  it("does NOT throw for OR where EVERY branch is scoped to the active workspace (cf-0)", async () => {
+    const rows = await withWs(workspaceAId, () =>
+      prisma.user.findMany({
+        where: {
+          OR: [
+            { workspaceId: workspaceAId, email: "a@example.com" },
+            { workspaceId: workspaceAId, email: "nobody@example.com" },
+          ],
+        },
+      }),
+    );
+    expect(rows.length).toBe(1);
+  });
+
+  // cf-0: a workspaceId under NOT is NEGATIVE (it excludes that tenant), never positive scoping.
+  it("THROWS for NOT: { workspaceId } with no positive scope (NOT is not scoping, cf-0)", async () => {
+    await expect(
+      withWs(workspaceAId, () =>
+        prisma.user.findMany({ where: { NOT: { workspaceId: workspaceAId } } }),
+      ),
+    ).rejects.toThrow(/Tenancy violation/);
+  });
+
+  it("does NOT throw for AND: [{ id }, { workspaceId }] (AND narrows, cf-0)", async () => {
+    const users = await withWs(workspaceAId, () =>
+      prisma.user.findMany({ where: { workspaceId: workspaceAId } }),
+    );
+    const userId = users[0]!.id;
+    const rows = await withWs(workspaceAId, () =>
+      prisma.user.findMany({
+        where: { AND: [{ id: userId }, { workspaceId: workspaceAId }] },
+      }),
+    );
+    expect(rows.length).toBe(1);
   });
 
   it("THROWS when a create writes a foreign data.workspaceId (create-side, sec-2)", async () => {

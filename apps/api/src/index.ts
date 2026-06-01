@@ -8,14 +8,18 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
-import { prisma } from "@cobrain/database";
+import { prisma as defaultPrisma } from "@cobrain/database";
+import type { PrismaClient } from "@cobrain/database";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 
-export function buildServer(): FastifyInstance {
+// Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
+// pass a factory-built client bound to their throwaway DB (cf-1) so they never depend on, or
+// race to bind, the shared singleton's DATABASE_URL.
+export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstance {
   const app = Fastify({ logger: true });
 
   // rel-4 / api-2: scope CORS to the web origin instead of the permissive default.
@@ -54,7 +58,7 @@ function registerShutdown(app: FastifyInstance): void {
     app.log.info(`Received ${signal}, shutting down gracefully...`);
     try {
       await app.close();
-      await prisma.$disconnect();
+      await defaultPrisma.$disconnect();
       app.log.info("Shutdown complete (Fastify closed, Prisma disconnected).");
       process.exit(0);
     } catch (err) {
@@ -79,7 +83,7 @@ async function start(): Promise<void> {
   // misconfigured DB into a clear boot-time error + non-zero exit, instead of a late opaque
   // 500 on the first query. /health stays DB-free, so it remains a pure liveness check.
   try {
-    await prisma.$connect();
+    await defaultPrisma.$connect();
   } catch (err) {
     app.log.error(
       err,
