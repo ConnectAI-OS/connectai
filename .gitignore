@@ -1,0 +1,20 @@
+# dependencies
+node_modules/
+
+# build outputs
+dist/
+.next/
+.turbo/
+coverage/
+*.tsbuildinfo
+
+# env (committed: .env.local.example)
+.env
+.env.local
+.env.*.local
+
+# git worktrees (epic-branch workflow)
+.worktrees/
+
+# OS
+.DS_Store
