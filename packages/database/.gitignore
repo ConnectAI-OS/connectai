@@ -1,0 +1,2 @@
+# Prisma-generated client is a build artifact, not source. Regenerate with `npm run db:generate`.
+src/generated/
