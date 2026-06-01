@@ -20,6 +20,10 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 - **`planning/ERD.md`**: the proposed (pre-code) core data model derived from the architecture.
 - **`planning/ENGINEERING_ROADMAP.md`**: the granular engineering decision log, especially how heterogeneous data is diarized/synthesized into a brain with semantic and intent-based query patterns.
 
+## Local development
+
+The repo is being scaffolded as a Turborepo + npm-workspaces monorepo (`apps/api` Fastify REST API, `apps/web` Vite + React SPA, `packages/database` Prisma + pgvector brain schema) with a Dockerized `dev:stack` (Postgres + pgvector, Redis, Infisical). The full bootstrap plan and work breakdown live in `planning/specs/repo-stack-bootstrap/PLAN.md`. This section is filled in with prerequisites, `npm run dev:stack`, and the port map once the stack lands.
+
 ## Pitch
 
 `pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to CoBrain (see the naming note in the founding-strategy PR).
