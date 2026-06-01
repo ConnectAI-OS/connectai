@@ -9,7 +9,7 @@
 - **Monorepo:** Turborepo + npm workspaces, `packageManager: npm@11`, Node 22 LTS, `engines.node >=20`.
 - **apps/api:** Fastify hosting FairShareEstate's typed-router/handler pattern (`defineRoute`, `RouteEntry`/`ControllerDefinition`, `ApiRequest`/`ApiResponse`, controllers, `result.ts`). zod schemas drive validation AND an emitted `openapi.json`. Scope = pattern + health route + ONE sample resource. NOT lifting the real Gmail connector/vault client (TASK-3, separate).
 - **apps/web:** Vite + React SPA + React Router. Substrate matched to crew: MUI + Tailwind v4 + lifted `@/theme` palette + `@/` aliases. Consumes a generated OpenAPI client. Conventions + app shell only, no feature components copied yet.
-- **packages/database:** Prisma + pgvector, the real MVP-0 brain schema (TASK-4, ERD §4.6-4.16).
+- **packages/database:** Prisma + pgvector, the real MVP-0 brain schema (TASK-4, ERD §4.1-4.17).
 - **dev:stack:** clean minimal rewrite, always-boot Postgres+pgvector / Redis / Infisical(+provisioning), then Prisma migrate+seed, then api + web dev servers.
 - **Docker:** minimal multi-stage Dockerfile for apps/api + root `.dockerignore`.
 - **Ports:** api :4000, web :5173, postgres :5432, redis :6379, infisical :8082.
@@ -50,7 +50,7 @@ All build work happens off an integration **epic branch**, never directly on `ma
 
 ## 1. Overview and target tree
 
-We bootstrap a Turborepo + npm-workspaces monorepo (`packageManager: npm@11`, Node 22 LTS, `engines.node >=20`) with two apps and one shared database package, plus an always-on local-dev stack. The brain schema (`packages/database`) is the real MVP-0 schema from ERD §4.6-4.16. `apps/api` ports FairShareEstate's typed-router authoring pattern onto Fastify and emits `openapi.json`. `apps/web` is a Vite+React SPA consuming a generated client from that spec.
+We bootstrap a Turborepo + npm-workspaces monorepo (`packageManager: npm@11`, Node 22 LTS, `engines.node >=20`) with two apps and one shared database package, plus an always-on local-dev stack. The brain schema (`packages/database`) is the real MVP-0 schema from ERD §4.1-4.17. `apps/api` ports FairShareEstate's typed-router authoring pattern onto Fastify and emits `openapi.json`. `apps/web` is a Vite+React SPA consuming a generated client from that spec.
 
 ```
 /home/thor/repos/cobrain-os
@@ -203,7 +203,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
   - Root scripts: `"dev": "turbo run dev"`, `"build": "turbo run build"`, `"typecheck": "turbo run typecheck"`, `"lint": "turbo run lint"`, `"dev:stack": "bash scripts/dev/start-local-stack.sh"`.
   - `tsconfig.base.json`: target ES2022, module ESNext, moduleResolution bundler, strict, esModuleInterop, skipLibCheck, resolveJsonModule.
   - eslint flat config using `@eslint/js` + `typescript-eslint` + `eslint-config-prettier`, ignoring `**/dist`, `**/generated`, `**/node_modules`, `.turbo`.
-  - `.gitignore`: `node_modules`, `dist`, `.turbo`, `.env.local`, `.env*`, `.worktrees/` (but commit `apps/api/openapi/openapi.json` and `apps/web/src/services/generated/` so a clean clone builds offline; WP5 documents the regen command).
+  - `.gitignore`: `node_modules`, `dist`, `.turbo`, `.env`, `.env.local`, `.env.*.local`, `.worktrees/`. Do NOT use a bare `.env*` glob: `.env.local.example` is committed (WP1) and must stay tracked. Also commit `apps/api/openapi/openapi.json` and `apps/web/src/services/generated/` so a clean clone builds offline; WP5 documents the regen command.
 - **Acceptance:** `npm install` clean + lockfile; `npx turbo run lint`/`typecheck` succeed (no-op pre-children); valid JSON.
 - **Parallelizability:** Must complete first. Not parallelizable.
 
@@ -259,7 +259,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
   - `/home/thor/repos/crew-workforce/packages/database/package.json` (schema-only package shape, `db:*` scripts).
   - `/home/thor/repos/crew-workforce/packages/database/prisma.config.ts` (`defineConfig` with `schema`, `migrations.path`, `datasource.url`).
   - `/home/thor/repos/crew-workforce/packages/database/prisma/schema.prisma` lines 1-9 (generator+datasource block). cobrain pins generated client output to `../src/generated/prisma` and re-exports from `src/index.ts`.
-  - **Authoritative model:** `/home/thor/repos/cobrain-os/planning/ERD.md` §4.1-4.16 + §2 (privacy posture). `/home/thor/repos/cobrain-os/planning/specs/company-brain-queryable-mvp/engineering.md` ADR-1..ADR-8, TR-1..TR-9, SR-9.
+  - **Authoritative model:** `/home/thor/repos/cobrain-os/planning/ERD.md` §4.1-4.17 + §2 (privacy posture). `/home/thor/repos/cobrain-os/planning/specs/company-brain-queryable-mvp/engineering.md` ADR-1..ADR-8, TR-1..TR-9, SR-9.
 - **Key notes:**
   - **Tables (all carry `workspaceId`):** `Workspace`(4.1), `User`(4.2), `ConnectorType`(4.3), `Connection`(4.4), `ConnectionSession`(4.5), `Episode`(4.6), `EpisodeRaw`(4.7, TTL `ttlExpiresAt`/`synthesizedAt`), `Chunk`(4.8), `Embedding`(4.9, the vector), `DerivedEntity`(4.10), `BrainFact`(4.11), `ProceduralRecord`(4.12), `Summary`(4.13), `Insight`(4.14), `ProposedAction`(4.15), `ActionLedgerEntry`(4.16, `prevHash`/`integrityHash`), `LearningSignal`(4.17), plus a minimal `EntityEdge` (workspaceId, fromEntityId, toEntityId, kind, createdAt) for multi-hop traversal (ADR-2).
   - **Bi-temporal facts (ADR-3, TR-3):** `BrainFact` carries `validFrom`, `validTo?`, `ingestedAt`, `expiredAt?`, `supersedesId?` (self-FK), `episodeId?`, and `status` enum `{PROPOSED,APPROVED,REJECTED}` `@default(APPROVED)`. Same defaulted `status` on `DerivedEntity` and `ProceduralRecord`. `ProceduralRecord` adds `isCurrent Boolean` (TR-7). Self-FK named relations (e.g. `@relation("FactSupersession")`).
@@ -407,5 +407,5 @@ Run from `/home/thor/repos/cobrain-os` after all WPs:
 - `/home/thor/repos/FairShareEstate/functions/src/transport/rest/types.ts` (typed-router pattern to port verbatim into `apps/api/src/transport/types.ts`)
 - `/home/thor/repos/FairShareEstate/functions/src/transport/rest/router.ts` (validation/response-mapping logic to re-home into the Fastify adapter)
 - `/home/thor/repos/FairShareEstate/functions/src/openapi/spec.ts` (`@asteasolutions/zod-to-openapi` registry + `okEnvelope` + `registerPath`) and `/home/thor/repos/FairShareEstate/scripts/openapi/generate-web-client.mjs` (web client generator to re-path)
-- `/home/thor/repos/cobrain-os/planning/ERD.md` (§4.1-4.16, authoritative brain schema for WP2) and `/home/thor/repos/cobrain-os/planning/specs/company-brain-queryable-mvp/engineering.md` (ADR-2/3/6, TR-3, SR-9)
+- `/home/thor/repos/cobrain-os/planning/ERD.md` (§4.1-4.17, authoritative brain schema for WP2) and `/home/thor/repos/cobrain-os/planning/specs/company-brain-queryable-mvp/engineering.md` (ADR-2/3/6, TR-3, SR-9)
 - `/home/thor/repos/crew-workforce/agent-configuration-service/scripts/dev/start-local-stack.sh` (dev:stack techniques) and `/home/thor/repos/crew-workforce/packages/database/prisma.config.ts` (Prisma workspace packaging)
