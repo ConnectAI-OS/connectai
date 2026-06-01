@@ -1,9 +1,442 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Placeholder. The real local-dev stack (Postgres + pgvector, Redis, Infisical,
-# Prisma migrate/seed, then the api and web dev servers) is implemented in WP1
-# on branch stage/1-devstack-docker. See planning/specs/repo-stack-bootstrap/PLAN.md (WP1).
-echo "dev:stack is not available on this branch yet." >&2
-echo "It is implemented in WP1 (stage/1-devstack-docker). See planning/specs/repo-stack-bootstrap/PLAN.md." >&2
-exit 1
+# ===========================================================================
+# CoBrain local dev stack (npm run dev:stack)
+# ===========================================================================
+# One command, always-on. Boots the full local environment:
+#
+#   1. Postgres + pgvector  (cobrain-postgres :5432)
+#   2. Redis                (cobrain-redis    :6379)
+#   3. Infisical            (cobrain-infisical:8082)  + machine-identity provisioning
+#   4. Prisma generate + migrate deploy + seed  (@cobrain/database)
+#   5. apps/api  (Fastify  :4000)
+#   6. apps/web  (Vite     :5173)
+#
+# IMPORTANT: the Postgres image MUST be `pgvector/pgvector:pg16`. The brain
+# schema (@cobrain/database) declares `Embedding.vector vector(1536)` and an
+# HNSW index; vanilla `postgres:16` lacks the `vector` extension and the
+# migration WILL fail with `type "vector" does not exist`. Do not swap it.
+#
+# Infisical provisioning is IDEMPOTENT (skipped when creds already live in
+# .env.local) and SOFT-FAILS (warns + continues if the `latest` image's API
+# shape differs). The api boots on the ENCRYPTION_SECRET dev fallback either
+# way, so a missing Infisical identity never blocks the stack.
+#
+# There are no START_* opt-out flags: every component always starts. Press
+# Ctrl+C (or SIGTERM) and the EXIT trap removes the three containers and kills
+# the api/web dev servers.
+# ===========================================================================
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+ROOT_DIR="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+cd "${ROOT_DIR}"
+
+ENV_FILE="${ROOT_DIR}/.env.local"
+
+# Container names + ports (the stack we own).
+PG_CONTAINER="cobrain-postgres"
+REDIS_CONTAINER="cobrain-redis"
+INFISICAL_CONTAINER="cobrain-infisical"
+PG_PORT=5432
+REDIS_PORT=6379
+INFISICAL_PORT=8082
+API_PORT="${API_PORT:-4000}"
+WEB_PORT="${WEB_PORT:-5173}"
+
+DB_NAME=cobrain_dev
+DB_PASSWORD=postgres
+# Infisical gets its OWN database in the same Postgres instance. It runs its own
+# migrations into `public`, so it must NOT share cobrain_dev or `prisma migrate
+# deploy` fails with P3005 (schema not empty).
+INFISICAL_DB_NAME=infisical
+
+# Child dev-server PIDs (filled in as we start them, cleaned up by the trap).
+API_PID=""
+WEB_PID=""
+
+# ---------------------------------------------------------------------------
+# load_env_if_present: minimal .env parser. Exports KEY=VALUE lines, ignoring
+# blanks/comments, stripping surrounding quotes. Distilled from crew's
+# load_env_if_present (lines 9-29).
+# ---------------------------------------------------------------------------
+load_env_if_present() {
+  local file_path="$1"
+  [[ -f "${file_path}" ]] || return 0
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    line="${line#"${line%%[![:space:]]*}"}"
+    [[ -z "${line}" ]] && continue
+    [[ "${line}" == \#* ]] && continue
+    [[ "${line}" != *"="* ]] && continue
+    local key="${line%%=*}"
+    local value="${line#*=}"
+    key="${key%"${key##*[![:space:]]}"}"
+    # A line beginning with `=` yields an empty key; `export "=value"` aborts
+    # under `set -e`. Skip such malformed lines.
+    [[ -z "${key}" ]] && continue
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    if [[ "${value}" =~ ^\".*\"$ ]]; then value="${value:1:${#value}-2}"
+    elif [[ "${value}" =~ ^\'.*\'$ ]]; then value="${value:1:${#value}-2}"; fi
+    export "${key}=${value}"
+  done <"${file_path}"
+}
+
+# ---------------------------------------------------------------------------
+# kill_stale_stack: free every port the stack uses by killing listeners and
+# removing any leftover cobrain-* containers from a previous (crashed) run.
+# ---------------------------------------------------------------------------
+kill_stale_stack() {
+  echo "==> Clearing stale processes + containers"
+  if command -v lsof >/dev/null 2>&1; then
+    for port in "${API_PORT}" "${WEB_PORT}" "${PG_PORT}" "${REDIS_PORT}" "${INFISICAL_PORT}"; do
+      lsof -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
+    done
+  fi
+  docker rm -f "${PG_CONTAINER}" "${REDIS_CONTAINER}" "${INFISICAL_CONTAINER}" >/dev/null 2>&1 || true
+}
+
+require_docker() {
+  if ! command -v docker >/dev/null 2>&1; then
+    echo "ERROR: docker is required for dev:stack but was not found on PATH." >&2
+    exit 1
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# start_postgres: pgvector/pgvector:pg16 (MANDATORY, see header). Waits on
+# pg_isready before returning.
+# ---------------------------------------------------------------------------
+start_postgres() {
+  echo "==> Starting Postgres (pgvector/pgvector:pg16) on :${PG_PORT}"
+  docker run -d \
+    --name "${PG_CONTAINER}" \
+    -e POSTGRES_PASSWORD="${DB_PASSWORD}" \
+    -e POSTGRES_DB="${DB_NAME}" \
+    -p "${PG_PORT}:5432" \
+    pgvector/pgvector:pg16 >/dev/null
+
+  local attempt=0
+  until docker exec "${PG_CONTAINER}" pg_isready -U postgres >/dev/null 2>&1; do
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 60 ]]; then
+      echo "ERROR: Postgres did not become ready in time." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+
+  # Dedicated database for Infisical so it never pollutes cobrain_dev (P3005).
+  docker exec "${PG_CONTAINER}" psql -U postgres -tc \
+    "SELECT 1 FROM pg_database WHERE datname='${INFISICAL_DB_NAME}'" 2>/dev/null | grep -q 1 \
+    || docker exec "${PG_CONTAINER}" createdb -U postgres "${INFISICAL_DB_NAME}" >/dev/null 2>&1 || true
+  echo "    postgres: ready (databases ${DB_NAME}, ${INFISICAL_DB_NAME})"
+}
+
+# ---------------------------------------------------------------------------
+# start_redis: plain redis:7-alpine.
+# ---------------------------------------------------------------------------
+start_redis() {
+  echo "==> Starting Redis (redis:7-alpine) on :${REDIS_PORT}"
+  docker run -d \
+    --name "${REDIS_CONTAINER}" \
+    -p "${REDIS_PORT}:6379" \
+    redis:7-alpine >/dev/null
+
+  local attempt=0
+  until docker exec "${REDIS_CONTAINER}" redis-cli ping 2>/dev/null | grep -q PONG; do
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 15 ]]; then
+      echo "ERROR: Redis did not become ready in time." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  echo "    redis: ready"
+}
+
+# ---------------------------------------------------------------------------
+# _jv: extract a dot-path value from a JSON string on stdin (crew's helper).
+#   _jv "parent.child" <<< "${json}"
+# ---------------------------------------------------------------------------
+_jv() {
+  python3 -c "
+import json,sys
+try:
+    d=json.load(sys.stdin)
+    for k in '$1'.split('.'):
+        d=d[k] if isinstance(d,dict) and k in d else ''
+    print(d or '')
+except Exception:
+    print('')
+"
+}
+
+# ---------------------------------------------------------------------------
+# _persist_env: upsert KEY=VALUE into .env.local so re-runs skip provisioning.
+# ---------------------------------------------------------------------------
+_persist_env() {
+  local k="$1" v="$2"
+  touch "${ENV_FILE}"
+  if grep -q "^${k}=" "${ENV_FILE}" 2>/dev/null; then
+    # Escape sed replacement metacharacters in the value so `&`, `#` (our
+    # delimiter), and `\` are written literally instead of being interpreted.
+    local esc_v
+    esc_v=$(printf '%s' "${v}" | sed 's/[&#\\]/\\&/g')
+    sed -i "s#^${k}=.*#${k}=${esc_v}#" "${ENV_FILE}"
+  else
+    printf '%s=%s\n' "${k}" "${v}" >>"${ENV_FILE}"
+  fi
+}
+
+# ---------------------------------------------------------------------------
+# provision_infisical_identity: admin signup -> project -> machine identity ->
+# attach -> universal-auth -> client secret. Exports INFISICAL_* and persists
+# them to .env.local. IDEMPOTENT (skips when creds exist) + SOFT-FAIL (warns
+# and returns on any unexpected API shape). Distilled from crew lines 253-398.
+# ---------------------------------------------------------------------------
+provision_infisical_identity() {
+  if [[ -n "${INFISICAL_CLIENT_ID:-}" && -n "${INFISICAL_CLIENT_SECRET:-}" && -n "${INFISICAL_PROJECT_ID:-}" ]]; then
+    echo "    infisical: using existing credentials (${INFISICAL_CLIENT_ID:0:8}...)"
+    return
+  fi
+  if ! command -v python3 >/dev/null 2>&1; then
+    echo "    WARNING: python3 not found, skipping Infisical provisioning (api uses ENCRYPTION_SECRET fallback)"
+    return
+  fi
+
+  local base_url="${INFISICAL_SITE_URL}"
+  echo "==> Provisioning Infisical machine identity"
+
+  local admin_password
+  admin_password="$(openssl rand -base64 18 | tr -d '=/+')"
+
+  # 1. admin signup (initial super-admin + org)
+  local signup_resp token org_id
+  signup_resp="$(curl -sf -X POST "${base_url}/api/v1/auth/admin/signup" \
+    -H "Content-Type: application/json" \
+    -d "{\"email\":\"admin@cobrain.local\",\"firstName\":\"CoBrain\",\"lastName\":\"Admin\",\"password\":\"${admin_password}\",\"organizationName\":\"cobrain-dev\"}" \
+    2>/dev/null || true)"
+  token="$(echo "${signup_resp}" | _jv "token")"
+  org_id="$(echo "${signup_resp}" | _jv "organization.id")"
+  if [[ -z "${token}" ]]; then
+    echo "    WARNING: Infisical admin signup returned no token, soft-failing (api uses ENCRYPTION_SECRET fallback)"
+    echo "    (response: ${signup_resp:0:200})"
+    return
+  fi
+
+  # 2. create project
+  local proj_resp workspace_id
+  proj_resp="$(curl -sf -X POST "${base_url}/api/v2/workspace" \
+    -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
+    -d "{\"workspaceName\":\"cobrain-dev\",\"organizationId\":\"${org_id}\"}" \
+    2>/dev/null || true)"
+  workspace_id="$(echo "${proj_resp}" | _jv "workspace.id")"
+  [[ -z "${workspace_id}" ]] && workspace_id="$(echo "${proj_resp}" | _jv "id")"
+  if [[ -z "${workspace_id}" ]]; then
+    echo "    WARNING: could not create Infisical project, soft-failing"
+    return
+  fi
+
+  # 3. create machine identity
+  local id_resp identity_id
+  id_resp="$(curl -sf -X POST "${base_url}/api/v1/identities" \
+    -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
+    -d "{\"name\":\"cobrain-dev-app\",\"organizationId\":\"${org_id}\",\"role\":\"admin\"}" \
+    2>/dev/null || true)"
+  identity_id="$(echo "${id_resp}" | _jv "identity.id")"
+  [[ -z "${identity_id}" ]] && identity_id="$(echo "${id_resp}" | _jv "id")"
+  if [[ -z "${identity_id}" ]]; then
+    echo "    WARNING: could not create machine identity, soft-failing"
+    return
+  fi
+
+  # 4. attach identity to project
+  curl -sf -X POST "${base_url}/api/v1/workspace/${workspace_id}/identity-memberships/${identity_id}" \
+    -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
+    -d '{"role":"admin"}' >/dev/null 2>&1 || true
+
+  # 5. enroll universal auth
+  local ua_resp client_id
+  ua_resp="$(curl -sf -X POST "${base_url}/api/v1/auth/universal-auth/identities/${identity_id}" \
+    -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
+    -d '{"accessTokenTTL":2592000,"accessTokenMaxTTL":2592000,"clientSecretTrustedIps":[{"ipAddress":"0.0.0.0/0"},{"ipAddress":"::/0"}],"accessTokenTrustedIps":[{"ipAddress":"0.0.0.0/0"},{"ipAddress":"::/0"}]}' \
+    2>/dev/null || true)"
+  client_id="$(echo "${ua_resp}" | _jv "identityUniversalAuth.clientId")"
+  [[ -z "${client_id}" ]] && client_id="${identity_id}"
+
+  # 6. create client secret
+  local cs_resp client_secret
+  cs_resp="$(curl -sf -X POST "${base_url}/api/v1/auth/universal-auth/identities/${identity_id}/client-secrets" \
+    -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
+    -d '{"description":"dev","numUsesLimit":0,"ttl":0}' \
+    2>/dev/null || true)"
+  client_secret="$(echo "${cs_resp}" | _jv "clientSecret")"
+  [[ -z "${client_secret}" ]] && client_secret="$(echo "${cs_resp}" | _jv "data.clientSecret")"
+  if [[ -z "${client_secret}" ]]; then
+    echo "    WARNING: could not create client secret, soft-failing"
+    return
+  fi
+
+  export INFISICAL_CLIENT_ID="${client_id}"
+  export INFISICAL_CLIENT_SECRET="${client_secret}"
+  export INFISICAL_PROJECT_ID="${workspace_id}"
+  export INFISICAL_ENVIRONMENT="dev"
+
+  _persist_env "INFISICAL_CLIENT_ID" "${client_id}"
+  _persist_env "INFISICAL_CLIENT_SECRET" "${client_secret}"
+  _persist_env "INFISICAL_PROJECT_ID" "${workspace_id}"
+  _persist_env "INFISICAL_SITE_URL" "${base_url}"
+  _persist_env "INFISICAL_ENVIRONMENT" "dev"
+
+  echo "    infisical: provisioned machine identity ${client_id}"
+}
+
+# ---------------------------------------------------------------------------
+# start_infisical: container reaches Postgres/Redis via host.docker.internal
+# (--add-host maps it to the host gateway on Linux + macOS). Waits on
+# /api/status, then provisions a machine identity.
+# ---------------------------------------------------------------------------
+start_infisical() {
+  echo "==> Starting Infisical on :${INFISICAL_PORT}"
+  local site_url="http://localhost:${INFISICAL_PORT}"
+  local db_url="postgresql://postgres:${DB_PASSWORD}@host.docker.internal:${PG_PORT}/${INFISICAL_DB_NAME}"
+  local redis_url="redis://host.docker.internal:${REDIS_PORT}"
+
+  docker run -d \
+    --name "${INFISICAL_CONTAINER}" \
+    -p "${INFISICAL_PORT}:8080" \
+    --add-host=host.docker.internal:host-gateway \
+    -e ENCRYPTION_KEY="$(openssl rand -hex 16)" \
+    -e AUTH_SECRET="$(openssl rand -base64 24)" \
+    -e DB_CONNECTION_URI="${db_url}" \
+    -e REDIS_URL="${redis_url}" \
+    -e SITE_URL="${site_url}" \
+    infisical/infisical:latest >/dev/null
+
+  echo "==> Waiting for Infisical /api/status"
+  local attempt=0
+  until curl -sf "${site_url}/api/status" >/dev/null 2>&1; do
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 90 ]]; then
+      echo "    WARNING: Infisical did not become ready, soft-failing (api uses ENCRYPTION_SECRET fallback)"
+      return
+    fi
+    sleep 1
+  done
+  export INFISICAL_SITE_URL="${site_url}"
+  echo "    infisical: ${INFISICAL_SITE_URL}"
+  provision_infisical_identity
+}
+
+# ---------------------------------------------------------------------------
+# run_database: generate the (gitignored) Prisma client, then migrate + seed.
+# Generate runs FIRST because apps/api imports @cobrain/database, whose client
+# lives in src/generated (not committed) and must exist locally.
+# ---------------------------------------------------------------------------
+run_database() {
+  echo "==> Generating Prisma client (@cobrain/database)"
+  npm run db:generate -w @cobrain/database
+  echo "==> Applying migrations (prisma migrate deploy)"
+  npm run db:migrate -w @cobrain/database
+  echo "==> Seeding database"
+  npm run db:seed -w @cobrain/database
+}
+
+# ---------------------------------------------------------------------------
+# start_api / start_web: launch the dev servers in the background, wait for the
+# health endpoints.
+# ---------------------------------------------------------------------------
+start_api() {
+  echo "==> Starting apps/api (Fastify :${API_PORT})"
+  API_PORT="${API_PORT}" npm run dev -w @cobrain/api &
+  API_PID="$!"
+  local attempt=0
+  until curl -sf "http://localhost:${API_PORT}/health" >/dev/null 2>&1; do
+    if ! kill -0 "${API_PID}" >/dev/null 2>&1; then
+      echo "ERROR: apps/api exited before becoming healthy." >&2
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 60 ]]; then
+      echo "ERROR: apps/api did not pass /health in time." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  echo "    api: http://localhost:${API_PORT}/health ok"
+}
+
+start_web() {
+  echo "==> Starting apps/web (Vite :${WEB_PORT})"
+  npm run dev -w @cobrain/web &
+  WEB_PID="$!"
+  local attempt=0
+  until curl -sf "http://localhost:${WEB_PORT}" >/dev/null 2>&1; do
+    if ! kill -0 "${WEB_PID}" >/dev/null 2>&1; then
+      echo "ERROR: apps/web exited before serving." >&2
+      exit 1
+    fi
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 60 ]]; then
+      echo "ERROR: apps/web did not serve in time." >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  echo "    web: http://localhost:${WEB_PORT} ok"
+}
+
+# ---------------------------------------------------------------------------
+# cleanup: trapped on EXIT/INT/TERM. Kills the dev servers and removes the
+# three containers so the next run starts clean.
+# ---------------------------------------------------------------------------
+cleanup() {
+  # The trap fires on both INT and EXIT; the sentinel makes cleanup idempotent
+  # so the banner prints only once.
+  [[ -n "${_CLEANED:-}" ]] && return 0
+  _CLEANED=1
+  echo ""
+  echo "==> Cleaning up dev stack"
+  [[ -n "${API_PID}" ]] && kill "${API_PID}" >/dev/null 2>&1 || true
+  [[ -n "${WEB_PID}" ]] && kill "${WEB_PID}" >/dev/null 2>&1 || true
+  docker rm -f "${PG_CONTAINER}" "${REDIS_CONTAINER}" "${INFISICAL_CONTAINER}" >/dev/null 2>&1 || true
+  echo "    stopped containers + dev servers"
+}
+
+print_summary() {
+  echo ""
+  echo "  +---------------------------------------------------------------+"
+  echo "  |  CoBrain local dev stack is up                                |"
+  echo "  +---------------------------------------------------------------+"
+  echo "    api (Fastify):   http://localhost:${API_PORT}      (/health)"
+  echo "    web (Vite):      http://localhost:${WEB_PORT}"
+  echo "    postgres:        postgresql://postgres:****@127.0.0.1:${PG_PORT}/${DB_NAME}"
+  echo "    redis:           redis://127.0.0.1:${REDIS_PORT}"
+  echo "    infisical:       ${INFISICAL_SITE_URL:-(soft-failed; ENCRYPTION_SECRET fallback)}"
+  echo ""
+  echo "  Press Ctrl+C to stop (containers + dev servers are torn down)."
+  echo ""
+}
+
+main() {
+  require_docker
+  load_env_if_present "${ENV_FILE}"
+  kill_stale_stack
+  trap cleanup EXIT INT TERM
+
+  start_postgres
+  start_redis
+  start_infisical
+
+  export DATABASE_URL="postgresql://postgres:${DB_PASSWORD}@127.0.0.1:${PG_PORT}/${DB_NAME}"
+  run_database
+
+  start_api
+  start_web
+
+  print_summary
+  wait
+}
+
+main "$@"
