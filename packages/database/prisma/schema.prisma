@@ -128,6 +128,22 @@ enum LearningDecision {
   REJECTED
 }
 
+// Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
+// metadata only; the plaintext payload lives in the vault under `cred_<id>`. Trimmed from the
+// Stafr set to the providers CoBrain ships connectors for; extending it later is an additive,
+// non-breaking enum change.
+enum CredentialType {
+  GOOGLE
+  API_KEY
+  USERNAME_PASSWORD
+  SESSION_TOKEN
+  CUSTOM
+  // Per-workspace email OAuth credentials used by the Gmail connector send/read paths.
+  // Plaintext payload in the vault: `{ provider, refreshToken, emailAddress, scopes }`. The
+  // DB row holds metadata only.
+  GMAIL_OAUTH
+}
+
 // ---------------------------------------------------------------------------
 // 4.1 Workspace: the tenant boundary.
 // ---------------------------------------------------------------------------
@@ -154,6 +170,7 @@ model Workspace {
   actionLedgerEntries ActionLedgerEntry[]
   learningSignals    LearningSignal[]
   entityEdges        EntityEdge[]
+  credentials        Credential[]
 }
 
 // ---------------------------------------------------------------------------
@@ -180,6 +197,30 @@ model User {
   // (which only carry @@index([workspaceId]) today) are a follow-up.
   @@unique([id, workspaceId])
   @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.2b Credential: workspace-scoped credential METADATA (database privacy rule section 5;
+// ERD section 4.5). No plaintext column: the secret payload lives only in the vault under
+// `cred_<id>`. The DB row holds id, workspaceId, type, label, and timestamps. Lifted from the
+// Stafr `agent-configuration-service` vault, trimmed to metadata only.
+// ---------------------------------------------------------------------------
+
+model Credential {
+  id          String         @id @default(cuid())
+  workspaceId String
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  type        CredentialType
+  label       String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  // One label per workspace (the upsert key). The composite [id, workspaceId] backs the F1
+  // default-deny scoped lookup (where: { id, workspaceId }) and makes a cross-tenant id
+  // collision impossible at the DB level.
+  @@unique([workspaceId, label])
+  @@unique([id, workspaceId])
+  @@index([workspaceId, type, createdAt])
 }
 
 // ---------------------------------------------------------------------------
