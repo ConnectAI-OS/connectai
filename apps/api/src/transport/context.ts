@@ -14,5 +14,6 @@ export function toAppContext(req: ApiRequest): AppContext {
     requestId: req.requestId,
     actor: { userId: req.userId, workspaceId: req.workspaceId },
     now: new Date(),
+    logger: req.logger,
   };
 }

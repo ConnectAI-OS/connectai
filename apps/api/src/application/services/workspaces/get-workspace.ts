@@ -35,11 +35,19 @@ export async function getWorkspace(
     }
     return ok(workspace);
   } catch (error) {
+    // sec-0: never surface the internal error text to the client. The tenancy backstop message
+    // embeds live workspaceId values and Prisma internals embed schema detail; serializing
+    // error.message into the 500 envelope would leak both. Log the real error server-side
+    // (boundary log) and return a generic envelope with NO details.
+    if (ctx.logger) {
+      ctx.logger.error(error, "getWorkspace failed");
+    } else {
+      console.error("getWorkspace failed", error);
+    }
     return err({
       code: ERROR_CODE.internal,
       message: ERROR_MESSAGE.internal,
       statusHint: STATUS.internal,
-      details: error instanceof Error ? { message: error.message } : undefined,
     });
   }
 }

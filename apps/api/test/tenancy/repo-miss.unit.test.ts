@@ -25,6 +25,7 @@ function createWorkspaceRepositoryStub(
 ): WorkspaceRepository {
   return {
     getById: vi.fn(),
+    create: vi.fn(),
     ...overrides,
   };
 }

@@ -14,6 +14,7 @@
 
 import type { PrismaClient } from "@cobrain/database";
 import type {
+  CreateWorkspaceInput,
   WorkspaceRepository,
   WorkspaceView,
 } from "../../application/ports/workspace-repository.js";
@@ -30,5 +31,20 @@ export class PrismaWorkspaceRepository implements WorkspaceRepository {
       select: { id: true, name: true, createdAt: true },
     });
     return workspace ?? null;
+  }
+
+  async create(
+    workspaceId: string,
+    input: CreateWorkspaceInput,
+  ): Promise<WorkspaceView> {
+    // SR-1 injection: the tenant key is the session-bound first argument, never read from the
+    // caller-supplied `input`. For the Workspace tenant ROOT, id IS the workspaceId, so the
+    // injected key is the new row's id. (A true tenant-CHILD would instead set
+    // `data: { ...input, workspaceId }`.)
+    const created = await this.prisma.workspace.create({
+      data: { id: workspaceId, name: input.name },
+      select: { id: true, name: true, createdAt: true },
+    });
+    return created;
   }
 }

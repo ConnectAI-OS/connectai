@@ -63,18 +63,24 @@ function buildHandler(entry: RouteEntry): RouteHandlerMethod {
         userEmail: undefined,
         requestId: randomUUID(),
         raw: request.raw,
+        logger: request.log,
       };
 
       const result: ApiResponse<unknown> = await entry.handler(typedReq as never);
 
       if (!result.ok) {
         const status = result.error.statusHint ?? STATUS.internal;
+        // sec-0 defense-in-depth: strip `details` on ANY 5xx so no service can reintroduce a
+        // leak of internal error text (tenancy-backstop messages embed live workspaceIds; Prisma
+        // internals embed schema detail). 4xx details (e.g. zod validation paths) are safe and
+        // kept, since they describe the caller's own input.
+        const details = status >= STATUS.internal ? undefined : result.error.details;
         return reply.code(status).send({
           ok: false,
           error: {
             code: result.error.code,
             message: result.error.message,
-            details: result.error.details,
+            details,
           },
         });
       }

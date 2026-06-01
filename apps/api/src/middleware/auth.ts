@@ -59,25 +59,55 @@ function sendUnauthorized(reply: FastifyReply): void {
 }
 
 /**
- * Resolve { userId, workspaceId } from the verified Firebase token, or null on any failure.
- * Verify errors are swallowed (no leak of why a token was rejected). The User lookup runs with
- * NO ambient workspace context (the @cobrain/database $extends exempts the pre-auth lookup).
+ * Verify a credential to a Firebase uid, swallowing any failure to null (never leak why a token
+ * was rejected). The credential is EITHER a Bearer id token OR the `__session` cookie:
+ *   - Bearer header: always an id token -> verifyIdToken.
+ *   - `__session` cookie: in the emulator path the session route stores the raw id token
+ *     (the emulator cannot createSessionCookie), so verifyIdToken; in production the route
+ *     stores a real session cookie, so verifySessionCookie(cookie, true) with revocation check.
+ * The emulator branch is the SAME branch the session route uses (FIREBASE_AUTH_EMULATOR_HOST),
+ * keeping the set and the read coherent (ts-0 / sec-3 / cor-1).
+ */
+async function verifyToUid(
+  credential: string,
+  source: "bearer" | "cookie",
+): Promise<string | null> {
+  try {
+    const auth = getFirebaseAuth();
+    const usingEmulator = Boolean(process.env["FIREBASE_AUTH_EMULATOR_HOST"]);
+    if (source === "cookie" && !usingEmulator) {
+      const decoded = await auth.verifySessionCookie(credential, true);
+      return decoded.uid;
+    }
+    const decoded = await auth.verifyIdToken(credential);
+    return decoded.uid;
+  } catch {
+    return null; // swallow: never leak why verification failed
+  }
+}
+
+/**
+ * Resolve { userId, workspaceId } from the verified Firebase credential, or null on any failure.
+ * The Bearer `Authorization` header takes precedence; the httpOnly `__session` cookie is the
+ * FALLBACK when no Bearer header is present (so the cookie the /auth/session route sets is
+ * actually consumed). The User lookup runs with NO ambient workspace context (the
+ * @cobrain/database $extends exempts the pre-auth lookup).
+ *
+ * CSRF NOTE (documented follow-up): cookie-borne auth is vulnerable to CSRF on STATE-CHANGING
+ * routes. F1 has no mutating tenant routes (the only authed route is a GET), so this is safe for
+ * now, but before any mutating route trusts the cookie a CSRF defense (double-submit token or
+ * SameSite=strict + origin check) MUST be added. Until then treat the cookie as read-only auth.
  */
 async function resolveAuth(
   prisma: PrismaClient,
   authorization: string | undefined,
+  sessionCookie: string | undefined,
 ): Promise<RequestAuth | null> {
-  const token = extractBearerToken(authorization);
-  if (!token) return null;
+  const bearer = extractBearerToken(authorization);
+  const credential = bearer ?? (sessionCookie || null);
+  if (!credential) return null;
 
-  let uid: string;
-  try {
-    const decoded = await getFirebaseAuth().verifyIdToken(token);
-    uid = decoded.uid;
-  } catch {
-    return null; // swallow: never leak why verification failed
-  }
-
+  const uid = await verifyToUid(credential, bearer ? "bearer" : "cookie");
   if (!uid || !UID_PATTERN.test(uid)) return null;
 
   const user = await prisma.user.findUnique({
@@ -105,7 +135,13 @@ export function createAuthHook(prisma: PrismaClient) {
       return;
     }
 
-    resolveAuth(prisma, request.headers.authorization)
+    // The Bearer header takes precedence; `request.cookies.__session` (populated by
+    // @fastify/cookie) is the fallback credential. See resolveAuth's CSRF note.
+    resolveAuth(
+      prisma,
+      request.headers.authorization,
+      request.cookies?.["__session"],
+    )
       .then((auth) => {
         if (!auth) {
           sendUnauthorized(reply);

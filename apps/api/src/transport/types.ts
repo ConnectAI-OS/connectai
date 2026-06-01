@@ -8,6 +8,7 @@
 
 import type { ZodType } from "zod";
 import type { IncomingMessage } from "node:http";
+import type { AppLogger } from "../application/context.js";
 
 // -- Infer helper -----------------------------------------------------------
 // Single utility type that extracts the output type from any Zod schema.
@@ -63,6 +64,7 @@ export interface ApiRequest<TSchema extends RouteSchema = RouteSchema> {
   userEmail?: string; // attached by auth
   requestId: string; // unique per request
   raw: IncomingMessage; // escape hatch for streaming / rawBody
+  logger?: AppLogger; // per-request structured logger (Fastify request.log); services log boundary errors here (sec-0)
 }
 
 // -- Route options ----------------------------------------------------------

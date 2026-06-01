@@ -81,6 +81,10 @@ beforeAll(async () => {
 
   process.env["DATABASE_URL"] = DB_URL;
   process.env["NODE_ENV"] = "test";
+  // Emulator path: the __session cookie carries the raw id token, verified via verifyIdToken
+  // (same branch the /auth/session route uses). Lets the cookie-fallback auth test below run
+  // against the stubbed verifyIdToken without a verifySessionCookie stub.
+  process.env["FIREBASE_AUTH_EMULATOR_HOST"] = "127.0.0.1:9099";
 
   // 2. Apply migrations against the throwaway DB.
   sh(
@@ -147,6 +151,20 @@ describe("cross-workspace tenancy (integration)", () => {
       method: "GET",
       url: `/workspaces/${workspaceAId}`,
       headers: { authorization: `Bearer token:${SUBJECT_A}` },
+    });
+    expect(res.statusCode).toBe(200);
+    const body = res.json();
+    expect(body.ok).toBe(true);
+    expect(body.data.id).toBe(workspaceAId);
+  });
+
+  it("authenticates via the __session cookie fallback (no Bearer header) and reaches the protected route", async () => {
+    // ts-0 / sec-3 / cor-1: the cookie the /auth/session route sets is actually consumed by the
+    // auth hook. Emulator path -> the cookie carries the raw id token -> verifyIdToken.
+    const res = await app.inject({
+      method: "GET",
+      url: `/workspaces/${workspaceAId}`,
+      cookies: { __session: `token:${SUBJECT_A}` },
     });
     expect(res.statusCode).toBe(200);
     const body = res.json();
