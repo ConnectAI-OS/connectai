@@ -31,7 +31,7 @@ The settled posture (pivot section 5, reframe section 3, engineering.md Q-4) is 
 
 - **Never persist raw customer communication content durably.** Provider message bodies, subjects, snippets, sender or participant display names, and provider message ids do not live in any durable table. They may pass through the ephemeral raw zone transiently and must age out.
 - **Two ingestion zones: a durable canonical `Episode` and an ephemeral `EpisodeRaw`.** The `Episode` row is durable but holds only non-sensitive normalized metadata plus a breadcrumb back to the source. The raw zone (`EpisodeRaw`) is the ingestion buffer only: object storage (or in-process synthesize-and-discard) with a TTL lifecycle policy. It is not a system of record and is not queried by the loop after synthesis.
-- **The brain stores derived knowledge plus breadcrumbs.** Every durable `Episode`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord` keeps a breadcrumb (`provider` + `externalId` + `permalink`) so an agent can re-fetch the original live instead of CoBrain storing it (pivot section 2.2, section 5).
+- **The brain stores derived knowledge plus breadcrumbs.** Every durable `Episode`, `Chunk`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord` keeps a breadcrumb (`provider` + `externalId` + `permalink`) so an agent can re-fetch the original live instead of CoBrain storing it (pivot section 2.2, section 5).
 - **The grounding contract degrades honestly (dead breadcrumb).** The durable citation is the derived statement itself; the breadcrumb re-fetch of the live original is a best-effort enrichment, not a precondition. When a re-fetch 404s, returns changed content, or is throttled, the answer surfaces a "derived; source no longer available" state rather than silently failing or fabricating (engineering.md ADR-7; D-D3). CoBrain never depends on the source still existing to keep an answer grounded.
 - **Chunks and embeddings are derived, not raw.** A `Chunk` holds derived, synthesized text (an extracted statement, a summarized passage), never a verbatim raw provider body. Its `Embedding` is a vector over derived text.
 - **The edit channel sidesteps the privacy wall.** The high-signal learning input is the owner editing their own outbound draft (`LearningSignal.editDiff`), not stored inbound content (reframe section 3, pivot section 7).
@@ -66,7 +66,7 @@ erDiagram
 
     Episode ||--o| EpisodeRaw : "transient raw (TTL)"
     Episode ||--o{ Chunk : "chunked into"
-    Episode }o--o{ BrainFact : "synthesized into"
+    Episode ||--o{ BrainFact : "synthesized into"
     Episode ||--o{ Summary : "summarized as (episode grain)"
 
     Chunk ||--|| Embedding : "vectorized as"
@@ -253,7 +253,7 @@ A synthesized, resolved entity in the company brain: a customer, a lead, an invo
 | `entityKey` | string | Stable logical key across versions (the resolved thing being described). |
 | `kind` | enum | `PERSON` / `CUSTOMER` / `LEAD` / `INVOICE` / `PROJECT` / `OTHER` (extensible). |
 | `attributes` | json | Derived attributes (no raw bodies; derived knowledge only). |
-| `resolutionEmbedding` | vector(1024)? | Persisted entity-resolution embedding (the ~1024-dim vector over the entity name/summary used for blocking/candidate generation), so incremental re-resolution and merges do not recompute it (INGESTION.md ED-8; D-B6). Distinct from the 1536-dim retrieval embedding on `Chunk`. |
+| `resolutionEmbedding` | vector(1024)? | Persisted entity-resolution embedding (the ~1024-dim vector over the entity name/summary used for blocking/candidate generation), so incremental re-resolution and merges do not recompute it (ENGINEERING_ROADMAP.md ED-8; D-B6). Distinct from the 1536-dim retrieval embedding on `Chunk`. |
 | `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. Defaulted to `APPROVED` for entities (the confirmation gate applies to policy/procedural kinds, not entity resolution; engineering.md ADR-3). |
 | `supersedesId` | fk DerivedEntity? | Prior version this row replaces (supersession by deterministic key-match on `entityKey`). Null for the first version. |
 | `mergedIntoEntityId` | fk DerivedEntity? | Set when resolution merges this identity into another; the survivor's id. References to the absorbed entity re-resolve through this pointer rather than orphaning (D-B5). Null = not merged. |
@@ -270,7 +270,7 @@ The atomic unit of the company brain: a voice cue, a policy ("never discount ove
 |-------|------|-------|
 | `id` | id | Stable identifier (per version row). |
 | `workspaceId` | fk Workspace | Tenant scope. |
-| `subjectEntityId` | fk DerivedEntity? | The entity the fact is about (the subject of the atomic claim, ED-9). Null for workspace-global facts. |
+| `subjectEntityId` | fk DerivedEntity? | The entity the fact is about (the subject of the atomic claim, ENGINEERING_ROADMAP.md ED-9). Null for workspace-global facts. |
 | `predicate` | string | The typed relation/attribute the fact asserts (e.g. `has_status`, `discount_ceiling`, `last_contacted_at`). The `(subjectEntityId, predicate)` pair is the supersession key. |
 | `objectEntityId` | fk DerivedEntity? | The object entity, when the fact is an entity-to-entity claim. Null for literal-valued facts. |
 | `objectLiteral` | json? | The object value when the fact is literal-valued (a string, number, date, enum). Null for entity-valued facts. |
@@ -290,6 +290,8 @@ The atomic unit of the company brain: a voice cue, a policy ("never discount ove
 | `createdAt` | timestamp | When this version was written (typically equals `ingestedAt`). |
 
 > **On `valid_to` vs `expired_at`:** `validFrom` / `validTo` are valid-time (world truth); `ingestedAt` / `expiredAt` are transaction-time (what CoBrain knew, when). The pair makes "what was true 3 months ago" (`as_of`) and "what changed this week" (`whats_changed`) plain SQL (engineering.md ADR-3, TR-3).
+
+> **On single-valued facts vs multi-valued edges:** `factKey` deliberately excludes the object, so `BrainFact` predicates are **single-valued (functional)**: one current value per `(subjectEntityId, predicate)`, and a new value supersedes the old (the right semantics for `discount_ceiling`, `has_status`, `last_contacted_at`). Genuinely multi-valued relationships about one subject (a customer's many threads, a person's many meetings, multiple `tagged_with` values) are modeled as separate `EntityRelation` rows, whose `relationKey` includes the object so they coexist (section 4.18). Do not encode a multi-valued predicate as a `BrainFact`, or the one-open-interval-per-`factKey` invariant will retire the prior value instead of keeping both.
 
 ### 4.12 ProceduralRecord (authoritative-version policy / procedure store)
 
@@ -386,7 +388,7 @@ The audit / outcome record (pivot section 2.7; engineering.md SR-9, ADR-8, TR-9)
 | `integrityHash` | string | Per-row hash over `(prevHash, workspaceId, actionType, inputSummary, outcome, approvedByUserId, createdAt)`. Makes the ledger integrity-checkable (engineering.md SR-9). |
 | `createdAt` | timestamp | When the act ran (append-only; rows are never updated). |
 
-### 4.17 LearningSignal (stub for MVP-0; note post-MVP)
+### 4.17 LearningSignal (MVP-0: one narrow learning thread; general loop post-MVP)
 
 > **MVP-0 status: ONE NARROW THREAD.** The signal is captured (the owner's approve / edit / reject decision on a proposal, plus the edit diff and the linked outcome). In MVP-0 it drives exactly **one** durable brain write: an owner-confirmed policy/preference fact (flipping a `ProceduralRecord`/`BrainFact` from `PROPOSED` to `APPROVED`), which then visibly improves the next draft of the same type, the thinnest proof of the self-improving loop (D-A1). The **general** owner-approved brain-mutation path (a `BrainMutation` state machine that supersedes arbitrary facts/entities from edit diffs) stays **post-MVP** (pivot section 8, reframe section 3) and is intentionally not modeled here. The `editDiff` is recorded from day one so the post-MVP learning loop has a populated source.
 
@@ -407,7 +409,7 @@ The supervision signal (pivot section 8, section 2.9 approve-to-learn; reframe s
 
 ### 4.18 EntityRelation (typed entity-to-entity edges, durable, bi-temporal)
 
-The graph-edge layer of the brain (engineering.md ED-9, ED-21; ADR-2). Where `BrainFact` holds atomic claims and attributes about a single subject entity, `EntityRelation` holds the **typed entity-to-entity edges** that `get_entity_history` and other multi-hop intents traverse with recursive CTEs (a customer's threads, deals, and invoices; a person's meetings and the deals they touch). This is the third "shape" in the single-Postgres bet (filter + vector + graph); without it the recursive-CTE traversal the typed tools promise has nothing to walk (D-B1). Bi-temporal and supersedable like `BrainFact`. Durable derived knowledge, not raw content.
+The graph-edge layer of the brain (ENGINEERING_ROADMAP.md ED-9, ED-21; engineering.md ADR-9, ADR-2). Where `BrainFact` holds atomic claims and attributes about a single subject entity, `EntityRelation` holds the **typed entity-to-entity edges** that `get_entity_history` and other multi-hop intents traverse with recursive CTEs (a customer's threads, deals, and invoices; a person's meetings and the deals they touch). This is the third "shape" in the single-Postgres bet (filter + vector + graph); without it the recursive-CTE traversal the typed tools promise has nothing to walk (D-B1). Bi-temporal and supersedable like `BrainFact`. Durable derived knowledge, not raw content.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -427,7 +429,7 @@ The graph-edge layer of the brain (engineering.md ED-9, ED-21; ADR-2). Where `Br
 | `breadcrumb` | json | `{ provider, externalId, permalink }` back to the source. |
 | `createdAt` | timestamp | When this version was written. |
 
-> **Traversal + tenancy:** multi-hop queries walk `EntityRelation` with recursive CTEs (engineering.md ADR-2). The `workspaceId` predicate is carried into every recursion step, and the per-primitive tenancy suite tests the edge-CTE traversal directly with a seeded cross-tenant near-match, not only the hybrid-search primitive (engineering.md SR-2; D-E6). This is the edge structure the section 11 graph-DB scale-up trigger refers to (ENGINEERING_ROADMAP section 11; D-F4).
+> **Traversal + tenancy:** multi-hop queries walk `EntityRelation` with recursive CTEs (engineering.md ADR-9, ADR-2). The `workspaceId` predicate is carried into every recursion step, and the per-primitive tenancy suite tests the edge-CTE traversal directly with a seeded cross-tenant near-match, not only the hybrid-search primitive (engineering.md SR-2; D-E6). This is the edge structure the section 11 graph-DB scale-up trigger refers to (ENGINEERING_ROADMAP section 11; D-F4).
 
 ---
 
@@ -452,16 +454,16 @@ State-transition table:
 | From | Event | To | Side effects |
 |------|-------|----|--------------|
 | (start) | Loop reason/propose pass drafts the action | `PENDING` | Insight + ProposedAction created, lands in feed. |
-| `PENDING` | Owner approves unchanged | `APPROVED` | `approvedByUserId` set; LearningSignal `decision = APPROVED` captured (stub). |
-| `PENDING` | Owner edits then approves | `EDITED` | `editedPayload` set; LearningSignal `decision = EDITED` + `editDiff` captured (stub). |
-| `PENDING` | Owner rejects | `REJECTED` | LearningSignal `decision = REJECTED` captured (stub). Terminal. |
+| `PENDING` | Owner approves unchanged | `APPROVED` | `approvedByUserId` set; LearningSignal `decision = APPROVED` captured (drives the one MVP-0 policy-confirmation thread, section 4.17). |
+| `PENDING` | Owner edits then approves | `EDITED` | `editedPayload` set; LearningSignal `decision = EDITED` + `editDiff` captured (drives the one MVP-0 policy-confirmation thread, section 4.17). |
+| `PENDING` | Owner rejects | `REJECTED` | LearningSignal `decision = REJECTED` captured (section 4.17). Terminal. |
 | `APPROVED` / `EDITED` | Approval gate executes via connector `act()` | `EXECUTED` | ActionLedgerEntry written (append-only, integrity-hashed, attributable approver; screenshot for future browser-use); outcome fed to LearningSignal. Terminal. |
 
 Notes:
 
 - `EDITED` is modeled as a distinct state from `APPROVED` because the edit is the highest-signal learning input (pivot section 7); collapsing them would lose the distinction the post-MVP learning pass needs.
 - Execution is idempotent at the approval gate (pivot section 3, "resume idempotently"): a replayed approval does not double-send. A failed `act()` records a `FAILED` ledger entry; the build may add a `FAILED` proposal state or retain `APPROVED`/`EDITED` with a failed ledger entry, to be decided in build.
-- The brain change that may follow (a `BrainMutation`) runs its own separate owner-approval state machine **post-MVP** (section 4.17 note), not this one. MVP-0 captures the `LearningSignal` but does not write the brain from it.
+- The brain change that may follow runs through one of two paths. In MVP-0, the single owner-confirmed-policy thread writes the brain (a `ProceduralRecord`/`BrainFact` flips `PROPOSED` to `APPROVED`, section 4.17, D-A1). The **general** `BrainMutation` state machine (superseding arbitrary facts/entities from edit diffs) runs its own separate owner-approval gate **post-MVP**, not this one.
 
 ---
 
