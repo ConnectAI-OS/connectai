@@ -66,10 +66,16 @@ export interface ApiRequest<TSchema extends RouteSchema = RouteSchema> {
 
 // -- Route options ----------------------------------------------------------
 // Trimmed to the cobrain MVP surface.
+//
+// RESERVED, NOT YET ENFORCED. This scaffold has no auth / streaming / rate-limit layer,
+// so these flags cannot be honored. To avoid a false sense of protection, the Fastify
+// adapter (registerControllers) THROWS at registration time if any of these is set to an
+// enforcing value (authRequired === true, streaming === true, or rateLimit present). They
+// will be wired up in a later stage; until then a route MUST NOT declare them.
 export interface RouteOptions {
-  authRequired?: boolean; // default true
-  streaming?: boolean; // default false -- bypasses JSON response wrapping
-  rateLimit?: { key: string; maxRequests: number; windowMs: number };
+  authRequired?: boolean; // reserved (default true once enforced); registration throws if true today
+  streaming?: boolean; // reserved (would bypass JSON response wrapping); registration throws if true today
+  rateLimit?: { key: string; maxRequests: number; windowMs: number }; // reserved; registration throws if set today
 }
 
 // -- Route entry ------------------------------------------------------------

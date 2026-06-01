@@ -110,6 +110,28 @@ export function registerControllers(
   for (const def of definitions) {
     for (const entry of def.routes) {
       const url = `${def.basePath}${entry.path}`.replace(/\/+$/, "") || "/";
+
+      // RouteOptions.authRequired / streaming / rateLimit are RESERVED in this scaffold:
+      // there is no auth, streaming, or rate-limit layer yet, so the adapter cannot enforce
+      // them. Rather than silently ignore a route that asks for protection (a false sense of
+      // security), fail LOUDLY at registration time. These become no-ops only once the
+      // corresponding layer lands in a later stage.
+      if (entry.options?.authRequired === true) {
+        throw new Error(
+          `RouteOptions.authRequired is not yet enforced; implemented in a later stage (route ${entry.method} ${url}).`,
+        );
+      }
+      if (entry.options?.streaming === true) {
+        throw new Error(
+          `RouteOptions.streaming is not yet enforced; implemented in a later stage (route ${entry.method} ${url}).`,
+        );
+      }
+      if (entry.options?.rateLimit !== undefined) {
+        throw new Error(
+          `RouteOptions.rateLimit is not yet enforced; implemented in a later stage (route ${entry.method} ${url}).`,
+        );
+      }
+
       fastify.route({
         method: entry.method,
         url,

@@ -13,11 +13,11 @@
     "lint": "eslint src"
   },
   "dependencies": {
-    "@asteasolutions/zod-to-openapi": "^7.3.0",
+    "@asteasolutions/zod-to-openapi": "^8.4.0",
     "@cobrain/database": "*",
     "@fastify/cors": "^10.0.1",
     "fastify": "^5.1.0",
-    "zod": "^3.24.1"
+    "zod": "^4.1.5"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

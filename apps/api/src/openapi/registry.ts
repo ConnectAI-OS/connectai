@@ -88,18 +88,19 @@ registry.registerPath({
 // Workspace (the one sample resource)
 // ---------------------------------------------------------------------------
 
-const workspaceIdParam = z.string().openapi({
-  param: { name: "id", in: "path" },
-});
-
 // Workspace ids are opaque tokens (cuid / prefixed-cuid like `wsp_seed_default`):
 // non-empty, no whitespace. A blank/whitespace id is a malformed request, not a
 // "not found" lookup, so it must surface as a 400 validation_failed.
+//
+// SINGLE SOURCE: this one schema drives BOTH transport validation (GetWorkspaceSchema.params)
+// AND the emitted spec's path param (registerPath request.params), via the .openapi() param
+// metadata on the `id` field. There is deliberately no parallel inline param object.
 export const WorkspaceParamsSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^\S+$/, "id must not contain whitespace"),
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
 });
 
 export const WorkspaceDataSchema = registry.register(
@@ -125,7 +126,7 @@ registry.registerPath({
   tags: ["workspaces"],
   summary: "Get a workspace by id",
   request: {
-    params: z.object({ id: workspaceIdParam }),
+    params: WorkspaceParamsSchema,
   },
   responses: {
     200: {

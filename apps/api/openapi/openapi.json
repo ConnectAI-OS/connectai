@@ -134,7 +134,9 @@
         "parameters": [
           {
             "schema": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$"
             },
             "required": true,
             "name": "id",

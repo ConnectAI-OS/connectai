@@ -11,6 +11,12 @@ import type { GetWorkspaceSchema } from "../openapi/registry.js";
 
 export function createWorkspaceController(prisma: PrismaClient) {
   return {
+    // SCAFFOLD DEMO ONLY: this route has NO tenant scoping. It looks up a Workspace by the
+    // raw path id with no check that the caller is authorized for that workspace. Per SR-1 /
+    // SR-2, every real data route MUST bind workspaceId from the authenticated session and
+    // default-deny cross-workspace access (a caller must never read another tenant's data by
+    // guessing/iterating ids). The auth layer is out of scope for this scaffold; do NOT copy
+    // this unscoped pattern into a production route.
     async getWorkspace(
       req: ApiRequest<GetWorkspaceSchema>,
     ): Promise<ApiResponse<GetWorkspaceSchema>> {
