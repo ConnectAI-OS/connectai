@@ -36,7 +36,12 @@ All build work happens off an integration **epic branch**, never directly on `ma
   | WP6 review | (review on epic) | n/a |
 
 - **Branch-from rule:** each stage branches from the **current epic tip**, so it inherits everything already merged (e.g. WP3 branches off epic after WP0 + WP2 have landed there). Parallel Stage 2 (`apps/api` ∥ `apps/web`) means two worktrees branched from the same epic tip, two PRs.
-- **Merge policy:** a completed stage is pushed and opened as a PR into `epic/repo-stack-bootstrap`. Stage PRs are squash-merged into the epic to unblock dependent stages and accumulate the integrated build. The orchestrator pauses for the user's go-ahead between stages where requested.
+- **Merge policy:** a completed stage is pushed and opened as a PR into `epic/repo-stack-bootstrap`. Stage PRs are merged into the epic to unblock dependent stages and accumulate the integrated build.
+- **Per-stage orchestrator loop (mandatory):** for each stage the orchestrator runs:
+  1. **Implement:** dispatch an implementer subagent against the WP spec in that stage's worktree; open the PR into the epic.
+  2. **Review + address:** run `/review <pr>` then `/addressReview <pr>`, looping until findings of ALL severities (critical, high, medium, low) are resolved or explicitly waived.
+  3. **Merge:** merge the PR into `epic/repo-stack-bootstrap`.
+  4. **Advance:** branch the next stage off the updated epic tip and repeat.
 - **Final gate (human):** after the epic branch passes the §6 whole-repo acceptance, a single PR `epic/repo-stack-bootstrap → main` is opened and left for the user to verify and merge. The orchestrator does NOT merge to `main`.
 - **`.gitignore`:** `.worktrees/` is ignored (WP0).
 - **Cleanup:** `git worktree remove .worktrees/<stage>` after its PR merges into the epic.
