@@ -62,7 +62,7 @@ Verdicts: **LW** lift-wholesale, **LA** lift-and-adapt, **RP** reuse-pattern-reb
 | `safe-return-to` open-redirect guard | Stafr `lib/email/oauth/safe-return-to.ts` | LW (battle-tested) | `packages/connections` | yes |
 | ProviderConnection / ProviderAccount models + status lifecycle (NOT_CONNECTED/PENDING/READY/ACTION_REQUIRED) | Stafr schema | LA (simplify; rename to `ConnectionStatus`, drop BANNED for MVP) | `packages/database` | yes |
 | OAuth callback wiring (state verify -> exchange -> vault write -> upsert connection/account) | Stafr `app/.../oauth/[provider]/callback/route.ts` | RP (rebuild generic on Fastify; drop label-as-key fragility) | `apps/api/src/routes/oauth/[provider]/callback.ts` | yes |
-| `ModuleConnection` / adapter-resolver | Stafr `packages/modules` | DROP (decoupled, zero cost) | — | — |
+| `ModuleConnection` / adapter-resolver | Stafr `packages/modules` | DROP (decoupled, zero cost) | - | - |
 
 ### 3.3 Connectors (Gmail, Calendar)
 | Subsystem | Source | Verdict | Target | MVP-0 |
@@ -83,14 +83,14 @@ Verdicts: **LW** lift-wholesale, **LA** lift-and-adapt, **RP** reuse-pattern-reb
 | Hash-chain ledger (canonicalize + `SHA256(prev||input||output||ts)`, chain-verify, per-workspace advisory-lock serialization) | Stafr `dispatch/audit.ts`, `dispatcher/cron-audit-integrity.ts` | LA the hashing + verify + serialization (skip two-phase outbox + SECURITY DEFINER for MVP) | `packages/database` helper + `ActionLedgerEntry` write path | yes (lean) |
 | Inference chokepoint (single lint-enforced entry, provider matrix, retry/timeout, 402 circuit breaker, audit-on-call) | Stafr `dispatch/llm.ts`, `packages/inference-models` | LA; wire `Workspace.tokenBudget`/`dailySynthesisBudget` as the cost gate | `packages/inference` | yes |
 | Inference model catalog | Stafr `inference-models/models.ts` | RP (catalog pattern; cobrain's own model list) | `packages/inference` | yes |
-| `runtime-events` SSE contract | Stafr `packages/runtime-events` | DROP as loop trigger (UI presentation contract; reuse the convention for UI streaming later) | — | no |
+| `runtime-events` SSE contract | Stafr `packages/runtime-events` | DROP as loop trigger (UI presentation contract; reuse the convention for UI streaming later) | - | no |
 
 ### 3.5 Agent runtime / the loop (the rebuild, lifted maximally)
 | Subsystem | Source | Verdict | Target | MVP-0 |
 |---|---|---|---|---|
 | Dispatcher scaffolding: claim-CAS, `FOR UPDATE SKIP LOCKED`, `pg_advisory_xact_lock` per-tick, idempotent terminal transition, per-replica concurrency cap, SIGTERM drain | Stafr `dispatcher/{dispatcher,run-executor,cron-tick}.ts`, `cron/in-process-timer.ts`, `runtime/{heartbeat,cancel-registry}.ts` | LA (lift the files, re-key per-Worker -> per-workspace; swap the Run/skill-spec core for sense-derive-propose) | `apps/loop-svc` | later (thin slice MVP-0) |
-| Run / trigger / `compile.ts` execution core, RunStep, Issue, skill-spec resolution | Stafr `dispatch/claimed-run.ts`, `tools/compile.ts`, `dispatch/skill-spec-resolve.ts` | REBUILD/DROP (wrong shape: discrete task vs continuous loop) | — | — |
-| Skill-spec catalog | Stafr `@stafr/skill-catalog`, `skill-packs` | DROP (pivot) | — | — |
+| Run / trigger / `compile.ts` execution core, RunStep, Issue, skill-spec resolution | Stafr `dispatch/claimed-run.ts`, `tools/compile.ts`, `dispatch/skill-spec-resolve.ts` | REBUILD/DROP (wrong shape: discrete task vs continuous loop) | - | - |
+| Skill-spec catalog | Stafr `@stafr/skill-catalog`, `skill-packs` | DROP (pivot) | - | - |
 
 ### 3.6 Services and packages overview
 | Stafr service/package | cobrain disposition |
