@@ -1,0 +1,73 @@
+// Idempotent seed for CoBrain MVP-0.
+// Seeds one Workspace, one privileged OWNER User, and the launch ConnectorType rows
+// (gmail + google_calendar, both API). Re-runnable: all writes are upserts.
+
+import { PrismaClient, ConnectorMechanism, TosRisk, UserRole } from '../src/generated/prisma/index.js'
+
+const prisma = new PrismaClient()
+
+const WORKSPACE_ID = 'wsp_seed_default'
+const USER_ID = 'usr_seed_owner'
+
+async function main(): Promise<void> {
+  const workspace = await prisma.workspace.upsert({
+    where: { id: WORKSPACE_ID },
+    update: { name: 'CoBrain Dev Workspace' },
+    create: {
+      id: WORKSPACE_ID,
+      name: 'CoBrain Dev Workspace',
+    },
+  })
+
+  const user = await prisma.user.upsert({
+    where: { authSubjectId: 'dev-owner-subject' },
+    update: { email: 'fastpuma21@gmail.com', role: UserRole.OWNER },
+    create: {
+      id: USER_ID,
+      workspaceId: workspace.id,
+      authSubjectId: 'dev-owner-subject',
+      email: 'fastpuma21@gmail.com',
+      role: UserRole.OWNER,
+    },
+  })
+
+  const gmail = await prisma.connectorType.upsert({
+    where: { key: 'gmail' },
+    update: { displayName: 'Gmail', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'gmail',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['email_thread'], act: ['send_email_reply'] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Gmail',
+    },
+  })
+
+  const calendar = await prisma.connectorType.upsert({
+    where: { key: 'google_calendar' },
+    update: { displayName: 'Google Calendar', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'google_calendar',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['calendar_event'], act: ['create_calendar_event', 'update_calendar_event'] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Google Calendar',
+    },
+  })
+
+  console.log('Seed complete:', {
+    workspace: workspace.id,
+    user: user.id,
+    connectorTypes: [gmail.key, calendar.key],
+  })
+}
+
+main()
+  .then(async () => {
+    await prisma.$disconnect()
+  })
+  .catch(async (err) => {
+    console.error(err)
+    await prisma.$disconnect()
+    process.exit(1)
+  })
