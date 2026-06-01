@@ -144,6 +144,81 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Auth (session establishment / teardown). These routes are authRequired:false: they are how
+// a client exchanges a Firebase id token for a __session cookie, and how it clears it. They
+// never read workspaceId from input (SR-1); the cookie carries only the verified token.
+// ---------------------------------------------------------------------------
+
+export const SessionBodySchema = z.object({
+  idToken: z.string().min(1),
+});
+
+export const AuthOkDataSchema = registry.register(
+  "AuthOk",
+  z.object({
+    ok: z.literal(true),
+  }),
+);
+
+export const PostSessionSchema = {
+  body: SessionBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostSessionSchema = typeof PostSessionSchema;
+
+export const PostSignoutSchema = {
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostSignoutSchema = typeof PostSignoutSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/auth/session",
+  operationId: "createSession",
+  tags: ["auth"],
+  summary: "Exchange a Firebase id token for a session cookie",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: SessionBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Session established",
+      content: {
+        "application/json": {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Invalid token",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/auth/signout",
+  operationId: "signout",
+  tags: ["auth"],
+  summary: "Clear the session cookie",
+  responses: {
+    200: {
+      description: "Session cleared",
+      content: {
+        "application/json": {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);

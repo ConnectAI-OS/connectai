@@ -58,7 +58,8 @@ export interface ApiRequest<TSchema extends RouteSchema = RouteSchema> {
   params: InferParams<TSchema>;
   query: InferQuery<TSchema>;
   body: InferBody<TSchema>;
-  userId: string; // attached by auth (empty string when no auth middleware runs)
+  userId: string; // attached by the auth hook (empty string on authRequired:false routes)
+  workspaceId: string; // attached by the auth hook; the session-bound tenant (SR-1). Empty on authRequired:false routes
   userEmail?: string; // attached by auth
   requestId: string; // unique per request
   raw: IncomingMessage; // escape hatch for streaming / rawBody
@@ -67,13 +68,17 @@ export interface ApiRequest<TSchema extends RouteSchema = RouteSchema> {
 // -- Route options ----------------------------------------------------------
 // Trimmed to the cobrain MVP surface.
 //
-// RESERVED, NOT YET ENFORCED. This scaffold has no auth / streaming / rate-limit layer,
-// so these flags cannot be honored. To avoid a false sense of protection, the Fastify
-// adapter (registerControllers) THROWS at registration time if any of these is set to an
-// enforcing value (authRequired === true, streaming === true, or rateLimit present). They
-// will be wired up in a later stage; until then a route MUST NOT declare them.
+// authRequired is ENFORCED (F1 auth/tenancy spine): the adapter stashes it on the Fastify
+// route `config` and the onRequest auth hook (middleware/auth.ts) reads it. Default true: a
+// route is protected unless it opts out with authRequired:false (e.g. /health, /auth/session,
+// /auth/signout). A protected route with no valid Bearer token gets a 401 envelope and the
+// handler never runs.
+//
+// streaming and rateLimit remain RESERVED / NOT YET ENFORCED. The adapter still THROWS at
+// registration time if either is set to an enforcing value, to avoid a false sense of
+// protection; they will be wired up in a later stage.
 export interface RouteOptions {
-  authRequired?: boolean; // reserved (default true once enforced); registration throws if true today
+  authRequired?: boolean; // enforced by the onRequest auth hook; default true (opt out with false)
   streaming?: boolean; // reserved (would bypass JSON response wrapping); registration throws if true today
   rateLimit?: { key: string; maxRequests: number; windowMs: number }; // reserved; registration throws if set today
 }

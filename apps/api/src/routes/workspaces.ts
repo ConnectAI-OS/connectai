@@ -1,14 +1,19 @@
-// Workspaces route (the one sample resource). Mirrors FairShareEstate routes/me.ts.
-// GET /workspaces/:id -> operationId getWorkspace.
+// Workspaces route (the worked authed + scoped resource). GET /workspaces/:id ->
+// operationId getWorkspace. F1: authRequired:true (the auth hook resolves the session-bound
+// { userId, workspaceId } before the handler runs) and the controller is wired to the
+// Prisma-backed scoped repository. The route schema declares NO workspaceId param (SR-1).
 
 import type { PrismaClient } from "@cobrain/database";
 import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import { GetWorkspaceSchema } from "../openapi/registry.js";
 import { createWorkspaceController } from "../controllers/workspace-controller.js";
+import { PrismaWorkspaceRepository } from "../infrastructure/prisma/workspace-repository.js";
 
 export function createWorkspaceRoutes(prisma: PrismaClient): ControllerDefinition {
-  const handlers = createWorkspaceController(prisma);
+  const handlers = createWorkspaceController(
+    new PrismaWorkspaceRepository(prisma),
+  );
   return {
     basePath: "/workspaces",
     routes: [
@@ -19,7 +24,7 @@ export function createWorkspaceRoutes(prisma: PrismaClient): ControllerDefinitio
         tags: ["workspaces"],
         schema: GetWorkspaceSchema,
         handler: handlers.getWorkspace,
-        options: { authRequired: false },
+        options: { authRequired: true },
       }),
     ],
   };

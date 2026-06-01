@@ -7,10 +7,13 @@
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
+import cookie from "@fastify/cookie";
 import { prisma } from "@cobrain/database";
 import { registerControllers } from "./transport/fastify-adapter.js";
+import { createAuthHook } from "./middleware/auth.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
+import { registerAuthRoutes } from "./routes/auth/index.js";
 
 export function buildServer(): FastifyInstance {
   const app = Fastify({ logger: true });
@@ -19,6 +22,19 @@ export function buildServer(): FastifyInstance {
   app.register(cors, {
     origin: process.env["WEB_ORIGIN"] ?? "http://localhost:5173",
   });
+
+  // F1: @fastify/cookie powers the __session cookie set/clear in the auth routes.
+  app.register(cookie);
+
+  // F1: the onRequest auth hook enforces authRequired per route (default true). It runs BEFORE
+  // any route handler, resolves { userId, workspaceId } from the verified Firebase token, and
+  // wraps the request continuation in the tenant ALS context. authRequired:false routes
+  // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
+  app.addHook("onRequest", createAuthHook(prisma));
+
+  // Session establish/clear routes (authRequired:false). Registered directly (they need raw
+  // reply access for cookies), not via the typed defineRoute adapter.
+  registerAuthRoutes(app);
 
   registerControllers(app, [
     createHealthRoutes(),
@@ -76,18 +92,33 @@ async function start(): Promise<void> {
   await app.listen({ port, host: "0.0.0.0" });
 }
 
-// rel-1: crash loudly and non-zero on programmer errors rather than limping along.
-process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled promise rejection:", reason);
-  process.exit(1);
-});
-process.on("uncaughtException", (err) => {
-  console.error("Uncaught exception:", err);
-  process.exit(1);
-});
+// Only bootstrap (install global crash handlers + listen) when this module is the process
+// entrypoint. Importing buildServer for tests (e.g. the cross-workspace integration suite)
+// must NOT auto-start a listener or install process-exit handlers.
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === new URL(`file://${entry}`).href;
+  } catch {
+    return false;
+  }
+}
 
-// rel-1: guard the whole bootstrap so any thrown error is logged and exits non-zero.
-start().catch((err) => {
-  console.error("Failed to start CoBrain API:", err);
-  process.exit(1);
-});
+if (isMainModule()) {
+  // rel-1: crash loudly and non-zero on programmer errors rather than limping along.
+  process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled promise rejection:", reason);
+    process.exit(1);
+  });
+  process.on("uncaughtException", (err) => {
+    console.error("Uncaught exception:", err);
+    process.exit(1);
+  });
+
+  // rel-1: guard the whole bootstrap so any thrown error is logged and exits non-zero.
+  start().catch((err) => {
+    console.error("Failed to start CoBrain API:", err);
+    process.exit(1);
+  });
+}
