@@ -391,6 +391,19 @@ start_web() {
 # cleanup: trapped on EXIT/INT/TERM. Kills the dev servers and removes the
 # three containers so the next run starts clean.
 # ---------------------------------------------------------------------------
+# Recursively kill a process and all of its descendants. API_PID/WEB_PID are
+# the `npm run dev` wrappers; their tsx/node/vite grandchildren (which hold the
+# ports, and which tsx-watch would otherwise respawn) must be killed too.
+_kill_tree() {
+  local pid="$1"
+  [[ -z "${pid}" ]] && return 0
+  local child
+  for child in $(pgrep -P "${pid}" 2>/dev/null); do
+    _kill_tree "${child}"
+  done
+  kill -9 "${pid}" >/dev/null 2>&1 || true
+}
+
 cleanup() {
   # The trap fires on both INT and EXIT; the sentinel makes cleanup idempotent
   # so the banner prints only once.
@@ -398,8 +411,13 @@ cleanup() {
   _CLEANED=1
   echo ""
   echo "==> Cleaning up dev stack"
-  [[ -n "${API_PID}" ]] && kill "${API_PID}" >/dev/null 2>&1 || true
-  [[ -n "${WEB_PID}" ]] && kill "${WEB_PID}" >/dev/null 2>&1 || true
+  _kill_tree "${API_PID}"
+  _kill_tree "${WEB_PID}"
+  # Belt-and-suspenders: free the dev-server ports directly in case anything
+  # was reparented away from the captured PIDs (same sweep as kill_stale_stack).
+  for port in "${API_PORT}" "${WEB_PORT:-5173}"; do
+    lsof -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
+  done
   docker rm -f "${PG_CONTAINER}" "${REDIS_CONTAINER}" "${INFISICAL_CONTAINER}" >/dev/null 2>&1 || true
   echo "    stopped containers + dev servers"
 }
