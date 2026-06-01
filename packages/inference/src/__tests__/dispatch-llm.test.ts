@@ -265,6 +265,36 @@ describe("output-contract retry", () => {
     expect(calls).toBe(3);
   });
 
+  it("re-checks the budget per attempt: a retry is blocked when budget is exhausted between attempts", async () => {
+    // First budget read (attempt 0) sees no limit; the budget is then
+    // exhausted (tokenBudget=0) before the retry, so the per-attempt gate
+    // must block the second runner call.
+    findFirstMock
+      .mockResolvedValueOnce({ tokenBudget: null, dailySynthesisBudget: null })
+      .mockResolvedValue({ tokenBudget: 0, dailySynthesisBudget: null });
+
+    let calls = 0;
+    __setRunnerForTests(async () => {
+      calls++;
+      return { finalText: "bad", finishReason: "end_turn" };
+    });
+
+    const result = await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+      validateOutput: () => false,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe(BUDGET_ERROR_CODE);
+    // Only the first attempt ran; the retry was blocked by the re-check, so
+    // the workspace did not spend 3x.
+    expect(calls).toBe(1);
+    // The budget gate was consulted once up front plus once for the retry.
+    expect(findFirstMock).toHaveBeenCalledTimes(2);
+  });
+
   it("succeeds and reports contractRetries when a later attempt validates", async () => {
     noLimitWorkspace();
     let calls = 0;
@@ -320,6 +350,42 @@ describe("overload circuit detector + mapping", () => {
     // 403 with a credit/billing message.
     expect(isOverloadError({ status: 403, message: "insufficient credit balance" })).toBe(true);
     expect(isOverloadError({ status: 403, message: "forbidden" })).toBe(false);
+  });
+
+  it("refuses a second call while the circuit is open, WITHOUT invoking the runner", async () => {
+    noLimitWorkspace();
+
+    // First call: the runner throws a 429, which maps to overload and trips
+    // the circuit.
+    __setRunnerForTests(async () => {
+      throw Object.assign(new Error("overloaded"), { status: 429 });
+    });
+    const first = await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+    });
+    expect(first.ok).toBe(false);
+    if (!first.ok) expect(first.error.code).toBe(ERROR_LLM_PROVIDER_OVERLOAD);
+    expect(isOverloadCircuitOpen()).toBe(true);
+
+    // Second call within the window: the circuit gate must fail fast BEFORE
+    // the runner is reached.
+    const runner = vi.fn(async () => ({ finalText: "x", finishReason: "end_turn" }));
+    __setRunnerForTests(runner);
+    const second = await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+    });
+
+    expect(second.ok).toBe(false);
+    if (!second.ok) {
+      expect(second.error.code).toBe(ERROR_LLM_PROVIDER_OVERLOAD);
+      expect(second.error.statusHint).toBe(429);
+      expect(second.error.message).toContain("circuit open");
+    }
+    expect(runner).not.toHaveBeenCalled();
   });
 
   it("openOverloadCircuit returns true only on the first transition", () => {

@@ -63,6 +63,17 @@ export default tseslint.config(
           ],
         },
       ],
+      // no-restricted-imports only inspects static import/export...from, so a
+      // dynamic import('@anthropic-ai/sdk') would slip past the chokepoint.
+      // Close that hole with an AST rule on the dynamic-import expression.
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "ImportExpression > Literal[value=/^@anthropic-ai\\/sdk(\\/.*)?$/]",
+          message:
+            'CHOKEPOINT: import the model SDK only from packages/inference/src/dispatch-llm.ts. Use dispatchLLMCall from @cobrain/inference.',
+        },
+      ],
     },
   },
 

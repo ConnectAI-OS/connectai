@@ -45,7 +45,11 @@ import {
   type InferenceModelEntry,
 } from "./models.js";
 import { checkWorkspaceBudget, type BudgetKind } from "./budget.js";
-import { isOverloadError, openOverloadCircuit } from "./circuit.js";
+import {
+  isOverloadError,
+  openOverloadCircuit,
+  isOverloadCircuitOpen,
+} from "./circuit.js";
 import {
   canonicalize,
   sha256,
@@ -222,7 +226,7 @@ export function __setLlmHardTimeoutForTests(ms: number | null): void {
 }
 
 // ---------------------------------------------------------------------------
-// COBRAIN_LLM_MOCK_SEED — dev/test transcript replay seam.
+// COBRAIN_LLM_MOCK_SEED: dev/test transcript replay seam.
 //
 // When COBRAIN_LLM_MOCK_SEED=<seed-name> is set AND NODE_ENV !== 'production',
 // the chokepoint short-circuits a real model call by loading a fixture at
@@ -354,7 +358,7 @@ function tryHandleOverload(
   console.error(
     `[ALERT][inference] provider returned an overload/credit error ` +
       `(workspaceId=${ctx.workspaceId}${ctx.proposedActionId ? ` proposedActionId=${ctx.proposedActionId}` : ""})` +
-      `${justOpened ? " — circuit opened for 60s" : ""}`,
+      `${justOpened ? " (circuit opened for 60s)" : ""}`,
   );
   return {
     code: ERROR_LLM_PROVIDER_OVERLOAD,
@@ -381,6 +385,19 @@ export async function dispatchLLMCall(
   });
   if (!budget.ok) {
     return err(budget.error);
+  }
+
+  // ---- OVERLOAD CIRCUIT: fail fast while open. A prior overload tripped
+  // the per-replica circuit (see circuit.ts); refuse every call during the
+  // cooldown window so we do not hammer a provider that just shed load.
+  // Checked AFTER the budget gate (an over-budget tenant is denied first)
+  // and BEFORE the audit hook / any runner call.
+  if (isOverloadCircuitOpen()) {
+    return err({
+      code: ERROR_LLM_PROVIDER_OVERLOAD,
+      message: "overload circuit open; refusing call during cooldown",
+      statusHint: 429,
+    });
   }
 
   // ---- AUDIT phase 1 (pre-call). Hashes only, never raw bodies
@@ -418,6 +435,21 @@ export async function dispatchLLMCall(
   let lastResult: AppResult<LLMDispatchOutput> | null = null;
 
   while (attempt <= OUTPUT_CONTRACT_MAX_RETRIES) {
+    // ---- BUDGET GATE per attempt. The first iteration is already covered
+    // by the gate above; re-run it before every RETRY (attempt > 0) so a
+    // workspace at its ceiling cannot spend 3x through the retry loop. One
+    // extra DB read per retry is acceptable (F3 spec ic-1). A retry that
+    // newly exceeds budget is terminal.
+    if (attempt > 0) {
+      const retryBudget = await checkWorkspaceBudget(input.workspaceId, kind, {
+        estimatedTokens: input.estimatedTokens,
+      });
+      if (!retryBudget.ok) {
+        lastResult = err(retryBudget.error);
+        break;
+      }
+    }
+
     let runResult: AppResult<RunnerResult>;
     try {
       runResult = await runOnce(input, modelEntry);
@@ -514,7 +546,7 @@ export async function dispatchLLMCall(
 }
 
 // ---------------------------------------------------------------------------
-// runOnce — a single request/response model call. Caller wraps with retry.
+// runOnce: a single request/response model call. Caller wraps with retry.
 // ---------------------------------------------------------------------------
 
 async function runOnce(
