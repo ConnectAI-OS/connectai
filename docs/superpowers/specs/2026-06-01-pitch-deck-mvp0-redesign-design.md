@@ -12,27 +12,24 @@ Scope is the **main deck + index only**. The three alternate framings (visionary
 
 ## Decisions (locked with founder)
 
-1. **Structure:** Hybrid 11-slide ForumVC-disciplined cut (below). One idea per slide, SAM framing, tightened prose.
+1. **Structure:** Forum Ventures "Eureka Moment" template (`https://www.forumvc.com/playbooks/pitch-decks-that-raise-guide`): Team, Aha Moment, Impact, Vision, Solution, Market, Traction. Preceded by a slim title cover. Eight slides, under Forum's ~10-page limit, light on product detail, no unproven points left hanging. The aha is the YC talk: every company that wants a self-improving loop builds it by hand, and there is no commodity for it.
 2. **Design depth:** Elevate the existing warm-editorial system (paper palette, Inter, green/gold accents). No new aesthetic direction. Apply Emil Kowalski polish + impeccable hierarchy/spacing/motion restraint ("Intercom-clean," per Forum).
 3. **Scope:** `pitch/cobrain/main.html`, `pitch/cobrain/deck.css`, `pitch/cobrain/deck.js`, `pitch/cobrain/index.html`, and the `pitch/cobrain/main.md` source. No changes to visionary/roi/platform.
 
-## Target structure (11 slides)
+## Target structure (8 slides: cover + Eureka 7)
 
-| # | Slide | One idea | Source today |
-|---|-------|----------|--------------|
-| 1 | Title | One-line value prop + pre-seed/MVP-0 framing | cover |
-| 2 | Thesis | Don't bolt AI on the Roman legion; build the self-improving loop | thesis |
-| 3 | The missing 5th layer | Market shipped 4 of 5 loop layers; the learning layer is the whole game | missing layer |
-| 4 | **Team (NEW)** | The hard parts are already built, in production, by these two founders | none (new) |
-| 5 | Solution | Connect -> derive -> notice -> propose -> learn; managed, customer manages nothing. Connections + trust folded in as one line each | solution + connections + trust |
-| 6 | Product | The daily surface is a take-action feed, not a dashboard | product |
-| 7 | Market + Why Now | Reachable SAM + the buyer already believes the thesis (refreshed data) | why now |
-| 8 | Competitive white space | No player occupies the full intersection; the wedge is the combination | white space |
-| 9 | Moat | The defensible asset is the company's improvement state | moat |
-| 10 | Business model + milestones | Sell the service not seats; MVP-0/1/2 milestones and what each proves | business model + fundraise plan |
-| 11 | Ask | Make the self-improving company a building block any owner can buy | ask |
+| # | Slide | One idea | Folds in |
+|---|-------|----------|----------|
+| 1 | Cover | One-line value prop + pre-seed/MVP-0 framing | (title card) |
+| 2 | **Team** | The hard parts are already built, in production, by these two founders | founder-market-fit proof strip |
+| 3 | **Aha Moment** | Every company builds the self-improving loop by hand; no one sells the result | the missing 5th layer + competitive white space |
+| 4 | **Impact** | Commoditize the engineer who improves the system; the company improves while you sleep | moat (the improvement state is the asset) |
+| 5 | **Vision** | Make the self-improving company a building block any owner can buy | business model (service not seats) + ephemeral-software/durable-brain |
+| 6 | **Solution** | Connect -> derive -> notice -> propose -> learn; managed, customer manages nothing | product (one take-action example) + connections + trust |
+| 7 | **Market** | Reachable SAM + the buyer already believes the thesis (refreshed data) | why-now data + Census floor |
+| 8 | **Traction** | Pre-revenue, but the hard parts ship in production; the round assembles the loop | MVP-0/1/2 roadmap + metrics + the ask |
 
-Dropped as standalone slides (content preserved inline): **Connections** and **Trust & privacy** each collapse to a single line within Solution; **Fundraise plan** merges into the Business model slide as a milestone strip. Net: 14 -> 11 slides.
+Forum's Eureka order leads with Team and ends on Traction. Per Forum's rules (~10 pages, light product, no unproven points, no separate competition slide at pre-seed), the former standalone slides (thesis, missing-layer, product, competitive white space, moat, business model, fundraise plan, ask) are folded into the seven sections above rather than dropped. Net: 14 -> 8 slides.
 
 ## Slide 4: Team (new)
 
