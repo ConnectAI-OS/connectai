@@ -1,0 +1,605 @@
+// CoBrain MVP-0 brain schema.
+// Authoritative data model: planning/ERD.md sections 4.1-4.17 (+ section 2 privacy posture).
+// Privacy posture (ERD section 2): DERIVED-DURABLE, RAW-EPHEMERAL. No durable raw provider
+// bodies. The only raw zone is EpisodeRaw, which is TTL-bounded and ages out after synthesis.
+// Every tenant-owned row carries workspaceId (ERD section 1; pivot section 2.7).
+
+generator client {
+  provider        = "prisma-client-js"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+// ---------------------------------------------------------------------------
+// Enums
+// ---------------------------------------------------------------------------
+
+// User role. OWNER for MVP-0; MEMBER / VIEWER reserved post-MVP (ERD 4.2).
+enum UserRole {
+  OWNER
+  MEMBER
+  VIEWER
+}
+
+// Connector mechanism: one interface, two mechanisms (ERD 4.3; pivot section 2.4).
+enum ConnectorMechanism {
+  API
+  BROWSER
+}
+
+// Per-connector ToS / anti-bot risk (ERD 4.3).
+enum TosRisk {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+// Connection lifecycle (ERD 4.4; engineering.md TR-6).
+enum ConnectionStatus {
+  NOT_CONNECTED
+  PENDING
+  READY
+  ACTION_REQUIRED
+}
+
+// Session kind (ERD 4.5).
+enum ConnectionSessionKind {
+  OAUTH_TOKEN
+  BROWSER_STORAGE_STATE
+}
+
+// Episode kind (ERD 4.6).
+enum EpisodeKind {
+  EMAIL_THREAD
+  CHAT_THREAD
+  MEETING_TRANSCRIPT
+  CALENDAR_EVENT
+  DOCUMENT
+}
+
+// Cold-start coverage marker (ERD 4.6; engineering.md ADR-7).
+enum CoverageState {
+  RECENT_WINDOW
+  BACKFILLED
+}
+
+// Resolved-entity kind (ERD 4.10).
+enum DerivedEntityKind {
+  PERSON
+  CUSTOMER
+  LEAD
+  INVOICE
+  PROJECT
+  OTHER
+}
+
+// Brain-fact kind (ERD 4.11).
+enum BrainFactKind {
+  VOICE
+  POLICY
+  PREFERENCE
+  DECISION
+  PATTERN
+  CONTEXT
+}
+
+// Bi-temporal status shared by BrainFact / DerivedEntity / ProceduralRecord.
+// Defaulted to APPROVED; additive and unused by MVP-0 query paths so the post-MVP
+// owner-approval gate needs no migration (ERD 4.10/4.11/4.12; engineering.md ADR-3, TR-3, SR-5).
+enum BrainStatus {
+  PROPOSED
+  APPROVED
+  REJECTED
+}
+
+// Summary granularity discriminator (ERD 4.13).
+enum SummaryGranularity {
+  EPISODE
+  ENTITY
+  CLUSTER
+}
+
+// Proposal lifecycle state machine (ERD 4.15, section 5).
+enum ProposedActionState {
+  PENDING
+  APPROVED
+  EDITED
+  REJECTED
+  EXECUTED
+}
+
+// Action outcome (ERD 4.16).
+enum ActionOutcome {
+  SUCCESS
+  FAILED
+  PARTIAL
+}
+
+// Owner decision on a proposal (ERD 4.17).
+enum LearningDecision {
+  APPROVED
+  EDITED
+  REJECTED
+}
+
+// ---------------------------------------------------------------------------
+// 4.1 Workspace: the tenant boundary.
+// ---------------------------------------------------------------------------
+
+model Workspace {
+  id                   String   @id @default(cuid())
+  name                 String
+  tokenBudget          Int?
+  dailySynthesisBudget Int?
+  createdAt            DateTime @default(now())
+
+  users              User[]
+  connections        Connection[]
+  episodes           Episode[]
+  episodeRaws        EpisodeRaw[]
+  chunks             Chunk[]
+  embeddings         Embedding[]
+  derivedEntities    DerivedEntity[]
+  brainFacts         BrainFact[]
+  proceduralRecords  ProceduralRecord[]
+  summaries          Summary[]
+  insights           Insight[]
+  proposedActions    ProposedAction[]
+  actionLedgerEntries ActionLedgerEntry[]
+  learningSignals    LearningSignal[]
+  entityEdges        EntityEdge[]
+}
+
+// ---------------------------------------------------------------------------
+// 4.2 User: the single privileged user per workspace for MVP-0 (engineering.md SR-3).
+// authSubjectId is bound from the verified session, never client-supplied (SR-1).
+// ---------------------------------------------------------------------------
+
+model User {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  authSubjectId String   @unique
+  email         String
+  role          UserRole @default(OWNER)
+  createdAt     DateTime @default(now())
+
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id])
+  approvedActions    ProposedAction[]    @relation("ProposedActionApprover")
+  approvedLedger     ActionLedgerEntry[] @relation("LedgerApprover")
+  decidedSignals     LearningSignal[]    @relation("LearningDecider")
+
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.3 ConnectorType: the connector registry (not workspace-scoped; a global catalog).
+// ---------------------------------------------------------------------------
+
+model ConnectorType {
+  id          String             @id @default(cuid())
+  key         String             @unique
+  mechanism   ConnectorMechanism
+  capabilities Json
+  tosRisk     TosRisk
+  displayName String
+
+  connections Connection[]
+}
+
+// ---------------------------------------------------------------------------
+// 4.4 Connection: per-workspace binding to a ConnectorType plus a session reference.
+// ---------------------------------------------------------------------------
+
+model Connection {
+  id                  String           @id @default(cuid())
+  workspaceId         String
+  connectorTypeId     String
+  status              ConnectionStatus @default(NOT_CONNECTED)
+  activeSessionId     String?          @unique
+  lastHealthCheckAt   DateTime?
+  lastSyncAt          DateTime?
+  coverageWindowStart DateTime?
+  syncCursor          Json?
+  config              Json
+  createdAt           DateTime         @default(now())
+
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id])
+  connectorType      ConnectorType       @relation(fields: [connectorTypeId], references: [id])
+  activeSession      ConnectionSession?  @relation("ActiveSession", fields: [activeSessionId], references: [id])
+  sessions           ConnectionSession[] @relation("ConnectionSessions")
+  episodes           Episode[]
+  proposedActions    ProposedAction[]
+  actionLedgerEntries ActionLedgerEntry[]
+
+  @@index([workspaceId])
+  @@index([connectorTypeId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.5 ConnectionSession: vault reference only. No plaintext secrets, ever (SR-6).
+// ---------------------------------------------------------------------------
+
+model ConnectionSession {
+  id           String                @id @default(cuid())
+  connectionId String
+  vaultKey     String
+  kind         ConnectionSessionKind
+  scopes       Json?
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  createdAt    DateTime              @default(now())
+
+  connection      Connection  @relation("ConnectionSessions", fields: [connectionId], references: [id])
+  activeForConnection Connection? @relation("ActiveSession")
+
+  @@index([connectionId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.6 Episode: canonical, durable. Holds only non-sensitive metadata + breadcrumb.
+// Raw payload lives transiently in EpisodeRaw (privacy section 2).
+// ---------------------------------------------------------------------------
+
+model Episode {
+  id              String        @id @default(cuid())
+  workspaceId     String
+  connectionId    String
+  provider        String
+  externalId      String
+  kind            EpisodeKind
+  occurredAt      DateTime
+  participantsHash Json?
+  breadcrumb      Json
+  rawRef          String?
+  synthesizedAt   DateTime?
+  coverageState   CoverageState @default(RECENT_WINDOW)
+  createdAt       DateTime      @default(now())
+
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id])
+  connection  Connection      @relation(fields: [connectionId], references: [id])
+  raw         EpisodeRaw?
+  chunks      Chunk[]
+  brainFacts  BrainFact[]
+  summaries   Summary[]
+
+  @@index([workspaceId])
+  @@index([connectionId])
+  @@index([workspaceId, provider, externalId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.7 EpisodeRaw: the ephemeral, TTL-bounded raw ingestion buffer. Never durable,
+// never a system of record (privacy section 2). Aged out by the lifecycle policy.
+// ---------------------------------------------------------------------------
+
+model EpisodeRaw {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  episodeId     String    @unique
+  objectRef     String
+  ttlExpiresAt  DateTime
+  synthesizedAt DateTime?
+  createdAt     DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  episode   Episode   @relation(fields: [episodeId], references: [id])
+
+  @@index([workspaceId])
+  @@index([ttlExpiresAt])
+}
+
+// ---------------------------------------------------------------------------
+// 4.8 Chunk: durable, DERIVED text only (never a raw provider body). The keyword /
+// full-text side of hybrid retrieval (engineering.md ADR-6, ADR-2).
+// ---------------------------------------------------------------------------
+
+model Chunk {
+  id          String   @id @default(cuid())
+  workspaceId String
+  episodeId   String
+  derivedText String
+  breadcrumb  Json
+  tokenCount  Int?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id])
+  episode   Episode    @relation(fields: [episodeId], references: [id])
+  embedding Embedding?
+
+  @@index([workspaceId])
+  @@index([episodeId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1536.
+// vector is Unsupported and NOT exposed as a typed client field; reads/writes use
+// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in the
+// migration (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
+// via @@index([workspaceId]) below (the tenancy filter rides this index, SR-2/TR-1).
+// ---------------------------------------------------------------------------
+
+model Embedding {
+  id          String                       @id @default(cuid())
+  workspaceId String
+  chunkId     String                       @unique
+  vector      Unsupported("vector(1536)")
+  model       String
+  createdAt   DateTime                     @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  chunk     Chunk     @relation(fields: [chunkId], references: [id])
+
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.10 DerivedEntity: resolved, durable, supersedable. Bi-temporal status defaulted
+// to APPROVED. Self-relation for supersession (append-and-supersede).
+// ---------------------------------------------------------------------------
+
+model DerivedEntity {
+  id           String            @id @default(cuid())
+  workspaceId  String
+  entityKey    String
+  kind         DerivedEntityKind
+  attributes   Json
+  status       BrainStatus       @default(APPROVED)
+  supersedesId String?           @unique
+  supersededAt DateTime?
+  breadcrumb   Json
+  createdAt    DateTime          @default(now())
+
+  workspace  Workspace      @relation(fields: [workspaceId], references: [id])
+  supersedes DerivedEntity? @relation("DerivedEntitySupersession", fields: [supersedesId], references: [id])
+  supersededBy DerivedEntity? @relation("DerivedEntitySupersession")
+
+  brainFacts       BrainFact[]
+  summaries        Summary[]
+  insights         Insight[]
+  edgesFrom        EntityEdge[] @relation("EntityEdgeFrom")
+  edgesTo          EntityEdge[] @relation("EntityEdgeTo")
+
+  @@index([workspaceId])
+  @@index([workspaceId, entityKey])
+}
+
+// ---------------------------------------------------------------------------
+// 4.11 BrainFact: the atomic, bi-temporal unit of the company brain (engineering.md
+// ADR-3, TR-3). valid-time (validFrom/validTo) + transaction-time (ingestedAt/expiredAt),
+// supersedesId self-relation, episodeId provenance, defaulted status.
+// ---------------------------------------------------------------------------
+
+model BrainFact {
+  id              String        @id @default(cuid())
+  workspaceId     String
+  factKey         String
+  kind            BrainFactKind
+  statement       String
+  confidence      Float
+  validFrom       DateTime
+  validTo         DateTime?
+  ingestedAt      DateTime      @default(now())
+  expiredAt       DateTime?
+  status          BrainStatus   @default(APPROVED)
+  derivedEntityId String?
+  episodeId       String?
+  supersedesId    String?       @unique
+  breadcrumb      Json
+  createdAt       DateTime      @default(now())
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id])
+  derivedEntity DerivedEntity? @relation(fields: [derivedEntityId], references: [id])
+  episode       Episode?       @relation(fields: [episodeId], references: [id])
+  supersedes    BrainFact?     @relation("FactSupersession", fields: [supersedesId], references: [id])
+  supersededBy  BrainFact?     @relation("FactSupersession")
+
+  @@index([workspaceId])
+  @@index([workspaceId, factKey])
+  @@index([derivedEntityId])
+  @@index([episodeId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.12 ProceduralRecord: authoritative-version policy/procedure store behind
+// lookup_policy (engineering.md ADR-4, TR-7). Bi-temporal; isCurrent flags the one
+// current version per procedureKey. Defaulted status.
+// ---------------------------------------------------------------------------
+
+model ProceduralRecord {
+  id           String      @id @default(cuid())
+  workspaceId  String
+  procedureKey String
+  title        String
+  statement    String
+  isCurrent    Boolean     @default(true)
+  status       BrainStatus @default(APPROVED)
+  validFrom    DateTime
+  validTo      DateTime?
+  supersedesId String?     @unique
+  supersededAt DateTime?
+  breadcrumb   Json
+  createdAt    DateTime    @default(now())
+
+  workspace    Workspace         @relation(fields: [workspaceId], references: [id])
+  supersedes   ProceduralRecord? @relation("ProcedureSupersession", fields: [supersedesId], references: [id])
+  supersededBy ProceduralRecord? @relation("ProcedureSupersession")
+
+  @@index([workspaceId])
+  @@index([workspaceId, procedureKey])
+}
+
+// ---------------------------------------------------------------------------
+// 4.13 Summary: multi-granularity rollup (episode / entity / cluster). Nullable FK
+// to each grain's anchor; granularity discriminator selects which is set.
+// ---------------------------------------------------------------------------
+
+model Summary {
+  id              String             @id @default(cuid())
+  workspaceId     String
+  granularity     SummaryGranularity
+  episodeId       String?
+  derivedEntityId String?
+  clusterKey      String?
+  summaryText     String
+  breadcrumbs     Json
+  supersededAt    DateTime?
+  createdAt       DateTime           @default(now())
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id])
+  episode       Episode?       @relation(fields: [episodeId], references: [id])
+  derivedEntity DerivedEntity? @relation(fields: [derivedEntityId], references: [id])
+  insights      Insight[]      @relation("InsightCitation")
+
+  @@index([workspaceId])
+  @@index([episodeId])
+  @@index([derivedEntityId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.14 Insight: a candidate observation from the reason stage, paired one-to-one
+// with a ProposedAction (ERD 4.14, 4.15).
+// ---------------------------------------------------------------------------
+
+model Insight {
+  id                String   @id @default(cuid())
+  workspaceId       String
+  observation       String
+  rationale         String
+  confidence        Float
+  insightType       String
+  relatedEntityId   String?
+  citationSummaryId String?
+  createdAt         DateTime @default(now())
+
+  workspace       Workspace        @relation(fields: [workspaceId], references: [id])
+  relatedEntity   DerivedEntity?   @relation(fields: [relatedEntityId], references: [id])
+  citationSummary Summary?         @relation("InsightCitation", fields: [citationSummaryId], references: [id])
+  proposedAction  ProposedAction?
+  learningSignals LearningSignal[]
+
+  @@index([workspaceId])
+  @@index([relatedEntityId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.15 ProposedAction: drafted action + the proposal state machine (ERD 4.15,
+// section 5). One per insight in MVP-0. The approval gate (SR-4) is server-side.
+// ---------------------------------------------------------------------------
+
+model ProposedAction {
+  id                  String              @id @default(cuid())
+  insightId           String              @unique
+  workspaceId         String
+  connectionId        String
+  actionType          String
+  draftPayload        Json
+  state               ProposedActionState @default(PENDING)
+  editedPayload       Json?
+  approvedByUserId    String?
+  decidedAt           DateTime?
+  executedAt          DateTime?
+  actionLedgerEntryId String?             @unique
+  createdAt           DateTime            @default(now())
+
+  workspace            Workspace           @relation(fields: [workspaceId], references: [id])
+  insight              Insight             @relation(fields: [insightId], references: [id])
+  connection           Connection          @relation(fields: [connectionId], references: [id])
+  approvedByUser       User?               @relation("ProposedActionApprover", fields: [approvedByUserId], references: [id])
+  actionLedgerEntry    ActionLedgerEntry?  @relation("ProposalExecution", fields: [actionLedgerEntryId], references: [id])
+  drivenLedgerEntries  ActionLedgerEntry[] @relation("LedgerDrivingProposal")
+  learningSignals      LearningSignal[]
+
+  @@index([workspaceId])
+  @@index([connectionId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.16 ActionLedgerEntry: append-only audit/outcome record with per-row integrity
+// hash and attributable approver (engineering.md SR-9). No updatedAt (append-only).
+// inputSummary / bodySnapshot are redacted for customer comms (privacy section 2).
+// ---------------------------------------------------------------------------
+
+model ActionLedgerEntry {
+  id               String        @id @default(cuid())
+  workspaceId      String
+  connectionId     String
+  proposedActionId String?
+  approvedByUserId String
+  actor            String
+  actionType       String
+  inputSummary     Json
+  bodySnapshot     String?
+  outcome          ActionOutcome
+  outcomeDetail    Json?
+  screenshotRef    String?
+  prevHash         String?
+  integrityHash    String
+  createdAt        DateTime      @default(now())
+
+  workspace      Workspace        @relation(fields: [workspaceId], references: [id])
+  connection     Connection       @relation(fields: [connectionId], references: [id])
+  approvedByUser User             @relation("LedgerApprover", fields: [approvedByUserId], references: [id])
+  proposedAction ProposedAction?  @relation("LedgerDrivingProposal", fields: [proposedActionId], references: [id], onDelete: SetNull)
+  executedProposal ProposedAction? @relation("ProposalExecution")
+  learningSignals LearningSignal[]
+
+  @@index([workspaceId])
+  @@index([connectionId])
+  @@index([proposedActionId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.17 LearningSignal: MVP-0 stub. Captures the owner's decision + edit diff +
+// linked outcome. Does not yet drive brain writes (ERD 4.17 note).
+// ---------------------------------------------------------------------------
+
+model LearningSignal {
+  id                  String           @id @default(cuid())
+  workspaceId         String
+  insightId           String
+  proposedActionId    String
+  decidedByUserId     String
+  decision            LearningDecision
+  editDiff            Json?
+  actionLedgerEntryId String?
+  connectionGapSignal Json?
+  createdAt           DateTime         @default(now())
+
+  workspace         Workspace          @relation(fields: [workspaceId], references: [id])
+  insight           Insight            @relation(fields: [insightId], references: [id])
+  proposedAction    ProposedAction     @relation(fields: [proposedActionId], references: [id])
+  decidedByUser     User               @relation("LearningDecider", fields: [decidedByUserId], references: [id])
+  actionLedgerEntry ActionLedgerEntry? @relation(fields: [actionLedgerEntryId], references: [id])
+
+  @@index([workspaceId])
+  @@index([insightId])
+  @@index([proposedActionId])
+}
+
+// ---------------------------------------------------------------------------
+// EntityEdge: minimal entity-to-entity edge for multi-hop graph traversal via
+// recursive CTEs (engineering.md ADR-2). Implied by the brain's traversal access shape.
+// ---------------------------------------------------------------------------
+
+model EntityEdge {
+  id           String   @id @default(cuid())
+  workspaceId  String
+  fromEntityId String
+  toEntityId   String
+  kind         String
+  createdAt    DateTime @default(now())
+
+  workspace  Workspace     @relation(fields: [workspaceId], references: [id])
+  fromEntity DerivedEntity @relation("EntityEdgeFrom", fields: [fromEntityId], references: [id])
+  toEntity   DerivedEntity @relation("EntityEdgeTo", fields: [toEntityId], references: [id])
+
+  @@index([workspaceId])
+  @@index([fromEntityId])
+  @@index([toEntityId])
+}

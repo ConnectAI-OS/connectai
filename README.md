@@ -20,6 +20,64 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 - **`planning/ERD.md`**: the proposed (pre-code) core data model derived from the architecture.
 - **`planning/ENGINEERING_ROADMAP.md`**: the granular engineering decision log, especially how heterogeneous data is diarized/synthesized into a brain with semantic and intent-based query patterns.
 
+## Local development
+
+The repo is a Turborepo + npm-workspaces monorepo: `apps/api` (Fastify REST API), `apps/web` (Vite + React SPA), and `packages/database` (Prisma + pgvector brain schema). One command boots the whole local stack in Docker.
+
+### Prerequisites
+
+- **Docker** (29+). The `dev:stack` runs Postgres, Redis, and Infisical as containers.
+- **Node 22** (see `.nvmrc`; `engines.node >=20`). With nvm: `nvm use`.
+- `python3`, `curl`, `openssl`, and `lsof` on PATH (used by the dev:stack script for Infisical provisioning and port management).
+
+### Quick start
+
+```bash
+cp .env.local.example .env.local   # optional; dev:stack also fills in Infisical creds
+npm install                        # installs + links the @cobrain/* workspaces
+npm run dev:stack                  # boots everything; Ctrl+C tears it all down
+```
+
+`npm run dev:stack` is always-on (no opt-out flags) and runs this sequence:
+
+1. Start **Postgres** (`pgvector/pgvector:pg16`, container `cobrain-postgres`), wait for `pg_isready`.
+2. Start **Redis** (`redis:7-alpine`, container `cobrain-redis`).
+3. Start **Infisical** (`infisical/infisical:latest`, container `cobrain-infisical`), wait for `/api/status`, then provision a machine identity and persist `INFISICAL_CLIENT_ID/SECRET/PROJECT_ID` into `.env.local`. Provisioning is idempotent (skipped when creds already exist) and soft-fails (the api boots on the `ENCRYPTION_SECRET` dev fallback if it cannot provision).
+4. `prisma generate` + `prisma migrate deploy` + seed for `@cobrain/database`.
+5. Start the **api** (Fastify, port 4000), wait for `/health`.
+6. Start the **web** dev server (Vite, port 5173).
+
+Press Ctrl+C and the trap removes the three containers and stops the api/web dev servers.
+
+> The Postgres image **must** be `pgvector/pgvector:pg16`. The brain schema declares a `vector(1536)` column plus an HNSW index; vanilla `postgres` lacks the `vector` extension and the migration fails.
+
+### Ports
+
+| Service | Port | URL |
+|---------|------|-----|
+| api (Fastify) | 4000 | http://localhost:4000 (`/health`) |
+| web (Vite) | 5173 | http://localhost:5173 |
+| postgres (pgvector) | 5432 | postgresql://postgres:postgres@127.0.0.1:5432/cobrain_dev |
+| redis | 6379 | redis://127.0.0.1:6379 |
+| infisical | 8082 | http://localhost:8082 |
+
+### OpenAPI client
+
+`apps/api` emits `apps/api/openapi/openapi.json` and `apps/web` consumes a generated client from it (both artifacts are committed for offline builds). Regenerate after changing a route:
+
+```bash
+npm run openapi        # regenerate openapi.json + the web client
+npm run openapi:check  # verify the committed artifacts are up to date (CI-friendly, no writes)
+```
+
+### Docker (api only)
+
+```bash
+docker build -f Dockerfile -t cobrain-api .
+```
+
+builds the `apps/api` service image (3-stage: deps / builder / runner; runs `prisma migrate deploy` then boots the api). `apps/web` is a static SPA and is intentionally not containerized here.
+
 ## Pitch
 
 `pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to CoBrain (see the naming note in the founding-strategy PR).
