@@ -1,0 +1,34 @@
+@import "tailwindcss";
+
+/*
+ * Tailwind v4 @theme block: mirrors the lifted MUI palette (src/theme/tokens.ts)
+ * so Tailwind color utilities (e.g. bg-page, text-ink, text-forest) and the MUI
+ * theme paint from the same source of truth. Keep these values in sync with
+ * tokens.ts.
+ */
+@theme {
+  /* Backgrounds (ivory paper). */
+  --color-page: #f7f3ec;
+  --color-surface: #fdfbf5;
+  --color-elevated: #efe9de;
+  --color-inverse: #0f2a30;
+
+  /* Text (ink). */
+  --color-ink: #0f2a30;
+  --color-ink-secondary: #3f6970;
+  --color-ink-tertiary: #577880;
+  --color-ink-inverse: #fdfbf5;
+
+  /* Accents (forest + ochre). */
+  --color-forest: #3d5b4a;
+  --color-forest-hover: #556e5f;
+  --color-forest-faint: #e6ede8;
+  --color-ochre: #b8894a;
+  --color-ochre-faint: #f2e7d3;
+
+  /* Status. */
+  --color-status-active: #3d6b4f;
+  --color-status-idle: #577880;
+  --color-status-stalled: #b8894a;
+  --color-status-alert: #8c3a2f;
+}
