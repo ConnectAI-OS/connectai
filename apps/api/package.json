@@ -9,6 +9,7 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "openapi:generate": "tsx src/openapi/generate.ts",
+    "openapi:generate:check": "tsx src/openapi/generate.ts --check",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src"
   },
