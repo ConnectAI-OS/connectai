@@ -440,6 +440,9 @@ CREATE INDEX "ActionLedgerEntry_workspaceId_idx" ON "ActionLedgerEntry"("workspa
 CREATE INDEX "ActionLedgerEntry_connectionId_idx" ON "ActionLedgerEntry"("connectionId");
 
 -- CreateIndex
+CREATE INDEX "ActionLedgerEntry_proposedActionId_idx" ON "ActionLedgerEntry"("proposedActionId");
+
+-- CreateIndex
 CREATE INDEX "LearningSignal_workspaceId_idx" ON "LearningSignal"("workspaceId");
 
 -- CreateIndex
@@ -563,6 +566,9 @@ ALTER TABLE "ActionLedgerEntry" ADD CONSTRAINT "ActionLedgerEntry_connectionId_f
 ALTER TABLE "ActionLedgerEntry" ADD CONSTRAINT "ActionLedgerEntry_approvedByUserId_fkey" FOREIGN KEY ("approvedByUserId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "ActionLedgerEntry" ADD CONSTRAINT "ActionLedgerEntry_proposedActionId_fkey" FOREIGN KEY ("proposedActionId") REFERENCES "ProposedAction"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "LearningSignal" ADD CONSTRAINT "LearningSignal_workspaceId_fkey" FOREIGN KEY ("workspaceId") REFERENCES "Workspace"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -588,15 +594,24 @@ ALTER TABLE "EntityEdge" ADD CONSTRAINT "EntityEdge_toEntityId_fkey" FOREIGN KEY
 
 -- ============================================================================
 -- MANUAL: Prisma cannot express these; preserve across any --create-only regeneration.
--- HNSW vector index, embedding workspace btree, and chunk full-text GIN index.
--- (engineering.md ADR-2, ADR-6; pgvector >= 0.8 for iterative index scans.)
+-- HNSW vector index, chunk full-text GIN index, and the SR-9 append-only ledger guard.
+-- The Embedding workspaceId btree is Prisma-managed (Embedding_workspaceId_idx) and is
+-- NOT duplicated here. (engineering.md ADR-2, ADR-6, SR-9; pgvector >= 0.8 for iterative
+-- index scans.)
 -- ============================================================================
 
 -- Dense-retrieval HNSW index over the 1536-dim embedding (cosine distance).
 CREATE INDEX "embedding_vector_hnsw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops);
 
--- Workspace btree carried into the vector query predicate (tenancy filter at the index, SR-2/TR-1).
-CREATE INDEX "embedding_workspace_btree" ON "Embedding" ("workspaceId");
-
 -- Keyword / BM25-style full-text GIN index over derived chunk text (hybrid retrieval, ADR-6).
 CREATE INDEX "chunk_derivedtext_fts" ON "Chunk" USING gin (to_tsvector('english', "derivedText"));
+
+-- MANUAL (preserve across --create-only regeneration): SR-9 append-only ledger guard
+CREATE OR REPLACE FUNCTION cobrain_action_ledger_append_only() RETURNS trigger AS $$
+BEGIN
+  RAISE EXCEPTION 'ActionLedgerEntry is append-only (SR-9): % not allowed', TG_OP;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER action_ledger_append_only
+  BEFORE UPDATE OR DELETE ON "ActionLedgerEntry"
+  FOR EACH ROW EXECUTE FUNCTION cobrain_action_ledger_append_only();

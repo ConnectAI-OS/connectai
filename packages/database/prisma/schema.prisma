@@ -319,8 +319,9 @@ model Chunk {
 // ---------------------------------------------------------------------------
 // 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1536.
 // vector is Unsupported and NOT exposed as a typed client field; reads/writes use
-// $queryRaw (engineering.md ADR-6, Q-1). HNSW + workspaceId btree indexes are added
-// by hand in the migration (Prisma cannot express HNSW).
+// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in the
+// migration (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
+// via @@index([workspaceId]) below (the tenancy filter rides this index, SR-2/TR-1).
 // ---------------------------------------------------------------------------
 
 model Embedding {
@@ -506,12 +507,13 @@ model ProposedAction {
   actionLedgerEntryId String?             @unique
   createdAt           DateTime            @default(now())
 
-  workspace         Workspace          @relation(fields: [workspaceId], references: [id])
-  insight           Insight            @relation(fields: [insightId], references: [id])
-  connection        Connection         @relation(fields: [connectionId], references: [id])
-  approvedByUser    User?              @relation("ProposedActionApprover", fields: [approvedByUserId], references: [id])
-  actionLedgerEntry ActionLedgerEntry? @relation("ProposalExecution", fields: [actionLedgerEntryId], references: [id])
-  learningSignals   LearningSignal[]
+  workspace            Workspace           @relation(fields: [workspaceId], references: [id])
+  insight              Insight             @relation(fields: [insightId], references: [id])
+  connection           Connection          @relation(fields: [connectionId], references: [id])
+  approvedByUser       User?               @relation("ProposedActionApprover", fields: [approvedByUserId], references: [id])
+  actionLedgerEntry    ActionLedgerEntry?  @relation("ProposalExecution", fields: [actionLedgerEntryId], references: [id])
+  drivenLedgerEntries  ActionLedgerEntry[] @relation("LedgerDrivingProposal")
+  learningSignals      LearningSignal[]
 
   @@index([workspaceId])
   @@index([connectionId])
@@ -543,11 +545,13 @@ model ActionLedgerEntry {
   workspace      Workspace        @relation(fields: [workspaceId], references: [id])
   connection     Connection       @relation(fields: [connectionId], references: [id])
   approvedByUser User             @relation("LedgerApprover", fields: [approvedByUserId], references: [id])
+  proposedAction ProposedAction?  @relation("LedgerDrivingProposal", fields: [proposedActionId], references: [id], onDelete: SetNull)
   executedProposal ProposedAction? @relation("ProposalExecution")
   learningSignals LearningSignal[]
 
   @@index([workspaceId])
   @@index([connectionId])
+  @@index([proposedActionId])
 }
 
 // ---------------------------------------------------------------------------
