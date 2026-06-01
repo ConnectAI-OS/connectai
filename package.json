@@ -16,7 +16,8 @@
     "format": "prettier --write .",
     "dev:stack": "bash scripts/dev/start-local-stack.sh",
     "openapi:client": "node scripts/openapi/generate-web-client.mjs",
-    "openapi": "npm run openapi:generate -w @cobrain/api && npm run openapi:client"
+    "openapi": "npm run openapi:generate -w @cobrain/api && npm run openapi:client",
+    "openapi:check": "npm run openapi:generate:check -w @cobrain/api && node scripts/openapi/generate-web-client.mjs --check"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

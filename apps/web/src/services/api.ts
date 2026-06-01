@@ -22,6 +22,14 @@ export type ApiMethod = "GET" | "POST" | "PUT" | "DELETE";
 export type ApiRequestOptions = {
   method: ApiMethod;
   body?: unknown;
+  /**
+   * Intentionally accepted-but-unused for now: MVP-0 ships no auth layer, so
+   * `apiRequest` does not attach credentials and this flag is not enforced. The
+   * generated client still emits it per-operation so that when an auth layer
+   * lands a future maintainer can wire credential attachment here (rather than
+   * assuming auth is already enforced). Do not treat a `true` value as a
+   * security guarantee until that wiring exists.
+   */
   authRequired?: boolean;
   headers?: Record<string, string>;
   signal?: AbortSignal;

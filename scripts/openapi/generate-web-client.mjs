@@ -2,6 +2,8 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
+const checkMode = process.argv.includes("--check");
+
 const repoRoot = resolve(new URL("..", import.meta.url).pathname, "..");
 const specPath = resolve(repoRoot, "apps/api/openapi/openapi.json");
 const typesPath = resolve(repoRoot, "apps/web/src/services/generated/api-types.ts");
@@ -207,11 +209,19 @@ const clientLines = [
   ""
 ];
 
+let skippedOperations = 0;
+
 for (const [path, pathItem] of Object.entries(spec.paths || {})) {
   for (const [method, operation] of Object.entries(pathItem)) {
     const op = operation;
     const operationId = op.operationId;
-    if (!operationId) continue;
+    if (!operationId) {
+      console.warn(
+        `WARN: skipping ${method.toUpperCase()} ${path} - no operationId; this route will not be in the generated client.`
+      );
+      skippedOperations += 1;
+      continue;
+    }
 
     const parameters = collectParameters(pathItem, op);
     const pathParams = extractPathParams(path, parameters);
@@ -289,9 +299,51 @@ for (const [path, pathItem] of Object.entries(spec.paths || {})) {
   }
 }
 
-mkdirSync(dirname(typesPath), { recursive: true });
-writeFileSync(typesPath, `${typeLines.join("\n")}\n`, "utf8");
-writeFileSync(clientPath, `${clientLines.join("\n")}\n`, "utf8");
+const typesContent = `${typeLines.join("\n")}\n`;
+const clientContent = `${clientLines.join("\n")}\n`;
 
-console.log(`Generated ${typesPath}`);
-console.log(`Generated ${clientPath}`);
+function readIfExists(filePath) {
+  try {
+    return readFileSync(filePath, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+if (checkMode) {
+  const checks = [
+    { label: "api-types.ts", path: typesPath, expected: typesContent },
+    { label: "api-client.ts", path: clientPath, expected: clientContent }
+  ];
+
+  let stale = false;
+  for (const { label, path, expected } of checks) {
+    const actual = readIfExists(path);
+    if (actual !== expected) {
+      stale = true;
+      console.error(
+        `web client is stale: ${label} (${path}) does not match the spec. Run \`npm run openapi\` and commit the result.`
+      );
+    }
+  }
+
+  if (skippedOperations > 0) {
+    stale = true;
+    console.error(
+      `web client is stale: ${skippedOperations} operation(s) were skipped for missing operationId (see warnings above); add operationIds and run \`npm run openapi\`.`
+    );
+  }
+
+  if (stale) {
+    process.exit(1);
+  }
+
+  console.log("OK: web client is in sync with the spec.");
+} else {
+  mkdirSync(dirname(typesPath), { recursive: true });
+  writeFileSync(typesPath, typesContent, "utf8");
+  writeFileSync(clientPath, clientContent, "utf8");
+
+  console.log(`Generated ${typesPath}`);
+  console.log(`Generated ${clientPath}`);
+}
