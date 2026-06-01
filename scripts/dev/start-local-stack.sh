@@ -71,6 +71,9 @@ load_env_if_present() {
     local key="${line%%=*}"
     local value="${line#*=}"
     key="${key%"${key##*[![:space:]]}"}"
+    # A line beginning with `=` yields an empty key; `export "=value"` aborts
+    # under `set -e`. Skip such malformed lines.
+    [[ -z "${key}" ]] && continue
     value="${value#"${value%%[![:space:]]*}"}"
     value="${value%"${value##*[![:space:]]}"}"
     if [[ "${value}" =~ ^\".*\"$ ]]; then value="${value:1:${#value}-2}"
@@ -139,6 +142,16 @@ start_redis() {
     --name "${REDIS_CONTAINER}" \
     -p "${REDIS_PORT}:6379" \
     redis:7-alpine >/dev/null
+
+  local attempt=0
+  until docker exec "${REDIS_CONTAINER}" redis-cli ping 2>/dev/null | grep -q PONG; do
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 15 ]]; then
+      echo "ERROR: Redis did not become ready in time." >&2
+      exit 1
+    fi
+    sleep 1
+  done
   echo "    redis: ready"
 }
 
@@ -166,7 +179,11 @@ _persist_env() {
   local k="$1" v="$2"
   touch "${ENV_FILE}"
   if grep -q "^${k}=" "${ENV_FILE}" 2>/dev/null; then
-    sed -i "s#^${k}=.*#${k}=${v}#" "${ENV_FILE}"
+    # Escape sed replacement metacharacters in the value so `&`, `#` (our
+    # delimiter), and `\` are written literally instead of being interpreted.
+    local esc_v
+    esc_v=$(printf '%s' "${v}" | sed 's/[&#\\]/\\&/g')
+    sed -i "s#^${k}=.*#${k}=${esc_v}#" "${ENV_FILE}"
   else
     printf '%s=%s\n' "${k}" "${v}" >>"${ENV_FILE}"
   fi
@@ -375,6 +392,10 @@ start_web() {
 # three containers so the next run starts clean.
 # ---------------------------------------------------------------------------
 cleanup() {
+  # The trap fires on both INT and EXIT; the sentinel makes cleanup idempotent
+  # so the banner prints only once.
+  [[ -n "${_CLEANED:-}" ]] && return 0
+  _CLEANED=1
   echo ""
   echo "==> Cleaning up dev stack"
   [[ -n "${API_PID}" ]] && kill "${API_PID}" >/dev/null 2>&1 || true

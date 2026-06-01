@@ -13,10 +13,13 @@
 #              re-exports the generated client) + an isolated prisma CLI; on
 #              boot run `prisma migrate deploy` then start the api.
 #
-# Note: @cobrain/database exports TypeScript source (exports "./src/index.ts"),
-# which apps/api imports. Node cannot execute .ts directly, so the runtime
-# entry is launched through tsx (the api's own dependency). The committed CMD
-# preserves the "migrate deploy, then boot dist" shape from the plan.
+# Note: apps/api IS tsc-built to apps/api/dist, but the entry is NOT executed by
+# plain `node`. apps/api imports @cobrain/database, which ships TypeScript
+# source (package exports "./src/index.ts") rather than compiled JS. Node cannot
+# resolve/execute that .ts dependency, so the api boots through tsx (the api's
+# own dependency), which transpiles the @cobrain/database TS on the fly. This is
+# an MVP local-dev scaffold: tsx + typescript are intentionally in the runtime
+# image. See the POST-MVP FOLLOW-UPS block above the CMD for how to drop them.
 #
 # A web image is intentionally NOT built here: apps/web is a Vite SPA, shipped
 # as static assets behind a CDN/static host, not a long-running Node service.
@@ -78,7 +81,8 @@ RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 cobrain
 # Root manifest + node_modules (fastify, tsx, prisma CLI, @prisma/client, and
 # the @cobrain/database workspace symlink all live here). zod +
 # @asteasolutions/zod-to-openapi are NOT hoisted, so apps/api/node_modules
-# comes too. The api dist is the compiled output.
+# comes too. apps/api/dist holds the api's own tsc output, but it is booted
+# through tsx (see header) because its @cobrain/database import is TS source.
 COPY --from=builder --chown=cobrain:nodejs /repo/node_modules ./node_modules
 COPY --from=builder --chown=cobrain:nodejs /repo/apps/api/node_modules ./apps/api/node_modules
 COPY --from=builder --chown=cobrain:nodejs /repo/package.json ./package.json
@@ -95,7 +99,28 @@ COPY --from=builder --chown=cobrain:nodejs /repo/packages/database/prisma.config
 USER cobrain
 EXPOSE 4000
 
+# ---------------------------------------------------------------------------
+# POST-MVP FOLLOW-UPS (deferred hardening, NOT implemented here)
+# ---------------------------------------------------------------------------
+# This image is an MVP local-dev scaffold. The following are intentionally
+# left for later; document-only, do not action in this PR:
+#
+#   dk-0 (full): give @cobrain/database a real build step (emit JS + .d.ts to
+#     packages/database/dist and point its package.json exports/main/types at
+#     dist). Then apps/api imports compiled JS, the api can boot as
+#     `node apps/api/dist/index.js`, and tsx + typescript can be dropped from
+#     the runtime image entirely.
+#   dk-1: move `prisma migrate deploy` OUT of the per-container CMD into a
+#     one-shot migrate job / init step that runs once before the app scales.
+#     Migrate-on-boot races when N replicas start concurrently.
+#   dk-2: after dk-0, switch the deps stage to `npm ci --omit=dev` for a
+#     production-only runtime tree. Today devDeps (tsx, typescript) are
+#     intentionally present because boot goes through tsx.
+# ---------------------------------------------------------------------------
+
 # Boot: apply migrations from the @cobrain/database workspace, then start the
-# api. apps/api imports @cobrain/database (TypeScript source), so the entry is
-# launched via tsx.
-CMD ["sh", "-c", "npm run db:migrate -w @cobrain/database && npx tsx apps/api/dist/index.js"]
+# api. We invoke the LOCAL tsx binary (node_modules/.bin/tsx), not `npx tsx`, so
+# the boot step performs NO network/registry resolution. The api is booted via
+# tsx (not plain node) because its @cobrain/database import is TypeScript source
+# (see header); apps/api/dist/index.js is the api's own tsc output.
+CMD ["sh", "-c", "npm run db:migrate -w @cobrain/database && node_modules/.bin/tsx apps/api/dist/index.js"]
