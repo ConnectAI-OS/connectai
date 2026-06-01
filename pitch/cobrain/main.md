@@ -15,7 +15,7 @@ Pre-revenue. This round funds MVP-0: a company that is connected, queryable, and
 
 ## 2. Team
 
-We didn't raise to build the hard parts. We already shipped them in production, separately.
+Two technical founders who have already built CoBrain's hardest parts, in production.
 
 Joi Thorarensen, CEO / CTO:
 - Principal Engineer at SS&C Intralinks. Owns the platform behind a $20M+ ARR SaaS.
@@ -96,13 +96,16 @@ Sources:
 
 ## 8. Traction
 
-Pre-revenue, but the hard parts already run in production. This round ships the loop.
+Startups build this by hand. Enterprise is converting to it.
 
-The only real risk in a deck like this is whether the hard parts work. They already do, in production: the ingestion and RAG pipeline, the vault, and the MCP agent layer. This round assembles them into the loop.
+Traction for a category this new is demand, not revenue, and it already shows from both ends of the market. CoBrain commoditizes the loop for the 36.2M businesses in between, who will never build it themselves.
+
+- Bottom-up, startups: every AI-native team is wiring its own self-improving loop by hand right now, proving the demand by building it. A commodity wins them.
+- Top-down, enterprise: organizational AI use jumped to 78% in 2024, from 55% a year earlier (Stanford AI Index). The buyer is converting fast.
 
 What this round buys:
 - MVP-0: connect Granola, Slack, Gmail. Derive the brain. Answer cross-source, temporal, and policy queries. Approve a Gmail send or Calendar event that executes and logs.
 - MVP-1: the full learning loop. Your edit improves the next proposal.
 - MVP-2: browser-use scale. One long-tail tool (Drive or SharePoint) onboarded by a single login.
 
-Metrics: query coverage, grounding, time to first insight, action completion. Acceptance rate and edit magnitude land with MVP-1. The first milestone, and the ask: a founder gets a real insight from their own brain and approves an action that executes and logs.
+The hard parts already run in production (see Team). Metrics this round: query coverage, grounding, time to first insight, action completion. The ask: fund MVP-0, where a founder gets a real insight from their own brain and approves an action that executes and logs.
