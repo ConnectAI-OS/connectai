@@ -62,12 +62,20 @@ reqs: [REQ-U2, REQ-U4, REQ-S3]
 owner: unassigned
 status: todo
 ---
-## TASK-4: Build the brain schema (episodes, bi-temporal facts, vector, edges)
-**What:** Canonical durable `Episode` plus the TTL-bounded ephemeral raw zone (derived-durable, raw-ephemeral), bi-temporal fact store with supersession (deterministic key-match) and the additive defaulted `status` column, separate chunk/embedding tables with a pgvector HNSW index pinned to dimension 1536, the authoritative-version procedural store, summaries, and the append-only integrity-hashed action ledger, all workspace-scoped.
-**Why:** The store every query hits, and the basis for temporal reflection.
-**Definition of Done:** Schema migrates clean on Postgres >= pgvector 0.8; the durable `Episode` plus ephemeral raw zone, bi-temporal columns (`valid_from`/`valid_to`, `ingested_at`/`expired_at`, including `status`), breadcrumbs, and a pinned 1536 `vector` are present.
+## TASK-4: Build the brain schema (episodes, bi-temporal facts, vector, edges, relations)
+**What:** Canonical durable `Episode` plus the TTL-bounded ephemeral raw zone (derived-durable, raw-ephemeral), bi-temporal fact store with supersession and the additive defaulted `status` column, separate chunk/embedding tables with a pgvector HNSW index pinned to dimension 1536, the authoritative-version procedural store, summaries, and the append-only integrity-hashed action ledger, all workspace-scoped. This task adds the relational and temporal modeling resolved in the design review:
+- An `EntityRelation` edge table (subject FK `subjectEntityId`, `predicate`, object FK `objectEntityId`, valid-time interval, episode provenance) so multi-hop traversal over the graph is representable (D-B1).
+- `BrainFact` carries `subjectEntityId` / `predicate` / `objectEntityId` (+ `objectLiteral` for literal-valued facts) so the deterministic `factKey = (workspaceId, subjectEntityId, predicate)` is computable (D-B2).
+- Valid-time supersession by interval-splitting: a backfilled older fact inserts between intervals and never blindly closes the current row, enforced by a constraint plus test that at most one open interval exists per `factKey` (the one-open-interval-per-key constraint) (D-B2).
+- Bi-temporal (transaction-time) columns `ingestedAt` / `expiredAt` on `DerivedEntity` and `ProceduralRecord`, not only on facts, so "what did CoBrain believe last month" works for entities and procedures (D-B3).
+- `DerivedEntity.mergedIntoEntityId` (a merge-redirect so merged entities re-resolve rather than orphaning) and a `resolutionEmbedding vector(1024)` column so re-resolution and incremental merges do not recompute (D-B5, D-B6).
+- `ProceduralRecord.isCurrent` as the authoritative currency source plus a partial unique index `(workspaceId, procedureKey) WHERE isCurrent` for the exactly-one current-version guarantee (D-B4).
+- `status` defaults to `PROPOSED` for policy and procedural kinds (owner confirmation gates them to `APPROVED`; see TASK-17/TASK-22) (D-E1).
+- Encryption at rest for the derived zone (key separation detailed in TASK-30) (D-E2).
+**Why:** The store every query hits, and the basis for temporal reflection, multi-hop traversal, entity merges, and the policy-confirmation gate.
+**Definition of Done:** Schema migrates clean on Postgres >= pgvector 0.8; the durable `Episode` plus ephemeral raw zone, bi-temporal columns (`valid_from`/`valid_to`, `ingestedAt`/`expiredAt`, including `status`) on facts, entities, and procedures, the `EntityRelation` edge table, `BrainFact.subjectEntityId`/`predicate`/`objectEntityId`/`objectLiteral` with the deterministic `factKey`, the one-open-interval-per-key constraint (with a backfill interval-split test), `DerivedEntity.mergedIntoEntityId` + `resolutionEmbedding vector(1024)`, the `ProceduralRecord` partial unique index on `isCurrent`, the `PROPOSED` default on policy/procedural kinds, derived-zone encryption at rest, breadcrumbs, and a pinned 1536 `vector` are all present.
 **Note on dependency:** The privacy posture is RESOLVED (TASK-1, derived-durable raw-ephemeral), so this task is no longer blocked on it. The schema now reflects the settled posture: a durable canonical `Episode` with non-sensitive metadata plus a breadcrumb, and a transient TTL-bounded raw zone dropped after synthesis.
-**Reference:** See `engineering.md` ADR-1, ADR-2, ADR-3, ADR-6; `planning/ERD.md` sections 4.6 to 4.16; `INGESTION.md`.
+**Reference:** See `engineering.md` ADR-1, ADR-2, ADR-3, ADR-6; `planning/ERD.md` sections 4.6 to 4.16; `INGESTION.md`; design-review decisions D-B1, D-B2, D-B3, D-B4, D-B5, D-B6, D-E1, D-E2.
 
 ---
 id: TASK-5
@@ -78,11 +86,16 @@ reqs: [REQ-E1, REQ-E2, REQ-S1, REQ-W4]
 owner: unassigned
 status: blocked
 ---
-## TASK-5: Ingestion and scheduled re-sync for Gmail
-**What:** Ingest accessible history into the episode log; scheduled re-sync; sync-failure handling (keep last good, surface, retry).
-**Why:** Keeps the brain current with the as-of-last-sync model.
-**Definition of Done:** A connected account ingests and re-syncs on schedule; a forced sync failure preserves last good state.
-**Reference:** See `engineering.md` ADR-5, TR-4.
+## TASK-5: Two-phase progressive cold-start ingestion and scheduled re-sync for Gmail
+**What:** A two-phase progressive cold-start ingestion path, decoupled from window size:
+- **Phase 1 (recent window):** synthesize a bounded recent window (30-day default, revisable pre-launch) and serve the first grounded answer against the **first synthesized slice** within minutes, before the whole window finishes. Progressive: the slice that lands first is queryable first; the brain does not wait for the window to complete.
+- **Phase 2 (backfill):** asynchronously backfill full accessible history into the episode log behind the live window.
+- **Freshness AND coverage:** every answer surfaces both an as-of freshness stamp and a coverage indicator (how far back history has been synthesized), so a recent-window single-source answer is distinguishable from a full-history cross-source one.
+- **Rate-budget + priority model:** a provider rate budget with explicit priority ordering, interactive citation re-fetch > scheduled poll > backfill drip, so a live breadcrumb re-fetch is never starved by the backfill drip. Defaults: 15-minute scheduled poll, daily reconcile (revisable pre-launch), with a worst-case mailbox sizing.
+- **Scheduled re-sync + failure handling:** scheduled re-sync; sync-failure handling (keep last good, surface, retry).
+**Why:** Delivers the "first grounded answer in minutes" activation promise (recent-window) decoupled from "it gets my business" (full backfill), keeps the brain current with the as-of-last-sync model, and prevents the backfill from starving interactive re-fetches.
+**Definition of Done:** A connected account serves a grounded answer against the first synthesized slice within minutes of connect, then completes async full-history backfill; answers carry both freshness and coverage indicators; the rate budget enforces the interactive > poll > backfill priority; defaults are 30-day window, 15-min poll, daily reconcile; a forced sync failure preserves last good state.
+**Reference:** See `engineering.md` ADR-5, ADR-7, TR-4, TR-8; `product.md` AC-1; design-review decisions D-D1, D-D2, D-D4.
 
 ---
 id: TASK-6
@@ -109,10 +122,10 @@ owner: unassigned
 status: blocked
 ---
 ## TASK-7: Hybrid retrieval (RRF-first; rerank flagged follow-on)
-**What:** Dense (pgvector) + keyword fused with RRF, exposed as a retrieval primitive that takes `workspaceId` as a non-optional argument and filters at the index query. A cross-encoder rerank is a flagged follow-on, not part of this task's done criteria.
+**What:** Dense (pgvector) + keyword fused with RRF, exposed as the `semantic_search` retrieval primitive that takes `workspaceId` as a non-optional argument and filters at the index query. A cross-encoder rerank is a flagged follow-on, not part of this task's done criteria.
 **Why:** Grounded recall across exact terms and paraphrase, with tenancy owned by the primitive.
-**Definition of Done:** RRF hybrid retrieval returns candidates for a query, scoped by the non-optional `workspaceId` filter at the index query.
-**Reference:** See `engineering.md` ADR-6, TR-1.
+**Definition of Done:** The `semantic_search` RRF hybrid primitive returns candidates for a query, scoped by the non-optional `workspaceId` filter at the index query; a direct per-primitive tenancy test (the hybrid primitive seeded with a cross-tenant near-match) returns zero cross-tenant rows (see TASK-11).
+**Reference:** See `engineering.md` ADR-6, TR-1; `planning/retrieval-tools-and-eval.md` (canonical tool vocabulary, D-C1).
 
 ---
 id: TASK-8
@@ -124,10 +137,10 @@ owner: unassigned
 status: blocked
 ---
 ## TASK-8: Typed retrieval tools with workspace scope
-**What:** A library of typed, function-calling retrieval tools (query_sources, get_entity_history, whats_changed, as_of, semantic_search), each enforcing workspaceId internally. No free-form text-to-SQL.
+**What:** A library of typed, function-calling retrieval tools using the canonical vocabulary (`semantic_search`, `get_entity_history`, `whats_changed`, `as_of`, `find_stale`, `lookup_policy`), each enforcing `workspaceId` internally. No free-form text-to-SQL. (`query_sources` folds into `semantic_search`; `find_recurring_topic` and `find_conflicts` are deferred to MVP-1, see the deferral note.)
 **Why:** Makes cross-workspace leak (highest severity) structurally impossible and serves intent-based and temporal queries.
-**Definition of Done:** Each tool runs scoped; composite intents decompose into tool sequences.
-**Reference:** See `engineering.md` ADR-4, TR-1.
+**Definition of Done:** Each tool runs scoped under the canonical name; composite intents decompose into tool sequences; per-primitive tenancy is asserted in TASK-11.
+**Reference:** See `engineering.md` ADR-4, TR-1; `planning/retrieval-tools-and-eval.md` (canonical tool vocabulary, D-C1).
 
 ---
 id: TASK-9
@@ -169,24 +182,24 @@ owner: unassigned
 status: blocked
 ---
 ## TASK-11: Eval harness (RAGAS + deterministic intent/tenancy regression)
-**What:** RAGAS for answer quality on the golden set; a deterministic intent-routing and tenancy regression suite asserting tool, args, result membership, and zero cross-workspace results. The tenancy regression suite must test the retrieval primitive directly (calling the hybrid search function with a `workspaceId`), not only the typed-tool wrappers.
-**Why:** AC-2 and the AC-3 hard gate.
-**Definition of Done:** Suite runs on every build; cross-workspace gate green, including a direct test of the retrieval primitive.
-**Reference:** See `engineering.md` Q-2, TR-1, ADR-4; `product.md` AC-3.
+**What:** RAGAS for answer quality on the golden set; a deterministic intent-routing and tenancy regression suite asserting tool, args, result membership, and zero cross-workspace results. The tenancy regression suite must test each retrieval primitive directly (calling the underlying function with a `workspaceId`), not only the typed-tool wrappers. Add a **per-primitive tenancy test** for each primitive: hybrid (`semantic_search`), edge-CTE traversal over `EntityRelation`, bi-temporal-chain (`get_entity_history` / `as_of` over the supersession intervals), and procedural-current-version (`lookup_policy`). Each test is seeded with a cross-tenant near-match so the zero-result assertion is non-vacuous (the matching row exists in the other tenant and is correctly excluded).
+**Why:** AC-2 and the AC-3 hard gate; a direct per-primitive assertion catches a tenancy bug in any single primitive even if the wrapper is correct (D-E6).
+**Definition of Done:** Suite runs on every build; cross-workspace gate green, including a direct, near-match-seeded test for each of the hybrid, edge-CTE, bi-temporal-chain, and procedural primitives.
+**Reference:** See `engineering.md` Q-2, TR-1, ADR-4; `product.md` AC-3; `planning/retrieval-tools-and-eval.md`; design-review decisions D-E6, D-C1.
 
 ---
 id: TASK-12
 domain: engineering
 depends: [TASK-8]
 complexity: medium
-reqs: [REQ-U2]
+reqs: [REQ-U2, REQ-E4]
 owner: unassigned
 status: blocked
 ---
 ## TASK-12: Proffered-insight generator (read-only)
-**What:** A read-only pass that surfaces notable insights from the brain without the user querying.
+**What:** A read-only scheduled pass that surfaces notable insights from the brain without the user querying.
 **Why:** Insight by push, not only pull (the staked metric).
-**Definition of Done:** CoBrain surfaces at least one useful unprompted insight on real data.
+**Definition of Done:** CoBrain surfaces at least one useful unprompted insight on real data on a scheduled pass.
 **Reference:** See `product.md` Success Metrics; `design-brief.md` key moment 2.
 
 ---
@@ -259,15 +272,18 @@ owner: unassigned
 status: blocked
 ---
 ## TASK-17: Procedural store and lookup_policy tool
-**What:** An authoritative-version procedural store (each procedure carries a current-version flag, bi-temporal like facts) plus a `lookup_policy` typed retrieval tool that resolves a policy/procedural query to exactly one current authoritative version with its source.
-**Why:** Procedural and policy queries ("what is our refund policy", "how do we usually handle X") need a deterministic authoritative answer (AC-5).
-**Definition of Done:** A policy query returns the current authoritative version with a source breadcrumb; superseding a procedure retains the prior version.
-**Reference:** See `engineering.md` ADR-1, ADR-4, TR-7; `product.md` AC-5.
+**What:** An authoritative-version procedural store (each procedure carries a current-version flag, bi-temporal like facts) plus a `lookup_policy` typed retrieval tool that resolves a policy/procedural query to exactly one current authoritative version with its source. This task implements the policy-poisoning fix:
+- Policy and procedural records default to `status = PROPOSED` and require explicit owner confirmation before they become `APPROVED` (the confirmation gate itself is TASK-22 / SR-5).
+- `lookup_policy` returns only records where `status = APPROVED` AND `isCurrent` (an unconfirmed, ingested-content-derived policy can never be served as authoritative).
+- The exactly-one-current guarantee is enforced by the partial unique index `(workspaceId, procedureKey) WHERE isCurrent` from TASK-4.
+**Why:** Procedural and policy queries ("what is our refund policy", "how do we usually handle X") need a deterministic authoritative answer (AC-5), and an injected/ingested policy must not silently become authoritative (D-E1).
+**Definition of Done:** A policy query returns the current authoritative version (status APPROVED AND isCurrent) with a source breadcrumb; a PROPOSED-but-unconfirmed policy is never returned by `lookup_policy`; superseding a procedure retains the prior version; the partial unique index guarantees at most one current version per `procedureKey`.
+**Reference:** See `engineering.md` ADR-1, ADR-3, ADR-4, TR-7; `product.md` AC-5; design-review decisions D-E1, D-B4.
 
 ---
 id: TASK-18
 domain: engineering
-depends: [TASK-9, TASK-16]
+depends: [TASK-4, TASK-9, TASK-16]
 complexity: medium
 reqs: [REQ-U6, REQ-E5, REQ-O5]
 owner: unassigned
@@ -277,7 +293,7 @@ status: blocked
 **What:** A thin action slice exposing two drafted actions, send an email via Gmail and create or update a Google Calendar event, each gated by an explicit owner approval and written to an action ledger on execution. Not the general actioning surface.
 **Why:** Proves the connect-derive-propose-approve-act-log path end to end at minimal scope (AC-6).
 **Definition of Done:** An approved draft email sends via Gmail and an approved calendar event is created/updated; both write a ledger entry; nothing executes without approval.
-**Reference:** See `engineering.md` ADR-8, TR-9; `product.md` AC-6; `design-brief.md` key moment 5.
+**Reference:** See `engineering.md` ADR-8, TR-9; `product.md` AC-6; `design-brief.md` key moment 6.
 
 ---
 id: TASK-19
@@ -311,15 +327,168 @@ status: blocked
 
 > **On deck (post-MVP-0, not tasked here):** Google Drive and SharePoint are the on-deck document stores, covered by browser-use connectors (browser agents) rather than custom API integrations, and they land with the browser-use slice after MVP-1. No API connector task is created for them.
 
+> **Deferred aggregation tools (MVP-1, not MVP-0):** `find_recurring_topic` (cluster + count distinct counterparties) and `find_conflicts` (drift detection) are MVP-1, not MVP-0, and are not pull-discoverable at MVP-0. Cross-source synthesis is served at MVP-0 by `semantic_search` plus the answer-generation compose step over derived facts (D-C2).
+
+---
+id: TASK-21
+domain: engineering
+depends: [TASK-6, TASK-9]
+complexity: medium
+reqs: [REQ-S3, REQ-U3]
+owner: unassigned
+status: blocked
+---
+## TASK-21: Untrusted-content handling in synthesis and insight prompts (SR-4)
+**What:** Enforce strict data/instruction separation on every prompt that consumes ingested content, the synthesis pipeline prompts and the proffered-insight prompts: ingested provider content is passed as data (clearly delimited, never concatenated into the instruction channel), so an instruction embedded in an email, message, or transcript cannot be interpreted as a directive. Ship an injection regression fixture (ingested content containing adversarial instructions) that runs in the eval harness.
+**Why:** Ingested content is untrusted; without data/instruction separation an injected instruction could drive synthesis or an unapproved action (SR-4, D-E2).
+**Definition of Done:** Synthesis and insight prompts separate data from instructions; the injection regression fixture passes; AC holds: **an injected instruction in ingested content never drives an unapproved action.**
+**Reference:** See `security-review.md` SR-4; `engineering.md`; design-review decision D-E2.
+
+---
+id: TASK-22
+domain: engineering
+depends: [TASK-17, TASK-18]
+complexity: medium
+reqs: [REQ-U5, REQ-O4, REQ-E5]
+owner: unassigned
+status: blocked
+---
+## TASK-22: Policy-confirmation gate and the one learning thread (SR-5, D-A1)
+**What:** The PROPOSED -> APPROVED owner-confirmation gate for policy/preference facts: an ingested or inferred policy/preference fact lands as `PROPOSED` and only an explicit owner confirmation flips it to `APPROVED` (the surface `lookup_policy` then serves, per TASK-17). This is also the **single MVP-0 learning thread** (D-A1): a confirmed policy/preference fact visibly improves the **next draft of the same type** on the action slice (TASK-18), proving one edit-driven learning loop end to end.
+**Why:** Stops policy poisoning (only owner-confirmed policy becomes authoritative) and delivers the one visible learning thread MVP-0 ships, rather than "grounded RAG + two buttons" (SR-5, D-E1, D-A1).
+**Definition of Done:** An owner can confirm a PROPOSED policy/preference fact to APPROVED; an unconfirmed fact never drives a draft as authoritative; after confirmation, the next draft of the same type visibly incorporates the confirmed fact.
+**Reference:** See `security-review.md` SR-5; `product.md` AC-5; design-review decisions D-E1, D-A1.
+
+---
+id: TASK-23
+domain: engineering
+depends: [TASK-9]
+complexity: medium
+reqs: [REQ-S3, REQ-S1]
+owner: unassigned
+status: blocked
+---
+## TASK-23: SSRF egress filter on the live breadcrumb re-fetch path (SR-7)
+**What:** An egress filter on any outbound fetch from a breadcrumb (the live citation re-fetch path): allowlist the known provider hosts, denylist private/internal IP ranges (RFC 1918, loopback, link-local) and cloud metadata endpoints (e.g. 169.254.169.254). Applies on the resolved address after DNS, not only the hostname, to defeat rebinding.
+**Why:** The derived-durable, raw-ephemeral model re-fetches sources live on citation; an attacker-controlled breadcrumb URL must not let the fetcher reach internal services or the metadata endpoint (SR-7, D-E3).
+**Definition of Done:** A breadcrumb re-fetch to a non-allowlisted host or a private/metadata address is blocked; a legitimate provider re-fetch succeeds; the post-DNS resolved address is checked.
+**Reference:** See `security-review.md` SR-7; design-review decision D-E3.
+
+---
+id: TASK-24
+domain: process
+depends: []
+complexity: small
+reqs: [REQ-W2]
+owner: founder
+status: todo
+---
+## TASK-24: Vendor DPAs and no-retention egress map (SR-8)
+**What:** A process/legal task: execute data processing agreements (DPAs) with each third-party vendor in the egress path (LLM/inference providers, embedding providers, any sub-processor) and produce a no-retention egress map documenting, for every place data leaves CoBrain, the vendor, the data category sent, and the retention/no-retention term.
+**Why:** Derived intelligence and breadcrumb content leave CoBrain to inference/embedding vendors; the privacy posture requires contractual no-retention and a documented egress map (SR-8, D-E2).
+**Definition of Done:** DPAs in place for each egress vendor; the no-retention egress map is committed and lists every egress destination, data category, and retention term.
+**Reference:** See `security-review.md` SR-8; design-review decision D-E2.
+
+---
+id: TASK-25
+domain: engineering
+depends: [TASK-4]
+complexity: medium
+reqs: [REQ-S3, REQ-U6]
+owner: unassigned
+status: blocked
+---
+## TASK-25: Ledger integrity verification (SR-9)
+**What:** Two-layer append-only enforcement for the action ledger: (1) DB-level append-only enforcement by revoking UPDATE and DELETE on the ledger table from the application role (inserts only), and (2) a periodic hash-chain verification job that recomputes the chain and alerts on any break, gap, or reordering.
+**Why:** The hash-chained action ledger ships in MVP-0 (D-A4); its integrity guarantee is only real if the chain cannot be silently rewritten and breaks are detected (SR-9).
+**Definition of Done:** UPDATE/DELETE are revoked on the ledger table for the app role and a test confirms an attempted mutation fails; the periodic verification job recomputes the hash chain and alerts on a seeded break.
+**Reference:** See `security-review.md` SR-9; `engineering.md` ADR-8; design-review decisions D-A4, D-E2.
+
+---
+id: TASK-26
+domain: engineering
+depends: [TASK-4]
+complexity: medium
+reqs: [REQ-S3, REQ-W2]
+owner: unassigned
+status: blocked
+---
+## TASK-26: Encryption at rest for the derived zone and key separation (SR-10)
+**What:** Encryption at rest for the derived zone (the durable synthesized intelligence) with key separation: the derived-zone encryption key is distinct from other keys (e.g. the credential vault key), so compromise of one does not expose the other.
+**Why:** The derived zone is the durable store of synthesized intelligence; the privacy posture requires it encrypted at rest with separated keys (SR-10, D-E2).
+**Definition of Done:** The derived zone is encrypted at rest; the derived-zone key is separate from the vault/other keys; a key-separation check is documented and verified.
+**Reference:** See `security-review.md` SR-10; `planning/ERD.md` (derived-zone encryption note, TASK-4); design-review decision D-E2.
+
+---
+id: TASK-27
+domain: engineering
+depends: [TASK-11]
+complexity: medium
+reqs: [REQ-S3]
+owner: unassigned
+status: blocked
+---
+## TASK-27: Runtime cross-tenant access anomaly alerting (SR-11)
+**What:** Runtime detection and alerting for cross-tenant access anomalies: instrument the retrieval/tool path so a query whose results or arguments cross the runtime-bound `workspaceId` boundary raises a runtime alert (complementing the build-time tenancy regression in TASK-11).
+**Why:** The build-time tenancy gate proves the primitives are scoped; a runtime anomaly alert catches a leak that slips past tests in production (SR-11, D-E2, D-E7).
+**Definition of Done:** A simulated cross-tenant access at runtime raises an alert; normal in-tenant access does not.
+**Reference:** See `security-review.md` SR-11; design-review decisions D-E2, D-E7.
+
+---
+id: TASK-28
+domain: engineering
+depends: [TASK-9]
+complexity: small
+reqs: [REQ-S3]
+owner: unassigned
+status: blocked
+---
+## TASK-28: Single-user-per-workspace fail-closed gate (SR-3, D-E4)
+**What:** A fail-closed invariant: a workspace with more than one active user refuses retrieval until source-ACL-aware retrieval ships. Retrieval checks the active-user count for the runtime-bound workspace and blocks (fails closed) when it exceeds one.
+**Why:** MVP-0 retrieval is not source-ACL-aware; a second user in a workspace could see data they should not, so the safe default is to block rather than leak (SR-3, D-E4).
+**Definition of Done:** A workspace with a single active user serves queries; adding a second active user blocks retrieval; an AC asserts that a second user blocks query.
+**Reference:** See `security-review.md` SR-3; design-review decision D-E4.
+
+---
+id: TASK-29
+domain: engineering
+depends: [TASK-8, TASK-18]
+complexity: medium
+reqs: [REQ-S3, REQ-U6]
+owner: unassigned
+status: blocked
+---
+## TASK-29: Tenant-derivable-argument validation (SR-1/TR-1, D-E5)
+**What:** Server-side validation that every tenant-derivable argument (`connectionId`, `entityId`, `accountId`, and similar) belongs to the runtime-bound `workspaceId` before use, on both the retrieval path and the action path. Extends SR-1/TR-1 from `workspaceId` scoping to all tenant-derivable args.
+**Why:** A caller-supplied `connectionId`/`entityId`/`accountId` from another tenant must be rejected server-side, not trusted; this closes the cross-tenant argument-injection gap on the action path too (SR-1, TR-1, D-E5).
+**Definition of Done:** A request supplying a `connectionId`/`entityId`/`accountId` that does not belong to the runtime-bound workspace is rejected on both retrieval and action paths; the AC-3 regression suite is extended to cover the action path.
+**Reference:** See `security-review.md` SR-1; `engineering.md` TR-1; `product.md` AC-3; design-review decision D-E5.
+
+---
+id: TASK-30
+domain: product
+depends: [TASK-9]
+complexity: small
+reqs: [REQ-W2]
+owner: unassigned
+status: blocked
+---
+## TASK-30: Pay-intent instrumentation (D-A6)
+**What:** Capture a willingness-to-pay signal during the beta: instrument a structured "would you pay" read or a paid-pilot commitment capture, so MVP-0 produces an explicit monetization signal (one beta founder commits to a paid pilot, or a structured would-you-pay response).
+**Why:** MVP-0 needs a pay-intent success criterion, not just usage, to validate the monetization thesis (D-A6).
+**Definition of Done:** The beta captures at least one willingness-to-pay signal (a paid-pilot commitment or a structured would-you-pay read) as a recorded success criterion.
+**Reference:** See `product.md` Success Metrics; design-review decision D-A6.
+
 ## Task Summary
 
 | Domain | Count | Complexity Breakdown |
 |--------|-------|----------------------|
-| Engineering | 15 | 3 large (schema, synthesis, typed tools), the rest small/medium (foundation, retrieval, connectors including Slack and Granola, procedural store, action path) |
+| Engineering | 23 | 3 large (schema, synthesis, typed tools), the rest small/medium (foundation, retrieval, connectors including Slack and Granola, procedural store, action path, and the SR-4/5/7/9/10/11 plus single-user, tenant-arg, and ledger-integrity security tasks) |
 | Design | 3 | 3 medium |
-| Product | 2 | 2 small |
+| Product | 3 | 2 small product, 1 small pay-intent instrumentation |
+| Process | 1 | 1 small (vendor DPAs / egress map) |
 
-**Total Estimated Effort:** 20 tasks, engineering-heavy; the three large tasks (brain schema, synthesis pipeline, typed retrieval tools) are the critical path. The Google Calendar connector, the Slack and Granola connectors (the GTM ingestion goal), the procedural store, and the small action path are medium and partly parallel. The Slack and Granola connectors reuse the ingestion and synthesis pipeline (a new source produces more episodes, not new pipeline), so they do not extend the critical path. Google Drive and SharePoint are on deck via browser-use connectors, post-MVP-0. Design and product tasks are smaller and partly parallel.
+**Total Estimated Effort:** 30 tasks, engineering-heavy; the three large tasks (brain schema, synthesis pipeline, typed retrieval tools) are the critical path. The brain schema (TASK-4) now also carries the EntityRelation edge table, the deterministic factKey + interval-splitting supersession, bi-temporal entity/procedure columns, the merge redirect, the resolution embedding, and derived-zone encryption. The Google Calendar connector, the Slack and Granola connectors (the GTM ingestion goal), the procedural store, and the small action path are medium and partly parallel. The Slack and Granola connectors reuse the ingestion and synthesis pipeline (a new source produces more episodes, not new pipeline), so they do not extend the critical path. The security tasks (TASK-21 through TASK-29) and the pay-intent task (TASK-30) hang off the schema, retrieval, router, and action-path tasks and are largely parallel once their dependencies land. Google Drive and SharePoint are on deck via browser-use connectors, post-MVP-0. Design and product tasks are smaller and partly parallel.
 
 ## Dependency Graph
 
@@ -345,6 +514,16 @@ graph TD
   TASK-18[TASK-18: small action path]
   TASK-19[TASK-19: Slack connector]
   TASK-20[TASK-20: Granola connector]
+  TASK-21[TASK-21: SR-4 untrusted-content handling]
+  TASK-22[TASK-22: SR-5 policy gate + one learning thread]
+  TASK-23[TASK-23: SR-7 SSRF egress filter]
+  TASK-24[TASK-24: SR-8 vendor DPAs + egress map]
+  TASK-25[TASK-25: SR-9 ledger integrity verification]
+  TASK-26[TASK-26: SR-10 derived-zone encryption + key separation]
+  TASK-27[TASK-27: SR-11 runtime cross-tenant anomaly alert]
+  TASK-28[TASK-28: SR-3 single-user fail-closed gate]
+  TASK-29[TASK-29: SR-1 tenant-derivable-arg validation]
+  TASK-30[TASK-30: pay-intent instrumentation]
 
   TASK-3 --> TASK-5
   TASK-4 --> TASK-5
@@ -361,12 +540,25 @@ graph TD
   TASK-3 --> TASK-16
   TASK-4 --> TASK-17
   TASK-8 --> TASK-17
+  TASK-4 --> TASK-18
   TASK-9 --> TASK-18
   TASK-16 --> TASK-18
   TASK-3 --> TASK-19
   TASK-5 --> TASK-19
   TASK-3 --> TASK-20
   TASK-5 --> TASK-20
+  TASK-6 --> TASK-21
+  TASK-9 --> TASK-21
+  TASK-17 --> TASK-22
+  TASK-18 --> TASK-22
+  TASK-9 --> TASK-23
+  TASK-4 --> TASK-25
+  TASK-4 --> TASK-26
+  TASK-11 --> TASK-27
+  TASK-9 --> TASK-28
+  TASK-8 --> TASK-29
+  TASK-18 --> TASK-29
+  TASK-9 --> TASK-30
 ```
 
 ---

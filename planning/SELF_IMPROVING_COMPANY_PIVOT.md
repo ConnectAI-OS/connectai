@@ -153,7 +153,7 @@ interface Connector {
 - Per-workspace row-level scoping on every query (carry forward the existing discipline that is already strong in the codebase).
 - One sandboxed browser context per workspace; sessions never shared across tenants.
 - All credentials and captured sessions in the vault; DB holds only metadata.
-- The **action ledger is the audit surface**: every act (API or browser), with actor, input, outcome, and (for browser) a screenshot. Approval gate mandatory before any mutation. This is the lean successor to the current two-phase hash-chain audit, with the heavier machinery reintroduced only when compliance requires it.
+- The **action ledger is the audit surface**: every act (API or browser), with actor, input, outcome, and (for browser) a screenshot. Approval gate mandatory before any mutation. The ledger is per-row hash-chained and integrity-checkable (prevHash plus integrityHash) in MVP-0; only the heavier SOC2-grade two-phase machinery is reintroduced later, when compliance requires it.
 
 ### 2.8 Tech stack and build-vs-buy at a glance
 
@@ -224,7 +224,7 @@ Grounded in the actual current codebase. The line is between *infrastructure pri
 | **Meta/Instagram connector** | **Lift if needed later** | Implemented (adapter + polling + webhook). Not in the MVP path; available when DMs become a source. |
 | **LLM chokepoint pattern** (single legal entry point for inference) | **Reuse the design** | Good rule, cheap to recreate. New loop keeps one inference chokepoint. |
 | **Approval gate pattern** (`dispatch/approval.ts`) | **Reuse the design, reimplement** | This is the backend of the "take this action" button. The pattern (pause, create review item, resume idempotently) is exactly right; the implementation is coupled to `Run`/`RunStep`, so rebuild it leaner against the new proposal model. |
-| **Audit log + hash chain** (`dispatch/audit.ts`) | **Defer / simplify** | We need an action ledger (it is the learning signal). The SOC2-grade two-phase hash chain is overkill for an MVP. Keep the concept, not the machinery. |
+| **Audit log + hash chain** (`dispatch/audit.ts`) | **Reimplement, lean** | We need an action ledger (it is the learning signal). The per-row hash-chained, integrity-checkable ledger (prevHash plus integrityHash) ships in MVP-0 as the auditable action and learning trail (founder decision D-A4, engineering.md SR-9, ERD section 4.16, TASK-4). Only the heavier SOC2-grade two-phase extras stay deferred until compliance requires them. |
 | **Skill-spec catalog** (`@stafr/skill-catalog`: recipe + entity-ref + output contract + `verifyCompletion`) | **Drop** | This is the abstraction that is the wrong shape. The loop should reason openly over the lake, not resolve a static spec and grade against a fixed contract. Self-improvement *generates* knowledge; a static catalog points the dependency arrow backwards. |
 | **Per-system normalized Prisma mirrors** (`HubSpotContact`, `SalesforceContact`, etc.) | **Drop** | Replaced by the lake. These were the "too much ownership at the record level" burden: a migration + sync worker + reconciliation per integration. |
 | **`Run` / trigger / `compile.ts` execution loop** | **Rebuild** | The continuous sense-derive-propose-act-learn loop is a different engine from discrete trigger-to-Run dispatch. |

@@ -15,7 +15,9 @@ _Owner: Product Team_
 Founders assemble it themselves with various tools and their own databases. This is secondary foundation work that reaps dividends but is ripe to be streamlined and enhanced. The one piece they realistically cannot build themselves is the self-improving learning loop (YC built theirs with an engineering team).
 
 **Desired Experience:**
-First make all of the company's data queryable, then make it actionable. The founder gets a real insight, whether they pull it (ask a question) or CoBrain pushes it (proffers one). Looking back in time is a flagship: "what did this business process look like 3 months ago," and "what changed this week." The feeling is "it already gets my business," and every answer is trustworthy because it is grounded and traceable.
+First make all of the company's data queryable, then make it actionable. The founder gets a real insight, whether they pull it (ask a question) or CoBrain pushes it (proffers one). Looking back in time is a flagship: "what did this business process look like 3 months ago," and "what changed this week." Every answer is trustworthy because it is grounded and traceable.
+
+The promise lands on two explicit timelines. First, "first grounded answer in minutes": within minutes of connecting, the founder gets a grounded, cited answer against a recent window from a single source (this is the AC-1 activation gate). Second, "it gets my business": cross-source, temporal, and entity-history answers become available after the first backfill completes (hours, not minutes). The coverage indicator is promise-shaped, telling the founder what CoBrain can already answer now (recent-window, single-source) and what unlocks once backfill finishes (the full cross-source, temporal, entity-history brain).
 
 ## Requirements
 
@@ -35,7 +37,7 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 - REQ-E1: When a user connects a tool, the system shall ingest its accessible history and begin keeping it current.
 - REQ-E2: When the scheduled sync runs, the system shall re-sync each connected source and update the company brain.
 - REQ-E3: When a user issues a query, the system shall route it to the appropriate retrieval and return a grounded answer with citations.
-- REQ-E4: When the scheduled insight pass runs, the system shall scan the brain and surface read-only proffered insights without the user querying.
+- REQ-E4: When the scheduled insight pass runs, the system shall evaluate the 1-2 deterministic detectors (unanswered email, quiet thread) and surface read-only proffered insight cards without the user querying. Commitment-mining, recurring-topic clustering, and policy-drift detection are deferred to MVP-1.
 - REQ-E5: When a user approves a drafted action (email send or calendar event), the system shall execute it via the connector and write the result to the action ledger.
 
 ### State-driven
@@ -68,9 +70,9 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 - Answer cross-source natural-language queries with citations.
 - Answer temporal and reflective queries (point-in-time and what-changed).
 - Answer procedural and policy queries from an authoritative-version procedural store ("what is our refund policy", "how do we usually handle X").
-- Surface (proffer) read-only insights proactively via a minimal scheduled pass (a simple cron pass over the brain, not the full durable LoopOrchestrator), in addition to user-initiated queries.
+- Surface (proffer) read-only insights proactively, scoped to 1-2 deterministic cards only: an unanswered email (an inbound thread with no reply for more than N hours) and a quiet thread (no activity for more than N days). These are simple deterministic detectors over the brain, not the full durable LoopOrchestrator. Pull-query is the headline; proffered insights are a small supporting surface. Commitment-mining, recurring-topic clustering, and policy-drift detection are deferred to MVP-1.
 - A small proof of action: send an email via Gmail and create or update a Google Calendar event, each gated by explicit approval and written to an action ledger. This is a thin action slice, not the general actioning surface.
-- Make data freshness visible.
+- Make data freshness visible, and make the coverage indicator promise-shaped: it states what CoBrain can already answer now (the recent-window, single-source first grounded answer available in minutes) versus what unlocks once the first backfill completes (cross-source, temporal, and entity-history answers, available in hours, not minutes).
 
 **Out of Scope (deferred to MVP-1 and beyond):**
 - General actioning across all connected tools (the full take-action loop). MVP-1.
@@ -80,12 +82,13 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 
 ## Acceptance Criteria
 
-- **AC-1:** After connecting Gmail, a founder asks a natural-language question and gets a grounded, cited answer against a bounded recent window within minutes of connecting. A single-source answer is acceptable for the gate; cross-source answers follow as soon as the second source (Google Calendar) lands.
+- **AC-1 (first grounded answer in minutes):** After connecting Gmail, a founder asks a natural-language question and gets a grounded, cited answer against a bounded recent window within minutes of connecting. A single-source answer is acceptable for this activation gate. The fuller "it gets my business" promise (cross-source, temporal, and entity-history answers) is a separate timeline that becomes available after the first backfill completes, in hours, not minutes, as the second source (Google Calendar) and the rest of the backfill land.
 - **AC-2:** A reflection query ("what did this look like 3 months ago" or "what changed this week") returns a correct point-in-time answer.
-- **AC-5:** A founder asks a procedural or policy question ("what is our refund policy", "how do we usually handle X") and gets the current authoritative version with its source.
-- **AC-6:** A founder approves a drafted email send or calendar event, the action executes via the connector, and the action ledger records it; nothing executes without explicit approval.
 - **AC-3 (hard gate):** Across all paraphrase tests, the intent-routing regression suite returns zero cross-workspace results.
 - **AC-4:** Design-partner founders ask real questions of CoBrain weekly and report it replaced manual digging through their tools.
+- **AC-5:** A founder asks a procedural or policy question ("what is our refund policy", "how do we usually handle X") and gets the current authoritative version with its source.
+- **AC-6:** A founder approves a drafted email send or calendar event, the action executes via the connector, and the action ledger records it; nothing executes without explicit approval.
+- **AC-7 (one visible learning thread):** MVP-0 demonstrates one visible thread of learning: the owner confirms or edits a drafted policy or preference, and the next draft of the same type visibly reflects that confirmation or edit. This proves the self-improving loop on one slice; the general edit-driven learning loop remains MVP-1.
 
 **"Real insight" rubric (yes/no, answerable by a design partner):** an answer or proffered insight is a "real insight" if the founder says yes to: "Did CoBrain tell me something true about my business that I could act on, that I would otherwise have had to dig through my tools to find or would have missed entirely?" Target: 7 of 10 beta founders answer yes at least once in week 1.
 
@@ -96,6 +99,7 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 | Temporal-query correctness on a golden set | High pass rate (threshold TBD) | Days | Product |
 | Cross-workspace results in regression suite | Zero (hard gate) | Every build | Product |
 | Weekly active query usage by design partners | Founders return weekly | Weeks | Product |
+| Pay-intent (a beta founder commits to a paid pilot, or a structured "would you pay" read) | At least one beta founder commits, or a positive structured read | Weeks | Product |
 
 ## Traceability
 
@@ -108,7 +112,8 @@ _Written in [EARS format](https://alistairmavin.com/ears/). User-facing behavior
 | REQ-U5, REQ-O4 | AC-5 | Real insight (pull or proffered) |
 | REQ-U6, REQ-E5, REQ-O5 | AC-6 | Real insight (pull or proffered) |
 | REQ-E4 | AC-4 | Real insight (pull or proffered) |
-| REQ-E1, REQ-E2 | AC-4 | Weekly active query usage |
+| REQ-U8 (one thread pulled forward) | AC-7 | Real insight (pull or proffered) |
+| REQ-E1, REQ-E2 | AC-4 | Weekly active query usage, Pay-intent |
 
 ---
 
