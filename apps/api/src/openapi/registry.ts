@@ -1,0 +1,159 @@
+// OpenAPI registry + the single source of zod schemas for every route.
+// Ported from FairShareEstate functions/src/openapi/spec.ts (registry setup, okEnvelope,
+// registerPath). The route zod schemas are authored ONCE here and imported by BOTH the
+// routes (transport validation + handler typing) and the registerPath calls (spec emit),
+// so there is no drift between what the API validates and what the spec advertises.
+
+import {
+  OpenAPIRegistry,
+  OpenApiGeneratorV31,
+  extendZodWithOpenApi,
+} from "@asteasolutions/zod-to-openapi";
+import * as zod from "zod";
+import type { RouteSchema } from "../transport/types.js";
+
+extendZodWithOpenApi(zod);
+const { z } = zod;
+
+export const registry = new OpenAPIRegistry();
+
+// -- okEnvelope helper ------------------------------------------------------
+// Mirrors FairShareEstate spec.ts: wraps the success 200/201 body so `data` is a
+// named sub-schema and the wire envelope { ok:true, data } is described faithfully.
+export function okEnvelope<T extends zod.ZodTypeAny>(schema: T) {
+  return z.object({
+    ok: z.literal(true),
+    data: schema,
+  });
+}
+
+// -- Shared error schema ----------------------------------------------------
+export const ApiErrorSchema = registry.register(
+  "ApiError",
+  z.object({
+    ok: z.literal(false),
+    error: z.object({
+      code: z.string(),
+      message: z.string(),
+      details: z.unknown().optional(),
+    }),
+  }),
+);
+
+const apiError = {
+  content: {
+    "application/json": {
+      schema: ApiErrorSchema,
+    },
+  },
+} as const;
+
+// ---------------------------------------------------------------------------
+// Health
+// ---------------------------------------------------------------------------
+
+export const HealthDataSchema = registry.register(
+  "HealthStatus",
+  z.object({
+    service: z.literal("cobrain-api"),
+    status: z.literal("ok"),
+  }),
+);
+
+// RouteSchema consumed by routes/health.ts (transport validation + handler typing).
+export const GetHealthSchema = {
+  response: HealthDataSchema,
+} satisfies RouteSchema;
+export type GetHealthSchema = typeof GetHealthSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/health",
+  operationId: "getHealth",
+  tags: ["meta"],
+  summary: "Liveness/readiness probe",
+  responses: {
+    200: {
+      description: "Service is healthy",
+      content: {
+        "application/json": {
+          schema: okEnvelope(HealthDataSchema),
+        },
+      },
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Workspace (the one sample resource)
+// ---------------------------------------------------------------------------
+
+// Workspace ids are opaque tokens (cuid / prefixed-cuid like `wsp_seed_default`):
+// non-empty, no whitespace. A blank/whitespace id is a malformed request, not a
+// "not found" lookup, so it must surface as a 400 validation_failed.
+//
+// SINGLE SOURCE: this one schema drives BOTH transport validation (GetWorkspaceSchema.params)
+// AND the emitted spec's path param (registerPath request.params), via the .openapi() param
+// metadata on the `id` field. There is deliberately no parallel inline param object.
+export const WorkspaceParamsSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const WorkspaceDataSchema = registry.register(
+  "Workspace",
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    createdAt: z.string(),
+  }),
+);
+
+// RouteSchema consumed by routes/workspaces.ts.
+export const GetWorkspaceSchema = {
+  params: WorkspaceParamsSchema,
+  response: WorkspaceDataSchema,
+} satisfies RouteSchema;
+export type GetWorkspaceSchema = typeof GetWorkspaceSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/workspaces/{id}",
+  operationId: "getWorkspace",
+  tags: ["workspaces"],
+  summary: "Get a workspace by id",
+  request: {
+    params: WorkspaceParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Workspace details",
+      content: {
+        "application/json": {
+          schema: okEnvelope(WorkspaceDataSchema),
+        },
+      },
+    },
+    404: {
+      description: "Workspace not found",
+      ...apiError,
+    },
+  },
+});
+
+// -- Document builder -------------------------------------------------------
+export function buildOpenApiDocument() {
+  const generator = new OpenApiGeneratorV31(registry.definitions);
+  return generator.generateDocument({
+    openapi: "3.1.0",
+    info: {
+      title: "CoBrain API",
+      version: "0.1.0",
+      description: "HTTP API for the CoBrain company brain (MVP-0 scaffold).",
+    },
+    servers: [{ url: "/", description: "API root" }],
+  });
+}
