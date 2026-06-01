@@ -149,9 +149,9 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 **What is on a card.**
 
-1. **Plain-English observation.** What CoBrain noticed, in the owner's terms, no jargon. "This customer emailed about a refund twice and hasn't gotten a reply in 4 days."
-2. **Proposed action, drafted in the owner's voice.** Not a suggestion to write something. The actual draft, ready to send, derived from the brain's model of how the owner writes. The editable output pane.
-3. **Rationale.** Why CoBrain is proposing this, briefly. "Refund questions left unanswered are your top churn driver, and your policy allows refunds under $50 without review."
+1. **Plain-English observation.** What CoBrain noticed, in the founder's terms, no jargon. "An investor at Sequoia emailed about the data room twice and hasn't gotten a reply in 4 days."
+2. **Proposed action, drafted in the founder's voice.** Not a suggestion to write something. The actual draft, ready to send, derived from the brain's model of how the founder writes. The editable output pane.
+3. **Rationale.** Why CoBrain is proposing this, briefly. "Investor diligence threads left unanswered stall the round, and your standard turnaround is same-day during a raise."
 4. **Confidence.** A simple, honest signal of how sure CoBrain is. Low-confidence or novel situations are visibly flagged and bias toward "review carefully," not "tap fast."
 5. **The controls: Approve / Edit / Reject.**
    - **Approve** executes the action via the connector (API or browser) through the approval gate. One tap, happy path.
@@ -166,17 +166,18 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 +-----------------------------------------------------------+
 |  SALES  -  high confidence                                |
 |                                                           |
-|  Noticed: Maria asked about her booking twice and         |
-|  hasn't heard back in 2 days.                             |
+|  Noticed: a Sequoia partner asked about the data room     |
+|  twice and hasn't heard back in 2 days.                   |
 |                                                           |
 |  +-- I'd send this (in your voice) --------------------+  |
-|  | Hi Maria, so sorry for the delay! Yes, your 3pm     |  |
-|  | Thursday slot is confirmed. See you then.           |  |
+|  | Hi Dana, sorry for the lag, end of quarter here.    |  |
+|  | Data room link is below, refreshed metrics included.|  |
+|  | Happy to walk through the numbers Thursday.         |  |
 |  | [ editable ]                                        |  |
 |  +-----------------------------------------------------+  |
 |                                                           |
-|  Why: unanswered booking questions are your #1 cancel     |
-|  reason. View original email.                             |
+|  Why: stalled investor diligence threads slow the round.  |
+|  View original email.                                     |
 |                                                           |
 |        [ Reject ]      [ Edit ]      [  Approve & send ]  |
 +-----------------------------------------------------------+
@@ -189,9 +190,9 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 **What is on it.** The derived knowledge, organized into the categories the owner can reason about:
 
 - **Voice.** How the owner writes: tone, greetings, sign-offs, formality, phrases they use and avoid. Shown as a short readable summary plus example snippets, derived from approved and edited drafts.
-- **Policies.** The rules the business runs by, stated plainly. "Never discount more than 10%." "Always offer a Tuesday slot." "Refunds under $50 don't need my review." Each policy is editable and can be added by hand.
+- **Policies.** The rules the business runs by, stated plainly. "Never offer more than a 20% annual discount without my sign-off." "Standard customer turnaround we promise is two business days." "Investor updates go out the first Monday of the month." Each policy is editable and can be added by hand.
 - **Entities.** The people, customers, accounts, and things the business deals with, and what CoBrain knows about each (with breadcrumbs back to the source, never a durable copy of raw content).
-- **Playbooks.** The repeatable plays CoBrain has learned ("when a lead goes quiet for 5 days, send a light re-engagement note").
+- **Playbooks.** The repeatable plays CoBrain has learned ("when an investor thread goes quiet for 5 days mid-raise, send a light nudge with a fresh metric").
 
 **Every brain item is owner-approved and reversible.** Each fact, policy, or playbook shows when and why it was learned, and offers a one-tap revert to the previous version. Brain changes are versioned (append-and-supersede, never destructive), so the history is always diffable. (See pivot doc § 2.2.)
 
@@ -234,10 +235,10 @@ This is the mechanism that makes CoBrain *self-improving* rather than just *help
 Every owner decision on a card is supervision:
 
 - **Approve as-is.** A positive signal: the proposal was right. The draft, the timing, and the policy applied were all correct.
-- **Edit then approve.** The richest signal. The diff between what CoBrain drafted and what the owner actually sent teaches the brain the owner's voice, a missing fact, or a policy nuance. This works at *any* volume, even for a solo operator, because a single edit is high-signal.
+- **Edit then approve.** The richest signal. The diff between what CoBrain drafted and what the owner actually sent teaches the brain the owner's voice, a missing fact, or a policy nuance. This works at *any* volume, even for a single founder, because a single edit is high-signal.
 - **Reject.** A negative signal. The proposal was wrong: wrong action, wrong moment, or something the owner wants to keep for themselves.
 
-The action's downstream **outcome** (did the reply get a response, did the invoice get paid) is also captured in the action ledger and fed back.
+The action's downstream **outcome** (did the investor reply, did the customer thread close) is also captured in the action ledger and fed back.
 
 ### 5.2 How it feeds the brain
 
@@ -253,7 +254,7 @@ The owner experiences this as "I corrected it once, and it stopped making that m
 
 ### 5.3 Why edits beat statistics
 
-A solo SMB does not generate enough volume for statistical learning. The edit channel is explicit-knowledge accretion, not statistics: one correction is enough to add a durable fact. This is why the product invests so heavily in making the edit interaction frictionless and in surfacing what was learned from it.
+A single founder does not generate enough volume for statistical learning. The edit channel is explicit-knowledge accretion, not statistics: one correction is enough to add a durable fact. This is why the product invests so heavily in making the edit interaction frictionless and in surfacing what was learned from it.
 
 ### 5.4 The governor and the training signal are the same surface
 
@@ -261,7 +262,7 @@ The take-action card does double duty. It is the human-at-the-edge governor (not
 
 ### 5.5 The connection-gap signal
 
-When the loop repeatedly cannot act because a needed tool is not connected ("replies about invoices keep failing because no connected tool can see invoices"), CoBrain surfaces a **connect-your-accounting-tool** prompt in the feed and in connection management. Breadth growth is pulled by real need, not pushed by a setup checklist. Filling the gap is a one-time login, not an engineering project. (See pivot doc § 8.)
+When the loop repeatedly cannot act because a needed tool is not connected ("replies about deal terms keep failing because no connected tool can see the deal docs"), CoBrain surfaces a **connect-your-doc-tool** prompt in the feed and in connection management. Breadth growth is pulled by real need, not pushed by a setup checklist. Filling the gap is a one-time login, not an engineering project. (See pivot doc § 8.)
 
 ---
 
@@ -319,11 +320,11 @@ Success test (from pivot doc § 9): a tool CoBrain wrote zero API code for becom
 
 ## 7. Edge cases and guardrails
 
-These are non-negotiable. CoBrain runs on someone's livelihood, so the failure modes are designed around, not patched later.
+These are non-negotiable. CoBrain runs on a founder's company, so the failure modes are designed around, not patched later.
 
 ### 7.1 High-stakes, novel, or emotional situations stay with the owner
 
-CoBrain detects when a situation is high-stakes (a refund above the auto-approve threshold, a legal-adjacent question), novel (a pattern it has not seen for this business), or emotional (an angry or distressed customer). In these cases it does **not** draft a confident one-tap action. It surfaces the situation, flags it clearly, and hands it to the owner with low or no proposed action. The product is opinionated that a human stays in the relationship-defining moments. (See reframe memo § 5.)
+CoBrain detects when a situation is high-stakes (a term-sheet or pricing commitment above the auto-approve threshold, a legal-adjacent question), novel (a pattern it has not seen for this business), or emotional (an upset investor or a churning customer). In these cases it does **not** draft a confident one-tap action. It surfaces the situation, flags it clearly, and hands it to the owner with low or no proposed action. The product is opinionated that a human stays in the relationship-defining moments. (See reframe memo § 5.)
 
 ### 7.2 Nothing mutating happens without a tap
 
@@ -335,11 +336,11 @@ Every change to the company brain is owner-approved, versioned (append-and-super
 
 ### 7.4 Never impersonate, always augment
 
-CoBrain removes the busywork and keeps the owner in their relationships. It does not present itself as the owner to the owner's customers in a way that replaces the human bond. Drafts are the owner's to approve and own. For most SMBs the relationship is the entire business, so the product augments the owner's relationships rather than impersonating the owner's face. This is positioning as much as design. (See reframe memo § 5 and § 6.)
+CoBrain removes the busywork and keeps the founder in their relationships. It does not present itself as the founder to the founder's investors and customers in a way that replaces the human bond. Drafts are the founder's to approve and own. For a founder, the investor and customer relationships are the company, so the product augments those relationships rather than impersonating the founder's face. (In the expansion owner-operator cohort the same logic holds even harder, since the relationship is the entire business.) This is positioning as much as design. (See reframe memo § 5 and § 6.)
 
 ### 7.5 Connection drift fails safe
 
-A browser connector that no longer recognizes the page does not guess and act. It flips the connection to action-required and tells the owner plainly, with a one-tap re-auth. Acting blindly on a drifted UI is the kind of error an owner-operator cannot absorb, so the system stops instead. (See pivot doc § 2.5.)
+A browser connector that no longer recognizes the page does not guess and act. It flips the connection to action-required and tells the owner plainly, with a one-tap re-auth. Acting blindly on a drifted UI is the kind of error a founder cannot absorb mid-raise or mid-deal, so the system stops instead. (See pivot doc § 2.5.)
 
 ### 7.6 Privacy as a marketed feature
 

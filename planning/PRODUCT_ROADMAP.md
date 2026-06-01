@@ -41,7 +41,7 @@ Maps to **Phase 0** (decisions, week 1, blocking) and **Phase 1** (foundation) o
 | Lift the vault | Lift `lib/vault/*` wholesale: Infisical in prod, AES-256-GCM dev fallback, `cred_<id>` convention, with its `Credential` metadata table. | Pivot section 3 (lift wholesale), section 10 Phase 1 |
 | Lift the Gmail connector | Lift `lib/communication/providers/gmail/*` plus `lib/email/oauth/*`: OAuth, token refresh, read, send, realtime watch plus webhook. First API connector, already done. | Pivot section 3, section 4a |
 | Recreate the inference chokepoint | Single legal entry point for inference, enforced by lint, with model routing by task. | Pivot section 2.6, section 3 |
-| Lean approval gate plus action ledger | Reimplement the approval-gate pattern (pause, create review item, resume idempotently) against the new proposal model. The ledger is the audit surface and the learning signal. Defer the SOC2-grade hash chain. | Pivot section 2.7, section 3 |
+| Approval gate plus hash-chained action ledger | Reimplement the approval-gate pattern (pause, create review item, resume idempotently) against the new proposal model. The per-row hash-chained, integrity-checkable action ledger (prevHash plus integrityHash) ships in MVP-0 as the auditable action and learning trail (founder decision D-A4, engineering.md SR-9, ERD section 4.16, TASK-4). The heavier SOC2-grade two-phase extras stay deferred. | Pivot section 2.7, section 3 |
 | Define core abstractions | `Connector`, `Insight` / `Proposal`, `BrainFact` / derived entity, `LoopOrchestrator`, plus the lake schema. | Pivot section 6, section 10 Phase 1 |
 
 ### Success criteria (the test that proves it works)
@@ -162,7 +162,7 @@ Maps to **Phase 5** of `SELF_IMPROVING_COMPANY_PIVOT.md` section 10. Goal: grow 
 | More insight types | Beyond unanswered-email: cold leads, overdue invoices, repeat unanswered customer questions, reply-rate drops. Each is an observation, proposed action, rationale, confidence. | Pivot section 6 stage 3, section 10 Phase 5; Reframe section 3 Piece 3 |
 | More sources, pulled by the gap signal | Breadth growth is pulled by the connection-gap signal: "replies about invoices keep failing because no tool here can see invoices, connect your accounting tool." The browser-use model fills the gap without an engineering project. | Pivot section 8, section 10 Phase 5 |
 | Harden the learning loop | Brain updates, reasoning-context updates, and connection-gap signals all matured. Every mutation owner-approved, versioned, reversible. Detecting and surfacing the gap is in scope; full automatic tool synthesis stays out (see below). | Pivot section 8, section 10 Phase 5 |
-| Reintroduce heavier audit only as needed | Bring back the heavier audit machinery (the deferred hash chain) only when compliance demands it. | Pivot section 10 Phase 5, section 2.7 |
+| Reintroduce heavier audit only as needed | The per-row hash-chained action ledger already ships in MVP-0. Bring back the heavier SOC2-grade two-phase audit machinery only when compliance demands it. | Pivot section 10 Phase 5, section 2.7 |
 | Cross-business structural meta-learning (foundation) | Begin learning from the structure of what works across the population, never from stored customer content, to lift the day-one baseline worker. This is the real flywheel. | Reframe section 4 |
 
 ### Success criteria (the test that proves it works)
@@ -201,7 +201,7 @@ These are deliberately deferred, each grounded in the source docs. Naming them p
 
 - **Full automatic tool synthesis.** Detecting and surfacing the connection gap is in scope and cheap; generating new tools end to end is too far and too risky for someone's livelihood (Pivot section 8; Reframe section 3 Piece 3).
 - **Multi-tenant cross-business content sharing.** Cross-business learning is structural and privacy-first (it learns from the shape of what works, never from stored customer content). Sharing customer content across businesses is never in scope (Reframe section 4; Pivot section 2.7).
-- **Enterprise compliance machinery.** The SOC2-grade two-phase hash-chain audit is deferred. The lean action ledger is the audit surface for the MVP; the heavier machinery returns only when compliance demands it (Pivot section 2.7, section 3, section 10 Phase 5).
+- **Enterprise compliance machinery.** Only the SOC2-grade two-phase extras are deferred. The per-row hash-chained, integrity-checkable action ledger (prevHash plus integrityHash) ships in MVP-0 as the audit and learning trail; the heavier two-phase machinery returns only when compliance demands it (Pivot section 2.7, section 3, section 10 Phase 5).
 - **Governed-raw retention, until the privacy decision is made.** A full encrypted, per-tenant, retention-bounded raw store is an option, but it makes CoBrain a PII custodian with the security obligations that follow. It stays out until the Phase 0 posture decision is settled and, if chosen, formally rewrites the privacy rule (Pivot section 5; Reframe section 3 Piece 2).
 
 ---
