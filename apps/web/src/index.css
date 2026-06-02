@@ -2116,7 +2116,6 @@ button:disabled {
   content: "";
 }
 
-.marketing-loop-row:hover,
 .marketing-loop-row:focus-visible,
 .marketing-loop-row.is-active {
   background: linear-gradient(90deg, rgba(63, 155, 130, 0.14), transparent 64%);
@@ -2127,15 +2126,10 @@ button:disabled {
   transform: translate3d(0, 0, 0);
 }
 
-.marketing-loop-row:hover::before,
 .marketing-loop-row:focus-visible::before,
 .marketing-loop-row.is-active::before {
   opacity: 1;
   transform: scaleY(1);
-}
-
-.marketing-loop-list:hover .marketing-loop-row:not(.is-active) {
-  opacity: 0.74;
 }
 
 .marketing-loop-index {

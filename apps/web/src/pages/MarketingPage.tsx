@@ -503,7 +503,6 @@ export default function MarketingPage() {
           <div
             className="marketing-loop-list"
             data-active-index={activeLoopIndex}
-            onMouseLeave={() => activateLoopIndex(scrollLoopIndexRef.current)}
           >
             {loopLayers.map((layer, index) => {
               const isActive = activeLoopIndex === index;
@@ -531,7 +530,6 @@ export default function MarketingPage() {
                       activateLoopIndex(index);
                     }
                   }}
-                  onMouseEnter={() => activateLoopIndex(index)}
                   role="button"
                   style={loopStyle}
                   tabIndex={0}
