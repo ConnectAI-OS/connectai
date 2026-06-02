@@ -1,0 +1,366 @@
+import { describe, it, expect, vi } from "vitest";
+import { ok, err, type AppResult } from "@cobrain/result";
+import { CalendarConnector } from "../calendar-connector.js";
+import type { CalendarTransport } from "../calendar/transport.js";
+
+// Raw PII that must be dropped from a calendar LakeRecord (database rules section 2).
+const RAW_DESCRIPTION = "Bring the signed NDA and the $4.2M wire instructions.";
+const RAW_TITLE = "ACME merger signing";
+const ATTENDEE_EMAIL = "alice.insider@acme.example";
+const ATTENDEE_NAME = "Alice Insider";
+const EVENT_ID = "evt-CAL-555";
+const HTML_LINK = "https://calendar.google.com/event?eid=evt-CAL-555";
+
+function mockRepository() {
+  return {
+    getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub"),
+  };
+}
+
+function mockListTransport(): CalendarTransport {
+  return {
+    listEvents: async () => ({
+      ok: true,
+      status: 200,
+      data: {
+        items: [
+          {
+            id: EVENT_ID,
+            summary: RAW_TITLE,
+            description: RAW_DESCRIPTION,
+            htmlLink: HTML_LINK,
+            start: { dateTime: "2026-06-15T15:00:00Z" },
+            end: { dateTime: "2026-06-15T16:00:00Z" },
+            attendees: [
+              { email: ATTENDEE_EMAIL, displayName: ATTENDEE_NAME },
+              { email: "owner@cobrain.example" },
+            ],
+          },
+        ],
+      },
+    }),
+    insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+  };
+}
+
+describe("CalendarConnector.read (privacy)", () => {
+  it("maps events to LakeRecords with breadcrumb and drops raw description / attendee PII", async () => {
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport: mockListTransport(),
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      timeMin: "2026-06-01T00:00:00Z",
+      timeMax: "2026-06-30T00:00:00Z",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toHaveLength(1);
+    const record = result.data[0]!;
+
+    expect(record.connectorId).toBe("google-calendar");
+    expect(record.kind).toBe("calendar.event");
+    expect(record.breadcrumb.provider).toBe("GOOGLE_CALENDAR");
+    expect(record.breadcrumb.externalId).toBe(EVENT_ID);
+    expect(record.breadcrumb.permalink).toBe(HTML_LINK);
+    expect(record.occurredAt).toBeInstanceOf(Date);
+
+    const serialized = JSON.stringify(record);
+    expect(serialized).not.toContain(RAW_DESCRIPTION);
+    expect(serialized).not.toContain(RAW_TITLE);
+    expect(serialized).not.toContain(ATTENDEE_EMAIL);
+    expect(serialized).not.toContain(ATTENDEE_NAME);
+
+    expect(record.derived.length).toBeGreaterThan(0);
+    if (record.participantsHash) {
+      expect(record.participantsHash).toMatch(/^[a-f0-9]{64}$/);
+    }
+  });
+});
+
+describe("CalendarConnector.read (pagination)", () => {
+  it("loops over nextPageToken and collects events from ALL pages", async () => {
+    // Page 1 returns a nextPageToken; page 2 omits it. Both events must surface as LakeRecords.
+    const listEvents = vi.fn(async (input: { pageToken?: string }) => {
+      if (!input.pageToken) {
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            nextPageToken: "PAGE-2-TOKEN",
+            items: [
+              {
+                id: "evt-page1",
+                summary: "Page one event",
+                start: { dateTime: "2026-06-10T15:00:00Z" },
+                end: { dateTime: "2026-06-10T16:00:00Z" },
+              },
+            ],
+          },
+        };
+      }
+      expect(input.pageToken).toBe("PAGE-2-TOKEN");
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-page2",
+              summary: "Page two event",
+              start: { dateTime: "2026-06-20T15:00:00Z" },
+              end: { dateTime: "2026-06-20T16:00:00Z" },
+            },
+          ],
+        },
+      };
+    });
+    const transport: CalendarTransport = {
+      listEvents,
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(listEvents).toHaveBeenCalledTimes(2);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const ids = result.data.map((r) => r.breadcrumb.externalId).sort();
+    expect(ids).toEqual(["evt-page1", "evt-page2"]);
+  });
+});
+
+describe("CalendarConnector.read (cancelled / malformed)", () => {
+  it("does NOT emit a cancelled occurrence as a record", async () => {
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-confirmed",
+              status: "confirmed",
+              summary: "Real event",
+              start: { dateTime: "2026-06-10T15:00:00Z" },
+              end: { dateTime: "2026-06-10T16:00:00Z" },
+            },
+            // Cancelled single-event occurrence: a tombstone with no summary/start.
+            { id: "evt-cancelled", status: "cancelled" },
+            // Malformed confirmed event with no start.
+            { id: "evt-no-start", status: "confirmed", summary: "Missing start" },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const ids = result.data.map((r) => r.breadcrumb.externalId);
+    expect(ids).toEqual(["evt-confirmed"]);
+    expect(ids).not.toContain("evt-cancelled");
+    expect(ids).not.toContain("evt-no-start");
+  });
+});
+
+describe("CalendarConnector.act", () => {
+  it("inserts an event and returns a SUBMITTED ActionOutcome", async () => {
+    const insertEvent = vi.fn(async () => ({
+      ok: true,
+      status: 200,
+      data: { id: "evt-NEW-001" },
+    }));
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Kickoff",
+      start: "2026-07-01T15:00:00Z",
+      end: "2026-07-01T16:00:00Z",
+      attendees: ["owner@cobrain.example"],
+    });
+
+    expect(insertEvent).toHaveBeenCalledTimes(1);
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.status).toBe("SUBMITTED");
+      expect(result.data.externalId).toBe("evt-NEW-001");
+    }
+  });
+
+  it("sends an offset-less dateTime with the supplied timeZone on start and end", async () => {
+    const insertEvent = vi.fn(async (input: { event: Record<string, unknown> }) => {
+      void input;
+      return { ok: true, status: 200, data: { id: "evt-TZ-001" } };
+    });
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Local kickoff",
+      // No 'Z' / offset: requires a timeZone.
+      start: "2026-07-01T09:00:00",
+      end: "2026-07-01T10:00:00",
+      timeZone: "America/New_York",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.status).toBe("SUBMITTED");
+    expect(insertEvent).toHaveBeenCalledTimes(1);
+    const passed = insertEvent.mock.calls[0]![0] as {
+      event: { start: Record<string, unknown>; end: Record<string, unknown> };
+    };
+    expect(passed.event.start).toEqual({
+      dateTime: "2026-07-01T09:00:00",
+      timeZone: "America/New_York",
+    });
+    expect(passed.event.end).toEqual({
+      dateTime: "2026-07-01T10:00:00",
+      timeZone: "America/New_York",
+    });
+  });
+
+  it("rejects an offset-less dateTime when no timeZone is supplied (no network call)", async () => {
+    const insertEvent = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Ambiguous",
+      start: "2026-07-01T09:00:00",
+      end: "2026-07-01T10:00:00",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("CALENDAR_EVENT_TIMEZONE_REQUIRED");
+    }
+    expect(insertEvent).not.toHaveBeenCalled();
+  });
+
+  it("rejects start >= end before any network call", async () => {
+    const insertEvent = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Inverted",
+      start: "2026-07-01T16:00:00Z",
+      end: "2026-07-01T15:00:00Z",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("CALENDAR_EVENT_TIME_RANGE_INVALID");
+    }
+    expect(insertEvent).not.toHaveBeenCalled();
+  });
+
+  it("returns FAILED (not a thrown error) when the transport rejects", async () => {
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent: async () => ({ ok: false, status: 403, data: null }),
+    };
+    const connector = new CalendarConnector({ repository: mockRepository(), transport });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Kickoff",
+      start: "2026-07-01T15:00:00Z",
+      end: "2026-07-01T16:00:00Z",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.status).toBe("FAILED");
+  });
+});
+
+describe("CalendarConnector.healthCheck", () => {
+  it("returns ACTION_REQUIRED on a refresh failure and HEALTHY on success", async () => {
+    const failing = new CalendarConnector({
+      refreshProbe: async () =>
+        err({ code: "OAUTH_REFRESH_FAILED", message: "invalid_grant", statusHint: 502 }),
+    });
+    const failingResult = await failing.healthCheck();
+    expect(failingResult.ok).toBe(true);
+    if (failingResult.ok) expect(failingResult.data.state).toBe("ACTION_REQUIRED");
+
+    const healthy = new CalendarConnector({
+      refreshProbe: async () => ok("fresh-access-token"),
+    });
+    const healthyResult = await healthy.healthCheck();
+    expect(healthyResult.ok).toBe(true);
+    if (healthyResult.ok) expect(healthyResult.data.state).toBe("HEALTHY");
+  });
+});
+
+describe("CalendarConnector.capabilities", () => {
+  it("advertises calendar.event reads and calendar.event.create actions", () => {
+    const caps = new CalendarConnector().capabilities();
+    expect(caps.connectorId).toBe("google-calendar");
+    expect(caps.reads).toContain("calendar.event");
+    expect(caps.actions).toContain("calendar.event.create");
+  });
+});

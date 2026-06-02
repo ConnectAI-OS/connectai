@@ -1,0 +1,331 @@
+// Live connector factory: the cobrain analogue of the Stafr server-adapters.ts assembly. Resolves a
+// READY ProviderAccount, reads its credential from the vault by `cred_<id>`, refreshes the Google
+// access token, wires the transports + send fn, and registers both connectors into a registry keyed
+// by connector-id ('gmail', 'google-calendar'). The loop then resolves a Connector by id and never
+// learns which mechanism backs it.
+//
+// This is the only node-only module in the connectors surface: it imports @cobrain/vault +
+// @cobrain/database. It stays framework-free (no Fastify / Next). The Stafr lead/contact/Instagram /
+// dispatchEmail couplings are dropped: a cobrain read query is workspace + account + filter, not
+// lead-channel-shaped.
+//
+// PRIVACY (database rules section 5): the refresh token is read from the vault only, never from the
+// db, and is never logged. The db row holds only the vault credential reference + non-sensitive
+// metadata.
+
+import { z } from "zod";
+import { err, ok, type AppResult } from "@cobrain/result";
+import { prisma, type ExternalProvider } from "@cobrain/database";
+import { readSecret } from "@cobrain/vault";
+import {
+  ConnectorRegistry,
+  type Connector,
+} from "@cobrain/connectors-core";
+import { refreshGoogleAccessToken } from "../oauth/refresh.js";
+import { OAUTH_CONFIG } from "../oauth/platforms.js";
+import { sendGmailMessage } from "../oauth/transport.js";
+import { GmailConnector, type GmailSendFn } from "./gmail-connector.js";
+import { CalendarConnector } from "./calendar-connector.js";
+import { createCalendarTransport } from "./calendar/transport.js";
+import type { GmailSearchTransport } from "../gmail/search.js";
+import type { GmailThreadTransport } from "../gmail/thread.js";
+
+const GOOGLE_API_BASE = "https://gmail.googleapis.com/gmail/v1";
+
+// The vault credential payload shape for a Google OAuth account: a refresh token + the connected
+// mailbox address (the owner's own mailbox, the OAuth-side identity, not a third-party address).
+const GoogleCredentialSecretSchema = z
+  .object({
+    provider: z.enum(["gmail", "google-calendar"]).optional(),
+    refreshToken: z.string().min(1),
+    emailAddress: z.string().min(1).optional(),
+  })
+  .passthrough();
+
+type ResolvedAccount = {
+  workspaceId: string;
+  providerAccountId: string;
+  provider: ExternalProvider;
+  credentialId: string;
+  emailAddress: string;
+  refreshToken: string;
+};
+
+function factoryError(
+  code: string,
+  message: string,
+  statusHint = 400,
+): AppResult<never> {
+  return err({ code, message, statusHint });
+}
+
+// Resolve a READY ProviderAccount + its vault-backed refresh token. The credential is read from the
+// vault by `cred_<id>`; the db is never the source of the plaintext token (database rules section 5).
+async function resolveAccountSecret(args: {
+  workspaceId: string;
+  providerAccountId: string;
+}): Promise<AppResult<ResolvedAccount>> {
+  const account = await prisma.providerAccount.findFirst({
+    where: { id: args.providerAccountId, workspaceId: args.workspaceId },
+    select: {
+      id: true,
+      workspaceId: true,
+      provider: true,
+      status: true,
+      externalAccountId: true,
+      credentialId: true,
+      connection: { select: { credentialId: true } },
+    },
+  });
+  if (!account) {
+    return factoryError(
+      "PROVIDER_ACCOUNT_NOT_FOUND",
+      "Connected account was not found.",
+      404,
+    );
+  }
+  if (account.status !== "READY") {
+    return factoryError(
+      "PROVIDER_ACCOUNT_NOT_READY",
+      "Account needs to be reconnected.",
+      412,
+    );
+  }
+  const credentialId = account.credentialId ?? account.connection.credentialId;
+  if (!credentialId) {
+    return factoryError(
+      "PROVIDER_CREDENTIAL_MISSING",
+      "Account has no credential.",
+      412,
+    );
+  }
+
+  let secret: z.infer<typeof GoogleCredentialSecretSchema>;
+  try {
+    secret = GoogleCredentialSecretSchema.parse(
+      JSON.parse(await readSecret(`cred_${credentialId}`)),
+    );
+  } catch (cause) {
+    return factoryError(
+      "PROVIDER_CREDENTIAL_UNREADABLE",
+      cause instanceof Error ? cause.message : "Could not read credential.",
+      500,
+    );
+  }
+
+  return ok({
+    workspaceId: account.workspaceId,
+    providerAccountId: account.id,
+    provider: account.provider,
+    credentialId,
+    emailAddress: secret.emailAddress ?? account.externalAccountId,
+    refreshToken: secret.refreshToken,
+  });
+}
+
+// A repository whose access-token getter refreshes a fresh Google access token from the vault-held
+// refresh token at call time (Google tokens are short-lived; we never cache one). This is the
+// (workspaceId, providerAccountId) access port the lifted Gmail / Calendar mechanics consume.
+function buildRepository(resolved: ResolvedAccount, fetcher: typeof fetch) {
+  const accessToken = async (): Promise<AppResult<string>> => {
+    const refreshed = await refreshGoogleAccessToken({
+      provider: resolved.provider === "GMAIL" ? "gmail" : "google-calendar",
+      refreshToken: resolved.refreshToken,
+      fetcher,
+    });
+    if (!refreshed.ok) return refreshed;
+    return ok(refreshed.data.accessToken);
+  };
+
+  return {
+    async getAccountAccessToken(): Promise<AppResult<string>> {
+      return accessToken();
+    },
+    async getAccountEmailAddress(): Promise<AppResult<string>> {
+      return ok(resolved.emailAddress);
+    },
+    async getReplyContext(replyArgs: {
+      externalConversationId: string;
+    }): Promise<
+      AppResult<{
+        refreshToken: string;
+        credentialId: string;
+        from: string;
+        to: string;
+        subject: string | null;
+        inReplyTo: string | null;
+        references: string | null;
+      }>
+    > {
+      // Reply context is metadata-only: the send fn re-refreshes from the vault refresh token. The
+      // `to` is the account mailbox by default (the live recipient comes from the action when a new
+      // conversation is started); subject / threading headers are resolved live by the caller.
+      void replyArgs;
+      return ok({
+        refreshToken: resolved.refreshToken,
+        credentialId: resolved.credentialId,
+        from: resolved.emailAddress,
+        to: resolved.emailAddress,
+        subject: null,
+        inReplyTo: null,
+        references: null,
+      });
+    },
+    async getNewConversationContext(newArgs: {
+      to: string;
+    }): Promise<
+      AppResult<{
+        refreshToken: string;
+        credentialId: string;
+        from: string;
+        to: string;
+      }>
+    > {
+      return ok({
+        refreshToken: resolved.refreshToken,
+        credentialId: resolved.credentialId,
+        from: resolved.emailAddress,
+        to: newArgs.to,
+      });
+    },
+  };
+}
+
+// Gmail search + thread fetch transports over the Gmail REST API. Ported from the Stafr
+// gmail*Transport: a thin { ok, status, data } fetch wrapper the lifted mechanics consume.
+function buildGmailTransports(fetcher: typeof fetch): {
+  searchTransport: GmailSearchTransport;
+  threadTransport: GmailThreadTransport;
+} {
+  const apiBase = process.env["GMAIL_API_URL"] ?? GOOGLE_API_BASE;
+
+  const fetchThread = async (input: {
+    accessToken: string;
+    threadId: string;
+  }) => {
+    const response = await fetcher(
+      `${apiBase}/users/me/threads/${encodeURIComponent(input.threadId)}?format=full`,
+      {
+        headers: {
+          authorization: `Bearer ${input.accessToken}`,
+          accept: "application/json",
+        },
+      },
+    );
+    const data = await response.json().catch(() => null);
+    return { ok: response.ok, status: response.status, data };
+  };
+
+  const searchTransport: GmailSearchTransport = {
+    async searchThreads(input) {
+      const url = new URL(`${apiBase}/users/me/threads`);
+      url.searchParams.set("q", input.query);
+      const response = await fetcher(url.toString(), {
+        headers: {
+          authorization: `Bearer ${input.accessToken}`,
+          accept: "application/json",
+        },
+      });
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data };
+    },
+    fetchThread,
+  };
+
+  const threadTransport: GmailThreadTransport = {
+    fetchThread,
+    async markThreadRead() {
+      // markRead is intentionally out of the Connector contract (webhook/F-later concern). Surface a
+      // benign no-op so the lifted thread mechanics type-check without a network call.
+      return { ok: true, status: 200, data: null };
+    },
+  };
+
+  return { searchTransport, threadTransport };
+}
+
+export type ServerConnectorsResult = {
+  registry: ConnectorRegistry;
+  gmail: Connector;
+  calendar: Connector;
+};
+
+// LOAD-BEARING INVARIANT (if-3): buildServerConnectors resolves ONE ProviderAccount row and wires
+// both the Gmail and Calendar connectors from it. The Calendar refresh derives its provider from
+// that single row, so a GMAIL-provider account refreshes Calendar tokens through the *gmail* OAuth
+// config. That is only correct because the gmail and google-calendar platform configs share one
+// Google OAuth client: same token URL and same client id/secret env vars (a single consent covers
+// both surfaces, platforms.ts). This asserts that invariant at wire time so a future per-provider
+// divergence (a distinct Calendar token URL or client) fails LOUDLY here instead of silently
+// refreshing Calendar against the wrong provider. A connectors-core test pins the same assumption.
+export function assertSharedGoogleOAuthClient(): void {
+  const gmail = OAUTH_CONFIG.gmail;
+  const calendar = OAUTH_CONFIG["google-calendar"];
+  const sameClient =
+    gmail.tokenUrl === calendar.tokenUrl &&
+    gmail.clientIdEnv === calendar.clientIdEnv &&
+    gmail.clientSecretEnv === calendar.clientSecretEnv &&
+    gmail.tokenUrlEnv === calendar.tokenUrlEnv;
+  if (!sameClient) {
+    throw new Error(
+      "Gmail and Calendar OAuth configs no longer share one Google client (token URL / client id / client secret diverged). " +
+        "buildServerConnectors refreshes both connectors from a single resolved account and relies on this shared client; " +
+        "wire an explicit per-connector provider before allowing them to diverge.",
+    );
+  }
+}
+
+// Assemble + register both connectors for a workspace account. The same Google credential drives
+// both surfaces (one consent covers Gmail + Calendar), so this resolves the account once and wires
+// both. Pass an existing registry to register into it, or omit to get a fresh one.
+export async function buildServerConnectors(args: {
+  workspaceId: string;
+  providerAccountId: string;
+  registry?: ConnectorRegistry;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<ServerConnectorsResult>> {
+  // Fail loudly if the shared-Google-client invariant the dual-wire relies on ever breaks (if-3).
+  assertSharedGoogleOAuthClient();
+
+  const fetcher = args.fetcher ?? fetch;
+  const resolved = await resolveAccountSecret({
+    workspaceId: args.workspaceId,
+    providerAccountId: args.providerAccountId,
+  });
+  if (!resolved.ok) return resolved;
+
+  const repository = buildRepository(resolved.data, fetcher);
+  const { searchTransport, threadTransport } = buildGmailTransports(fetcher);
+
+  const send: GmailSendFn = (input) => sendGmailMessage({ ...input, fetcher });
+
+  const refreshProbe = async (): Promise<AppResult<string>> => {
+    const refreshed = await refreshGoogleAccessToken({
+      provider: resolved.data.provider === "GMAIL" ? "gmail" : "google-calendar",
+      refreshToken: resolved.data.refreshToken,
+      fetcher,
+    });
+    if (!refreshed.ok) return refreshed;
+    return ok(refreshed.data.accessToken);
+  };
+
+  const gmail = new GmailConnector({
+    repository,
+    searchTransport,
+    threadTransport,
+    send,
+    refreshProbe,
+  });
+
+  const calendar = new CalendarConnector({
+    repository,
+    transport: createCalendarTransport(fetcher),
+    refreshProbe,
+  });
+
+  const registry = args.registry ?? new ConnectorRegistry();
+  registry.register("gmail", gmail);
+  registry.register("google-calendar", calendar);
+
+  return ok({ registry, gmail, calendar });
+}
