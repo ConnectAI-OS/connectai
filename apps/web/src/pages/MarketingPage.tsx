@@ -482,7 +482,11 @@ export default function MarketingPage() {
         <div className="marketing-wrap">
           <div className="marketing-section-head wide">
             <span className="marketing-kicker">Thesis</span>
-            <h2>Most companies still run like a Roman legion. CoBrain turns them into learning loops.</h2>
+            <h2>
+              Most companies still run like a Roman legion
+              <span className="marketing-inline-image" aria-hidden="true" />
+              CoBrain turns them into learning loops.
+            </h2>
             <p>
               Orders move down, information moves up, and people become the
               routing layer. CoBrain replaces that old machine with governed

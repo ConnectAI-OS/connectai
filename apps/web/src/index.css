@@ -1885,14 +1885,30 @@ button:disabled {
 }
 
 .marketing-section-head.wide {
-  max-width: 780px;
+  max-width: 900px;
 }
 
 .marketing-section-head h2,
 .marketing-price-card h2 {
   margin-top: 12px;
-  font-size: clamp(1.7rem, 3.1vw, 3rem);
+  font-size: clamp(1.7rem, 2.85vw, 2.9rem);
   line-height: 1;
+}
+
+.marketing-inline-image {
+  display: inline-block;
+  width: clamp(58px, 7vw, 110px);
+  height: clamp(28px, 3.6vw, 44px);
+  margin: 0 0.18em;
+  border: 1px solid color-mix(in srgb, var(--gold) 34%, var(--line));
+  border-radius: var(--radius-full);
+  background:
+    linear-gradient(90deg, rgba(16, 20, 15, 0.2), rgba(16, 20, 15, 0.62)),
+    url("https://picsum.photos/seed/roman-formation/320/160");
+  background-position: center;
+  background-size: cover;
+  filter: grayscale(1) contrast(1.15) saturate(0.72);
+  transform: translateY(0.1em);
 }
 
 .marketing-section-head p,
@@ -1921,21 +1937,26 @@ button:disabled {
   grid-auto-flow: dense;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0;
-  margin-top: 30px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  overflow: hidden;
+  margin-top: 34px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .marketing-thesis-card {
-  min-height: 160px;
-  padding: 18px;
+  min-height: 0;
+  padding: 24px 24px 26px 0;
   border-right: 1px solid var(--line);
-  background: var(--panel);
+  background: transparent;
 }
 
 .marketing-thesis-card:last-child {
   border-right: none;
+  padding-right: 0;
+  padding-left: 24px;
+}
+
+.marketing-thesis-card:nth-child(2) {
+  padding-left: 24px;
 }
 
 .marketing-thesis-card h3,
@@ -1966,49 +1987,72 @@ button:disabled {
 
 .marketing-loop-list {
   display: grid;
-  gap: 10px;
-  padding-block: 2px;
-  perspective: 900px;
+  gap: 0;
+  padding-block: 0;
+  border-top: 1px solid rgba(243, 241, 232, 0.16);
+  border-bottom: 1px solid rgba(243, 241, 232, 0.16);
+  perspective: none;
 }
 
 .marketing-loop-row {
   position: relative;
   z-index: var(--loop-z, 1);
   display: grid;
-  grid-template-columns: 54px 1fr;
-  gap: 16px;
+  grid-template-columns: 62px 1fr;
+  gap: 18px;
   align-items: start;
-  padding: 16px 18px;
-  border: 1px solid rgba(243, 241, 232, 0.14);
-  border-radius: 16px;
+  padding: 20px 0;
+  border: 0;
+  border-bottom: 1px solid rgba(243, 241, 232, 0.12);
+  border-radius: 0;
   color: inherit;
-  background: color-mix(in srgb, #0e120d 92%, #f3f1e8 8%);
-  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16);
+  background: transparent;
+  box-shadow: none;
   cursor: pointer;
-  transform: translate3d(var(--loop-shift-x, 0), var(--loop-shift-y, 0), 0)
-    rotate(var(--loop-rotate, 0deg));
+  transform: translate3d(0, var(--loop-shift-y, 0), 0);
   transition:
     transform var(--dur-slow) var(--ease-out),
     padding var(--dur-slow) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out),
     background var(--dur-base) var(--ease-out),
-    box-shadow var(--dur-slow) var(--ease-out),
     opacity var(--dur-base) var(--ease-out);
+}
+
+.marketing-loop-row:last-child {
+  border-bottom: 0;
+}
+
+.marketing-loop-row::before {
+  position: absolute;
+  top: 18px;
+  bottom: 18px;
+  left: -18px;
+  width: 2px;
+  background: linear-gradient(180deg, #7fd0b6, var(--gold));
+  opacity: 0;
+  transform: scaleY(0.35);
+  transform-origin: top;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    transform var(--dur-slow) var(--ease-out);
+  content: "";
 }
 
 .marketing-loop-row:hover,
 .marketing-loop-row:focus-visible,
 .marketing-loop-row.is-active {
-  border-color: rgba(127, 208, 182, 0.5);
-  background:
-    linear-gradient(135deg, rgba(63, 155, 130, 0.2), rgba(224, 184, 96, 0.08) 48%, transparent 86%),
-    #10140f;
-  box-shadow: 0 22px 58px rgba(0, 0, 0, 0.3);
+  background: linear-gradient(90deg, rgba(63, 155, 130, 0.14), transparent 64%);
 }
 
 .marketing-loop-row.is-active {
-  padding: 20px 20px 18px;
-  transform: translate3d(0, 0, 0) rotate(0deg) scale(1.02);
+  padding: 26px 0;
+  transform: translate3d(0, 0, 0);
+}
+
+.marketing-loop-row:hover::before,
+.marketing-loop-row:focus-visible::before,
+.marketing-loop-row.is-active::before {
+  opacity: 1;
+  transform: scaleY(1);
 }
 
 .marketing-loop-list:hover .marketing-loop-row:not(.is-active) {
@@ -2028,7 +2072,7 @@ button:disabled {
 
 .marketing-loop-copy > p {
   margin: 7px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.5;
 }
 
@@ -2092,34 +2136,50 @@ button:disabled {
 
 .marketing-product-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.95fr);
+  grid-template-columns: minmax(0, 1.18fr) minmax(340px, 0.82fr);
   gap: clamp(28px, 5vw, 60px);
   align-items: center;
 }
 
 .marketing-product-stack {
-  display: grid;
+  display: flex;
   grid-auto-flow: dense;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 12px;
+  min-height: 320px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
 }
 
 .marketing-product-card {
-  grid-column: span 6;
-  min-height: 150px;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  background: var(--panel);
-  box-shadow: var(--shadow-panel);
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 24px 18px;
+  border: 0;
+  border-right: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  transition:
+    flex var(--dur-slow) var(--ease-out),
+    background var(--dur-base) var(--ease-out);
 }
 
 .marketing-product-card.large {
-  grid-column: span 12;
-  min-height: 180px;
+  flex: 1.35 1 0;
+  min-height: 0;
   background:
-    radial-gradient(circle at 86% 16%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 18rem),
-    var(--panel);
+    radial-gradient(circle at 86% 16%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 18rem),
+    transparent;
+}
+
+.marketing-product-card:last-child {
+  border-right: 0;
+}
+
+.marketing-product-card:hover,
+.marketing-product-card:focus-within {
+  flex: 1.85 1 0;
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
 }
 
 .marketing-product-card span {
@@ -2157,7 +2217,7 @@ button:disabled {
 .marketing-learning-line {
   width: 100%;
   height: 1px;
-  margin: 32px 0 16px;
+  margin: 34px 0 0;
   background: linear-gradient(90deg, transparent, #7fd0b6, var(--gold), transparent);
   transform: scaleX(0.15);
   transform-origin: left;
@@ -2167,17 +2227,42 @@ button:disabled {
   position: relative;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid rgba(243, 241, 232, 0.14);
-  border-radius: 18px;
-  background: rgba(243, 241, 232, 0.12);
+  gap: 0;
+  overflow: visible;
+  border-bottom: 1px solid rgba(243, 241, 232, 0.14);
+  border-radius: 0;
+  background: transparent;
 }
 
 .marketing-learning-step {
-  min-height: 175px;
-  padding: 18px;
+  position: relative;
+  min-height: 0;
+  padding: 24px 24px 30px 0;
+  border-right: 1px solid rgba(243, 241, 232, 0.14);
+  background: transparent;
+}
+
+.marketing-learning-step:last-child {
+  border-right: 0;
+  padding-right: 0;
+  padding-left: 24px;
+}
+
+.marketing-learning-step:nth-child(2) {
+  padding-left: 24px;
+}
+
+.marketing-learning-step::before {
+  position: absolute;
+  top: -5px;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  border: 1px solid #7fd0b6;
+  border-radius: 50%;
   background: #0e120d;
+  box-shadow: 0 0 22px rgba(127, 208, 182, 0.5);
+  content: "";
 }
 
 .marketing-learning-step span {
@@ -2207,39 +2292,51 @@ button:disabled {
   position: relative;
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
+  gap: 0;
+  margin-top: 26px;
+  border-top: 1px solid rgba(243, 241, 232, 0.14);
+  border-bottom: 1px solid rgba(243, 241, 232, 0.14);
 }
 
 .marketing-ledger-rail span {
   display: inline-flex;
   align-items: center;
-  min-height: 34px;
-  padding: 0 12px;
-  border: 1px solid rgba(243, 241, 232, 0.16);
-  border-radius: var(--radius-full);
+  min-height: 44px;
+  padding: 0 16px;
+  border-right: 1px solid rgba(243, 241, 232, 0.14);
+  border-radius: 0;
   color: rgba(243, 241, 232, 0.72);
-  background: rgba(243, 241, 232, 0.06);
+  background: transparent;
   font-family: var(--font-mono);
   font-size: 10px;
   text-transform: uppercase;
 }
 
+.marketing-ledger-rail span:last-child {
+  border-right: 0;
+}
+
 .marketing-trust-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 1px;
+  gap: 0;
   margin-top: 34px;
-  overflow: hidden;
-  border: 1px solid rgba(243, 241, 232, 0.14);
-  border-radius: 18px;
-  background: rgba(243, 241, 232, 0.12);
+  overflow: visible;
+  border-top: 1px solid rgba(243, 241, 232, 0.14);
+  border-bottom: 1px solid rgba(243, 241, 232, 0.14);
+  border-radius: 0;
+  background: transparent;
 }
 
 .marketing-trust-card {
-  min-height: 165px;
-  padding: 18px;
-  background: #0e120d;
+  min-height: 0;
+  padding: 24px 18px;
+  border-right: 1px solid rgba(243, 241, 232, 0.14);
+  background: transparent;
+}
+
+.marketing-trust-card:last-child {
+  border-right: 0;
 }
 
 .marketing-trust-card svg {
@@ -2251,6 +2348,9 @@ button:disabled {
 
 .marketing-pricing {
   padding: clamp(42px, 5.8vw, 76px) 0;
+  background:
+    radial-gradient(circle at 74% 50%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 28rem),
+    #0e120d;
 }
 
 .marketing-price-card {
@@ -2259,16 +2359,16 @@ button:disabled {
   grid-template-columns: minmax(0, 0.92fr) minmax(360px, 1.08fr);
   gap: clamp(24px, 4.5vw, 54px);
   align-items: center;
-  overflow: hidden;
+  overflow: visible;
   padding: clamp(28px, 5vw, 52px);
-  border: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
-  border-radius: 28px;
+  border-top: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, var(--line));
+  border-radius: 0;
   background:
-    radial-gradient(circle at 84% 50%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 28rem),
-    radial-gradient(circle at 56% 92%, color-mix(in srgb, var(--gold) 20%, transparent), transparent 24rem),
-    #0e120d;
+    radial-gradient(circle at 84% 50%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 28rem),
+    radial-gradient(circle at 56% 92%, color-mix(in srgb, var(--gold) 12%, transparent), transparent 24rem);
   color: #f3f1e8;
-  box-shadow: var(--shadow-pop);
+  box-shadow: none;
 }
 
 .marketing-price-content {
@@ -2459,19 +2559,11 @@ button:disabled {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .marketing-thesis-card:hover,
-  .marketing-product-card:hover,
-  .marketing-learning-step:hover,
-  .marketing-trust-card:hover {
-    transform: translateY(-3px);
-  }
-
   .marketing-thesis-card,
   .marketing-product-card,
   .marketing-learning-step,
   .marketing-trust-card {
     transition:
-      transform var(--dur-base) var(--ease-out),
       border-color var(--dur-base) var(--ease-out),
       background var(--dur-base) var(--ease-out);
   }
@@ -2549,6 +2641,12 @@ button:disabled {
   .marketing-thesis-card {
     border-right: none;
     border-bottom: 1px solid var(--line);
+    padding: 22px 0;
+  }
+
+  .marketing-thesis-card:nth-child(2),
+  .marketing-thesis-card:last-child {
+    padding-left: 0;
   }
 
   .marketing-thesis-card:last-child {
@@ -2564,7 +2662,22 @@ button:disabled {
 
   .marketing-product-card,
   .marketing-product-card.large {
-    grid-column: span 12;
+    flex: 1 1 auto;
+  }
+
+  .marketing-product-stack {
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .marketing-product-card {
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 22px 0;
+  }
+
+  .marketing-product-card:last-child {
+    border-bottom: 0;
   }
 
   .marketing-loop-row,
@@ -2678,6 +2791,33 @@ button:disabled {
   .marketing-brain-visual {
     min-height: 490px;
     border-radius: 20px;
+  }
+
+  .marketing-inline-image {
+    width: 64px;
+    height: 28px;
+  }
+
+  .marketing-learning-step,
+  .marketing-learning-step:nth-child(2),
+  .marketing-learning-step:last-child,
+  .marketing-trust-card {
+    padding: 22px 0;
+  }
+
+  .marketing-learning-step,
+  .marketing-trust-card {
+    border-right: 0;
+    border-bottom: 1px solid rgba(243, 241, 232, 0.14);
+  }
+
+  .marketing-learning-step:last-child,
+  .marketing-trust-card:last-child {
+    border-bottom: 0;
+  }
+
+  .marketing-learning-step::before {
+    top: -6px;
   }
 
   .marketing-brain-visual::before {
