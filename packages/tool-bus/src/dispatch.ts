@@ -17,18 +17,22 @@
 // `setLedgerPort` is the F7 seam to swap in the hashed ActionLedgerEntry
 // writer at boot. Re-binding rebuilds the composed pipeline.
 
+import { z } from "zod";
 import { err, type AppResult } from "@cobrain/result";
 import { pipeline, type ToolCallEnvelope, type ToolHandler } from "./pipeline.js";
 import { withWorkspaceAuth } from "./stages/auth.js";
 import { withApprovalGate } from "./stages/approval.js";
 import { makeWithAudit } from "./stages/audit.js";
 import { withToolExecution } from "./stages/execute.js";
+import { getInternalToolMetadata } from "./registry.js";
 import {
   InMemoryLedgerPort,
   type LedgerPort,
 } from "./ports/ledger.js";
 
 export const RUNTIME_ERROR_DISPATCH_INFRA = "DISPATCH_INFRA_FAILURE";
+/** A schema-invalid model input surfaced at the dispatch boundary (trivial path). */
+export const RUNTIME_ERROR_INVALID_TOOL_INPUT = "INVALID_TOOL_INPUT";
 
 /** The F6 default ledger port (in-memory). F7 swaps via setLedgerPort. */
 let activeLedgerPort: LedgerPort = new InMemoryLedgerPort();
@@ -69,6 +73,45 @@ export function getLedgerPort(): LedgerPort {
 }
 
 /**
+ * Validate + strip the model-facing `input` against the registered tool's zod
+ * `inputSchema` BEFORE it enters the pipeline. This is the single chokepoint
+ * that makes the audit-stage "already schema-stripped" comment TRUE on EVERY
+ * dispatch path (tb-2): the composite path (compile.ts) already parses, and now
+ * the trivial path (dispatchQueryTool -> here) does too. Parsing here:
+ *   - applies zod `.default(...)` (so `query_facts` `limit` becomes 50 instead
+ *     of arriving `undefined` = an unbounded read);
+ *   - STRIPS unknown keys (z.object strips by default; the registry already
+ *     rejected open/passthrough/record schemas, so the strip is total).
+ *
+ * SCOPE-SAFE (SR-1): the out-of-band `workspaceId` / `as_of` clock / asOfClock
+ * live on the ENVELOPE + runCtx, NEVER in `input`. The registry's
+ * ForbiddenSchemaFieldError guard structurally bars them from any inputSchema,
+ * so parsing `input` against the model-facing schema cannot touch them.
+ *
+ * Tools with no `inputSchema` (or an unregistered name) pass through unchanged:
+ * a schema-less tool is never surfaced to the model and has nothing to
+ * default/strip, and an unregistered name is rejected downstream by auth with
+ * TOOL_NOT_REGISTERED (preserving that precise code + the no-ledger-row gate).
+ */
+function validateAndStripInput(
+  envelope: ToolCallEnvelope,
+): AppResult<ToolCallEnvelope> {
+  const meta = getInternalToolMetadata(envelope.toolName);
+  if (!meta || !meta.inputSchema) {
+    return { ok: true, data: envelope };
+  }
+  const parsed = z.object(meta.inputSchema).safeParse(envelope.input);
+  if (!parsed.success) {
+    return err({
+      code: RUNTIME_ERROR_INVALID_TOOL_INPUT,
+      message: `${envelope.toolName}: ${parsed.error.message}`,
+      statusHint: 400,
+    });
+  }
+  return { ok: true, data: { ...envelope, input: parsed.data } };
+}
+
+/**
  * The single legal entry point for tool invocations. Every model-visible
  * tool's `execute` (built by compile.ts) and every direct query-layer call
  * routes through here. Returns AppResult at the boundary; a thrown error
@@ -78,7 +121,12 @@ export async function dispatchToolCall(
   envelope: ToolCallEnvelope,
 ): Promise<AppResult<unknown>> {
   try {
-    return await composedDispatch(envelope);
+    // Parse + strip the model input against the registered schema FIRST so the
+    // bounded default lands and unknown keys are dropped on EVERY path (the
+    // trivial dispatchQueryTool path, not just the compiled toolset).
+    const validated = validateAndStripInput(envelope);
+    if (!validated.ok) return validated;
+    return await composedDispatch(validated.data);
   } catch (e) {
     return err({
       code: RUNTIME_ERROR_DISPATCH_INFRA,
