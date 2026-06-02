@@ -7,3 +7,7 @@ export type HealthStatus = { "service": "cobrain-api"; "status": "ok"; };
 
 export type Workspace = { "id": string; "name": string; "createdAt": string; };
 
+export type AuthOk = { "ok": true; };
+
+export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
+
