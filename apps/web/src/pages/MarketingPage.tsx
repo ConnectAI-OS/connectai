@@ -352,11 +352,22 @@ export default function MarketingPage() {
           >
             <div className="marketing-ingest-label">Context in</div>
             <svg className="marketing-ingest-lines" viewBox="0 0 560 520" fill="none" aria-hidden="true">
-              <path className="flow-path path-gmail" d="M150 94 C 218 98, 278 144, 338 212" />
-              <path className="flow-path path-calendar" d="M150 145 C 224 150, 286 176, 342 220" />
-              <path className="flow-path path-slack" d="M150 196 C 230 198, 294 214, 346 230" />
-              <path className="flow-path path-granola" d="M150 247 C 226 258, 288 250, 346 238" />
-              <path className="flow-path path-drive" d="M150 298 C 222 306, 288 276, 348 246" />
+              <defs>
+                <linearGradient id="contextPath" x1="136" y1="120" x2="356" y2="238" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#7fd0b6" stopOpacity="0.16" />
+                  <stop offset="0.62" stopColor="#7fd0b6" stopOpacity="0.72" />
+                  <stop offset="1" stopColor="#f3f1e8" stopOpacity="0.5" />
+                </linearGradient>
+                <linearGradient id="decisionPath" x1="370" y1="282" x2="458" y2="398" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#7fd0b6" stopOpacity="0.8" />
+                  <stop offset="1" stopColor="#e0b860" stopOpacity="0.9" />
+                </linearGradient>
+              </defs>
+              <path className="flow-path path-gmail" d="M154 96 C 214 102, 274 146, 336 212" />
+              <path className="flow-path path-calendar" d="M154 145 C 222 149, 286 176, 342 220" />
+              <path className="flow-path path-slack" d="M154 194 C 228 198, 294 214, 348 230" />
+              <path className="flow-path path-granola" d="M154 244 C 226 256, 288 250, 348 240" />
+              <path className="flow-path path-drive" d="M154 294 C 220 304, 286 276, 350 248" />
               <path className="flow-path path-signal" d="M374 282 C 394 324, 424 358, 448 398" />
             </svg>
             <div className="marketing-source-map">

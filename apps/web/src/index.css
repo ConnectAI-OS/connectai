@@ -1522,33 +1522,56 @@ button:disabled {
 
 .marketing-brain-visual {
   position: relative;
-  min-height: 400px;
+  isolation: isolate;
+  min-height: 424px;
   border: 1px solid var(--line);
-  border-radius: 28px;
+  border-radius: 24px;
   background:
-    radial-gradient(circle at 50% 48%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 14rem),
-    radial-gradient(circle at 76% 12%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 16rem),
+    linear-gradient(135deg, rgba(243, 241, 232, 0.055), transparent 38%),
+    radial-gradient(ellipse at 60% 42%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 15rem),
+    radial-gradient(ellipse at 82% 14%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 15rem),
     color-mix(in srgb, var(--panel) 88%, transparent);
-  box-shadow: var(--shadow-pop);
   overflow: hidden;
+  box-shadow:
+    0 0 0 1px rgba(243, 241, 232, 0.04) inset,
+    0 26px 90px rgba(0, 0, 0, 0.42);
 }
 
 .marketing-brain-visual::before {
   position: absolute;
-  top: 44px;
-  right: 38px;
-  bottom: 112px;
-  left: 150px;
-  border: 1px dashed color-mix(in srgb, var(--accent) 38%, transparent);
-  border-radius: 50%;
-  opacity: 0.58;
+  top: 46px;
+  right: 42px;
+  bottom: 128px;
+  left: 178px;
+  z-index: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 46% 54% 48% 52%;
+  box-shadow:
+    inset 0 0 48px rgba(127, 208, 182, 0.08),
+    0 0 70px rgba(127, 208, 182, 0.08);
+  opacity: 0.82;
+  transform: rotate(-7deg);
+  content: "";
+}
+
+.marketing-brain-visual::after {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(243, 241, 232, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(243, 241, 232, 0.035) 1px, transparent 1px);
+  background-size: 54px 54px;
+  mask-image: radial-gradient(ellipse at 63% 42%, #000 0, #000 38%, transparent 72%);
+  opacity: 0.5;
   content: "";
 }
 
 .marketing-ingest-label {
   position: absolute;
-  top: 20px;
-  left: 22px;
+  top: 22px;
+  left: 24px;
   z-index: 3;
   color: var(--accent-ink);
   font-family: var(--font-mono);
@@ -1561,64 +1584,84 @@ button:disabled {
 .marketing-ingest-lines {
   position: absolute;
   inset: 0;
+  z-index: 1;
   width: 100%;
   height: 100%;
   overflow: visible;
 }
 
 .flow-path {
-  stroke: rgba(127, 208, 182, 0.48);
-  stroke-width: 1.5;
+  stroke: url("#contextPath");
+  stroke-width: 1.35;
   stroke-linecap: round;
-  stroke-dasharray: 10 12;
-  filter: drop-shadow(0 0 8px rgba(127, 208, 182, 0.34));
-  animation: marketing-network-flow 4.2s linear infinite;
+  stroke-dasharray: 7 12;
+  opacity: 0.88;
+  filter: drop-shadow(0 0 7px rgba(127, 208, 182, 0.28));
+  animation: marketing-network-flow 3.9s linear infinite;
 }
 
 .path-signal {
-  stroke: color-mix(in srgb, var(--gold) 78%, var(--accent));
-  stroke-width: 1.8;
-  stroke-dasharray: 7 9;
+  stroke: url("#decisionPath");
+  stroke-width: 1.75;
+  stroke-dasharray: 6 9;
   filter: drop-shadow(0 0 8px rgba(224, 184, 96, 0.32));
+}
+
+.path-gmail {
+  animation-duration: 3.8s;
 }
 
 .path-calendar,
 .path-granola {
-  animation-duration: 5.2s;
+  animation-duration: 4.9s;
 }
 
 .path-slack,
 .path-drive {
-  animation-duration: 4.8s;
+  animation-duration: 4.5s;
 }
 
 .marketing-source-map {
   position: absolute;
-  top: 48px;
-  bottom: 112px;
-  left: 22px;
+  top: 58px;
+  bottom: 124px;
+  left: 24px;
   z-index: 5;
   display: grid;
   align-content: start;
-  gap: 6px;
-  width: 142px;
+  gap: 8px;
+  width: 156px;
 }
 
 .source-node {
+  --source-color: #7fd0b6;
   position: relative;
   display: inline-flex;
-  gap: 8px;
+  gap: 9px;
   align-items: center;
-  min-height: 32px;
-  padding: 5px 9px 5px 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
+  min-height: 38px;
+  padding: 7px 10px 7px 9px;
+  border: 1px solid color-mix(in srgb, var(--source-color) 32%, var(--line));
+  border-radius: 14px;
   color: var(--fg);
-  background: color-mix(in srgb, var(--panel) 82%, transparent);
-  backdrop-filter: blur(8px);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--source-color) 10%, transparent), transparent 58%),
+    color-mix(in srgb, var(--panel) 86%, transparent);
+  backdrop-filter: blur(10px);
   font-size: 10px;
   font-weight: 700;
-  box-shadow: var(--shadow-panel);
+  box-shadow:
+    0 0 0 1px rgba(243, 241, 232, 0.035) inset,
+    0 12px 26px rgba(0, 0, 0, 0.24);
+}
+
+.source-node::before {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--source-color);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--source-color) 72%, transparent);
+  content: "";
 }
 
 .marketing-source-map .source-node {
@@ -1627,9 +1670,9 @@ button:disabled {
 }
 
 .source-node svg {
-  width: 14px;
-  height: 14px;
-  color: var(--accent-ink);
+  width: 15px;
+  height: 15px;
+  color: color-mix(in srgb, var(--source-color) 88%, #fff);
 }
 
 .source-node small {
@@ -1643,29 +1686,34 @@ button:disabled {
 }
 
 .source-gmail {
+  --source-color: #7fd0b6;
   top: auto;
   left: auto;
 }
 
 .source-calendar {
+  --source-color: #e0b860;
   top: auto;
   right: auto;
   animation-delay: 0.6s;
 }
 
 .source-slack {
+  --source-color: #6f8fd6;
   top: auto;
   right: auto;
   animation-delay: 1.2s;
 }
 
 .source-granola {
+  --source-color: #cf7350;
   right: auto;
   bottom: auto;
   animation-delay: 1.8s;
 }
 
 .source-drive {
+  --source-color: #b98cff;
   bottom: auto;
   left: auto;
   animation-delay: 2.4s;
@@ -1673,13 +1721,14 @@ button:disabled {
 
 .marketing-brain-core {
   position: absolute;
-  top: 42%;
-  left: 63%;
-  width: min(230px, 48%);
+  top: 41%;
+  left: 65%;
+  z-index: 2;
+  width: min(246px, 50%);
   aspect-ratio: 1.28;
   text-align: center;
   transform: translate(-50%, -50%);
-  filter: drop-shadow(0 0 70px color-mix(in srgb, var(--accent) 30%, transparent));
+  filter: drop-shadow(0 0 78px color-mix(in srgb, var(--accent) 32%, transparent));
 }
 
 .marketing-brain-core::before,
@@ -1689,7 +1738,7 @@ button:disabled {
   z-index: -1;
   border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
   border-radius: 52% 48% 44% 48%;
-  animation: marketing-core-ring 3.2s var(--ease-out) infinite;
+  animation: marketing-core-ring 3.8s var(--ease-out) infinite;
   content: "";
 }
 
@@ -1707,9 +1756,11 @@ button:disabled {
 
 .brain-outline {
   fill: url("#brainFill");
-  stroke: color-mix(in srgb, var(--accent) 54%, var(--fg));
-  stroke-width: 2.2;
-  filter: drop-shadow(0 0 22px rgba(127, 208, 182, 0.3));
+  stroke: color-mix(in srgb, var(--accent) 62%, var(--fg));
+  stroke-width: 2;
+  filter:
+    drop-shadow(0 0 20px rgba(127, 208, 182, 0.26))
+    drop-shadow(0 18px 28px rgba(0, 0, 0, 0.28));
 }
 
 .brain-midline,
@@ -1727,7 +1778,7 @@ button:disabled {
 
 .brain-synapse {
   fill: #7fd0b6;
-  filter: drop-shadow(0 0 8px rgba(127, 208, 182, 0.95));
+  filter: drop-shadow(0 0 10px rgba(127, 208, 182, 0.95));
 }
 
 .marketing-brain-caption {
@@ -1738,6 +1789,7 @@ button:disabled {
   width: 150px;
   gap: 3px;
   transform: translate(-50%, -48%);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.58);
 }
 
 .marketing-brain-caption strong {
@@ -1756,21 +1808,33 @@ button:disabled {
 
 .marketing-decision-card {
   position: absolute;
-  right: 18px;
-  bottom: 18px;
-  left: 18px;
+  right: 20px;
+  bottom: 20px;
+  left: 20px;
   z-index: 4;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 16px;
   align-items: center;
-  padding: 12px;
+  padding: 14px;
   border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-  border-radius: 18px;
+  border-radius: 16px;
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 14%, transparent), transparent 52%),
-    color-mix(in srgb, var(--panel) 92%, #000 8%);
-  box-shadow: var(--shadow-pop);
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 18%, transparent), transparent 52%),
+    color-mix(in srgb, var(--panel) 94%, #000 8%);
+  box-shadow:
+    0 0 0 1px rgba(243, 241, 232, 0.04) inset,
+    0 24px 58px rgba(0, 0, 0, 0.34);
+}
+
+.marketing-decision-card::before {
+  position: absolute;
+  top: -1px;
+  right: 18px;
+  left: 18px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(127, 208, 182, 0.75), rgba(224, 184, 96, 0.58), transparent);
+  content: "";
 }
 
 .marketing-decision-label {
