@@ -19,6 +19,7 @@ type ThemeMode = 'dark' | 'light';
 type SignalKind = 'single' | 'batch';
 type SignalRisk = 'high' | 'review';
 type LearningState = 'pending' | 'accepted' | 'denied';
+type BrainArea = 'Policy' | 'Entity' | 'Voice' | 'Playbook';
 
 type SourceEvidence = {
   name: string;
@@ -44,7 +45,7 @@ type Signal = {
 
 type LearningDiff = {
   id: string;
-  area: 'Voice' | 'Policy' | 'Playbook';
+  area: BrainArea;
   source: string;
   sources: SourceEvidence[];
   before: string;
@@ -60,7 +61,7 @@ type LearningDiff = {
 
 type KnowledgeRecord = {
   id: string;
-  area: 'Voice' | 'Policy' | 'Entity' | 'Playbook';
+  area: BrainArea;
   title: string;
   detail: string;
   confidence: string;
@@ -204,6 +205,32 @@ const learningDiffs: LearningDiff[] = [
     state: 'pending',
   },
   {
+    id: 'maya-cadence',
+    area: 'Entity',
+    source: 'Calendar gap - Maya 1:1',
+    sources: [
+      {
+        name: 'Calendar',
+        detail: 'Maya 1:1 moved twice',
+        freshness: '42 min ago',
+      },
+      {
+        name: 'Slack',
+        detail: 'Friday review reminder',
+        freshness: 'Yesterday',
+      },
+    ],
+    before: 'Maya was treated as a normal internal contact.',
+    after: 'Maya prefers Friday review holds and asks to keep 1:1s from slipping across weeks.',
+    why: 'The recurring check-in moved twice, and Maya explicitly asked to preserve Friday reviews.',
+    affects: 'Calendar recovery Signals and answers about Maya cadence.',
+    output: {
+      insight: 'Maya has a relationship-specific cadence that should survive calendar churn.',
+      action: 'Propose a recovery hold when Maya 1:1 disappears from the week.',
+    },
+    state: 'pending',
+  },
+  {
     id: 'metric-nudge',
     area: 'Playbook',
     source: 'Outcome - investor follow-up',
@@ -235,6 +262,8 @@ const learningDiffs: LearningDiff[] = [
     state: 'accepted',
   },
 ];
+
+const learningSectionOrder: BrainArea[] = ['Policy', 'Entity', 'Voice', 'Playbook'];
 
 const brainKnowledge: KnowledgeRecord[] = [
   {
@@ -858,7 +887,16 @@ function LearningRecord({
       <SourcePills sources={diff.sources} />
 
       {compact ? (
-        <p className="learning-rationale">{diff.output.insight}</p>
+        <div className="learning-mini-output">
+          <p>
+            <span>Insight</span>
+            {diff.output.insight}
+          </p>
+          <p>
+            <span>Action</span>
+            {diff.output.action}
+          </p>
+        </div>
       ) : (
         <>
           <div className="learning-diff">
@@ -1008,7 +1046,15 @@ function BrainView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftLearning, setDraftLearning] = useState('');
   const pending = diffs.filter((diff) => diff.state === 'pending');
-  const learningItems = pending;
+  const learningItems = learningSectionOrder.flatMap((area) =>
+    pending.filter((diff) => diff.area === area),
+  );
+  const learningSections = learningSectionOrder
+    .map((area) => ({
+      area,
+      items: learningItems.filter((diff) => diff.area === area),
+    }))
+    .filter((section) => section.items.length > 0);
   const visibleKnowledge = brainKnowledge.slice(0, 3);
   const editingDiff = editingId ? diffs.find((diff) => diff.id === editingId) : undefined;
   const proposedLabel = `${pending.length} proposed learning${pending.length === 1 ? '' : 's'}`;
@@ -1061,15 +1107,26 @@ function BrainView({
             <strong>{pending.length} pending</strong>
           </div>
           <div className="brain-record-list">
-            {learningItems.length > 0 ? (
-              learningItems.map((diff, index) => (
-                <LearningRecord
-                  compact={index > 0}
-                  diff={diff}
-                  key={diff.id}
-                  onEdit={openEdit}
-                  updateDiff={updateDiff}
-                />
+            {learningSections.length > 0 ? (
+              learningSections.map((section) => (
+                <section className="learning-section" key={section.area}>
+                  <div className="learning-section-head">
+                    <span>{section.area}</span>
+                    <small>
+                      {section.items.length} proposed learning
+                      {section.items.length === 1 ? '' : 's'}
+                    </small>
+                  </div>
+                  {section.items.map((diff) => (
+                    <LearningRecord
+                      compact
+                      diff={diff}
+                      key={diff.id}
+                      onEdit={openEdit}
+                      updateDiff={updateDiff}
+                    />
+                  ))}
+                </section>
               ))
             ) : (
               <div className="brain-empty-row">No proposed learnings need review.</div>
