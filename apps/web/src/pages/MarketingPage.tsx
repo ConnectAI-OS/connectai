@@ -363,12 +363,12 @@ export default function MarketingPage() {
                   <stop offset="1" stopColor="#e0b860" stopOpacity="0.9" />
                 </linearGradient>
               </defs>
-              <path className="flow-path path-email" d="M96 108 C 172 102, 278 146, 336 212" />
-              <path className="flow-path path-calendar" d="M246 88 C 286 116, 318 170, 342 220" />
-              <path className="flow-path path-slack" d="M108 224 C 190 210, 294 214, 348 230" />
-              <path className="flow-path path-granola" d="M214 324 C 250 286, 302 254, 348 240" />
-              <path className="flow-path path-drive" d="M464 214 C 424 206, 386 218, 350 248" />
-              <path className="flow-path path-signal" d="M374 282 C 398 326, 426 360, 448 398" />
+              <path className="flow-path path-email" d="M96 112 C 170 132, 254 184, 336 238" />
+              <path className="flow-path path-calendar" d="M204 84 C 240 128, 302 190, 342 246" />
+              <path className="flow-path path-slack" d="M310 72 C 316 128, 334 196, 348 252" />
+              <path className="flow-path path-granola" d="M396 84 C 384 132, 362 200, 350 260" />
+              <path className="flow-path path-drive" d="M470 112 C 418 140, 382 204, 350 268" />
+              <path className="flow-path path-signal" d="M374 314 C 396 346, 424 372, 448 398" />
             </svg>
             <div className="marketing-source-map" aria-hidden="true">
               <span className="source-node source-email">
@@ -446,8 +446,11 @@ export default function MarketingPage() {
             </div>
             <div className="marketing-decision-card">
               <MarketingIcon name="brain" />
-              <span className="marketing-decision-label">Signal</span>
-              <h2>Reply today</h2>
+              <div className="marketing-decision-copy">
+                <span className="marketing-decision-label">Signal proposed</span>
+                <h2>Follow up before Thursday</h2>
+                <p>Email is stale; calendar shows a partner update.</p>
+              </div>
             </div>
           </div>
         </div>
