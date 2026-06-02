@@ -658,6 +658,58 @@ export default function MarketingPage() {
         </div>
       </section>
 
+      <section className="marketing-pricing" id="pricing">
+        <div className="marketing-wrap">
+          <div className="marketing-price-card">
+            <div className="marketing-price-content">
+              <span className="marketing-kicker">Access</span>
+              <h2>Priced like a partner in the work, not a per-seat tax.</h2>
+              <p>
+                CoBrain is onboarding a first cohort of AI-native founders by hand.
+                Packaging should follow the owner-hours removed and the trust earned.
+              </p>
+              <a className="marketing-button gold large" href="mailto:hello@cobrain.ai">
+                Request early access
+              </a>
+            </div>
+            <div className="marketing-cta-network" aria-hidden="true">
+              <svg viewBox="0 0 560 480" fill="none">
+                <path className="network-line line-a" d="M111 102 C 180 125, 221 170, 281 230" />
+                <path className="network-line line-b" d="M440 82 C 384 145, 345 184, 281 230" />
+                <path className="network-line line-c" d="M492 300 C 410 290, 340 258, 281 230" />
+                <path className="network-line line-d" d="M280 388 C 276 328, 278 284, 281 230" />
+                <path className="network-line line-e" d="M88 325 C 166 305, 226 272, 281 230" />
+              </svg>
+              <span className="network-node node-sources">Sources</span>
+              <span className="network-node node-signals">Signals</span>
+              <span className="network-node node-founder">Founder approval</span>
+              <span className="network-node node-ledger">Ledger</span>
+              <span className="network-node node-learning">Learning diff</span>
+              <span className="network-core">
+                <img src={darkMark} alt="" />
+                <strong>Brain</strong>
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer className="marketing-footer">
+        <div className="marketing-wrap">
+          <a className="marketing-brand" href="#top">
+            <img src={darkMark} alt="" />
+            <span>
+              Co<b>Brain</b>
+            </span>
+          </a>
+          <p>© 2026 CoBrain. The self-improving company OS.</p>
+          <div>
+            <a href="#thesis">Thesis</a>
+            <a href="#product">Product</a>
+            <a href="#trust">Trust</a>
+          </div>
+        </div>
+      </footer>
     </main>
   );
 }
