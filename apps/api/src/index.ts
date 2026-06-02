@@ -13,13 +13,19 @@ import {
   createDatabaseLedgerPort,
 } from "@cobrain/database";
 import type { PrismaClient } from "@cobrain/database";
-import { registerAllTools, setLedgerPort } from "@cobrain/tool-bus";
+import {
+  registerAllTools,
+  registerToolIfAbsent,
+  setLedgerPort,
+} from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
+import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
-import { createConnectorActPort } from "./application/approval/connector-act-port.js";
+import { resolveConnectorActPort } from "./application/approval/dev-stub-act-port.js";
+import { answerQuestionTool } from "./application/services/query/answer-question-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
@@ -34,6 +40,13 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (tests) does not crash. Every model-visible tool call routes through
   // @cobrain/tool-bus's dispatchToolCall after this.
   registerAllTools();
+
+  // stage/queryable-demo: register the REAL `answer_question` query tool. Its
+  // body (workspace-grounded Q&A over BrainFacts via the F3 inference
+  // chokepoint) lives in apps/api so tool-bus stays framework-light; it is
+  // dispatched through the same bus chokepoint as every other tool (no bypass).
+  // Idempotent so a second buildServer (tests) does not crash.
+  registerToolIfAbsent(answerQuestionTool);
 
   // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
   // model-driven act path writes through the per-workspace advisory-locked
@@ -66,8 +79,15 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   registerControllers(app, [
     createHealthRoutes(),
     createWorkspaceRoutes(prisma),
-    // F7: the approval-gate decision endpoint, driving the F5 act path once.
-    createProposalsRoutes(prisma, createConnectorActPort(prisma)),
+    // stage/queryable-demo: the authed /query endpoint. Binds workspaceId from
+    // request.auth (SR-1, never the body) and dispatches answer_question through
+    // the tool-bus binding under the ALS context.
+    createQueryRoutes(),
+    // F7: the approval-gate decision endpoint, driving the F5 act path once. In
+    // local dev (COBRAIN_DEV_STUB_ACT=1) the act is a dry-run stub returning
+    // SUCCESS (no real Google account), so approve -> EXECUTED -> ledger
+    // completes; otherwise the live connector act port is used.
+    createProposalsRoutes(prisma, resolveConnectorActPort(prisma)),
   ]);
 
   return app;

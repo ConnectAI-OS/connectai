@@ -120,6 +120,39 @@ async function resolveAuth(
 }
 
 /**
+ * HARD-GATED local-dev auth shim (stage/queryable-demo). When BOTH:
+ *   - NODE_ENV !== 'production', AND
+ *   - COBRAIN_DEV_AUTH_SUBJECT is set to a non-empty authSubjectId,
+ * the hook resolves request.auth DIRECTLY from that subject (no Firebase token),
+ * so authed routes are reachable in local dev WITHOUT a Firebase emulator. This
+ * is the documented, reliable fallback to the emulator (firebase-tools / the
+ * Java emulator are not provisioned in this environment).
+ *
+ * IMPOSSIBLE IN PRODUCTION: the NODE_ENV guard is checked first and the env var
+ * must be explicitly set; neither condition holds on a production deploy. Returns
+ * the resolved subject only when a matching User row exists (so a typo'd subject
+ * is a clean 401, never a bypass).
+ */
+function devAuthSubject(): string | null {
+  if (process.env["NODE_ENV"] === "production") return null;
+  const subject = process.env["COBRAIN_DEV_AUTH_SUBJECT"];
+  return subject && subject.trim().length > 0 ? subject.trim() : null;
+}
+
+async function resolveDevShimAuth(
+  prisma: PrismaClient,
+  subject: string,
+): Promise<RequestAuth | null> {
+  if (!UID_PATTERN.test(subject)) return null;
+  const user = await prisma.user.findUnique({
+    where: { authSubjectId: subject },
+    select: { id: true, workspaceId: true },
+  });
+  if (!user) return null;
+  return { userId: user.id, workspaceId: user.workspaceId };
+}
+
+/**
  * Build the onRequest auth hook. Honors authRequired:false (returns without auth). For a
  * protected route: resolve-or-401, then run the continuation inside the tenant ALS context.
  */
@@ -132,6 +165,27 @@ export function createAuthHook(prisma: PrismaClient) {
     const authRequired = request.routeOptions?.config?.authRequired ?? true;
     if (authRequired === false) {
       done();
+      return;
+    }
+
+    // HARD-GATED dev shim (non-production + explicit COBRAIN_DEV_AUTH_SUBJECT).
+    // When active it short-circuits Firebase verification entirely. A Bearer
+    // header, if present, still takes precedence (so a real token path is
+    // unaffected); the shim only fires when no usable credential resolves it.
+    const shimSubject = devAuthSubject();
+    if (shimSubject && !extractBearerToken(request.headers.authorization)) {
+      resolveDevShimAuth(prisma, shimSubject)
+        .then((auth) => {
+          if (!auth) {
+            sendUnauthorized(reply);
+            return;
+          }
+          request.auth = auth;
+          runWithWorkspace(auth.workspaceId, () => {
+            done();
+          });
+        })
+        .catch(() => sendUnauthorized(reply));
       return;
     }
 

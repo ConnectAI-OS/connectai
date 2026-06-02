@@ -130,6 +130,37 @@
           "ledgerEntryId",
           "noop"
         ]
+      },
+      "QueryAnswer": {
+        "type": "object",
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "citations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "statement": {
+                  "type": "string"
+                },
+                "breadcrumb": {}
+              },
+              "required": [
+                "statement"
+              ]
+            }
+          },
+          "factsConsidered": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answer",
+          "citations",
+          "factsConsidered"
+        ]
       }
     },
     "parameters": {}
@@ -409,6 +440,80 @@
           },
           "404": {
             "description": "No such proposal in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/query": {
+      "post": {
+        "operationId": "answerQuestion",
+        "tags": [
+          "query"
+        ],
+        "summary": "Answer a natural-language question grounded in the company brain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "question": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "question"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A grounded answer with citations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/QueryAnswer"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Retrieval or inference failure",
             "content": {
               "application/json": {
                 "schema": {

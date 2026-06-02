@@ -51,6 +51,16 @@ COBRAIN_INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
 OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
 OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:latest}"
 
+# stage/queryable-demo: local-dev auth + act knobs so the authed /query and the
+# approve -> ledger e2e are reachable WITHOUT a Firebase emulator or a real
+# Google account. Both are HARD-GATED to non-production in the app code:
+#   - COBRAIN_DEV_AUTH_SUBJECT: the auth hook resolves request.auth from this
+#     authSubjectId (the seeded owner) instead of verifying a Firebase token.
+#   - COBRAIN_DEV_STUB_ACT=1: the connector act is a dry-run stub returning
+#     SUCCESS (no real send), so approve -> EXECUTED -> ledger completes.
+COBRAIN_DEV_AUTH_SUBJECT="${COBRAIN_DEV_AUTH_SUBJECT:-dev-owner-subject}"
+COBRAIN_DEV_STUB_ACT="${COBRAIN_DEV_STUB_ACT:-1}"
+
 DB_NAME=cobrain_dev
 DB_PASSWORD=postgres
 # Infisical gets its OWN database in the same Postgres instance. It runs its own
@@ -346,8 +356,10 @@ run_database() {
   npm run db:generate -w @cobrain/database
   echo "==> Applying migrations (prisma migrate deploy)"
   npm run db:migrate -w @cobrain/database
-  echo "==> Seeding database"
+  echo "==> Seeding database (lean seed)"
   npm run db:seed -w @cobrain/database
+  echo "==> Seeding database (demo seed: brain facts + connected account + pending proposal)"
+  npm run db:seed:demo -w @cobrain/database
 }
 
 # ---------------------------------------------------------------------------
@@ -484,7 +496,9 @@ main() {
 
   # Export the inference env so apps/api (and any child it spawns) inherit the
   # provider selection. The api's @cobrain/inference chokepoint reads these.
+  # Also export the hard-gated local-dev auth + act knobs (see their definition).
   export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
+  export COBRAIN_DEV_AUTH_SUBJECT COBRAIN_DEV_STUB_ACT
   check_ollama
 
   export DATABASE_URL="postgresql://postgres:${DB_PASSWORD}@127.0.0.1:${PG_PORT}/${DB_NAME}"
