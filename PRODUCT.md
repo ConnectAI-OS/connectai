@@ -1,0 +1,105 @@
+# Product
+
+## Register
+
+product
+
+## Users
+
+CoBrain is built first for AI-native founders who run small, fast-moving companies and already believe that the company itself should become queryable, actionable, and self-improving. They live in Gmail, Calendar, Slack, meeting notes, and deal/customer threads. They are technical or technical-adjacent enough to connect tools early, but they do not want to assemble their own company brain, approval system, action ledger, and learning loop.
+
+The later expansion user is the non-technical SMB owner-operator: a plumber, salon owner, agency owner, consultant, or small ecommerce operator. They will never configure a workflow system or write a skill file. They need CoBrain to watch the business tools they already use, propose the next thing that needs doing, and keep them in control.
+
+In both cases, the user is attention-constrained. They should not manage a backlog, assemble a dashboard, or babysit an agent. They should review clear signals, approve or deny proposed external actions, and shape the brain only when CoBrain has something meaningful to learn.
+
+## Product Purpose
+
+CoBrain connects to the tools a business already uses, derives a durable company brain from them, and uses continuous agents to notice what matters, propose external actions, and learn from owner decisions. The owner stays at the edge: nothing mutates the outside world without an explicit approval.
+
+The product exists to make a business:
+
+- **Queryable:** the founder can ask what the company knows across tools and time.
+- **Actionable:** CoBrain can draft the next action, with rationale and evidence, then wait for approval.
+- **Self-improving:** owner edits, approvals, rejections, and outcomes create proposed learning diffs that can be accepted or denied.
+- **Auditable:** every proposed action, decision, execution, outcome, and brain mutation is recorded in a ledger.
+
+The owner-facing loop is:
+
+1. Connect the tools the business already uses.
+2. CoBrain derives the company brain.
+3. CoBrain surfaces Signals, one proposed external action at a time.
+4. The owner approves, edits, rejects, snoozes, or batch-reviews same-action groups.
+5. CoBrain records the result in the Ledger.
+6. CoBrain proposes meaningful brain updates in Brain's Learning review.
+7. The owner accepts or denies each learning diff.
+
+## Brand Personality
+
+CoBrain should feel like a sharp, plain-spoken colleague with a precise instrument in hand. It is calm, trustworthy, and quietly premium. It does not posture as a chatbot personality or an autopilot. It earns trust by showing evidence, freshness, source coverage, and reversible decisions.
+
+Personality words:
+
+- **Precise:** clear information architecture, exact controls, explicit provenance.
+- **Composed:** dark atelier by default, restrained motion, no frantic agent theatrics.
+- **Human:** warm enough for a founder to trust it with their voice and relationships.
+
+Voice guidelines:
+
+- Use sentence case.
+- Address the owner as "you."
+- Prefer concrete verbs: notice, propose, approve, deny, edit, learn, revert, connect.
+- Avoid hype words such as "AI-powered," "autopilot," "revolutionary," "supercharge," and "unleash."
+- Do not imply autonomous external action. CoBrain proposes; the owner governs.
+
+## Anti-references
+
+CoBrain should not look or feel like:
+
+- A generic AI dashboard with chat as the entire product.
+- A feed that forces the owner to scroll through endless cards.
+- A task manager or kanban backlog the owner has to maintain.
+- A black-box agent that announces learning without showing what changed.
+- A noisy automation tool that celebrates every event.
+- A conventional SaaS landing page with gradient text, generic cards, decorative orbs, and stock AI visuals.
+- A CRM admin panel that makes the owner assemble their own operating picture.
+- The older Stafr dark-indigo dashboard language. CoBrain is a separate product and brand.
+
+## Design Principles
+
+### Human at the edge
+
+Every external action routes through the owner. Signals must make the proposed action, evidence, rationale, and consequences legible before approval.
+
+### One signal in focus
+
+Signals is a review console, not an infinite feed. The default state presents one signal at a time with enough context to decide without excessive scrolling. Batch review exists only for same-action groups.
+
+### The brain is the durable asset
+
+Brain is where the owner sees what CoBrain knows: voice, policies, entities, playbooks, and approved learnings. Brain defaults to durable knowledge, with a prominent Learning review layer for proposed mutations.
+
+### Learning is quiet until it needs judgment
+
+Edits do not trigger loud "CoBrain learned this" announcements. CoBrain records the edit, then surfaces a learning diff in Brain only when there is a meaningful proposed mutation for the owner to accept or deny.
+
+### Ask is an action, not a place
+
+Ask CoBrain is a persistent global input in the shell, available from every destination. It is not a sidebar item. The primary destinations are Signals, Brain, Connections, and Ledger.
+
+### Trust is visible
+
+Answers and proposals must show freshness, evidence, coverage, confidence, and what will happen if approved. Declining to answer is better than fabricating. Stale or disconnected sources must be visible.
+
+### Familiar controls, CoBrain-specific framing
+
+The product should use standard controls for buttons, inputs, lists, dialogs, tabs, and review flows. Differentiation comes from the CoBrain model, not invented affordances.
+
+## Accessibility & Inclusion
+
+Target WCAG 2.2 AA for contrast, keyboard access, focus visibility, and form/control semantics. Body text and muted text must pass contrast requirements in both dark atelier and quiet light modes.
+
+Reduced motion is required. Motion should preserve meaning through opacity, color, and subtle state changes when movement is reduced. Keyboard-initiated actions should not wait on decorative animation.
+
+The product should not rely on color alone for status. Confidence, freshness, connection state, and learning state need text labels and accessible names.
+
+Primary workflows should remain usable in daylight light mode and low-light dark mode. Dark atelier is the default identity, but light mode is a fully supported work mode, not an afterthought.
