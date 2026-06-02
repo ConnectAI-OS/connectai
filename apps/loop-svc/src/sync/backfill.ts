@@ -16,6 +16,7 @@
 
 import { type AppResult } from "@cobrain/result";
 import type { PrismaClient } from "@cobrain/database";
+import { runWithWorkspace } from "@cobrain/database";
 import { checkWorkspaceBudget } from "@cobrain/inference";
 import {
   syncConnectionCore,
@@ -34,11 +35,22 @@ export interface BackfillPageResult {
 }
 
 // FIX-7: write the per-page coverage watermark (coverageWindowStart on the connection) AND the
-// resumable backfill watermark (backfillCursor on the claim row) in ONE transaction, so a crash
-// between the two non-atomic writes can never diverge the resumable watermark from the coverage
-// watermark. Idempotency already makes a divergence non-harmful, but atomicity removes the window.
-// Both writes hand-carry { connectionId, workspaceId } and run via the injected repo / claim writers
-// under their own runWithWorkspace, so the tenancy backstop is satisfied inside the transaction.
+// resumable backfill watermark (backfillCursor on the claim row) in ONE interactive transaction, so a
+// crash between the two writes can never diverge the resumable watermark from the coverage watermark.
+// Idempotency already makes a divergence non-harmful, but real atomicity removes the window.
+//
+// ATOMICITY IS REAL (the prior version was a no-op): under Prisma interactive-transaction semantics
+// ONLY operations issued on the client passed INTO the callback (`tx`) join the transaction. We
+// therefore thread `tx` into BOTH writers (saveSyncResult({ client: tx }) and
+// saveBackfillCursor({ prisma: tx })); neither closes over the outer client any more. The earlier
+// callback took no `tx` and both inner writes used the outer client, so they ran OUTSIDE the tx and
+// the $transaction wrapper guaranteed nothing.
+//
+// TENANCY: the whole tx runs inside runWithWorkspace, so the ALS workspace context (which survives
+// across the callback's awaits, same async context) is live throughout. The `tx` client is still
+// $extends-wrapped, so the tenancy backstop fires on saveSyncResult's updateMany. saveBackfillCursor
+// is raw SQL (the backstop never covers raw), so it hand-scopes "workspaceId" in its WHERE on the tx
+// client exactly as on the base client. A cross-tenant write stays impossible inside the tx.
 async function savePageWatermarks(args: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -49,21 +61,24 @@ async function savePageWatermarks(args: {
   coverageWindowStart: Date;
   backfillCursor: string | null;
 }): Promise<void> {
-  await args.prisma.$transaction(async () => {
-    await args.repo.saveSyncResult({
-      workspaceId: args.workspaceId,
-      connectionId: args.connectionId,
-      cursor: args.cursor,
-      lastSyncAt: args.lastSyncAt,
-      coverageWindowStart: args.coverageWindowStart,
-    });
-    await saveBackfillCursor({
-      prisma: args.prisma,
-      workspaceId: args.workspaceId,
-      connectionId: args.connectionId,
-      backfillCursor: args.backfillCursor,
-    });
-  });
+  await runWithWorkspace(args.workspaceId, () =>
+    args.prisma.$transaction(async (tx) => {
+      await args.repo.saveSyncResult({
+        client: tx,
+        workspaceId: args.workspaceId,
+        connectionId: args.connectionId,
+        cursor: args.cursor,
+        lastSyncAt: args.lastSyncAt,
+        coverageWindowStart: args.coverageWindowStart,
+      });
+      await saveBackfillCursor({
+        prisma: tx,
+        workspaceId: args.workspaceId,
+        connectionId: args.connectionId,
+        backfillCursor: args.backfillCursor,
+      });
+    }),
+  );
 }
 
 // Run ONE backfill page for a connection. The caller (the pg-boss handler) loops by re-enqueuing

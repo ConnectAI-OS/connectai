@@ -17,6 +17,7 @@
 // wiring (syncConnection) composes Prisma + buildServerConnectors around it.
 
 import { ok, err, type AppResult } from "@cobrain/result";
+import type { Prisma } from "@cobrain/database";
 import type { LakeRecord, ReadResult, ReadWindow } from "@cobrain/connectors-core";
 import {
   ingestGmailBrain,
@@ -42,13 +43,17 @@ export interface SyncStateRepo {
     connectionId: string;
   }) => Promise<{ cursor: SyncCursor; coverageWindowStart: Date | null } | null>;
   // Advance the cursor + stamp lastSyncAt after a successful drain. coverageWindowStart is set only
-  // when the phase widened coverage (cold-start, or a backfill page reaching further back).
+  // when the phase widened coverage (cold-start, or a backfill page reaching further back). When
+  // `client` is supplied (a `$transaction` interactive-tx client) the write runs on THAT client so
+  // it shares the caller's transaction; otherwise it runs on the repo's own base client. The tx
+  // client is still extended, so the $extends tenancy backstop fires either way.
   saveSyncResult: (args: {
     workspaceId: string;
     connectionId: string;
     cursor: SyncCursor;
     lastSyncAt: Date;
     coverageWindowStart?: Date;
+    client?: Prisma.TransactionClient;
   }) => Promise<void>;
   // Flip every synthesized Episode for the connection to BACKFILLED on backfill completion.
   markEpisodesBackfilled: (args: {

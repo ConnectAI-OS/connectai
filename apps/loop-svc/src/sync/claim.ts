@@ -17,8 +17,14 @@
 // opaque replicaId). No body / subject / address, ever.
 
 import { ok, err, type AppResult } from "@cobrain/result";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient, Prisma } from "@cobrain/database";
 import { runWithWorkspace } from "@cobrain/database";
+
+// The raw-UPDATE writers below run their $executeRaw on either the base client or a `$transaction`
+// interactive-tx client (so the watermark write can be atomic with the coverage write, FIX-7). Both
+// expose $executeRaw with identical tagged-template semantics; the raw statement hand-scopes
+// "workspaceId" regardless (the $extends backstop does not cover raw SQL, on either client).
+type RawCapableClient = Pick<PrismaClient, "$executeRaw"> | Prisma.TransactionClient;
 
 export const CONNECTION_BUSY = "CONNECTION_BUSY";
 
@@ -124,8 +130,10 @@ export async function releaseConnection(args: {
 }
 
 // Persist the backfill watermark on the claim row (resumable backfill). Hand-scopes "workspaceId".
+// `prisma` may be the base client or a `$transaction` interactive-tx client (RawCapableClient): on
+// the tx client this raw UPDATE joins the caller's transaction (atomic with the coverage write).
 export async function saveBackfillCursor(args: {
-  prisma: PrismaClient;
+  prisma: RawCapableClient;
   workspaceId: string;
   connectionId: string;
   backfillCursor: string | null;

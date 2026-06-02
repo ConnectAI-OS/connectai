@@ -59,9 +59,13 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
         };
       }),
 
-    saveSyncResult: ({ workspaceId, connectionId, cursor, lastSyncAt, coverageWindowStart }) =>
+    saveSyncResult: ({ workspaceId, connectionId, cursor, lastSyncAt, coverageWindowStart, client }) =>
       runWithWorkspace(workspaceId, async () => {
-        await prisma.connection.updateMany({
+        // Run on the caller's interactive-tx client when one is supplied (atomic with the backfill
+        // watermark write, FIX-7), else on the repo's base client. Both are $extends-wrapped, so the
+        // tenancy backstop sees this updateMany's where.workspaceId under the ambient context.
+        const db = client ?? prisma;
+        await db.connection.updateMany({
           where: { id: connectionId, workspaceId },
           data: {
             syncCursor: cursor as unknown as Prisma.InputJsonValue,
