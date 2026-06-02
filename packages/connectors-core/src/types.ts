@@ -119,6 +119,17 @@ export type ReadQuery =
       // The M3 read window (the source-agnostic phase/cursor model also covers Calendar's sync
       // token; Calendar's live two-source path is finalized in M6). Omit for an unbounded read.
       window?: ReadWindow;
+    }
+  | {
+      // Granola meeting notes (read-only). One note (a meeting with a generated summary + transcript)
+      // becomes one MEETING_TRANSCRIPT episode at persistence. Added by the connector-platform Granola
+      // connector (the first connector of this kind).
+      kind: "meeting.transcript";
+      workspaceId: string;
+      providerAccountId: string;
+      // The M3 read window. Granola maps window.after -> the `created_after` filter and
+      // window.sinceCursor -> the persisted created-at watermark. Omit for an unbounded read.
+      window?: ReadWindow;
     };
 
 // The read() return shape. Carries the in-window records AND the advanced cursor watermark so the
