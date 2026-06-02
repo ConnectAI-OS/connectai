@@ -13,6 +13,7 @@ playwright-report/
 test-results/
 .superpowers/
 .claude/skills/**/reference/
+docs/superpowers/
 
 # env (committed: .env.local.example)
 .env
