@@ -19,7 +19,7 @@ import {
   setLedgerPort,
 } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
-import { createAuthHook, warnIfDevAuthShimActive } from "./middleware/auth.js";
+import { createAuthHook } from "./middleware/auth.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
@@ -30,21 +30,21 @@ import { answerQuestionTool } from "./application/services/query/answer-question
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
-// Boot-time fail-fast for the dev-only backdoor env vars. The dev-auth shim
-// (COBRAIN_DEV_AUTH_SUBJECT) and the dev-stub act port (COBRAIN_DEV_STUB_ACT)
-// are gated fail-closed on isNonProdEnv() at the use site, but we additionally
-// REFUSE TO BOOT if either backdoor env is set while this is NOT a recognized
-// development environment. This guarantees the backdoor env can never silently
-// ship to (or run in) production: a misconfigured prod deploy crashes loudly at
-// boot instead of running with the gates merely off.
+// Boot-time fail-fast for the dev-only connector-stub backdoor env var. The
+// dev-stub act port (COBRAIN_DEV_STUB_ACT) is gated fail-closed on isNonProdEnv()
+// at the use site, but we additionally REFUSE TO BOOT if it is set while this is
+// NOT a recognized development environment. This guarantees the backdoor env can
+// never silently ship to (or run in) production: a misconfigured prod deploy
+// crashes loudly at boot instead of running with the gate merely off. (Auth has
+// no dev backdoor: identity is ALWAYS resolved via Firebase, against the local
+// Auth emulator in dev and real tokens in prod.)
 function assertNoBackdoorEnvInProd(): void {
   if (isNonProdEnv()) return;
   const armed: string[] = [];
-  if (process.env["COBRAIN_DEV_AUTH_SUBJECT"]) armed.push("COBRAIN_DEV_AUTH_SUBJECT");
   if (process.env["COBRAIN_DEV_STUB_ACT"]) armed.push("COBRAIN_DEV_STUB_ACT");
   if (armed.length === 0) return;
   throw new Error(
-    `refusing to start: dev-only auth/act backdoor env is set but this is not a ` +
+    `refusing to start: the dev-only act backdoor env is set but this is not a ` +
       `development environment (NODE_ENV=${JSON.stringify(process.env["NODE_ENV"])}, ` +
       `set: ${armed.join(", ")}). Unset these vars or set NODE_ENV=development/test.`,
   );
@@ -92,11 +92,6 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // wraps the request continuation in the tenant ALS context. authRequired:false routes
   // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
   app.addHook("onRequest", createAuthHook(prisma));
-
-  // SECURITY: when the dev-auth shim is armed (non-prod + COBRAIN_DEV_AUTH_SUBJECT),
-  // emit ONE loud boot warning naming the bypassed subject. The dev-stub act port
-  // emits its own warning when it is selected (below).
-  warnIfDevAuthShimActive(app.log);
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.

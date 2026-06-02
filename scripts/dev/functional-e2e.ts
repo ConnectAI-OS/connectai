@@ -4,10 +4,12 @@
 // Prereqs (the dev:stack does all of this):
 //   - dev:stack is up (api on API_BASE, default http://localhost:4000),
 //   - db:seed + db:seed:demo have run,
-//   - the API process has COBRAIN_DEV_AUTH_SUBJECT=dev-owner-subject set (the
-//     hard-gated dev auth shim), so authed routes resolve request.auth from the
-//     seeded owner WITHOUT a Firebase token. This script therefore sends NO
-//     Authorization header; the server-side shim does the binding.
+//   - the Firebase Auth EMULATOR is running (FIREBASE_AUTH_EMULATOR_HOST +
+//     FIREBASE_PROJECT_ID set) and holds the seeded owner (uid
+//     `dev-owner-subject`, created by seed-emulator-user). This script mints a
+//     REAL emulator ID token for that uid and sends it as `Authorization:
+//     Bearer <idToken>` on the authed requests; the API verifies it through the
+//     genuine verifyIdToken path (no auth bypass).
 //   - the API process has COBRAIN_DEV_STUB_ACT=1 set, so the approve path acts
 //     via the dry-run stub (no real Google send) and still writes the ledger.
 //
@@ -28,14 +30,81 @@
 import { requireEnv } from "./load-env-local.js";
 requireEnv("DATABASE_URL");
 
+import { initializeApp, getApps } from "firebase-admin/app";
+import { getAuth } from "firebase-admin/auth";
 import { prisma, verifyWorkspaceChain } from "@cobrain/database";
 
 const API_BASE = process.env["API_BASE"] ?? "http://localhost:4000";
 const WORKSPACE_ID = "wsp_seed_default";
 const SEEDED_PROPOSAL_ID = "pra_demo_board_prep";
+const AUTH_UID = "dev-owner-subject";
 
 let passed = 0;
 let failed = 0;
+
+// The Bearer token (a REAL emulator-signed ID token) attached to authed
+// requests. Minted once in main() before the authed steps run.
+let bearerToken = "";
+
+/**
+ * Mint a REAL Firebase emulator ID token for the seeded owner uid:
+ *   1. firebase-admin createCustomToken(uid) (admin pointed at the emulator),
+ *   2. exchange the custom token for an ID token via the emulator REST endpoint
+ *      accounts:signInWithCustomToken,
+ *   3. return idToken.
+ *
+ * If the emulator is unset/unreachable, throw a CLEAR, actionable error so the
+ * operator knows to install a JRE and start the stack, rather than seeing a
+ * confusing low-level fetch/verify failure.
+ */
+async function mintEmulatorIdToken(): Promise<string> {
+  const emulatorHost = process.env["FIREBASE_AUTH_EMULATOR_HOST"];
+  const projectId = process.env["FIREBASE_PROJECT_ID"] ?? "demo-cobrain";
+  if (!emulatorHost) {
+    throw new Error(
+      "Firebase Auth emulator not running: FIREBASE_AUTH_EMULATOR_HOST is unset. " +
+        "Install default-jre then `npm run dev:stack`.",
+    );
+  }
+
+  if (!getApps().length) {
+    initializeApp({ projectId });
+  }
+  const customToken = await getAuth().createCustomToken(AUTH_UID);
+
+  const url =
+    `http://${emulatorHost}/identitytoolkit.googleapis.com/v1/` +
+    `accounts:signInWithCustomToken?key=fake-api-key`;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ token: customToken, returnSecureToken: true }),
+    });
+  } catch (err) {
+    throw new Error(
+      `Firebase Auth emulator not reachable at ${emulatorHost}: ${
+        err instanceof Error ? err.message : String(err)
+      }. Install default-jre then \`npm run dev:stack\`.`,
+    );
+  }
+  if (!res.ok) {
+    throw new Error(
+      `Firebase Auth emulator token exchange failed (status ${res.status}): ${await res
+        .text()
+        .catch(() => "")}. Install default-jre then \`npm run dev:stack\`.`,
+    );
+  }
+  const data = (await res.json()) as { idToken?: string };
+  if (!data.idToken) {
+    throw new Error(
+      "Firebase Auth emulator returned no idToken. " +
+        "Install default-jre then `npm run dev:stack`.",
+    );
+  }
+  return data.idToken;
+}
 
 function pass(step: string, detail?: string): void {
   passed += 1;
@@ -68,7 +137,10 @@ async function http(
 ): Promise<HttpResult> {
   const res = await fetch(`${API_BASE}${path}`, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...(bearerToken ? { authorization: `Bearer ${bearerToken}` } : {}),
+    },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   let json: unknown = null;
@@ -92,6 +164,12 @@ async function main(): Promise<void> {
   console.log(" CoBrain live functional e2e");
   console.log(`   API_BASE=${API_BASE}`);
   console.log("======================================================\n");
+
+  // Mint a REAL emulator ID token for the seeded owner BEFORE any authed step.
+  // A clear, actionable message (install default-jre, run dev:stack) is printed
+  // if the emulator is unset/unreachable, instead of confusing per-request 401s.
+  bearerToken = await mintEmulatorIdToken();
+  console.log("  auth: minted emulator ID token for uid=dev-owner-subject\n");
 
   // 1. GET /health -> ok
   {

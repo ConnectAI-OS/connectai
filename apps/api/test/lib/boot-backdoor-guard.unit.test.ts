@@ -1,7 +1,8 @@
-// Unit: buildServer FAILS FAST (throws at boot) when a dev-only backdoor env
-// var (COBRAIN_DEV_AUTH_SUBJECT or COBRAIN_DEV_STUB_ACT) is set but this is NOT
-// a recognized development environment. This guarantees the backdoor env can
-// never silently ship to / run in production.
+// Unit: buildServer FAILS FAST (throws at boot) when the dev-only connector-stub
+// backdoor env var (COBRAIN_DEV_STUB_ACT) is set but this is NOT a recognized
+// development environment. This guarantees the backdoor env can never silently
+// ship to / run in production. (Auth has no dev backdoor: identity is always
+// resolved via Firebase, so there is no COBRAIN_DEV_AUTH_SUBJECT to guard.)
 //
 // Hermetic: @cobrain/database and @cobrain/tool-bus are mocked so buildServer
 // can be imported without a real DB or live tool registry. The guard runs as
@@ -50,11 +51,7 @@ vi.mock("@cobrain/tool-bus", async (importOriginal) => {
 
 import { buildServer } from "../../src/index.js";
 
-const ENV_KEYS = [
-  "NODE_ENV",
-  "COBRAIN_DEV_AUTH_SUBJECT",
-  "COBRAIN_DEV_STUB_ACT",
-] as const;
+const ENV_KEYS = ["NODE_ENV", "COBRAIN_DEV_STUB_ACT"] as const;
 
 describe("buildServer boot fail-fast on dev backdoor env outside dev", () => {
   const saved: Record<string, string | undefined> = {};
@@ -73,13 +70,6 @@ describe("buildServer boot fail-fast on dev backdoor env outside dev", () => {
     }
   });
 
-  it("THROWS when NODE_ENV=production and COBRAIN_DEV_AUTH_SUBJECT is set", () => {
-    process.env["NODE_ENV"] = "production";
-    process.env["COBRAIN_DEV_AUTH_SUBJECT"] = "dev-owner-subject";
-    expect(() => buildServer()).toThrow(/refusing to start/i);
-    expect(() => buildServer()).toThrow(/COBRAIN_DEV_AUTH_SUBJECT/);
-  });
-
   it("THROWS when NODE_ENV=production and COBRAIN_DEV_STUB_ACT is set", () => {
     process.env["NODE_ENV"] = "production";
     process.env["COBRAIN_DEV_STUB_ACT"] = "1";
@@ -89,7 +79,7 @@ describe("buildServer boot fail-fast on dev backdoor env outside dev", () => {
 
   it("THROWS when NODE_ENV is UNKNOWN (e.g. 'staging') and a backdoor env is set", () => {
     process.env["NODE_ENV"] = "staging";
-    process.env["COBRAIN_DEV_AUTH_SUBJECT"] = "dev-owner-subject";
+    process.env["COBRAIN_DEV_STUB_ACT"] = "1";
     expect(() => buildServer()).toThrow(/refusing to start/i);
   });
 
@@ -106,7 +96,6 @@ describe("buildServer boot fail-fast on dev backdoor env outside dev", () => {
 
   it("does NOT throw in development with the backdoor env set", () => {
     process.env["NODE_ENV"] = "development";
-    process.env["COBRAIN_DEV_AUTH_SUBJECT"] = "dev-owner-subject";
     process.env["COBRAIN_DEV_STUB_ACT"] = "1";
     expect(() => buildServer()).not.toThrow();
   });
