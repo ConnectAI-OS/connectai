@@ -29,6 +29,16 @@ export type OAuthStatePayload = {
   nonce: string;
 };
 
+// os-2 (stateless nonce, replay protection at MVP): the `nonce` here is NOT enforced against a
+// server-side used-nonce store. Replay protection at MVP rests on two other properties:
+//   1. The signed state lives in an httpOnly oauth_state cookie (not readable by page JS) and the
+//      callback requires byte-equality between the cookie and the query `state`, so an attacker who
+//      cannot read the cookie cannot forge a matching round-trip.
+//   2. Google's authorization_code is single-use: a replayed callback re-presents a code Google has
+//      already consumed, and the token exchange fails.
+// FOLLOW-UP: add a server-side used-nonce store (mark a nonce consumed on first successful callback,
+// reject any later round-trip that re-presents it) for defense-in-depth against cookie theft.
+
 function getSigningSecret(): string {
   const raw = process.env["OAUTH_STATE_SECRET"];
   if (!raw) {

@@ -2,12 +2,16 @@
 // the Location header are correct behind a proxy. Re-implements the Stafr `publicBase(req)` guard
 // for Fastify.
 //
-// The redirect_uri MUST byte-match the value registered in the Google console. Precedence:
-//   1. PUBLIC_BASE_URL env (explicit, the production-correct value).
-//   2. x-forwarded-proto + x-forwarded-host (a fronting proxy / load balancer).
-//   3. request.protocol + the Host header.
-// Misconfigured PUBLIC_BASE_URL / forwarded headers is the most likely live-test failure (spec
-// Risks), so PUBLIC_BASE_URL is the recommended production setting.
+// The redirect_uri MUST byte-match the value registered in the Google console.
+//
+// os-1 (security): outside dev/test, PUBLIC_BASE_URL is MANDATORY. The Host / X-Forwarded-* headers
+// are attacker-controllable (a forged Host poisons the redirect_uri and the post-success redirect
+// base), so we must NOT trust them in production. Precedence:
+//   1. PUBLIC_BASE_URL env (explicit, the production-correct value). Required in non-dev.
+//   2. DEV/TEST ONLY: x-forwarded-proto + x-forwarded-host, then request.protocol + Host header,
+//      then a localhost default. These header-derived values are convenience for local dev and are
+//      never reached when NODE_ENV is anything other than a dev/test value.
+// In non-dev, an unset PUBLIC_BASE_URL fails fast (throws) rather than trusting forged headers.
 
 import type { FastifyRequest } from "fastify";
 
@@ -16,12 +20,29 @@ function firstHeader(value: string | string[] | undefined): string | undefined {
   return value;
 }
 
+// Treat only an explicit dev/test NODE_ENV as "dev". Anything else (production, staging, or unset)
+// is non-dev and REQUIRES PUBLIC_BASE_URL (fail-closed: an unset/unknown NODE_ENV is NOT dev, so we
+// never silently trust forged headers in an unconfigured deploy).
+function isDevEnv(): boolean {
+  const env = process.env["NODE_ENV"];
+  return env === "development" || env === "test";
+}
+
 export function publicBase(request: FastifyRequest): string {
   const configured = process.env["PUBLIC_BASE_URL"];
   if (configured && configured.length > 0) {
     return configured.replace(/\/+$/, "");
   }
 
+  // os-1: outside dev/test, refuse to derive the origin from attacker-controllable headers.
+  if (!isDevEnv()) {
+    throw new Error(
+      "PUBLIC_BASE_URL is required outside dev/test: the OAuth redirect_uri and post-success " +
+        "redirect base must not be derived from the (forgeable) Host / X-Forwarded-* headers.",
+    );
+  }
+
+  // DEV/TEST ONLY below this line.
   const forwardedProto = firstHeader(request.headers["x-forwarded-proto"]);
   const forwardedHost = firstHeader(request.headers["x-forwarded-host"]);
   const proto = forwardedProto ?? request.protocol;

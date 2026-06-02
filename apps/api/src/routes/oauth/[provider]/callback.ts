@@ -5,14 +5,27 @@
 //      decoded.provider === provider + decoded.workspaceId === workspaceId. Any miss -> clear cookie,
 //      redirect safeReturnTo with state_mismatch, write nothing.
 //   3. exchangeGoogleCode -> { refreshToken, emailAddress, scopes } (no access token persisted).
-//   4. Upsert Credential by a STABLE key (workspaceId + provider + externalAccountId), NOT a label.
+//   4. Upsert Credential keyed on the composite-unique `workspaceId_label`, where
+//      label = `${provider}:${emailAddress}` (e.g. "gmail:owner@example.com"). The label embeds the
+//      mailbox so reconnect re-targets the same row; the key always carries workspaceId so the F1
+//      tenancy backstop passes.
 //   5. writeSecret(cred_<id>, { provider, refreshToken, emailAddress, scopes }). Refresh token only.
 //   6. Upsert ProviderConnection(READY) + ProviderAccount(READY).
 //   7. Clear cookie, redirect safeReturnTo with success.
 // Dropped vs Stafr: workerId, label-as-key fragility, and the Gmail Pub/Sub watch (deferred).
 //
 // All Prisma writes go through the F1 workspace-scoped client (the ALS context set by the auth hook),
-// so a cross-tenant workspaceId cannot be written.
+// so a cross-tenant workspaceId cannot be written. Every write here MUST carry a workspaceId-bearing
+// where (or a create whose data.workspaceId === ctx), or the backstop throws under the ALS context
+// (see os-0: the ProviderAccount write is a scoped findFirst + update-by-id / create, NOT an upsert
+// on the workspaceId-less `connectionId_kind_externalAccountId` key).
+//
+// sc-0 (cardinality, MVP): the intended model is ONE mailbox per (workspace, provider). The
+// ProviderConnection is keyed on (workspaceId, provider) and the Credential label is
+// `${provider}:${emailAddress}`, so connecting a SECOND mailbox for the same provider re-points the
+// single ProviderConnection at the new credential and leaves the previous ProviderAccount /
+// Credential row (and its `cred_<id>` vault secret) stale. A follow-up should reap orphaned
+// ProviderAccount/Credential rows on mailbox switch (multi-mailbox-per-provider is out of MVP scope).
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type {
@@ -259,37 +272,55 @@ export function registerOAuthCallbackRoute(
       });
 
       // Upsert ProviderAccount(READY) on (connectionId, kind, externalAccountId).
-      await prisma.providerAccount.upsert({
+      //
+      // os-0: do NOT call prisma.providerAccount.upsert keyed on
+      // `connectionId_kind_externalAccountId` here. That composite-unique carries NO workspaceId,
+      // so under the F1 auth-hook ALS context the tenancy backstop (isScopedToWorkspace) sees a
+      // where that does not guarantee `workspaceId === ctx` and throws `Tenancy violation` AFTER
+      // the vault secret is already written, orphaning `cred_<id>`. Instead split into a
+      // workspace-scoped findFirst (where carries workspaceId -> passes the backstop) followed by
+      // an update-by-id (the row id is workspace-safe, the composite-unique `id_workspaceId`
+      // guarantees scope) or a create (create asserts `data.workspaceId === ctx`).
+      const existingAccount = await prisma.providerAccount.findFirst({
         where: {
-          connectionId_kind_externalAccountId: {
-            connectionId: connection.id,
-            kind: shape.kind,
-            externalAccountId: emailAddress,
-          },
-        },
-        create: {
           workspaceId: auth.workspaceId,
           connectionId: connection.id,
-          credentialId,
-          provider: shape.externalProvider,
           kind: shape.kind,
-          status: "READY",
           externalAccountId: emailAddress,
-          displayName: shape.displayName,
-          accountUrl: shape.accountUrl,
-          metadata: { source: "oauth", scopes },
-          lastError: null,
-        },
-        update: {
-          credentialId,
-          status: "READY",
-          displayName: shape.displayName,
-          accountUrl: shape.accountUrl,
-          metadata: { source: "oauth", scopes },
-          lastError: null,
         },
         select: { id: true },
       });
+      if (existingAccount) {
+        await prisma.providerAccount.update({
+          where: { id_workspaceId: { id: existingAccount.id, workspaceId: auth.workspaceId } },
+          data: {
+            credentialId,
+            status: "READY",
+            displayName: shape.displayName,
+            accountUrl: shape.accountUrl,
+            metadata: { source: "oauth", scopes },
+            lastError: null,
+          },
+          select: { id: true },
+        });
+      } else {
+        await prisma.providerAccount.create({
+          data: {
+            workspaceId: auth.workspaceId,
+            connectionId: connection.id,
+            credentialId,
+            provider: shape.externalProvider,
+            kind: shape.kind,
+            status: "READY",
+            externalAccountId: emailAddress,
+            displayName: shape.displayName,
+            accountUrl: shape.accountUrl,
+            metadata: { source: "oauth", scopes },
+            lastError: null,
+          },
+          select: { id: true },
+        });
+      }
 
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.

@@ -24,12 +24,29 @@ import {
 
 // Decode the middle segment of an OIDC id_token JWS. Returns null on any structural / encoding
 // error so the caller surfaces a typed error rather than throwing.
-function extractEmailFromIdToken(idToken: string): string | null {
+//
+// No signature verification: the token came straight from Google's token endpoint over an
+// authenticated HTTPS exchange (our client_secret), so the payload is trusted without re-verifying
+// the JWS signature (per Google's OAuth guide).
+//
+// sc-2: even so, we gate on the SECURITY-relevant claims of the payload:
+//   - `email_verified === true`: hard-reject an unverified email, so we never key a credential /
+//     mailbox on an address Google has not confirmed the user controls.
+//   - `aud === clientId`: assert the token was minted FOR our client, defending against a token
+//     issued for a different audience being replayed into our exchange.
+function extractEmailFromIdToken(
+  idToken: string,
+  clientId: string,
+): string | null {
   const parts = idToken.split(".");
   if (parts.length !== 3) return null;
   try {
     const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
     const payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    // aud must match our client (Google sets aud to the client_id the token was issued for).
+    if (payload["aud"] !== clientId) return null;
+    // email_verified must be the boolean true (reject false, "true", or absent).
+    if (payload["email_verified"] !== true) return null;
     const email = payload["email"];
     return typeof email === "string" && email.length > 0 ? email : null;
   } catch {
@@ -151,11 +168,13 @@ export async function exchangeGoogleCode({
       statusHint: 502,
     });
   }
-  const emailAddress = extractEmailFromIdToken(parsed.id_token);
+  const emailAddress = extractEmailFromIdToken(parsed.id_token, env.clientId);
   if (!emailAddress) {
     return err({
       code: "GMAIL_ID_TOKEN_MALFORMED",
-      message: "Google id_token did not include a usable `email` claim.",
+      message:
+        "Google id_token did not yield a usable, verified `email` claim for this client " +
+        "(requires aud === client_id and email_verified === true).",
       statusHint: 502,
     });
   }

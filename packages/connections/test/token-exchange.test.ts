@@ -43,7 +43,11 @@ describe("exchangeGoogleCode", () => {
         expires_in: 3600,
         scope: "openid email https://www.googleapis.com/auth/gmail.modify",
         token_type: "Bearer",
-        id_token: makeIdToken({ email: "owner@example.com" }),
+        id_token: makeIdToken({
+          email: "owner@example.com",
+          email_verified: true,
+          aud: "client-id",
+        }),
       })) as unknown as typeof fetch;
 
     const result = await exchangeGoogleCode({
@@ -70,7 +74,11 @@ describe("exchangeGoogleCode", () => {
       jsonResponse({
         access_token: "access-123",
         expires_in: 3600,
-        id_token: makeIdToken({ email: "owner@example.com" }),
+        id_token: makeIdToken({
+          email: "owner@example.com",
+          email_verified: true,
+          aud: "client-id",
+        }),
       })) as unknown as typeof fetch;
 
     const result = await exchangeGoogleCode({
@@ -110,6 +118,54 @@ describe("exchangeGoogleCode", () => {
         refresh_token: "refresh-456",
         expires_in: 3600,
         id_token: makeIdToken({ sub: "123" }),
+      })) as unknown as typeof fetch;
+
+    const result = await exchangeGoogleCode({
+      provider: "gmail",
+      code: "auth-code",
+      redirectUri: "https://app.example/oauth/gmail/callback",
+      fetcher,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("GMAIL_ID_TOKEN_MALFORMED");
+  });
+
+  it("fails GMAIL_ID_TOKEN_MALFORMED when email_verified is not true (sc-2)", async () => {
+    const fetcher = (async () =>
+      jsonResponse({
+        access_token: "access-123",
+        refresh_token: "refresh-456",
+        expires_in: 3600,
+        id_token: makeIdToken({
+          email: "owner@example.com",
+          email_verified: false,
+          aud: "client-id",
+        }),
+      })) as unknown as typeof fetch;
+
+    const result = await exchangeGoogleCode({
+      provider: "gmail",
+      code: "auth-code",
+      redirectUri: "https://app.example/oauth/gmail/callback",
+      fetcher,
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("GMAIL_ID_TOKEN_MALFORMED");
+  });
+
+  it("fails GMAIL_ID_TOKEN_MALFORMED when aud does not match the client_id (sc-2)", async () => {
+    const fetcher = (async () =>
+      jsonResponse({
+        access_token: "access-123",
+        refresh_token: "refresh-456",
+        expires_in: 3600,
+        id_token: makeIdToken({
+          email: "owner@example.com",
+          email_verified: true,
+          aud: "some-other-client",
+        }),
       })) as unknown as typeof fetch;
 
     const result = await exchangeGoogleCode({

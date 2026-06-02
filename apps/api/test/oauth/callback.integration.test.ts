@@ -1,0 +1,262 @@
+// Integration (os-0): GET /oauth/gmail/callback runs UNDER the F1 auth-hook ALS context and must
+// NOT throw a tenancy violation while writing the Credential + ProviderConnection + ProviderAccount
+// rows. This is the regression test that proves the ProviderAccount write is workspace-scoped (a
+// scoped findFirst + update-by-id / create), NOT an upsert on the workspaceId-less
+// `connectionId_kind_externalAccountId` key (which threw `Tenancy violation` AFTER the vault secret
+// was written, orphaning `cred_<id>`).
+//
+// What this exercises that a repo-level unit test cannot:
+//   - The real auth hook resolves the Bearer token, sets request.auth, and wraps the handler in
+//     runWithWorkspace(workspaceId), so every Prisma call inside the callback observes the ALS
+//     tenant context and is subject to the $extends backstop. Calling the repo directly would run
+//     WITHOUT a context and would not catch the violation.
+//
+// The Google token exchange is MOCKED (no live Google): we vi.mock @cobrain/connections to replace
+// exchangeGoogleCode with a stub returning a fixed { refreshToken, emailAddress, scopes }, while
+// keeping every other export (signOAuthState, OAUTH_STATE_COOKIE, oauthStateCookieOptions, ...) real
+// so the state cookie + query are signed/verified by the production code path.
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import type { FastifyInstance } from "fastify";
+
+// Stub Firebase token verification: "token:<authSubjectId>" -> { uid: authSubjectId }.
+vi.mock("../../src/lib/firebase-admin.js", () => ({
+  getFirebaseAuth: () => ({
+    verifyIdToken: async (token: string) => {
+      if (typeof token === "string" && token.startsWith("token:")) {
+        return { uid: token.slice("token:".length) };
+      }
+      throw new Error("invalid token");
+    },
+  }),
+}));
+
+// Mock ONLY exchangeGoogleCode; keep the rest of @cobrain/connections real (state signing, cookie
+// helpers, safeReturnTo) so the callback's CSRF + state checks run against production code.
+const MOCK_EMAIL = "owner@example.com";
+const MOCK_REFRESH_TOKEN = "refresh-token-mock-123";
+const MOCK_SCOPES = [
+  "openid",
+  "email",
+  "https://www.googleapis.com/auth/gmail.modify",
+  "https://www.googleapis.com/auth/gmail.send",
+];
+
+vi.mock("@cobrain/connections", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@cobrain/connections")>();
+  return {
+    ...actual,
+    exchangeGoogleCode: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        refreshToken: MOCK_REFRESH_TOKEN,
+        accessToken: "access-token-mock",
+        emailAddress: MOCK_EMAIL,
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        scopes: MOCK_SCOPES,
+      },
+    })),
+  };
+});
+
+const CONTAINER_NAME = `cobrain-f4-callback-pg-${randomUUID().slice(0, 8)}`;
+const PG_PORT = 55437;
+const PG_PASSWORD = "postgres";
+const DB_URL = `postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
+
+const SUBJECT = "auth-subject-f4-callback";
+const OAUTH_STATE_SECRET = "f4-test-oauth-state-secret";
+// 32-byte hex key for the local AES-256-GCM vault fallback (no Infisical in tests).
+const ENCRYPTION_SECRET = "11".repeat(32);
+const PUBLIC_BASE_URL = "https://api.cobrain.test";
+
+let app: FastifyInstance;
+let prisma: import("@cobrain/database").PrismaClient;
+let workspaceId: string;
+let localSecretStorePath: string;
+
+function sh(cmd: string): string {
+  return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+}
+
+async function waitForPostgres(): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
+    try {
+      sh(`docker exec ${CONTAINER_NAME} pg_isready -U postgres`);
+      return;
+    } catch {
+      if (Date.now() > deadline) throw new Error("Postgres did not become ready within 60s");
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
+
+beforeAll(async () => {
+  sh(
+    `docker run --rm -d --name ${CONTAINER_NAME} ` +
+      `-e POSTGRES_PASSWORD=${PG_PASSWORD} -e POSTGRES_DB=cobrain_test ` +
+      `-p ${PG_PORT}:5432 pgvector/pgvector:pg16`,
+  );
+  await waitForPostgres();
+
+  process.env["DATABASE_URL"] = DB_URL;
+  process.env["NODE_ENV"] = "test";
+  process.env["FIREBASE_AUTH_EMULATOR_HOST"] = "127.0.0.1:9099";
+  process.env["OAUTH_STATE_SECRET"] = OAUTH_STATE_SECRET;
+  process.env["GOOGLE_OAUTH_CLIENT_ID"] = "test-google-client-id";
+  process.env["GOOGLE_OAUTH_CLIENT_SECRET"] = "test-google-client-secret";
+  // Pin the public base so the redirect_uri / redirect base are deterministic (and os-1 is satisfied
+  // without trusting headers).
+  process.env["PUBLIC_BASE_URL"] = PUBLIC_BASE_URL;
+  // Local vault fallback (no Infisical): a per-run store file + an encryption key.
+  process.env["ENCRYPTION_SECRET"] = ENCRYPTION_SECRET;
+  delete process.env["INFISICAL_CLIENT_ID"];
+  delete process.env["INFISICAL_CLIENT_SECRET"];
+  delete process.env["INFISICAL_PROJECT_ID"];
+  localSecretStorePath = `/tmp/cobrain-f4-callback-secrets-${randomUUID().slice(0, 8)}.json`;
+  process.env["LOCAL_SECRET_STORE_PATH"] = localSecretStorePath;
+
+  sh(
+    `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
+  );
+
+  const db = await import("@cobrain/database");
+  prisma = db.createPrismaClient(DB_URL);
+
+  const ws = await prisma.workspace.create({ data: { name: "F4 Callback Workspace" } });
+  workspaceId = ws.id;
+  await prisma.user.create({
+    data: { workspaceId: ws.id, authSubjectId: SUBJECT, email: "owner@example.com" },
+  });
+
+  const serverModule = await import("../../src/index.js");
+  app = serverModule.buildServer(prisma);
+  await app.ready();
+});
+
+afterAll(async () => {
+  try {
+    if (app) await app.close();
+  } catch {
+    /* ignore */
+  }
+  try {
+    if (prisma) await prisma.$disconnect();
+  } catch {
+    /* ignore */
+  }
+  try {
+    sh(`docker stop ${CONTAINER_NAME}`);
+  } catch {
+    /* ignore */
+  }
+});
+
+describe("GET /oauth/gmail/callback (integration, os-0)", () => {
+  it("completes the round-trip under the ALS context WITHOUT a tenancy violation and writes Credential + ProviderConnection(READY) + ProviderAccount(READY) + the refresh-token-only vault secret", async () => {
+    // Sign a valid state for THIS workspace, exactly as the authorize route would.
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
+      "@cobrain/connections"
+    );
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections/gmail",
+        provider: "gmail",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/oauth/gmail/callback?code=auth-code-mock&state=${encodeURIComponent(state)}`,
+      headers: {
+        authorization: `Bearer token:${SUBJECT}`,
+        // Cookie must byte-equal the query state (the callback enforces this).
+        cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+      },
+    });
+
+    // (a) It does NOT throw a tenancy violation: the handler redirects with oauth=success rather
+    // than 500-ing. A tenancy throw would surface as a 500 (or oauth=error), never oauth=success.
+    expect(res.statusCode).toBe(302);
+    const location = res.headers["location"] as string;
+    expect(location).toBeTruthy();
+    const redirectUrl = new URL(location);
+    expect(redirectUrl.origin).toBe(PUBLIC_BASE_URL);
+    expect(redirectUrl.pathname).toBe("/connections/gmail");
+    expect(redirectUrl.searchParams.get("oauth")).toBe("success");
+    expect(redirectUrl.searchParams.get("reason")).toBeNull();
+
+    // (b) The rows exist for the workspace, all READY.
+    const credential = await prisma.credential.findFirst({
+      where: { workspaceId, label: `gmail:${MOCK_EMAIL}` },
+    });
+    expect(credential).not.toBeNull();
+    expect(credential?.type).toBe("GMAIL_OAUTH");
+
+    const connection = await prisma.providerConnection.findFirst({
+      where: { workspaceId, provider: "GMAIL" },
+    });
+    expect(connection).not.toBeNull();
+    expect(connection?.status).toBe("READY");
+    expect(connection?.credentialId).toBe(credential?.id);
+
+    const account = await prisma.providerAccount.findFirst({
+      where: { workspaceId, connectionId: connection!.id, kind: "GMAIL_MAILBOX" },
+    });
+    expect(account).not.toBeNull();
+    expect(account?.status).toBe("READY");
+    expect(account?.externalAccountId).toBe(MOCK_EMAIL);
+    expect(account?.credentialId).toBe(credential?.id);
+
+    // (c) The vault holds the refresh-token-only secret keyed cred_<id> (no access token persisted).
+    const { readSecret } = await import("@cobrain/vault");
+    const raw = await readSecret(`cred_${credential!.id}`);
+    const secret = JSON.parse(raw) as Record<string, unknown>;
+    expect(secret["refreshToken"]).toBe(MOCK_REFRESH_TOKEN);
+    expect(secret["emailAddress"]).toBe(MOCK_EMAIL);
+    expect(secret["provider"]).toBe("gmail");
+    expect(secret["scopes"]).toEqual(MOCK_SCOPES);
+    // Refresh-token-only: no access token leaks into the durable secret.
+    expect(secret["accessToken"]).toBeUndefined();
+  });
+
+  it("is idempotent on reconnect: a second callback re-targets the same rows (no tenancy throw, still READY)", async () => {
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
+      "@cobrain/connections"
+    );
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections/gmail",
+        provider: "gmail",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/oauth/gmail/callback?code=auth-code-mock-2&state=${encodeURIComponent(state)}`,
+      headers: {
+        authorization: `Bearer token:${SUBJECT}`,
+        cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+      },
+    });
+
+    expect(res.statusCode).toBe(302);
+    expect(new URL(res.headers["location"] as string).searchParams.get("oauth")).toBe("success");
+
+    // Exactly one ProviderAccount for this (workspace, connection, kind): the update path re-targeted
+    // the existing row rather than creating a duplicate or throwing.
+    const accounts = await prisma.providerAccount.findMany({
+      where: { workspaceId, kind: "GMAIL_MAILBOX" },
+    });
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]?.status).toBe("READY");
+  });
+});
