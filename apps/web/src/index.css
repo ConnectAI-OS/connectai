@@ -127,7 +127,8 @@ html[data-page='marketing'] body {
 }
 
 button,
-input {
+input,
+textarea {
   font: inherit;
 }
 
@@ -644,6 +645,11 @@ button:disabled {
   grid-template-columns: minmax(0, 1fr) minmax(220px, 250px);
   gap: clamp(16px, 2.1vw, 28px);
   align-items: start;
+}
+
+.brain-layout {
+  display: block;
+  width: min(1120px, 100%);
 }
 
 .surface-main,
@@ -1199,7 +1205,333 @@ button:disabled {
 }
 
 .brain-heading {
-  margin-bottom: 24px;
+  margin-bottom: 16px;
+}
+
+.brain-heading h1 {
+  max-width: 700px;
+  font-size: clamp(28px, 2.8vw, 38px);
+}
+
+.brain-split {
+  display: grid;
+  grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
+  gap: clamp(14px, 1.9vw, 22px);
+  align-items: start;
+}
+
+.brain-lane {
+  overflow: hidden;
+  padding: 0;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 4%, transparent), transparent 28rem),
+    color-mix(in srgb, var(--panel-sunken) 56%, var(--panel));
+}
+
+.learning-lane {
+  border-color: color-mix(in srgb, var(--gold) 20%, var(--line));
+}
+
+.knowledge-lane {
+  border-color: color-mix(in srgb, var(--accent) 18%, var(--line));
+}
+
+.brain-lane-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 66%, transparent);
+  background: color-mix(in srgb, var(--panel) 38%, transparent);
+}
+
+.brain-lane-head h2 {
+  margin: 6px 0 0;
+  color: var(--fg-strong);
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+.brain-lane-head strong {
+  flex: none;
+  margin-top: 1px;
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.brain-record-list {
+  display: grid;
+  gap: 0;
+}
+
+.brain-record {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  background: transparent;
+}
+
+.brain-record + .brain-record {
+  border-top: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
+}
+
+.brain-empty-row {
+  padding: 18px 16px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.learning-record.pending {
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--gold) 8%, transparent), transparent 48%),
+    color-mix(in srgb, var(--panel-raised) 24%, transparent);
+}
+
+.learning-record.accepted {
+  background: color-mix(in srgb, var(--ok) 5%, transparent);
+}
+
+.learning-record.denied {
+  opacity: 0.66;
+}
+
+.learning-record.compact {
+  gap: 8px;
+  padding-block: 12px;
+}
+
+.learning-record.compact .learning-rationale {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.learning-record.compact .learning-footer {
+  gap: 8px;
+}
+
+.brain-record header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.brain-record header span,
+.brain-record header strong,
+.learning-diff span,
+.learning-output span {
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.brain-record header strong {
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.learning-record.pending header strong {
+  color: var(--gold);
+}
+
+.learning-record.denied header strong {
+  color: var(--fg-subtle);
+}
+
+.brain-record h3 {
+  margin: 5px 0 0;
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 1.22;
+}
+
+.knowledge-record > p,
+.learning-rationale {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.42;
+}
+
+.source-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.source-pills li {
+  display: inline-grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  max-width: 100%;
+  min-height: 26px;
+  padding: 4px 7px;
+  border: 1px solid color-mix(in srgb, var(--line) 76%, transparent);
+  border-radius: var(--radius-full);
+  color: var(--fg-muted);
+  background: color-mix(in srgb, var(--panel) 42%, transparent);
+  font-size: 11px;
+}
+
+.source-pills strong,
+.source-pills small {
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.source-pills strong {
+  color: var(--accent-ink);
+}
+
+.source-pills span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.learning-diff {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+}
+
+.learning-diff div {
+  min-width: 0;
+  padding-top: 9px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+}
+
+.learning-diff p,
+.learning-output p {
+  margin: 6px 0 0;
+  color: var(--fg);
+  font-size: 12px;
+  line-height: 1.38;
+}
+
+.learning-output {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+}
+
+.learning-output p {
+  color: var(--fg-muted);
+}
+
+.learning-footer {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 2px;
+}
+
+.learning-footer .action-row {
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.learning-footer > span {
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.modal-backdrop {
+  position: fixed;
+  z-index: 80;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: color-mix(in srgb, var(--bg) 64%, transparent);
+  backdrop-filter: blur(10px);
+}
+
+.edit-modal {
+  display: grid;
+  gap: 16px;
+  width: min(540px, 100%);
+  padding: 18px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--panel);
+  box-shadow: var(--shadow-pop);
+}
+
+.edit-modal header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.edit-modal h2 {
+  margin: 6px 0 0;
+  color: var(--fg-strong);
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.edit-field {
+  display: grid;
+  gap: 8px;
+}
+
+.edit-field span {
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.edit-field textarea {
+  min-height: 118px;
+  resize: vertical;
+  padding: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--fg);
+  background: color-mix(in srgb, var(--panel-sunken) 74%, transparent);
+  line-height: 1.45;
+  outline: none;
+}
+
+.edit-field textarea:focus {
+  border-color: color-mix(in srgb, var(--accent) 56%, var(--line-strong));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.modal-context {
+  display: grid;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+}
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .brain-workbench {
@@ -2919,6 +3251,10 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 
+  .brain-split {
+    grid-template-columns: 1fr;
+  }
+
   .queue-rail {
     position: static;
     margin-top: 4px;
@@ -3065,6 +3401,8 @@ button:disabled {
   }
 
   .signal-workbench-body,
+  .learning-diff,
+  .learning-output,
   .diff-grid,
   .brain-memory-row,
   .connection-row,
@@ -3112,6 +3450,21 @@ button:disabled {
 
   .brain-memory-row ul {
     justify-content: flex-start;
+  }
+
+  .brain-record header,
+  .brain-lane-head,
+  .learning-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .source-pills li {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .source-pills small {
+    grid-column: 2;
   }
 
   .action-row {

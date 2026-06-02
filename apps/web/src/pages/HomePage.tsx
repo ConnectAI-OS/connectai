@@ -20,6 +20,12 @@ type SignalKind = 'single' | 'batch';
 type SignalRisk = 'high' | 'review';
 type LearningState = 'pending' | 'accepted' | 'denied';
 
+type SourceEvidence = {
+  name: string;
+  detail: string;
+  freshness: string;
+};
+
 type Signal = {
   id: string;
   kind: SignalKind;
@@ -40,22 +46,26 @@ type LearningDiff = {
   id: string;
   area: 'Voice' | 'Policy' | 'Playbook';
   source: string;
+  sources: SourceEvidence[];
   before: string;
   after: string;
   why: string;
   affects: string;
+  output: {
+    insight: string;
+    action: string;
+  };
   state: LearningState;
 };
 
-type BrainTab =
-  | { id: string; kind: 'learning'; title: string; meta: string; diff: LearningDiff }
-  | {
-      id: string;
-      kind: 'memory';
-      title: string;
-      meta: string;
-      category: (typeof brainCategories)[number];
-    };
+type KnowledgeRecord = {
+  id: string;
+  area: 'Voice' | 'Policy' | 'Entity' | 'Playbook';
+  title: string;
+  detail: string;
+  confidence: string;
+  sources: SourceEvidence[];
+};
 
 const signals: Signal[] = [
   {
@@ -140,58 +150,187 @@ const learningDiffs: LearningDiff[] = [
     id: 'apology-clause',
     area: 'Voice',
     source: 'Edited Signal - investor diligence reply',
+    sources: [
+      {
+        name: 'Gmail',
+        detail: 'Dana diligence reply edit',
+        freshness: '2 min ago',
+      },
+      {
+        name: 'Granola',
+        detail: 'Fundraise prep notes',
+        freshness: 'Today',
+      },
+    ],
     before: 'Long apologies when replies are late.',
     after: 'Keep apologies to one clause, then move to the useful detail.',
     why: 'You shortened two late investor replies before approval and kept the useful link in the first paragraph.',
     affects: 'Future investor and customer follow-up drafts.',
+    output: {
+      insight: 'Late replies perform better when the useful detail lands before the explanation.',
+      action: 'Apply this voice rule to future investor and customer follow-up drafts.',
+    },
     state: 'pending',
   },
   {
     id: 'discount-policy',
     area: 'Policy',
     source: 'Approved policy lookup',
+    sources: [
+      {
+        name: 'Drive',
+        detail: 'Pricing memo v3',
+        freshness: 'Yesterday',
+      },
+      {
+        name: 'Gmail',
+        detail: 'Three approved pricing replies',
+        freshness: 'Today',
+      },
+      {
+        name: 'Slack',
+        detail: 'Sales approvals channel',
+        freshness: 'Today',
+      },
+    ],
     before: 'Discount policy was inferred from scattered sales threads.',
     after: 'Annual discounts over 15 percent require founder approval.',
     why: 'Three approved replies used this threshold, and no source contradicts it.',
     affects: 'Pricing replies, proposal drafts, and policy answers.',
+    output: {
+      insight: 'The discount threshold is now consistent across pricing docs and approved replies.',
+      action: 'Use this threshold before drafting discounts or answering pricing questions.',
+    },
     state: 'pending',
   },
   {
     id: 'metric-nudge',
     area: 'Playbook',
     source: 'Outcome - investor follow-up',
+    sources: [
+      {
+        name: 'Gmail',
+        detail: 'Two replied investor threads',
+        freshness: 'Today',
+      },
+      {
+        name: 'Calendar',
+        detail: 'Partner update block',
+        freshness: 'Today',
+      },
+      {
+        name: 'Granola',
+        detail: 'Investor update notes',
+        freshness: 'Yesterday',
+      },
+    ],
     before: 'Nudge quiet diligence threads with a generic check-in.',
     after: 'Nudge quiet diligence threads with one fresh metric.',
     why: 'Metric-backed nudges received replies in two recent raise threads.',
     affects: 'Signals for quiet investor threads.',
+    output: {
+      insight: 'Quiet diligence threads respond when the follow-up carries a current operating metric.',
+      action: 'Propose metric-backed follow-ups for quiet investor threads.',
+    },
     state: 'accepted',
   },
 ];
 
-const brainCategories = [
+const brainKnowledge: KnowledgeRecord[] = [
   {
-    title: 'Voice',
-    count: 12,
-    summary: 'Warm and direct. Short openings, useful detail early, no over-explaining.',
-    items: ['Hi first name', 'One-clause apology', 'Talk soon for warm threads'],
+    id: 'voice-one-clause-apology',
+    area: 'Voice',
+    title: 'One-clause apology',
+    detail: 'When a reply is late, acknowledge it once, then move immediately to the useful detail.',
+    confidence: 'Accepted',
+    sources: [
+      {
+        name: 'Gmail',
+        detail: 'Investor reply edits',
+        freshness: 'Today',
+      },
+      {
+        name: 'Granola',
+        detail: 'Fundraise prep notes',
+        freshness: 'Today',
+      },
+    ],
   },
   {
-    title: 'Policies',
-    count: 7,
-    summary: 'Operating rules CoBrain can cite before drafting or answering.',
-    items: ['Founder approval over 15 percent discount', 'Two-day customer turnaround'],
+    id: 'policy-discount-threshold',
+    area: 'Policy',
+    title: 'Founder approval over 15 percent discount',
+    detail: 'Annual discounts above 15 percent need founder approval before a proposal is drafted.',
+    confidence: 'High confidence',
+    sources: [
+      {
+        name: 'Drive',
+        detail: 'Pricing memo v3',
+        freshness: 'Yesterday',
+      },
+      {
+        name: 'Slack',
+        detail: 'Sales approvals channel',
+        freshness: 'Today',
+      },
+    ],
   },
   {
-    title: 'Entities',
-    count: 48,
-    summary: 'People, accounts, investors, vendors, and relationships with breadcrumbs.',
-    items: ['Dana at Sequoia', 'Acme pilot', 'Maya check-in cadence'],
+    id: 'entity-dana-sequoia',
+    area: 'Entity',
+    title: 'Dana at Sequoia',
+    detail: 'Investor contact in active diligence, prefers short updates with fresh operating metrics.',
+    confidence: 'Fresh',
+    sources: [
+      {
+        name: 'Gmail',
+        detail: 'Diligence thread',
+        freshness: '2 min ago',
+      },
+      {
+        name: 'Calendar',
+        detail: 'Partner update block',
+        freshness: 'Today',
+      },
+    ],
   },
   {
-    title: 'Playbooks',
-    count: 5,
-    summary: 'Repeatable patterns learned from decisions and outcomes.',
-    items: ['Quiet investor nudge', 'Cold lead follow-up', 'Falling 1:1 recovery'],
+    id: 'playbook-quiet-investor-nudge',
+    area: 'Playbook',
+    title: 'Quiet investor nudge',
+    detail: 'If diligence goes quiet for two days, propose a short follow-up with one current metric.',
+    confidence: 'Accepted',
+    sources: [
+      {
+        name: 'Gmail',
+        detail: 'Two replied investor threads',
+        freshness: 'Today',
+      },
+      {
+        name: 'Granola',
+        detail: 'Investor update notes',
+        freshness: 'Yesterday',
+      },
+    ],
+  },
+  {
+    id: 'entity-maya-cadence',
+    area: 'Entity',
+    title: 'Maya check-in cadence',
+    detail: 'Maya prefers Friday review holds and asks to keep 1:1s from slipping across weeks.',
+    confidence: 'Fresh',
+    sources: [
+      {
+        name: 'Calendar',
+        detail: 'Moved 1:1 events',
+        freshness: '42 min ago',
+      },
+      {
+        name: 'Slack',
+        detail: 'Friday review reminder',
+        freshness: 'Yesterday',
+      },
+    ],
   },
 ];
 
@@ -681,6 +820,184 @@ function SignalsView() {
   );
 }
 
+function SourcePills({ sources }: { sources: SourceEvidence[] }) {
+  return (
+    <ul className="source-pills" aria-label="Attached sources">
+      {sources.map((source) => (
+        <li key={`${source.name}-${source.detail}`}>
+          <strong>{source.name}</strong>
+          <span>{source.detail}</span>
+          <small>{source.freshness}</small>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function LearningRecord({
+  compact = false,
+  diff,
+  onEdit,
+  updateDiff,
+}: {
+  compact?: boolean;
+  diff: LearningDiff;
+  onEdit: (diff: LearningDiff) => void;
+  updateDiff: (id: string, state: LearningState) => void;
+}) {
+  return (
+    <article className={`brain-record learning-record ${diff.state} ${compact ? 'compact' : ''}`}>
+      <header>
+        <div>
+          <span>{diff.area}</span>
+          <h3>{diff.after}</h3>
+        </div>
+        <strong>{diff.state}</strong>
+      </header>
+
+      <SourcePills sources={diff.sources} />
+
+      {compact ? (
+        <p className="learning-rationale">{diff.output.insight}</p>
+      ) : (
+        <>
+          <div className="learning-diff">
+            <div>
+              <span>Derived from</span>
+              <p>{diff.why}</p>
+            </div>
+            <div>
+              <span>Previously</span>
+              <p>{diff.before}</p>
+            </div>
+          </div>
+
+          <div className="learning-output">
+            <div>
+              <span>Insight</span>
+              <p>{diff.output.insight}</p>
+            </div>
+            <div>
+              <span>Action</span>
+              <p>{diff.output.action}</p>
+            </div>
+          </div>
+        </>
+      )}
+
+      <div className="learning-footer">
+        {compact ? null : (
+          <span>
+            {diff.source} · Affects: {diff.affects}
+          </span>
+        )}
+        <div className="action-row">
+          <button className="secondary-button" onClick={() => onEdit(diff)} type="button">
+            Edit
+          </button>
+          {diff.state === 'pending' ? (
+            <>
+              <button
+                className="secondary-button"
+                onClick={() => updateDiff(diff.id, 'denied')}
+                type="button"
+              >
+                Deny
+              </button>
+              <button
+                className="primary-button"
+                onClick={() => updateDiff(diff.id, 'accepted')}
+                type="button"
+              >
+                Accept learning
+              </button>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function BrainKnowledgeItem({ record }: { record: KnowledgeRecord }) {
+  return (
+    <article className="brain-record knowledge-record">
+      <header>
+        <div>
+          <span>{record.area}</span>
+          <h3>{record.title}</h3>
+        </div>
+        <strong>{record.confidence}</strong>
+      </header>
+      <p>{record.detail}</p>
+      <SourcePills sources={record.sources} />
+    </article>
+  );
+}
+
+function LearningEditModal({
+  diff,
+  draft,
+  onCancel,
+  onDraftChange,
+  onSave,
+}: {
+  diff: LearningDiff;
+  draft: string;
+  onCancel: () => void;
+  onDraftChange: (value: string) => void;
+  onSave: () => void;
+}) {
+  return (
+    <div className="modal-backdrop" role="presentation" onMouseDown={onCancel}>
+      <form
+        aria-labelledby="learning-edit-title"
+        aria-modal="true"
+        className="edit-modal"
+        onMouseDown={(event) => event.stopPropagation()}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSave();
+        }}
+        role="dialog"
+      >
+        <header>
+          <div>
+            <span className="surface-kicker">{diff.area}</span>
+            <h2 id="learning-edit-title">Edit learned statement</h2>
+          </div>
+          <button className="icon-button" onClick={onCancel} type="button">
+            <Icon name="x" />
+          </button>
+        </header>
+
+        <label className="edit-field">
+          <span>Learned</span>
+          <textarea
+            autoFocus
+            onChange={(event) => onDraftChange(event.currentTarget.value)}
+            value={draft}
+          />
+        </label>
+
+        <div className="modal-context">
+          <span className="surface-kicker">Sources attached</span>
+          <SourcePills sources={diff.sources} />
+        </div>
+
+        <div className="modal-actions">
+          <button className="secondary-button" onClick={onCancel} type="button">
+            Cancel
+          </button>
+          <button className="primary-button" disabled={!draft.trim()} type="submit">
+            Save learning
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 function BrainView({
   diffs,
   setDiffs,
@@ -688,137 +1005,104 @@ function BrainView({
   diffs: LearningDiff[];
   setDiffs: (diffs: LearningDiff[]) => void;
 }) {
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftLearning, setDraftLearning] = useState('');
   const pending = diffs.filter((diff) => diff.state === 'pending');
-  const brainTabs: BrainTab[] = [
-    ...diffs.map((diff) => ({
-      id: diff.id,
-      kind: 'learning' as const,
-      title: diff.source,
-      meta: diff.state,
-      diff,
-    })),
-    ...brainCategories.map((category) => ({
-      id: `memory-${category.title}`,
-      kind: 'memory' as const,
-      title: category.title,
-      meta: `${category.count} known`,
-      category,
-    })),
-  ];
-  const active = brainTabs[Math.min(activeIndex, brainTabs.length - 1)];
+  const learningItems = pending;
+  const visibleKnowledge = brainKnowledge.slice(0, 3);
+  const editingDiff = editingId ? diffs.find((diff) => diff.id === editingId) : undefined;
+  const proposedLabel = `${pending.length} proposed learning${pending.length === 1 ? '' : 's'}`;
+
+  function openEdit(diff: LearningDiff) {
+    setEditingId(diff.id);
+    setDraftLearning(diff.after);
+  }
+
+  function closeEdit() {
+    setEditingId(null);
+    setDraftLearning('');
+  }
+
+  function saveEdit() {
+    if (!editingDiff || !draftLearning.trim()) return;
+
+    setDiffs(
+      diffs.map((diff) =>
+        diff.id === editingDiff.id ? { ...diff, after: draftLearning.trim() } : diff,
+      ),
+    );
+    closeEdit();
+  }
 
   function updateDiff(id: string, state: LearningState) {
     setDiffs(diffs.map((diff) => (diff.id === id ? { ...diff, state } : diff)));
   }
 
   return (
-    <div className="surface-grid brain-layout">
-      <section className="surface-main brain-stage">
-        <div className="surface-heading brain-heading">
-          <div>
-            <span className="surface-kicker">Brain</span>
-            <h1>{active.kind === 'learning' ? active.diff.source : active.category.title}</h1>
-            <p>
-              Durable knowledge and proposed learning in one focused review surface. Pick the next
-              Brain item from the rail.
-            </p>
+    <section className="surface-grid brain-layout">
+      <div className="surface-heading brain-heading">
+        <div>
+          <span className="surface-kicker">Brain</span>
+          <h1>Brain learning and knowledge.</h1>
+          <p>
+            New learnings stay separate from accepted records and their source attachments.
+          </p>
+        </div>
+        <div className="progress-chip">{proposedLabel}</div>
+      </div>
+
+      <div className="brain-split" aria-label="Brain learning and knowledge">
+        <section className="work-surface brain-lane learning-lane">
+          <div className="brain-lane-head">
+            <div>
+              <span className="surface-kicker">Learning</span>
+              <h2>New learnings to review</h2>
+            </div>
+            <strong>{pending.length} pending</strong>
           </div>
-          <div className="progress-chip">{pending.length} proposed learnings</div>
-        </div>
+          <div className="brain-record-list">
+            {learningItems.length > 0 ? (
+              learningItems.map((diff, index) => (
+                <LearningRecord
+                  compact={index > 0}
+                  diff={diff}
+                  key={diff.id}
+                  onEdit={openEdit}
+                  updateDiff={updateDiff}
+                />
+              ))
+            ) : (
+              <div className="brain-empty-row">No proposed learnings need review.</div>
+            )}
+          </div>
+        </section>
 
-        <article
-          className={`work-surface brain-workbench ${
-            active.kind === 'learning' ? active.diff.state : 'memory'
-          }`}
-          key={active.id}
-        >
-          {active.kind === 'learning' ? (
-            <>
-              <header>
-                <div>
-                  <span>{active.diff.area}</span>
-                  <h2>Learning review</h2>
-                </div>
-                <strong>{active.diff.state}</strong>
-              </header>
-              <div className="diff-grid">
-                <div>
-                  <span>Before</span>
-                  <p>{active.diff.before}</p>
-                </div>
-                <div className="diff-bridge" aria-hidden="true">
-                  <span />
-                </div>
-                <div>
-                  <span>After</span>
-                  <p>{active.diff.after}</p>
-                </div>
-              </div>
-              <p className="diff-why">Why: {active.diff.why}</p>
-              <p className="diff-affects">Affects: {active.diff.affects}</p>
-              {active.diff.state === 'pending' ? (
-                <div className="action-row">
-                  <button
-                    className="secondary-button"
-                    onClick={() => updateDiff(active.diff.id, 'denied')}
-                    type="button"
-                  >
-                    Deny
-                  </button>
-                  <button
-                    className="primary-button"
-                    onClick={() => updateDiff(active.diff.id, 'accepted')}
-                    type="button"
-                  >
-                    Accept learning
-                  </button>
-                </div>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <header>
-                <div>
-                  <span>Durable memory</span>
-                  <h2>{active.category.title}</h2>
-                </div>
-                <strong>{active.category.count} known</strong>
-              </header>
-              <p className="brain-memory-summary">{active.category.summary}</p>
-              <ul className="brain-memory-chips">
-                {active.category.items.map((item) => (
-                  <li key={item}>{item}</li>
-                ))}
-              </ul>
-            </>
-          )}
-        </article>
-      </section>
+        <section className="work-surface brain-lane knowledge-lane">
+          <div className="brain-lane-head">
+            <div>
+              <span className="surface-kicker">Knowledge</span>
+              <h2>Accepted data bank</h2>
+            </div>
+            <strong>{visibleKnowledge.length} records</strong>
+          </div>
+          <div className="brain-record-list">
+            {visibleKnowledge.map((record) => (
+              <BrainKnowledgeItem key={record.id} record={record} />
+            ))}
+          </div>
+        </section>
+      </div>
 
-      <aside className="queue-rail brain-rail">
-        <div className="queue-heading">
-          <span className="surface-kicker">Brain tabs</span>
-          <span className="live-chip">
-            <span />
-            Learning
-          </span>
-        </div>
-        <div className="queue-list">
-          {brainTabs.map((tab, index) => (
-            <button
-              className={`queue-item ${index === activeIndex ? 'is-current' : ''}`}
-              key={tab.id}
-              onClick={() => setActiveIndex(index)}
-              type="button"
-            >
-              <span>{tab.title}</span>
-              <small>{tab.meta}</small>
-            </button>
-          ))}
-        </div>
-      </aside>
-    </div>
+      {editingDiff ? (
+        <LearningEditModal
+          diff={editingDiff}
+          draft={draftLearning}
+          onCancel={closeEdit}
+          onDraftChange={setDraftLearning}
+          onSave={saveEdit}
+        />
+      ) : null}
+    </section>
   );
 }
 
