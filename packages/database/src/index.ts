@@ -29,6 +29,11 @@ export {
   type WorkspaceContext,
 } from "./session-context.js";
 
+// F7: the hashed ActionLedgerEntry chain helpers (computeIntegrityHash,
+// appendLedgerEntry under the per-workspace advisory lock, the tool-bus
+// LedgerPort adapter, and verifyWorkspaceChain).
+export * from "./ledger/index.js";
+
 import { PrismaClient, Prisma } from "./generated/prisma/index.js";
 import { getWorkspaceContext } from "./session-context.js";
 

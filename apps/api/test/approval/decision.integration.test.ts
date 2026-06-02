@@ -1,0 +1,388 @@
+// F7 approval-decision integration tests.
+//
+//   - exactly-once: two concurrent decision calls on one PENDING proposal ->
+//     exactly one EXECUTED + one ledger row (the other no-ops).
+//   - end-to-end: draft -> awaits -> approve -> execute once -> chained ledger
+//     row; EDIT executes editedPayload; reject is terminal with no execution;
+//     expire (sweep) is terminal with no execution; cross-tenant denied.
+//
+// The F5 act side-effect is a STUB ConnectorActPort that counts calls, so
+// exactly-once is provable without the live vault / Gmail.
+
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+
+import type { PrismaClient } from "@cobrain/database";
+import type { ConnectorActPort } from "../../src/application/approval/resume.js";
+import { decideProposal } from "../../src/application/approval/decide.js";
+import { sweepExpiredProposals } from "../../src/application/approval/sweep-expired.js";
+import { enforceApprovalGate } from "../../src/application/approval/gate.js";
+import { verifyWorkspaceChain } from "@cobrain/database";
+
+const CONTAINER_NAME = `cobrain-f7-api-pg-${randomUUID().slice(0, 8)}`;
+const PG_PORT = 55439;
+const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_f7_api?schema=public`;
+
+let prisma: PrismaClient;
+
+function sh(cmd: string): string {
+  return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+}
+
+async function waitForPostgres(): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  for (;;) {
+    try {
+      sh(`docker exec ${CONTAINER_NAME} pg_isready -U postgres`);
+      return;
+    } catch {
+      if (Date.now() > deadline) throw new Error("Postgres not ready in 60s");
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
+}
+
+interface Seed {
+  workspaceId: string;
+  userId: string;
+  connectionId: string;
+}
+
+async function seedWorkspace(label: string): Promise<Seed> {
+  const ws = await prisma.workspace.create({ data: { name: label } });
+  const user = await prisma.user.create({
+    data: {
+      workspaceId: ws.id,
+      authSubjectId: `subject-${ws.id}`,
+      email: `${ws.id}@example.com`,
+    },
+  });
+  const ct = await prisma.connectorType.create({
+    data: {
+      key: `gmail-${ws.id}`,
+      mechanism: "API",
+      capabilities: {},
+      tosRisk: "LOW",
+      displayName: "Gmail",
+    },
+  });
+  const connection = await prisma.connection.create({
+    data: { workspaceId: ws.id, connectorTypeId: ct.id, status: "READY", config: {} },
+  });
+  return { workspaceId: ws.id, userId: user.id, connectionId: connection.id };
+}
+
+async function seedProposal(
+  seed: Seed,
+  draftPayload: unknown,
+): Promise<string> {
+  const insight = await prisma.insight.create({
+    data: {
+      workspaceId: seed.workspaceId,
+      observation: "obs",
+      rationale: "why",
+      confidence: 0.9,
+      insightType: "FOLLOW_UP",
+    },
+  });
+  const proposal = await prisma.proposedAction.create({
+    data: {
+      insightId: insight.id,
+      workspaceId: seed.workspaceId,
+      connectionId: seed.connectionId,
+      actionType: "draft_and_send_email",
+      draftPayload: draftPayload as never,
+      state: "PENDING",
+    },
+  });
+  return proposal.id;
+}
+
+/** A counting stub act port. Records the payload it was handed. */
+function countingActPort(): ConnectorActPort & {
+  calls: Array<{ actionType: string; payload: unknown }>;
+} {
+  const calls: Array<{ actionType: string; payload: unknown }> = [];
+  return {
+    calls,
+    async act(input) {
+      calls.push({ actionType: input.actionType, payload: input.payload });
+      return {
+        ok: true,
+        data: { outcome: "SUCCESS", externalEntityId: "ext-123" },
+      };
+    },
+  };
+}
+
+beforeAll(async () => {
+  sh(
+    `docker run --rm -d --name ${CONTAINER_NAME} ` +
+      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cobrain_f7_api ` +
+      `-p ${PG_PORT}:5432 pgvector/pgvector:pg16`,
+  );
+  await waitForPostgres();
+
+  process.env["DATABASE_URL"] = DB_URL;
+  process.env["NODE_ENV"] = "test";
+
+  sh(
+    `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
+  );
+  sh(
+    `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
+  );
+
+  const db = await import("@cobrain/database");
+  prisma = db.createPrismaClient(DB_URL);
+
+  // Register the MVP-0 tool surface so redactToolInputForPersistence resolves
+  // the action redactor in resume.ts.
+  const bus = await import("@cobrain/tool-bus");
+  bus.registerAllTools();
+});
+
+afterAll(async () => {
+  try {
+    if (prisma) await prisma.$disconnect();
+  } catch {
+    /* ignore */
+  }
+  try {
+    sh(`docker stop ${CONTAINER_NAME}`);
+  } catch {
+    /* ignore */
+  }
+});
+
+describe("decideProposal exactly-once (integration)", () => {
+  it("two concurrent APPROVE calls -> one EXECUTED + one ledger row", async () => {
+    const seed = await seedWorkspace("exactly-once-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["a@example.com"],
+      subject: "Hi",
+      body: "Hello there",
+    });
+
+    const decide = () =>
+      decideProposal(prisma, actPort, {
+        proposedActionId: proposalId,
+        decision: "APPROVE",
+        userId: seed.userId,
+        workspaceId: seed.workspaceId,
+      });
+
+    const [r1, r2] = await Promise.all([decide(), decide()]);
+
+    // Both calls return ok (one executed, one idempotent no-op or the same).
+    expect(r1.ok).toBe(true);
+    expect(r2.ok).toBe(true);
+
+    // EXACTLY ONE act call.
+    expect(actPort.calls).toHaveLength(1);
+
+    // EXACTLY ONE ledger row for the proposal.
+    const ledgerRows = await prisma.actionLedgerEntry.findMany({
+      where: { proposedActionId: proposalId },
+    });
+    expect(ledgerRows).toHaveLength(1);
+
+    // Final state EXECUTED with the ledger entry + executedAt stamped.
+    const final = await prisma.proposedAction.findUnique({
+      where: { id: proposalId },
+      select: { state: true, executedAt: true, actionLedgerEntryId: true },
+    });
+    expect(final?.state).toBe("EXECUTED");
+    expect(final?.executedAt).not.toBeNull();
+    expect(final?.actionLedgerEntryId).toBe(ledgerRows[0]!.id);
+  });
+});
+
+describe("decideProposal end-to-end (integration)", () => {
+  it("approve -> executes once, writes a chained ledger row, flips to EXECUTED", async () => {
+    const seed = await seedWorkspace("e2e-approve-ws");
+    const actPort = countingActPort();
+
+    // Two sequential approved actions; the second ledger row chains off the first.
+    const p1 = await seedProposal(seed, { to: ["x@e.com"], subject: "1", body: "one" });
+    const p2 = await seedProposal(seed, { to: ["y@e.com"], subject: "2", body: "two" });
+
+    const d1 = await decideProposal(prisma, actPort, {
+      proposedActionId: p1,
+      decision: "APPROVE",
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+    const d2 = await decideProposal(prisma, actPort, {
+      proposedActionId: p2,
+      decision: "APPROVE",
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(d1.ok && d2.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(2);
+
+    // The two ledger rows form a chain; the verifier returns MATCH.
+    const rows = await prisma.actionLedgerEntry.findMany({
+      where: { workspaceId: seed.workspaceId },
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+      select: { prevHash: true, integrityHash: true, bodySnapshot: true },
+    });
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.prevHash).toBeNull();
+    expect(rows[1]!.prevHash).toBe(rows[0]!.integrityHash);
+    // Redaction: bodySnapshot is the sentinel, never the real body.
+    expect(rows[0]!.bodySnapshot).toBe("[REDACTED:body]");
+
+    const verify = await verifyWorkspaceChain(prisma, seed.workspaceId);
+    expect(verify.outcome).toBe("MATCH");
+  });
+
+  it("EDIT -> executes the editedPayload (not the draft)", async () => {
+    const seed = await seedWorkspace("e2e-edit-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["draft@e.com"],
+      subject: "draft",
+      body: "draft body",
+    });
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: { to: ["edited@e.com"], subject: "edited", body: "edited body" },
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(1);
+    // The act ran the EDITED payload, not the draft.
+    const payload = actPort.calls[0]!.payload as Record<string, unknown>;
+    expect(payload["subject"]).toBe("edited");
+    expect(payload["body"]).toBe("edited body");
+
+    const final = await prisma.proposedAction.findUnique({
+      where: { id: proposalId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("EXECUTED");
+  });
+
+  it("REJECT -> terminal, no act, no ledger row", async () => {
+    const seed = await seedWorkspace("e2e-reject-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, { to: ["z@e.com"], subject: "z", body: "z" });
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "REJECT",
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+    expect(res.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(0);
+
+    const ledger = await prisma.actionLedgerEntry.findMany({
+      where: { proposedActionId: proposalId },
+    });
+    expect(ledger).toHaveLength(0);
+
+    const final = await prisma.proposedAction.findUnique({
+      where: { id: proposalId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("REJECTED");
+
+    // A later decision on the terminal proposal no-ops (an APPROVE after a
+    // reject must NOT execute).
+    const after = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "APPROVE",
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+    expect(after.ok).toBe(false); // APPROVAL_REJECTED
+    expect(actPort.calls).toHaveLength(0);
+  });
+
+  it("expire sweep -> terminal, never executes", async () => {
+    const seed = await seedWorkspace("e2e-expire-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, { to: ["e@e.com"], subject: "e", body: "e" });
+
+    // Backdate createdAt past the TTL so the derived cutoff matches it.
+    await prisma.$executeRawUnsafe(
+      `UPDATE "ProposedAction" SET "createdAt" = now() - interval '30 days' WHERE id = '${proposalId}'`,
+    );
+
+    const swept = await sweepExpiredProposals(prisma);
+    expect(swept.ranTick).toBe(true);
+    expect(swept.proposalsExpired).toBeGreaterThanOrEqual(1);
+
+    const final = await prisma.proposedAction.findUnique({
+      where: { id: proposalId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("REJECTED");
+    expect(actPort.calls).toHaveLength(0);
+  });
+
+  it("cross-tenant decision denied (no act, no ledger row)", async () => {
+    const owner = await seedWorkspace("e2e-tenant-owner");
+    const intruder = await seedWorkspace("e2e-tenant-intruder");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(owner, { to: ["o@e.com"], subject: "o", body: "o" });
+
+    // The intruder's session workspace differs from the proposal's workspace.
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "APPROVE",
+      userId: intruder.userId,
+      workspaceId: intruder.workspaceId,
+    });
+    expect(res.ok).toBe(false);
+    expect(actPort.calls).toHaveLength(0);
+
+    const ledger = await prisma.actionLedgerEntry.findMany({
+      where: { proposedActionId: proposalId },
+    });
+    expect(ledger).toHaveLength(0);
+
+    // The proposal is untouched (still PENDING).
+    const final = await prisma.proposedAction.findUnique({
+      where: { id: proposalId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("PENDING");
+  });
+
+  it("gate holds a PENDING proposal (AWAITING) and proceeds once APPROVED", async () => {
+    const seed = await seedWorkspace("e2e-gate-ws");
+    const proposalId = await seedProposal(seed, { to: ["g@e.com"], subject: "g", body: "g" });
+
+    const held = await enforceApprovalGate(prisma, {
+      proposedActionId: proposalId,
+      sessionWorkspaceId: seed.workspaceId,
+    });
+    expect(held.ok).toBe(false);
+    if (!held.ok) expect(held.error.code).toBe("AWAITING_APPROVAL");
+
+    // Approve via the decision endpoint, then the gate proceeds (EXECUTED is an
+    // idempotent proceed).
+    await decideProposal(prisma, countingActPort(), {
+      proposedActionId: proposalId,
+      decision: "APPROVE",
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+    const proceed = await enforceApprovalGate(prisma, {
+      proposedActionId: proposalId,
+      sessionWorkspaceId: seed.workspaceId,
+    });
+    expect(proceed.ok).toBe(true);
+  });
+});

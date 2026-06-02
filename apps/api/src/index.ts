@@ -8,13 +8,18 @@ import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
-import { prisma as defaultPrisma } from "@cobrain/database";
+import {
+  prisma as defaultPrisma,
+  createDatabaseLedgerPort,
+} from "@cobrain/database";
 import type { PrismaClient } from "@cobrain/database";
-import { registerAllTools } from "@cobrain/tool-bus";
+import { registerAllTools, setLedgerPort } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
+import { createProposalsRoutes } from "./routes/proposals.js";
+import { createConnectorActPort } from "./application/approval/connector-act-port.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
@@ -29,6 +34,12 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (tests) does not crash. Every model-visible tool call routes through
   // @cobrain/tool-bus's dispatchToolCall after this.
   registerAllTools();
+
+  // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
+  // model-driven act path writes through the per-workspace advisory-locked
+  // chain (not F6's in-memory default). BOOT-ONLY: this mutates the tool-bus's
+  // process-global ledger port once; never per-request (see setLedgerPort docs).
+  setLedgerPort(createDatabaseLedgerPort(prisma));
 
   // rel-4 / api-2: scope CORS to the web origin instead of the permissive default.
   app.register(cors, {
@@ -55,6 +66,8 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   registerControllers(app, [
     createHealthRoutes(),
     createWorkspaceRoutes(prisma),
+    // F7: the approval-gate decision endpoint, driving the F5 act path once.
+    createProposalsRoutes(prisma, createConnectorActPort(prisma)),
   ]);
 
   return app;
