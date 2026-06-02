@@ -1215,7 +1215,7 @@ button:disabled {
 
 .brain-split {
   display: grid;
-  grid-template-columns: minmax(0, 0.98fr) minmax(0, 1.02fr);
+  grid-template-columns: minmax(300px, 0.62fr) minmax(0, 1.38fr);
   gap: clamp(14px, 1.9vw, 22px);
   align-items: start;
 }
@@ -1267,44 +1267,15 @@ button:disabled {
   gap: 0;
 }
 
-.learning-section + .learning-section {
-  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
+.learning-focus-list {
+  display: block;
 }
 
-.learning-section-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  min-height: 28px;
-  padding: 6px 16px;
-  background: color-mix(in srgb, var(--panel) 24%, transparent);
-}
-
-.learning-section-head span,
-.learning-section-head small {
-  color: var(--fg-subtle);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.learning-section-head small {
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-.brain-record {
+.learning-focus {
   display: grid;
-  gap: 8px;
-  padding: 12px 16px;
+  gap: 10px;
+  padding: 14px 16px 16px;
   background: transparent;
-}
-
-.brain-record + .brain-record {
-  border-top: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
 }
 
 .brain-empty-row {
@@ -1313,54 +1284,66 @@ button:disabled {
   font-size: 13px;
 }
 
-.learning-record.pending {
+.learning-focus.pending {
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--gold) 8%, transparent), transparent 48%),
     color-mix(in srgb, var(--panel-raised) 24%, transparent);
 }
 
-.learning-record.accepted {
-  background: color-mix(in srgb, var(--ok) 5%, transparent);
+.learning-focus-meta,
+.knowledge-cluster header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
-.learning-record.denied {
-  opacity: 0.66;
+.learning-focus-meta span,
+.learning-focus-meta small,
+.knowledge-cluster header span,
+.knowledge-cluster header strong,
+.learning-mini-output span {
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  text-transform: uppercase;
 }
 
-.learning-record.compact {
-  gap: 7px;
-  padding-block: 10px;
+.learning-focus-meta small,
+.knowledge-cluster header strong {
+  color: var(--accent-ink);
 }
 
-.learning-record.compact header span {
-  display: none;
+.learning-focus h3 {
+  margin: 0;
+  color: var(--fg);
+  font-size: 16px;
+  line-height: 1.24;
 }
 
-.learning-record.compact h3 {
-  margin-top: 0;
-}
-
-.learning-record.compact .source-pills li {
+.learning-focus .source-pills li {
   grid-template-columns: auto auto;
 }
 
-.learning-record.compact .source-pills span {
+.learning-focus .source-pills span {
   display: none;
 }
 
-.learning-record.compact .primary-button,
-.learning-record.compact .secondary-button {
-  min-height: 30px;
-  padding-inline: 11px;
-}
-
-.learning-record.compact .learning-footer {
-  gap: 8px;
+.learning-derived {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.42;
 }
 
 .learning-mini-output {
   display: grid;
-  gap: 6px;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
 }
 
 .learning-mini-output p {
@@ -1373,59 +1356,77 @@ button:disabled {
   line-height: 1.35;
 }
 
-.learning-mini-output span {
-  color: var(--fg-subtle);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.brain-record header {
+.learning-switcher {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 6px;
 }
 
-.brain-record header span,
-.brain-record header strong,
-.learning-diff span,
-.learning-output span {
-  color: var(--fg-subtle);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  line-height: 1.15;
-  text-transform: uppercase;
+.learning-switcher button {
+  min-height: 30px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--fg-muted);
+  background: color-mix(in srgb, var(--panel) 58%, transparent);
+  font-size: 12px;
+  font-weight: 700;
 }
 
-.brain-record header strong {
-  flex: none;
-  color: var(--accent-ink);
+.learning-switcher button:hover {
+  color: var(--fg);
+  border-color: var(--line-strong);
 }
 
-.learning-record.pending header strong {
-  color: var(--gold);
+.knowledge-cluster {
+  display: grid;
+  gap: 10px;
+  padding: 15px 18px;
+  background: transparent;
 }
 
-.learning-record.denied header strong {
-  color: var(--fg-subtle);
+.knowledge-cluster + .knowledge-cluster {
+  border-top: 1px solid color-mix(in srgb, var(--line) 58%, transparent);
 }
 
-.brain-record h3 {
+.knowledge-cluster h3 {
   margin: 5px 0 0;
   color: var(--fg);
-  font-size: 14px;
+  font-size: 15px;
   line-height: 1.22;
 }
 
-.knowledge-record > p,
-.learning-rationale {
+.knowledge-cluster > p {
   margin: 0;
   color: var(--fg-muted);
   font-size: 12px;
   line-height: 1.42;
+}
+
+.knowledge-bullets {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.knowledge-bullets li {
+  position: relative;
+  padding-left: 16px;
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 1.38;
+}
+
+.knowledge-bullets li::before {
+  position: absolute;
+  top: 0.62em;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  content: '';
 }
 
 .source-pills {
@@ -1470,38 +1471,6 @@ button:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.learning-diff {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-}
-
-.learning-diff div {
-  min-width: 0;
-  padding-top: 9px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
-}
-
-.learning-diff p,
-.learning-output p {
-  margin: 6px 0 0;
-  color: var(--fg);
-  font-size: 12px;
-  line-height: 1.38;
-}
-
-.learning-output {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid color-mix(in srgb, var(--line) 62%, transparent);
-}
-
-.learning-output p {
-  color: var(--fg-muted);
 }
 
 .learning-footer {
@@ -3470,8 +3439,6 @@ button:disabled {
   }
 
   .signal-workbench-body,
-  .learning-diff,
-  .learning-output,
   .diff-grid,
   .brain-memory-row,
   .connection-row,
@@ -3521,7 +3488,7 @@ button:disabled {
     justify-content: flex-start;
   }
 
-  .brain-record header,
+  .knowledge-cluster header,
   .brain-lane-head,
   .learning-footer {
     align-items: flex-start;

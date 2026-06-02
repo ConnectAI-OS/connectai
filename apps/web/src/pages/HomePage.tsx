@@ -63,7 +63,8 @@ type KnowledgeRecord = {
   id: string;
   area: BrainArea;
   title: string;
-  detail: string;
+  summary: string;
+  learnings: string[];
   confidence: string;
   sources: SourceEvidence[];
 };
@@ -263,14 +264,16 @@ const learningDiffs: LearningDiff[] = [
   },
 ];
 
-const learningSectionOrder: BrainArea[] = ['Policy', 'Entity', 'Voice', 'Playbook'];
-
 const brainKnowledge: KnowledgeRecord[] = [
   {
     id: 'voice-one-clause-apology',
     area: 'Voice',
-    title: 'One-clause apology',
-    detail: 'When a reply is late, acknowledge it once, then move immediately to the useful detail.',
+    title: 'Founder voice',
+    summary: 'How CoBrain should write when it drafts for you.',
+    learnings: [
+      'Late replies get one apology clause, then the useful detail.',
+      'Investor updates lead with the link, metric, or decision needed.',
+    ],
     confidence: 'Accepted',
     sources: [
       {
@@ -288,8 +291,12 @@ const brainKnowledge: KnowledgeRecord[] = [
   {
     id: 'policy-discount-threshold',
     area: 'Policy',
-    title: 'Founder approval over 15 percent discount',
-    detail: 'Annual discounts above 15 percent need founder approval before a proposal is drafted.',
+    title: 'Pricing rules',
+    summary: 'Operating rules CoBrain can cite before answering or drafting.',
+    learnings: [
+      'Annual discounts above 15 percent need founder approval.',
+      'Pricing proposals should cite the latest approved memo.',
+    ],
     confidence: 'High confidence',
     sources: [
       {
@@ -307,8 +314,12 @@ const brainKnowledge: KnowledgeRecord[] = [
   {
     id: 'entity-dana-sequoia',
     area: 'Entity',
-    title: 'Dana at Sequoia',
-    detail: 'Investor contact in active diligence, prefers short updates with fresh operating metrics.',
+    title: 'Relationships and cadence',
+    summary: 'People, accounts, and recurring relationship preferences.',
+    learnings: [
+      'Dana at Sequoia prefers short diligence updates with fresh operating metrics.',
+      'Maya prefers Friday review holds and asks to keep 1:1s from slipping across weeks.',
+    ],
     confidence: 'Fresh',
     sources: [
       {
@@ -326,8 +337,13 @@ const brainKnowledge: KnowledgeRecord[] = [
   {
     id: 'playbook-quiet-investor-nudge',
     area: 'Playbook',
-    title: 'Quiet investor nudge',
-    detail: 'If diligence goes quiet for two days, propose a short follow-up with one current metric.',
+    title: 'Investor follow-up playbook',
+    summary: 'Repeatable patterns CoBrain can use when proposing Signals.',
+    learnings: [
+      'Quiet diligence threads should be nudged after two days.',
+      'Metric-backed nudges get better replies than generic check-ins.',
+      'Follow-up drafts should include one fresh metric when available.',
+    ],
     confidence: 'Accepted',
     sources: [
       {
@@ -345,8 +361,13 @@ const brainKnowledge: KnowledgeRecord[] = [
   {
     id: 'entity-maya-cadence',
     area: 'Entity',
-    title: 'Maya check-in cadence',
-    detail: 'Maya prefers Friday review holds and asks to keep 1:1s from slipping across weeks.',
+    title: 'Team cadence',
+    summary: 'Internal routines and relationship-specific scheduling facts.',
+    learnings: [
+      'Maya prefers Friday review holds.',
+      'Moved 1:1s should not be allowed to slip across weeks.',
+      'Calendar recovery Signals should include a moveable hold, not a hard schedule change.',
+    ],
     confidence: 'Fresh',
     sources: [
       {
@@ -863,72 +884,60 @@ function SourcePills({ sources }: { sources: SourceEvidence[] }) {
   );
 }
 
-function LearningRecord({
-  compact = false,
+function LearningFocus({
   diff,
+  onNext,
+  onPrevious,
   onEdit,
+  position,
+  total,
   updateDiff,
 }: {
-  compact?: boolean;
   diff: LearningDiff;
+  onNext: () => void;
+  onPrevious: () => void;
   onEdit: (diff: LearningDiff) => void;
+  position: number;
+  total: number;
   updateDiff: (id: string, state: LearningState) => void;
 }) {
   return (
-    <article className={`brain-record learning-record ${diff.state} ${compact ? 'compact' : ''}`}>
-      <header>
-        <div>
-          <span>{diff.area}</span>
-          <h3>{diff.after}</h3>
-        </div>
-        <strong>{diff.state}</strong>
-      </header>
+    <article className={`learning-focus ${diff.state}`}>
+      <div className="learning-focus-meta">
+        <span>{diff.area}</span>
+        <small>
+          {position} of {total}
+        </small>
+      </div>
+
+      <h3>{diff.after}</h3>
 
       <SourcePills sources={diff.sources} />
 
-      {compact ? (
-        <div className="learning-mini-output">
-          <p>
-            <span>Insight</span>
-            {diff.output.insight}
-          </p>
-          <p>
-            <span>Action</span>
-            {diff.output.action}
-          </p>
-        </div>
-      ) : (
-        <>
-          <div className="learning-diff">
-            <div>
-              <span>Derived from</span>
-              <p>{diff.why}</p>
-            </div>
-            <div>
-              <span>Previously</span>
-              <p>{diff.before}</p>
-            </div>
-          </div>
+      <div className="learning-mini-output">
+        <p>
+          <span>Insight</span>
+          {diff.output.insight}
+        </p>
+        <p>
+          <span>Action</span>
+          {diff.output.action}
+        </p>
+      </div>
 
-          <div className="learning-output">
-            <div>
-              <span>Insight</span>
-              <p>{diff.output.insight}</p>
-            </div>
-            <div>
-              <span>Action</span>
-              <p>{diff.output.action}</p>
-            </div>
-          </div>
-        </>
-      )}
+      <p className="learning-derived">
+        Derived from {diff.source}. Affects: {diff.affects}
+      </p>
 
       <div className="learning-footer">
-        {compact ? null : (
-          <span>
-            {diff.source} · Affects: {diff.affects}
-          </span>
-        )}
+        <div className="learning-switcher" aria-label="Learning navigation">
+          <button onClick={onPrevious} type="button">
+            Previous
+          </button>
+          <button onClick={onNext} type="button">
+            Next
+          </button>
+        </div>
         <div className="action-row">
           <button className="secondary-button" onClick={() => onEdit(diff)} type="button">
             Edit
@@ -959,7 +968,7 @@ function LearningRecord({
 
 function BrainKnowledgeItem({ record }: { record: KnowledgeRecord }) {
   return (
-    <article className="brain-record knowledge-record">
+    <article className="knowledge-cluster">
       <header>
         <div>
           <span>{record.area}</span>
@@ -967,7 +976,12 @@ function BrainKnowledgeItem({ record }: { record: KnowledgeRecord }) {
         </div>
         <strong>{record.confidence}</strong>
       </header>
-      <p>{record.detail}</p>
+      <p>{record.summary}</p>
+      <ul className="knowledge-bullets">
+        {record.learnings.map((learning) => (
+          <li key={learning}>{learning}</li>
+        ))}
+      </ul>
       <SourcePills sources={record.sources} />
     </article>
   );
@@ -1046,18 +1060,24 @@ function BrainView({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftLearning, setDraftLearning] = useState('');
   const pending = diffs.filter((diff) => diff.state === 'pending');
-  const learningItems = learningSectionOrder.flatMap((area) =>
-    pending.filter((diff) => diff.area === area),
+  const [activeLearningId, setActiveLearningId] = useState<string | null>(null);
+  const learningItems = pending;
+  const activeLearningIndex = Math.max(
+    0,
+    learningItems.findIndex((diff) => diff.id === activeLearningId),
   );
-  const learningSections = learningSectionOrder
-    .map((area) => ({
-      area,
-      items: learningItems.filter((diff) => diff.area === area),
-    }))
-    .filter((section) => section.items.length > 0);
+  const activeLearning = learningItems[activeLearningIndex] ?? null;
   const visibleKnowledge = brainKnowledge.slice(0, 3);
   const editingDiff = editingId ? diffs.find((diff) => diff.id === editingId) : undefined;
   const proposedLabel = `${pending.length} proposed learning${pending.length === 1 ? '' : 's'}`;
+
+  function moveLearning(direction: 1 | -1) {
+    if (learningItems.length === 0) return;
+
+    const nextIndex =
+      (activeLearningIndex + direction + learningItems.length) % learningItems.length;
+    setActiveLearningId(learningItems[nextIndex].id);
+  }
 
   function openEdit(diff: LearningDiff) {
     setEditingId(diff.id);
@@ -1081,7 +1101,10 @@ function BrainView({
   }
 
   function updateDiff(id: string, state: LearningState) {
+    const remainingLearning = learningItems.find((diff) => diff.id !== id);
+
     setDiffs(diffs.map((diff) => (diff.id === id ? { ...diff, state } : diff)));
+    setActiveLearningId(remainingLearning?.id ?? null);
   }
 
   return (
@@ -1102,32 +1125,22 @@ function BrainView({
           <div className="brain-lane-head">
             <div>
               <span className="surface-kicker">Learning</span>
-              <h2>New learnings to review</h2>
+              <h2>One proposed data point</h2>
             </div>
             <strong>{pending.length} pending</strong>
           </div>
-          <div className="brain-record-list">
-            {learningSections.length > 0 ? (
-              learningSections.map((section) => (
-                <section className="learning-section" key={section.area}>
-                  <div className="learning-section-head">
-                    <span>{section.area}</span>
-                    <small>
-                      {section.items.length} proposed learning
-                      {section.items.length === 1 ? '' : 's'}
-                    </small>
-                  </div>
-                  {section.items.map((diff) => (
-                    <LearningRecord
-                      compact
-                      diff={diff}
-                      key={diff.id}
-                      onEdit={openEdit}
-                      updateDiff={updateDiff}
-                    />
-                  ))}
-                </section>
-              ))
+          <div className="learning-focus-list">
+            {activeLearning ? (
+              <LearningFocus
+                diff={activeLearning}
+                key={activeLearning.id}
+                onEdit={openEdit}
+                onNext={() => moveLearning(1)}
+                onPrevious={() => moveLearning(-1)}
+                position={activeLearningIndex + 1}
+                total={learningItems.length}
+                updateDiff={updateDiff}
+              />
             ) : (
               <div className="brain-empty-row">No proposed learnings need review.</div>
             )}
