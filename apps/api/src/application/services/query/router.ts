@@ -45,6 +45,22 @@ export interface RouterDeps {
   readonly dispatchLLM: (
     input: LLMDispatchInput,
   ) => Promise<AppResult<LLMDispatchOutput>>;
+  /**
+   * OPTIONAL observation seam (M6 eval teeth). Invoked at the dispatch seam for
+   * EVERY executed step, with the tool name and the FINAL args AS ACTUALLY
+   * PASSED INTO `dispatchQueryTool`: post server-bound-key strip (workspaceId /
+   * as_of / asOfClock removed), post `sanitizeArgs`, post query / entityId
+   * injection. This is the real arg-binding the router executed (not the
+   * model's raw plan, not the golden seed), so the eval runner can assert it
+   * against the golden expectation and catch a router arg-binding regression
+   * (a dropped/renamed bound arg, or a smuggled foreign workspaceId that fails
+   * to be stripped). NOT part of the production answer path: the controller
+   * does not pass it; it is observation only and never mutates dispatch.
+   */
+  readonly onToolDispatch?: (executed: {
+    readonly tool: string;
+    readonly args: Record<string, unknown>;
+  }) => void;
 }
 
 const defaultDeps: RouterDeps = { dispatchLLM: dispatchLLMCall };
@@ -418,6 +434,11 @@ export async function routeAndAnswer(
     if (step.tool === "semantic_search" && !args["query"]) {
       args["query"] = question;
     }
+
+    // Observation seam (M6 eval teeth): report the ACTUALLY-EXECUTED tool +
+    // args (post strip, post sanitize, post injection) right before the bus
+    // dispatch. Observation only; never alters `args` or the dispatch.
+    deps.onToolDispatch?.({ tool: step.tool, args: { ...args } });
 
     const result = await dispatchQueryTool(ctx, step.tool, args);
     if (!result.ok) {

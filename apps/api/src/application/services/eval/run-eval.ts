@@ -29,8 +29,21 @@ import type { GoldenRow } from "./types.js";
 // The per-row evaluation record the gates read.
 export interface EvalRowResult {
   readonly row: GoldenRow;
-  /** The tool the SEEDED routing selected (what the deterministic gate asserts). */
+  /**
+   * The tool the router ACTUALLY DISPATCHED for the first step (captured at the
+   * router's dispatch seam, not copied from the golden seed). With tool
+   * SELECTION seeded for CI stability this equals expectedTools[0].name, but it
+   * is the real executed value, so a router regression that dispatched the
+   * wrong tool would surface here rather than be assumed.
+   */
   readonly routedTool: string;
+  /**
+   * The args the router ACTUALLY EXECUTED for the first dispatched step: post
+   * server-bound-key strip (workspaceId / as_of / asOfClock removed), post
+   * `sanitizeArgs`, post query / entityId injection, exactly as passed into the
+   * tool dispatch. This is NOT the golden seed; the intent-routing gate asserts
+   * THIS against the golden expectation, giving the gate real arg-binding teeth.
+   */
   readonly routedArgs: Record<string, unknown>;
   /** Whether the router declined. */
   readonly declined: boolean;
@@ -151,20 +164,32 @@ export async function runEval(args: {
   for (const row of args.goldenSet) {
     const workspaceId = args.workspaceIdForRow(row);
     const ctx = ctxFor(workspaceId);
-    const deps = seededDispatchForRow(row);
+    // Capture the FIRST tool dispatch the router actually executes (tool name +
+    // final bound args, post strip/sanitize/injection) at the router's dispatch
+    // seam. This is the real executed binding the gate asserts, NOT the seed.
+    let executed: { tool: string; args: Record<string, unknown> } | null = null;
+    const deps: RouterDeps = {
+      ...seededDispatchForRow(row),
+      onToolDispatch: (d) => {
+        if (executed === null) executed = { tool: d.tool, args: d.args };
+      },
+    };
     const result = await args.runWithWorkspace(workspaceId, () =>
       routeAndAnswer(ctx, row.phrasing, deps),
     );
 
-    // The routed tool/args ARE the seeded plan (the row's expectedTools[0]); the
-    // intent gate asserts they match the golden expectation (consistency of the
-    // frozen seed with the frozen golden corpus), hermetically.
-    const plan = row.expectedTools[0] ?? { name: "semantic_search", args: {} };
+    // The routed tool/args come from the captured EXECUTED dispatch (the real
+    // arg-binding the router performed). If the router declined before any
+    // dispatch (no executed step), fall back to the empty binding so the gate
+    // sees a non-vacuous mismatch rather than a copied seed.
+    const captured = executed as { tool: string; args: Record<string, unknown> } | null;
+    const routedTool = captured?.tool ?? "(none-dispatched)";
+    const routedArgs = captured?.args ?? {};
     if (!result.ok) {
       rows.push({
         row,
-        routedTool: plan.name,
-        routedArgs: plan.args,
+        routedTool,
+        routedArgs,
         declined: true,
         declineReason: "router-error",
         citedIds: [],
@@ -184,8 +209,8 @@ export async function runEval(args: {
     for (const s of r.freshness.perSource) staleByProvider[s.provider] = s.stale;
     rows.push({
       row,
-      routedTool: plan.name,
-      routedArgs: plan.args,
+      routedTool,
+      routedArgs,
       declined: r.declined,
       ...(r.declined ? { declineReason: r.reason } : {}),
       citedIds,

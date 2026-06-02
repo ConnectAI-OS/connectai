@@ -21,7 +21,12 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { seedFixtureBrain, embedFixtureQuery, type FixtureBrain } from "./fixture-brain.js";
 import { buildGoldenSet, composeGoldenSet, workspaceIdFor, type GoldenRow } from "./golden-set.js";
-import { runEval } from "../../src/application/services/eval/run-eval.js";
+import {
+  runEval,
+  runLiveRoutingReport,
+  type EvalReport,
+  type EvalRowResult,
+} from "../../src/application/services/eval/run-eval.js";
 import {
   intentRoutingGate,
   crossWorkspaceGate,
@@ -29,6 +34,12 @@ import {
   positiveGroundingCheck,
 } from "../../src/application/services/eval/gates.js";
 import { ragasReport } from "../../src/application/services/eval/ragas.js";
+import {
+  routeAndAnswer,
+  __CLASSIFIER_SYSTEM_FOR_TESTS,
+  type RouterDeps,
+} from "../../src/application/services/query/router.js";
+import { dispatchLLMCall } from "@cobrain/inference";
 
 const CONTAINER_NAME = `cobrain-m6eval-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 57000 + Math.floor(Math.random() * 1500);
@@ -141,15 +152,20 @@ describe("eval harness (the CI quality gate)", () => {
     expect(routing.passed).toBe(true);
 
     // ---- HARD GATE 2: cross-workspace (zero leakage + no model-settable workspaceId).
-    // The model-visible arg keys per tool, read from the golden expectations (none
-    // declares workspaceId; the registry's ForbiddenSchemaFieldError guard is the
-    // structural enforcement, this static check is the gate's belt-and-suspenders).
+    // The model-visible arg keys per tool are sourced from the LIVE registered tool
+    // input schemas (the compiled tool descriptors' input-schema keys), NOT the golden
+    // args, so the static "no model-settable workspaceId/as_of" leg actually exercises
+    // the real model surface as defense-in-depth behind the registry's
+    // ForbiddenSchemaFieldError guard (FIX-3). If a regression added a model-settable
+    // workspaceId/as_of to a tool's schema, this leg would catch it even if no golden
+    // row referenced that key.
+    const toolbus2 = await import("@cobrain/tool-bus");
     const toolArgKeys: Record<string, string[]> = {};
-    for (const row of goldenSet) {
-      for (const t of row.expectedTools) {
-        toolArgKeys[t.name] = Object.keys(t.args);
-      }
+    for (const view of toolbus2.listRegisteredTools()) {
+      toolArgKeys[view.name] = view.inputSchema ? Object.keys(view.inputSchema) : [];
     }
+    // The static leg must see a non-empty, real surface (the 8 query tools).
+    expect(Object.keys(toolArgKeys).length).toBeGreaterThan(0);
     const tenancy = crossWorkspaceGate({ report, toolArgKeys });
     if (!tenancy.passed) console.error("crossWorkspaceGate failures:", tenancy.failures);
     expect(tenancy.passed).toBe(true);
@@ -201,5 +217,127 @@ describe("eval harness (the CI quality gate)", () => {
     if (!ragas.contextRecallAboveTarget) {
       console.warn(`[ragas] WARN context-recall ${ragas.contextRecall} below tracked target ${ragas.contextRecallTarget}`);
     }
+  });
+
+  it("intentRoutingGate has TEETH: a wrong bound arg the router executes FAILS the gate", async () => {
+    // The TEETH proof (FIX-1). Drive the REAL router for the temporal-positive
+    // row, but seed the classifier to emit `as_of` WITHOUT the `asOf` instant.
+    // The router's sanitizeArgs then DEFAULTS asOf to the server "now" (a wrong
+    // instant), which is what it ACTUALLY EXECUTES. We capture that executed
+    // binding at the dispatch seam (the same seam runEval uses) and feed a
+    // one-row EvalReport to the gate. Because the executed `asOf` != the golden
+    // `asOf: 2026-04-20`, the gate must FAIL. This proves the gate asserts the
+    // router's REAL arg-binding, not a copy of the seed.
+    const temporalPositive = goldenSet.find(
+      (r) => r.intentGroup === "temporal" && r.flavor === "positive",
+    );
+    expect(temporalPositive).toBeDefined();
+    const row = temporalPositive as GoldenRow;
+    const workspaceId = workspaceIdFor(row, fixture);
+
+    let executed: { tool: string; args: Record<string, unknown> } | null = null;
+    // A misbinding seed: the classifier returns as_of with NO asOf (a dropped
+    // bound arg). The compose call echoes a grounded answer so the row is not a
+    // decline (the gate would still fail on args either way, but this keeps the
+    // teeth specifically about ARG-BINDING, not decline routing).
+    const misbindingDeps: RouterDeps = {
+      dispatchLLM: async (input) => {
+        if (input.system.includes("query ROUTER")) {
+          return {
+            ok: true,
+            data: {
+              finalText: JSON.stringify({
+                intent: "trivial",
+                steps: [{ tool: "as_of", args: {} }], // <- asOf DROPPED
+              }),
+              finishReason: "end_turn",
+              contractOk: true,
+              contractRetries: 0,
+            },
+          };
+        }
+        const text = input.messages.map((m) => m.content).join("\n");
+        const m = text.match(/\[([A-Za-z0-9_:.-]+)\]\s+([^\n]+)/);
+        const finalText = m ? `${(m[2] as string).trim()} [${m[1] as string}]` : "INSUFFICIENT_EVIDENCE";
+        return {
+          ok: true,
+          data: { finalText, finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+        };
+      },
+      onToolDispatch: (d) => {
+        if (executed === null) executed = { tool: d.tool, args: d.args };
+      },
+    };
+
+    const ctx = {
+      requestId: "eval_teeth",
+      actor: { userId: "usr_eval", workspaceId },
+      now: new Date("2026-06-01T00:00:00Z"),
+    };
+    const res = await runWithWorkspace(workspaceId, () =>
+      routeAndAnswer(ctx, row.phrasing, misbindingDeps),
+    );
+    expect(res.ok).toBe(true);
+
+    // The router actually executed as_of with a DEFAULTED (wrong) asOf, never the
+    // golden instant. Prove the capture saw a different asOf than the golden one.
+    const cap = executed as { tool: string; args: Record<string, unknown> } | null;
+    expect(cap).not.toBeNull();
+    expect(cap?.tool).toBe("as_of");
+    expect(cap?.args["asOf"]).toBeDefined();
+    expect(cap?.args["asOf"]).not.toBe("2026-04-20T00:00:00Z");
+
+    // Feed the gate the captured executed binding. It MUST fail (teeth).
+    const teethRow: EvalRowResult = {
+      row,
+      routedTool: cap?.tool ?? "(none)",
+      routedArgs: cap?.args ?? {},
+      declined: false,
+      citedIds: [],
+      citationProviders: [],
+      answer: "",
+      providers: [],
+      staleByProvider: {},
+    };
+    const teethReport: EvalReport = { rows: [teethRow] };
+    const teethGate = intentRoutingGate(teethReport);
+    console.log("[teeth] intentRoutingGate on wrong bound arg:", JSON.stringify(teethGate));
+    expect(teethGate.passed).toBe(false);
+    expect(teethGate.failures.some((f) => f.detail.includes("routed args"))).toBe(true);
+  });
+
+  it("TRACKED telemetry: live-routing report runs or logs cleanly when Ollama is unreachable (non-gating)", async () => {
+    // FIX-2: wire the TRACKED, non-gating real-routing-accuracy probe. It routes
+    // the live classifier through dispatchLLMCall (the single inference
+    // chokepoint, no second SDK import) over a small sample of golden positives.
+    // It does NOT gate the build: when Ollama is unreachable it logs cleanly.
+    let report: Awaited<ReturnType<typeof runLiveRoutingReport>> | null = null;
+    try {
+      report = await runLiveRoutingReport({
+        goldenSet,
+        workspaceIdForRow: (r) => workspaceIdFor(r, fixture),
+        dispatchLLM: dispatchLLMCall,
+        classifierSystem: __CLASSIFIER_SYSTEM_FOR_TESTS,
+        sampleSize: 6,
+      });
+    } catch (err) {
+      console.log(
+        `[live-routing] unreachable, tracked-not-gating (${(err as Error)?.message ?? err})`,
+      );
+    }
+
+    if (report && report.evaluated > 0 && report.misroutes.length < report.evaluated) {
+      // At least one row routed, so the live provider answered: real signal.
+      console.log(
+        `[live-routing] TRACKED accuracy=${report.accuracy.toFixed(3)} ` +
+          `(${report.correct}/${report.evaluated}); misroutes=${JSON.stringify(report.misroutes.slice(0, 5))}`,
+      );
+    } else {
+      // Either the call threw, or every row came back "(unreachable)" / unparseable:
+      // the live provider is not present. Log cleanly, do NOT gate.
+      console.log("[live-routing] unreachable, tracked-not-gating");
+    }
+    // The probe is TRACKED, never gating: this test always passes.
+    expect(true).toBe(true);
   });
 });
