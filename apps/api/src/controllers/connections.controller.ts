@@ -51,12 +51,19 @@ export function createConnectionsController(prisma: PrismaClient) {
         },
       });
 
-      // Map an OAuth provider enum to the brain connector key(s). The seeds use
-      // connectorType.key "gmail" and "google_calendar"; match case-insensitively
-      // and tolerate either separator.
+      // Map an OAuth provider enum to the brain connector key substring. FIX-5:
+      // an EXPLICIT map keyed by the ExternalProvider enum (mirrors the SPA's
+      // SLUG_BY_PROVIDER). The seeds use connectorType.key "gmail" and
+      // "google_calendar"; we match case-insensitively on a substring. A provider
+      // with NO entry returns null (fail-closed): a new source must be mapped
+      // here deliberately rather than silently bucketing as Calendar.
+      const KEY_SUBSTRING_BY_PROVIDER: Record<string, string> = {
+        GMAIL: "gmail",
+        GOOGLE_CALENDAR: "calendar",
+      };
       const lastSyncByProvider = (provider: string): Date | null => {
-        const want =
-          provider === "GMAIL" ? "gmail" : "calendar";
+        const want = KEY_SUBSTRING_BY_PROVIDER[provider];
+        if (!want) return null; // fail-closed: unmapped provider -> pending
         let latest: Date | null = null;
         for (const c of brainConnections) {
           const key = c.connectorType.key.toLowerCase();

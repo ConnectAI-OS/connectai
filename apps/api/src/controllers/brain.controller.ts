@@ -62,15 +62,18 @@ export function createBrainController(prisma: PrismaClient) {
       });
 
       if (!result.ok) {
-        // A tool error is surfaced as a typed not-found rather than a 500: the
-        // founder asked for a specific entity that did not resolve.
+        // FIX-3: a genuine not-found is the `data.declined` path below (a 200 with
+        // notFound:true). `!result.ok` fires ONLY on real failures (GET_ENTITY_FAILED
+        // statusHint 500; the missing-selector / unmappable 400s). Masking those as
+        // notFound would render a transient DB outage as "entity not found",
+        // indistinguishable from a deletion. Propagate the real error status instead.
         return {
-          ok: true,
-          data: {
-            entity: { id: req.params.id, label: "", kind: "", breadcrumb: null },
-            facts: [],
-            links: [],
-            notFound: true,
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint ?? 500,
+            details: result.error.details,
           },
         };
       }

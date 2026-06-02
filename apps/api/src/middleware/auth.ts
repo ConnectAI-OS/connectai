@@ -27,6 +27,12 @@ import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 const UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
 const BEARER_PREFIX = "Bearer ";
 
+// State-changing HTTP methods. For these the auth hook requires a Bearer token
+// and REFUSES cookie-only auth (the documented Bearer-for-mutations / CSRF gate;
+// see resolveAuth). A GET/HEAD/OPTIONS may still authenticate cookie-only (the
+// OAuth authorize navigation is a cookie-borne GET).
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
 // request.auth shape attached on a successful authed request.
 export interface RequestAuth {
   userId: string;
@@ -93,18 +99,26 @@ async function verifyToUid(
  * actually consumed). The User lookup runs with NO ambient workspace context (the
  * @cobrain/database $extends exempts the pre-auth lookup).
  *
- * CSRF NOTE (documented follow-up): cookie-borne auth is vulnerable to CSRF on STATE-CHANGING
- * routes. F1 has no mutating tenant routes (the only authed route is a GET), so this is safe for
- * now, but before any mutating route trusts the cookie a CSRF defense (double-submit token or
- * SameSite=strict + origin check) MUST be added. Until then treat the cookie as read-only auth.
+ * CSRF GATE (sec-2, enforced): cookie-borne auth is vulnerable to CSRF on STATE-CHANGING routes.
+ * M5b adds cookie-reachable mutating tenant routes (POST /insights/:id/draft, POST
+ * /insights/:id/dismiss, POST /proposals/:id/decision), so the earlier "F1 has no mutating tenant
+ * routes" assumption no longer holds. The rule is now: a STATE-CHANGING method (POST/PUT/PATCH/
+ * DELETE) requires the Bearer token and does NOT accept cookie-only auth. The SPA already sends
+ * the Bearer on every fetch, so this is transparent to it; it definitively closes the CSRF vector
+ * (a forged cross-site form/img can ride the cookie but cannot set the Authorization header). The
+ * one cookie-only path (the GET /oauth/:provider/authorize navigation) is a GET and stays
+ * cookie-allowed. `isMutating` is passed in from the hook (the request method).
  */
 async function resolveAuth(
   prisma: PrismaClient,
   authorization: string | undefined,
   sessionCookie: string | undefined,
+  isMutating: boolean,
 ): Promise<RequestAuth | null> {
   const bearer = extractBearerToken(authorization);
-  const credential = bearer ?? (sessionCookie || null);
+  // sec-2: on a mutating method the cookie is NOT an accepted credential; only a
+  // Bearer token authenticates. A cookie-only mutating request is rejected (401).
+  const credential = bearer ?? (isMutating ? null : sessionCookie || null);
   if (!credential) return null;
 
   const uid = await verifyToUid(credential, bearer ? "bearer" : "cookie");
@@ -141,11 +155,15 @@ export function createAuthHook(prisma: PrismaClient) {
     }
 
     // The Bearer header takes precedence; `request.cookies.__session` (populated by
-    // @fastify/cookie) is the fallback credential. See resolveAuth's CSRF note.
+    // @fastify/cookie) is the fallback credential ONLY on non-mutating (GET/HEAD/OPTIONS)
+    // methods. On a state-changing method the cookie is refused and a Bearer is required
+    // (sec-2 CSRF gate). See resolveAuth's CSRF GATE note.
+    const isMutating = MUTATING_METHODS.has((request.method || "").toUpperCase());
     resolveAuth(
       prisma,
       request.headers.authorization,
       request.cookies?.["__session"],
+      isMutating,
     )
       .then((auth) => {
         if (!auth) {

@@ -366,4 +366,91 @@ describe("M5b read routes (integration)", () => {
       expect(res.statusCode).toBe(401);
     }
   });
+
+  // FIX-2 (CSRF gate, sec-2): a state-changing method requires a Bearer token and
+  // does NOT accept cookie-only auth. The OAuth authorize GET stays cookie-allowed.
+  describe("FIX-2: Bearer-for-mutations CSRF gate", () => {
+    it("a mutating route with ONLY the __session cookie (no Bearer) is REJECTED (401)", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: `/insights/${unansweredInsightId}/dismiss`,
+        cookies: { __session: `token:${SUBJECT}` },
+      });
+      // Cookie-only mutation: the cookie is not an accepted credential here, so
+      // auth resolves to null -> 401 (never reaches the handler).
+      expect(res.statusCode).toBe(401);
+    });
+
+    it("the SAME mutating route WITH the Bearer token succeeds", async () => {
+      const res = await app.inject({
+        method: "POST",
+        url: `/insights/${unansweredInsightId}/dismiss`,
+        headers: { authorization: `Bearer token:${SUBJECT}` },
+      });
+      // POST success is 201 in the typed-router adapter.
+      expect(res.statusCode).toBe(201);
+    });
+
+    it("a cookie-only GET still authenticates (the OAuth authorize navigation)", async () => {
+      // No OAuth env is configured in this harness, so the authed handler runs and
+      // redirects (302) to the missing_config bounce. The point is it is NOT a 401:
+      // the cookie authenticated the GET. (A 401 would mean the gate wrongly
+      // rejected a cookie-borne GET.)
+      const res = await app.inject({
+        method: "GET",
+        url: "/oauth/google/authorize",
+        cookies: { __session: `token:${SUBJECT}` },
+      });
+      expect(res.statusCode).not.toBe(401);
+      expect([301, 302, 307, 308]).toContain(res.statusCode);
+    });
+  });
+
+  // FIX-4: the draft route is idempotent under CONCURRENCY. The findFirst-then-create
+  // is a TOCTOU window; two concurrent calls both pass the guard and the second hits
+  // the unique `insightId` constraint. The controller catches P2002, re-reads, and
+  // returns the existing proposal with created:false (no unhandled 500).
+  describe("FIX-4: concurrent draft is idempotent (no 500)", () => {
+    it("two concurrent /draft calls -> ONE proposal, the loser collapses to created:false", async () => {
+      // A FRESH actionable insight with no proposal yet (the earlier
+      // unansweredInsightId already has one).
+      const fresh = await prisma.insight.create({
+        data: {
+          workspaceId,
+          insightType: "unanswered_email",
+          observation: "Another inbound thread has had no reply for 36h.",
+          rationale: "Most recent message is inbound and past the reply window.",
+          confidence: 0.88,
+          dedupeKey: "k-unanswered-concurrent",
+        },
+      });
+
+      const call = () =>
+        authed("POST", `/insights/${fresh.id}/draft`);
+
+      const [a, b] = await Promise.all([call(), call()]);
+
+      // Neither call 500s; both are 201 (created) in the typed-router adapter.
+      expect(a.statusCode).toBe(201);
+      expect(b.statusCode).toBe(201);
+
+      const bodies = [a.json().data, b.json().data] as Array<{
+        proposedActionId: string;
+        created: boolean;
+      }>;
+      // Exactly one created:true and one created:false (the idempotent collapse),
+      // OR both reference the same proposal (race resolved before either created).
+      const ids = new Set(bodies.map((x) => x.proposedActionId));
+      expect(ids.size).toBe(1);
+      const createdFlags = bodies.map((x) => x.created).sort();
+      expect(createdFlags).toEqual([false, true]);
+
+      // Exactly ONE ProposedAction row is paired to the insight.
+      const rows = await prisma.proposedAction.findMany({
+        where: { insightId: fresh.id, workspaceId },
+        select: { id: true },
+      });
+      expect(rows).toHaveLength(1);
+    });
+  });
 });

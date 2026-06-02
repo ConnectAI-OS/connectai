@@ -62,6 +62,20 @@ function isActionable(insightType: string): boolean {
   return ACTIONABLE_INSIGHT_TYPES.has(insightType);
 }
 
+/**
+ * FIX-4: detect a Prisma unique-constraint violation (P2002) without importing
+ * the error class (robust across the generated client's error-shape). The
+ * PrismaClientKnownRequestError carries a string `code` field.
+ */
+function isUniqueViolation(e: unknown): boolean {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    "code" in e &&
+    (e as { code?: unknown }).code === "P2002"
+  );
+}
+
 /** A DERIVED one-line summary of a drafted action for the feed (NEVER a raw body). */
 function draftSummaryFor(actionType: string): string {
   if (actionType === "draft_and_send_email") {
@@ -241,32 +255,70 @@ export function createInsightsController(prisma: PrismaClient) {
       // 4. Create the PENDING proposal. The draftPayload is a SHORT DERIVED reply
       // to the owner's own mailbox (no raw body; see file header). The connector
       // act path redacts the body to a sentinel before the ledger hash.
-      const proposal = await prisma.proposedAction.create({
-        data: {
-          insightId: insight.id,
-          workspaceId: req.workspaceId,
-          connectionId: brainConnection.id,
-          actionType: "draft_and_send_email",
-          state: ProposedActionState.PENDING,
-          draftPayload: {
-            to: [account.externalAccountId],
-            subject: DRAFT_SUBJECT,
-            body: composeDerivedReply(insight.rationale),
+      //
+      // FIX-4 (idempotency, race-safe): the step-2 findFirst-then-create is a
+      // TOCTOU window: two concurrent calls both pass the guard and the second
+      // hits the unique `insightId` constraint (P2002). Catch that, re-read the
+      // winning proposal, and collapse to the idempotent created:false path. The
+      // documented idempotency guarantee then holds under concurrency.
+      try {
+        const proposal = await prisma.proposedAction.create({
+          data: {
+            insightId: insight.id,
+            workspaceId: req.workspaceId,
+            connectionId: brainConnection.id,
+            actionType: "draft_and_send_email",
+            state: ProposedActionState.PENDING,
+            draftPayload: {
+              to: [account.externalAccountId],
+              subject: DRAFT_SUBJECT,
+              body: composeDerivedReply(insight.rationale),
+            },
           },
-        },
-        select: { id: true, state: true },
-      });
+          select: { id: true, state: true },
+        });
 
-      return {
-        ok: true,
-        data: {
-          proposedActionId: proposal.id,
-          insightId: insight.id,
-          state: proposal.state,
-          draftSummary: draftSummaryFor("draft_and_send_email"),
-          created: true,
-        },
-      };
+        return {
+          ok: true,
+          data: {
+            proposedActionId: proposal.id,
+            insightId: insight.id,
+            state: proposal.state,
+            draftSummary: draftSummaryFor("draft_and_send_email"),
+            created: true,
+          },
+        };
+      } catch (e) {
+        if (!isUniqueViolation(e)) throw e;
+        // A concurrent call won the create; re-read its proposal (workspace-scoped
+        // for the SR-2 tenancy backstop) and return it as the idempotent no-op.
+        const existing = await prisma.proposedAction.findFirst({
+          where: { insightId: insight.id, workspaceId: req.workspaceId },
+          select: { id: true, state: true },
+        });
+        if (!existing) {
+          // Extremely unlikely (the unique row must exist if P2002 fired), but
+          // fail honestly rather than fabricate.
+          return {
+            ok: false,
+            error: {
+              code: "conflict",
+              message: "A proposal for this insight is being created; retry.",
+              statusHint: 409,
+            },
+          };
+        }
+        return {
+          ok: true,
+          data: {
+            proposedActionId: existing.id,
+            insightId: insight.id,
+            state: existing.state,
+            draftSummary: draftSummaryFor("draft_and_send_email"),
+            created: false,
+          },
+        };
+      }
     },
   };
 }
