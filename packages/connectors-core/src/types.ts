@@ -50,6 +50,13 @@ export interface LakeRecord {
   occurredAt: Date | null;
   // Opaque, stable participant handle for entity resolution. Never display names / email addresses.
   participantsHash?: string;
+  // DERIVED thread metadata (M4): the direction of the most-recent message in the episode unit
+  // (INBOUND = the other party sent last, OUTBOUND = the owner sent last) and the message count
+  // (so "previously active" = > 1). These are direction enums / counts, NOT bodies / subjects /
+  // names, so they are allowed durable (database rules section 3). The connector derives them from
+  // the same transient per-message direction/sentAt it feeds the synthesizer, then drops the raw.
+  lastMessageDirection?: "INBOUND" | "OUTBOUND";
+  messageCount?: number;
 }
 
 export interface ActionOutcome {

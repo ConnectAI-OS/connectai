@@ -34,6 +34,7 @@ import {
 } from "./sync/claim.js";
 import { buildSyncStateRepo, liveDispatch, liveEmbed, buildLiveSyncEffects } from "./sync/live.js";
 import { getReplica } from "./sync/registry.js";
+import { enqueueInsightPass } from "./insight-pass.js";
 
 export type SyncPhaseJob = "COLD_START_RECENT" | "INCREMENTAL" | "RECONCILE";
 
@@ -150,6 +151,16 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
           info(
             `sync.connection ${phase} for ${connectionId}: ${result.data.ingest.episodesWritten} episode(s); cursorReset=${result.data.cursorReset}`,
           );
+        }
+        // M4: chain the proffered-insight pass for this workspace AFTER a successful sync, so the
+        // read-only detectors run on the JUST-SYNCED derived brain (the freshness-guaranteeing route;
+        // the insight.tick cron is the safety net). Idempotent via the dedupe key, so a chained send
+        // plus a cron tick never duplicates a card. A failed enqueue is logged (NO-PII) but does not
+        // fail the sync (the cron tick will still cover the workspace).
+        try {
+          await enqueueInsightPass(boss, workspaceId);
+        } catch (e) {
+          warn(`could not enqueue insight pass for workspace ${workspaceId}: ${e instanceof Error ? e.message : String(e)}`);
         }
       } finally {
         await releaseConnection({ prisma, workspaceId, connectionId, replicaId: replica.replicaId });

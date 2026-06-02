@@ -32,24 +32,40 @@ export const QUEUE_SYNC_TICK = "sync.tick";
 export const QUEUE_SYNC_CONNECTION = "sync.connection";
 export const QUEUE_SYNC_BACKFILL = "sync.backfill";
 export const QUEUE_RAW_SWEEP = "raw.sweep";
+// M4: the proffered-insight pass. insight.tick fans out the pass over workspaces on a cron cadence
+// (a safety net so a workspace whose connection did not sync this window still gets a periodic pass);
+// insight.pass runs the read-only deterministic detectors for ONE workspace. The pass is ALSO
+// chained after each successful sync.connection (see handlers.ts) so it runs on the just-synced
+// brain. Both routes are idempotent (the dedupe key), so a missed / duplicated tick is harmless.
+export const QUEUE_INSIGHT_TICK = "insight.tick";
+export const QUEUE_INSIGHT_PASS = "insight.pass";
 
 export const ALL_QUEUES = [
   QUEUE_SYNC_TICK,
   QUEUE_SYNC_CONNECTION,
   QUEUE_SYNC_BACKFILL,
   QUEUE_RAW_SWEEP,
+  QUEUE_INSIGHT_TICK,
+  QUEUE_INSIGHT_PASS,
 ] as const;
 
 // Cron schedules (tunable defaults). sync.tick every 15 minutes (the re-sync cadence); raw.sweep
 // hourly (the hard-TTL backstop). Overridable via env so a deploy can tune without a code change.
 export const SYNC_TICK_CRON_DEFAULT = "*/15 * * * *";
 export const RAW_SWEEP_CRON_DEFAULT = "0 * * * *";
+// M4 insight.tick: a safety-net fan-out on the sync cadence, offset slightly so it lands AFTER the
+// sync tick (whose chained per-connection insight.pass already covered freshly-synced workspaces).
+// Default every 15 minutes at :05 past the quarter (the sync tick is at :00). Tunable via env.
+export const INSIGHT_TICK_CRON_DEFAULT = "5,20,35,50 * * * *";
 
 export function syncTickCron(): string {
   return process.env["COBRAIN_SYNC_TICK_CRON"] ?? SYNC_TICK_CRON_DEFAULT;
 }
 export function rawSweepCron(): string {
   return process.env["COBRAIN_RAW_SWEEP_CRON"] ?? RAW_SWEEP_CRON_DEFAULT;
+}
+export function insightTickCron(): string {
+  return process.env["COBRAIN_INSIGHT_TICK_CRON"] ?? INSIGHT_TICK_CRON_DEFAULT;
 }
 
 // Retry / backoff policy for every job (the spirit of the Stafr dispatcher exponential backoff): a
@@ -102,4 +118,6 @@ export async function createBoss(databaseUrl?: string): Promise<BossHandle> {
 export async function registerSchedules(boss: PgBoss): Promise<void> {
   await boss.schedule(QUEUE_SYNC_TICK, syncTickCron());
   await boss.schedule(QUEUE_RAW_SWEEP, rawSweepCron());
+  // M4: the insight-pass safety-net fan-out (the chained-after-sync route is the primary path).
+  await boss.schedule(QUEUE_INSIGHT_TICK, insightTickCron());
 }
