@@ -482,11 +482,11 @@ export default function MarketingPage() {
         <div className="marketing-wrap">
           <div className="marketing-section-head wide">
             <span className="marketing-kicker">Thesis</span>
-            <h2>The missing layer is not chat. It is governed learning.</h2>
+            <h2>Most companies still run like a Roman legion. CoBrain turns them into learning loops.</h2>
             <p>
-              CoBrain observes the company, proposes the next action, waits for
-              approval, records the outcome, and turns repeated decisions into
-              reviewable learning.
+              Orders move down, information moves up, and people become the
+              routing layer. CoBrain replaces that old machine with governed
+              loops that observe, propose, earn approval, and learn.
             </p>
           </div>
           <div className="marketing-thesis-grid">

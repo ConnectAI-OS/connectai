@@ -1867,6 +1867,11 @@ button:disabled {
 
 .marketing-band {
   padding: clamp(42px, 5.8vw, 76px) 0;
+  scroll-margin-top: 88px;
+}
+
+.marketing-pricing {
+  scroll-margin-top: 88px;
 }
 
 .marketing-band.ink,
