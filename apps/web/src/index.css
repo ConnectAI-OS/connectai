@@ -551,22 +551,31 @@ button:disabled {
   font-size: 11px;
 }
 
-.learning-review,
-.connection-row,
-.ledger-row {
+.work-surface {
+  border-block: 1px solid var(--line);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 4%, transparent), transparent 36rem),
+    color-mix(in srgb, var(--panel) 34%, transparent);
+}
+
+.compact-card {
   border: 1px solid var(--line);
-  box-shadow: var(--shadow-panel);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--panel-sunken) 82%, var(--panel));
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
 }
 
 .signal-workbench {
   position: relative;
   overflow: hidden;
-  border-top: 1px solid var(--line-strong);
-  border-bottom: 1px solid var(--line);
+  padding: clamp(18px, 2.4vw, 28px) 0;
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--accent) 8%, transparent), transparent 38%),
-    linear-gradient(180deg, color-mix(in srgb, var(--panel) 72%, transparent), transparent),
-    var(--bg);
+    linear-gradient(135deg, color-mix(in srgb, var(--accent) 6%, transparent), transparent 42%),
+    linear-gradient(180deg, color-mix(in srgb, var(--panel) 36%, transparent), transparent);
   transition:
     border-color var(--dur-base) var(--ease-out),
     background var(--dur-base) var(--ease-out);
@@ -581,7 +590,7 @@ button:disabled {
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  padding: 14px 0;
+  padding: 0 0 14px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -636,7 +645,7 @@ button:disabled {
   grid-template-columns: minmax(0, 0.86fr) minmax(0, 1.14fr);
   gap: clamp(22px, 3vw, 44px);
   min-height: 380px;
-  padding: 24px 0;
+  padding: 22px 0 0;
 }
 
 .signal-intel,
@@ -656,11 +665,9 @@ button:disabled {
   align-content: space-between;
   gap: 18px;
   padding: clamp(18px, 3vw, 30px);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
   background:
     linear-gradient(135deg, var(--draft-accent-glow), transparent 48%),
-    var(--panel-sunken);
+    color-mix(in srgb, var(--panel-sunken) 84%, var(--panel));
 }
 
 .signal-intel h2,
@@ -721,7 +728,7 @@ button:disabled {
 
 .source-table {
   display: grid;
-  border-top: 1px solid var(--line);
+  gap: 8px;
 }
 
 .ledger-filters button {
@@ -738,15 +745,9 @@ button:disabled {
   gap: 12px;
   align-items: center;
   min-height: 52px;
-  padding: 12px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
+  padding: 12px;
   color: var(--fg-muted);
-  background: transparent;
   text-align: left;
-  transition:
-    color var(--dur-base) var(--ease-out),
-    transform var(--dur-fast) var(--ease-out);
 }
 
 .source-row span,
@@ -765,7 +766,9 @@ button:disabled {
 
 .source-row:hover {
   color: var(--fg);
-  transform: translateX(2px);
+  border-color: var(--line-strong);
+  background: var(--panel);
+  transform: translateY(-1px);
 }
 
 .source-row:hover strong {
@@ -922,8 +925,7 @@ button:disabled {
 .queue-rail {
   position: sticky;
   top: 0;
-  padding: 2px 0 0 20px;
-  border-left: 1px solid var(--line);
+  padding: 16px 0;
 }
 
 .queue-heading {
@@ -952,6 +954,7 @@ button:disabled {
 
 .queue-list {
   display: grid;
+  gap: 8px;
   margin-top: 12px;
 }
 
@@ -959,23 +962,15 @@ button:disabled {
   display: grid;
   gap: 4px;
   min-height: 62px;
-  padding: 12px 0;
-  border: 0;
-  border-bottom: 1px solid var(--line);
+  padding: 12px;
   color: var(--fg-muted);
-  background: transparent;
   text-align: left;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out),
-    background var(--dur-base) var(--ease-out),
-    color var(--dur-base) var(--ease-out);
 }
 
 .queue-list button.is-current {
   color: var(--fg);
   border-color: color-mix(in srgb, var(--accent) 46%, transparent);
-  background: linear-gradient(90deg, var(--accent-wash), transparent);
+  background: var(--accent-wash);
 }
 
 .queue-list span {
@@ -1030,15 +1025,14 @@ button:disabled {
 }
 
 .learning-review {
-  padding: 18px;
-  border-radius: var(--radius-xl);
+  padding: 22px 0;
   background:
     radial-gradient(
       circle at top right,
       color-mix(in srgb, var(--gold) 16%, transparent),
       transparent 28rem
     ),
-    var(--panel);
+    color-mix(in srgb, var(--panel) 28%, transparent);
 }
 
 .section-head {
@@ -1063,22 +1057,13 @@ button:disabled {
   position: relative;
   overflow: hidden;
   padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: color-mix(in srgb, var(--panel-raised) 84%, transparent);
-  transition:
-    transform var(--dur-base) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out),
-    background var(--dur-base) var(--ease-out);
 }
 
-.diff-card.pending::before {
-  position: absolute;
-  inset: 0 auto 0 0;
-  width: 3px;
-  background: var(--gold);
-  opacity: 0.88;
-  content: '';
+.diff-card.pending {
+  border-color: color-mix(in srgb, var(--gold) 38%, var(--line));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--gold) 8%, transparent), transparent 46%),
+    color-mix(in srgb, var(--panel-raised) 82%, transparent);
 }
 
 .diff-card.accepted {
@@ -1184,11 +1169,12 @@ button:disabled {
 
 .brain-map {
   margin-top: 24px;
+  padding: 22px 0;
 }
 
 .brain-memory-list {
   display: grid;
-  border-top: 1px solid var(--line);
+  gap: 10px;
 }
 
 .brain-memory-row {
@@ -1196,8 +1182,7 @@ button:disabled {
   grid-template-columns: minmax(220px, 0.72fr) minmax(0, 1fr);
   gap: 24px;
   align-items: start;
-  padding: 18px 0;
-  border-bottom: 1px solid var(--line);
+  padding: 14px;
 }
 
 .brain-memory-row header {
@@ -1239,6 +1224,12 @@ button:disabled {
 }
 
 .connection-list,
+.ledger-surface {
+  display: grid;
+  gap: 10px;
+  padding: 14px 0;
+}
+
 .ledger-table {
   display: grid;
   gap: 10px;
@@ -1251,8 +1242,6 @@ button:disabled {
   gap: 14px;
   align-items: center;
   padding: 14px;
-  border-radius: var(--radius-lg);
-  background: var(--panel);
 }
 
 .connection-icon {
@@ -2618,10 +2607,8 @@ button:disabled {
       background var(--dur-base) var(--ease-out);
   }
 
-  .signal-workbench:hover,
-  .learning-review:hover,
-  .connection-row:hover,
-  .ledger-row:hover {
+  .work-surface:hover,
+  .compact-card:hover {
     border-color: var(--line-strong);
   }
 }
@@ -2655,9 +2642,7 @@ button:disabled {
 
   .queue-rail {
     position: static;
-    padding: 18px 0 0;
-    border-top: 1px solid var(--line);
-    border-left: 0;
+    padding: 16px;
   }
 }
 

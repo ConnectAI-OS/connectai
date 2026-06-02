@@ -528,7 +528,10 @@ function SignalsView() {
           </div>
         </div>
 
-        <article className={`signal-workbench ${decision ? 'is-deciding' : ''}`} key={active.id}>
+        <article
+          className={`work-surface signal-workbench ${decision ? 'is-deciding' : ''}`}
+          key={active.id}
+        >
           <header className="signal-workbench-header">
             <div>
               <span className={`confidence ${active.risk}`}>{active.confidence}</span>
@@ -545,7 +548,7 @@ function SignalsView() {
                 {active.evidence.map((evidence) => {
                   const [source, ...detail] = evidence.split(': ');
                   return (
-                    <button className="source-row" key={evidence} type="button">
+                    <button className="compact-card source-row" key={evidence} type="button">
                       <span>{source}</span>
                       <strong>{detail.join(': ') || evidence}</strong>
                       <small>Open source</small>
@@ -555,7 +558,7 @@ function SignalsView() {
               </div>
             </section>
 
-            <section className="decision-composer">
+            <section className="compact-card decision-composer">
               <div className="draft-heading">
                 <div>
                   <h2>{active.kind === 'batch' ? 'Same-action batch' : 'Proposed action'}</h2>
@@ -623,7 +626,7 @@ function SignalsView() {
         </div>
       </section>
 
-      <aside className="queue-rail">
+      <aside className="work-surface queue-rail">
         <div className="queue-heading">
           <span className="surface-kicker">Waiting</span>
           <span className="live-chip">
@@ -634,7 +637,7 @@ function SignalsView() {
         <div className="queue-list">
           {signals.map((signal, index) => (
             <button
-              className={index === activeIndex ? 'is-current' : ''}
+              className={`compact-card ${index === activeIndex ? 'is-current' : ''}`}
               key={signal.id}
               onClick={() => setActiveIndex(index)}
               type="button"
@@ -693,7 +696,7 @@ function BrainView({
         <div className="progress-chip">{pending.length} proposed learnings</div>
       </section>
 
-      <section className="learning-review" aria-label="Learning review">
+      <section className="work-surface learning-review" aria-label="Learning review">
         <div className="section-head">
           <div>
             <h2>Learning review</h2>
@@ -702,7 +705,7 @@ function BrainView({
         </div>
         <div className="diff-stack">
           {diffs.map((diff) => (
-            <article className={`diff-card ${diff.state}`} key={diff.id}>
+            <article className={`compact-card diff-card ${diff.state}`} key={diff.id}>
               <header>
                 <div>
                   <span>{diff.area}</span>
@@ -748,7 +751,7 @@ function BrainView({
         </div>
       </section>
 
-      <section className="brain-map" aria-label="Durable brain memory">
+      <section className="work-surface brain-map" aria-label="Durable brain memory">
         <div className="section-head">
           <div>
             <h2>Durable memory</h2>
@@ -757,7 +760,7 @@ function BrainView({
         </div>
         <div className="brain-memory-list">
           {brainCategories.map((category) => (
-            <article className="brain-memory-row" key={category.title}>
+            <article className="compact-card brain-memory-row" key={category.title}>
               <header>
                 <div>
                   <h3>{category.title}</h3>
@@ -791,9 +794,9 @@ function ConnectionsView() {
           </p>
         </div>
       </div>
-      <div className="connection-list">
+      <div className="work-surface connection-list">
         {connections.map((connection) => (
-          <article className="connection-row" key={connection.name}>
+          <article className="compact-card connection-row" key={connection.name}>
             <div className="connection-icon">
               <Icon name={connection.name === 'Google Calendar' ? 'signals' : 'plug'} />
             </div>
@@ -829,23 +832,25 @@ function LedgerView() {
           </p>
         </div>
       </div>
-      <div className="ledger-filters" aria-label="Ledger filters">
-        <button type="button">All</button>
-        <button type="button">Signals</button>
-        <button type="button">Learning</button>
-        <button type="button">Connections</button>
-      </div>
-      <div className="ledger-table">
-        {ledgerRows.map((row) => (
-          <article className="ledger-row" key={`${row.event}-${row.time}`}>
-            <div>
-              <h2>{row.event}</h2>
-              <p>{row.detail}</p>
-            </div>
-            <span>{row.source}</span>
-            <time>{row.time}</time>
-          </article>
-        ))}
+      <div className="work-surface ledger-surface">
+        <div className="ledger-filters" aria-label="Ledger filters">
+          <button type="button">All</button>
+          <button type="button">Signals</button>
+          <button type="button">Learning</button>
+          <button type="button">Connections</button>
+        </div>
+        <div className="ledger-table">
+          {ledgerRows.map((row) => (
+            <article className="compact-card ledger-row" key={`${row.event}-${row.time}`}>
+              <div>
+                <h2>{row.event}</h2>
+                <p>{row.detail}</p>
+              </div>
+              <span>{row.source}</span>
+              <time>{row.time}</time>
+            </article>
+          ))}
+        </div>
       </div>
     </section>
   );
@@ -853,7 +858,7 @@ function LedgerView() {
 
 export default function HomePage() {
   const [activeView, setActiveView] = useState<ViewId>('signals');
-  const [theme, setTheme] = useState<ThemeMode>('dark');
+  const [theme, setTheme] = useState<ThemeMode>('light');
   const [diffs, setDiffs] = useState(learningDiffs);
   const pendingLearning = useMemo(
     () => diffs.filter((diff) => diff.state === 'pending').length,
