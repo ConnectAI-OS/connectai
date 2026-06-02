@@ -10,6 +10,7 @@ import cors from "@fastify/cors";
 import cookie from "@fastify/cookie";
 import { prisma as defaultPrisma } from "@cobrain/database";
 import type { PrismaClient } from "@cobrain/database";
+import { registerAllTools } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createHealthRoutes } from "./routes/health.js";
@@ -22,6 +23,12 @@ import { registerOAuthRoutes } from "./routes/oauth/index.js";
 // race to bind, the shared singleton's DATABASE_URL.
 export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstance {
   const app = Fastify({ logger: true });
+
+  // F6: register the MVP-0 tool/query surface (8 query tools + 2 write
+  // actions) into the tool-bus registry. Idempotent, so a second buildServer
+  // (tests) does not crash. Every model-visible tool call routes through
+  // @cobrain/tool-bus's dispatchToolCall after this.
+  registerAllTools();
 
   // rel-4 / api-2: scope CORS to the web origin instead of the permissive default.
   app.register(cors, {
