@@ -34,3 +34,16 @@ DROP TRIGGER IF EXISTS action_ledger_append_only ON "ActionLedgerEntry";
 CREATE TRIGGER action_ledger_append_only
   BEFORE UPDATE OR DELETE ON "ActionLedgerEntry"
   FOR EACH ROW EXECUTE FUNCTION cobrain_action_ledger_append_only();
+
+-- cc-3: ledger-chain uniqueness backstop (partial unique indexes; Prisma cannot
+-- model a partial index, so these are reasserted here idempotently). The
+-- per-workspace advisory lock in appendLedgerEntry is the primary fork
+-- prevention; these make a fork a HARD DB error if the lock is ever bypassed.
+-- KEEP IN SYNC with migrations/20260602010000_ledger_chain_unique_backstop.
+CREATE UNIQUE INDEX IF NOT EXISTS "action_ledger_workspace_prevhash_unique"
+  ON "ActionLedgerEntry" ("workspaceId", "prevHash")
+  WHERE "prevHash" IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "action_ledger_workspace_genesis_unique"
+  ON "ActionLedgerEntry" ("workspaceId")
+  WHERE "prevHash" IS NULL;

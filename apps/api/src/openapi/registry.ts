@@ -219,6 +219,99 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Proposals (F7): the approval-gate decision endpoint. POST /proposals/:id/decision
+// drives the F5 act path exactly once on APPROVE/EDIT and writes a hash-chained
+// ActionLedgerEntry; REJECT is terminal with no execution. authRequired:true;
+// workspaceId + userId are session-bound (SR-1), never read from the body.
+// ---------------------------------------------------------------------------
+
+export const ProposalParamsSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const ProposalDecisionBodySchema = z
+  .object({
+    decision: z.enum(["APPROVE", "EDIT", "REJECT"]),
+    // The edited action payload, required only when decision === 'EDIT'. The
+    // service substitutes it for draftPayload on the act path.
+    editedPayload: z.unknown().optional(),
+  })
+  // fs-1: EDIT implies a non-empty editedPayload. Without this, an EDIT with no
+  // editedPayload would act on null (the service would substitute null for the
+  // draft). Reject at the transport boundary (400) so a malformed EDIT never
+  // reaches the act path. "Non-empty" = present, non-null, and (for an object)
+  // having at least one key.
+  .refine(
+    (b) =>
+      b.decision !== "EDIT" ||
+      (b.editedPayload !== undefined &&
+        b.editedPayload !== null &&
+        !(
+          typeof b.editedPayload === "object" &&
+          Object.keys(b.editedPayload as object).length === 0
+        )),
+    {
+      message: "EDIT requires a non-empty editedPayload",
+      path: ["editedPayload"],
+    },
+  );
+
+export const ProposalDecisionDataSchema = registry.register(
+  "ProposalDecision",
+  z.object({
+    proposedActionId: z.string(),
+    state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
+    ledgerEntryId: z.string().nullable(),
+    noop: z.boolean(),
+  }),
+);
+
+export const PostProposalDecisionSchema = {
+  params: ProposalParamsSchema,
+  body: ProposalDecisionBodySchema,
+  response: ProposalDecisionDataSchema,
+} satisfies RouteSchema;
+export type PostProposalDecisionSchema = typeof PostProposalDecisionSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/proposals/{id}/decision",
+  operationId: "decideProposal",
+  tags: ["proposals"],
+  summary: "Approve, edit, or reject a proposed action",
+  request: {
+    params: ProposalParamsSchema,
+    body: {
+      content: {
+        "application/json": { schema: ProposalDecisionBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Decision recorded (and act executed on approve/edit)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ProposalDecisionDataSchema),
+        },
+      },
+    },
+    403: {
+      description: "Proposal rejected / cross-tenant denied",
+      ...apiError,
+    },
+    404: {
+      description: "No such proposal in this workspace",
+      ...apiError,
+    },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);

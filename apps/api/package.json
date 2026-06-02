@@ -17,6 +17,7 @@
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^8.4.0",
     "@cobrain/connections": "*",
+    "@cobrain/connectors-core": "*",
     "@cobrain/database": "*",
     "@cobrain/result": "*",
     "@cobrain/tool-bus": "*",
