@@ -128,6 +128,24 @@ enum LearningDecision {
   REJECTED
 }
 
+// External OAuth provider the OAuth-side identity binds to (F4). A single Google OAuth client
+// covers both GMAIL and GOOGLE_CALENDAR (one consent, two scopes); the enum is per-provider so
+// the ProviderConnection unique key (workspaceId, provider) stays granular. Outlook / Meta /
+// LinkedIn / Twilio / Threads from the Stafr set are intentionally dropped: CoBrain ships Gmail
+// first and adds providers as additive, non-breaking enum extensions.
+enum ExternalProvider {
+  GMAIL
+  GOOGLE_CALENDAR
+}
+
+// The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
+// key (connectionId, kind, externalAccountId), so a single connection can carry distinct account
+// kinds without colliding.
+enum ProviderAccountKind {
+  GMAIL_MAILBOX
+  GOOGLE_CALENDAR
+}
+
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
 // metadata only; the plaintext payload lives in the vault under `cred_<id>`. Trimmed from the
 // Stafr set to the providers CoBrain ships connectors for; extending it later is an additive,
@@ -171,6 +189,8 @@ model Workspace {
   learningSignals    LearningSignal[]
   entityEdges        EntityEdge[]
   credentials        Credential[]
+  providerConnections ProviderConnection[]
+  providerAccounts    ProviderAccount[]
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +234,11 @@ model Credential {
   label       String
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
+
+  // F4 back-relations: a Credential may back at most one ProviderConnection (unique FK on the
+  // connection side, onDelete: SetNull) and any number of ProviderAccounts.
+  providerConnection ProviderConnection? @relation("ProviderConnectionCredential")
+  providerAccounts   ProviderAccount[]   @relation("ProviderAccountCredential")
 
   // One label per workspace (the upsert key). The composite [id, workspaceId] backs the F1
   // default-deny scoped lookup (where: { id, workspaceId }) and makes a cross-tenant id
@@ -285,6 +310,92 @@ model ConnectionSession {
   activeForConnection Connection? @relation("ActiveSession")
 
   @@index([connectionId])
+}
+
+// ---------------------------------------------------------------------------
+// F4 ProviderConnection: the OAuth-side identity (which external provider the workspace connected,
+// the credential reference, and connection status). Lifted-adapted from the Stafr
+// ProviderConnection (schema ~2188), trimmed to the Gmail-first surface.
+//
+// RECONCILIATION (spec section 1): the brain-side Connection / ConnectionSession pair (the
+// connector registry: mechanism, sync cursor, coverage window, the durable anchor the ingest loop
+// joins on) is left UNTOUCHED. The OAuth-side ProviderConnection / ProviderAccount pair is ADDED
+// ALONGSIDE it, not collapsed into it. JOIN DIRECTION (flagged for review): ProviderConnection is
+// standalone (no FK to Connection). The ingest loop resolves the brain Connection from the OAuth
+// ProviderConnection by (workspaceId, provider), or a later stage carries a providerConnectionId on
+// Connection.config. This is the simplest additive shape that keeps both pairs independent for F4.
+//
+// Reuses the existing ConnectionStatus enum (NOT_CONNECTED / PENDING / READY / ACTION_REQUIRED),
+// which already matches the target. Stafr's ContentIntegrationStatus.BANNED is dropped.
+// ---------------------------------------------------------------------------
+
+model ProviderConnection {
+  id           String           @id @default(cuid())
+  workspaceId  String
+  provider     ExternalProvider
+  status       ConnectionStatus @default(NOT_CONNECTED)
+  accountLabel String?
+  accountUrl   String?
+  // Unique FK to the F2 Credential. onDelete: SetNull so deleting a credential does not cascade
+  // away the connection row (the connection survives, marked unusable until reconnected).
+  credentialId String?          @unique
+  metadata     Json?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  workspace  Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  credential Credential?       @relation("ProviderConnectionCredential", fields: [credentialId], references: [id], onDelete: SetNull)
+  accounts   ProviderAccount[]
+
+  // One connection per (workspace, provider): the OAuth callback upsert key.
+  @@unique([workspaceId, provider])
+  // Composite for tenant-safe FK joins (matches the F1 default-deny scoped-lookup pattern).
+  @@unique([id, workspaceId])
+  @@index([workspaceId, status])
+}
+
+// ---------------------------------------------------------------------------
+// F4 ProviderAccount: the concrete account under a ProviderConnection (e.g. a Gmail mailbox). The
+// lookup key is the proper (connectionId, kind, externalAccountId) tuple, NOT a display label
+// (Stafr's documented label-as-key fragility is dropped: externalAccountId is the stable mailbox
+// address, displayName is a separate human-facing column). Lifted-adapted from Stafr
+// ProviderAccount (schema ~2208), trimmed of the multi-channel sprawl.
+//
+// PRIVACY NOTE (database rules section 2): externalAccountId holds the mailbox address, which is
+// the OAuth-side identity of the connected account itself (the owner's own connected mailbox), not
+// a third-party participant address. It is the stable connection key, comparable to the vault
+// `cred_<id>` reference, and is required to resolve which mailbox a credential drives. It is NOT a
+// participant/sender address harvested from message bodies (those remain forbidden).
+// ---------------------------------------------------------------------------
+
+model ProviderAccount {
+  id                String              @id @default(cuid())
+  workspaceId       String
+  connectionId      String
+  credentialId      String?
+  provider          ExternalProvider
+  kind              ProviderAccountKind
+  status            ConnectionStatus    @default(NOT_CONNECTED)
+  // Stable lookup key: the mailbox address from the id_token (NOT a display label).
+  externalAccountId String
+  // Human-facing label, a separate column (e.g. "Gmail - owner@example.com").
+  displayName       String?
+  accountUrl        String?
+  lastError         String?
+  metadata          Json?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  workspace  Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connection ProviderConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  credential Credential?        @relation("ProviderAccountCredential", fields: [credentialId], references: [id], onDelete: SetNull)
+
+  // The proper upsert key (NOT a label): one account per (connection, kind, mailbox).
+  @@unique([connectionId, kind, externalAccountId])
+  // Composite for tenant-safe FK joins.
+  @@unique([id, workspaceId])
+  @@index([workspaceId, provider, kind, status])
+  @@index([credentialId])
 }
 
 // ---------------------------------------------------------------------------

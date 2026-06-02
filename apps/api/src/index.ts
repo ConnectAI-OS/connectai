@@ -15,6 +15,7 @@ import { createAuthHook } from "./middleware/auth.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
+import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
 // Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
 // pass a factory-built client bound to their throwaway DB (cf-1) so they never depend on, or
@@ -39,6 +40,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.
   registerAuthRoutes(app);
+
+  // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
+  // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
+  registerOAuthRoutes(app, prisma);
 
   registerControllers(app, [
     createHealthRoutes(),
