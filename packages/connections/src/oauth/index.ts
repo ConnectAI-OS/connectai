@@ -1,0 +1,34 @@
+// Google-only OAuth surface barrel. Importers consume from this path so the domain stays swappable
+// behind a single import. sendGmailMessage is exported here (CoBrain has no dispatch-lockdown eslint
+// rule yet); all sends should still funnel through the gmail/send.ts orchestration so a future
+// action ledger has one call site.
+
+export {
+  OAUTH_CONFIG,
+  getOAuthConfig,
+  isOAuthProvider,
+  getOAuthEnv,
+} from "./platforms.js";
+export type { OAuthProvider, OAuthProviderConfig } from "./platforms.js";
+
+export {
+  OAUTH_STATE_COOKIE,
+  OAUTH_COOKIE_MAX_AGE_SECONDS,
+  OAUTH_STATE_TTL_MS,
+  createOAuthStatePayload,
+  signOAuthState,
+  verifyOAuthState,
+  oauthStateCookieOptions,
+} from "./state.js";
+export type { OAuthStatePayload } from "./state.js";
+
+export { exchangeGoogleCode } from "./token-exchange.js";
+export type { GoogleTokenExchangeResult } from "./token-exchange.js";
+
+export { refreshGoogleAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh } from "./refresh.js";
+
+export { buildRfc822Message, sendGmailMessage } from "./transport.js";
+export type { GmailSendInput, GmailSendResult } from "./transport.js";
+
+export { safeReturnTo } from "./safe-return-to.js";
