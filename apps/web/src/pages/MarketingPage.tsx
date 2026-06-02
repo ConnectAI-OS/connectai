@@ -64,61 +64,45 @@ const loopLayers = [
   },
 ];
 const loopScrollBreakpoints = [0, 0.15, 0.3, 0.45, 0.62];
-const productStages = [
+const governedStages = [
   {
-    label: "Signals",
+    label: "Signal",
     tone: "signal",
-    verb: "Notice",
-    title: "One decision arrives with context.",
-    text: "Evidence, draft, rationale, and owner controls stay in one review moment instead of becoming another backlog.",
+    title: "One proposed action arrives with context.",
+    text: "Evidence, rationale, draft, and source freshness stay in one decision moment.",
     artifact: "Investor follow-up is stale. Thursday meeting moved.",
+    guardrail: "Sources fresh",
+  },
+  {
+    label: "Owner",
+    tone: "owner",
+    title: "The founder decides before anything leaves.",
+    text: "Approve, edit, reject, or snooze the action without managing another queue.",
+    artifact: "Greeting edited. Reply approved.",
+    guardrail: "Human at the edge",
   },
   {
     label: "Brain",
     tone: "brain",
-    verb: "Learn",
-    title: "Every edit becomes a proposed memory change.",
-    text: "Voice, policy, entity, and playbook updates wait for explicit judgment before they become durable behavior.",
+    title: "Learning waits as a visible diff.",
+    text: "Edits and outcomes become proposed memory changes the owner can accept or deny.",
     artifact: "Late investor replies: apologize once, then get to the detail.",
+    guardrail: "Reversible learning",
   },
   {
     label: "Ledger",
     tone: "ledger",
-    verb: "Prove",
-    title: "The trail stays readable after the action.",
-    text: "Each proposal, owner decision, approved action, outcome, and Brain mutation has a founder-readable record.",
+    title: "The record stays readable later.",
+    text: "Proposal, decision, outcome, and accepted learning remain inspectable.",
     artifact: "Draft approved. Reply sent. Outcome observed.",
+    guardrail: "Action ledger",
   },
 ];
-const trustItems = [
+const governedProofs = [
   ["Human at the edge", "Nothing touches the outside world without explicit owner approval."],
-  ["Action Ledger", "Every proposal, decision, execution, outcome, and brain mutation is readable later."],
   ["Reversible Brain", "Learning changes are versioned, diffable, and rejectable before they become durable."],
-  ["Source freshness", "Answers and proposals show what sources were used and when they were last checked."],
-];
-const learningSteps = [
-  {
-    label: "Owner edit",
-    title: "Shorten the apology, move the useful link up.",
-    text: "CoBrain records the decision without announcing that it learned something.",
-  },
-  {
-    label: "Learning diff",
-    title: "Late investor replies should apologize once, then get to the detail.",
-    text: "The Brain proposes the update only when the pattern is meaningful enough to review.",
-  },
-  {
-    label: "Future action",
-    title: "Next investor draft opens with the right tone automatically.",
-    text: "The owner can accept, deny, or revert the change from the Brain and Ledger.",
-  },
-];
-const ledgerMoments = [
-  "Signal proposed",
-  "Owner edited draft",
-  "Reply approved",
-  "Outcome observed",
-  "Learning accepted",
+  ["Source freshness", "Signals show what was used and when it was last checked."],
+  ["Action Ledger", "Every proposal, decision, execution, outcome, and brain mutation is readable later."],
 ];
 
 function MarketingIcon({
@@ -273,17 +257,6 @@ export default function MarketingPage() {
         },
       });
 
-      gsap.to(".marketing-learning-line", {
-        scaleX: 1,
-        ease: "none",
-        scrollTrigger: {
-          trigger: ".marketing-learning-section",
-          start: "top 78%",
-          end: "top 38%",
-          scrub: true,
-        },
-      });
-
       gsap.fromTo(
         ".marketing-cta-network",
         { opacity: 0.42, filter: "saturate(0.7)" },
@@ -334,8 +307,7 @@ export default function MarketingPage() {
           <a href="#thesis">Thesis</a>
           <a href="#loop">Loop</a>
           <a href="#product">Product</a>
-          <a href="#learning">Learning</a>
-          <a href="#trust">Trust</a>
+          <a href="#pricing">Access</a>
         </div>
         <div className="marketing-nav-actions">
           <button
@@ -605,94 +577,54 @@ export default function MarketingPage() {
         </div>
       </section>
 
-      <section className="marketing-band" id="product">
-        <div className="marketing-wrap marketing-product-grid">
-          <div className="marketing-section-head product-copy">
+      <section className="marketing-band ink marketing-governed-section" id="product">
+        <div className="marketing-wrap marketing-governed-grid">
+          <div className="marketing-section-head governed-copy wide">
             <div>
               <span className="marketing-kicker">Product surface</span>
-              <h2>Not a dashboard to babysit. A governed work loop.</h2>
+              <h2>One surface shows the Signal, the learning, and the record.</h2>
               <p>
-                CoBrain should feel like a precise instrument: calm enough for daily
-                use, explicit enough for trust, and alive where the Brain improves.
+                CoBrain does not split trust across a dashboard, a learning queue,
+                and an audit page. One governed loop shows what it noticed, what
+                the owner decided, what the Brain wants to learn, and where the
+                proof lives.
               </p>
             </div>
             <Link className="marketing-button primary large" to="/">
               View Signals
             </Link>
           </div>
-          <div className="marketing-product-system" aria-label="Product surface flow">
-            <div className="marketing-product-rail" aria-hidden="true">
-              {productStages.map((stage) => (
+          <div className="marketing-governed-system" aria-label="Governed product flow">
+            <div className="marketing-governed-rail" aria-hidden="true">
+              {governedStages.map((stage) => (
                 <span key={stage.label} />
               ))}
             </div>
-            {productStages.map((stage, index) => (
+            {governedStages.map((stage, index) => (
               <article
-                className="marketing-product-stage"
+                className="marketing-governed-stage"
                 data-tone={stage.tone}
                 key={stage.label}
               >
-                <div className="marketing-product-stage-top">
+                <div className="marketing-governed-stage-top">
                   <span>{String(index + 1).padStart(2, "0")}</span>
-                  <strong>{stage.verb}</strong>
+                  <strong>{stage.guardrail}</strong>
                 </div>
-                <div className="marketing-product-stage-copy">
+                <div className="marketing-governed-stage-copy">
                   <span>{stage.label}</span>
                   <h3>{stage.title}</h3>
                   <p>{stage.text}</p>
                 </div>
-                <div className="marketing-product-artifact">
+                <div className="marketing-governed-artifact">
                   <span>Review artifact</span>
                   <p>{stage.artifact}</p>
                 </div>
               </article>
             ))}
           </div>
-        </div>
-      </section>
-
-      <section className="marketing-band ink marketing-learning-section" id="learning">
-        <div className="marketing-wrap">
-          <div className="marketing-section-head wide">
-            <span className="marketing-kicker">Learning review</span>
-            <h2>The Brain improves through visible diffs, not invisible claims.</h2>
-            <p>
-              CoBrain turns edits and outcomes into proposed changes. The owner
-              sees what changed, why it changed, and what future behavior it affects.
-            </p>
-          </div>
-          <div className="marketing-learning-line" aria-hidden="true" />
-          <div className="marketing-learning-grid">
-            {learningSteps.map((step) => (
-              <article className="marketing-learning-step marketing-motion-card" key={step.label}>
-                <span>{step.label}</span>
-                <h3>{step.title}</h3>
-                <p>{step.text}</p>
-              </article>
-            ))}
-          </div>
-          <div className="marketing-ledger-rail marketing-motion-card" aria-label="Ledger timeline">
-            {ledgerMoments.map((moment) => (
-              <span key={moment}>{moment}</span>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="marketing-band ink" id="trust">
-        <div className="marketing-wrap">
-          <div className="marketing-section-head wide">
-            <span className="marketing-kicker">Trust</span>
-            <h2>Autonomy is earned by showing the record.</h2>
-            <p>
-              The product is designed around approval, source freshness, and
-              reversibility, not invisible agent behavior.
-            </p>
-          </div>
-          <div className="marketing-trust-grid">
-            {trustItems.map(([title, text]) => (
-              <article className="marketing-trust-card marketing-motion-card" key={title}>
-                <MarketingIcon name={title.includes("Ledger") ? "ledger" : "brain"} />
+          <div className="marketing-governed-proof" aria-label="Trust guarantees">
+            {governedProofs.map(([title, text]) => (
+              <article key={title}>
                 <h3>{title}</h3>
                 <p>{text}</p>
               </article>
@@ -748,8 +680,9 @@ export default function MarketingPage() {
           <p>© 2026 CoBrain. The self-improving company OS.</p>
           <div>
             <a href="#thesis">Thesis</a>
+            <a href="#loop">Loop</a>
             <a href="#product">Product</a>
-            <a href="#trust">Trust</a>
+            <a href="#pricing">Access</a>
           </div>
         </div>
       </footer>
