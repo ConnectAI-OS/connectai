@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>CoBrain sidebar-only IA</title>
+  <style>
+    @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;1,6..72,500&display=swap");
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: #f3f1e8;
+      background:
+        radial-gradient(circle at 15% 0%, rgba(63, 155, 130, 0.16), transparent 34rem),
+        radial-gradient(circle at 85% 16%, rgba(207, 115, 80, 0.10), transparent 28rem),
+        #10140f;
+      font-family: "Geist", ui-sans-serif, system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .page {
+      width: min(1500px, calc(100vw - 48px));
+      margin: 0 auto;
+      padding: 42px 0 54px;
+    }
+
+    .intro {
+      display: flex;
+      align-items: end;
+      justify-content: space-between;
+      gap: 28px;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      max-width: 980px;
+      margin: 0;
+      font-family: "Newsreader", Georgia, serif;
+      font-size: clamp(42px, 5vw, 74px);
+      font-weight: 500;
+      line-height: 0.99;
+      letter-spacing: 0;
+    }
+
+    .subtitle {
+      max-width: 620px;
+      margin: 12px 0 0;
+      color: rgba(243, 241, 232, 0.66);
+      font-size: 16px;
+      line-height: 1.55;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      min-height: 30px;
+      padding: 0 12px;
+      border: 1px solid rgba(243, 241, 232, 0.14);
+      border-radius: 999px;
+      color: #bfe6d9;
+      background: rgba(63, 155, 130, 0.12);
+      font-family: "Geist Mono", ui-monospace, monospace;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    .compare {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .option-card {
+      min-height: 700px;
+      padding: 18px;
+      border: 1px solid rgba(243, 241, 232, 0.12);
+      border-radius: 22px;
+      background: rgba(20, 26, 22, 0.82);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.42);
+      cursor: pointer;
+      transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1), border-color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+    }
+
+    .option-card:hover {
+      transform: translateY(-2px);
+      border-color: rgba(63, 155, 130, 0.5);
+    }
+
+    .option-card.selected {
+      border-color: #3f9b82;
+      box-shadow: 0 0 0 3px rgba(63, 155, 130, 0.24), 0 28px 80px rgba(0, 0, 0, 0.42);
+    }
+
+    .option-heading {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 4px 4px 16px;
+    }
+
+    h2 {
+      margin: 0;
+      font-size: 18px;
+      line-height: 1.2;
+    }
+
+    .note {
+      margin: 6px 0 0;
+      color: rgba(243, 241, 232, 0.58);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .app {
+      overflow: hidden;
+      border: 1px solid rgba(243, 241, 232, 0.12);
+      border-radius: 16px;
+      background: #10140f;
+    }
+
+    .shell {
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      min-height: 590px;
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      padding: 16px;
+      border-right: 1px solid rgba(243, 241, 232, 0.1);
+      background: #12170f;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 40px;
+      font-weight: 700;
+    }
+
+    .mark {
+      width: 32px;
+      height: 32px;
+      display: grid;
+      place-items: center;
+      border-radius: 9px;
+      color: #10140f;
+      background: #f3f1e8;
+      font-family: "Geist Mono", monospace;
+      font-size: 12px;
+    }
+
+    .nav-group {
+      display: grid;
+      gap: 6px;
+    }
+
+    .nav-label {
+      margin: 0 0 4px 10px;
+      color: rgba(243, 241, 232, 0.38);
+      font-family: "Geist Mono", monospace;
+      font-size: 10px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .nav-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 38px;
+      padding: 0 10px;
+      border-radius: 10px;
+      color: rgba(243, 241, 232, 0.66);
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .nav-item.active {
+      color: #10140f;
+      background: #f3f1e8;
+    }
+
+    .nav-item.soft-active {
+      color: #f3f1e8;
+      background: rgba(63, 155, 130, 0.16);
+    }
+
+    .badge {
+      color: #bfe6d9;
+      font-family: "Geist Mono", monospace;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .subnav {
+      display: grid;
+      gap: 4px;
+      margin: -2px 0 4px 18px;
+      padding-left: 10px;
+      border-left: 1px solid rgba(243, 241, 232, 0.1);
+    }
+
+    .subnav .nav-item {
+      min-height: 32px;
+      font-size: 12px;
+      font-weight: 500;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      padding: 12px;
+      border: 1px solid rgba(243, 241, 232, 0.08);
+      border-radius: 12px;
+      background: rgba(243, 241, 232, 0.04);
+      color: rgba(243, 241, 232, 0.58);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .main {
+      padding: 22px;
+    }
+
+    .page-head {
+      display: flex;
+      align-items: start;
+      justify-content: space-between;
+      gap: 18px;
+      margin-bottom: 18px;
+    }
+
+    .page-head h3 {
+      margin: 0;
+      font-size: 26px;
+      line-height: 1.08;
+    }
+
+    .page-head p {
+      max-width: 450px;
+      margin: 7px 0 0;
+      color: rgba(243, 241, 232, 0.58);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid rgba(243, 241, 232, 0.14);
+      border-radius: 9px;
+      color: rgba(243, 241, 232, 0.78);
+      background: rgba(243, 241, 232, 0.04);
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+
+    .primary {
+      color: #10140f;
+      background: #3f9b82;
+      border-color: #3f9b82;
+    }
+
+    .stack {
+      display: grid;
+      gap: 10px;
+    }
+
+    .signal {
+      overflow: hidden;
+      border: 1px solid rgba(243, 241, 232, 0.1);
+      border-radius: 14px;
+      background: #1b231e;
+    }
+
+    .signal-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 12px 14px;
+      border-bottom: 1px solid rgba(243, 241, 232, 0.08);
+    }
+
+    .mono {
+      color: #bfe6d9;
+      font-family: "Geist Mono", monospace;
+      font-size: 10px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+
+    .time {
+      color: rgba(243, 241, 232, 0.5);
+      font-size: 12px;
+    }
+
+    .signal-grid {
+      display: grid;
+      grid-template-columns: 0.9fr 1.1fr;
+    }
+
+    .signal-col {
+      padding: 14px;
+    }
+
+    .signal-col + .signal-col {
+      border-left: 1px solid rgba(243, 241, 232, 0.08);
+      background: rgba(243, 241, 232, 0.04);
+    }
+
+    .signal p,
+    .panel p {
+      margin: 0;
+      color: rgba(243, 241, 232, 0.84);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+
+    .actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 14px;
+      border-top: 1px solid rgba(243, 241, 232, 0.08);
+    }
+
+    .panel-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .panel {
+      min-height: 112px;
+      padding: 14px;
+      border: 1px solid rgba(243, 241, 232, 0.1);
+      border-radius: 14px;
+      background: #1b231e;
+    }
+
+    .panel strong {
+      display: block;
+      margin-bottom: 8px;
+      font-size: 14px;
+    }
+
+    .ask-input {
+      min-height: 58px;
+      padding: 14px;
+      border: 1px solid rgba(63, 155, 130, 0.36);
+      border-radius: 12px;
+      color: rgba(243, 241, 232, 0.78);
+      background: #12170f;
+      font-size: 13px;
+    }
+
+    .answer {
+      margin-top: 12px;
+      padding: 14px;
+      border-left: 2px solid #3f9b82;
+      border-radius: 0 10px 10px 0;
+      background: rgba(63, 155, 130, 0.08);
+      color: rgba(243, 241, 232, 0.82);
+      font-size: 13px;
+      line-height: 1.5;
+    }
+
+    .tradeoffs {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .tradeoff {
+      padding: 12px;
+      border-radius: 12px;
+      background: rgba(243, 241, 232, 0.05);
+      color: rgba(243, 241, 232, 0.68);
+      font-size: 12px;
+      line-height: 1.45;
+    }
+
+    .tradeoff strong {
+      display: block;
+      margin-bottom: 4px;
+      color: #f3f1e8;
+      font-size: 12px;
+    }
+
+    @media (max-width: 1100px) {
+      .compare { grid-template-columns: 1fr; }
+      .intro { align-items: start; flex-direction: column; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="intro">
+      <div>
+        <h1>Sidebar only. Where does asking live?</h1>
+        <p class="subtitle">No top nav, no duplicate navigation. These are the same two information architectures expressed as a single left rail.</p>
+      </div>
+      <div class="pill">sidebar shell</div>
+    </section>
+
+    <section class="compare">
+      <article class="option-card" data-choice="sidebar-ask-primary" onclick="toggleSelect(this)">
+        <div class="option-heading">
+          <div>
+            <h2>A. Ask is a primary sidebar item</h2>
+            <p class="note">Signals, Ask, Brain, and Connections are peers in the rail.</p>
+          </div>
+          <div class="pill">clear intent</div>
+        </div>
+        <div class="app">
+          <div class="shell">
+            <aside class="sidebar">
+              <div class="brand"><span class="mark">Co</span> CoBrain</div>
+              <div class="nav-group">
+                <div class="nav-label">Work</div>
+                <div class="nav-item">Signals <span class="badge">6</span></div>
+                <div class="nav-item active">Ask</div>
+                <div class="nav-item">Brain <span class="badge">3</span></div>
+              </div>
+              <div class="nav-group">
+                <div class="nav-label">System</div>
+                <div class="nav-item">Connections</div>
+                <div class="nav-item">Activity ledger</div>
+              </div>
+              <div class="sidebar-footer">CoBrain can answer from recent Gmail now. Full cross-source history is still loading.</div>
+            </aside>
+            <section class="main">
+              <div class="page-head">
+                <div>
+                  <h3>Ask CoBrain</h3>
+                  <p>Pull answers from the company brain with citations, freshness, and coverage.</p>
+                </div>
+                <div class="button primary">Ask question</div>
+              </div>
+              <div class="stack">
+                <div class="panel">
+                  <div class="ask-input">What changed in investor diligence this week?</div>
+                  <div class="answer">Three diligence threads slowed after updated metrics were requested. Answered from Gmail and Calendar as of 2:14 PM, with 6 source breadcrumbs.</div>
+                </div>
+                <div class="panel-grid">
+                  <div class="panel"><strong>Signals stays focused</strong><p>Only proposed external actions and owner decisions live there.</p></div>
+                  <div class="panel"><strong>Brain stays inspectable</strong><p>Learning review is not mixed with ad hoc question threads.</p></div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="tradeoffs">
+          <div class="tradeoff"><strong>Best for</strong> Founders who ask questions often and expect query to be first-class.</div>
+          <div class="tradeoff"><strong>Risk</strong> Four primary items, so the rail must stay disciplined.</div>
+        </div>
+      </article>
+
+      <article class="option-card" data-choice="sidebar-ask-under-brain" onclick="toggleSelect(this)">
+        <div class="option-heading">
+          <div>
+            <h2>B. Ask is inside Brain</h2>
+            <p class="note">Brain owns knowledge: inspect it, ask it, and review learning.</p>
+          </div>
+          <div class="pill">compact rail</div>
+        </div>
+        <div class="app">
+          <div class="shell">
+            <aside class="sidebar">
+              <div class="brand"><span class="mark">Co</span> CoBrain</div>
+              <div class="nav-group">
+                <div class="nav-label">Work</div>
+                <div class="nav-item">Signals <span class="badge">6</span></div>
+                <div class="nav-item soft-active">Brain <span class="badge">3</span></div>
+                <div class="subnav">
+                  <div class="nav-item">Knowledge</div>
+                  <div class="nav-item active">Ask</div>
+                  <div class="nav-item">Learning queue</div>
+                  <div class="nav-item">Reversions</div>
+                </div>
+              </div>
+              <div class="nav-group">
+                <div class="nav-label">System</div>
+                <div class="nav-item">Connections</div>
+                <div class="nav-item">Activity ledger</div>
+              </div>
+              <div class="sidebar-footer">Brain changes are owner-reviewed, versioned, and reversible.</div>
+            </aside>
+            <section class="main">
+              <div class="page-head">
+                <div>
+                  <h3>Brain: Ask</h3>
+                  <p>Ask becomes one way to inspect the durable company brain.</p>
+                </div>
+                <div class="button primary">Review learning</div>
+              </div>
+              <div class="panel-grid">
+                <div class="panel"><strong>Knowledge</strong><p>Voice, policies, entities, and playbooks.</p></div>
+                <div class="panel"><strong>Ask</strong><p>Questions answered from grounded, cited brain state.</p></div>
+                <div class="panel"><strong>Learning queue</strong><p>Proposed changes from owner edits and confirmations.</p></div>
+                <div class="panel"><strong>Reversions</strong><p>Every learned item can be diffed and rolled back.</p></div>
+              </div>
+              <div class="panel" style="margin-top:10px;">
+                <div class="ask-input">Ask is a sub-mode, not a primary destination.</div>
+              </div>
+            </section>
+          </div>
+        </div>
+        <div class="tradeoffs">
+          <div class="tradeoff"><strong>Best for</strong> A smaller rail and a stronger mental model that answers come from the brain.</div>
+          <div class="tradeoff"><strong>Risk</strong> Frequent questions may feel one click buried.</div>
+        </div>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
