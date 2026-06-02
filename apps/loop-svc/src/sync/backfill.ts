@@ -33,6 +33,39 @@ export interface BackfillPageResult {
   backfillCursor: string | null;
 }
 
+// FIX-7: write the per-page coverage watermark (coverageWindowStart on the connection) AND the
+// resumable backfill watermark (backfillCursor on the claim row) in ONE transaction, so a crash
+// between the two non-atomic writes can never diverge the resumable watermark from the coverage
+// watermark. Idempotency already makes a divergence non-harmful, but atomicity removes the window.
+// Both writes hand-carry { connectionId, workspaceId } and run via the injected repo / claim writers
+// under their own runWithWorkspace, so the tenancy backstop is satisfied inside the transaction.
+async function savePageWatermarks(args: {
+  prisma: PrismaClient;
+  workspaceId: string;
+  connectionId: string;
+  repo: SyncConnectionEffects["repo"];
+  cursor: Parameters<SyncConnectionEffects["repo"]["saveSyncResult"]>[0]["cursor"];
+  lastSyncAt: Date;
+  coverageWindowStart: Date;
+  backfillCursor: string | null;
+}): Promise<void> {
+  await args.prisma.$transaction(async () => {
+    await args.repo.saveSyncResult({
+      workspaceId: args.workspaceId,
+      connectionId: args.connectionId,
+      cursor: args.cursor,
+      lastSyncAt: args.lastSyncAt,
+      coverageWindowStart: args.coverageWindowStart,
+    });
+    await saveBackfillCursor({
+      prisma: args.prisma,
+      workspaceId: args.workspaceId,
+      connectionId: args.connectionId,
+      backfillCursor: args.backfillCursor,
+    });
+  });
+}
+
 // Run ONE backfill page for a connection. The caller (the pg-boss handler) loops by re-enqueuing
 // while status === 'ADVANCED', re-enqueues with a delay on 'DEFERRED', and stops on 'COMPLETE'. The
 // effects bundle is the SAME live wiring the scheduled tick uses (windowed read + M1 sinks + repo).
@@ -68,58 +101,92 @@ export async function runBackfillPage(args: {
   if (!result.ok) return result;
 
   const episodesWritten = result.data.ingest.episodesWritten;
+  const threadsRead = result.data.ingest.threadsRead;
+  const recordsSkipped = result.data.ingest.recordsSkipped;
 
-  // 3 + 4. A page that synthesized NOTHING new means no older threads remain in the page window:
-  //        backfill is COMPLETE. Flip coverage to BACKFILLED + set coverageWindowStart to the
-  //        earliest synthesized episode. Otherwise ADVANCE the watermark to the earliest episode so
-  //        the next page reads strictly older threads (and a crash resumes from here).
+  // 3 + 4. COMPLETION keys on threadsRead, NOT episodesWritten (FIX-2 data-integrity). A page where
+  //         no older threads remain (threadsRead === 0) is the genuine end of accessible history:
+  //         backfill is COMPLETE. A page where threads WERE read but every record transiently FAILED
+  //         (threadsRead > 0 && (episodesWritten === 0 || recordsSkipped > 0)) is NOT complete: keying
+  //         completion on episodesWritten === 0 there would falsely flip coverage to BACKFILLED, set
+  //         coverageWindowStart, and clear backfillCursor, permanently truncating coverage at the
+  //         failed page. We instead treat that page as a retryable/deferrable failure: re-enqueue with
+  //         a delay (signalled by status DEFERRED), leave backfillCursor and coverage untouched, and
+  //         let the idempotent (workspaceId, provider, externalId) upsert re-attempt on the retry.
   const earliest = await args.effects.repo.earliestEpisodeOccurredAt({
     workspaceId: args.workspaceId,
     connectionId: args.connectionId,
   });
 
-  if (episodesWritten === 0) {
+  if (threadsRead === 0) {
+    // Genuine completion: no older threads remain in the page window.
     await args.effects.repo.markEpisodesBackfilled({
       workspaceId: args.workspaceId,
       connectionId: args.connectionId,
     });
     if (earliest) {
-      await args.effects.repo.saveSyncResult({
+      await savePageWatermarks({
+        prisma: args.prisma,
         workspaceId: args.workspaceId,
         connectionId: args.connectionId,
+        repo: args.effects.repo,
         cursor: result.data.cursor,
         lastSyncAt: result.data.lastSyncAt,
         coverageWindowStart: earliest,
+        backfillCursor: null,
+      });
+    } else {
+      await saveBackfillCursor({
+        prisma: args.prisma,
+        workspaceId: args.workspaceId,
+        connectionId: args.connectionId,
+        backfillCursor: null,
       });
     }
+    return { ok: true, data: { status: "COMPLETE", episodesWritten: 0, backfillCursor: null } };
+  }
+
+  if (episodesWritten === 0 || recordsSkipped > 0) {
+    // Threads remained but the page made no durable forward progress (all records failed/were
+    // skipped). Do NOT complete and do NOT touch backfillCursor or coverage: re-enqueue with a delay
+    // (DEFERRED) so the next attempt re-reads the SAME page and the idempotent upsert re-attempts the
+    // skipped records. Read back the current resumable watermark for the caller.
+    onWarn(
+      `backfill page deferred for connection ${args.connectionId}: ` +
+        `threadsRead=${threadsRead} episodesWritten=${episodesWritten} recordsSkipped=${recordsSkipped} ` +
+        `(no forward progress; holding watermark + coverage for retry)`,
+    );
+    const cursor = await loadBackfillCursor({
+      prisma: args.prisma,
+      workspaceId: args.workspaceId,
+      connectionId: args.connectionId,
+    });
+    return { ok: true, data: { status: "DEFERRED", episodesWritten, backfillCursor: cursor } };
+  }
+
+  // ADVANCE: the page synthesized older threads with no skips. Coverage now extends back to the
+  // earliest synthesized episode. Persist BOTH the coverage start (so the next page's BACKFILL window
+  // reads strictly older threads) and the resumable watermark on the claim row, atomically (FIX-7).
+  const watermark = earliest ? earliest.toISOString() : null;
+  if (earliest) {
+    await savePageWatermarks({
+      prisma: args.prisma,
+      workspaceId: args.workspaceId,
+      connectionId: args.connectionId,
+      repo: args.effects.repo,
+      cursor: result.data.cursor,
+      lastSyncAt: result.data.lastSyncAt,
+      coverageWindowStart: earliest,
+      backfillCursor: watermark,
+    });
+  } else {
     await saveBackfillCursor({
       prisma: args.prisma,
       workspaceId: args.workspaceId,
       connectionId: args.connectionId,
-      backfillCursor: null,
-    });
-    return { ok: true, data: { status: "COMPLETE", episodesWritten: 0, backfillCursor: null } };
-  }
-
-  // Advance: the page's coverage now extends back to the earliest synthesized episode. Persist it as
-  // BOTH the coverage start (so the next page's BACKFILL window reads strictly older threads) and the
-  // resumable watermark on the claim row.
-  const watermark = earliest ? earliest.toISOString() : null;
-  if (earliest) {
-    await args.effects.repo.saveSyncResult({
-      workspaceId: args.workspaceId,
-      connectionId: args.connectionId,
-      cursor: result.data.cursor,
-      lastSyncAt: result.data.lastSyncAt,
-      coverageWindowStart: earliest,
+      backfillCursor: watermark,
     });
   }
-  await saveBackfillCursor({
-    prisma: args.prisma,
-    workspaceId: args.workspaceId,
-    connectionId: args.connectionId,
-    backfillCursor: watermark,
-  });
 
   return { ok: true, data: { status: "ADVANCED", episodesWritten, backfillCursor: watermark } };
 }

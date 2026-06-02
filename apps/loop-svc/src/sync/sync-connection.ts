@@ -171,7 +171,16 @@ export async function syncConnectionCore(
   // --- Cursor + coverage + freshness bookkeeping ---
   const lastSyncAt = now();
   const cursor: SyncCursor = { ...state.cursor };
-  if (nextCursor) cursor.historyId = nextCursor;
+  // FIX-1 (data-integrity): do NOT advance the historyId cursor when this drain skipped any record.
+  // ingestGmailBrain isolates per-record failures and returns ok with recordsSkipped > 0; a transient
+  // failure on a thread in an INCREMENTAL delta must NOT move the watermark past it, or that thread is
+  // permanently skipped (the next delta starts after it, so it is never re-read). Holding the cursor at
+  // the prior watermark makes the next INCREMENTAL tick re-read the same window; the idempotent
+  // (workspaceId, provider, externalId) upsert re-attempts the skipped record (a clean re-derive on a
+  // record that already succeeded is a no-op replace). We still stamp lastSyncAt; only the advance is
+  // gated. cursorReset (expired-history reconcile) does not skip, so this never strands a reset.
+  const advanceCursor = nextCursor !== undefined && ingest.data.recordsSkipped === 0;
+  if (advanceCursor) cursor.historyId = nextCursor;
 
   let coverageWindowStart: Date | null = state.coverageWindowStart;
 

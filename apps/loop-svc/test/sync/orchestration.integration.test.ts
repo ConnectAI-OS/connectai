@@ -29,16 +29,19 @@ import {
 } from "../../src/sync/sync-connection.js";
 import { buildSyncStateRepo } from "../../src/sync/live.js";
 import { runBackfillPage } from "../../src/sync/backfill.js";
-import { claimConnection, releaseConnection, CONNECTION_BUSY, releaseStaleLeases } from "../../src/sync/claim.js";
+import { claimConnection, releaseConnection, CONNECTION_BUSY, releaseStaleLeases, saveBackfillCursor } from "../../src/sync/claim.js";
 import { getCoverage, buildConnectionFreshnessTool } from "../../src/sync/coverage.js";
 import { sweepExpiredEpisodeRaw, countExpiredEpisodeRaw } from "../../src/sync/raw-sweep.js";
 import { parseSyncCursor } from "../../src/sync/phases.js";
+import { runSyncTick } from "../../src/sync/tick.js";
+import type { BrainPersistSinks, EpisodeToPersist } from "../../../api/src/application/services/ingest/ingest-gmail.js";
 
 let db: TestDb;
 let workspaceA: string;
 let workspaceB: string;
 let connectionA: string;
 let connectionB: string;
+let connectorTypeId: string;
 
 // RAW values that must NEVER appear durably (supplied to the privacy assertion).
 const RAW_SUBJECT = "Q3 Renewal Proposal";
@@ -61,6 +64,71 @@ function workspaceForConnection(connectionId: string): string {
   return connectionId === connectionA ? workspaceA : workspaceB;
 }
 
+// --- Helpers for the data-integrity tests (FIX-1..FIX-8) ---
+
+// Create a fresh workspace (so a test's mutations never bleed into the shared A/B accumulated state
+// the privacy gate asserts over). dailySynthesisBudget defaults to null (no limit).
+async function freshWorkspace(name: string): Promise<string> {
+  const ws = await db.prisma.workspace.create({ data: { name, dailySynthesisBudget: null } });
+  return ws.id;
+}
+
+// Create a fresh READY Gmail connection in a workspace, optionally seeding a syncCursor + lastSyncAt
+// + status (so the due-scan and incremental-cursor tests can stage exact preconditions).
+async function freshConnection(args: {
+  workspaceId: string;
+  status?: string;
+  lastSyncAt?: Date | null;
+  syncCursor?: Record<string, unknown> | null;
+}): Promise<string> {
+  const conn = await db.prisma.connection.create({
+    data: {
+      workspaceId: args.workspaceId,
+      connectorTypeId,
+      status: (args.status ?? "READY") as never,
+      config: {},
+      ...(args.lastSyncAt !== undefined ? { lastSyncAt: args.lastSyncAt } : {}),
+      ...(args.syncCursor !== undefined ? { syncCursor: args.syncCursor as never } : {}),
+    },
+  });
+  return conn.id;
+}
+
+// Build a SyncConnectionEffects for an arbitrary workspace/connection (not just A/B), with the
+// hermetic stub dispatch/embed + fixture read + live repo + live brain sinks.
+function effectsFor(args: {
+  workspaceId: string;
+  connectionId: string;
+  read: FixtureConnectorState;
+  now?: () => Date;
+}): SyncConnectionEffects {
+  return {
+    read: makeFixtureRead(args.read),
+    dispatch: makeStubDispatch(),
+    embed: stubEmbed,
+    sinks: buildBrainSinks({ prisma: db.prisma, workspaceId: args.workspaceId, connectionId: args.connectionId }),
+    repo: buildSyncStateRepo(db.prisma),
+    onWarn: () => {},
+    ...(args.now ? { now: args.now } : {}),
+  };
+}
+
+// Wrap a sinks bundle so persistEpisode THROWS for a set of externalIds (simulating a transient
+// per-record derive failure). ingestGmailBrain catches the throw, counts recordsSkipped, and (because
+// the throw is in persistEpisode, BEFORE the episodesWritten increment) leaves episodesWritten
+// unincremented for that record. This is how we force "all records failed" deterministically.
+function withFailingEpisodes(base: BrainPersistSinks, failExternalIds: Set<string>): BrainPersistSinks {
+  return {
+    ...base,
+    persistEpisode: async (episode: EpisodeToPersist) => {
+      if (failExternalIds.has(episode.externalId)) {
+        throw new Error(`injected transient failure for ${episode.externalId}`);
+      }
+      return base.persistEpisode(episode);
+    },
+  };
+}
+
 beforeAll(async () => {
   db = await startTestDb();
 
@@ -72,6 +140,7 @@ beforeAll(async () => {
   const ct = await db.prisma.connectorType.create({
     data: { key: "gmail", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Gmail" },
   });
+  connectorTypeId = ct.id;
   const connA = await db.prisma.connection.create({
     data: { workspaceId: workspaceA, connectorTypeId: ct.id, status: "READY", config: {} },
   });
@@ -213,9 +282,11 @@ describe("M3 ingestion orchestration (integration)", () => {
   });
 
   it("backfill is budget-bounded: an exhausted dailySynthesisBudget defers (no overspend, no error)", async () => {
-    // Set workspace A's budget to 0 (exhausted). The budget gate is checked BEFORE the page, so the
-    // backfill DEFERS without synthesizing anything (no overspend) and returns no error.
-    await db.prisma.workspace.update({ where: { id: workspaceA }, data: { tokenBudget: 0 } });
+    // FIX-5: exercise the SPEC-NAMED backfill throttle (Workspace.dailySynthesisBudget, INGESTION
+    // section 5), not the general tokenBudget. checkWorkspaceBudget honors dailySynthesisBudget <= 0
+    // for kind 'synthesis' (the backfill circuit), so setting it to 0 makes the budget gate (checked
+    // BEFORE the page) DEFER without synthesizing anything (no overspend) and return no error.
+    await db.prisma.workspace.update({ where: { id: workspaceA }, data: { dailySynthesisBudget: 0 } });
 
     const episodesBefore = await db.prisma.episode.count({ where: { workspaceId: workspaceA } });
     const state: FixtureConnectorState = {
@@ -235,10 +306,10 @@ describe("M3 ingestion orchestration (integration)", () => {
     expect(page.data.episodesWritten).toBe(0);
 
     const episodesAfter = await db.prisma.episode.count({ where: { workspaceId: workspaceA } });
-    expect(episodesAfter).toBe(episodesBefore); // no overspend
+    expect(episodesAfter).toBe(episodesBefore); // no overspend, proven against the synthesis ceiling
 
     // Restore the budget so later tests are unaffected.
-    await db.prisma.workspace.update({ where: { id: workspaceA }, data: { tokenBudget: null } });
+    await db.prisma.workspace.update({ where: { id: workspaceA }, data: { dailySynthesisBudget: null } });
   });
 
   it("per-connection single-flight: two concurrent claims, exactly one wins", async () => {
@@ -351,6 +422,308 @@ describe("M3 ingestion orchestration (integration)", () => {
     expect(aThread).not.toBeNull();
     const bThread = await db.prisma.episode.findFirst({ where: { workspaceId: workspaceB, externalId: "t-a-only" } });
     expect(bThread).toBeNull();
+  });
+
+  // FIX-1 (data-integrity): an INCREMENTAL tick where ONE record transiently fails must NOT advance
+  // the historyId cursor past the skipped record. The next tick must re-read the SAME window and
+  // successfully ingest the previously-skipped record (idempotent on the upsert key).
+  it("FIX-1: incremental cursor does NOT advance when a record is skipped; the next tick re-reads and ingests it", async () => {
+    const ws = await freshWorkspace("M3 WS cursor-skip");
+    // Seed the connection already on an incremental cursor (prior watermark = hist-skip-0).
+    const conn = await freshConnection({
+      workspaceId: ws,
+      lastSyncAt: new Date("2026-06-01T00:00:00Z"),
+      syncCursor: { historyId: "hist-skip-0" },
+    });
+
+    const failing = fixtureRecord("t-fail", "A thread that transiently fails to derive.", new Date("2026-05-30T10:00:00Z"));
+    const state: FixtureConnectorState = {
+      corpus: [failing],
+      historyId: "hist-skip-1", // the watermark the read WOULD advance to
+      changedSince: { "hist-skip-0": ["t-fail"] }, // the incremental delta surfaces t-fail
+    };
+
+    // Tick 1: force t-fail to fail (throw in persistEpisode -> recordsSkipped=1, episodesWritten=0).
+    const eff1 = effectsFor({ workspaceId: ws, connectionId: conn, read: state, now: () => new Date("2026-06-02T10:00:00Z") });
+    eff1.sinks = withFailingEpisodes(eff1.sinks, new Set(["t-fail"]));
+    const tick1 = await syncConnectionCore({ workspaceId: ws, connectionId: conn, phase: "INCREMENTAL" }, eff1);
+    expect(tick1.ok).toBe(true);
+    if (!tick1.ok) return;
+    expect(tick1.data.ingest.recordsSkipped).toBe(1);
+    expect(tick1.data.ingest.episodesWritten).toBe(0);
+    // The returned + persisted cursor is HELD at the prior watermark (NOT hist-skip-1).
+    expect(tick1.data.cursor.historyId).toBe("hist-skip-0");
+    const connAfter1 = await db.prisma.connection.findFirstOrThrow({ where: { id: conn, workspaceId: ws } });
+    expect(parseSyncCursor(connAfter1.syncCursor).historyId).toBe("hist-skip-0");
+    expect(connAfter1.lastSyncAt).not.toBeNull(); // lastSyncAt IS still stamped
+    expect(await db.prisma.episode.count({ where: { workspaceId: ws, connectionId: conn } })).toBe(0);
+
+    // Tick 2: the cursor still points at hist-skip-0, so the same delta is re-read. This time the
+    // sink succeeds -> the previously-skipped record is ingested and the cursor advances.
+    const eff2 = effectsFor({ workspaceId: ws, connectionId: conn, read: state, now: () => new Date("2026-06-02T10:15:00Z") });
+    const tick2 = await syncConnectionCore({ workspaceId: ws, connectionId: conn, phase: "INCREMENTAL" }, eff2);
+    expect(tick2.ok).toBe(true);
+    if (!tick2.ok) return;
+    expect(tick2.data.windowRead.sinceCursor).toBe("hist-skip-0"); // re-read the SAME window
+    expect(tick2.data.ingest.recordsSkipped).toBe(0);
+    expect(tick2.data.ingest.episodesWritten).toBe(1);
+    expect(tick2.data.cursor.historyId).toBe("hist-skip-1"); // NOW the cursor advances
+    const connAfter2 = await db.prisma.connection.findFirstOrThrow({ where: { id: conn, workspaceId: ws } });
+    expect(parseSyncCursor(connAfter2.syncCursor).historyId).toBe("hist-skip-1");
+    const ep = await db.prisma.episode.findFirst({ where: { workspaceId: ws, connectionId: conn, externalId: "t-fail" } });
+    expect(ep).not.toBeNull();
+  });
+
+  // FIX-2 (data-integrity): a backfill page where threads WERE read but every record failed
+  // (threadsRead>0, episodesWritten=0) must NOT mark COMPLETE and must NOT truncate coverage (no
+  // coverageState flip, no backfillCursor clear). A genuinely empty page (threadsRead=0) DOES complete.
+  it("FIX-2: a backfill page of all-failed records does NOT falsely COMPLETE or truncate coverage; an empty page DOES complete", async () => {
+    const ws = await freshWorkspace("M3 WS bf-no-false-complete");
+    const conn = await freshConnection({ workspaceId: ws, syncCursor: {} });
+    // Stage an existing coverage window + a resumable backfill watermark, so we can prove neither is
+    // clobbered by the failed page.
+    const priorCoverageStart = new Date("2026-05-20T00:00:00Z");
+    await db.runWithWorkspace(ws, () =>
+      db.prisma.connection.update({ where: { id: conn }, data: { coverageWindowStart: priorCoverageStart } }),
+    );
+    // Materialize a ConnectionSyncClaim row (claim then release) so the backfill watermark has a row to
+    // live on, then seed the prior watermark. saveBackfillCursor is a raw UPDATE that no-ops without a
+    // row, so the row must exist first (the real flow creates it on the first claimConnection).
+    await claimConnection({ prisma: db.prisma, workspaceId: ws, connectionId: conn, phase: "BACKFILL", replicaId: "seed" });
+    await releaseConnection({ prisma: db.prisma, workspaceId: ws, connectionId: conn, replicaId: "seed" });
+    await saveBackfillCursor({ prisma: db.prisma, workspaceId: ws, connectionId: conn, backfillCursor: priorCoverageStart.toISOString() });
+
+    // A page with an OLD thread that transiently fails (threadsRead=1, episodesWritten=0, skipped=1).
+    const old = fixtureRecord("t-bf-fail", "An old thread that fails to derive.", new Date("2026-01-10T10:00:00Z"));
+    const failState: FixtureConnectorState = { corpus: [old], historyId: "hist-bf-fail", changedSince: {} };
+    const eff = effectsFor({ workspaceId: ws, connectionId: conn, read: failState, now: () => new Date("2026-06-02T11:00:00Z") });
+    eff.sinks = withFailingEpisodes(eff.sinks, new Set(["t-bf-fail"]));
+
+    const failedPage = await runBackfillPage({ prisma: db.prisma, workspaceId: ws, connectionId: conn, effects: eff });
+    expect(failedPage.ok).toBe(true);
+    if (!failedPage.ok) return;
+    expect(failedPage.data.status).not.toBe("COMPLETE"); // NOT a false completion
+    expect(failedPage.data.status).toBe("DEFERRED"); // retryable/deferrable failure
+
+    // Coverage NOT truncated: coverageWindowStart unchanged, no episode flipped to BACKFILLED, and the
+    // backfill watermark NOT cleared.
+    const connAfterFail = await db.prisma.connection.findFirstOrThrow({ where: { id: conn, workspaceId: ws } });
+    expect(connAfterFail.coverageWindowStart?.toISOString()).toBe(priorCoverageStart.toISOString());
+    const backfilledCount = await db.prisma.episode.count({ where: { workspaceId: ws, connectionId: conn, coverageState: "BACKFILLED" } });
+    expect(backfilledCount).toBe(0);
+    const claim = await db.runWithWorkspace(ws, () =>
+      db.prisma.connectionSyncClaim.findFirst({ where: { connectionId: conn, workspaceId: ws }, select: { backfillCursor: true } }),
+    );
+    expect(claim?.backfillCursor).toBe(priorCoverageStart.toISOString()); // watermark held
+
+    // A genuinely EMPTY page (threadsRead=0: no older threads remain) DOES complete.
+    const emptyState: FixtureConnectorState = { corpus: [], historyId: "hist-bf-empty", changedSince: {} };
+    const emptyEff = effectsFor({ workspaceId: ws, connectionId: conn, read: emptyState, now: () => new Date("2026-06-02T11:30:00Z") });
+    const emptyPage = await runBackfillPage({ prisma: db.prisma, workspaceId: ws, connectionId: conn, effects: emptyEff });
+    expect(emptyPage.ok).toBe(true);
+    if (!emptyPage.ok) return;
+    expect(emptyPage.data.status).toBe("COMPLETE");
+    expect(emptyPage.data.backfillCursor).toBeNull(); // watermark cleared on genuine completion
+  });
+
+  // FIX-3 (AC-2): runSyncTick's due-scan selects ONLY READY-and-due connections; a READY-but-recently-
+  // synced connection is NOT due, and an ACTION_REQUIRED (dead) connection is NEVER scheduled.
+  it("FIX-3: runSyncTick enqueues only the READY-and-due connection (not recently-synced, not ACTION_REQUIRED)", async () => {
+    const ws = await freshWorkspace("M3 WS due-scan");
+    const cadenceMs = 15 * 60 * 1000;
+    const now = new Date("2026-06-02T12:00:00Z");
+
+    const due = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: new Date(now.getTime() - cadenceMs * 2) }); // synced 30m ago -> DUE
+    const fresh = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: new Date(now.getTime() - 60_000) }); // synced 1m ago -> NOT due
+    const dead = await freshConnection({ workspaceId: ws, status: "ACTION_REQUIRED", lastSyncAt: new Date(now.getTime() - cadenceMs * 10) }); // dead -> never scheduled
+
+    const tick = await runSyncTick({ prisma: db.prisma, now, cadenceMs });
+    expect(tick.ranTick).toBe(true);
+    const dueIdsForWs = tick.due.filter((d) => d.workspaceId === ws).map((d) => d.connectionId);
+    expect(dueIdsForWs).toContain(due);
+    expect(dueIdsForWs).not.toContain(fresh); // recently synced -> not due
+    expect(dueIdsForWs).not.toContain(dead); // ACTION_REQUIRED -> not scheduled
+    expect(dueIdsForWs).toHaveLength(1);
+  });
+
+  // FIX-4 (AC-5): the RECENT_WINDOW -> BACKFILLED transition end to end. A first backfill page over an
+  // old-thread corpus + sufficient budget ADVANCES (episodesWritten>0, backfillCursor set,
+  // coverageWindowStart widened backward); a final empty page COMPLETES, flipping every relevant
+  // episode to BACKFILLED, setting coverageWindowStart to the earliest synthesized episode, and making
+  // getCoverage report BACKFILLED.
+  it("FIX-4: backfill ADVANCES then COMPLETES, flipping coverage RECENT_WINDOW -> BACKFILLED", async () => {
+    const ws = await freshWorkspace("M3 WS bf-transition");
+    // Start with a cold-start recent window already covered (coverageWindowStart set), so backfill
+    // pages strictly OLDER threads behind it. Seed one RECENT episode so a coverageState flip is
+    // observable across the connection's episodes.
+    const conn = await freshConnection({ workspaceId: ws, syncCursor: {} });
+    const now = () => new Date("2026-06-02T12:00:00Z");
+
+    // Cold-start the recent window first (one recent thread inside the window).
+    const recent = fixtureRecord("t-bf-recent", "A recent thread inside the cold-start window.", new Date("2026-05-30T10:00:00Z"));
+    const coldState: FixtureConnectorState = { corpus: [recent], historyId: "hist-bft-cold", changedSince: {} };
+    const cold = await syncConnectionCore(
+      { workspaceId: ws, connectionId: conn, phase: "COLD_START_RECENT" },
+      effectsFor({ workspaceId: ws, connectionId: conn, read: coldState, now }),
+    );
+    expect(cold.ok).toBe(true);
+    const covAfterCold = await getCoverage({ prisma: db.prisma, workspaceId: ws, connectionId: conn });
+    expect(covAfterCold!.coverageState).toBe("RECENT_WINDOW");
+    const coldCoverageStart = covAfterCold!.coverageWindowStart!;
+
+    // Backfill page 1: an OLD thread (months back) is now readable behind the recent window. The page
+    // is constrained by `before = coverageWindowStart`, so the old thread qualifies. Budget is null
+    // (no limit) on this fresh workspace, so the page is not deferred.
+    const oldThread = fixtureRecord("t-bf-old", "An old thread from earlier in the year.", new Date("2026-01-15T10:00:00Z"));
+    const page1State: FixtureConnectorState = {
+      corpus: [recent, oldThread],
+      historyId: "hist-bft-p1",
+      changedSince: {},
+    };
+    const page1 = await runBackfillPage({
+      prisma: db.prisma,
+      workspaceId: ws,
+      connectionId: conn,
+      effects: effectsFor({ workspaceId: ws, connectionId: conn, read: page1State, now }),
+    });
+    expect(page1.ok).toBe(true);
+    if (!page1.ok) return;
+    expect(page1.data.status).toBe("ADVANCED");
+    expect(page1.data.episodesWritten).toBeGreaterThan(0);
+    expect(page1.data.backfillCursor).not.toBeNull();
+    // coverageWindowStart widened BACKWARD (now <= the cold-start start; equal to the earliest episode).
+    const connAfterP1 = await db.prisma.connection.findFirstOrThrow({ where: { id: conn, workspaceId: ws } });
+    expect(connAfterP1.coverageWindowStart!.getTime()).toBeLessThan(coldCoverageStart.getTime());
+    expect(connAfterP1.coverageWindowStart!.toISOString()).toBe(oldThread.occurredAt!.toISOString());
+
+    // Final page: empty (threadsRead=0, no older threads remain) -> COMPLETE.
+    const emptyState: FixtureConnectorState = { corpus: [], historyId: "hist-bft-done", changedSince: {} };
+    const finalPage = await runBackfillPage({
+      prisma: db.prisma,
+      workspaceId: ws,
+      connectionId: conn,
+      effects: effectsFor({ workspaceId: ws, connectionId: conn, read: emptyState, now }),
+    });
+    expect(finalPage.ok).toBe(true);
+    if (!finalPage.ok) return;
+    expect(finalPage.data.status).toBe("COMPLETE");
+
+    // Every relevant Episode is now BACKFILLED.
+    const episodes = await db.prisma.episode.findMany({ where: { workspaceId: ws, connectionId: conn }, select: { coverageState: true, occurredAt: true } });
+    expect(episodes.length).toBeGreaterThanOrEqual(2);
+    expect(episodes.every((e) => e.coverageState === "BACKFILLED")).toBe(true);
+
+    // coverageWindowStart == the earliest synthesized episode; getCoverage reports BACKFILLED.
+    const earliest = episodes.reduce((min, e) => (e.occurredAt && (!min || e.occurredAt < min) ? e.occurredAt : min), null as Date | null);
+    const cov = await getCoverage({ prisma: db.prisma, workspaceId: ws, connectionId: conn });
+    expect(cov!.coverageState).toBe("BACKFILLED");
+    expect(cov!.coverageWindowStart!.toISOString()).toBe(earliest!.toISOString());
+  });
+
+  // FIX-6: the Level-2 raw sweep deletes in BOUNDED batches (the degraded large-backlog case). With a
+  // small batchSize over many expired rows, the sweep still deletes them all and leaves ZERO past TTL.
+  it("FIX-6: the EpisodeRaw sweep deletes a large backlog in capped batches, leaving ZERO past TTL", async () => {
+    const ws = await freshWorkspace("M3 WS batched-sweep");
+    const conn = await freshConnection({ workspaceId: ws });
+    const N = 7; // more than the batchSize below, so the sweep must loop multiple pages
+    for (let i = 0; i < N; i++) {
+      const ep = await db.runWithWorkspace(ws, () =>
+        db.prisma.episode.create({
+          data: {
+            workspaceId: ws,
+            connectionId: conn,
+            provider: "GMAIL",
+            externalId: `t-sweep-${i}`,
+            kind: "EMAIL_THREAD",
+            occurredAt: new Date(),
+            breadcrumb: { provider: "GMAIL", externalId: `t-sweep-${i}` },
+          },
+          select: { id: true },
+        }),
+      );
+      await db.runWithWorkspace(ws, () =>
+        db.prisma.episodeRaw.create({
+          data: {
+            workspaceId: ws,
+            episodeId: ep.id,
+            objectRef: `GMAIL:t-sweep-${i}`,
+            ttlExpiresAt: new Date(Date.now() - 60_000), // expired
+            // one row already synthesized -> must still alert that the immediate drop lingered
+            synthesizedAt: i === 0 ? new Date(Date.now() - 120_000) : null,
+          },
+        }),
+      );
+    }
+
+    let alerted = 0;
+    const result = await sweepExpiredEpisodeRaw({ prisma: db.prisma, batchSize: 2, onAlert: () => alerted++ });
+    expect(result.deleted).toBeGreaterThanOrEqual(N); // all N (plus any other workspaces') deleted
+    expect(result.alertSynthesizedLingered).toBeGreaterThanOrEqual(1);
+    expect(alerted).toBeGreaterThanOrEqual(1); // the lingered-synthesized alert still fires
+    // The hard-TTL invariant holds globally after the batched sweep.
+    expect(await countExpiredEpisodeRaw({ prisma: db.prisma })).toBe(0);
+  });
+
+  // FIX-8: releaseStaleLeases is a cross-workspace boot recovery confined to DEAD leases by the
+  // leaseExpiresAt < now() time predicate. A NON-expired lease (for ANOTHER workspace) MUST survive a
+  // boot recovery; only genuinely dead leases are reclaimed.
+  it("FIX-8: a boot recovery reclaims a dead lease but PRESERVES a live foreign-workspace lease", async () => {
+    const wsLive = await freshWorkspace("M3 WS live-lease");
+    const wsDead = await freshWorkspace("M3 WS dead-lease");
+    const connLive = await freshConnection({ workspaceId: wsLive });
+    const connDead = await freshConnection({ workspaceId: wsDead });
+    const now = new Date("2026-06-02T12:00:00Z");
+
+    // A LIVE lease for wsLive (expires in the future) and a DEAD lease for wsDead (already expired).
+    const liveClaim = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: wsLive,
+      connectionId: connLive,
+      phase: "INCREMENTAL",
+      replicaId: "replica-live",
+      now,
+      leaseMs: 60 * 60 * 1000, // 1h -> still live at boot
+    });
+    expect(liveClaim.ok).toBe(true);
+    const deadClaim = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: wsDead,
+      connectionId: connDead,
+      phase: "INCREMENTAL",
+      replicaId: "replica-dead",
+      now: new Date(now.getTime() - 2 * 60 * 60 * 1000), // claimed 2h ago
+      leaseMs: 60 * 60 * 1000, // 1h lease -> expired by `now`
+    });
+    expect(deadClaim.ok).toBe(true);
+
+    // Boot recovery at `now`: only the expired (dead) lease is reclaimed.
+    const reclaimed = await releaseStaleLeases({ prisma: db.prisma, now });
+    expect(reclaimed).toBeGreaterThanOrEqual(1);
+
+    // The LIVE foreign lease SURVIVES: a fresh claim for connLive is still BUSY.
+    const stillBusy = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: wsLive,
+      connectionId: connLive,
+      phase: "INCREMENTAL",
+      replicaId: "replica-intruder",
+      now,
+    });
+    expect(stillBusy.ok).toBe(false); // live lease was NOT reclaimed
+    if (!stillBusy.ok) expect(stillBusy.error.code).toBe(CONNECTION_BUSY);
+
+    // The DEAD lease WAS reclaimed: connDead is now claimable.
+    const reclaimDead = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: wsDead,
+      connectionId: connDead,
+      phase: "INCREMENTAL",
+      replicaId: "replica-fresh",
+      now,
+    });
+    expect(reclaimDead.ok).toBe(true);
+    await releaseConnection({ prisma: db.prisma, workspaceId: wsDead, connectionId: connDead, replicaId: "replica-fresh", now });
+    await releaseConnection({ prisma: db.prisma, workspaceId: wsLive, connectionId: connLive, replicaId: "replica-live", now });
   });
 
   it("privacy gate: assertNoForbiddenDurableFields passes (0 forbidden, no surviving EpisodeRaw)", async () => {

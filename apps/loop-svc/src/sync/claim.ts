@@ -164,6 +164,11 @@ export async function releaseStaleLeases(args: {
   now?: Date;
 }): Promise<number> {
   const now = args.now ?? new Date();
+  // INVARIANT (LOAD-BEARING, FIX-8): the `leaseExpiresAt < now()` time predicate is the ONLY thing
+  // confining this deliberately cross-workspace boot-recovery UPDATE to genuinely DEAD leases.
+  // Broadening this WHERE (dropping the time bound, or widening it) would turn this into a
+  // cross-tenant write vector that clobbers LIVE leases held by other workspaces' replicas. Do not
+  // relax the time predicate. A non-expired lease (any workspace) MUST survive a boot recovery.
   const rows = await args.prisma.$executeRaw`
     UPDATE "ConnectionSyncClaim"
     SET "claimedAt" = NULL,

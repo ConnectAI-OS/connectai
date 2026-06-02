@@ -12,6 +12,11 @@
 // context. Using deleteMany with a workspace-scoped where keeps the backstop satisfied (a raw
 // $executeRaw would bypass the backstop and would need a hand-scoped workspaceId; we avoid it).
 //
+// BOUNDED (FIX-6): the Level-2 sweep exists precisely for the DEGRADED case where the immediate drop
+// is broken and the backlog is large. A single unbounded deleteMany over the whole expired set would
+// build one giant statement / long transaction. Instead we delete in capped pages (loop deleteMany
+// with a bounded `take`-equivalent id batch) per workspace until countExpiredEpisodeRaw reaches 0.
+//
 // ALERT: if the sweep ever deletes a row that ALREADY had synthesizedAt set (the immediate drop
 // failed to run after synthesis), it logs a non-zero alert count: the M1 drop is failing.
 
@@ -27,16 +32,29 @@ export interface RawSweepResult {
   workspacesSwept: number;
 }
 
+// The capped page size for a single deleteMany in the Level-2 sweep loop. Bounds each delete
+// statement / transaction even when the degraded backlog is large. Tunable via env.
+export const RAW_SWEEP_BATCH_SIZE_DEFAULT = 500;
+
+export function rawSweepBatchSize(): number {
+  const raw = process.env["COBRAIN_RAW_SWEEP_BATCH_SIZE"];
+  const n = raw ? Number(raw) : NaN;
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : RAW_SWEEP_BATCH_SIZE_DEFAULT;
+}
+
 export async function sweepExpiredEpisodeRaw(args: {
   prisma: PrismaClient;
   now?: Date;
   onAlert?: (message: string) => void;
+  batchSize?: number;
 }): Promise<RawSweepResult> {
   const now = args.now ?? new Date();
   const onAlert = args.onAlert ?? (() => {});
+  const batchSize = args.batchSize ?? rawSweepBatchSize();
 
-  // 1. Enumerate the workspaces with an expired raw row. A global system read (no ALS context, so
-  //    exempt from the backstop), selecting only the non-sensitive workspaceId.
+  // 1. Enumerate the workspaces with an expired raw row + count the already-synthesized lingerers (the
+  //    degraded-drop alert). A global system read (no ALS context, so exempt from the backstop),
+  //    selecting only the non-sensitive workspaceId + synthesizedAt.
   const expired = await args.prisma.episodeRaw.findMany({
     where: { ttlExpiresAt: { lt: now } },
     select: { workspaceId: true, synthesizedAt: true },
@@ -54,17 +72,29 @@ export async function sweepExpiredEpisodeRaw(args: {
     );
   }
 
-  // 2. Delete per workspace inside runWithWorkspace + a workspace-scoped deleteMany, so the $extends
-  //    backstop covers the sweep (a bare global delete is denied under a context; this is the
-  //    preferred path over a hand-scoped raw $executeRaw).
+  // 2. Delete per workspace inside runWithWorkspace, in BOUNDED batches (FIX-6): select up to
+  //    batchSize expired ids, deleteMany those ids, repeat until no expired row remains for the
+  //    workspace. The workspace-scoped queries keep the $extends backstop satisfied (a bare global
+  //    delete is denied under a context; this is the preferred path over a hand-scoped raw
+  //    $executeRaw). A bounded loop keeps each statement / transaction small in the degraded case.
   let deleted = 0;
   for (const workspaceId of workspaceIds) {
-    const result = await runWithWorkspace(workspaceId, () =>
-      args.prisma.episodeRaw.deleteMany({
-        where: { workspaceId, ttlExpiresAt: { lt: now } },
-      }),
-    );
-    deleted += result.count;
+    await runWithWorkspace(workspaceId, async () => {
+      for (;;) {
+        const page = await args.prisma.episodeRaw.findMany({
+          where: { workspaceId, ttlExpiresAt: { lt: now } },
+          select: { id: true },
+          take: batchSize,
+        });
+        if (page.length === 0) break;
+        const result = await args.prisma.episodeRaw.deleteMany({
+          where: { workspaceId, id: { in: page.map((r) => r.id) } },
+        });
+        deleted += result.count;
+        // Guard against a pathological no-progress loop (deleteMany matched nothing this page).
+        if (result.count === 0) break;
+      }
+    });
   }
 
   return { deleted, alertSynthesizedLingered, workspacesSwept: workspaceIds.length };
