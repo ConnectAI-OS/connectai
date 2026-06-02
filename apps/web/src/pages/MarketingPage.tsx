@@ -608,6 +608,56 @@ export default function MarketingPage() {
         </div>
       </section>
 
+      <section className="marketing-band ink marketing-learning-section" id="learning">
+        <div className="marketing-wrap">
+          <div className="marketing-section-head wide">
+            <span className="marketing-kicker">Learning review</span>
+            <h2>The Brain improves through visible diffs, not invisible claims.</h2>
+            <p>
+              CoBrain turns edits and outcomes into proposed changes. The owner
+              sees what changed, why it changed, and what future behavior it affects.
+            </p>
+          </div>
+          <div className="marketing-learning-line" aria-hidden="true" />
+          <div className="marketing-learning-grid">
+            {learningSteps.map((step) => (
+              <article className="marketing-learning-step marketing-motion-card" key={step.label}>
+                <span>{step.label}</span>
+                <h3>{step.title}</h3>
+                <p>{step.text}</p>
+              </article>
+            ))}
+          </div>
+          <div className="marketing-ledger-rail marketing-motion-card" aria-label="Ledger timeline">
+            {ledgerMoments.map((moment) => (
+              <span key={moment}>{moment}</span>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="marketing-band ink" id="trust">
+        <div className="marketing-wrap">
+          <div className="marketing-section-head wide">
+            <span className="marketing-kicker">Trust</span>
+            <h2>Autonomy is earned by showing the record.</h2>
+            <p>
+              The product is designed around approval, source freshness, and
+              reversibility, not invisible agent behavior.
+            </p>
+          </div>
+          <div className="marketing-trust-grid">
+            {trustItems.map(([title, text]) => (
+              <article className="marketing-trust-card marketing-motion-card" key={title}>
+                <MarketingIcon name={title.includes("Ledger") ? "ledger" : "brain"} />
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
     </main>
   );
 }

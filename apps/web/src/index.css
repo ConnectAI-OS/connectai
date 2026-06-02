@@ -2134,3 +2134,113 @@ button:disabled {
 .product-copy .marketing-button {
   margin-top: 22px;
 }
+
+.marketing-learning-section {
+  position: relative;
+  overflow: hidden;
+}
+
+.marketing-learning-section::before {
+  position: absolute;
+  inset: auto 0 12% 0;
+  height: 200px;
+  pointer-events: none;
+  background: radial-gradient(circle at 50% 50%, rgba(127, 208, 182, 0.14), transparent 68%);
+  content: '';
+}
+
+.marketing-learning-line {
+  width: 100%;
+  height: 1px;
+  margin: 32px 0 16px;
+  background: linear-gradient(90deg, transparent, #7fd0b6, var(--gold), transparent);
+  transform: scaleX(0.15);
+  transform-origin: left;
+}
+
+.marketing-learning-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid rgba(243, 241, 232, 0.14);
+  border-radius: 18px;
+  background: rgba(243, 241, 232, 0.12);
+}
+
+.marketing-learning-step {
+  min-height: 175px;
+  padding: 18px;
+  background: #0e120d;
+}
+
+.marketing-learning-step span {
+  color: #7fd0b6;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.marketing-learning-step h3 {
+  margin: 14px 0 0;
+  color: #fff;
+  font-family: var(--font-serif);
+  font-size: clamp(1.2rem, 1.7vw, 1.75rem);
+  font-weight: 500;
+  line-height: 1.04;
+}
+
+.marketing-learning-step p {
+  margin: 12px 0 0;
+  color: rgba(243, 241, 232, 0.66);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.marketing-ledger-rail {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.marketing-ledger-rail span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid rgba(243, 241, 232, 0.16);
+  border-radius: var(--radius-full);
+  color: rgba(243, 241, 232, 0.72);
+  background: rgba(243, 241, 232, 0.06);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.marketing-trust-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  margin-top: 34px;
+  overflow: hidden;
+  border: 1px solid rgba(243, 241, 232, 0.14);
+  border-radius: 18px;
+  background: rgba(243, 241, 232, 0.12);
+}
+
+.marketing-trust-card {
+  min-height: 165px;
+  padding: 18px;
+  background: #0e120d;
+}
+
+.marketing-trust-card svg {
+  width: 22px;
+  height: 22px;
+  margin-bottom: 18px;
+  color: #7fd0b6;
+}
+
