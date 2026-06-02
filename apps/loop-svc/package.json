@@ -1,0 +1,32 @@
+{
+  "name": "@cobrain/loop-svc",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "CoBrain ingestion orchestration worker (M3 / D2). Hosts pg-boss as the durable scheduler: the per-connection sync tick, two-phase progressive cold-start, budget-throttled backfill, incremental historyId re-sync, the EpisodeRaw hard-TTL sweep, and the coverage/freshness read tool. A plain Node worker (not the request-path apps/api), with a /healthz, that drives M1's per-episode synthesis. No Fastify routing beyond /healthz; all LLM/embed via @cobrain/inference (the F3 chokepoint).",
+  "main": "dist/loop-svc/src/index.js",
+  "scripts": {
+    "start": "node dist/loop-svc/src/index.js",
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@cobrain/connections": "*",
+    "@cobrain/connectors-core": "*",
+    "@cobrain/database": "*",
+    "@cobrain/inference": "*",
+    "@cobrain/result": "*",
+    "@cobrain/tool-bus": "*",
+    "pg-boss": "^10.4.2",
+    "zod": "^4.1.5"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "tsx": "^4.19.2",
+    "typescript": "^5.6.3",
+    "vitest": "^3.0.5"
+  }
+}

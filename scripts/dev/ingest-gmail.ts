@@ -1,61 +1,67 @@
-// ingest-gmail: read REAL Gmail threads -> derive facts -> write BrainFacts.
+// ingest-gmail: run ONE sync phase for the connected mailbox through the M3 orchestrator.
 //
-// The read->brain pipeline for a connected mailbox. It:
-//   1. resolves the seeded workspace's READY GMAIL ProviderAccount,
-//   2. ensures a brain-side `gmail` Connection exists (Episodes FK to it),
-//   3. assembles the live GmailConnector via the LIFTED buildServerConnectors,
-//   4. runs ingestGmailRecords (apps/api ingest service): for each derived
-//      thread summary it calls dispatchLLMCall (Ollama) to extract 0..3 atomic
-//      facts, then writes each as a BrainFact (APPROVED, bi-temporal, with the
-//      thread breadcrumb) + a per-thread Episode, idempotent-ish on a stable
-//      factKey.
-// After this, /query answers over the REAL email.
+// M3 re-points this dev CLI at syncConnectionCore (the SAME orchestration the pg-boss scheduler
+// uses), so the dev path and the scheduled path exercise one code path. It:
+//   1. resolves the seeded workspace's READY GMAIL ProviderAccount + ensures a brain Connection,
+//   2. builds the live windowed effects (the connector with the Ollama synthesizer + M1 sinks +
+//      the cursor/coverage repo),
+//   3. runs ONE phase (default COLD_START_RECENT; override with --phase INCREMENTAL|RECONCILE), which
+//      drives M1's per-episode derive over a WINDOWED read, then advances the cursor + stamps
+//      freshness/coverage.
+// After a COLD_START_RECENT run, /query answers over the recent window (the AC-1 minutes-to-answer
+// gate); the scheduled backfill (sync.backfill) expands coverage behind it.
 //
-// PRIVACY: only the connector's DERIVED summary feeds the extractor; raw bodies
-// never reach this script (synthesize-and-discard at the read boundary). Facts
-// are derived statements with breadcrumbs (.claude/rules/database.md sec 2/3).
-//
-// All BrainFact / Episode writes run inside runWithWorkspace so the F1 tenancy
-// backstop sees the workspace context and the workspaceId-scoped writes pass.
+// PRIVACY: only the connector's DERIVED summary feeds the derive; raw bodies are synthesize-and-
+// discarded at the read boundary (.claude/rules/database.md sec 2/3). Every write runs inside
+// runWithWorkspace.
 //
 // RUN (after connect-gmail; needs Ollama up, COBRAIN_INFERENCE_PROVIDER=ollama):
-//   npx tsx scripts/dev/ingest-gmail.ts
+//   npx tsx scripts/dev/ingest-gmail.ts --phase COLD_START_RECENT
 //
 // If no real Gmail credential is connected, prints "run connect-gmail first".
 //
 // No em dashes (CLAUDE.md).
 
 import { requireEnv } from "./load-env-local.js";
-import { buildServerConnectors } from "@cobrain/connections";
-import { dispatchLLMCall, embed } from "@cobrain/inference";
-import { ingestGmailBrain } from "../../apps/api/src/application/services/ingest/ingest-gmail.js";
-import { buildBrainSinks } from "../../apps/api/src/application/services/ingest/brain-sinks.js";
-import { makeOllamaGmailSynthesize } from "../../apps/api/src/application/services/ingest/gmail-synthesize.js";
+import {
+  syncConnectionCore,
+  type SyncConnectionEffects,
+} from "../../apps/loop-svc/src/sync/sync-connection.js";
+import {
+  buildSyncStateRepo,
+  liveDispatch,
+  liveEmbed,
+  buildLiveSyncEffects,
+} from "../../apps/loop-svc/src/sync/live.js";
+import type { SyncPhase } from "../../apps/loop-svc/src/sync/phases.js";
 
 const WORKSPACE_ID = "wsp_seed_default";
 const GMAIL_CONNECTOR_KEY = "gmail";
 const DEMO_PLACEHOLDER_REFRESH_TOKEN = "demo-refresh-token-not-real";
-// Bi-temporal valid-from floor for ingested facts (now).
-const VALID_FROM = new Date();
-// Cap the demo run to the newest N threads so a per-thread local-model synthesize
-// completes in a few minutes. Override with GMAIL_INGEST_LIMIT (0 / unset = use
-// the default cap; a negative value means no cap).
-function resolveThreadLimit(): number | undefined {
-  const raw = process.env["GMAIL_INGEST_LIMIT"];
-  if (raw === undefined || raw.trim() === "") return 20;
-  const n = Number(raw);
-  if (!Number.isFinite(n)) return 20;
-  if (n <= 0) return undefined; // explicit 0 / negative => no cap
-  return Math.floor(n);
+
+function resolvePhase(): SyncPhase {
+  const idx = process.argv.indexOf("--phase");
+  const raw = idx >= 0 ? process.argv[idx + 1] : undefined;
+  const phase = (raw ?? "COLD_START_RECENT").toUpperCase();
+  if (
+    phase === "COLD_START_RECENT" ||
+    phase === "INCREMENTAL" ||
+    phase === "RECONCILE" ||
+    phase === "BACKFILL"
+  ) {
+    return phase;
+  }
+  console.error(`[ingest-gmail] invalid --phase '${raw}'. Use COLD_START_RECENT|INCREMENTAL|RECONCILE|BACKFILL.`);
+  process.exit(1);
 }
 
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
+  const phase = resolvePhase();
 
   const { prisma, runWithWorkspace } = await import("@cobrain/database");
   const { readSecret } = await import("@cobrain/vault");
 
-  // Resolve the READY Gmail ProviderAccount.
   const account = await prisma.providerAccount.findFirst({
     where: {
       workspaceId: WORKSPACE_ID,
@@ -81,7 +87,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Reject the demo placeholder credential (a real read would fail at refresh).
   const credentialId = account.credentialId ?? account.connection?.credentialId;
   if (credentialId) {
     try {
@@ -97,11 +102,10 @@ async function main(): Promise<void> {
         process.exit(1);
       }
     } catch {
-      // Vault unreadable: let buildServerConnectors surface it.
+      // Vault unreadable: let buildLiveSyncEffects surface it.
     }
   }
 
-  // Ensure the brain-side `gmail` Connection exists (Episodes FK to a Connection).
   const connectorType = await prisma.connectorType.findUnique({
     where: { key: GMAIL_CONNECTOR_KEY },
     select: { id: true },
@@ -115,8 +119,6 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Resolve-or-create the brain Connection for gmail in this workspace. Scoped
-  // to the workspace so the tenancy backstop passes under runWithWorkspace.
   const brainConnectionId = await runWithWorkspace(WORKSPACE_ID, async () => {
     const existing = await prisma.connection.findFirst({
       where: { workspaceId: WORKSPACE_ID, connectorTypeId: connectorType.id },
@@ -135,100 +137,54 @@ async function main(): Promise<void> {
     return created.id;
   });
 
-  console.log(`[ingest-gmail] mailbox: ${account.externalAccountId}`);
+  console.log(`[ingest-gmail] mailbox: ${account.externalAccountId}; phase: ${phase}`);
 
-  // The Ollama-backed raw->derived synthesizer. It sends each thread's RAW bodies
-  // to the LOCAL model (synthesize-and-discard) and returns ONLY a derived,
-  // email-stripped summary. The connector then drops the raw bodies; only the
-  // derived summary reaches the LakeRecord (and feeds the fact extractor).
-  const gmailSynthesize = makeOllamaGmailSynthesize({
+  const built = await buildLiveSyncEffects({
+    prisma,
     workspaceId: WORKSPACE_ID,
-    dispatch: (input) =>
-      dispatchLLMCall({
-        workspaceId: input.workspaceId,
-        system: input.system,
-        messages: input.messages,
-        kind: input.kind,
-        maxTokens: input.maxTokens,
-      }),
-    onWarn: (m) => console.warn(`[ingest-gmail] WARN synthesize ${m}`),
-  });
-
-  const threadLimit = resolveThreadLimit();
-  if (threadLimit !== undefined) {
-    console.log(`[ingest-gmail] capping to the newest ${threadLimit} thread(s).`);
-  }
-
-  // LIFTED: assemble the live connector (real token refresh + live transports),
-  // with the REAL synthesizer injected so read() returns derived CONTENT.
-  const built = await buildServerConnectors({
-    workspaceId: WORKSPACE_ID,
-    providerAccountId: account.id,
-    gmailSynthesize,
-    ...(threadLimit !== undefined ? { gmailThreadLimit: threadLimit } : {}),
+    connectionId: brainConnectionId,
   });
   if (!built.ok) {
     console.error(
-      `[ingest-gmail] could not build live connectors: ${built.error.code}: ${built.error.message}`,
+      `[ingest-gmail] could not build live effects: ${built.error.code}: ${built.error.message}`,
     );
     await prisma.$disconnect();
     process.exit(1);
   }
 
-  // The full derive sinks: episode -> raw buffer -> chunks -> embeddings ->
-  // entities -> facts(bi-temporal supersession) -> summary -> drop raw. All
-  // writes are workspace-scoped (runWithWorkspace) and the embedding write
-  // hand-scopes workspaceId in raw SQL. Wired via the shared brain-sinks builder
-  // so the dev script and the integration test exercise the SAME durable path.
-  const sinks = buildBrainSinks({
-    prisma,
-    workspaceId: WORKSPACE_ID,
-    connectionId: brainConnectionId,
-  });
-
-  const result = await ingestGmailBrain({
-    workspaceId: WORKSPACE_ID,
-    read: () =>
-      built.data.gmail.read({
-        kind: "email.thread",
-        workspaceId: WORKSPACE_ID,
-        providerAccountId: account.id,
-      }),
-    dispatch: (input) =>
-      dispatchLLMCall({
-        workspaceId: input.workspaceId,
-        system: input.system,
-        messages: input.messages,
-        kind: input.kind,
-        maxTokens: input.maxTokens,
-      }),
-    embed: (input) =>
-      embed({ workspaceId: input.workspaceId, texts: input.texts }),
-    validFrom: VALID_FROM,
-    sinks,
+  const effects: SyncConnectionEffects = {
+    read: built.data.read,
+    dispatch: liveDispatch,
+    embed: liveEmbed,
+    sinks: built.data.sinks,
+    repo: buildSyncStateRepo(prisma),
     onWarn: (m) => console.warn(`[ingest-gmail] WARN ${m}`),
-  });
+  };
+
+  const started = Date.now();
+  const result = await syncConnectionCore(
+    { workspaceId: WORKSPACE_ID, connectionId: brainConnectionId, phase },
+    effects,
+  );
 
   await prisma.$disconnect();
 
   if (!result.ok) {
     console.error(
-      `[ingest-gmail] ingest failed: ${result.error.code}: ${result.error.message}`,
+      `[ingest-gmail] ${phase} failed: ${result.error.code}: ${result.error.message}`,
     );
     process.exit(1);
   }
 
-  console.log("[ingest-gmail] OK.");
+  console.log(`[ingest-gmail] OK in ${((Date.now() - started) / 1000).toFixed(1)}s.`);
   console.log(JSON.stringify(result.data, null, 2));
-  console.log(
-    "[ingest-gmail] Next: run dev:stack and ask /query about your email.",
-  );
+  console.log("[ingest-gmail] Next: run dev:stack and ask /query about your email.");
 }
 
 main().catch((e: unknown) => {
   console.error(
     "[ingest-gmail] threw:",
-    e instanceof Error ? e.stack ?? e.message : e,
+    e instanceof Error ? (e.stack ?? e.message) : e,
   );
   process.exit(1);
 });

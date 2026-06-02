@@ -234,6 +234,33 @@ function buildGmailTransports(fetcher: typeof fetch): {
       return { ok: response.ok, status: response.status, data };
     },
     fetchThread,
+    // M3 incremental: users.history.list from a startHistoryId. A 404/410 (history pruned) is
+    // surfaced as-is so listGmailHistoryDelta maps it to a full re-sync. `data` carries thread ids +
+    // the historyId watermark only; no body is read here (the thread-fetch path synthesizes).
+    async listHistory(input) {
+      const url = new URL(`${apiBase}/users/me/history`);
+      url.searchParams.set("startHistoryId", input.startHistoryId);
+      if (input.pageToken) url.searchParams.set("pageToken", input.pageToken);
+      const response = await fetcher(url.toString(), {
+        headers: {
+          authorization: `Bearer ${input.accessToken}`,
+          accept: "application/json",
+        },
+      });
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data };
+    },
+    // M3 cursor seed: users.getProfile carries the mailbox's current historyId watermark.
+    async getProfileHistoryId(input) {
+      const response = await fetcher(`${apiBase}/users/me/profile`, {
+        headers: {
+          authorization: `Bearer ${input.accessToken}`,
+          accept: "application/json",
+        },
+      });
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data };
+    },
   };
 
   const threadTransport: GmailThreadTransport = {

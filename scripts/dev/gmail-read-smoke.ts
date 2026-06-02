@@ -118,8 +118,8 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  console.log(`[gmail-read-smoke] OK. ${read.data.length} thread(s) read.`);
-  for (const record of read.data) {
+  console.log(`[gmail-read-smoke] OK. ${read.data.records.length} thread(s) read.`);
+  for (const record of read.data.records) {
     console.log("---");
     console.log(`  derived   : ${record.derived}`);
     console.log(`  occurredAt: ${record.occurredAt?.toISOString() ?? "null"}`);
