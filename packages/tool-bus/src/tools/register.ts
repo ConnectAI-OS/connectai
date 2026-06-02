@@ -1,4 +1,4 @@
-// registerAllTools — the MVP-0 boot helper.
+// registerAllTools: the MVP-0 boot helper.
 //
 // Idempotent (via registerToolIfAbsent) so a second boot / hot reload / test
 // setup does not crash. Registers the 8 read-side query tools + the 2 write

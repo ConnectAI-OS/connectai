@@ -1,4 +1,4 @@
-// withToolExecution — innermost stage of the dispatch pipeline.
+// withToolExecution: innermost stage of the dispatch pipeline.
 //
 // Lifted from Stafr's dispatch/tool-execute.ts, re-keyed. Resolves the
 // registry `execute` body and runs it with the cobrain ToolExecuteContext
@@ -9,7 +9,7 @@
 // returned).
 
 import { err, type AppResult } from "@cobrain/result";
-import { getToolMetadata } from "../registry.js";
+import { getInternalToolMetadata } from "../registry.js";
 import type { ToolHandler } from "../pipeline.js";
 
 export const RUNTIME_ERROR_TOOL_NOT_YET_IMPLEMENTED =
@@ -17,7 +17,9 @@ export const RUNTIME_ERROR_TOOL_NOT_YET_IMPLEMENTED =
 export const RUNTIME_ERROR_TOOL_EXECUTION_THREW = "TOOL_EXECUTION_THREW";
 
 export const withToolExecution: ToolHandler = async (envelope) => {
-  const meta = getToolMetadata(envelope.toolName);
+  // Internal getter: this stage needs the callable `execute` body. The public
+  // getToolMetadata returns a non-callable ToolView (no-bypass boundary, tb-0).
+  const meta = getInternalToolMetadata(envelope.toolName);
   if (!meta) {
     return err({
       code: "TOOL_NOT_REGISTERED",

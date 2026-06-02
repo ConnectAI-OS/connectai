@@ -13,10 +13,10 @@
 // redacted sentinel BEFORE the audit stage hashes or writes it.
 
 import { z } from "zod";
-import type { ToolMetadata } from "../registry.js";
+import { defineTool, type ToolMetadata } from "../registry.js";
 import { stubActionExecute } from "./common.js";
 
-export const draftAndSendEmailTool: ToolMetadata = {
+export const draftAndSendEmailTool: ToolMetadata = defineTool({
   name: "draft_and_send_email",
   kind: "ACTION",
   // The owner must hold WRITE on the action capability to even propose.
@@ -70,9 +70,9 @@ export const draftAndSendEmailTool: ToolMetadata = {
     };
   },
   execute: stubActionExecute("draft_and_send_email"),
-};
+});
 
-export const createOrUpdateCalendarEventTool: ToolMetadata = {
+export const createOrUpdateCalendarEventTool: ToolMetadata = defineTool({
   name: "create_or_update_calendar_event",
   kind: "ACTION",
   requirements: { capability: "action.write", access: "WRITE" },
@@ -132,7 +132,7 @@ export const createOrUpdateCalendarEventTool: ToolMetadata = {
     };
   },
   execute: stubActionExecute("create_or_update_calendar_event"),
-};
+});
 
 export const ACTION_TOOLS: readonly ToolMetadata[] = [
   draftAndSendEmailTool,

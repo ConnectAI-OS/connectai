@@ -1,19 +1,23 @@
-// withAudit — two-phase audit middleware over an injected LedgerPort.
+// withAudit: single-append audit middleware over an injected LedgerPort.
 //
-// Lifted from Stafr's dispatch/audit.ts (the two-phase shape +
-// canonicalize/sha256/redaction helpers). The Prisma + SECURITY-DEFINER
-// audit writer is replaced by an injected LedgerPort (the F7 seam). The
-// redaction-before-hash invariant is preserved and BINDING:
+// Reshaped to F7's contract (planning/specs/foundation-lift/F7-approval-ledger.md):
+// F7 does ONE inline append over the REDACTED payload, and the port computes
+// prevHash/integrityHash itself under a per-workspace advisory lock. So this
+// stage no longer does a two-phase PENDING/finalize split; it does:
 //
-//   - Phase 1: BEFORE next(), redact the input via the tool's `persistence`
-//     redactor, canonicalize, sha256 -> inputHash; insert a PENDING ledger
-//     row through the port. A comms body is replaced by a redacted sentinel
-//     BEFORE it is ever hashed or written (.claude/rules/database.md
-//     section 4).
-//   - Phase 2: AFTER next() (or after a throw), redact + hash the output and
-//     finalize the ledger row with ok / errorCode / externalEntityId. A tool
-//     that throws still finalizes as a failure, then re-throws so the
-//     dispatch boundary converts it to an AppResult.
+//   1. REDACT FIRST (BINDING): run the tool's `persistence.input` redactor
+//      over the (already schema-stripped) input. A comms body becomes a
+//      redacted sentinel BEFORE it is ever written to the ledger
+//      (.claude/rules/database.md section 4).
+//   2. EXECUTE: run the rest of the pipeline (the tool body).
+//   3. APPEND ONCE: build the redacted entry with the outcome
+//      (SUCCESS / FAILED) and `port.append(...)` it. The port owns the chain.
+//
+// Finalize-on-throw is preserved: an execute that throws still appends a
+// ledger row with `outcome: FAILED` (over the redacted material), then the
+// throw is re-raised so the dispatch boundary converts it to an AppResult.
+// An approval-pending tool never reaches this stage (the gate runs first and
+// returns AWAITING_APPROVAL), so no append happens for it: fail-closed.
 //
 // withAudit takes the LedgerPort via a factory (`makeWithAudit(port)`) so the
 // stage is testable with the in-memory port and F7 can bind the real writer.
@@ -21,12 +25,12 @@
 import { createHash } from "node:crypto";
 import { err, type AppResult } from "@cobrain/result";
 import {
-  getToolMetadata,
+  getInternalToolMetadata,
   redactToolInputForPersistence,
   redactToolOutputForPersistence,
 } from "../registry.js";
 import type { ToolHandler, ToolMiddleware } from "../pipeline.js";
-import type { LedgerPort } from "../ports/ledger.js";
+import type { LedgerOutcome, LedgerPort } from "../ports/ledger.js";
 
 export const RUNTIME_ERROR_AUDIT_INFRA = "AUDIT_INFRA_FAILURE";
 
@@ -56,7 +60,7 @@ export function sha256(input: string): string {
 export function makeWithAudit(port: LedgerPort): ToolMiddleware {
   const mw: ToolMiddleware = <T>(next: ToolHandler<T>): ToolHandler<T> => {
     return async (envelope) => {
-      const meta = getToolMetadata(envelope.toolName);
+      const meta = getInternalToolMetadata(envelope.toolName);
       if (!meta) {
         return err({
           code: "TOOL_NOT_REGISTERED",
@@ -65,78 +69,73 @@ export function makeWithAudit(port: LedgerPort): ToolMiddleware {
         }) as AppResult<T>;
       }
 
-      // Redaction BEFORE hash (BINDING). The redactor runs first; the raw
-      // input is never hashed or written to the ledger.
-      const inputHash = sha256(
-        canonicalize(
-          redactToolInputForPersistence(envelope.toolName, envelope.input),
-        ),
+      // REDACTION BEFORE WRITE (BINDING). The redactor runs first; the raw
+      // input is never written to the ledger. The input reaching this stage
+      // is already schema-stripped to declared fields (tb-2), so no
+      // model-attached extra key reaches the redacted summary.
+      const inputSummary = redactToolInputForPersistence(
+        envelope.toolName,
+        envelope.input,
       );
-      const verb = meta.audit.verbInferrer(envelope.input);
-
-      let ledgerId: string;
-      try {
-        ledgerId = await port.insertPending({
-          workspaceId: envelope.workspaceId,
-          proposedActionId: envelope.proposedActionId,
-          toolCallId: envelope.toolCallId,
-          toolName: meta.name,
-          externalSystem: meta.audit.externalSystem,
-          verb,
-          inputHash,
-          initiator: {
-            type: envelope.runCtx.initiator.type,
-            userId: envelope.runCtx.initiator.userId,
-          },
-        });
-      } catch (e) {
-        return err({
-          code: RUNTIME_ERROR_AUDIT_INFRA,
-          message: `failed to insert PENDING ledger row: ${
-            e instanceof Error ? e.message : String(e)
-          }`,
-          statusHint: 500,
-        }) as AppResult<T>;
-      }
-
-      // Stamp the id so downstream stages / resume can reuse it.
-      (envelope.extras as { auditId?: string }).auditId = ledgerId;
+      const actionType = meta.audit.verbInferrer(envelope.input);
+      const occurredAt = new Date().toISOString();
+      const actor = {
+        type: envelope.runCtx.initiator.type,
+        userId: envelope.runCtx.initiator.userId,
+      };
+      const connectionId = envelope.extras.connectionId ?? null;
 
       let result: AppResult<T>;
       try {
         result = await next(envelope);
       } catch (e) {
-        // Tool body threw: finalize as failure, then re-throw at the
-        // boundary so the dispatch try/catch converts it to an AppResult.
-        await finalizeBestEffort(port, {
-          ledgerId,
-          outputHash: null,
-          ok: false,
-          errorCode: `THROWN/${e instanceof Error ? e.name : "Error"}`,
-          externalEntityId: null,
+        // Tool body threw: append a FAILED ledger row (redacted), then
+        // re-throw so the dispatch try/catch converts it to an AppResult.
+        await appendBestEffort(port, {
+          workspaceId: envelope.workspaceId,
+          proposedActionId: envelope.proposedActionId,
+          connectionId,
+          actor,
+          actionType,
+          inputSummary,
+          bodySnapshot: bodySentinel(inputSummary),
+          outcome: "FAILED",
+          outcomeDetail: {
+            errorCode: `THROWN/${e instanceof Error ? e.name : "Error"}`,
+          },
+          occurredAt,
         });
         throw e;
       }
 
-      const outputHash = result.ok
-        ? sha256(
-            canonicalize(
-              redactToolOutputForPersistence(envelope.toolName, result.data),
+      const outcome: LedgerOutcome = result.ok ? "SUCCESS" : "FAILED";
+      const outcomeDetail = result.ok
+        ? {
+            externalEntityId: meta.audit.entityIdInferrer(result.data),
+            output: redactToolOutputForPersistence(
+              envelope.toolName,
+              result.data,
             ),
-          )
-        : null;
-      const externalEntityId = result.ok
-        ? meta.audit.entityIdInferrer(result.data)
-        : null;
-      const errorCode = result.ok ? null : result.error.code;
+          }
+        : { errorCode: result.error.code };
 
-      await finalizeBestEffort(port, {
-        ledgerId,
-        outputHash,
-        ok: result.ok,
-        errorCode,
-        externalEntityId,
+      const append = await appendBestEffort(port, {
+        workspaceId: envelope.workspaceId,
+        proposedActionId: envelope.proposedActionId,
+        connectionId,
+        actor,
+        actionType,
+        inputSummary,
+        bodySnapshot: bodySentinel(inputSummary),
+        outcome,
+        outcomeDetail,
+        occurredAt,
       });
+
+      // Stamp the new ledger id so downstream stages / resume can reuse it.
+      if (append) {
+        (envelope.extras as { auditId?: string }).auditId = append;
+      }
 
       return result;
     };
@@ -144,24 +143,43 @@ export function makeWithAudit(port: LedgerPort): ToolMiddleware {
   return mw;
 }
 
-async function finalizeBestEffort(
+/**
+ * Derive the redacted comms-body sentinel from the already-redacted input
+ * summary. When the redactor exposed a `body` field (the actions do, as
+ * "[REDACTED:body]"), surface it as the row's bodySnapshot; otherwise null.
+ */
+function bodySentinel(inputSummary: unknown): string | null {
+  if (inputSummary && typeof inputSummary === "object") {
+    const body = (inputSummary as Record<string, unknown>)["body"];
+    if (typeof body === "string") return body;
+  }
+  return null;
+}
+
+/**
+ * Append the ledger row, returning the new row id on success. A write failure
+ * must not mask the tool's real outcome: log and move on (F7's hashed writer
+ * surfaces durable failures through its own integrity verifier).
+ */
+async function appendBestEffort(
   port: LedgerPort,
-  entry: {
-    ledgerId: string;
-    outputHash: string | null;
-    ok: boolean;
-    errorCode: string | null;
-    externalEntityId: string | null;
-  },
-): Promise<void> {
+  entry: Parameters<LedgerPort["append"]>[0],
+): Promise<string | null> {
   try {
-    await port.finalize(entry);
+    const result = await port.append(entry);
+    if (!result.ok) {
+      console.error(
+        `[tool-bus/audit] ledger append returned error for ${entry.workspaceId}:`,
+        result.error.code,
+      );
+      return null;
+    }
+    return result.data.id;
   } catch (e) {
-    // A finalize failure must not mask the tool's real outcome. Log + move
-    // on; F7's hashed writer adds an ORPHAN watermark sweep for stuck rows.
     console.error(
-      `[tool-bus/audit] ledger finalize failed for ${entry.ledgerId}:`,
+      `[tool-bus/audit] ledger append threw for ${entry.workspaceId}:`,
       e instanceof Error ? e.message : String(e),
     );
+    return null;
   }
 }

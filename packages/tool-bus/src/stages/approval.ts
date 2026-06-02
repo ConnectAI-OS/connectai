@@ -1,4 +1,4 @@
-// withApprovalGate — second stage of the dispatch pipeline (F6 stub + F7 seam).
+// withApprovalGate: second stage of the dispatch pipeline (F6 stub + F7 seam).
 //
 // Lifted from Stafr's dispatch/approval.ts, reduced to the SLOT and the
 // decider-resolution shape only. The full gate (a ProposedAction PENDING

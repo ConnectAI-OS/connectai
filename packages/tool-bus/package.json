@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain typed tool/query bus. The single legal path for every tool and query call: a typed middleware pipeline (workspace auth, approval gate, two-phase audit ledger, execution), a zod tool registry, and a per-run compile that wraps each tool into the model toolset so the LLM cannot bypass the chokepoint.",
+  "description": "CoBrain typed tool/query bus. The single legal path for every tool and query call: a typed middleware pipeline (workspace auth, approval gate, single-append audit ledger, execution), a zod tool registry, and a per-run compile that wraps each tool into the model toolset so the LLM cannot bypass the chokepoint.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -15,7 +15,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cobrain/database": "*",
     "@cobrain/result": "*",
     "@cobrain/vault": "*",
     "zod": "^4.1.5"

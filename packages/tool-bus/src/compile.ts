@@ -1,4 +1,4 @@
-// compileTools — the no-bypass core.
+// compileTools: the no-bypass core.
 //
 // Lifted from Stafr's tools/compile.ts `buildAiSdkToolSet`, reduced to the
 // no-bypass wrapper. Stafr's per-worker skill-catalog / WorkerEdge / pillar /
@@ -20,8 +20,9 @@
 import { z } from "zod";
 import { ok, type AppResult } from "@cobrain/result";
 import {
-  listRegisteredTools,
+  listInternalTools,
   type ToolMetadata,
+  type ToolView,
 } from "./registry.js";
 import { dispatchToolCall } from "./dispatch.js";
 import type { RunContext } from "./run-context.js";
@@ -45,8 +46,12 @@ export interface CompileArgs {
 export interface CompiledToolSet {
   /** Tool names surfaced to the model (post-filter, schema-bearing only). */
   readonly toolNames: readonly string[];
-  /** Registry metadata for each surfaced tool. */
-  readonly metadata: readonly ToolMetadata[];
+  /**
+   * PUBLIC, non-callable view of each surfaced tool (no `execute`). Consumers
+   * cannot reach a tool body through this; the only execute path is the
+   * compiled `aiSdkTools`, which routes through dispatchToolCall (tb-0).
+   */
+  readonly metadata: readonly ToolView[];
   /** The model-facing toolset. Every execute routes through dispatchToolCall. */
   readonly aiSdkTools: ToolSet;
 }
@@ -54,7 +59,7 @@ export interface CompiledToolSet {
 export function compileTools(args: CompileArgs): AppResult<CompiledToolSet> {
   const include = args.include ? new Set(args.include) : null;
   const surfaced: ToolMetadata[] = [];
-  for (const meta of listRegisteredTools()) {
+  for (const meta of listInternalTools()) {
     if (include && !include.has(meta.name)) continue;
     // SKIP schema-less tools: a tool without an inputSchema cannot be safely
     // surfaced to the model (the model would generate arbitrary input).
@@ -63,9 +68,17 @@ export function compileTools(args: CompileArgs): AppResult<CompiledToolSet> {
   }
   return ok({
     toolNames: surfaced.map((m) => m.name),
-    metadata: surfaced,
+    // Strip the callable body from the public metadata view (no-bypass, tb-0).
+    metadata: surfaced.map(stripExecute),
     aiSdkTools: buildAiSdkToolSet(surfaced, args),
   });
+}
+
+/** Strip `execute` so the compiled metadata cannot leak a callable body. */
+function stripExecute(meta: ToolMetadata): ToolView {
+  const { execute: _execute, ...view } = meta;
+  void _execute;
+  return view;
 }
 
 /**
@@ -85,15 +98,29 @@ export function buildAiSdkToolSet(
 
   for (const meta of metadata) {
     if (!meta.inputSchema) continue;
+    // A closed object schema: zod STRIPS unknown keys by default, so only
+    // declared fields enter the envelope (tb-2). An arbitrary model-attached
+    // key (incl. free-text PII) never reaches dispatch / the ledger inputHash.
+    // The registry already rejected .passthrough()/.catchall()/record schemas
+    // (tb-1), so this strip is total.
     const inputSchema = z.object(meta.inputSchema);
     const toolName = meta.name;
     const compiled: CompiledTool<typeof inputSchema> = {
       description: meta.description ?? toolName,
       inputSchema,
       execute: async (input, options): Promise<unknown> => {
+        // Parse + strip the raw model input against the declared schema BEFORE
+        // it enters the envelope. Unknown keys are dropped; a schema violation
+        // surfaces as a thrown tool-call error the model renders.
+        const parsed = inputSchema.safeParse(input);
+        if (!parsed.success) {
+          throw new Error(
+            `INVALID_TOOL_INPUT: ${toolName}: ${parsed.error.message}`,
+          );
+        }
         const result = await dispatchToolCall({
           toolName,
-          input,
+          input: parsed.data,
           runCtx,
           workspaceId,
           proposedActionId: null,

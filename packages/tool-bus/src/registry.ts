@@ -1,10 +1,18 @@
 // cobrain tool registry (lifted from Stafr's tools/registry.ts, re-pointed).
 //
-// A Map-backed, in-process registry keyed by tool name. Each `ToolMetadata`
-// carries everything the dispatch pipeline needs to drive a tool: the zod
-// `inputSchema` (model-visible args), the capability `requirements`, the
-// `audit` classifier, the `persistence` redactors, the `requiresApproval`
-// decision, and the `execute` body.
+// A Map-backed, in-process registry keyed by tool name. Each internal
+// `ToolMetadata` carries everything the dispatch pipeline needs to drive a
+// tool: the zod `inputSchema` (model-visible args), the capability
+// `requirements`, the `audit` classifier, the `persistence` redactors, the
+// `requiresApproval` decision, and the `execute` body.
+//
+// NO-BYPASS EXPORT BOUNDARY (tb-0): the callable `execute` body is internal.
+// The registry NEVER hands a consumer a callable `execute`. Public readers
+// (`getToolMetadata`, `listRegisteredTools`) return a `ToolView`: everything
+// EXCEPT `execute`. The only legal ways to run a tool body are
+// `dispatchToolCall` and the compiled toolset (which itself routes through
+// `dispatchToolCall`). Registration (`registerTool` / `defineTool`) is the
+// trusted boundary that accepts the full metadata.
 //
 // Adaptations from Stafr:
 //   - `pillar` / `pillarsAllowed` -> a flat `kind: 'QUERY' | 'ACTION'`
@@ -18,7 +26,7 @@
 //     (F7) does not define an AuditVerb DB enum, so `AuditVerb` is a string
 //     literal union here per spec R5; tighten when F7 lands the vocabulary.
 
-import type { z } from "zod";
+import { z } from "zod";
 import type { AppResult } from "@cobrain/result";
 import type { AccessLevel, RunContext } from "./run-context.js";
 import type { ToolCallEnvelope } from "./pipeline.js";
@@ -71,9 +79,13 @@ export interface ToolExecuteContext {
   readonly abortSignal: AbortSignal;
 }
 
-/** A tool's executable body. Returns AppResult; the dispatch pipeline wraps a throw. */
-export type ToolExecuteFn = (
-  input: unknown,
+/**
+ * A tool's executable body. Returns AppResult; the dispatch pipeline wraps a
+ * throw. `Input` defaults to `unknown`; `defineTool` narrows it to the type
+ * inferred from the declared `inputSchema`.
+ */
+export type ToolExecuteFn<Input = unknown> = (
+  input: Input,
   ctx: ToolExecuteContext,
 ) => Promise<AppResult<unknown>>;
 
@@ -86,7 +98,14 @@ export type ApprovalDecider = (
   envelope: ToolCallEnvelope,
 ) => Promise<boolean> | boolean;
 
-export interface ToolMetadata {
+/**
+ * The PUBLIC, non-callable view of a registered tool. Everything a consumer
+ * legitimately needs to describe/route a tool, MINUS the callable `execute`
+ * body. `getToolMetadata` / `listRegisteredTools` return this so a consumer
+ * cannot bypass auth/approval/audit by calling `.execute` directly. The only
+ * execute paths are `dispatchToolCall` and the compiled toolset.
+ */
+export interface ToolView {
   readonly name: string;
   /** QUERY (read-side) or ACTION (proposed write). */
   readonly kind: ToolKind;
@@ -132,9 +151,18 @@ export interface ToolMetadata {
    * surfaced unconstrained.
    *
    * INVARIANT: `workspaceId` and the `as_of` clock are server/session-bound
-   * and MUST NOT appear here. They are not model args (spec; SR-1).
+   * and MUST NOT appear here (recursively). They are not model args (SR-1).
    */
   readonly inputSchema?: Record<string, z.ZodTypeAny>;
+}
+
+/**
+ * The INTERNAL full metadata: a `ToolView` plus the callable `execute` body.
+ * Used only inside the registry / dispatch / compile. NEVER returned to a
+ * package consumer (the no-bypass boundary, tb-0). `registerTool` /
+ * `defineTool` accept this (registration is trusted).
+ */
+export interface ToolMetadata extends ToolView {
   /** Tool body. When absent, withToolExecution returns TOOL_NOT_YET_IMPLEMENTED. */
   readonly execute?: ToolExecuteFn;
 }
@@ -158,10 +186,12 @@ export class MissingApprovalRendererError extends Error {
 }
 
 /**
- * Guard: a model-settable `workspaceId` (or `as_of`) in a tool's schema is a
- * tenancy/structural violation (SR-1). These are server-bound, never model
- * args. Reject at registration so the no-model-settable-scope invariant is
- * enforced structurally, not just by convention.
+ * Guard: a model-settable `workspaceId` (or `as_of`) ANYWHERE in a tool's
+ * schema is a tenancy/structural violation (SR-1). These are server-bound,
+ * never model args. Reject at registration so the no-model-settable-scope
+ * invariant is enforced structurally, not just by convention. The scan
+ * recurses into nested `z.object` shapes (a forbidden field nested under an
+ * object is just as dangerous as a top-level one).
  */
 export class ForbiddenSchemaFieldError extends Error {
   override readonly name = "ForbiddenSchemaFieldError";
@@ -169,6 +199,23 @@ export class ForbiddenSchemaFieldError extends Error {
     super(
       `tool ${toolName} exposes forbidden server-bound field "${field}" as a model argument; ` +
         `workspaceId and the as_of clock are bound out-of-band and must not appear in inputSchema`,
+    );
+  }
+}
+
+/**
+ * Guard: an open-ended top-level schema (`.passthrough()`, `.catchall(...)`,
+ * or a top-level `z.record(...)`) would let the model attach arbitrary keys,
+ * defeating the forbidden-field scan AND the schema-strip (tb-2). Reject it
+ * at registration; a tool's model surface must be a closed allow-list of
+ * declared fields. Fail-closed.
+ */
+export class OpenSchemaError extends Error {
+  override readonly name = "OpenSchemaError";
+  constructor(toolName: string, reason: string) {
+    super(
+      `tool ${toolName} declares an open-ended input schema (${reason}); ` +
+        `the model surface must be a closed allow-list so arbitrary keys cannot pass through`,
     );
   }
 }
@@ -183,7 +230,100 @@ const FORBIDDEN_SCHEMA_FIELDS = new Set([
   "asOfClock",
 ]);
 
-export function registerTool(meta: ToolMetadata): void {
+/**
+ * Unwrap zod modifier wrappers (optional / nullable / default / etc.) down to
+ * the inner concrete schema so the structural scan sees the real shape.
+ */
+function unwrapZod(schema: z.ZodTypeAny): z.ZodTypeAny {
+  let cur: unknown = schema;
+  // Walk the `._def.innerType` chain (optional / nullable / default / etc.)
+  // until we reach the concrete inner schema. Bounded to avoid a cycle hang.
+  for (let i = 0; i < 16; i++) {
+    const inner = (cur as { _def?: { innerType?: unknown } })?._def?.innerType;
+    if (inner && typeof inner === "object" && "_def" in (inner as object)) {
+      cur = inner;
+      continue;
+    }
+    break;
+  }
+  return cur as z.ZodTypeAny;
+}
+
+/**
+ * Recursively reject forbidden server-bound fields and open-ended (key-leaky)
+ * schemas. `seen` guards against cyclic schema references. Fail-closed: any
+ * forbidden field at any depth, or any passthrough/catchall/record at the top
+ * level, throws.
+ */
+function assertSchemaShapeSafe(
+  toolName: string,
+  shape: Record<string, z.ZodTypeAny>,
+  seen: WeakSet<object> = new WeakSet(),
+): void {
+  for (const [field, raw] of Object.entries(shape)) {
+    if (FORBIDDEN_SCHEMA_FIELDS.has(field)) {
+      throw new ForbiddenSchemaFieldError(toolName, field);
+    }
+    const inner = unwrapZod(raw);
+    if (inner && typeof inner === "object") {
+      if (seen.has(inner)) continue;
+      seen.add(inner);
+    }
+    // Recurse into nested objects.
+    if (inner instanceof z.ZodObject) {
+      assertNestedObjectSafe(toolName, inner, field, seen);
+    }
+    // A nested z.record(...) is a key-leak at depth: its keys are arbitrary.
+    if (inner instanceof z.ZodRecord) {
+      throw new OpenSchemaError(
+        toolName,
+        `field "${field}" is a z.record(...) (arbitrary keys)`,
+      );
+    }
+  }
+}
+
+function assertNestedObjectSafe(
+  toolName: string,
+  obj: z.ZodObject,
+  path: string,
+  seen: WeakSet<object>,
+): void {
+  // Reject a nested passthrough/catchall object too: it re-opens the surface.
+  assertObjectNotOpen(toolName, obj, path);
+  const nestedShape = obj.shape as Record<string, z.ZodTypeAny>;
+  assertSchemaShapeSafe(toolName, nestedShape, seen);
+}
+
+/**
+ * Reject a `z.object(...)` that has been opened with `.passthrough()` or
+ * `.catchall(...)` (both of which let arbitrary keys through). In zod 4 a
+ * closed (strict-by-default) object has NO `_def.catchall`; `.passthrough()`
+ * sets it to a `ZodUnknown` and `.catchall(s)` to the provided schema. So any
+ * present, non-`ZodNever` catchall means the object is open. (A `ZodNever`
+ * catchall would itself reject unknown keys, so it is treated as closed.)
+ */
+function assertObjectNotOpen(
+  toolName: string,
+  obj: z.ZodObject,
+  path: string,
+): void {
+  const def = (obj as unknown as { _def?: { catchall?: unknown } })._def;
+  const catchall = def?.catchall;
+  const where = path ? `nested object "${path}"` : "top-level object";
+  if (
+    catchall &&
+    typeof catchall === "object" &&
+    !(catchall instanceof z.ZodNever)
+  ) {
+    throw new OpenSchemaError(
+      toolName,
+      `${where} uses .passthrough()/.catchall(...)`,
+    );
+  }
+}
+
+function validateRegistration(meta: ToolMetadata): void {
   const needsRenderer =
     meta.requiresApproval === true ||
     typeof meta.requiresApproval === "function";
@@ -191,13 +331,18 @@ export function registerTool(meta: ToolMetadata): void {
     throw new MissingApprovalRendererError(meta.name);
   }
   if (meta.inputSchema) {
-    for (const field of Object.keys(meta.inputSchema)) {
-      if (FORBIDDEN_SCHEMA_FIELDS.has(field)) {
-        throw new ForbiddenSchemaFieldError(meta.name, field);
-      }
-    }
+    // tb-1: reject a top-level open schema (a raw shape passed to
+    // z.object(...) elsewhere; here we additionally guard against a forbidden
+    // field or a key-leaky nested shape, recursively).
+    assertSchemaShapeSafe(meta.name, meta.inputSchema);
   }
-  if (REGISTRY.has(meta.name)) throw new DuplicateToolRegistrationError(meta.name);
+  if (REGISTRY.has(meta.name)) {
+    throw new DuplicateToolRegistrationError(meta.name);
+  }
+}
+
+export function registerTool(meta: ToolMetadata): void {
+  validateRegistration(meta);
   REGISTRY.set(meta.name, meta);
 }
 
@@ -207,12 +352,66 @@ export function registerToolIfAbsent(meta: ToolMetadata): void {
   registerTool(meta);
 }
 
-export function getToolMetadata(toolName: string): ToolMetadata | undefined {
+/**
+ * tt-1: typed tool factory. Infers the `execute` body's `input` as
+ * `z.infer<z.ZodObject<S>>` from the declared `inputSchema`, so a tool body
+ * gets a typed input instead of `unknown` + hand-casts. Erases to the
+ * internal `ToolMetadata` at registration (the registry stores the erased
+ * form; the model surface and dispatch are schema-driven regardless).
+ *
+ * `defineTool` does not register; it returns the metadata so the caller can
+ * collect a catalog and register via `registerAllTools` / `registerTool`.
+ */
+export function defineTool<S extends Record<string, z.ZodTypeAny>>(
+  meta: Omit<ToolView, "inputSchema"> & {
+    readonly inputSchema: S;
+    readonly execute?: ToolExecuteFn<z.infer<z.ZodObject<S>>>;
+  },
+): ToolMetadata {
+  // The typed execute erases to ToolExecuteFn<unknown>: dispatch validates +
+  // strips the input against the schema before the body sees it (tb-2), so
+  // the runtime input matches the inferred type the body was written against.
+  return meta as unknown as ToolMetadata;
+}
+
+/**
+ * PUBLIC reader: returns the non-callable `ToolView` (no `execute`). A
+ * consumer cannot reach the tool body through this. Internal stages that need
+ * the callable body call {@link getInternalToolMetadata}.
+ */
+export function getToolMetadata(toolName: string): ToolView | undefined {
+  const meta = REGISTRY.get(toolName);
+  return meta ? toView(meta) : undefined;
+}
+
+/** PUBLIC reader: every registered tool as a non-callable `ToolView`. */
+export function listRegisteredTools(): readonly ToolView[] {
+  return Array.from(REGISTRY.values(), toView);
+}
+
+/**
+ * INTERNAL: the full metadata including the callable `execute`. Used only by
+ * the dispatch pipeline (auth/approval/audit/execute) and compile. NOT
+ * exported from the package barrel, so a consumer cannot obtain the callable
+ * body. This is the load-bearing half of the no-bypass boundary (tb-0).
+ */
+export function getInternalToolMetadata(
+  toolName: string,
+): ToolMetadata | undefined {
   return REGISTRY.get(toolName);
 }
 
-export function listRegisteredTools(): readonly ToolMetadata[] {
+/** INTERNAL: full metadata for every registered tool (compile path). */
+export function listInternalTools(): readonly ToolMetadata[] {
   return Array.from(REGISTRY.values());
+}
+
+/** Strip the callable `execute` so a consumer never receives a runnable body. */
+function toView(meta: ToolMetadata): ToolView {
+  // Omit `execute` explicitly; everything else is the public surface.
+  const { execute: _execute, ...view } = meta;
+  void _execute;
+  return view;
 }
 
 export function isToolRegistered(toolName: string): boolean {

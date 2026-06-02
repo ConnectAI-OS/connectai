@@ -68,6 +68,12 @@ export interface ToolCallExtras {
    * (F7/F8 own the resume path; F6 reserves the field).
    */
   approvedByProposedActionId?: string;
+  /**
+   * The Connection an act ran against, when known (the act path binds it
+   * out-of-band; null for read-side queries). withAudit records it on the
+   * ledger row's `connectionId`.
+   */
+  connectionId?: string;
 }
 
 export type ToolHandler<T = unknown> = (

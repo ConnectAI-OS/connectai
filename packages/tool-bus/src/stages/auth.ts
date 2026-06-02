@@ -1,4 +1,4 @@
-// withWorkspaceAuth — first stage of the dispatch pipeline.
+// withWorkspaceAuth: first stage of the dispatch pipeline.
 //
 // Lifted from Stafr's dispatch/auth.ts (withRunContextAuth), re-pointed:
 //   1. Registry lookup. An unregistered tool returns TOOL_NOT_REGISTERED.

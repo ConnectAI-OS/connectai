@@ -1,4 +1,4 @@
-// dispatchToolCall — the typed pipeline chokepoint.
+// dispatchToolCall: the typed pipeline chokepoint.
 //
 // The single legal entry point for every tool/query call in cobrain. The
 // composed stage order is load-bearing:
@@ -48,6 +48,13 @@ let composedDispatch: ToolHandler<unknown> = compose(activeLedgerPort);
  * F7 seam: bind a different LedgerPort (the hashed ActionLedgerEntry writer)
  * and rebuild the composed pipeline. Returns the previous port so a test or
  * a scoped boot can restore it.
+ *
+ * tt-2 (BOOT-ONLY): this mutates a PROCESS-GLOBAL singleton. It is intended to
+ * be called ONCE at boot (or per-test in setup), NEVER per-request: a
+ * per-request swap would race across concurrent dispatches sharing the
+ * process. F8 / the loop should prefer a future explicit `Dispatcher` object
+ * (a per-instance bus carrying its own LedgerPort) over this global seam, so
+ * the port is bound by construction rather than by mutating module state.
  */
 export function setLedgerPort(port: LedgerPort): LedgerPort {
   const previous = activeLedgerPort;

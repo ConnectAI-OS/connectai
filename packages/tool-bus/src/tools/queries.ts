@@ -15,14 +15,14 @@
 // so a sensitive search phrase never lands in the ledger.
 
 import { z } from "zod";
-import type { ToolMetadata } from "../registry.js";
+import { defineTool, type ToolMetadata, type ToolView } from "../registry.js";
 import { stubQueryExecute } from "./common.js";
 
 const SOURCE_TYPE = z.enum(["GMAIL", "CALENDAR", "SLACK", "GRANOLA"]);
 const ENTITY_TYPE = z.enum(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
 
 /** Every read tool records a QUERY verb with no external mutation. */
-function queryAudit(externalSystem: string | null = null): ToolMetadata["audit"] {
+function queryAudit(externalSystem: string | null = null): ToolView["audit"] {
   return {
     externalSystem,
     verbInferrer: () => "QUERY",
@@ -31,12 +31,12 @@ function queryAudit(externalSystem: string | null = null): ToolMetadata["audit"]
 }
 
 /** Read tools need only READ on the brain capability. */
-const BRAIN_READ: ToolMetadata["requirements"] = {
+const BRAIN_READ: ToolView["requirements"] = {
   capability: "brain.read",
   access: "READ",
 };
 
-export const semanticSearchTool: ToolMetadata = {
+export const semanticSearchTool: ToolMetadata = defineTool({
   name: "semantic_search",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -52,17 +52,25 @@ export const semanticSearchTool: ToolMetadata = {
   audit: queryAudit(),
   persistence: {
     // The owner's free-text search phrase is replaced by a redacted sentinel
-    // before any ledger hash. Structured filters are retained for forensics.
+    // before any ledger hash. Build a FRESH allow-listed object (no `...input`
+    // spread) so an undeclared model-attached key cannot pass through to the
+    // ledger (tb-2). Structured filters are retained for forensics.
     input: (input) => {
       const i = (input ?? {}) as Record<string, unknown>;
-      return { ...i, query: "[REDACTED:search-query]" };
+      return {
+        query: "[REDACTED:search-query]",
+        topK: i["topK"] ?? null,
+        sourceTypes: i["sourceTypes"] ?? null,
+        dateFrom: i["dateFrom"] ?? null,
+        dateTo: i["dateTo"] ?? null,
+      };
     },
   },
   requiresApproval: false,
   execute: stubQueryExecute("semantic_search"),
-};
+});
 
-export const queryFactsTool: ToolMetadata = {
+export const queryFactsTool: ToolMetadata = defineTool({
   name: "query_facts",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -78,9 +86,9 @@ export const queryFactsTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("query_facts"),
-};
+});
 
-export const getEntityTool: ToolMetadata = {
+export const getEntityTool: ToolMetadata = defineTool({
   name: "get_entity",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -94,9 +102,9 @@ export const getEntityTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("get_entity"),
-};
+});
 
-export const getEntityHistoryTool: ToolMetadata = {
+export const getEntityHistoryTool: ToolMetadata = defineTool({
   name: "get_entity_history",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -111,9 +119,9 @@ export const getEntityHistoryTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("get_entity_history"),
-};
+});
 
-export const whatsChangedTool: ToolMetadata = {
+export const whatsChangedTool: ToolMetadata = defineTool({
   name: "whats_changed",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -128,9 +136,9 @@ export const whatsChangedTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("whats_changed"),
-};
+});
 
-export const asOfTool: ToolMetadata = {
+export const asOfTool: ToolMetadata = defineTool({
   // NOTE: the tool NAME `as_of` is distinct from the server-bound `as_of`
   // transaction-time CLOCK. The model supplies `asOf` (the past instant to
   // reconstruct); it does NOT supply the runtime's as_of clock, which is
@@ -149,9 +157,9 @@ export const asOfTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("as_of"),
-};
+});
 
-export const findStaleTool: ToolMetadata = {
+export const findStaleTool: ToolMetadata = defineTool({
   name: "find_stale",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -166,9 +174,9 @@ export const findStaleTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("find_stale"),
-};
+});
 
-export const lookupPolicyTool: ToolMetadata = {
+export const lookupPolicyTool: ToolMetadata = defineTool({
   name: "lookup_policy",
   kind: "QUERY",
   requirements: BRAIN_READ,
@@ -181,7 +189,7 @@ export const lookupPolicyTool: ToolMetadata = {
   audit: queryAudit(),
   requiresApproval: false,
   execute: stubQueryExecute("lookup_policy"),
-};
+});
 
 export const QUERY_TOOLS: readonly ToolMetadata[] = [
   semanticSearchTool,

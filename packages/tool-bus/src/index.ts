@@ -44,9 +44,19 @@ export {
 } from "./pipeline.js";
 
 // Registry.
+//
+// NO-BYPASS EXPORT BOUNDARY (tb-0): `getToolMetadata` / `listRegisteredTools`
+// return the PUBLIC `ToolView` (no callable `execute`). The internal full
+// `ToolMetadata` (with `execute`) and the internal getters
+// (getInternalToolMetadata / listInternalTools) are NOT exported: a consumer
+// cannot obtain a runnable tool body. The only execute paths are
+// `dispatchToolCall` and the compiled toolset (which routes through it).
+// `registerTool` / `defineTool` accept the full metadata (registration is the
+// trusted boundary).
 export {
   registerTool,
   registerToolIfAbsent,
+  defineTool,
   getToolMetadata,
   listRegisteredTools,
   isToolRegistered,
@@ -56,6 +66,8 @@ export {
   DuplicateToolRegistrationError,
   MissingApprovalRendererError,
   ForbiddenSchemaFieldError,
+  OpenSchemaError,
+  type ToolView,
   type ToolMetadata,
   type ToolKind,
   type ToolRequirements,
@@ -107,8 +119,8 @@ export {
 export {
   InMemoryLedgerPort,
   type LedgerPort,
-  type LedgerPendingEntry,
-  type LedgerFinalizeEntry,
+  type LedgerAppendEntry,
+  type LedgerOutcome,
   type InMemoryLedgerRow,
 } from "./ports/ledger.js";
 export {
@@ -120,9 +132,13 @@ export {
 } from "./ports/vault.js";
 
 // MVP-0 tool surface.
+//
+// `QUERY_TOOLS` / `ACTION_TOOLS` are NOT exported from the barrel: they are
+// arrays of the internal full `ToolMetadata` (with callable `execute`), so
+// exposing them would leak a runnable body and bypass the bus (tb-0). They
+// are registered at boot via `registerAllTools`; a consumer inspects the
+// surface through `listRegisteredTools()` (which returns non-callable views).
 export { registerAllTools } from "./tools/register.js";
-export { QUERY_TOOLS } from "./tools/queries.js";
-export { ACTION_TOOLS } from "./tools/actions.js";
 export {
   QUERY_NOT_YET_IMPLEMENTED,
   ACTION_PROPOSE_NOT_YET_IMPLEMENTED,
