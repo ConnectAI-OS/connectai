@@ -1,0 +1,524 @@
+// Query router (TASK-9, M2). routeAndAnswer is the single entry the /query
+// controller calls. It:
+//   1. CLASSIFIES intent with the LLM over the FIXED tool vocabulary, returning
+//      a JSON tool PLAN (a trivial single step, or a bounded composite sequence).
+//   2. VALIDATES the plan against the vocabulary + each tool's arg schema before
+//      any dispatch (an off-vocabulary tool name is rejected; the model never
+//      emits SQL).
+//   3. EXECUTES through the bus only (dispatchQueryTool -> dispatchToolCall). It
+//      NEVER calls a tool .execute directly (the registry does not even hand out
+//      a callable body). Composite runs an EXPLICIT ordered sequence under a hard
+//      4-6 step budget with an explicit stop.
+//   4. COMPOSES the answer grounded ONLY in returned tool results (citations the
+//      tools surfaced), then runs a DETERMINISTIC faithfulness self-check (no
+//      judge model): every load-bearing claim must map to a returned citation id,
+//      else the claim is dropped or the whole answer is downgraded to a decline.
+//   5. STAMPS freshness + coverage on every answer AND every decline.
+//   6. GROUND-OR-DECLINES with texture (no grounding vs coverage-limit vs stale).
+//
+// SCOPE (SR-1): the router reads ctx.workspaceId / the server clock from the
+// session-bound AppContext, NEVER from model text. A "switch workspace"
+// injection cannot change scope (it is not a model arg, and dispatchToolCall
+// asserts workspace equivalence).
+
+import { ok, type AppResult } from "@cobrain/result";
+import {
+  dispatchLLMCall,
+  type LLMDispatchInput,
+  type LLMDispatchOutput,
+} from "@cobrain/inference";
+import type { AppContext } from "../../context.js";
+import { dispatchQueryTool } from "./tool-bus-binding.js";
+import { QUERY_TOOL_NAMES } from "./tools/index.js";
+import { loadFreshness, type Freshness } from "./freshness.js";
+import { getQueryPrisma } from "./tools/runtime-deps.js";
+import type { ToolCitation } from "./tools/result-types.js";
+
+/**
+ * Injectable router dependencies. Defaults to the production chokepoint
+ * (dispatchLLMCall) + the runtime freshness reader. A hermetic integration test
+ * injects a deterministic LLM dispatch (no budget/DB/network) so routing is
+ * repeatable. The tool DISPATCH still always goes through the bus
+ * (dispatchQueryTool), never injected: no-bypass holds.
+ */
+export interface RouterDeps {
+  readonly dispatchLLM: (
+    input: LLMDispatchInput,
+  ) => Promise<AppResult<LLMDispatchOutput>>;
+}
+
+const defaultDeps: RouterDeps = { dispatchLLM: dispatchLLMCall };
+
+// ---------------------------------------------------------------------------
+// Public answer shape.
+// ---------------------------------------------------------------------------
+
+export interface RoutedCitation {
+  readonly statement: string;
+  readonly breadcrumb: unknown;
+}
+
+export interface CoverageStamp {
+  earliestCovered: string | null;
+  backfilling: boolean;
+}
+
+export interface FreshnessPerSource {
+  provider: string;
+  status: string;
+  lastSyncedAt: string | null;
+  actionRequired: boolean;
+}
+
+export interface FreshnessStamp {
+  label: string;
+  pending: boolean;
+  asOfClock: string;
+  perSource: FreshnessPerSource[];
+}
+
+export interface RoutedAnswer {
+  readonly answer: string;
+  readonly citations: readonly RoutedCitation[];
+  readonly freshness: FreshnessStamp;
+  readonly coverage: CoverageStamp;
+  readonly declined: false;
+}
+
+export interface RoutedDecline {
+  readonly answer: string;
+  readonly citations: readonly RoutedCitation[];
+  readonly freshness: FreshnessStamp;
+  readonly coverage: CoverageStamp;
+  readonly declined: true;
+  readonly reason: "no-grounding" | "coverage-limit" | "stale" | "ambiguous";
+}
+
+export type RoutedResult = RoutedAnswer | RoutedDecline;
+
+// The hard composite-step budget (a hard bound, not advisory).
+const MAX_STEPS = 6;
+
+// ---------------------------------------------------------------------------
+// Plan shape returned by the classifier.
+// ---------------------------------------------------------------------------
+
+interface PlanStep {
+  readonly tool: string;
+  readonly args: Record<string, unknown>;
+}
+
+interface ToolPlan {
+  readonly intent: "trivial" | "composite";
+  readonly steps: PlanStep[];
+}
+
+const CLASSIFIER_SYSTEM =
+  "You are CoBrain's query ROUTER. Classify the owner's question into a tool PLAN over a FIXED " +
+  "tool vocabulary, and return ONLY JSON (no prose, no code fence). The vocabulary is: " +
+  QUERY_TOOL_NAMES.join(", ") +
+  ". Tool intents: " +
+  "semantic_search(query) = natural-language recall over derived content; " +
+  "query_facts(factKey?,entityType?,valueEquals?) = precise current-fact lookup; " +
+  "get_entity(entityId?|name?) = one entity's current view; " +
+  "get_entity_history(entityId) = how an entity's facts changed; " +
+  "whats_changed(since,until?) = what the brain learned in a transaction-time window; " +
+  "as_of(asOf,entityId?) = reconstruct facts valid at a past instant; " +
+  "find_stale(staleKind) = cold leads / overdue / unanswered; " +
+  "lookup_policy(topic) = the one confirmed policy/procedure. " +
+  "NEVER invent a tool name outside the vocabulary. NEVER emit SQL. " +
+  "Do NOT include workspaceId or any clock in args; those are server-bound. " +
+  'Return: {"intent":"trivial"|"composite","steps":[{"tool":<name>,"args":{...}}]}. ' +
+  "A trivial question is ONE step. A composite question is an ordered sequence of 2 to " +
+  String(MAX_STEPS) +
+  " steps. Prefer the SINGLE most specific tool for a simple question.";
+
+function buildClassifierUser(question: string): string {
+  return `Question: ${question}\n\nReturn the JSON tool plan:`;
+}
+
+/** Extract the first JSON object from model text (tolerant of stray prose / fences). */
+function extractJson(text: string): unknown {
+  const fenced = text.replace(/```json|```/gi, "");
+  const start = fenced.indexOf("{");
+  const end = fenced.lastIndexOf("}");
+  if (start === -1 || end === -1 || end < start) return null;
+  try {
+    return JSON.parse(fenced.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Validate the classifier output into a ToolPlan: every step's tool must be in
+ * the FIXED vocabulary (off-vocabulary rejected), args must be a plain object,
+ * and the step count must respect the budget. Returns null on any violation so
+ * the router can fall back to a safe default (semantic_search) rather than
+ * dispatching an invalid plan.
+ */
+function validatePlan(raw: unknown): ToolPlan | null {
+  if (!raw || typeof raw !== "object") return null;
+  const obj = raw as Record<string, unknown>;
+  const intent = obj["intent"];
+  const stepsRaw = obj["steps"];
+  if (intent !== "trivial" && intent !== "composite") return null;
+  if (!Array.isArray(stepsRaw) || stepsRaw.length === 0) return null;
+  if (stepsRaw.length > MAX_STEPS) return null;
+
+  const steps: PlanStep[] = [];
+  for (const s of stepsRaw) {
+    if (!s || typeof s !== "object") return null;
+    const step = s as Record<string, unknown>;
+    const tool = step["tool"];
+    if (typeof tool !== "string" || !QUERY_TOOL_NAMES.includes(tool)) return null;
+    const args = step["args"];
+    if (args !== undefined && (typeof args !== "object" || args === null || Array.isArray(args))) {
+      return null;
+    }
+    steps.push({ tool, args: (args as Record<string, unknown>) ?? {} });
+  }
+  if (intent === "trivial" && steps.length !== 1) {
+    // A trivial plan must be exactly one step; truncate defensively.
+    return { intent, steps: [steps[0] as PlanStep] };
+  }
+  return { intent, steps };
+}
+
+// A safe fallback plan when the classifier is unreachable or returns garbage.
+function fallbackPlan(): ToolPlan {
+  return { intent: "trivial", steps: [{ tool: "semantic_search", args: {} }] };
+}
+
+const MODEL_ENTITY_TYPES = new Set(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
+
+/**
+ * Sanitize the model-supplied args BEFORE dispatch. A local model (qwen3.5)
+ * sometimes hallucinates an off-enum `entityType` (e.g. "customer", "animal") or
+ * a non-parseable date. These are MALFORMED model output, not a legitimate
+ * filter the brain must honor, so the router drops them (an unknown enum value
+ * is removed, not honored) rather than letting an invalid arg cascade into a
+ * tool error or a 500. This is distinct from the entity-type-map rule "never
+ * silently drop a VALID mapped-but-unsupported kind": those VALID kinds reach
+ * the tool and decline explicitly; this only sanitizes garbage the model
+ * invented. Mutates `args` in place.
+ */
+function sanitizeArgs(tool: string, args: Record<string, unknown>): void {
+  if (typeof args["entityType"] === "string") {
+    const upper = (args["entityType"] as string).toUpperCase();
+    if (MODEL_ENTITY_TYPES.has(upper)) {
+      args["entityType"] = upper;
+    } else {
+      delete args["entityType"]; // hallucinated value -> no entity-type narrowing
+    }
+  }
+  // OPTIONAL temporal filters: drop an unparseable value.
+  for (const key of ["until", "dateFrom", "dateTo"]) {
+    const v = args[key];
+    if (typeof v === "string" && Number.isNaN(new Date(v).getTime())) delete args[key];
+    else if (v !== undefined && typeof v !== "string") delete args[key];
+  }
+  // REQUIRED temporal fields: a missing/unparseable value cannot be dropped (the
+  // schema requires it), so substitute a sensible default rather than 500. The
+  // exact instant is then refined by the model's intent in the tool result.
+  if (tool === "whats_changed") {
+    const v = args["since"];
+    if (typeof v !== "string" || Number.isNaN(new Date(v).getTime())) {
+      // Default lookback window: the last 90 days from the server clock.
+      args["since"] = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
+    }
+  }
+  if (tool === "as_of") {
+    const v = args["asOf"];
+    if (typeof v !== "string" || Number.isNaN(new Date(v).getTime())) {
+      args["asOf"] = new Date().toISOString(); // reconstruct "now" if unspecified
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Tool result inspection.
+// ---------------------------------------------------------------------------
+
+interface InspectedResult {
+  readonly citations: ToolCitation[];
+  readonly declined: boolean;
+  readonly declineReason?: RoutedDecline["reason"];
+  readonly declineDetail?: string;
+  /** A compact, derived-text-only rendering of the result for the compose prompt. */
+  readonly evidenceText: string;
+}
+
+/** Pull citations + decline texture + a compose-ready evidence string from a tool result. */
+function inspectResult(data: unknown): InspectedResult {
+  const d = (data ?? {}) as Record<string, unknown>;
+  const citations = Array.isArray(d["citations"])
+    ? (d["citations"] as ToolCitation[]).filter(
+        (c) => c && typeof c.id === "string" && typeof c.statement === "string",
+      )
+    : [];
+  const declined = d["declined"] === true;
+  const declineReason = declined
+    ? (d["reason"] as RoutedDecline["reason"] | undefined)
+    : undefined;
+  const declineDetail = declined ? (d["detail"] as string | undefined) : undefined;
+
+  // Evidence = the citation statements (derived text only), numbered so the
+  // compose prompt can reference them. Never a raw body.
+  const evidenceText =
+    citations.length > 0
+      ? citations.map((c) => `[${c.id}] ${c.statement}`).join("\n")
+      : "(no matching evidence)";
+  return { citations, declined, declineReason, declineDetail, evidenceText };
+}
+
+// ---------------------------------------------------------------------------
+// Compose + faithfulness.
+// ---------------------------------------------------------------------------
+
+const COMPOSE_SYSTEM =
+  "You are CoBrain. Answer the owner's question using ONLY the numbered EVIDENCE provided " +
+  "(each line is a derived company fact with an id in square brackets). Do NOT use any outside " +
+  "knowledge. After each sentence that relies on evidence, cite the id(s) you used in square " +
+  "brackets, e.g. [fct_123]. If the evidence does not contain the answer, reply EXACTLY: " +
+  "INSUFFICIENT_EVIDENCE. Be concise.";
+
+function buildComposeUser(question: string, evidence: string): string {
+  return `EVIDENCE:\n${evidence}\n\nQuestion: ${question}\n\nAnswer (cite ids):`;
+}
+
+/**
+ * DETERMINISTIC faithfulness self-check (no judge model). The compose prompt is
+ * asked to cite evidence ids inline. We extract every cited id from the answer
+ * and confirm each maps to a citation actually returned by the tools. If the
+ * answer cited NOTHING (and is not the explicit INSUFFICIENT_EVIDENCE token), it
+ * is unbacked -> downgrade to a decline. Any cited id that is NOT in the
+ * returned set is a fabricated citation -> downgrade to a decline.
+ */
+function faithfulnessOk(
+  answer: string,
+  returnedIds: ReadonlySet<string>,
+): { ok: boolean; citedIds: string[] } {
+  const cited = Array.from(answer.matchAll(/\[([A-Za-z0-9_:.-]+)\]/g), (m) => m[1] as string);
+  if (cited.length === 0) return { ok: false, citedIds: [] };
+  for (const id of cited) {
+    if (!returnedIds.has(id)) return { ok: false, citedIds: cited };
+  }
+  return { ok: true, citedIds: cited };
+}
+
+// ---------------------------------------------------------------------------
+// Freshness -> stamp mappers.
+// ---------------------------------------------------------------------------
+
+function toFreshnessStamp(f: Freshness): FreshnessStamp {
+  return {
+    label: f.label,
+    pending: f.pending,
+    asOfClock: f.asOfClock.toISOString(),
+    perSource: f.perSource.map((s) => ({
+      provider: s.provider,
+      status: s.status,
+      lastSyncedAt: s.lastSyncedAt ? s.lastSyncedAt.toISOString() : null,
+      actionRequired: s.actionRequired,
+    })),
+  };
+}
+
+function toCoverageStamp(f: Freshness): CoverageStamp {
+  return {
+    earliestCovered: f.coverage.earliestCovered
+      ? f.coverage.earliestCovered.toISOString()
+      : null,
+    backfilling: f.coverage.backfilling,
+  };
+}
+
+function decline(
+  reason: RoutedDecline["reason"],
+  text: string,
+  freshness: Freshness,
+  citations: readonly ToolCitation[] = [],
+): RoutedDecline {
+  return {
+    answer: text,
+    citations: citations.map((c) => ({ statement: c.statement, breadcrumb: c.breadcrumb })),
+    freshness: toFreshnessStamp(freshness),
+    coverage: toCoverageStamp(freshness),
+    declined: true,
+    reason,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// routeAndAnswer
+// ---------------------------------------------------------------------------
+
+export async function routeAndAnswer(
+  ctx: AppContext,
+  question: string,
+  deps: RouterDeps = defaultDeps,
+): Promise<AppResult<RoutedResult>> {
+  const workspaceId = ctx.actor.workspaceId;
+  const client = getQueryPrisma();
+
+  // ---- 1. Classify intent (LLM over the fixed vocabulary). On any failure,
+  // fall back to a plain semantic_search (a safe, single-tool default).
+  let plan: ToolPlan;
+  const classification = await deps.dispatchLLM({
+    workspaceId,
+    system: CLASSIFIER_SYSTEM,
+    messages: [{ role: "user", content: buildClassifierUser(question) }],
+    kind: "query",
+    maxTokens: 512,
+  });
+  if (classification.ok) {
+    plan = validatePlan(extractJson(classification.data.finalText)) ?? fallbackPlan();
+  } else {
+    plan = fallbackPlan();
+  }
+
+  // ---- 2-3. Execute the plan through the bus, under a hard step budget. Feed
+  // a resolved entityId from an earlier step into a later step that needs one.
+  const allCitations: ToolCitation[] = [];
+  const evidenceBlocks: string[] = [];
+  let lastDecline: { reason: RoutedDecline["reason"]; detail: string } | null = null;
+  let resolvedEntityId: string | undefined;
+
+  const steps = plan.steps.slice(0, MAX_STEPS);
+  for (const step of steps) {
+    const args: Record<string, unknown> = { ...step.args };
+    // Strip any server-bound key the model may have smuggled in (defense in
+    // depth; the registry also rejects them structurally at registration).
+    delete args["workspaceId"];
+    delete args["as_of"];
+    delete args["asOfClock"];
+    sanitizeArgs(step.tool, args);
+    // Thread an earlier-resolved entityId into a later step that wants one.
+    if (resolvedEntityId && step.tool !== "semantic_search" && args["entityId"] === undefined) {
+      if (step.tool === "get_entity_history" || step.tool === "as_of" || step.tool === "get_entity") {
+        args["entityId"] = resolvedEntityId;
+      }
+    }
+    // For a bare semantic_search step, inject the question as the query.
+    if (step.tool === "semantic_search" && !args["query"]) {
+      args["query"] = question;
+    }
+
+    const result = await dispatchQueryTool(ctx, step.tool, args);
+    if (!result.ok) {
+      // A tool-level error (e.g. unmappable entityType) ends the sequence; we
+      // answer from what we have or decline.
+      lastDecline = { reason: "no-grounding", detail: result.error.message };
+      break;
+    }
+    const inspected = inspectResult(result.data);
+    allCitations.push(...inspected.citations);
+    evidenceBlocks.push(inspected.evidenceText);
+    if (inspected.declined) {
+      lastDecline = {
+        reason: inspected.declineReason ?? "no-grounding",
+        detail: inspected.declineDetail ?? "No grounding available.",
+      };
+    }
+    // Capture a resolved entity id for downstream steps.
+    const d = result.data as Record<string, unknown>;
+    const ent = d["entity"] as { id?: string } | undefined;
+    if (ent?.id) resolvedEntityId = ent.id;
+  }
+
+  const freshness = await loadFreshness(workspaceId, new Date(), client);
+
+  // ---- 4. Ground-or-decline. If a tool explicitly declined (coverage-limit /
+  // no-grounding) and produced no citations, surface that decline with texture.
+  const uniqueCitations = dedupeCitations(allCitations);
+  if (uniqueCitations.length === 0) {
+    if (lastDecline) {
+      return ok(decline(lastDecline.reason, lastDecline.detail, freshness));
+    }
+    return ok(
+      decline(
+        "no-grounding",
+        "I don't have anything connected about that yet.",
+        freshness,
+      ),
+    );
+  }
+
+  // ---- Compose grounded ONLY in returned evidence.
+  const evidence = evidenceBlocks.join("\n");
+  const compose = await deps.dispatchLLM({
+    workspaceId,
+    system: COMPOSE_SYSTEM,
+    messages: [{ role: "user", content: buildComposeUser(question, evidence) }],
+    kind: "query",
+    maxTokens: 768,
+  });
+  if (!compose.ok) {
+    // Inference failure: we still have grounded evidence, so we degrade to a
+    // decline carrying the freshness stamp rather than fabricating.
+    return ok(
+      decline(
+        "no-grounding",
+        "I found relevant evidence but could not compose an answer right now.",
+        freshness,
+        uniqueCitations,
+      ),
+    );
+  }
+
+  const answerText = compose.data.finalText.trim();
+
+  // The model may explicitly signal it lacked grounding.
+  if (/^INSUFFICIENT_EVIDENCE\b/i.test(answerText)) {
+    return ok(
+      decline(
+        "no-grounding",
+        "I don't have enough connected information to answer that confidently.",
+        freshness,
+      ),
+    );
+  }
+
+  // ---- 4 (cont). Deterministic faithfulness self-check.
+  const returnedIds = new Set(uniqueCitations.map((c) => c.id));
+  const faith = faithfulnessOk(answerText, returnedIds);
+  if (!faith.ok) {
+    // An unbacked or fabricated-citation answer is a GATE FAILURE: decline
+    // rather than present a plausible-but-uncited answer.
+    return ok(
+      decline(
+        "no-grounding",
+        "I could not ground a confident answer in the connected sources.",
+        freshness,
+        uniqueCitations,
+      ),
+    );
+  }
+
+  // ---- 5. Stamp freshness + coverage; return only the cited evidence as the
+  // surfaced citations (the load-bearing ones).
+  const citedSet = new Set(faith.citedIds);
+  const surfaced = uniqueCitations.filter((c) => citedSet.has(c.id));
+  return ok({
+    answer: answerText,
+    citations: (surfaced.length > 0 ? surfaced : uniqueCitations).map((c) => ({
+      statement: c.statement,
+      breadcrumb: c.breadcrumb,
+    })),
+    freshness: toFreshnessStamp(freshness),
+    coverage: toCoverageStamp(freshness),
+    declined: false,
+  });
+}
+
+function dedupeCitations(citations: readonly ToolCitation[]): ToolCitation[] {
+  const seen = new Set<string>();
+  const out: ToolCitation[] = [];
+  for (const c of citations) {
+    if (seen.has(c.id)) continue;
+    seen.add(c.id);
+    out.push(c);
+  }
+  return out;
+}

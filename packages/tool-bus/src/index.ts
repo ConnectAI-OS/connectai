@@ -140,7 +140,7 @@ export {
 // exposing them would leak a runnable body and bypass the bus (tb-0). They
 // are registered at boot via `registerAllTools`; a consumer inspects the
 // surface through `listRegisteredTools()` (which returns non-callable views).
-export { registerAllTools } from "./tools/register.js";
+export { registerAllTools, registerActionTools } from "./tools/register.js";
 export {
   QUERY_NOT_YET_IMPLEMENTED,
   ACTION_PROPOSE_NOT_YET_IMPLEMENTED,

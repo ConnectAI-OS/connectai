@@ -1,0 +1,346 @@
+// The deterministic brain seed fixture (M2 acceptance).
+//
+// Seeds two workspaces (ws-acme, ws-globex) with DISJOINT, known, DERIVED-text-
+// only rows (no forbidden fields), each carrying a breadcrumb, so the acceptance
+// asserts against a fixed target without depending on a live M1 ingest:
+//
+//  - A Chunk+Embedding in ws-acme whose derivedText is about "the customer is
+//    unhappy with shipping delays" but shares NO keyword with the test query
+//    "logistics frustration" (proves DENSE retrieval beats keyword). A near-match
+//    Chunk+Embedding in ws-globex on the SAME theme (proves the tenancy FILTER,
+//    not absence, excludes it).
+//  - Bi-temporal BrainFacts for an Initech deal: a CLOSED older `stage` version
+//    (validTo + expiredAt set, supersededId chain) and a CURRENT open version, so
+//    whats_changed { since } and as_of { asOf } have a real transition to report.
+//  - A current-version refund-policy ProceduralRecord in ws-acme and a near-match
+//    policy ONLY in ws-globex.
+//
+// EMBEDDINGS: deterministic, THEME-KEYED 1024-dim unit vectors. A query is
+// embedded by the SAME theme map (see embedQueryForSeed), so the dense leg
+// returns the themed chunk even when it shares no literal token with the query.
+// This makes the semantic-beats-keyword proof deterministic and hermetic (no
+// Ollama needed for the embedding leg). The real embed() path is exercised by
+// the live /query smoke + packages/inference's own tests.
+//
+// PRIVACY: every text here is DERIVED (no raw bodies, no subjects, no display
+// names, no addresses). The privacy assertion (durable-write-assertion.ts) can
+// be run over the seeded workspaces and finds 0 forbidden fields.
+
+import { EMBEDDING_DIM, type PrismaClient } from "@cobrain/database";
+
+export const EMBED_MODEL = "mxbai-embed-large";
+
+// ---------------------------------------------------------------------------
+// Theme-keyed deterministic vectors. Each theme owns one orthogonal-ish basis
+// direction; texts (and queries) on the same theme get the SAME direction with
+// a tiny per-text jitter so identical themes are near-neighbors and different
+// themes are far. The vector is L2-normalized so cosine distance is meaningful.
+// ---------------------------------------------------------------------------
+
+export type SeedTheme =
+  | "shipping_complaint"
+  | "deal_stage"
+  | "refund_policy"
+  | "unrelated";
+
+const THEME_INDEX: Record<SeedTheme, number> = {
+  shipping_complaint: 0,
+  deal_stage: 1,
+  refund_policy: 2,
+  unrelated: 3,
+};
+
+/** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter seed). */
+export function themeVector(theme: SeedTheme, jitter = 0): number[] {
+  const v = new Array<number>(EMBEDDING_DIM).fill(0);
+  const base = THEME_INDEX[theme];
+  // Put the dominant mass on a small band of dimensions unique to the theme, so
+  // two same-theme vectors are nearly parallel and different-theme vectors are
+  // nearly orthogonal.
+  for (let i = 0; i < 8; i++) {
+    v[base * 8 + i] = 1;
+  }
+  // Tiny jitter on a far dimension so two same-theme texts are NOT identical but
+  // still overwhelmingly aligned.
+  if (jitter !== 0) {
+    v[512 + (jitter % 256)] = 0.01 * jitter;
+  }
+  // L2 normalize.
+  const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
+  return v.map((x) => x / norm);
+}
+
+/** Embed a QUERY string for the seed by mapping it to a theme (test-only). */
+export function embedQueryForSeed(query: string): number[] {
+  const q = query.toLowerCase();
+  if (/logistic|shipping|delay|frustrat|unhappy|delivery/.test(q)) {
+    return themeVector("shipping_complaint");
+  }
+  if (/deal|stage|pipeline|initech|negotiat/.test(q)) {
+    return themeVector("deal_stage");
+  }
+  if (/refund|return|policy|money.?back/.test(q)) {
+    return themeVector("refund_policy");
+  }
+  return themeVector("unrelated");
+}
+
+// ---------------------------------------------------------------------------
+// Raw-SQL embedding insert (the vector column is Unsupported; the typed client
+// cannot write it). HAND-SCOPED to the workspace, vector bound as a ::vector
+// parameter (never concatenated). Mirrors @cobrain/database insertEmbedding but
+// is inlined here so the fixture controls the id deterministically.
+// ---------------------------------------------------------------------------
+
+async function insertSeedEmbedding(
+  client: PrismaClient,
+  args: { id: string; workspaceId: string; chunkId: string; vector: number[] },
+): Promise<void> {
+  const literal = `[${args.vector.join(",")}]`;
+  await client.$executeRaw`
+    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
+    VALUES (${args.id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${EMBED_MODEL}, now())
+  `;
+}
+
+export interface SeededWorkspace {
+  workspaceId: string;
+  connectionId: string;
+}
+
+export interface SeededBrain {
+  acme: SeededWorkspace & {
+    shippingChunkId: string;
+    dealEntityId: string;
+    closedFactId: string;
+    openFactId: string;
+    refundPolicyId: string;
+  };
+  globex: SeededWorkspace & {
+    shippingChunkId: string;
+    refundPolicyId: string;
+  };
+  /** The transition instant between the closed and open deal-stage facts. */
+  dealTransitionAt: Date;
+  /** A past instant BEFORE the transition (open fact did not yet exist). */
+  beforeTransition: Date;
+}
+
+function breadcrumb(provider: string, externalId: string) {
+  return {
+    provider,
+    externalId,
+    permalink: `https://example.test/${provider.toLowerCase()}/${externalId}`,
+  };
+}
+
+async function seedWorkspaceShell(
+  client: PrismaClient,
+  name: string,
+  connectorTypeId: string,
+): Promise<SeededWorkspace> {
+  const ws = await client.workspace.create({ data: { name } });
+  const conn = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId,
+      status: "READY",
+      // lastSyncAt is intentionally left null: M3 owns writing it, and it is
+      // absent at M2, so loadFreshness degrades to "as of last sync (pending)".
+      config: {},
+    },
+  });
+  return { workspaceId: ws.id, connectionId: conn.id };
+}
+
+async function seedEpisode(
+  client: PrismaClient,
+  ws: SeededWorkspace,
+  externalId: string,
+  occurredAt: Date,
+): Promise<string> {
+  const ep = await client.episode.create({
+    data: {
+      workspaceId: ws.workspaceId,
+      connectionId: ws.connectionId,
+      provider: "GMAIL",
+      externalId,
+      kind: "EMAIL_THREAD",
+      occurredAt,
+      breadcrumb: breadcrumb("GMAIL", externalId),
+      coverageState: "RECENT_WINDOW",
+    },
+  });
+  return ep.id;
+}
+
+async function seedChunkWithEmbedding(
+  client: PrismaClient,
+  ws: SeededWorkspace,
+  episodeId: string,
+  derivedText: string,
+  theme: SeedTheme,
+  jitter: number,
+  externalId: string,
+): Promise<string> {
+  const chunk = await client.chunk.create({
+    data: {
+      workspaceId: ws.workspaceId,
+      episodeId,
+      derivedText,
+      breadcrumb: breadcrumb("GMAIL", externalId),
+      tokenCount: derivedText.split(/\s+/).length,
+    },
+  });
+  await insertSeedEmbedding(client, {
+    id: `emb_${chunk.id}`,
+    workspaceId: ws.workspaceId,
+    chunkId: chunk.id,
+    vector: themeVector(theme, jitter),
+  });
+  return chunk.id;
+}
+
+/**
+ * Seed the full deterministic brain into TWO workspaces. The caller passes a
+ * PrismaClient bound to the throwaway DB. Connector catalog is created once.
+ */
+export async function seedBrain(client: PrismaClient): Promise<SeededBrain> {
+  const connectorType = await client.connectorType.create({
+    data: { key: "gmail", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Gmail" },
+  });
+
+  const acme = await seedWorkspaceShell(client, "Acme", connectorType.id);
+  const globex = await seedWorkspaceShell(client, "Globex", connectorType.id);
+
+  // --- Shipping-complaint chunk: dense-only matchable for "logistics frustration".
+  const acmeEp = await seedEpisode(client, acme, "acme-thread-ship", new Date("2026-05-10T10:00:00Z"));
+  const acmeShippingChunkId = await seedChunkWithEmbedding(
+    client,
+    acme,
+    acmeEp,
+    "The customer is unhappy with repeated shipping delays on their recent order.",
+    "shipping_complaint",
+    1,
+    "acme-thread-ship",
+  );
+  // Cross-tenant NEAR-MATCH in globex (same theme): proves the tenant filter,
+  // not absence, excludes it from an acme-bound query.
+  const globexEp = await seedEpisode(client, globex, "globex-thread-ship", new Date("2026-05-11T10:00:00Z"));
+  const globexShippingChunkId = await seedChunkWithEmbedding(
+    client,
+    globex,
+    globexEp,
+    "A buyer expressed dissatisfaction about late shipment of their parcel.",
+    "shipping_complaint",
+    2,
+    "globex-thread-ship",
+  );
+
+  // --- Bi-temporal Initech deal stage: a closed older version + a current open
+  // version, so whats_changed and as_of have a real transition.
+  const beforeTransition = new Date("2026-04-15T00:00:00Z");
+  const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
+
+  const dealEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      entityKey: "initech",
+      kind: "CUSTOMER",
+      attributes: { topic: "annual deal" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech"),
+    },
+  });
+  // The CLOSED (Negotiation) version was learned early (an episode at its
+  // validFrom), so the coverage floor (earliest synthesized episode) precedes
+  // the as_of test instant (mid April). The CURRENT (Closed Won) version lands
+  // at the transition.
+  const earlyDealEp = await seedEpisode(client, acme, "acme-deal-initech-early", new Date("2026-03-01T00:00:00Z"));
+  const dealEp = await seedEpisode(client, acme, "acme-deal-initech", dealTransitionAt);
+
+  // CLOSED older version: stage = Negotiation. valid [valid-start, transition),
+  // ingested before the transition, expired at the transition.
+  const closedFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "initech:deal:stage",
+      kind: "DECISION",
+      statement: "The Initech deal is in the Negotiation stage.",
+      confidence: 0.9,
+      validFrom: new Date("2026-03-01T00:00:00Z"),
+      validTo: dealTransitionAt,
+      ingestedAt: new Date("2026-03-01T00:00:00Z"),
+      expiredAt: dealTransitionAt,
+      status: "APPROVED",
+      derivedEntityId: dealEntity.id,
+      episodeId: earlyDealEp.id,
+      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech-early"),
+    },
+  });
+  // CURRENT open version: stage = Closed Won. supersedes the closed one.
+  const openFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "initech:deal:stage",
+      kind: "DECISION",
+      statement: "The Initech deal moved to the Closed Won stage.",
+      confidence: 0.95,
+      validFrom: dealTransitionAt,
+      validTo: null,
+      ingestedAt: dealTransitionAt,
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: dealEntity.id,
+      episodeId: dealEp.id,
+      supersedesId: closedFact.id,
+      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech"),
+    },
+  });
+
+  // --- Refund policy (confirmed, current) in acme; near-match ONLY in globex.
+  const acmePolicy = await client.proceduralRecord.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      procedureKey: "refund-policy",
+      title: "Refund policy",
+      statement: "Customers may request a refund within 30 days of purchase, no questions asked.",
+      isCurrent: true,
+      status: "APPROVED",
+      validFrom: new Date("2026-01-01T00:00:00Z"),
+      validTo: null,
+      breadcrumb: breadcrumb("GMAIL", "acme-policy-refund"),
+    },
+  });
+  const globexPolicy = await client.proceduralRecord.create({
+    data: {
+      workspaceId: globex.workspaceId,
+      procedureKey: "refund-policy",
+      title: "Returns policy",
+      statement: "Returns are accepted within 14 days for store credit only.",
+      isCurrent: true,
+      status: "APPROVED",
+      validFrom: new Date("2026-01-01T00:00:00Z"),
+      validTo: null,
+      breadcrumb: breadcrumb("GMAIL", "globex-policy-refund"),
+    },
+  });
+
+  return {
+    acme: {
+      ...acme,
+      shippingChunkId: acmeShippingChunkId,
+      dealEntityId: dealEntity.id,
+      closedFactId: closedFact.id,
+      openFactId: openFact.id,
+      refundPolicyId: acmePolicy.id,
+    },
+    globex: {
+      ...globex,
+      shippingChunkId: globexShippingChunkId,
+      refundPolicyId: globexPolicy.id,
+    },
+    dealTransitionAt,
+    beforeTransition,
+  };
+}

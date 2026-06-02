@@ -24,6 +24,18 @@ vi.mock("@cobrain/database", () => ({
   Prisma: {},
   ActionOutcome: { SUCCESS: "SUCCESS", FAILURE: "FAILURE" },
   BrainStatus: { PROPOSED: "PROPOSED", APPROVED: "APPROVED", REJECTED: "REJECTED" },
+  // M2: the query-tool entity-type map imports DerivedEntityKind (a value) at
+  // module load via buildServer's tree. Provide the enum stub so the import
+  // resolves under this mock.
+  DerivedEntityKind: {
+    PERSON: "PERSON",
+    CUSTOMER: "CUSTOMER",
+    LEAD: "LEAD",
+    INVOICE: "INVOICE",
+    PROJECT: "PROJECT",
+    OTHER: "OTHER",
+  },
+  EMBEDDING_DIM: 1024,
   ExternalProvider: { GOOGLE: "GOOGLE" },
   ProposedActionState: {
     PENDING: "PENDING",

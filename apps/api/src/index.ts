@@ -14,8 +14,7 @@ import {
 } from "@cobrain/database";
 import type { PrismaClient } from "@cobrain/database";
 import {
-  registerAllTools,
-  registerToolIfAbsent,
+  registerActionTools,
   setLedgerPort,
 } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
@@ -26,7 +25,7 @@ import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
 import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
-import { answerQuestionTool } from "./application/services/query/answer-question-tool.js";
+import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
@@ -60,18 +59,18 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
 
   const app = Fastify({ logger: true });
 
-  // F6: register the MVP-0 tool/query surface (8 query tools + 2 write
-  // actions) into the tool-bus registry. Idempotent, so a second buildServer
-  // (tests) does not crash. Every model-visible tool call routes through
-  // @cobrain/tool-bus's dispatchToolCall after this.
-  registerAllTools();
-
-  // stage/queryable-demo: register the REAL `answer_question` query tool. Its
-  // body (workspace-grounded Q&A over BrainFacts via the F3 inference
-  // chokepoint) lives in apps/api so tool-bus stays framework-light; it is
-  // dispatched through the same bus chokepoint as every other tool (no bypass).
-  // Idempotent so a second buildServer (tests) does not crash.
-  registerToolIfAbsent(answerQuestionTool);
+  // M2 register wiring (doc option (a), documented in
+  // application/services/query/tools/index.ts): register the 2 write ACTIONS
+  // (F5/F7's surface) plus the 8 REAL apps/api query-tool bodies. We do NOT call
+  // registerAllTools() (which would also register the queries.ts
+  // `stubQueryExecute` query tools); the real bodies own the
+  // `semantic_search`/`query_facts`/... names instead. The gmail-live
+  // `answer_question` tool is RETIRED from the boot path (its keyword-only path
+  // is subsumed by semantic_search + query_facts under the router). Idempotent,
+  // so a second buildServer (tests) does not crash. Every model-visible tool
+  // call routes through @cobrain/tool-bus's dispatchToolCall after this.
+  registerActionTools();
+  registerQueryToolBodies();
 
   // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
   // model-driven act path writes through the per-workspace advisory-locked

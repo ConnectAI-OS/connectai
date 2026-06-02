@@ -323,6 +323,36 @@ export const QueryBodySchema = z.object({
   question: z.string().min(1),
 });
 
+// M2 contract change (documented): the routed answer shape supersedes the
+// gmail-live `{ answer, citations, factsConsidered }`. The request body stays
+// `{ question }`. The response now carries:
+//   - `freshness`: the per-source last-sync stamp + the as_of clock + a label
+//     ("as of last sync ..." or "as of last sync (pending)" when M3's sync
+//     stamps are not yet written);
+//   - `coverage`: the synthesized coverage window (earliestCovered + backfilling);
+//   - `declined`: a discriminator so a ground-or-decline is a TYPED outcome (not
+//     an empty answer); when true, `reason` carries the decline texture.
+// `factsConsidered` is RETAINED conceptually by `citations.length` (the count of
+// load-bearing citations); the dedicated field is dropped from the contract.
+export const FreshnessStampSchema = z.object({
+  label: z.string(),
+  pending: z.boolean(),
+  asOfClock: z.string(),
+  perSource: z.array(
+    z.object({
+      provider: z.string(),
+      status: z.string(),
+      lastSyncedAt: z.string().nullable(),
+      actionRequired: z.boolean(),
+    }),
+  ),
+});
+
+export const CoverageStampSchema = z.object({
+  earliestCovered: z.string().nullable(),
+  backfilling: z.boolean(),
+});
+
 export const QueryDataSchema = registry.register(
   "QueryAnswer",
   z.object({
@@ -333,7 +363,13 @@ export const QueryDataSchema = registry.register(
         breadcrumb: z.unknown(),
       }),
     ),
-    factsConsidered: z.number().int(),
+    freshness: FreshnessStampSchema,
+    coverage: CoverageStampSchema,
+    declined: z.boolean(),
+    // Present only on a decline; names the decline texture.
+    reason: z
+      .enum(["no-grounding", "coverage-limit", "stale", "ambiguous"])
+      .optional(),
   }),
 );
 
