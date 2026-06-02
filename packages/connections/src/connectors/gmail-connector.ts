@@ -57,13 +57,20 @@ const GMAIL_PROVIDER = "GMAIL";
 // contract is body-free at the boundary even before the real F6 synthesizer lands; either way a raw
 // body never crosses the durable boundary. The synthesizer is the ONLY code that sees the raw body,
 // and its output is the only thing that reaches a LakeRecord.
+// All inputs here are RAW + TRANSIENT (subject, body): they are seen ONLY inside the synthesizer and
+// MUST NOT be echoed into the returned derived string (database rules section 2). `subject` is the
+// raw thread subject when the host can resolve it; it is optional because the thread-fetch path may
+// not carry it. The synthesizer is the only code that sees these raw values, and its output is the
+// only thing that reaches a LakeRecord. The synthesizer may be async (e.g. a local-model call).
 export type GmailSynthesize = (input: {
+  subject?: string | null;
   messages: ReadonlyArray<{
     direction: "INBOUND" | "OUTBOUND";
     sentAt: Date | null;
+    subject?: string | null;
     body: string;
   }>;
-}) => string;
+}) => string | Promise<string>;
 
 // Default synthesizer for F5: emit a non-verbatim derived summary (message count + direction
 // breakdown). Deliberately does NOT echo any body text, so even the fallback path cannot leak a raw
@@ -98,6 +105,11 @@ export type GmailConnectorDeps = {
   grantedScopes?: string | readonly string[];
   synthesize?: GmailSynthesize;
   resolveParticipants?: GmailParticipantsResolver;
+  // Optional cap on how many of the newest threads read() fetches + synthesizes. Applied AFTER the
+  // search (which returns thread summaries) and BEFORE the per-thread fetch + synthesize loop, so a
+  // limited run does not pay the (slow) per-thread synthesis cost for threads it will drop. Omit to
+  // process every matched thread. A non-positive value is treated as "no limit".
+  limit?: number;
 };
 
 export type GmailSendFn = (input: {
@@ -160,7 +172,20 @@ export class GmailConnector implements Connector {
     const synthesize = this.deps.synthesize ?? defaultSynthesize;
     const records: LakeRecord[] = [];
 
-    for (const summary of summaries.data) {
+    // Optional newest-first cap: order the matched summaries by recency and keep only the first
+    // `limit`, so a limited run (e.g. a demo) does not pay the per-thread fetch + synthesize cost for
+    // threads it would discard. A summary with no lastMessageAt sorts last (it is least recent).
+    const ordered = [...summaries.data].sort((a, b) => {
+      const at = a.lastMessageAt?.getTime() ?? 0;
+      const bt = b.lastMessageAt?.getTime() ?? 0;
+      return bt - at;
+    });
+    const limited =
+      this.deps.limit !== undefined && this.deps.limit > 0
+        ? ordered.slice(0, this.deps.limit)
+        : ordered;
+
+    for (const summary of limited) {
       const thread = await fetchGmailConversation({
         workspaceId: query.workspaceId,
         providerAccountId: query.providerAccountId,
@@ -176,9 +201,15 @@ export class GmailConnector implements Connector {
       const synthesisInput = thread.data.messages.map((message) => ({
         direction: message.direction,
         sentAt: message.sentAt,
+        // The raw thread subject (when the search resolved one) is transient input only: it feeds the
+        // synthesizer and is NEVER placed on the LakeRecord (database rules section 2).
+        subject: summary.transientTitle ?? null,
         body: message.transientBody,
       }));
-      const derived = synthesize({ messages: synthesisInput });
+      const derived = await synthesize({
+        subject: summary.transientTitle ?? null,
+        messages: synthesisInput,
+      });
 
       // The participants hash is built from raw labels the host resolves transiently, then dropped.
       // The Stafr transientParticipantLabels on the summary are deliberately NOT used as durable

@@ -24,7 +24,11 @@ import {
 import { refreshGoogleAccessToken } from "../oauth/refresh.js";
 import { OAUTH_CONFIG } from "../oauth/platforms.js";
 import { sendGmailMessage } from "../oauth/transport.js";
-import { GmailConnector, type GmailSendFn } from "./gmail-connector.js";
+import {
+  GmailConnector,
+  type GmailSendFn,
+  type GmailSynthesize,
+} from "./gmail-connector.js";
 import { CalendarConnector } from "./calendar-connector.js";
 import { createCalendarTransport } from "./calendar/transport.js";
 import type { GmailSearchTransport } from "../gmail/search.js";
@@ -283,6 +287,14 @@ export async function buildServerConnectors(args: {
   providerAccountId: string;
   registry?: ConnectorRegistry;
   fetcher?: typeof fetch;
+  // Optional override for the Gmail raw->derived synthesizer. When omitted, GmailConnector uses its
+  // body-free default (a count summary). A caller (e.g. the ingest pipeline) passes a real
+  // local-model synthesizer here so read() returns derived CONTENT, not just a count. The connector
+  // package stays free of @cobrain/inference: the synthesizer is injected from the host.
+  gmailSynthesize?: GmailSynthesize;
+  // Optional cap on how many of the newest Gmail threads read() fetches + synthesizes (forwarded to
+  // GmailConnector.limit). Useful to keep a local-model demo run bounded. Omit for no limit.
+  gmailThreadLimit?: number;
 }): Promise<AppResult<ServerConnectorsResult>> {
   // Fail loudly if the shared-Google-client invariant the dual-wire relies on ever breaks (if-3).
   assertSharedGoogleOAuthClient();
@@ -315,6 +327,10 @@ export async function buildServerConnectors(args: {
     threadTransport,
     send,
     refreshProbe,
+    ...(args.gmailSynthesize ? { synthesize: args.gmailSynthesize } : {}),
+    ...(args.gmailThreadLimit !== undefined
+      ? { limit: args.gmailThreadLimit }
+      : {}),
   });
 
   const calendar = new CalendarConnector({

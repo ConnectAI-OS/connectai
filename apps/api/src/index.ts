@@ -25,7 +25,7 @@ import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
-import { resolveConnectorActPort } from "./application/approval/dev-stub-act-port.js";
+import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
 import { answerQuestionTool } from "./application/services/query/answer-question-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
@@ -108,11 +108,13 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // request.auth (SR-1, never the body) and dispatches answer_question through
     // the tool-bus binding under the ALS context.
     createQueryRoutes(),
-    // F7: the approval-gate decision endpoint, driving the F5 act path once. In
-    // local dev (COBRAIN_DEV_STUB_ACT=1) the act is a dry-run stub returning
-    // SUCCESS (no real Google account), so approve -> EXECUTED -> ledger
-    // completes; otherwise the live connector act port is used.
-    createProposalsRoutes(prisma, resolveConnectorActPort(prisma)),
+    // F7: the approval-gate decision endpoint, driving the F5 act path once.
+    // The act port routes PER ACT (gmail-live): a workspace with a REAL connected
+    // Gmail (a non-placeholder refresh token in the vault) drives a REAL send;
+    // a workspace with only the demo placeholder credential uses the dry-run stub
+    // when COBRAIN_DEV_STUB_ACT=1. In production the stub never arms, so this is
+    // always the live connector act port.
+    createProposalsRoutes(prisma, resolveRealOrStubActPort(prisma)),
   ]);
 
   return app;
