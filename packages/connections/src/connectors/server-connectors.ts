@@ -29,7 +29,10 @@ import {
   type GmailSendFn,
   type GmailSynthesize,
 } from "./gmail-connector.js";
-import { CalendarConnector } from "./calendar-connector.js";
+import {
+  CalendarConnector,
+  type CalendarSynthesize,
+} from "./calendar-connector.js";
 import { createCalendarTransport } from "./calendar/transport.js";
 import type { GmailSearchTransport } from "../gmail/search.js";
 import type { GmailThreadTransport } from "../gmail/thread.js";
@@ -322,6 +325,12 @@ export async function buildServerConnectors(args: {
   // Optional cap on how many of the newest Gmail threads read() fetches + synthesizes (forwarded to
   // GmailConnector.limit). Useful to keep a local-model demo run bounded. Omit for no limit.
   gmailThreadLimit?: number;
+  // Optional override for the Calendar raw->derived synthesizer (M6). When omitted, CalendarConnector
+  // uses its body-free default (a count summary). The live ingest path passes the M1-style no-PII
+  // synthesizer here (a cache-backed sync reader over pre-computed derived lines) so read() returns
+  // derived CONTENT, not just a count. The connector package stays free of @cobrain/inference: the
+  // synthesizer is injected from the host (apps/api), exactly like gmailSynthesize.
+  calendarSynthesize?: CalendarSynthesize;
 }): Promise<AppResult<ServerConnectorsResult>> {
   // Fail loudly if the shared-Google-client invariant the dual-wire relies on ever breaks (if-3).
   assertSharedGoogleOAuthClient();
@@ -364,6 +373,7 @@ export async function buildServerConnectors(args: {
     repository,
     transport: createCalendarTransport(fetcher),
     refreshProbe,
+    ...(args.calendarSynthesize ? { synthesize: args.calendarSynthesize } : {}),
   });
 
   const registry = args.registry ?? new ConnectorRegistry();

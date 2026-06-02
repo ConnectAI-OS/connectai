@@ -362,6 +362,12 @@ export const FreshnessStampSchema = z.object({
       status: z.string(),
       lastSyncedAt: z.string().nullable(),
       actionRequired: z.boolean(),
+      // M6 (REQ-S2 / W3, additive): the staleness verdict + the reconnect prompt the
+      // M5 UI renders. `stale` is true when the source is ACTION_REQUIRED (answered
+      // from last-synced data, never presented as current); `reconnectPrompt` is the
+      // no-PII string surfaced verbatim when stale.
+      stale: z.boolean(),
+      reconnectPrompt: z.string().optional(),
     }),
   ),
 });

@@ -190,13 +190,20 @@
                     },
                     "actionRequired": {
                       "type": "boolean"
+                    },
+                    "stale": {
+                      "type": "boolean"
+                    },
+                    "reconnectPrompt": {
+                      "type": "string"
                     }
                   },
                   "required": [
                     "provider",
                     "status",
                     "lastSyncedAt",
-                    "actionRequired"
+                    "actionRequired",
+                    "stale"
                   ]
                 }
               }

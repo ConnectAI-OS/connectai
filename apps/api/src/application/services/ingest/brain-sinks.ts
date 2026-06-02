@@ -56,6 +56,15 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
     ...(episode.messageCount !== undefined ? { messageCount: episode.messageCount } : {}),
   });
 
+  // Map the connector read `kind` to the durable Episode.kind enum. ONE pipeline,
+  // two sources: a Gmail record ("email.thread") -> EMAIL_THREAD, a Calendar record
+  // ("calendar.event") -> CALENDAR_EVENT. An unknown / omitted kind defaults to
+  // EMAIL_THREAD (the pre-M6 behavior), so the Gmail path is byte-for-byte unchanged.
+  const episodeKindOf = (recordKind?: string): EpisodeKind => {
+    if (recordKind === "calendar.event") return EpisodeKind.CALENDAR_EVENT;
+    return EpisodeKind.EMAIL_THREAD;
+  };
+
   const persistEpisode = (episode: EpisodeToPersist): Promise<{ episodeId: string }> =>
     runWithWorkspace(workspaceId, async () => {
       const existing = await prisma.episode.findFirst({
@@ -82,7 +91,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           connectionId,
           provider: episode.provider,
           externalId: episode.externalId,
-          kind: EpisodeKind.EMAIL_THREAD,
+          kind: episodeKindOf(episode.recordKind),
           occurredAt: episode.occurredAt ?? new Date(),
           breadcrumb: episode.breadcrumb,
           ...(episode.participantsHash

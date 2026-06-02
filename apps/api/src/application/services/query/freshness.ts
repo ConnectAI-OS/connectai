@@ -28,6 +28,19 @@ export interface PerSourceFreshness {
   readonly lastSyncedAt: Date | null;
   /** True when the connection needs owner attention (reconnect), so any answer it backs is flagged stale. */
   readonly actionRequired: boolean;
+  /**
+   * M6 (REQ-S2, degrade honestly): true when this source is ACTION_REQUIRED, so any
+   * answer drawing on it is flagged STALE and answered from last-synced data, never
+   * presented as current. A healthy (READY) source is `stale: false`. Staleness is a
+   * QUERY-TIME flag: the brain still holds the last-synced derived rows; we never
+   * delete them and never silently drop the source.
+   */
+  readonly stale: boolean;
+  /**
+   * M6 (REQ-W3): a short, no-PII reconnect prompt the UI surfaces verbatim when this
+   * source is stale (ACTION_REQUIRED). Present only when `stale` is true.
+   */
+  readonly reconnectPrompt?: string;
 }
 
 export interface CoverageInfo {
@@ -69,16 +82,28 @@ export async function loadFreshness(
       lastSyncAt: true,
       status: true,
       coverageWindowStart: true,
-      connectorType: { select: { key: true } },
+      connectorType: { select: { key: true, displayName: true } },
     },
   });
 
-  const perSource: PerSourceFreshness[] = connections.map((c) => ({
-    provider: c.connectorType.key,
-    status: c.status,
-    lastSyncedAt: c.lastSyncAt ?? null,
-    actionRequired: c.status === ConnectionStatus.ACTION_REQUIRED,
-  }));
+  const perSource: PerSourceFreshness[] = connections.map((c) => {
+    const actionRequired = c.status === ConnectionStatus.ACTION_REQUIRED;
+    // REQ-S2 / W3: an ACTION_REQUIRED source is STALE. The answer still draws on its
+    // last-synced rows (we never delete them), but it is flagged stale and carries a
+    // reconnect prompt so it is never presented as current.
+    return {
+      provider: c.connectorType.key,
+      status: c.status,
+      lastSyncedAt: c.lastSyncAt ?? null,
+      actionRequired,
+      stale: actionRequired,
+      ...(actionRequired
+        ? {
+            reconnectPrompt: `Your ${c.connectorType.displayName} connection needs to be reconnected. This answer draws on the last synced data and may be out of date.`,
+          }
+        : {}),
+    };
+  });
 
   // Coverage floor: the earliest episode occurrence synthesized so far, and
   // whether any episode is still in the BACKFILLED window (backfill ongoing).
