@@ -2084,3 +2084,53 @@ button:disabled {
     top: 104px;
   }
 }
+
+.marketing-product-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(360px, 0.95fr);
+  gap: clamp(28px, 5vw, 60px);
+  align-items: center;
+}
+
+.marketing-product-stack {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.marketing-product-card {
+  grid-column: span 6;
+  min-height: 150px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--panel);
+  box-shadow: var(--shadow-panel);
+}
+
+.marketing-product-card.large {
+  grid-column: span 12;
+  min-height: 180px;
+  background:
+    radial-gradient(circle at 86% 16%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 18rem),
+    var(--panel);
+}
+
+.marketing-product-card span {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.marketing-product-card h3 {
+  margin-top: 12px;
+  font-family: var(--font-serif);
+  font-size: clamp(1.3rem, 2vw, 2.25rem);
+  font-weight: 500;
+}
+
+.product-copy .marketing-button {
+  margin-top: 22px;
+}

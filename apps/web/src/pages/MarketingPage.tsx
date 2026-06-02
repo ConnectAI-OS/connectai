@@ -572,6 +572,42 @@ export default function MarketingPage() {
         </div>
       </section>
 
+      <section className="marketing-band" id="product">
+        <div className="marketing-wrap marketing-product-grid">
+          <div className="marketing-product-stack">
+            <article className="marketing-product-card large marketing-motion-card">
+              <span>Signals</span>
+              <h3>One proposed external action in focus.</h3>
+              <p>
+                Evidence, draft, rationale, and owner controls are visible
+                without forcing a founder to manage a backlog.
+              </p>
+            </article>
+            <article className="marketing-product-card marketing-motion-card">
+              <span>Brain</span>
+              <h3>Learning waits for judgment.</h3>
+              <p>Accept or deny proposed changes before they become durable memory.</p>
+            </article>
+            <article className="marketing-product-card marketing-motion-card">
+              <span>Ledger</span>
+              <h3>Trust stays inspectable.</h3>
+              <p>Every action, outcome, and brain mutation has a founder-readable trail.</p>
+            </article>
+          </div>
+          <div className="marketing-section-head product-copy">
+            <span className="marketing-kicker">Product surface</span>
+            <h2>Not a dashboard to babysit. A governed work loop.</h2>
+            <p>
+              CoBrain should feel like a precise instrument: calm enough for daily
+              use, explicit enough for trust, and alive where the Brain improves.
+            </p>
+            <Link className="marketing-button primary large" to="/">
+              View Signals
+            </Link>
+          </div>
+        </div>
+      </section>
+
     </main>
   );
 }
