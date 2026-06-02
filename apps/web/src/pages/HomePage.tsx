@@ -886,16 +886,12 @@ function SourcePills({ sources }: { sources: SourceEvidence[] }) {
 
 function LearningFocus({
   diff,
-  onNext,
-  onPrevious,
   onEdit,
   position,
   total,
   updateDiff,
 }: {
   diff: LearningDiff;
-  onNext: () => void;
-  onPrevious: () => void;
   onEdit: (diff: LearningDiff) => void;
   position: number;
   total: number;
@@ -930,14 +926,6 @@ function LearningFocus({
       </p>
 
       <div className="learning-footer">
-        <div className="learning-switcher" aria-label="Learning navigation">
-          <button onClick={onPrevious} type="button">
-            Previous
-          </button>
-          <button onClick={onNext} type="button">
-            Next
-          </button>
-        </div>
         <div className="action-row">
           <button className="secondary-button" onClick={() => onEdit(diff)} type="button">
             Edit
@@ -1059,25 +1047,22 @@ function BrainView({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftLearning, setDraftLearning] = useState('');
-  const pending = diffs.filter((diff) => diff.state === 'pending');
   const [activeLearningId, setActiveLearningId] = useState<string | null>(null);
-  const learningItems = pending;
+  const [activeKnowledgeId, setActiveKnowledgeId] = useState(brainKnowledge[0]?.id ?? '');
+  const pending = diffs.filter((diff) => diff.state === 'pending');
+  const activeKnowledgeIndex = Math.max(
+    0,
+    brainKnowledge.findIndex((record) => record.id === activeKnowledgeId),
+  );
+  const activeKnowledge = brainKnowledge[activeKnowledgeIndex] ?? brainKnowledge[0];
+  const relatedLearningItems = pending.filter((diff) => diff.area === activeKnowledge?.area);
   const activeLearningIndex = Math.max(
     0,
-    learningItems.findIndex((diff) => diff.id === activeLearningId),
+    relatedLearningItems.findIndex((diff) => diff.id === activeLearningId),
   );
-  const activeLearning = learningItems[activeLearningIndex] ?? null;
-  const visibleKnowledge = brainKnowledge.slice(0, 3);
+  const activeLearning = relatedLearningItems[activeLearningIndex] ?? null;
   const editingDiff = editingId ? diffs.find((diff) => diff.id === editingId) : undefined;
   const proposedLabel = `${pending.length} proposed learning${pending.length === 1 ? '' : 's'}`;
-
-  function moveLearning(direction: 1 | -1) {
-    if (learningItems.length === 0) return;
-
-    const nextIndex =
-      (activeLearningIndex + direction + learningItems.length) % learningItems.length;
-    setActiveLearningId(learningItems[nextIndex].id);
-  }
 
   function openEdit(diff: LearningDiff) {
     setEditingId(diff.id);
@@ -1101,7 +1086,7 @@ function BrainView({
   }
 
   function updateDiff(id: string, state: LearningState) {
-    const remainingLearning = learningItems.find((diff) => diff.id !== id);
+    const remainingLearning = relatedLearningItems.find((diff) => diff.id !== id);
 
     setDiffs(diffs.map((diff) => (diff.id === id ? { ...diff, state } : diff)));
     setActiveLearningId(remainingLearning?.id ?? null);
@@ -1120,6 +1105,29 @@ function BrainView({
         <div className="progress-chip">{proposedLabel}</div>
       </div>
 
+      <div className="brain-record-picker" aria-label="Choose brain record">
+        {brainKnowledge.map((record) => {
+          const hasPendingLearning = pending.some((diff) => diff.area === record.area);
+
+          return (
+            <button
+              className={`${record.id === activeKnowledge?.id ? 'is-active' : ''} ${
+                hasPendingLearning ? 'has-learning' : ''
+              }`}
+              key={record.id}
+              onClick={() => {
+                setActiveKnowledgeId(record.id);
+                setActiveLearningId(null);
+              }}
+              type="button"
+            >
+              <span>{record.area}</span>
+              {record.title}
+            </button>
+          );
+        })}
+      </div>
+
       <div className="brain-split" aria-label="Brain learning and knowledge">
         <section className="work-surface brain-lane learning-lane">
           <div className="brain-lane-head">
@@ -1135,14 +1143,12 @@ function BrainView({
                 diff={activeLearning}
                 key={activeLearning.id}
                 onEdit={openEdit}
-                onNext={() => moveLearning(1)}
-                onPrevious={() => moveLearning(-1)}
                 position={activeLearningIndex + 1}
-                total={learningItems.length}
+                total={relatedLearningItems.length}
                 updateDiff={updateDiff}
               />
             ) : (
-              <div className="brain-empty-row">No proposed learnings need review.</div>
+              <div className="brain-empty-row">No proposed learning for this data bank item.</div>
             )}
           </div>
         </section>
@@ -1153,12 +1159,12 @@ function BrainView({
               <span className="surface-kicker">Knowledge</span>
               <h2>Accepted data bank</h2>
             </div>
-            <strong>{visibleKnowledge.length} records</strong>
+            <strong>{brainKnowledge.length} records</strong>
           </div>
-          <div className="brain-record-list">
-            {visibleKnowledge.map((record) => (
-              <BrainKnowledgeItem key={record.id} record={record} />
-            ))}
+          <div className="knowledge-browser">
+            {activeKnowledge ? (
+              <BrainKnowledgeItem key={activeKnowledge.id} record={activeKnowledge} />
+            ) : null}
           </div>
         </section>
       </div>
