@@ -255,6 +255,17 @@ const ollamaRunner: LLMRunner = async (params) => {
   }
   if (!response.ok) {
     const bodyText = await response.text().catch(() => "");
+    // 404 with a model-not-found body is the most common local-dev failure
+    // after "server down": the model has not been pulled. Surface the exact
+    // remediation (the model is in the body) rather than a generic 502.
+    if (response.status === 404 && /model/i.test(bodyText)) {
+      throw new OllamaUnreachableError(
+        ollamaBaseUrl(),
+        new Error(
+          `model "${params.modelId}" is not available. Run: ollama pull ${params.modelId}`,
+        ),
+      );
+    }
     throw new Error(
       `Ollama /api/chat returned HTTP ${response.status} ${response.statusText}: ${bodyText.slice(0, 300)}`,
     );
