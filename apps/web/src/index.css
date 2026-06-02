@@ -1895,22 +1895,6 @@ button:disabled {
   line-height: 1;
 }
 
-.marketing-inline-image {
-  display: inline-block;
-  width: clamp(58px, 7vw, 110px);
-  height: clamp(28px, 3.6vw, 44px);
-  margin: 0 0.18em;
-  border: 1px solid color-mix(in srgb, var(--gold) 34%, var(--line));
-  border-radius: var(--radius-full);
-  background:
-    linear-gradient(90deg, rgba(16, 20, 15, 0.2), rgba(16, 20, 15, 0.62)),
-    url("https://picsum.photos/seed/roman-formation/320/160");
-  background-position: center;
-  background-size: cover;
-  filter: grayscale(1) contrast(1.15) saturate(0.72);
-  transform: translateY(0.1em);
-}
-
 .marketing-section-head p,
 .marketing-price-card p {
   max-width: 620px;
@@ -2791,11 +2775,6 @@ button:disabled {
   .marketing-brain-visual {
     min-height: 490px;
     border-radius: 20px;
-  }
-
-  .marketing-inline-image {
-    width: 64px;
-    height: 28px;
   }
 
   .marketing-learning-step,
