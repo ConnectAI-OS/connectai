@@ -72,6 +72,11 @@ export interface EpisodeToPersist {
   readonly breadcrumb: LakeRecord["breadcrumb"];
   readonly occurredAt: Date | null;
   readonly participantsHash?: string;
+  // DERIVED thread metadata (M4): the most-recent-message direction + the message count, carried
+  // from the LakeRecord so persistEpisode can store them durably for the proffered-insight detectors.
+  // No raw subject / body / name (the connector already dropped raw). Both optional + additive.
+  readonly lastMessageDirection?: "INBOUND" | "OUTBOUND";
+  readonly messageCount?: number;
 }
 
 export interface IngestSummary {
@@ -190,6 +195,12 @@ export async function ingestGmailRecords(args: {
       occurredAt: record.occurredAt,
       ...(record.participantsHash
         ? { participantsHash: record.participantsHash }
+        : {}),
+      ...(record.lastMessageDirection
+        ? { lastMessageDirection: record.lastMessageDirection }
+        : {}),
+      ...(record.messageCount !== undefined
+        ? { messageCount: record.messageCount }
         : {}),
     });
     episodesWritten++;
@@ -342,6 +353,8 @@ export async function ingestGmailBrain(args: {
         breadcrumb: record.breadcrumb,
         occurredAt: record.occurredAt,
         ...(record.participantsHash ? { participantsHash: record.participantsHash } : {}),
+        ...(record.lastMessageDirection ? { lastMessageDirection: record.lastMessageDirection } : {}),
+        ...(record.messageCount !== undefined ? { messageCount: record.messageCount } : {}),
       });
       episodesWritten++;
 

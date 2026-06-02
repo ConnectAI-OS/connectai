@@ -20,6 +20,7 @@ import {
   BrainFactKind,
   BrainStatus,
   DerivedEntityKind,
+  EpisodeDirection,
   EpisodeKind,
   SummaryGranularity,
 } from "@cobrain/database";
@@ -45,13 +46,36 @@ export interface BrainSinksDeps {
 export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
   const { prisma, workspaceId, connectionId } = deps;
 
+  // DERIVED thread metadata (M4): the last-message direction + message count carried on the
+  // EpisodeToPersist. A direction enum + an integer (no body / subject / name), allowed durable
+  // (database.md section 3). Mapped to the Prisma EpisodeDirection enum.
+  const directionData = (episode: EpisodeToPersist) => ({
+    ...(episode.lastMessageDirection
+      ? { lastMessageDirection: EpisodeDirection[episode.lastMessageDirection] }
+      : {}),
+    ...(episode.messageCount !== undefined ? { messageCount: episode.messageCount } : {}),
+  });
+
   const persistEpisode = (episode: EpisodeToPersist): Promise<{ episodeId: string }> =>
     runWithWorkspace(workspaceId, async () => {
       const existing = await prisma.episode.findFirst({
         where: { workspaceId, provider: episode.provider, externalId: episode.externalId },
         select: { id: true },
       });
-      if (existing) return { episodeId: existing.id };
+      if (existing) {
+        // Re-sync of a known thread: refresh the derived direction/timing metadata so a NEW message
+        // advances lastMessageDirection / occurredAt / messageCount (and, in turn, the M4 detector's
+        // day-bucket dedupe key). Still no raw field; only the derived enum + count + timestamp.
+        await prisma.episode.updateMany({
+          where: { id: existing.id, workspaceId },
+          data: {
+            ...(episode.occurredAt ? { occurredAt: episode.occurredAt } : {}),
+            ...directionData(episode),
+            synthesizedAt: new Date(),
+          },
+        });
+        return { episodeId: existing.id };
+      }
       const created = await prisma.episode.create({
         data: {
           workspaceId,
@@ -64,6 +88,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           ...(episode.participantsHash
             ? { participantsHash: { hash: episode.participantsHash } }
             : {}),
+          ...directionData(episode),
           synthesizedAt: new Date(),
         },
         select: { id: true },

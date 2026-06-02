@@ -63,6 +63,16 @@ enum EpisodeKind {
   DOCUMENT
 }
 
+// Thread-level last-message direction (M4). DERIVED metadata: the direction (not a
+// body / subject / name) of the most-recent message in a thread Episode, durable so
+// the M4 deterministic detectors (unanswered-email / quiet-thread) can read it
+// without re-deriving from raw. INBOUND = the other party sent last; OUTBOUND = the
+// owner sent last. Allowed durable (database.md section 3: derived metadata, no PII).
+enum EpisodeDirection {
+  INBOUND
+  OUTBOUND
+}
+
 // Cold-start coverage marker (ERD 4.6; engineering.md ADR-7).
 enum CoverageState {
   RECENT_WINDOW
@@ -446,6 +456,12 @@ model Episode {
   rawRef          String?
   synthesizedAt   DateTime?
   coverageState   CoverageState @default(RECENT_WINDOW)
+  // M4 (additive, nullable): thread-level last-message DIRECTION + message COUNT,
+  // derived metadata for the proffered-insight detectors. lastMessageAt is NOT a new
+  // column: occurredAt already carries the most-recent-message timestamp for a thread
+  // Episode (see brain-sinks.persistEpisode). No raw subject/body/name is added.
+  lastMessageDirection EpisodeDirection?
+  messageCount    Int?
   createdAt       DateTime      @default(now())
 
   workspace   Workspace       @relation(fields: [workspaceId], references: [id])
@@ -664,6 +680,12 @@ model Insight {
   insightType       String
   relatedEntityId   String?
   citationSummaryId String?
+  // M4 (additive, nullable): the deterministic idempotency anchor for the scheduled
+  // insight pass. Folds {insightType, provider, externalId, day-bucket of last
+  // activity}; the @@unique below makes the pass upsert a DB-enforced no-op on the
+  // unchanged condition. Nullable so the legacy dev-self-test insight (no key) is
+  // unaffected and only M4's pass populates it (NULLs do not collide in the unique).
+  dedupeKey         String?
   createdAt         DateTime @default(now())
 
   workspace       Workspace        @relation(fields: [workspaceId], references: [id])
@@ -672,6 +694,7 @@ model Insight {
   proposedAction  ProposedAction?
   learningSignals LearningSignal[]
 
+  @@unique([workspaceId, dedupeKey])
   @@index([workspaceId])
   @@index([relatedEntityId])
 }

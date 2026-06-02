@@ -206,4 +206,33 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
   for (const emb of embeddings) {
     if (EMAIL_RE.test(emb.model)) fail(`Embedding.model (${emb.id})`, "contains an email address", emb.model);
   }
+
+  // 9. Insight.observation / rationale (M4 durable derived text). The proffered-insight cards are
+  //    derived templates; no raw body / subject / name / address may appear. insightType + dedupeKey
+  //    are scanned for an email too (the dedupeKey folds the breadcrumb externalId, which is allowed,
+  //    but never an address).
+  await assertNoForbiddenInsightFields(args);
+}
+
+/**
+ * Scan every Insight row the pass wrote for a workspace and throw on any forbidden field (M4;
+ * database.md section 2). Covers observation / rationale (derived text) + insightType + dedupeKey.
+ * Exported separately so the M4 privacy test can target just the Insight surface, and reused inside
+ * assertNoForbiddenDurableFields above so the M1 gate now also covers M4's rows.
+ */
+export async function assertNoForbiddenInsightFields(args: AssertArgs): Promise<void> {
+  const { prisma, workspaceId } = args;
+  const raw = args.raw ?? {};
+  const insights = await prisma.insight.findMany({
+    where: { workspaceId },
+    select: { id: true, observation: true, rationale: true, insightType: true, dedupeKey: true },
+  });
+  for (const ins of insights) {
+    scanDerivedText(`Insight.observation (${ins.id})`, ins.observation, raw);
+    scanDerivedText(`Insight.rationale (${ins.id})`, ins.rationale, raw);
+    if (EMAIL_RE.test(ins.insightType)) fail(`Insight.insightType (${ins.id})`, "contains an email address", ins.insightType);
+    if (ins.dedupeKey && EMAIL_RE.test(ins.dedupeKey)) {
+      fail(`Insight.dedupeKey (${ins.id})`, "contains an email address", ins.dedupeKey);
+    }
+  }
 }

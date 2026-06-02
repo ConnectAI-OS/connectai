@@ -14,6 +14,7 @@ import { createServer, type Server } from "node:http";
 import { prisma } from "@cobrain/database";
 import { createBoss, registerSchedules, type BossHandle } from "./pgboss.js";
 import { registerHandlers } from "./handlers.js";
+import { registerInsightHandlers } from "./insight-pass.js";
 import { releaseStaleLeases } from "./sync/claim.js";
 import { registerConnectionFreshnessTool } from "./sync/coverage.js";
 import { getReplica } from "./sync/registry.js";
@@ -52,6 +53,7 @@ async function main(): Promise<void> {
 
   const handle: BossHandle = await createBoss();
   registerHandlers(handle.boss, prisma);
+  registerInsightHandlers(handle.boss, prisma);
   await registerSchedules(handle.boss);
   registerConnectionFreshnessTool(prisma);
 

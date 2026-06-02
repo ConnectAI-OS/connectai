@@ -304,6 +304,26 @@ export class GmailConnector implements Connector {
         : (summary.transientParticipantLabels ?? []);
       const participantsHash = hashParticipants(rawParticipants);
 
+      // DERIVED thread metadata (M4): the direction of the MOST-RECENT message + the message count.
+      // Computed from the SAME transient per-message { direction, sentAt } that fed the synthesizer
+      // (synthesisInput), then the raw goes out of scope. The result is a direction enum + an integer,
+      // never a body / subject / name, so it is allowed durable (database rules section 3). The
+      // last message is the one with the greatest sentAt (ties / null sentAt fall back to thread
+      // order, last element). messageCount counts the messages the thread fetch returned.
+      const messageCount = synthesisInput.length;
+      let lastMessageDirection: "INBOUND" | "OUTBOUND" | undefined;
+      if (messageCount > 0) {
+        let latest = synthesisInput[0]!;
+        for (const m of synthesisInput) {
+          const mt = m.sentAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+          const lt = latest.sentAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+          // >= so a later equal-or-greater timestamp (and the natural thread order on ties) wins,
+          // landing on the last message in provider order when timestamps are absent / equal.
+          if (mt >= lt) latest = m;
+        }
+        lastMessageDirection = latest.direction;
+      }
+
       records.push({
         connectorId: GMAIL_CONNECTOR_ID,
         kind: "email.thread",
@@ -317,6 +337,8 @@ export class GmailConnector implements Connector {
         },
         occurredAt: summary.lastMessageAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(lastMessageDirection ? { lastMessageDirection } : {}),
+        ...(messageCount > 0 ? { messageCount } : {}),
       });
     }
 
