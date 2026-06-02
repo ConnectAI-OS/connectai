@@ -13,10 +13,14 @@ import { err, ok, type AppResult } from "./result.js";
 /**
  * The call kind, so the gate enforces the right ceiling:
  *   - 'synthesis': derive / synthesize calls, gated by dailySynthesisBudget.
+ *   - 'embedding': embedding calls (the dense-retrieval vector over derived
+ *     text). They are part of the derive cost, so they are gated by
+ *     dailySynthesisBudget alongside 'synthesis' (M1 decision: embeddings
+ *     count against the synthesis budget so the backfill circuit bounds them).
  *   - 'query':     intent-query answering, gated by tokenBudget only.
- * Both kinds are additionally subject to tokenBudget (total token spend).
+ * All kinds are additionally subject to tokenBudget (total token spend).
  */
-export type BudgetKind = "synthesis" | "query";
+export type BudgetKind = "synthesis" | "embedding" | "query";
 
 export const BUDGET_ERROR_CODE = "BUDGET_EXCEEDED";
 
@@ -111,8 +115,13 @@ export async function checkWorkspaceBudget(
 
   // dailySynthesisBudget gate: TODO. See the function doc. The counter
   // source is undefined at F3, so a configured ceiling of 0 is the only
-  // case we can honor today (0 = no synthesis permitted at all).
-  if (kind === "synthesis" && dailySynthesisBudget !== null && dailySynthesisBudget <= 0) {
+  // case we can honor today (0 = no synthesis permitted at all). Embeddings
+  // are a derive cost (M1) and share the synthesis ceiling.
+  if (
+    (kind === "synthesis" || kind === "embedding") &&
+    dailySynthesisBudget !== null &&
+    dailySynthesisBudget <= 0
+  ) {
     return err({
       code: BUDGET_ERROR_CODE,
       message: `workspace ${JSON.stringify(workspaceId)} dailySynthesisBudget is exhausted (${dailySynthesisBudget})`,

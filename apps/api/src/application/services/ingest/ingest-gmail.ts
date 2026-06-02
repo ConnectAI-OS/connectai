@@ -25,6 +25,9 @@
 import { z } from "zod";
 import { ok, type AppResult } from "@cobrain/result";
 import type { LakeRecord } from "@cobrain/connectors-core";
+import { synthesizeChunks, type ChunkToPersist } from "./chunk-synthesize.js";
+import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
+import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
 
 /** The inference dispatch surface this module depends on (a subset of dispatchLLMCall). */
 export type IngestDispatch = (input: {
@@ -34,6 +37,12 @@ export type IngestDispatch = (input: {
   kind: "synthesis" | "query";
   maxTokens: number;
 }) => Promise<AppResult<{ finalText: string }>>;
+
+/** The embedding surface this module depends on (a subset of @cobrain/inference embed()). */
+export type IngestEmbed = (input: {
+  workspaceId: string;
+  texts: readonly string[];
+}) => Promise<AppResult<{ vectors: number[][]; model: string; dimensions: number }>>;
 
 /** An extracted atomic fact (DERIVED statement + a brain fact kind + confidence). */
 export interface ExtractedFact {
@@ -224,4 +233,230 @@ export async function ingestGmailRecords(args: {
 /** Guard: an extractor result with no usable statement is rejected before persist. */
 export function isPersistableStatement(statement: string): boolean {
   return statement.trim().length > 0;
+}
+
+// ===========================================================================
+// M1: the FULL derive pipeline. ingestGmailRecords above is the flat-fact spike
+// floor (kept for its unit tests + the simple path). ingestGmailBrain below is
+// the generalized derive step: per record it produces the full derived brain
+// (Chunk + Embedding + bi-temporal BrainFact + DerivedEntity/EntityEdge +
+// Summary), all derived, all breadcrumbed, with EpisodeRaw written-then-dropped.
+//
+// All effects are INJECTED (the testability win): the read source, the dispatch
+// + embed inference fns, and per-stage persist sinks. The caller (the dev script
+// / the integration test) wires the DB + runWithWorkspace + the EpisodeRaw buffer.
+// ===========================================================================
+
+/** A chunk + its embedding vector, ready to persist together. */
+export interface ChunkWithEmbedding extends ChunkToPersist {
+  readonly breadcrumb: LakeRecord["breadcrumb"];
+  /** The embedding vector over derivedText. dimensions equals the catalog dim. */
+  readonly vector: number[];
+  readonly embeddingModel: string;
+}
+
+/** Per-record derive sinks. Each runs inside runWithWorkspace at the call site. */
+export interface BrainPersistSinks {
+  /** Persist the episode (thread unit) first; returns its durable id for FK linkage. */
+  persistEpisode: (episode: EpisodeToPersist) => Promise<{ episodeId: string }>;
+  /** Wrap the per-episode derive in the EpisodeRaw synthesize-and-discard buffer. */
+  withRawBuffer: <T>(
+    args: { episodeId: string; objectRef: string },
+    fn: () => Promise<T>,
+  ) => Promise<T>;
+  /**
+   * Delete the prior derived Chunk (and the cascaded Embedding) rows for an
+   * episode before re-deriving, so a re-ingest replaces chunks cleanly instead of
+   * accumulating duplicate Chunk+Embedding rows (each persistChunk mints a fresh
+   * chunkId, so insertEmbedding's ON CONFLICT(chunkId) would never fire on a
+   * re-run). Called ONCE per episode before the chunk loop.
+   */
+  clearEpisodeChunks: (args: { episodeId: string }) => Promise<void>;
+  /** Persist a derived chunk + its embedding vector. Returns the chunk id. */
+  persistChunk: (chunk: ChunkWithEmbedding & { episodeId: string }) => Promise<{ chunkId: string }>;
+  /** Persist (append-and-supersede) a resolved entity + its co-occurrence edge. */
+  persistEntity: (entity: EntityToPersist & { episodeId: string }) => Promise<void>;
+  /** Persist a fact via bi-temporal interval-splitting supersession. Returns whether a row was written. */
+  persistFact: (
+    fact: FactToPersist & { episodeId: string; validFrom: Date },
+  ) => Promise<{ written: boolean }>;
+  /** Persist the per-episode summary (granularity EPISODE). */
+  persistSummary: (summary: SummaryToPersist & { episodeId: string }) => Promise<void>;
+}
+
+export interface BrainIngestSummary {
+  readonly threadsRead: number;
+  readonly episodesWritten: number;
+  readonly chunksWritten: number;
+  readonly embeddingsWritten: number;
+  readonly entitiesWritten: number;
+  readonly factsExtracted: number;
+  readonly factsWritten: number;
+  readonly summariesWritten: number;
+  /** Records whose derive stage threw and were skipped (logged via onWarn, no-PII). */
+  readonly recordsSkipped: number;
+}
+
+/**
+ * The full derive pipeline. For each LakeRecord, in order:
+ *   episode -> raw buffer { chunks -> embeddings -> entities -> facts(supersede)
+ *   -> summary } -> drop raw.
+ * A per-record stage failure is logged via onWarn and the record is skipped (the
+ * remaining threads continue); a read failure is terminal.
+ */
+export async function ingestGmailBrain(args: {
+  workspaceId: string;
+  read: () => Promise<AppResult<LakeRecord[]>>;
+  dispatch: IngestDispatch;
+  embed: IngestEmbed;
+  validFrom?: Date;
+  sinks: BrainPersistSinks;
+  onWarn?: (message: string) => void;
+}): Promise<AppResult<BrainIngestSummary>> {
+  const onWarn = args.onWarn ?? (() => {});
+  const validFrom = args.validFrom ?? new Date();
+
+  const read = await args.read();
+  if (!read.ok) return read;
+
+  let episodesWritten = 0;
+  let chunksWritten = 0;
+  let embeddingsWritten = 0;
+  let entitiesWritten = 0;
+  let factsExtracted = 0;
+  let factsWritten = 0;
+  let summariesWritten = 0;
+  let recordsSkipped = 0;
+
+  for (const record of read.data) {
+    // PER-RECORD FAILURE ISOLATION: any throw from a sink (a DB error, a
+    // constraint violation, etc.) is caught here so one bad thread does not abort
+    // the whole run. We log a NO-PII warn (the breadcrumb provider/externalId
+    // only, never raw content), count the skip, and continue to the next record.
+    // The withRawBuffer finally still drops that record's EpisodeRaw buffer.
+    try {
+      // Episode first (durable anchor; chunks/facts/summaries FK to it).
+      const { episodeId } = await args.sinks.persistEpisode({
+        externalId: record.breadcrumb.externalId,
+        provider: record.breadcrumb.provider,
+        breadcrumb: record.breadcrumb,
+        occurredAt: record.occurredAt,
+        ...(record.participantsHash ? { participantsHash: record.participantsHash } : {}),
+      });
+      episodesWritten++;
+
+      // The objectRef is a NON-SENSITIVE lifecycle marker (breadcrumb ref), never
+      // a raw body. The raw payload was already discarded at the connector boundary.
+      const objectRef = record.breadcrumb.permalink ?? `${record.breadcrumb.provider}:${record.breadcrumb.externalId}`;
+
+      await args.sinks.withRawBuffer({ episodeId, objectRef }, async () => {
+        // --- Chunks + embeddings (over derived text only) ---
+        // Clear the prior derived chunks (and cascaded embeddings) for this episode
+        // FIRST, so a re-ingest replaces them cleanly instead of accumulating
+        // duplicate Chunk+Embedding rows (each persistChunk mints a fresh chunkId).
+        await args.sinks.clearEpisodeChunks({ episodeId });
+        const chunks = synthesizeChunks(record.derived);
+        let chunkIndex = 0;
+        for (const chunk of chunks) {
+          const ordinal = chunkIndex++;
+          const embedded = await args.embed({
+            workspaceId: args.workspaceId,
+            texts: [chunk.derivedText],
+          });
+          if (!embedded.ok) {
+            onWarn(
+              `embed failed for chunk ${ordinal} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
+            );
+            continue;
+          }
+          const vector = embedded.data.vectors[0];
+          if (!vector) {
+            onWarn(`embed returned no vector for chunk ${ordinal} of ${record.breadcrumb.externalId}`);
+            continue;
+          }
+          await args.sinks.persistChunk({
+            ...chunk,
+            breadcrumb: record.breadcrumb,
+            vector,
+            embeddingModel: embedded.data.model,
+            episodeId,
+          });
+          chunksWritten++;
+          embeddingsWritten++;
+        }
+
+        // --- Entity resolution (from the opaque participantsHash) ---
+        const entity = await resolveEntities({
+          workspaceId: args.workspaceId,
+          record,
+          dispatch: args.dispatch,
+          onWarn,
+        });
+        if (entity) {
+          await args.sinks.persistEntity({ ...entity, episodeId });
+          entitiesWritten++;
+        }
+
+        // --- Bi-temporal facts (interval-splitting supersession) ---
+        const llm = await args.dispatch({
+          workspaceId: args.workspaceId,
+          system: INGEST_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: buildUserMessage(record.derived) }],
+          kind: "synthesis",
+          maxTokens: 768,
+        });
+        if (llm.ok) {
+          const facts = parseExtractedFacts(llm.data.finalText);
+          factsExtracted += facts.length;
+          for (const fact of facts) {
+            const result = await args.sinks.persistFact({
+              ...fact,
+              factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement),
+              breadcrumb: record.breadcrumb,
+              occurredAt: record.occurredAt,
+              // valid-time = the episode's event time when known (so out-of-order
+              // backfill orders by event time, not ingest time), else the run floor.
+              validFrom: record.occurredAt ?? validFrom,
+              episodeId,
+            });
+            if (result.written) factsWritten++;
+          }
+        } else {
+          onWarn(
+            `fact extraction failed for thread ${record.breadcrumb.externalId}: ${llm.error.code}: ${llm.error.message}`,
+          );
+        }
+
+        // --- Summary (granularity EPISODE) ---
+        const summary = await synthesizeSummary({
+          workspaceId: args.workspaceId,
+          record,
+          dispatch: args.dispatch,
+          onWarn,
+        });
+        await args.sinks.persistSummary({ ...summary, episodeId });
+        summariesWritten++;
+      });
+    } catch (e) {
+      // NO-PII: only the breadcrumb provider/externalId + the error message reach
+      // the log. Never the derived text, never a raw body.
+      recordsSkipped++;
+      onWarn(
+        `derive stage failed for thread ${record.breadcrumb.provider}:${record.breadcrumb.externalId}; skipping record: ${(e as Error).message}`,
+      );
+      continue;
+    }
+  }
+
+  return ok({
+    threadsRead: read.data.length,
+    episodesWritten,
+    chunksWritten,
+    embeddingsWritten,
+    entitiesWritten,
+    factsExtracted,
+    factsWritten,
+    summariesWritten,
+    recordsSkipped,
+  });
 }

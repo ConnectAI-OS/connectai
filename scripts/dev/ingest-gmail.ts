@@ -27,12 +27,9 @@
 
 import { requireEnv } from "./load-env-local.js";
 import { buildServerConnectors } from "@cobrain/connections";
-import { dispatchLLMCall } from "@cobrain/inference";
-import {
-  ingestGmailRecords,
-  type FactToPersist,
-  type EpisodeToPersist,
-} from "../../apps/api/src/application/services/ingest/ingest-gmail.js";
+import { dispatchLLMCall, embed } from "@cobrain/inference";
+import { ingestGmailBrain } from "../../apps/api/src/application/services/ingest/ingest-gmail.js";
+import { buildBrainSinks } from "../../apps/api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../apps/api/src/application/services/ingest/gmail-synthesize.js";
 
 const WORKSPACE_ID = "wsp_seed_default";
@@ -55,8 +52,7 @@ function resolveThreadLimit(): number | undefined {
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
 
-  const { prisma, runWithWorkspace, BrainFactKind, BrainStatus, EpisodeKind } =
-    await import("@cobrain/database");
+  const { prisma, runWithWorkspace } = await import("@cobrain/database");
   const { readSecret } = await import("@cobrain/vault");
 
   // Resolve the READY Gmail ProviderAccount.
@@ -179,63 +175,18 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  // Persist sinks, workspace-scoped. Episode upsert is keyed on the natural
-  // (workspaceId, provider, externalId) so a re-run does not duplicate threads.
-  const persistEpisode = (episode: EpisodeToPersist): Promise<void> =>
-    runWithWorkspace(WORKSPACE_ID, async () => {
-      const existing = await prisma.episode.findFirst({
-        where: {
-          workspaceId: WORKSPACE_ID,
-          provider: episode.provider,
-          externalId: episode.externalId,
-        },
-        select: { id: true },
-      });
-      if (existing) return;
-      await prisma.episode.create({
-        data: {
-          workspaceId: WORKSPACE_ID,
-          connectionId: brainConnectionId,
-          provider: episode.provider,
-          externalId: episode.externalId,
-          kind: EpisodeKind.EMAIL_THREAD,
-          occurredAt: episode.occurredAt ?? new Date(),
-          breadcrumb: episode.breadcrumb,
-          ...(episode.participantsHash
-            ? { participantsHash: { hash: episode.participantsHash } }
-            : {}),
-          synthesizedAt: new Date(),
-        },
-      });
-    });
+  // The full derive sinks: episode -> raw buffer -> chunks -> embeddings ->
+  // entities -> facts(bi-temporal supersession) -> summary -> drop raw. All
+  // writes are workspace-scoped (runWithWorkspace) and the embedding write
+  // hand-scopes workspaceId in raw SQL. Wired via the shared brain-sinks builder
+  // so the dev script and the integration test exercise the SAME durable path.
+  const sinks = buildBrainSinks({
+    prisma,
+    workspaceId: WORKSPACE_ID,
+    connectionId: brainConnectionId,
+  });
 
-  const persistFact = (
-    fact: FactToPersist,
-  ): Promise<{ written: boolean }> =>
-    runWithWorkspace(WORKSPACE_ID, async () => {
-      // Idempotent-ish: skip if a fact with this (workspace, factKey) already exists.
-      const existing = await prisma.brainFact.findFirst({
-        where: { workspaceId: WORKSPACE_ID, factKey: fact.factKey },
-        select: { id: true },
-      });
-      if (existing) return { written: false };
-      await prisma.brainFact.create({
-        data: {
-          workspaceId: WORKSPACE_ID,
-          factKey: fact.factKey,
-          kind: BrainFactKind[fact.kind],
-          statement: fact.statement,
-          confidence: fact.confidence,
-          validFrom: VALID_FROM,
-          validTo: null,
-          status: BrainStatus.APPROVED,
-          breadcrumb: fact.breadcrumb,
-        },
-      });
-      return { written: true };
-    });
-
-  const result = await ingestGmailRecords({
+  const result = await ingestGmailBrain({
     workspaceId: WORKSPACE_ID,
     read: () =>
       built.data.gmail.read({
@@ -251,8 +202,10 @@ async function main(): Promise<void> {
         kind: input.kind,
         maxTokens: input.maxTokens,
       }),
-    persistEpisode,
-    persistFact,
+    embed: (input) =>
+      embed({ workspaceId: input.workspaceId, texts: input.texts }),
+    validFrom: VALID_FROM,
+    sinks,
     onWarn: (m) => console.warn(`[ingest-gmail] WARN ${m}`),
   });
 
