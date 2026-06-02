@@ -59,3 +59,11 @@ export async function answerQuestion(body: { "question": string; }, options: Api
   });
 }
 
+export async function listConnections(options: ApiCallOptions = {}): Promise<ApiTypes.Connections> {
+  return apiRequest<ApiTypes.Connections>(`/connections`, {
+    method: "GET",
+    authRequired: false,
+    signal: options.signal
+  });
+}
+

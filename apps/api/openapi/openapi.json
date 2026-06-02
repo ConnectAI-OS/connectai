@@ -152,14 +152,128 @@
               ]
             }
           },
-          "factsConsidered": {
-            "type": "integer"
+          "freshness": {
+            "type": "object",
+            "properties": {
+              "label": {
+                "type": "string"
+              },
+              "pending": {
+                "type": "boolean"
+              },
+              "asOfClock": {
+                "type": "string"
+              },
+              "perSource": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "provider": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "lastSyncedAt": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "actionRequired": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "provider",
+                    "status",
+                    "lastSyncedAt",
+                    "actionRequired"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "label",
+              "pending",
+              "asOfClock",
+              "perSource"
+            ]
+          },
+          "coverage": {
+            "type": "object",
+            "properties": {
+              "earliestCovered": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "backfilling": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "earliestCovered",
+              "backfilling"
+            ]
+          },
+          "declined": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "no-grounding",
+              "coverage-limit",
+              "stale",
+              "ambiguous"
+            ]
           }
         },
         "required": [
           "answer",
           "citations",
-          "factsConsidered"
+          "freshness",
+          "coverage",
+          "declined"
+        ]
+      },
+      "Connections": {
+        "type": "object",
+        "properties": {
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string",
+                  "enum": [
+                    "GMAIL",
+                    "GOOGLE_CALENDAR"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "NOT_CONNECTED",
+                    "PENDING",
+                    "READY",
+                    "ACTION_REQUIRED"
+                  ]
+                }
+              },
+              "required": [
+                "provider",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "connections"
         ]
       }
     },
@@ -514,6 +628,52 @@
           },
           "500": {
             "description": "Retrieval or inference failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections": {
+      "get": {
+        "operationId": "listConnections",
+        "tags": [
+          "connections"
+        ],
+        "summary": "List the workspace's provider connections (provider + status only)",
+        "responses": {
+          "200": {
+            "description": "The provider connections for the session's workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Connections"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {

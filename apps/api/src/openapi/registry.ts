@@ -412,6 +412,61 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Connections (M5a): the read-only connection-status surface. GET /connections
+// lists the workspace's ProviderConnection rows so the UI can render which
+// providers are connected (and at what status). authRequired:true; session-
+// scoped (workspaceId resolved from the verified session, SR-1, never input).
+//
+// PRIVACY (BINDING, database.md section 2): the payload exposes the PROVIDER
+// and the connection STATUS only. NO mailbox email address, NO display name.
+// The accountLabel column in the DB embeds the mailbox (e.g. "Gmail - x@y.com"),
+// so it is DELIBERATELY NOT returned here. M5a ships the minimal shape; M5b adds
+// lastSyncedAt + freshness (still non-raw, non-PII).
+// ---------------------------------------------------------------------------
+
+export const ConnectionItemSchema = z.object({
+  // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+  // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
+  // ACTION_REQUIRED). Non-PII metadata only.
+  status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
+});
+
+export const ConnectionsDataSchema = registry.register(
+  "Connections",
+  z.object({
+    connections: z.array(ConnectionItemSchema),
+  }),
+);
+
+export const GetConnectionsSchema = {
+  response: ConnectionsDataSchema,
+} satisfies RouteSchema;
+export type GetConnectionsSchema = typeof GetConnectionsSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/connections",
+  operationId: "listConnections",
+  tags: ["connections"],
+  summary: "List the workspace's provider connections (provider + status only)",
+  responses: {
+    200: {
+      description: "The provider connections for the session's workspace",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectionsDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);
