@@ -28,5 +28,13 @@ export type {
 
 export { hashParticipants } from "./privacy.js";
 
-export { buildServerConnectors } from "./server-connectors.js";
+export {
+  buildServerConnectors,
+  assertSharedGoogleOAuthClient,
+} from "./server-connectors.js";
 export type { ServerConnectorsResult } from "./server-connectors.js";
+
+export {
+  normalizeGrantedScopes,
+  refreshProbeToStatus,
+} from "./connector-helpers.js";

@@ -21,10 +21,29 @@ import type {
   ConnectorAction,
 } from "@cobrain/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import {
+  normalizeGrantedScopes,
+  refreshProbeToStatus,
+} from "./connector-helpers.js";
 import type { CalendarTransport } from "./calendar/transport.js";
 
 const CALENDAR_CONNECTOR_ID = "google-calendar";
 const CALENDAR_PROVIDER = "GOOGLE_CALENDAR";
+
+// Defensive cap on the events.list pagination loop. Each page is up to maxResults=250 events, so 40
+// pages is ~10k events for one window: far past any sane sync, but a hard stop against a provider
+// returning an endless nextPageToken cycle.
+const MAX_CALENDAR_LIST_PAGES = 40;
+
+// True when an ISO-8601 dateTime carries an explicit UTC designator (`Z`) or a numeric offset
+// (+hh:mm / -hh:mm). Calendar v3 requires an accompanying timeZone only for the offset-less,
+// wall-clock form; this detects whether that requirement applies. The leading 'T' anchors the match
+// to the time portion so a date-only "2026-06-15" is not mistaken for an offset.
+function hasUtcOffset(dateTime: string): boolean {
+  return /T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})$/.test(
+    dateTime,
+  );
+}
 
 export const GOOGLE_CALENDAR_CONNECTOR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.readonly",
@@ -38,9 +57,14 @@ export type CalendarReadRepository = {
   }): Promise<AppResult<string>>;
 };
 
-// A pluggable synthesizer over the transient raw event fields (title + description). Default emits a
-// non-verbatim derived line so even the fallback path cannot leak the raw description. The real
-// summarizer is wired when F6 lands.
+// A pluggable synthesizer over the transient raw event fields (title + description).
+//
+// CONTRACT (database rules section 2, BINDING): the returned string MUST be non-verbatim. It must
+// NOT echo the raw title/summary, the raw description/notes body, any attendee email address, or any
+// attendee display name. The connector TRUSTS this output: it places the returned string straight
+// into the durable LakeRecord.derived with no further redaction, so any leak here becomes a durable
+// privacy violation. The default synthesizer below is deliberately body-free; F6's real summarizer
+// is responsible for ENFORCING this non-verbatim guarantee at the durable boundary.
 export type CalendarSynthesize = (input: {
   title: string;
   description: string;
@@ -111,11 +135,10 @@ export class CalendarConnector implements Connector {
       provider: CALENDAR_PROVIDER,
       reads: ["calendar.event"],
       actions: ["calendar.event.create"],
-      scopes: this.deps.grantedScopes
-        ? [...(typeof this.deps.grantedScopes === "string"
-            ? this.deps.grantedScopes.split(/\s+/).filter(Boolean)
-            : this.deps.grantedScopes)]
-        : [...GOOGLE_CALENDAR_CONNECTOR_SCOPES],
+      scopes: normalizeGrantedScopes(
+        this.deps.grantedScopes,
+        GOOGLE_CALENDAR_CONNECTOR_SCOPES,
+      ),
     };
   }
 
@@ -138,30 +161,47 @@ export class CalendarConnector implements Connector {
     if (!accessToken.ok) return accessToken;
 
     const calendarId = query.calendarId ?? "primary";
-    const response = await this.deps.transport.listEvents({
-      accessToken: accessToken.data,
-      calendarId,
-      timeMin: query.timeMin,
-      timeMax: query.timeMax,
-    });
-    if (!response.ok) {
-      return err({
-        code: "CALENDAR_LIST_FAILED",
-        message: `Calendar events.list returned ${response.status}`,
-        statusHint: response.status === 401 ? 412 : 502,
-      });
-    }
-    if (!response.data || typeof response.data !== "object") {
-      return err({
-        code: "CALENDAR_LIST_RESPONSE_MALFORMED",
-        message: "Calendar events.list returned malformed data",
-        statusHint: 502,
-      });
-    }
 
-    const items = Array.isArray((response.data as { items?: unknown }).items)
-      ? (response.data as { items: unknown[] }).items
-      : [];
+    // Drain ALL pages: events.list returns nextPageToken when more events exist past this page.
+    // Without looping, every event past page 1 is silently dropped. Accumulate items across pages and
+    // stop when nextPageToken is absent (or the defensive page cap trips).
+    const items: unknown[] = [];
+    let pageToken: string | undefined;
+    let page = 0;
+    do {
+      const response = await this.deps.transport.listEvents({
+        accessToken: accessToken.data,
+        calendarId,
+        timeMin: query.timeMin,
+        timeMax: query.timeMax,
+        ...(pageToken ? { pageToken } : {}),
+      });
+      if (!response.ok) {
+        return err({
+          code: "CALENDAR_LIST_FAILED",
+          message: `Calendar events.list returned ${response.status}`,
+          statusHint: response.status === 401 ? 412 : 502,
+        });
+      }
+      if (!response.data || typeof response.data !== "object") {
+        return err({
+          code: "CALENDAR_LIST_RESPONSE_MALFORMED",
+          message: "Calendar events.list returned malformed data",
+          statusHint: 502,
+        });
+      }
+      const data = response.data as {
+        items?: unknown;
+        nextPageToken?: unknown;
+      };
+      if (Array.isArray(data.items)) items.push(...data.items);
+      pageToken =
+        typeof data.nextPageToken === "string" && data.nextPageToken.length > 0
+          ? data.nextPageToken
+          : undefined;
+      page += 1;
+    } while (pageToken && page < MAX_CALENDAR_LIST_PAGES);
+
     const synthesize = this.deps.synthesize ?? defaultSynthesize;
     const records: LakeRecord[] = [];
 
@@ -171,8 +211,14 @@ export class CalendarConnector implements Connector {
       const eventId = stringField(event, "id");
       if (!eventId) continue;
 
+      // With singleEvents=true the API materializes cancelled occurrences as `status: 'cancelled'`
+      // tombstones (typically no summary/start). They are not real events; emitting them would
+      // create ghost LakeRecords. Skip them, and skip a confirmed event with no start (malformed).
+      if (stringField(event, "status") === "cancelled") continue;
+
       const start = eventTimestamp(event["start"]);
       const end = eventTimestamp(event["end"]);
+      if (!start) continue;
       // RAW provider fields: title + description are consumed only by the synthesizer here, then
       // discarded. They never reach the LakeRecord.
       const rawTitle = stringField(event, "summary");
@@ -225,6 +271,40 @@ export class CalendarConnector implements Connector {
       });
     }
 
+    // start < end (strict). A zero-length or inverted window is a caller bug; reject it before the
+    // network round-trip instead of letting the API return an opaque 400.
+    const startMs = Date.parse(action.start);
+    const endMs = Date.parse(action.end);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+      return err({
+        code: "CALENDAR_EVENT_TIME_INVALID",
+        message: "Event start and end must be valid ISO-8601 timestamps",
+        statusHint: 400,
+      });
+    }
+    if (startMs >= endMs) {
+      return err({
+        code: "CALENDAR_EVENT_TIME_RANGE_INVALID",
+        message: "Event start must be strictly before end",
+        statusHint: 400,
+      });
+    }
+
+    // Calendar v3 rejects a wall-clock dateTime that has no UTC `Z` / numeric offset unless a
+    // timeZone accompanies it. When the caller supplies a timeZone we attach it to both endpoints;
+    // when they do not AND the dateTime is offset-less, we fail with a clear error rather than let
+    // the API 400. An offset-bearing dateTime needs no timeZone (the offset fully resolves it).
+    const startOffsetless = !hasUtcOffset(action.start);
+    const endOffsetless = !hasUtcOffset(action.end);
+    if (!action.timeZone && (startOffsetless || endOffsetless)) {
+      return err({
+        code: "CALENDAR_EVENT_TIMEZONE_REQUIRED",
+        message:
+          "start/end have no UTC offset; supply a timeZone (IANA, e.g. 'America/New_York') or use an offset-bearing / 'Z' dateTime",
+        statusHint: 400,
+      });
+    }
+
     const accessToken = await this.deps.repository.getAccountAccessToken({
       workspaceId: action.workspaceId,
       providerAccountId: action.providerAccountId,
@@ -233,8 +313,14 @@ export class CalendarConnector implements Connector {
 
     const event: Record<string, unknown> = {
       summary: action.summary,
-      start: { dateTime: action.start },
-      end: { dateTime: action.end },
+      start: {
+        dateTime: action.start,
+        ...(action.timeZone ? { timeZone: action.timeZone } : {}),
+      },
+      end: {
+        dateTime: action.end,
+        ...(action.timeZone ? { timeZone: action.timeZone } : {}),
+      },
     };
     if (action.description) event["description"] = action.description;
     if (action.attendees && action.attendees.length > 0) {
@@ -261,11 +347,6 @@ export class CalendarConnector implements Connector {
 
   async healthCheck(): Promise<AppResult<ConnectionStatus>> {
     if (!this.deps.refreshProbe) return notIntegrated("Calendar health check");
-    const refreshed = await this.deps.refreshProbe();
-    if (refreshed.ok) return ok({ state: "HEALTHY" });
-    return ok({
-      state: "ACTION_REQUIRED",
-      reason: `Calendar token refresh failed (${refreshed.error.code}); re-authorize the connection.`,
-    });
+    return refreshProbeToStatus(this.deps.refreshProbe, "Calendar");
   }
 }

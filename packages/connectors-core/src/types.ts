@@ -61,6 +61,11 @@ export interface ActionOutcome {
 
 // read() input. Discriminated by `kind` so a connector can validate the request against
 // capabilities().reads. Carries the workspace + account scope plus per-kind params.
+//
+// Pagination is INTERNAL to connectors at v1: a connector fully drains the provider's pages and
+// returns the complete LakeRecord[] for the requested window. An optional caller-facing `limit` /
+// `cursor` may be added here later if the loop needs to page results itself; it is intentionally
+// absent in v1 so callers never have to drive provider pagination.
 export type ReadQuery =
   | {
       kind: "email.thread";
@@ -102,9 +107,13 @@ export type ConnectorAction =
       calendarId?: string;
       summary: string;
       description?: string;
-      // ISO-8601 start / end.
+      // ISO-8601 start / end. Calendar v3 requires an IANA timeZone alongside a wall-clock dateTime
+      // that has no UTC `Z` / numeric offset; supply `timeZone` in that case (the connector rejects
+      // an offset-less dateTime without one).
       start: string;
       end: string;
+      // Optional IANA time zone (e.g. 'America/New_York') applied to both start and end.
+      timeZone?: string;
       attendees?: string[];
     };
 

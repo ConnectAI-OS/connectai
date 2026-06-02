@@ -21,6 +21,9 @@ export type CalendarTransport = {
     calendarId: string;
     timeMin?: string;
     timeMax?: string;
+    // Opaque continuation token from a prior page's nextPageToken. Omitted on the first page; the
+    // connector loops, passing this back, until the response carries no nextPageToken.
+    pageToken?: string;
   }): Promise<CalendarTransportResponse>;
   insertEvent(input: {
     accessToken: string;
@@ -40,14 +43,18 @@ export function createCalendarTransport(
   fetcher: typeof fetch = fetch,
 ): CalendarTransport {
   return {
-    async listEvents({ accessToken, calendarId, timeMin, timeMax }) {
+    async listEvents({ accessToken, calendarId, timeMin, timeMax, pageToken }) {
       const url = new URL(
         `${calendarBaseUrl()}/calendars/${encodeURIComponent(calendarId)}/events`,
       );
       url.searchParams.set("singleEvents", "true");
       url.searchParams.set("orderBy", "startTime");
+      // Bound the per-page size explicitly (the API default is small) so the connector's pagination
+      // loop fetches predictable pages instead of relying on the server default.
+      url.searchParams.set("maxResults", "250");
       if (timeMin) url.searchParams.set("timeMin", timeMin);
       if (timeMax) url.searchParams.set("timeMax", timeMax);
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
       const response = await fetcher(url.toString(), {
         method: "GET",
         headers: {

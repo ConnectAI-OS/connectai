@@ -22,6 +22,7 @@ import {
   type Connector,
 } from "@cobrain/connectors-core";
 import { refreshGoogleAccessToken } from "../oauth/refresh.js";
+import { OAUTH_CONFIG } from "../oauth/platforms.js";
 import { sendGmailMessage } from "../oauth/transport.js";
 import { GmailConnector, type GmailSendFn } from "./gmail-connector.js";
 import { CalendarConnector } from "./calendar-connector.js";
@@ -249,6 +250,31 @@ export type ServerConnectorsResult = {
   calendar: Connector;
 };
 
+// LOAD-BEARING INVARIANT (if-3): buildServerConnectors resolves ONE ProviderAccount row and wires
+// both the Gmail and Calendar connectors from it. The Calendar refresh derives its provider from
+// that single row, so a GMAIL-provider account refreshes Calendar tokens through the *gmail* OAuth
+// config. That is only correct because the gmail and google-calendar platform configs share one
+// Google OAuth client: same token URL and same client id/secret env vars (a single consent covers
+// both surfaces, platforms.ts). This asserts that invariant at wire time so a future per-provider
+// divergence (a distinct Calendar token URL or client) fails LOUDLY here instead of silently
+// refreshing Calendar against the wrong provider. A connectors-core test pins the same assumption.
+export function assertSharedGoogleOAuthClient(): void {
+  const gmail = OAUTH_CONFIG.gmail;
+  const calendar = OAUTH_CONFIG["google-calendar"];
+  const sameClient =
+    gmail.tokenUrl === calendar.tokenUrl &&
+    gmail.clientIdEnv === calendar.clientIdEnv &&
+    gmail.clientSecretEnv === calendar.clientSecretEnv &&
+    gmail.tokenUrlEnv === calendar.tokenUrlEnv;
+  if (!sameClient) {
+    throw new Error(
+      "Gmail and Calendar OAuth configs no longer share one Google client (token URL / client id / client secret diverged). " +
+        "buildServerConnectors refreshes both connectors from a single resolved account and relies on this shared client; " +
+        "wire an explicit per-connector provider before allowing them to diverge.",
+    );
+  }
+}
+
 // Assemble + register both connectors for a workspace account. The same Google credential drives
 // both surfaces (one consent covers Gmail + Calendar), so this resolves the account once and wires
 // both. Pass an existing registry to register into it, or omit to get a fresh one.
@@ -258,6 +284,9 @@ export async function buildServerConnectors(args: {
   registry?: ConnectorRegistry;
   fetcher?: typeof fetch;
 }): Promise<AppResult<ServerConnectorsResult>> {
+  // Fail loudly if the shared-Google-client invariant the dual-wire relies on ever breaks (if-3).
+  assertSharedGoogleOAuthClient();
+
   const fetcher = args.fetcher ?? fetch;
   const resolved = await resolveAccountSecret({
     workspaceId: args.workspaceId,

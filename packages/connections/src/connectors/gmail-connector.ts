@@ -45,6 +45,10 @@ import {
   type GmailReplyRepository,
 } from "../gmail/send.js";
 import { hashParticipants } from "./privacy.js";
+import {
+  normalizeGrantedScopes,
+  refreshProbeToStatus,
+} from "./connector-helpers.js";
 
 const GMAIL_CONNECTOR_ID = "gmail";
 const GMAIL_PROVIDER = "GMAIL";
@@ -126,11 +130,10 @@ export class GmailConnector implements Connector {
       provider: GMAIL_PROVIDER,
       reads: ["email.thread"],
       actions: ["email.send"],
-      scopes: this.deps.grantedScopes
-        ? [...(typeof this.deps.grantedScopes === "string"
-            ? this.deps.grantedScopes.split(/\s+/).filter(Boolean)
-            : this.deps.grantedScopes)]
-        : [...GMAIL_OMNICHANNEL_SCOPES],
+      scopes: normalizeGrantedScopes(
+        this.deps.grantedScopes,
+        GMAIL_OMNICHANNEL_SCOPES,
+      ),
     };
   }
 
@@ -196,7 +199,9 @@ export class GmailConnector implements Connector {
         breadcrumb: {
           provider: GMAIL_PROVIDER,
           externalId: summary.externalConversationId,
-          permalink: `https://mail.google.com/mail/u/0/#all/${summary.externalConversationId}`,
+          // URL-encode the interpolated id, matching the transport's encoding discipline (the id is
+          // provider-controlled text, so never interpolate it raw into a URL).
+          permalink: `https://mail.google.com/mail/u/0/#all/${encodeURIComponent(summary.externalConversationId)}`,
         },
         occurredAt: summary.lastMessageAt,
         ...(participantsHash ? { participantsHash } : {}),
@@ -267,14 +272,8 @@ export class GmailConnector implements Connector {
 
     if (!this.deps.refreshProbe) return notIntegrated("Gmail health check");
 
-    const refreshed = await this.deps.refreshProbe();
-    if (refreshed.ok) return ok({ state: "HEALTHY" });
-
-    // A refresh failure is the canonical re-auth signal (expired / revoked / invalid_grant). Map it
-    // to ACTION_REQUIRED, not a thrown error and not ERROR: the owner must re-authorize.
-    return ok({
-      state: "ACTION_REQUIRED",
-      reason: `Gmail token refresh failed (${refreshed.error.code}); re-authorize the connection.`,
-    });
+    // A refresh failure is the canonical re-auth signal (expired / revoked / invalid_grant), mapped
+    // to ACTION_REQUIRED (not a thrown error, not ERROR): the owner must re-authorize.
+    return refreshProbeToStatus(this.deps.refreshProbe, "Gmail");
   }
 }

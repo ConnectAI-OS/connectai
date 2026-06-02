@@ -83,6 +83,110 @@ describe("CalendarConnector.read (privacy)", () => {
   });
 });
 
+describe("CalendarConnector.read (pagination)", () => {
+  it("loops over nextPageToken and collects events from ALL pages", async () => {
+    // Page 1 returns a nextPageToken; page 2 omits it. Both events must surface as LakeRecords.
+    const listEvents = vi.fn(async (input: { pageToken?: string }) => {
+      if (!input.pageToken) {
+        return {
+          ok: true,
+          status: 200,
+          data: {
+            nextPageToken: "PAGE-2-TOKEN",
+            items: [
+              {
+                id: "evt-page1",
+                summary: "Page one event",
+                start: { dateTime: "2026-06-10T15:00:00Z" },
+                end: { dateTime: "2026-06-10T16:00:00Z" },
+              },
+            ],
+          },
+        };
+      }
+      expect(input.pageToken).toBe("PAGE-2-TOKEN");
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-page2",
+              summary: "Page two event",
+              start: { dateTime: "2026-06-20T15:00:00Z" },
+              end: { dateTime: "2026-06-20T16:00:00Z" },
+            },
+          ],
+        },
+      };
+    });
+    const transport: CalendarTransport = {
+      listEvents,
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(listEvents).toHaveBeenCalledTimes(2);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const ids = result.data.map((r) => r.breadcrumb.externalId).sort();
+    expect(ids).toEqual(["evt-page1", "evt-page2"]);
+  });
+});
+
+describe("CalendarConnector.read (cancelled / malformed)", () => {
+  it("does NOT emit a cancelled occurrence as a record", async () => {
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-confirmed",
+              status: "confirmed",
+              summary: "Real event",
+              start: { dateTime: "2026-06-10T15:00:00Z" },
+              end: { dateTime: "2026-06-10T16:00:00Z" },
+            },
+            // Cancelled single-event occurrence: a tombstone with no summary/start.
+            { id: "evt-cancelled", status: "cancelled" },
+            // Malformed confirmed event with no start.
+            { id: "evt-no-start", status: "confirmed", summary: "Missing start" },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const ids = result.data.map((r) => r.breadcrumb.externalId);
+    expect(ids).toEqual(["evt-confirmed"]);
+    expect(ids).not.toContain("evt-cancelled");
+    expect(ids).not.toContain("evt-no-start");
+  });
+});
+
 describe("CalendarConnector.act", () => {
   it("inserts an event and returns a SUBMITTED ActionOutcome", async () => {
     const insertEvent = vi.fn(async () => ({
@@ -115,6 +219,101 @@ describe("CalendarConnector.act", () => {
       expect(result.data.status).toBe("SUBMITTED");
       expect(result.data.externalId).toBe("evt-NEW-001");
     }
+  });
+
+  it("sends an offset-less dateTime with the supplied timeZone on start and end", async () => {
+    const insertEvent = vi.fn(async (input: { event: Record<string, unknown> }) => {
+      void input;
+      return { ok: true, status: 200, data: { id: "evt-TZ-001" } };
+    });
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Local kickoff",
+      // No 'Z' / offset: requires a timeZone.
+      start: "2026-07-01T09:00:00",
+      end: "2026-07-01T10:00:00",
+      timeZone: "America/New_York",
+    });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data.status).toBe("SUBMITTED");
+    expect(insertEvent).toHaveBeenCalledTimes(1);
+    const passed = insertEvent.mock.calls[0]![0] as {
+      event: { start: Record<string, unknown>; end: Record<string, unknown> };
+    };
+    expect(passed.event.start).toEqual({
+      dateTime: "2026-07-01T09:00:00",
+      timeZone: "America/New_York",
+    });
+    expect(passed.event.end).toEqual({
+      dateTime: "2026-07-01T10:00:00",
+      timeZone: "America/New_York",
+    });
+  });
+
+  it("rejects an offset-less dateTime when no timeZone is supplied (no network call)", async () => {
+    const insertEvent = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Ambiguous",
+      start: "2026-07-01T09:00:00",
+      end: "2026-07-01T10:00:00",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("CALENDAR_EVENT_TIMEZONE_REQUIRED");
+    }
+    expect(insertEvent).not.toHaveBeenCalled();
+  });
+
+  it("rejects start >= end before any network call", async () => {
+    const insertEvent = vi.fn(async () => ({ ok: true, status: 200, data: {} }));
+    const transport: CalendarTransport = {
+      listEvents: async () => ({ ok: true, status: 200, data: { items: [] } }),
+      insertEvent,
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.act({
+      kind: "calendar.event.create",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+      summary: "Inverted",
+      start: "2026-07-01T16:00:00Z",
+      end: "2026-07-01T15:00:00Z",
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("CALENDAR_EVENT_TIME_RANGE_INVALID");
+    }
+    expect(insertEvent).not.toHaveBeenCalled();
   });
 
   it("returns FAILED (not a thrown error) when the transport rejects", async () => {
