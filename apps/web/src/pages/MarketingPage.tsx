@@ -63,6 +63,7 @@ const loopLayers = [
     facts: ["Decision", "Ledger", "Learning diff"],
   },
 ];
+const loopScrollBreakpoints = [0, 0.15, 0.3, 0.45, 0.62];
 const productStages = [
   {
     label: "Signals",
@@ -196,6 +197,7 @@ function MarketingIcon({
 export default function MarketingPage() {
   const [theme, setTheme] = useState<MarketingTheme>("dark");
   const [activeLoopIndex, setActiveLoopIndex] = useState(0);
+  const marketingPageRef = useRef<HTMLElement | null>(null);
   const scrollLoopIndexRef = useRef(0);
   const mark = theme === "dark" ? darkMark : lightMark;
 
@@ -211,13 +213,16 @@ export default function MarketingPage() {
 
   useGSAP(
     () => {
+      const marketingPage = marketingPageRef.current;
+      if (!marketingPage) return;
+
       const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       let lastLoopIndex = scrollLoopIndexRef.current;
       const updateLoopFromProgress = (progress: number) => {
-        const nextIndex = Math.min(
-          loopLayers.length - 1,
-          Math.max(0, Math.round(progress * (loopLayers.length - 1))),
-        );
+        let nextIndex = 0;
+        loopScrollBreakpoints.forEach((breakpoint, index) => {
+          if (progress >= breakpoint) nextIndex = index;
+        });
 
         if (nextIndex !== lastLoopIndex) {
           lastLoopIndex = nextIndex;
@@ -230,8 +235,8 @@ export default function MarketingPage() {
 
       ScrollTrigger.create({
         trigger: ".marketing-loop-section",
-        start: "top 62%",
-        end: "bottom 38%",
+        start: "top 70%",
+        end: "bottom 24%",
         onRefresh: (self) => updateLoopFromProgress(self.progress),
         onUpdate: (self) => updateLoopFromProgress(self.progress),
       });
@@ -261,7 +266,7 @@ export default function MarketingPage() {
         scaleX: 1,
         ease: "none",
         scrollTrigger: {
-          trigger: ".marketing-page",
+          trigger: marketingPage,
           start: "top top",
           end: "bottom bottom",
           scrub: true,
@@ -273,8 +278,8 @@ export default function MarketingPage() {
         ease: "none",
         scrollTrigger: {
           trigger: ".marketing-learning-section",
-          start: "top 72%",
-          end: "bottom 42%",
+          start: "top 78%",
+          end: "top 38%",
           scrub: true,
         },
       });
@@ -312,11 +317,11 @@ export default function MarketingPage() {
         );
       });
     },
-    { scope: "main.marketing-page" },
+    { scope: marketingPageRef },
   );
 
   return (
-    <main className="marketing-page">
+    <main className="marketing-page" ref={marketingPageRef}>
       <nav className="marketing-nav" aria-label="Marketing navigation">
         <div className="marketing-progress" aria-hidden="true" />
         <a className="marketing-brand" href="#top">
