@@ -1,19 +1,19 @@
 # Connector Spec: Slack
 
-> Filled connector spec for the Slack source. A connector implements the `Connector` contract from `@cobrain/connectors-core`: its `read()` fetches from the provider, synthesizes derived text from the raw bodies, discards the raw, and returns `LakeRecord[]` (derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared downstream pipeline persists those records; **this connector never writes durable rows.** It honors the BINDING privacy posture (DERIVED-DURABLE, RAW-EPHEMERAL) in `.claude/rules/database.md`. No em dashes (CLAUDE.md); commas, colons, periods, parentheses only.
+> Filled connector spec for the Slack source. A connector implements the `Connector` contract from `@cobrain/connectors-core`: its `read()` fetches from the provider, synthesizes derived text from the raw bodies, discards the raw, and returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared downstream pipeline persists those records; **this connector never writes durable rows.** It honors the BINDING privacy posture (DERIVED-DURABLE, RAW-EPHEMERAL) in `.claude/rules/database.md`. No em dashes (CLAUDE.md); commas, colons, periods, parentheses only.
 >
 > Grounding: `planning/specs/company-brain-queryable-mvp/INGESTION.md` section 3.3. Build order: Gmail and Calendar first, then Slack (INGESTION.md line 15, TASKS.md TASK-19). Schema: `packages/database/prisma/schema.prisma`.
 
 ## 0. Contract conformance
 
-Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. Persistence maps the dotted read kind to the EpisodeKind enum.
+Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a ReadResult ({ records, nextCursor }) carrying the derived LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. read() honors the optional query.window (sinceCursor/after/before/limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists. Persistence maps the dotted read kind to the EpisodeKind enum.
 
 **BUILD PREREQUISITE (Gate B human-gated):** the read kind `chat.thread` is NOT yet in the shipped ReadQuery union in `packages/connectors-core/src/types.ts` (which today has only `email.thread` and `calendar.event`). Building this connector requires first adding the union arm, which is a contract change owned by the contract owner and a /buildConnector Gate B STOP condition. Therefore this connector CANNOT self-merge; it lands as a human-reviewed first-of-its-kind connector.
 
 The literal proposed union arm to add:
 
 ```ts
-| { kind: "chat.thread"; workspaceId: string; providerAccountId: string }
+| { kind: "chat.thread"; workspaceId: string; providerAccountId: string; window?: ReadWindow }
 ```
 
 Note: the PERSISTENCE EpisodeKind enum already contains the matching member (CHAT_THREAD for Slack), so NO new EpisodeKind migration is needed. The only contract blocker is the ReadQuery union arm above.
@@ -88,7 +88,7 @@ Post-MVP act scope (NOT requested in MVP, section 12):
 
 ## 5. LakeRecord mapping
 
-`read({ kind: "chat.thread", workspaceId, providerAccountId })` returns `LakeRecord[]`, one record per thread/bucket. Each record carries derived text, a breadcrumb, and a single `participantsHash`. The dotted `kind` is `'chat.thread'`; it maps to `EpisodeKind.CHAT_THREAD` at the persistence boundary, by the ingestion orchestrator, not by the connector.
+`read({ kind: "chat.thread", workspaceId, providerAccountId, window? })` returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]`, one record per thread/bucket. Each record carries derived text, a breadcrumb, and a single `participantsHash`. The dotted `kind` is `'chat.thread'`; it maps to `EpisodeKind.CHAT_THREAD` at the persistence boundary, by the ingestion orchestrator, not by the connector.
 
 | Aspect | Rule |
 |--------|------|
@@ -139,6 +139,7 @@ This connector conforms to DERIVED-DURABLE, RAW-EPHEMERAL (`.claude/rules/databa
 ```
 
 - **Watermark / incremental.** Per channel, `lastTs` is the highest message `ts` already ingested. An incremental poll calls `conversations.history(channel, oldest=lastTs)` to pull only newer top-level messages, expands each new or updated `thread_ts` via `conversations.replies`, emits `LakeRecord`s, then advances `lastTs` to the newest `ts` seen. A reply arriving on an older thread is caught because its parent surfaces in the window (or via `latest_reply` bookkeeping) and re-opens that episode (section 5).
+- **Contract cursor / window.** `read()` now HONORS `query.window` (`{ sinceCursor, after, before, limit }`): `sinceCursor` carries the serialized per-channel `ts` map (or a single channel `lastTs`) so the connector resumes from it instead of from `Connection.syncCursor` alone, and `after` / `before` / `limit` bound the `oldest` / `latest` window walk and page size. The per-channel `ts` map described in this section is exactly what the connector returns as the `ReadResult.nextCursor` (the advanced watermark); the orchestrator persists it (alongside or as `Connection.syncCursor`) and passes it back on the next call via `window.sinceCursor`. A `cursorReset` in the `ReadResult` signals the orchestrator to discard a stale cursor (for example after a backfill re-anchor).
 - **Cold-start window.** On connect, ingest a bounded recent window first (default **last 30 days** of threads per channel) so the first grounded answer computes within minutes (INGESTION.md line 57, engineering.md ADR-7). `Connection.coverageWindowStart` records how far back synthesis has reached; the UI shows both freshness (`lastSyncAt`) and coverage, expanding as backfill completes.
 - **Backfill.** After cold-start, asynchronously walk older history per channel via `conversations.history` with a descending `latest`/`oldest` window (paginating, section 8), recording `oldestReachedTs` and flipping `complete` when the accessible history is exhausted. `coverageWindowStart` moves earlier as backfill proceeds.
 - **Cadence.** Re-sync is poll-based and rate-limited per channel; high-traffic Slack workspaces carry tighter polls only where configured, not globally (INGESTION.md line 147). Cadence MUST respect the non-Marketplace ceiling (section 8): under the 1-request-per-minute regime, the connector schedules at most one `conversations.history` call per channel per minute and prioritizes channels by recent activity.
@@ -203,9 +204,9 @@ Fixtures live beside this spec (recorded, scrubbed Slack API responses):
 - `fixtures/chat.getPermalink.json` : a permalink response for the thread root.
 - `fixtures/users.info.json` : a `users.read` lookup (carries display name + email, used only to prove they are dropped, not persisted).
 
-**Golden read case.** Input: `read({ kind: "chat.thread", workspaceId, providerAccountId })` against `syncCursor = { channels: { "C0123": { lastTs: "1717290000.000000" } } }` plus the fixtures above. Expected output is `ok(LakeRecord[])`:
-- An ordered list of `LakeRecord`s, one per thread/bucket, each with `connectorId: "slack"`, `kind: "chat.thread"`, `breadcrumb.externalId = "C0123:<threadTs>"`, `occurredAt = <thread root ts>`, `participantsHash` a single `hashParticipants()` digest over the thread's author handles (asserted to be one sha256 string, and asserted to contain **no** cleartext user id, name, or email), and `breadcrumb = { provider:"SLACK", externalId, permalink:<from chat.getPermalink fixture> }`.
-- A returned `syncCursor` with `channels["C0123"].lastTs` advanced to the newest fixture `ts`.
+**Golden read case.** Input: `read({ kind: "chat.thread", workspaceId, providerAccountId, window: { sinceCursor } })` where `sinceCursor` encodes `{ channels: { "C0123": { lastTs: "1717290000.000000" } } }` plus the fixtures above. Expected output is `ok({ records: LakeRecord[], nextCursor })`:
+- `records`: an ordered list of `LakeRecord`s, one per thread/bucket, each with `connectorId: "slack"`, `kind: "chat.thread"`, `breadcrumb.externalId = "C0123:<threadTs>"`, `occurredAt = <thread root ts>`, `participantsHash` a single `hashParticipants()` digest over the thread's author handles (asserted to be one sha256 string, and asserted to contain **no** cleartext user id, name, or email), and `breadcrumb = { provider:"SLACK", externalId, permalink:<from chat.getPermalink fixture> }`.
+- A returned `nextCursor` encoding the per-channel `ts` map with `channels["C0123"].lastTs` advanced to the newest fixture `ts` (the orchestrator persists it and passes it back as the next `window.sinceCursor`).
 - An assertion that the raw thread material was synthesized-and-discarded inside `read()` (no raw body, subject, snippet, name, or email present on any returned `LakeRecord`).
 
 **Negative privacy-lint fixture.** `fixtures/leak_displayname.json` : a malformed record where a field carries a cleartext display name (and an `externalId` carrying a raw per-message id). A privacy-lint test asserts the connector output (and any persistence-bound mapping) **rejects** this record: the lint fails the build if any durable-bound field contains a name, email, snippet, raw body, or a per-message provider id beyond the unit `externalId`. This guards database.md section 2 at the connector boundary.

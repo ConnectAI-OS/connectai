@@ -21,7 +21,7 @@ CoBrain already ships the unifying contract from pivot section 2.4 as `@cobrain/
 ```ts
 interface Connector {
   capabilities(): CapabilityDescriptor;
-  read(query: ReadQuery): Promise<AppResult<LakeRecord[]>>;
+  read(query: ReadQuery): Promise<AppResult<ReadResult>>;   // ReadResult = { records: LakeRecord[]; nextCursor?: string; cursorReset?: boolean }
   act(action: ConnectorAction): Promise<AppResult<ActionOutcome>>;
   healthCheck(): Promise<AppResult<ConnectionStatus>>;
 }
@@ -33,9 +33,14 @@ registry and calls the four methods; it never learns which mechanism backs the c
 tool is a registry entry plus a one-time login, not a change to the loop.
 
 The load-bearing privacy property lives in `read()`: a connector fetches, synthesizes the raw content,
-and DISCARDS the raw. What it returns is a `LakeRecord`, derived text plus a `{ provider, externalId,
-permalink }` breadcrumb plus a single opaque `participantsHash`. Raw bodies, subjects, display names,
-email addresses, and per-message ids never cross that boundary (binding rule: `.claude/rules/database.md`).
+and DISCARDS the raw. What it returns is a `ReadResult` (`{ records, nextCursor }`) carrying the derived
+`LakeRecord[]`, where each `LakeRecord` is derived text plus a `{ provider, externalId, permalink }`
+breadcrumb plus a single opaque `participantsHash`. Raw bodies, subjects, display names, email addresses,
+and per-message ids never cross that boundary (binding rule: `.claude/rules/database.md`). `read()`
+honors the optional `query.window` (`{ sinceCursor, after, before, limit }`) for incremental and bounded
+fetches and returns the advanced `nextCursor` in the `ReadResult`, which the orchestrator persists.
+A `LakeRecord` may also carry the optional M4 allowed-durable fields `lastMessageDirection`
+(`"INBOUND" | "OUTBOUND"`) and `messageCount` (a derived direction enum plus a count).
 
 ## What this spec set adds
 

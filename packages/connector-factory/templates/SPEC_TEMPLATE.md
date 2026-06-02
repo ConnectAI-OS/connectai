@@ -5,10 +5,12 @@
 > `LakeRecord` / `AppResult`). No em dashes.
 
 ## 0. Contract conformance
-Conforms to `@cobrain/connectors-core`. `read()` is synthesize-and-discard: it returns `LakeRecord[]`
-(derived text + breadcrumb + a single opaque `participantsHash`), never raw bodies. The dotted read
-`kind` is mapped to the `EpisodeKind` enum at the persistence boundary by the ingestion orchestrator,
-not by the connector.
+Conforms to `@cobrain/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
+(`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text + breadcrumb
++ a single opaque `participantsHash`), never raw bodies. `read()` honors the optional `query.window`
+(`{ sinceCursor, after, before, limit }`) and returns the advanced `nextCursor` in the `ReadResult`,
+which the orchestrator persists. The dotted read `kind` is mapped to the `EpisodeKind` enum at the
+persistence boundary by the ingestion orchestrator, not by the connector.
 
 ## 1. Identity
 - connectorId: `<lower_snake>`            # CapabilityDescriptor.connectorId
@@ -75,8 +77,10 @@ not by the connector.
 - incremental delta: `<how new-only data is fetched>`
 - cold-start window: `<recent window for a first answer in minutes>`
 - backfill: `<how older history fills behind, throttled under budget>`
-- cursor: `<what the orchestrator persists; note: the v1 contract paginates internally, so cursor state
-  is connector-internal or Connection.syncCursor at the persistence layer>`
+- cursor: `<what the orchestrator persists; read() now HONORS query.window (sinceCursor/after/before/
+  limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists and
+  passes back as the next window.sinceCursor; the cursor described above is what gets returned as
+  nextCursor>`
 - cadence: `<recent poll interval; reconcile interval>`
 
 ## 8. Rate limits & pagination
@@ -102,7 +106,7 @@ not by the connector.
 
 ## 13. Test fixtures & golden cases
 - recorded fixtures: `<files under fixtures/>`
-- golden read cases: `<query -> expected LakeRecord set>`
+- golden read cases: `<query (with optional window) -> expected ok({ records: LakeRecord[], nextCursor })>`
 - knownForbiddenStrings: `<the raw names/emails/subjects the lint asserts are absent from derived>`
 - negative privacy fixture: `<a record that WOULD leak, asserted caught by the lint>`
 

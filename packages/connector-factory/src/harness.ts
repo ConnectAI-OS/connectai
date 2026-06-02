@@ -120,7 +120,9 @@ export function runConnectorContractTests(config: ContractTestConfig): void {
           expect(result.ok).toBe(true);
           if (!result.ok) return;
 
-          const records = result.data;
+          // M3 contract: read() returns a ReadResult { records, nextCursor?, cursorReset? }.
+          const records = result.data.records;
+          expect(Array.isArray(records)).toBe(true);
           expect(records.length).toBeGreaterThanOrEqual(readCase.minRecords ?? 0);
           assertWellFormed(records, config.expect.connectorId, config.expect.reads);
 

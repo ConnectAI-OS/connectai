@@ -21,8 +21,10 @@ A `BrowserConnector` implements the same four methods. The differences from an `
 behind the contract:
 
 - **`read()`** navigates the app (vision + DOM), extracts structured units, synthesizes derived text,
-  and discards the raw, returning `LakeRecord[]` exactly like an API connector. The breadcrumb
-  `permalink` is the app URL of the unit.
+  and discards the raw, returning a `ReadResult` (`{ records, nextCursor }`) carrying the derived
+  `LakeRecord[]` exactly like an API connector. It honors the optional `query.window`
+  (`{ sinceCursor, after, before, limit }`) and returns the advanced `nextCursor` in the `ReadResult`,
+  which the orchestrator persists. The breadcrumb `permalink` is the app URL of the unit.
 - **`act()`** performs an approved UI action and returns an `ActionOutcome`, with a screenshot
   reference for the ledger.
 - **`healthCheck()`** runs a per-connector **layout health check**: a cheap probe that asserts known

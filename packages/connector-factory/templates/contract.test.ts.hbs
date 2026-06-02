@@ -15,14 +15,17 @@ import { {{Pascal}}Connector, type {{Pascal}}Client } from "../{{connectorId}}-c
 function fixtureClient(): {{Pascal}}Client {
   return {
     async list() {
-      return ok([
-        {
-          externalId: "{{connectorId}}-unit-1",
-          occurredAt: new Date("2026-01-01T00:00:00.000Z"),
-          rawText: "Raw provider text that must be synthesized then dropped.",
-          permalink: "https://example.com/{{connectorId}}/unit-1",
-        },
-      ]);
+      return ok({
+        items: [
+          {
+            externalId: "{{connectorId}}-unit-1",
+            occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+            rawText: "Raw provider text that must be synthesized then dropped.",
+            permalink: "https://example.com/{{connectorId}}/unit-1",
+          },
+        ],
+        nextCursor: "{{connectorId}}-watermark-1",
+      });
     },
   };
 }

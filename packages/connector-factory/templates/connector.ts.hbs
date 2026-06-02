@@ -19,6 +19,8 @@ import type {
   Connector,
   CapabilityDescriptor,
   LakeRecord,
+  ReadResult,
+  ReadWindow,
   ActionOutcome,
   ConnectionStatus,
   ReadQuery,
@@ -54,10 +56,15 @@ export type {{Pascal}}ConnectorDeps = {
   resolveParticipants?: {{Pascal}}ParticipantsResolver;
 };
 
-// TODO: define the provider client interface the live factory injects (the API/browser transport).
+// TODO: define the provider client interface the live factory injects (the API/browser transport). It
+// honors the M3 window (date range and/or incremental cursor) and returns the advanced cursor watermark
+// so read() can pass it back as ReadResult.nextCursor.
 export interface {{Pascal}}Client {
-  list(args: { workspaceId: string; providerAccountId: string }): Promise<
-    AppResult<Array<{ externalId: string; occurredAt: Date | null; rawText: string; permalink?: string }>>
+  list(args: { workspaceId: string; providerAccountId: string; window?: ReadWindow }): Promise<
+    AppResult<{
+      items: Array<{ externalId: string; occurredAt: Date | null; rawText: string; permalink?: string }>;
+      nextCursor?: string;
+    }>
   >;
 }
 
@@ -86,7 +93,7 @@ export class {{Pascal}}Connector implements Connector {
     };
   }
 
-  async read(query: ReadQuery): Promise<AppResult<LakeRecord[]>> {
+  async read(query: ReadQuery): Promise<AppResult<ReadResult>> {
     if (query.kind !== "{{readKind}}") {
       return err({
         code: "{{PROVIDER}}_READ_KIND_UNSUPPORTED",
@@ -96,16 +103,19 @@ export class {{Pascal}}Connector implements Connector {
     }
     if (!this.deps.client) return notIntegrated("{{Pascal}} read");
 
+    // Honor the M3 window: a cold-start read is bounded by window.after, an incremental read by
+    // window.sinceCursor, a reconcile by both. Pass it through so the client scopes the result.
     const listed = await this.deps.client.list({
       workspaceId: query.workspaceId,
       providerAccountId: query.providerAccountId,
+      window: query.window,
     });
     if (!listed.ok) return listed;
 
     const synthesize = this.deps.synthesize ?? defaultSynthesize;
     const records: LakeRecord[] = [];
 
-    for (const unit of listed.data) {
+    for (const unit of listed.data.items) {
       // SYNTHESIZE-AND-DISCARD: rawText lives only inside this iteration; it is passed to the
       // synthesizer and goes out of scope. It is NEVER placed on the LakeRecord.
       const derived = synthesize({ units: [{ text: unit.rawText }] });
@@ -137,7 +147,9 @@ export class {{Pascal}}Connector implements Connector {
       });
     }
 
-    return ok(records);
+    // ReadResult carries the records plus the advanced cursor watermark the orchestrator persists as
+    // the next incremental cursor. Set cursorReset when an incremental read found its cursor expired.
+    return ok({ records, nextCursor: listed.data.nextCursor });
   }
 
   async act(action: ConnectorAction): Promise<AppResult<ActionOutcome>> {

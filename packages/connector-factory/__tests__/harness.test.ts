@@ -7,6 +7,7 @@ import type {
   Connector,
   CapabilityDescriptor,
   LakeRecord,
+  ReadResult,
   ActionOutcome,
   ConnectionStatus,
   ReadQuery,
@@ -25,7 +26,7 @@ class FakeConnector implements Connector {
     };
   }
 
-  async read(query: ReadQuery): Promise<AppResult<LakeRecord[]>> {
+  async read(query: ReadQuery): Promise<AppResult<ReadResult>> {
     if (query.kind !== "email.thread") {
       return err({ code: "FAKE_READ_KIND_UNSUPPORTED", message: `cannot read '${query.kind}'`, statusHint: 400 });
     }
@@ -41,7 +42,7 @@ class FakeConnector implements Connector {
       occurredAt: new Date("2026-01-01T00:00:00.000Z"),
       participantsHash: "b".repeat(64),
     };
-    return ok([record]);
+    return ok({ records: [record], nextCursor: "wm-1" });
   }
 
   async act(action: ConnectorAction): Promise<AppResult<ActionOutcome>> {

@@ -4,16 +4,16 @@
 
 ## 0. Contract conformance
 
-Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. Persistence maps the dotted read kind to the EpisodeKind enum.
+Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a ReadResult ({ records, nextCursor }) carrying the derived LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. read() honors the optional query.window (sinceCursor/after/before/limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists. Persistence maps the dotted read kind to the EpisodeKind enum.
 
-A connector's job: implement the `Connector` contract from `@cobrain/connectors-core`. `read()` fetches from the provider, synthesizes derived text from the raw page content, discards the raw, and returns `LakeRecord[]` (derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The connector NEVER writes durable rows. One shared pipeline persists those records (extracting facts, entities, and summaries). Privacy rules in `.claude/rules/database.md` are BINDING.
+A connector's job: implement the `Connector` contract from `@cobrain/connectors-core`. `read()` fetches from the provider, synthesizes derived text from the raw page content, discards the raw, and returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The connector NEVER writes durable rows. One shared pipeline persists those records (extracting facts, entities, and summaries). Privacy rules in `.claude/rules/database.md` are BINDING.
 
 **BUILD PREREQUISITE (Gate B human-gated):** the read kind `document` is NOT yet in the shipped ReadQuery union in `packages/connectors-core/src/types.ts` (which today has only `email.thread` and `calendar.event`). Building this connector requires first adding the union arm, which is a contract change owned by the contract owner and a /buildConnector Gate B STOP condition. Therefore this connector CANNOT self-merge; it lands as a human-reviewed first-of-its-kind connector.
 
 The literal proposed union arm to add:
 
 ```ts
-| { kind: "document"; workspaceId: string; providerAccountId: string }
+| { kind: "document"; workspaceId: string; providerAccountId: string; window?: ReadWindow }
 ```
 
 Note: the PERSISTENCE EpisodeKind enum already contains the matching member (DOCUMENT for Notion), so NO new EpisodeKind migration is needed. The only contract blocker is the ReadQuery union arm above.
@@ -110,7 +110,7 @@ Vault custody: the bot `access_token` and `refresh_token` are secrets and live *
 
 ## 5. Episode mapping
 
-`read({ kind: "document", workspaceId, providerAccountId })` returns `LakeRecord[]`, one per Notion page. The dotted `kind` is `'document'`; it maps to `EpisodeKind.DOCUMENT` at the persistence boundary, by the ingestion orchestrator, not the connector.
+`read({ kind: "document", workspaceId, providerAccountId, window? })` returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]`, one per Notion page. The dotted `kind` is `'document'`; it maps to `EpisodeKind.DOCUMENT` at the persistence boundary, by the ingestion orchestrator, not the connector.
 
 | Aspect | Mapping |
 |--------|---------|
@@ -173,7 +173,9 @@ Notion's user-info capability has an optional **"Read user information including
 
 ### 7.1 Incremental
 
-`POST /v1/search` with `{ "sort": { "timestamp": "last_edited_time", "direction": "descending" }, "page_size": 100 }`. Walk results from newest down; stop the page as soon as a result's `last_edited_time` is `<= lastEditedWatermark` (nothing older can be newer). For each page newer than the watermark, emit a `LakeRecord` of kind `'document'` (re-fetching blocks via `GET /v1/blocks/{id}/children` and resolving actor ids via `/v1/users` as needed, all synthesized-and-discarded inside `read()`). Advance `lastEditedWatermark` to the max `last_edited_time` seen this cycle. Database rows are picked up the same way: query each shared data source (`POST /v1/data_sources/{data_source_id}/query`, formerly `POST /v1/databases/{database_id}/query` before API version 2025-09-03) sorted by `last_edited_time` descending and apply the same watermark stop.
+`POST /v1/search` with `{ "sort": { "timestamp": "last_edited_time", "direction": "descending" }, "page_size": 100 }`. Walk results from newest down; stop the page as soon as a result's `last_edited_time` is `<= lastEditedWatermark` (nothing older can be newer). For each page newer than the watermark, emit a `LakeRecord` of kind `'document'` (re-fetching blocks via `GET /v1/blocks/{id}/children` and resolving actor ids via `/v1/users` as needed, all synthesized-and-discarded inside `read()`). Advance `lastEditedWatermark` to the max `last_edited_time` seen this cycle.
+
+`read()` now HONORS `query.window` (`{ sinceCursor, after, before, limit }`): `sinceCursor` carries the serialized `{ lastEditedWatermark, searchCursor }` so the connector resumes from it instead of from `Connection.syncCursor` alone, `after` / `before` bound the `last_edited_time` range, and `limit` caps the records returned this call. The `lastEditedWatermark` described in this section is exactly what the connector returns as the `ReadResult.nextCursor` (the advanced watermark plus any in-flight `searchCursor`); the orchestrator persists it (alongside or as `Connection.syncCursor`) and passes it back on the next call via `window.sinceCursor`. A `cursorReset` in the `ReadResult` signals the orchestrator to discard a stale cursor (for example when a watermark must be re-anchored). Database rows are picked up the same way: query each shared data source (`POST /v1/data_sources/{data_source_id}/query`, formerly `POST /v1/databases/{database_id}/query` before API version 2025-09-03) sorted by `last_edited_time` descending and apply the same watermark stop.
 
 ### 7.2 Cold-start window
 
@@ -272,8 +274,8 @@ Recorded fixtures (sanitized, no real names/emails/bodies committed):
 
 Golden read case:
 
-- **Input**: `read({ kind: "document", ... })` against `syncCursor.state = { lastEditedWatermark: "2026-05-30T00:00:00Z", searchCursor: null }` plus the recorded search + blocks + users fixtures.
-- **Expected output**: `ok(LakeRecord[])` carrying records only for pages with `last_edited_time > watermark`, each with `kind="document"`, `breadcrumb.externalId=<pageId>`, `occurredAt=<last_edited_time>`, `participantsHash` a single `hashParticipants()` digest over `created_by.id` + `last_edited_by.id` (ids only), `breadcrumb={provider:"NOTION", externalId:<pageId>, permalink:<notion.so url>}`, and a synthesized (non-verbatim) `derived` string. Assert block/property text was synthesized-and-discarded inside `read()`. Advanced cursor: `lastEditedWatermark` = max `last_edited_time` across emitted pages; `searchCursor` = null (sweep complete).
+- **Input**: `read({ kind: "document", ..., window: { sinceCursor } })` where `sinceCursor` encodes `{ lastEditedWatermark: "2026-05-30T00:00:00Z", searchCursor: null }` plus the recorded search + blocks + users fixtures.
+- **Expected output**: `ok({ records: LakeRecord[], nextCursor })`. `records` carries records only for pages with `last_edited_time > watermark`, each with `kind="document"`, `breadcrumb.externalId=<pageId>`, `occurredAt=<last_edited_time>`, `participantsHash` a single `hashParticipants()` digest over `created_by.id` + `last_edited_by.id` (ids only), `breadcrumb={provider:"NOTION", externalId:<pageId>, permalink:<notion.so url>}`, and a synthesized (non-verbatim) `derived` string. Assert block/property text was synthesized-and-discarded inside `read()`. `nextCursor` encodes the advanced cursor: `lastEditedWatermark` = max `last_edited_time` across emitted pages; `searchCursor` = null (sweep complete). The orchestrator persists it and passes it back as the next `window.sinceCursor`.
 
 Negative privacy-lint fixtures (MUST be rejected by the lint that runs over returned `LakeRecord`s and any derived row):
 

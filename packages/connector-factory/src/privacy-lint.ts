@@ -62,6 +62,10 @@ const ALLOWED_TOP_KEYS = new Set([
   "breadcrumb",
   "occurredAt",
   "participantsHash",
+  // M4 derived thread metadata: a direction enum and a count, never bodies / names. Allowed durable
+  // (database rules section 3). Kept in the allowlist so the lint does not flag them as unexpected.
+  "lastMessageDirection",
+  "messageCount",
 ]);
 const ALLOWED_BREADCRUMB_KEYS = new Set(["provider", "externalId", "permalink"]);
 

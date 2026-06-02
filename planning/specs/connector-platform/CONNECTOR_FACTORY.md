@@ -19,17 +19,23 @@ is correct and privacy-clean before it can merge.
 ```ts
 export interface Connector {
   capabilities(): CapabilityDescriptor;                       // { connectorId, provider, reads[], actions[], scopes[] }
-  read(query: ReadQuery): Promise<AppResult<LakeRecord[]>>;   // kind-discriminated query
+  read(query: ReadQuery): Promise<AppResult<ReadResult>>;    // kind-discriminated query; each arm carries an optional window?: ReadWindow
   act(action: ConnectorAction): Promise<AppResult<ActionOutcome>>;
   healthCheck(): Promise<AppResult<ConnectionStatus>>;        // { HEALTHY | ACTION_REQUIRED | ERROR }
 }
-// LakeRecord = { connectorId, kind, derived, breadcrumb{provider,externalId,permalink?}, occurredAt, participantsHash? }
+// ReadResult = { records: LakeRecord[]; nextCursor?: string; cursorReset?: boolean }
+// ReadWindow = { sinceCursor?: string; after?: Date; before?: Date; limit?: number }
+// LakeRecord = { connectorId, kind, derived, breadcrumb{provider,externalId,permalink?}, occurredAt, participantsHash?, lastMessageDirection?: "INBOUND"|"OUTBOUND", messageCount? }
+// The last two LakeRecord fields are the optional M4 allowed-durable fields (a derived direction enum plus a count).
 ```
 
 Key invariants the factory enforces, lifted from the shipped `GmailConnector`:
 - `read()` is **synthesize-and-discard**: fetch, pass raw content to a pluggable synthesizer, drop the
-  raw, return only `derived` text. Raw bodies, subjects, names, emails, per-message ids never reach a
-  `LakeRecord`.
+  raw, return a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]`, only
+  `derived` text. Raw bodies, subjects, names, emails, per-message ids never reach a `LakeRecord`.
+  `read()` honors the optional `query.window` (`{ sinceCursor, after, before, limit }`) and returns the
+  advanced `nextCursor` in the `ReadResult`, which the orchestrator persists and passes back as the next
+  `window.sinceCursor`.
 - `participantsHash` is a **single** opaque sha256 over the sorted participant set, built by the shared
   `hashParticipants()` helper. Never an array, never a raw handle.
 - Errors flow through `AppResult` (`ok`/`err({code,message,statusHint})`), never thrown.
