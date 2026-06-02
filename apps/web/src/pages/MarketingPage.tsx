@@ -14,52 +14,52 @@ type MarketingTheme = "dark" | "light";
 const tools = ["Email", "Calendar", "Team chat", "Meeting notes", "Documents", "Customer records"];
 const thesisCards = [
   {
-    title: "Memory is the asset",
-    text: "Business context is trapped across inboxes, meetings, docs, and tools. CoBrain turns it into source-backed company memory.",
+    title: "Context becomes memory",
+    text: "Customer notes, promises, policies, and follow-ups already live in your tools. CoBrain turns them into a Brain your business can use.",
   },
   {
-    title: "Actions need a governor",
-    text: "CoBrain drafts the next move with evidence and consequences. The owner approves, edits, rejects, or snoozes before anything leaves.",
+    title: "Every action needs proof",
+    text: "CoBrain proposes the next move with sources, rationale, and consequences. You approve, edit, reject, or snooze before anything leaves.",
   },
   {
-    title: "Learning creates the moat",
-    text: "Repeated edits, approvals, rejections, and outcomes become reviewable Brain diffs. The company gets sharper without losing control.",
+    title: "The business gets sharper",
+    text: "Your edits, approvals, rejections, and outcomes become reviewable Brain diffs. CoBrain improves without taking control away from you.",
   },
 ];
 const loopLayers = [
   {
     title: "Connect",
-    text: "Read the tools the business already uses.",
+    text: "Read the tools your business already runs on.",
     detail:
-      "Approved sources arrive with coverage, freshness, and gaps visible before the Brain acts on them.",
+      "Approved sources arrive with freshness, coverage, and gaps visible before the Brain relies on them.",
     facts: ["Sources", "Freshness", "Gaps"],
   },
   {
     title: "Derive",
-    text: "Build durable voice, policy, entity, and playbook memory.",
+    text: "Build durable memory for voice, policies, people, and playbooks.",
     detail:
-      "Context becomes structured company memory: who matters, how you write, what rules govern the work.",
+      "Context becomes structured company memory: who matters, how you write, and what rules govern the work.",
     facts: ["Voice", "Policies", "Entities"],
   },
   {
     title: "Notice",
-    text: "Surface one important Signal instead of a feed to manage.",
+    text: "Surface one important Signal instead of another feed to manage.",
     detail:
-      "The loop prioritizes consequence and evidence, then brings one decision into focus for review.",
+      "The loop prioritizes consequence and evidence, then brings the next decision into focus.",
     facts: ["Signal", "Priority", "Coverage"],
   },
   {
     title: "Propose",
     text: "Draft the action, rationale, evidence, and consequence.",
     detail:
-      "Each proposal shows what CoBrain would do, why it matters, and what changes if you approve it.",
+      "Each proposal shows what CoBrain would do, why it matters, and what happens if you approve it.",
     facts: ["Draft", "Evidence", "Consequence"],
   },
   {
     title: "Govern",
-    text: "Owner approves or denies the action and the learning.",
+    text: "Approve or deny the action and the learning.",
     detail:
-      "Approvals, edits, denials, and outcomes return to the Ledger and create reviewable learning diffs.",
+      "Approvals, edits, denials, and outcomes return to the Ledger and create reviewable Learning diffs.",
     facts: ["Decision", "Ledger", "Learning diff"],
   },
 ];
@@ -70,15 +70,15 @@ const governedStages = [
     tone: "signal",
     title: "One proposed action arrives with context.",
     text: "Evidence, rationale, draft, and source freshness stay in one decision moment.",
-    artifact: "Investor follow-up is stale. Thursday meeting moved.",
+    artifact: "Estimate follow-up is stale. Friday has an open slot.",
     guardrail: "Sources fresh",
   },
   {
     label: "Owner",
     tone: "owner",
-    title: "The founder decides before anything leaves.",
+    title: "You decide before anything leaves.",
     text: "Approve, edit, reject, or snooze the action without managing another queue.",
-    artifact: "Greeting edited. Reply approved.",
+    artifact: "Tone softened. Reply approved.",
     guardrail: "Human at the edge",
   },
   {
@@ -86,7 +86,7 @@ const governedStages = [
     tone: "brain",
     title: "Learning waits as a visible diff.",
     text: "Edits and outcomes become proposed memory changes the owner can accept or deny.",
-    artifact: "Late investor replies: apologize once, then get to the detail.",
+    artifact: "Late customer replies: acknowledge the delay, then offer the next step.",
     guardrail: "Reversible learning",
   },
   {
@@ -101,7 +101,7 @@ const governedStages = [
 const governedProofs = [
   ["Human at the edge", "Nothing touches the outside world without explicit owner approval."],
   ["Reversible Brain", "Learning changes are versioned, diffable, and rejectable before they become durable."],
-  ["Source freshness", "Signals show what was used and when it was last checked."],
+  ["Source freshness", "Every Signal shows what was used and when it was last checked."],
   ["Action Ledger", "Every proposal, decision, execution, outcome, and brain mutation is readable later."],
 ];
 
@@ -330,11 +330,11 @@ export default function MarketingPage() {
         <div className="marketing-wrap marketing-hero-grid">
           <div className="marketing-hero-copy">
             <span className="marketing-kicker">The self-improving company OS</span>
-            <h1>Give the business a brain that earns its actions.</h1>
+            <h1>A business Brain that earns your trust.</h1>
             <p>
-              CoBrain connects the tools a company already uses, derives durable
-              memory from them, then surfaces one clear Signal at a time. The
-              owner approves the action and governs what the Brain learns.
+              CoBrain connects the tools your business already uses, builds a
+              durable Brain from the work, and surfaces one clear Signal at a time.
+              You approve the action and govern what the Brain learns.
             </p>
             <div className="marketing-cta-row">
               <a className="marketing-button primary large" href="#pricing">
@@ -448,8 +448,8 @@ export default function MarketingPage() {
               <MarketingIcon name="brain" />
               <div className="marketing-decision-copy">
                 <span className="marketing-decision-label">Signal proposed</span>
-                <h2>Follow up before Thursday</h2>
-                <p>Email is stale; calendar shows a partner update.</p>
+                <h2>Send the estimate follow-up</h2>
+                <p>Email is stale; calendar shows Friday availability.</p>
               </div>
             </div>
           </div>
@@ -458,7 +458,7 @@ export default function MarketingPage() {
 
       <section className="marketing-tool-strip" aria-label="Connected tools">
         <div className="marketing-wrap">
-          <span>Learns from the tools your business already lives in</span>
+          <span>Learns from the tools your business already runs on</span>
           <div className="marketing-tool-window">
             <div className="marketing-tool-track">
               {[...tools, ...tools].map((tool, index) => (
@@ -474,12 +474,12 @@ export default function MarketingPage() {
           <div className="marketing-section-head wide">
             <span className="marketing-kicker">Thesis</span>
             <h2>
-              Most companies still run like a Roman legion. CoBrain turns them into learning loops.
+              Most businesses still run like a Roman legion. CoBrain turns them into learning loops.
             </h2>
             <p>
               Orders move down, information moves up, and people become the
-              routing layer. CoBrain replaces that old machine with governed
-              loops that observe, propose, earn approval, and learn.
+              routing layer. CoBrain replaces that old machine with governed loops
+              that watch the work, propose the next action, earn approval, and learn.
             </p>
           </div>
           <div className="marketing-thesis-grid">
@@ -497,10 +497,10 @@ export default function MarketingPage() {
         <div className="marketing-wrap marketing-loop-grid">
           <div className="marketing-section-head">
             <span className="marketing-kicker">The loop</span>
-            <h2>A company brain should be readable, actionable, and self-improving.</h2>
+            <h2>The Brain should notice, propose, wait for approval, and learn.</h2>
             <p>
-              The owner stays at the edge. CoBrain does the watching and
-              drafting, then presents decisions with sources and consequences.
+              CoBrain watches the routine work, drafts the next step, and shows
+              the proof before anything leaves your business.
             </p>
           </div>
           <div
@@ -568,12 +568,11 @@ export default function MarketingPage() {
           <div className="marketing-section-head governed-copy wide">
             <div>
               <span className="marketing-kicker">Product surface</span>
-              <h2>One surface shows the Signal, the learning, and the record.</h2>
+              <h2>One surface for the Signal, the decision, and the record.</h2>
               <p>
-                CoBrain does not split trust across a dashboard, a learning queue,
+                CoBrain does not ask you to babysit a dashboard, a learning queue,
                 and an audit page. One governed loop shows what it noticed, what
-                the owner decided, what the Brain wants to learn, and where the
-                proof lives.
+                you decided, what the Brain wants to learn, and where the proof lives.
               </p>
             </div>
             <Link className="marketing-button primary large" to="/">
@@ -626,8 +625,9 @@ export default function MarketingPage() {
               <span className="marketing-kicker">Access</span>
               <h2>Priced like a partner in the work, not a per-seat tax.</h2>
               <p>
-                CoBrain is onboarding a first cohort of AI-native founders by hand.
-                Packaging should follow the owner-hours removed and the trust earned.
+                CoBrain is opening a hands-on first cohort for business owners who
+                want the Brain running on real work. Packaging should follow the
+                owner-hours removed and the trust earned.
               </p>
               <a className="marketing-button gold large" href="mailto:hello@cobrain.ai">
                 Request early access
@@ -643,7 +643,7 @@ export default function MarketingPage() {
               </svg>
               <span className="network-node node-sources">Sources</span>
               <span className="network-node node-signals">Signals</span>
-              <span className="network-node node-founder">Founder approval</span>
+              <span className="network-node node-founder">Owner approval</span>
               <span className="network-node node-ledger">Ledger</span>
               <span className="network-node node-learning">Learning diff</span>
               <span className="network-core">
@@ -663,7 +663,7 @@ export default function MarketingPage() {
               Co<b>Brain</b>
             </span>
           </a>
-          <p>© 2026 CoBrain. The self-improving company OS.</p>
+          <p>© 2026 CoBrain. The self-improving company OS for business owners.</p>
           <div>
             <a href="#thesis">Thesis</a>
             <a href="#loop">Loop</a>
