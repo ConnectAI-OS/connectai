@@ -51,9 +51,18 @@ COBRAIN_INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
 OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
 OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:latest}"
 
+# NODE_ENV MUST be an explicit dev value for the dev backdoors below to arm.
+# The app code is FAIL-CLOSED (default-deny): isNonProdEnv() is true ONLY when
+# NODE_ENV is exactly 'development' or 'test'. An unset/unknown NODE_ENV is
+# treated as production, which (a) disarms the dev auth/act shims AND (b) makes
+# buildServer THROW at boot because the backdoor env vars below are set. So we
+# pin NODE_ENV=development for the whole local stack.
+NODE_ENV="${NODE_ENV:-development}"
+
 # stage/queryable-demo: local-dev auth + act knobs so the authed /query and the
 # approve -> ledger e2e are reachable WITHOUT a Firebase emulator or a real
-# Google account. Both are HARD-GATED to non-production in the app code:
+# Google account. Both are HARD-GATED (fail-closed) in the app code; they arm
+# ONLY when NODE_ENV is exactly 'development'/'test' (set above):
 #   - COBRAIN_DEV_AUTH_SUBJECT: the auth hook resolves request.auth from this
 #     authSubjectId (the seeded owner) instead of verifying a Firebase token.
 #   - COBRAIN_DEV_STUB_ACT=1: the connector act is a dry-run stub returning
@@ -498,7 +507,7 @@ main() {
   # provider selection. The api's @cobrain/inference chokepoint reads these.
   # Also export the hard-gated local-dev auth + act knobs (see their definition).
   export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
-  export COBRAIN_DEV_AUTH_SUBJECT COBRAIN_DEV_STUB_ACT
+  export NODE_ENV COBRAIN_DEV_AUTH_SUBJECT COBRAIN_DEV_STUB_ACT
   check_ollama
 
   export DATABASE_URL="postgresql://postgres:${DB_PASSWORD}@127.0.0.1:${PG_PORT}/${DB_NAME}"

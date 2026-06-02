@@ -8,11 +8,12 @@
 // that returns SUCCESS with a fake external entity id and performs NO network
 // call.
 //
-// HARD-GATED: the stub is used ONLY when BOTH:
-//   - NODE_ENV !== 'production', AND
+// HARD-GATED (fail-closed): the stub is used ONLY when BOTH:
+//   - isNonProdEnv() (NODE_ENV is EXACTLY 'development' or 'test'), AND
 //   - COBRAIN_DEV_STUB_ACT === '1' (explicit opt-in).
-// In production, or without the explicit flag, the LIVE act port is always used.
-// This makes a silent no-op send impossible in production.
+// In production, in any unknown/unset NODE_ENV, or without the explicit flag,
+// the LIVE act port is always used. This makes a silent no-op send impossible
+// in production.
 //
 // DOCUMENTED: when the stub runs, the action is NOT really performed. The ledger
 // row is real and hash-chained (the redaction + append path is fully exercised),
@@ -22,14 +23,18 @@
 import { ok, type AppResult } from "@cobrain/result";
 import type { PrismaClient } from "@cobrain/database";
 import { createConnectorActPort } from "./connector-act-port.js";
+import { isNonProdEnv } from "../../lib/env-mode.js";
 import type { ActResult, ConnectorActPort } from "./resume.js";
 
-/** True iff the hard-gated dev-stub act path is enabled. */
+/**
+ * True iff the hard-gated dev-stub act path is enabled. Fail-closed: isNonProdEnv()
+ * is true ONLY when NODE_ENV is exactly 'development'/'test'; any other value
+ * (undefined, '', 'production', 'staging', typos) is treated as production and the
+ * stub stays off. buildServer additionally THROWS at boot if COBRAIN_DEV_STUB_ACT
+ * is set outside a dev environment, so this backdoor env can never silently ship.
+ */
 export function isDevStubActEnabled(): boolean {
-  return (
-    process.env["NODE_ENV"] !== "production" &&
-    process.env["COBRAIN_DEV_STUB_ACT"] === "1"
-  );
+  return isNonProdEnv() && process.env["COBRAIN_DEV_STUB_ACT"] === "1";
 }
 
 /**

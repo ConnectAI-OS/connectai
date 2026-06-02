@@ -19,7 +19,8 @@ import {
   setLedgerPort,
 } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
-import { createAuthHook } from "./middleware/auth.js";
+import { createAuthHook, warnIfDevAuthShimActive } from "./middleware/auth.js";
+import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
@@ -29,10 +30,34 @@ import { answerQuestionTool } from "./application/services/query/answer-question
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
+// Boot-time fail-fast for the dev-only backdoor env vars. The dev-auth shim
+// (COBRAIN_DEV_AUTH_SUBJECT) and the dev-stub act port (COBRAIN_DEV_STUB_ACT)
+// are gated fail-closed on isNonProdEnv() at the use site, but we additionally
+// REFUSE TO BOOT if either backdoor env is set while this is NOT a recognized
+// development environment. This guarantees the backdoor env can never silently
+// ship to (or run in) production: a misconfigured prod deploy crashes loudly at
+// boot instead of running with the gates merely off.
+function assertNoBackdoorEnvInProd(): void {
+  if (isNonProdEnv()) return;
+  const armed: string[] = [];
+  if (process.env["COBRAIN_DEV_AUTH_SUBJECT"]) armed.push("COBRAIN_DEV_AUTH_SUBJECT");
+  if (process.env["COBRAIN_DEV_STUB_ACT"]) armed.push("COBRAIN_DEV_STUB_ACT");
+  if (armed.length === 0) return;
+  throw new Error(
+    `refusing to start: dev-only auth/act backdoor env is set but this is not a ` +
+      `development environment (NODE_ENV=${JSON.stringify(process.env["NODE_ENV"])}, ` +
+      `set: ${armed.join(", ")}). Unset these vars or set NODE_ENV=development/test.`,
+  );
+}
+
 // Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
 // pass a factory-built client bound to their throwaway DB (cf-1) so they never depend on, or
 // race to bind, the shared singleton's DATABASE_URL.
 export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstance {
+  // SECURITY: fail-fast before constructing anything. A backdoor env set outside
+  // a dev environment is a misconfiguration we refuse to run with.
+  assertNoBackdoorEnvInProd();
+
   const app = Fastify({ logger: true });
 
   // F6: register the MVP-0 tool/query surface (8 query tools + 2 write
@@ -67,6 +92,11 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // wraps the request continuation in the tenant ALS context. authRequired:false routes
   // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
   app.addHook("onRequest", createAuthHook(prisma));
+
+  // SECURITY: when the dev-auth shim is armed (non-prod + COBRAIN_DEV_AUTH_SUBJECT),
+  // emit ONE loud boot warning naming the bypassed subject. The dev-stub act port
+  // emits its own warning when it is selected (below).
+  warnIfDevAuthShimActive(app.log);
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.

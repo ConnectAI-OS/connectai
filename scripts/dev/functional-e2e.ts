@@ -19,6 +19,15 @@
 //
 // No em dashes (CLAUDE.md).
 
+// IMPORTANT: load .env.local BEFORE importing @cobrain/database. The prisma
+// singleton resolves datasource env("DATABASE_URL") at construction time with
+// NO fallback, so without this the first direct DB call dies with a
+// PrismaClientInitializationError. This side-effecting import runs first (ESM
+// evaluates imports top-to-bottom), populating process.env, then we assert the
+// DB URL is present before the database module is imported below.
+import { requireEnv } from "./load-env-local.js";
+requireEnv("DATABASE_URL");
+
 import { prisma, verifyWorkspaceChain } from "@cobrain/database";
 
 const API_BASE = process.env["API_BASE"] ?? "http://localhost:4000";

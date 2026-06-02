@@ -19,6 +19,7 @@ import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from "fast
 import type { PrismaClient } from "@cobrain/database";
 import { runWithWorkspace } from "@cobrain/database";
 import { getFirebaseAuth } from "../lib/firebase-admin.js";
+import { isNonProdEnv } from "../lib/env-mode.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
 // Firebase Auth UIDs are alphanumeric, typically 28 chars. Allow up to 128 to accommodate
@@ -121,20 +122,23 @@ async function resolveAuth(
 
 /**
  * HARD-GATED local-dev auth shim (stage/queryable-demo). When BOTH:
- *   - NODE_ENV !== 'production', AND
+ *   - isNonProdEnv() (NODE_ENV is EXACTLY 'development' or 'test'), AND
  *   - COBRAIN_DEV_AUTH_SUBJECT is set to a non-empty authSubjectId,
  * the hook resolves request.auth DIRECTLY from that subject (no Firebase token),
  * so authed routes are reachable in local dev WITHOUT a Firebase emulator. This
  * is the documented, reliable fallback to the emulator (firebase-tools / the
  * Java emulator are not provisioned in this environment).
  *
- * IMPOSSIBLE IN PRODUCTION: the NODE_ENV guard is checked first and the env var
- * must be explicitly set; neither condition holds on a production deploy. Returns
- * the resolved subject only when a matching User row exists (so a typo'd subject
- * is a clean 401, never a bypass).
+ * IMPOSSIBLE IN PRODUCTION (fail-closed): isNonProdEnv() defaults to false for
+ * any NODE_ENV that is not exactly 'development'/'test' (including undefined, '',
+ * 'production', 'staging', typos), and the env var must be explicitly set. On
+ * any production-or-unknown deploy the shim is off. Returns the resolved subject
+ * only when a matching User row exists (so a typo'd subject is a clean 401,
+ * never a bypass). buildServer additionally THROWS at boot if this env is set
+ * outside a dev environment, so the backdoor env can never silently ship.
  */
 function devAuthSubject(): string | null {
-  if (process.env["NODE_ENV"] === "production") return null;
+  if (!isNonProdEnv()) return null;
   const subject = process.env["COBRAIN_DEV_AUTH_SUBJECT"];
   return subject && subject.trim().length > 0 ? subject.trim() : null;
 }
@@ -150,6 +154,36 @@ async function resolveDevShimAuth(
   });
   if (!user) return null;
   return { userId: user.id, workspaceId: user.workspaceId };
+}
+
+/**
+ * The active dev-auth shim subject, or null when the shim is not armed. Exposed
+ * so the boot path can emit a loud one-time warning naming the subject (the
+ * shim bypasses Firebase verification entirely; an operator must never see this
+ * line outside local dev).
+ */
+export function activeDevAuthSubject(): string | null {
+  return devAuthSubject();
+}
+
+/**
+ * Loud, one-time boot warning when the dev-auth shim is armed. Names the subject
+ * so it is obvious in the logs that Firebase verification is being bypassed.
+ * Call ONCE from buildServer.
+ */
+export function warnIfDevAuthShimActive(
+  log?: { warn: (msg: string) => void },
+): void {
+  const subject = devAuthSubject();
+  if (!subject) return;
+  const msg =
+    `DEV AUTH SHIM ACTIVE: bypassing Firebase verification, auth=${subject}; ` +
+    `never use outside local dev`;
+  if (log) {
+    log.warn(msg);
+  } else {
+    console.warn(msg);
+  }
 }
 
 /**

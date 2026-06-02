@@ -88,6 +88,51 @@ describe("COBRAIN_LLM_MOCK_SEED mock seam", () => {
   });
 });
 
+describe("dev-seam env gating is fail-closed (default-deny)", () => {
+  const originalNodeEnv = process.env["NODE_ENV"];
+  const realFetch = globalThis.fetch;
+  afterEach(() => {
+    if (originalNodeEnv === undefined) delete process.env["NODE_ENV"];
+    else process.env["NODE_ENV"] = originalNodeEnv;
+    globalThis.fetch = realFetch;
+  });
+
+  it("test-only seams THROW when NODE_ENV is an unknown value (e.g. 'staging')", () => {
+    process.env["NODE_ENV"] = "staging";
+    expect(() => __setRunnerForTests(null)).toThrow(/must not be called in production/);
+  });
+
+  it("test-only seams THROW when NODE_ENV is unset", () => {
+    delete process.env["NODE_ENV"];
+    expect(() => __setRunnerForTests(null)).toThrow(/must not be called in production/);
+  });
+
+  it("the COBRAIN_LLM_MOCK_SEED seam is OFF for an unknown NODE_ENV (ignores the env var)", async () => {
+    // NODE_ENV='staging' is treated as production: the mock seam must NOT
+    // activate even though COBRAIN_LLM_MOCK_SEED is set. With no real network
+    // reachable, the call surfaces an inference/unreachable error rather than
+    // replaying the canned transcript.
+    process.env["NODE_ENV"] = "staging";
+    process.env["COBRAIN_LLM_MOCK_SEED"] = "happy";
+    noLimitWorkspace();
+    globalThis.fetch = (async () => {
+      throw Object.assign(new Error("connect ECONNREFUSED"), { code: "ECONNREFUSED" });
+    }) as unknown as typeof fetch;
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+
+    const result = await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "x" }],
+    });
+
+    // Did NOT replay the "happy" transcript (that would be ok:true with the
+    // canned finalText); instead it tried the real runner and failed.
+    expect(result.ok).toBe(false);
+    delete process.env["COBRAIN_INFERENCE_PROVIDER"];
+  });
+});
+
 describe("budget gate", () => {
   it("denies an over-budget workspace (dailySynthesisBudget=0) and never calls the runner", async () => {
     findFirstMock.mockResolvedValue({ tokenBudget: null, dailySynthesisBudget: 0 });
