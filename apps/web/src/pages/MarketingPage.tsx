@@ -500,6 +500,78 @@ export default function MarketingPage() {
         </div>
       </section>
 
+      <section className="marketing-band ink marketing-loop-section" id="loop">
+        <div className="marketing-wrap marketing-loop-grid">
+          <div className="marketing-section-head">
+            <span className="marketing-kicker">The loop</span>
+            <h2>A company brain should be readable, actionable, and self-improving.</h2>
+            <p>
+              The owner stays at the edge. CoBrain does the watching and
+              drafting, then presents decisions with sources and consequences.
+            </p>
+          </div>
+          <div
+            className="marketing-loop-list"
+            data-active-index={activeLoopIndex}
+            onMouseLeave={() => activateLoopIndex(scrollLoopIndexRef.current)}
+          >
+            {loopLayers.map((layer, index) => {
+              const isActive = activeLoopIndex === index;
+              const distance = index - activeLoopIndex;
+              const direction = distance === 0 ? 0 : distance > 0 ? 1 : -1;
+              const magnitude = Math.max(6, 18 - Math.abs(distance) * 3);
+              const loopStyle = {
+                "--loop-shift-x": isActive ? "0px" : `${direction * magnitude}px`,
+                "--loop-shift-y": isActive ? "0px" : `${distance * 3}px`,
+                "--loop-rotate": isActive ? "0deg" : `${direction * Math.max(0.25, 1 - Math.abs(distance) * 0.18)}deg`,
+                "--loop-z": isActive ? 6 : Math.max(1, 5 - Math.abs(distance)),
+              } as CSSProperties;
+
+              return (
+                <article
+                  aria-controls={`marketing-loop-detail-${index}`}
+                  aria-expanded={isActive}
+                  className={`marketing-loop-row${isActive ? " is-active" : ""}`}
+                  key={layer.title}
+                  onClick={() => activateLoopIndex(index)}
+                  onFocus={() => activateLoopIndex(index)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      activateLoopIndex(index);
+                    }
+                  }}
+                  onMouseEnter={() => activateLoopIndex(index)}
+                  role="button"
+                  style={loopStyle}
+                  tabIndex={0}
+                >
+                  <span className="marketing-loop-index">{String(index + 1).padStart(2, "0")}</span>
+                  <div className="marketing-loop-copy">
+                    <h3>{layer.title}</h3>
+                    <p>{layer.text}</p>
+                    <div
+                      aria-hidden={!isActive}
+                      className="marketing-loop-more"
+                      id={`marketing-loop-detail-${index}`}
+                    >
+                      <div>
+                        <p>{layer.detail}</p>
+                        <ul>
+                          {layer.facts.map((fact) => (
+                            <li key={fact}>{fact}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
     </main>
   );
 }
