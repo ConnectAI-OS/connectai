@@ -13,20 +13,51 @@ import {
   createDatabaseLedgerPort,
 } from "@cobrain/database";
 import type { PrismaClient } from "@cobrain/database";
-import { registerAllTools, setLedgerPort } from "@cobrain/tool-bus";
+import {
+  registerAllTools,
+  registerToolIfAbsent,
+  setLedgerPort,
+} from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
+import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
+import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
-import { createConnectorActPort } from "./application/approval/connector-act-port.js";
+import { resolveConnectorActPort } from "./application/approval/dev-stub-act-port.js";
+import { answerQuestionTool } from "./application/services/query/answer-question-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
+
+// Boot-time fail-fast for the dev-only connector-stub backdoor env var. The
+// dev-stub act port (COBRAIN_DEV_STUB_ACT) is gated fail-closed on isNonProdEnv()
+// at the use site, but we additionally REFUSE TO BOOT if it is set while this is
+// NOT a recognized development environment. This guarantees the backdoor env can
+// never silently ship to (or run in) production: a misconfigured prod deploy
+// crashes loudly at boot instead of running with the gate merely off. (Auth has
+// no dev backdoor: identity is ALWAYS resolved via Firebase, against the local
+// Auth emulator in dev and real tokens in prod.)
+function assertNoBackdoorEnvInProd(): void {
+  if (isNonProdEnv()) return;
+  const armed: string[] = [];
+  if (process.env["COBRAIN_DEV_STUB_ACT"]) armed.push("COBRAIN_DEV_STUB_ACT");
+  if (armed.length === 0) return;
+  throw new Error(
+    `refusing to start: the dev-only act backdoor env is set but this is not a ` +
+      `development environment (NODE_ENV=${JSON.stringify(process.env["NODE_ENV"])}, ` +
+      `set: ${armed.join(", ")}). Unset these vars or set NODE_ENV=development/test.`,
+  );
+}
 
 // Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
 // pass a factory-built client bound to their throwaway DB (cf-1) so they never depend on, or
 // race to bind, the shared singleton's DATABASE_URL.
 export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstance {
+  // SECURITY: fail-fast before constructing anything. A backdoor env set outside
+  // a dev environment is a misconfiguration we refuse to run with.
+  assertNoBackdoorEnvInProd();
+
   const app = Fastify({ logger: true });
 
   // F6: register the MVP-0 tool/query surface (8 query tools + 2 write
@@ -34,6 +65,13 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (tests) does not crash. Every model-visible tool call routes through
   // @cobrain/tool-bus's dispatchToolCall after this.
   registerAllTools();
+
+  // stage/queryable-demo: register the REAL `answer_question` query tool. Its
+  // body (workspace-grounded Q&A over BrainFacts via the F3 inference
+  // chokepoint) lives in apps/api so tool-bus stays framework-light; it is
+  // dispatched through the same bus chokepoint as every other tool (no bypass).
+  // Idempotent so a second buildServer (tests) does not crash.
+  registerToolIfAbsent(answerQuestionTool);
 
   // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
   // model-driven act path writes through the per-workspace advisory-locked
@@ -66,8 +104,15 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   registerControllers(app, [
     createHealthRoutes(),
     createWorkspaceRoutes(prisma),
-    // F7: the approval-gate decision endpoint, driving the F5 act path once.
-    createProposalsRoutes(prisma, createConnectorActPort(prisma)),
+    // stage/queryable-demo: the authed /query endpoint. Binds workspaceId from
+    // request.auth (SR-1, never the body) and dispatches answer_question through
+    // the tool-bus binding under the ALS context.
+    createQueryRoutes(),
+    // F7: the approval-gate decision endpoint, driving the F5 act path once. In
+    // local dev (COBRAIN_DEV_STUB_ACT=1) the act is a dry-run stub returning
+    // SUCCESS (no real Google account), so approve -> EXECUTED -> ledger
+    // completes; otherwise the live connector act port is used.
+    createProposalsRoutes(prisma, resolveConnectorActPort(prisma)),
   ]);
 
   return app;

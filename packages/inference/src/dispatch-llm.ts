@@ -93,6 +93,18 @@ function ollamaBaseUrl(): string {
   return process.env["OLLAMA_BASE_URL"] ?? OLLAMA_BASE_URL_DEFAULT;
 }
 
+/**
+ * Default-deny (fail-closed) environment check, local to this package (it
+ * cannot import apps/api). Non-prod is TRUE only when NODE_ENV is EXACTLY
+ * 'development' or 'test'. EVERYTHING ELSE (undefined, '', 'production',
+ * 'staging', typos) is treated as production: the mock-seed dev seam stays OFF
+ * and the __set*ForTests escape hatches throw. Mirrors apps/api/src/lib/env-mode.
+ */
+function isNonProd(): boolean {
+  const nodeEnv = process.env["NODE_ENV"];
+  return nodeEnv === "development" || nodeEnv === "test";
+}
+
 // ---------------------------------------------------------------------------
 // Public types.
 // ---------------------------------------------------------------------------
@@ -241,6 +253,12 @@ const ollamaRunner: LLMRunner = async (params) => {
       body: JSON.stringify({
         model: params.modelId,
         stream: false,
+        // think:false tells reasoning ("thinking") models (qwen3.x, etc.) to
+        // answer DIRECTLY into `content` instead of surfacing their
+        // chain-of-thought as the answer. Default false so /query returns the
+        // clean final text; OLLAMA_THINK=1 (or true) re-enables thinking for
+        // debugging. A non-reasoning model ignores the field.
+        think: ollamaThinkEnabled(),
         messages: [
           { role: "system", content: params.system },
           ...params.messages.map((m) => ({ role: m.role, content: m.content })),
@@ -271,19 +289,41 @@ const ollamaRunner: LLMRunner = async (params) => {
     );
   }
   const data = (await response.json()) as OllamaChatResponse;
-  // `content` is the answer. Reasoning ("thinking") models stream their
-  // chain-of-thought into a separate `thinking` field and only fill
-  // `content` once they finish reasoning; if a tight num_predict budget
-  // truncates before the answer, `content` is empty and `thinking` holds
-  // the partial output. Fall back to `thinking` so a local-dev call never
-  // returns a silently empty completion.
-  const content = data.message?.content ?? "";
-  const finalText = content !== "" ? content : (data.message?.thinking ?? "");
+  // `content` is the answer. With think:false (the default) reasoning models
+  // answer directly into `content`, so this is the clean final text. We do NOT
+  // silently fall back to the raw `thinking` chain-of-thought scratchpad as the
+  // answer (that surfaced "Thinking Process:" noise to /query). If `content` is
+  // empty after the call, that is a real failure: surface a clear error rather
+  // than returning the model's internal reasoning as if it were the answer.
+  const content = (data.message?.content ?? "").trim();
+  if (content === "") {
+    const hadThinking = (data.message?.thinking ?? "").trim() !== "";
+    throw new Error(
+      `Ollama returned an empty content answer` +
+        (hadThinking
+          ? ` (only a 'thinking' scratchpad was produced; not returning chain-of-thought as the answer). ` +
+            `If you need raw reasoning, set OLLAMA_THINK=1.`
+          : `.`) +
+        ` model="${params.modelId}", done_reason=${JSON.stringify(data.done_reason ?? "")}`,
+    );
+  }
   return {
-    finalText,
+    finalText: content,
     finishReason: data.done_reason ?? "stop",
   };
 };
+
+/**
+ * Whether to ask Ollama for the model's chain-of-thought (`think:true`).
+ * Default FALSE so reasoning models answer directly into `content` and /query
+ * gets the clean final text. Set OLLAMA_THINK=1 / true / yes to re-enable
+ * (debugging only).
+ */
+function ollamaThinkEnabled(): boolean {
+  const v = process.env["OLLAMA_THINK"];
+  if (v === undefined) return false;
+  return /^(1|true|yes|on)$/i.test(v.trim());
+}
 
 /**
  * Marker error thrown by ollamaRunner when the local Ollama instance is
@@ -330,7 +370,7 @@ let _runnerImpl: LLMRunner = productionRunner;
  * even if a barrel re-export accidentally surfaces it.
  */
 export function __setRunnerForTests(fn: LLMRunner | null): void {
-  if (process.env["NODE_ENV"] === "production") {
+  if (!isNonProd()) {
     throw new Error("__setRunnerForTests must not be called in production");
   }
   _runnerImpl = fn ?? productionRunner;
@@ -340,7 +380,7 @@ export function __setRunnerForTests(fn: LLMRunner | null): void {
 let _llmHardTimeoutMs: number = LLM_HARD_TIMEOUT_MS;
 
 export function __setLlmHardTimeoutForTests(ms: number | null): void {
-  if (process.env["NODE_ENV"] === "production") {
+  if (!isNonProd()) {
     throw new Error("__setLlmHardTimeoutForTests must not be called in production");
   }
   _llmHardTimeoutMs = ms ?? LLM_HARD_TIMEOUT_MS;
@@ -349,7 +389,8 @@ export function __setLlmHardTimeoutForTests(ms: number | null): void {
 // ---------------------------------------------------------------------------
 // COBRAIN_LLM_MOCK_SEED: dev/test transcript replay seam.
 //
-// When COBRAIN_LLM_MOCK_SEED=<seed-name> is set AND NODE_ENV !== 'production',
+// When COBRAIN_LLM_MOCK_SEED=<seed-name> is set AND isNonProd() (NODE_ENV is
+// EXACTLY 'development' or 'test'; default-deny / fail-closed),
 // the chokepoint short-circuits a real model call by loading a fixture at
 // `test-fixtures/llm-transcripts/<seed>.json` (resolved relative to the
 // package dir so it works under tsx and built dist) and replaying it.
@@ -448,13 +489,15 @@ function loadSeedTranscript(seed: string): MockSeedTranscript {
 function mockSeedActive(): string | null {
   const seed = process.env["COBRAIN_LLM_MOCK_SEED"];
   if (!seed) return null;
-  if (process.env["NODE_ENV"] === "production") return null;
+  // Fail-closed: the seam activates ONLY in a recognized dev/test env; any
+  // unknown/unset/production NODE_ENV ignores the env var entirely.
+  if (!isNonProd()) return null;
   return seed;
 }
 
 /** Test-only cache reset (fixtures are read once and cached). */
 export function __resetMockSeedCacheForTests(): void {
-  if (process.env["NODE_ENV"] === "production") {
+  if (!isNonProd()) {
     throw new Error("__resetMockSeedCacheForTests must not be called in production");
   }
   _seedTranscriptCache.clear();

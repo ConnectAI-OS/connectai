@@ -131,6 +131,78 @@ describe("ollamaRunner via dispatchLLMCall", () => {
     }
   });
 
+  it("sends think:false by default (reasoning models answer into content)", async () => {
+    noLimitWorkspace();
+    delete process.env["OLLAMA_THINK"];
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ message: { content: "clean answer" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    const result = await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+    });
+
+    expect(result.ok).toBe(true);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.think).toBe(false);
+  });
+
+  it("honors OLLAMA_THINK=1 by sending think:true", async () => {
+    noLimitWorkspace();
+    process.env["OLLAMA_THINK"] = "1";
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ message: { content: "x" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.think).toBe(true);
+    delete process.env["OLLAMA_THINK"];
+  });
+
+  it("does NOT return bare thinking as the answer: empty content is an error", async () => {
+    noLimitWorkspace();
+    // Only a chain-of-thought scratchpad, no content. The runner must NOT
+    // surface the scratchpad as the answer; it surfaces an inference error.
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          message: { content: "", thinking: "Thinking Process: hmm..." },
+          done_reason: "stop",
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const result = await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+    });
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).not.toContain("Thinking Process");
+      expect(result.error.message).toMatch(/empty content/i);
+    }
+  });
+
   it("maps a connection failure to ERROR_LLM_PROVIDER_UNREACHABLE", async () => {
     noLimitWorkspace();
     globalThis.fetch = (async () => {

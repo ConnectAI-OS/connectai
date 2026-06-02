@@ -312,6 +312,70 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Query (stage/queryable-demo): the authed natural-language Q&A endpoint. POST
+// /query answers a question grounded ONLY in the workspace company brain
+// (approved BrainFacts) via the inference chokepoint, with citations.
+// authRequired:true; workspaceId is session-bound (SR-1), NEVER from the body.
+// ---------------------------------------------------------------------------
+
+export const QueryBodySchema = z.object({
+  question: z.string().min(1),
+});
+
+export const QueryDataSchema = registry.register(
+  "QueryAnswer",
+  z.object({
+    answer: z.string(),
+    citations: z.array(
+      z.object({
+        statement: z.string(),
+        breadcrumb: z.unknown(),
+      }),
+    ),
+    factsConsidered: z.number().int(),
+  }),
+);
+
+export const PostQuerySchema = {
+  body: QueryBodySchema,
+  response: QueryDataSchema,
+} satisfies RouteSchema;
+export type PostQuerySchema = typeof PostQuerySchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/query",
+  operationId: "answerQuestion",
+  tags: ["query"],
+  summary: "Answer a natural-language question grounded in the company brain",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: QueryBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "A grounded answer with citations",
+      content: {
+        "application/json": {
+          schema: okEnvelope(QueryDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+    500: {
+      description: "Retrieval or inference failure",
+      ...apiError,
+    },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);

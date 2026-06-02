@@ -50,3 +50,12 @@ export async function decideProposal(params: { id: string }, body: { "decision":
   });
 }
 
+export async function answerQuestion(body: { "question": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.QueryAnswer> {
+  return apiRequest<ApiTypes.QueryAnswer>(`/query`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+

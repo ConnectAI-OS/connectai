@@ -122,6 +122,11 @@ async function resolveAuth(
 /**
  * Build the onRequest auth hook. Honors authRequired:false (returns without auth). For a
  * protected route: resolve-or-401, then run the continuation inside the tenant ALS context.
+ *
+ * Identity is ALWAYS resolved via Firebase (resolveAuth -> verifyToUid -> verifyIdToken /
+ * verifySessionCookie). In local dev the Firebase Auth emulator
+ * (FIREBASE_AUTH_EMULATOR_HOST) signs the tokens that verifyIdToken validates; in production
+ * the same path validates real Firebase tokens. There is no bypass.
  */
 export function createAuthHook(prisma: PrismaClient) {
   return function authHook(

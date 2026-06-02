@@ -11,3 +11,5 @@ export type AuthOk = { "ok": true; };
 
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 
+export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "factsConsidered": number; };
+
