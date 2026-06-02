@@ -277,21 +277,21 @@ button:disabled {
 }
 
 .nav-caption {
-  max-height: 0;
-  margin: 0;
+  margin: 12px 10px 7px;
   overflow: hidden;
   opacity: 0;
+  visibility: hidden;
+  white-space: nowrap;
   transition:
-    max-height var(--dur-slow) var(--ease-out),
-    margin var(--dur-slow) var(--ease-out),
-    opacity var(--dur-base) var(--ease-out);
+    opacity var(--dur-base) var(--ease-out),
+    visibility 0ms linear var(--dur-base);
 }
 
 .sidebar:hover .nav-caption,
 .sidebar:has(:focus-visible) .nav-caption {
-  max-height: 14px;
-  margin: 12px 10px 7px;
   opacity: 1;
+  visibility: visible;
+  transition-delay: 0ms;
 }
 
 .nav-button,
@@ -313,7 +313,7 @@ button:disabled {
   align-items: center;
   justify-items: center;
   gap: 10px;
-  min-height: 46px;
+  min-height: 40px;
   width: 100%;
   padding: 0;
   border-radius: var(--radius-md);
@@ -326,7 +326,6 @@ button:disabled {
 .sidebar:has(:focus-visible) .nav-button {
   grid-template-columns: 18px 1fr auto;
   justify-items: stretch;
-  min-height: 40px;
   padding: 0 10px;
 }
 
@@ -394,22 +393,24 @@ button:disabled {
   display: grid;
   gap: 8px;
   margin-top: auto;
-  padding: 12px 0 14px;
-  transition: padding var(--dur-slow) var(--ease-out);
-}
-
-.sidebar:hover .ask-dock,
-.sidebar:has(:focus-visible) .ask-dock {
   padding: 12px 8px 14px;
 }
 
 .ask-dock-label {
-  display: none;
+  display: block;
+  opacity: 0;
+  visibility: hidden;
+  white-space: nowrap;
+  transition:
+    opacity var(--dur-base) var(--ease-out),
+    visibility 0ms linear var(--dur-base);
 }
 
 .sidebar:hover .ask-dock-label,
 .sidebar:has(:focus-visible) .ask-dock-label {
-  display: block;
+  opacity: 1;
+  visibility: visible;
+  transition-delay: 0ms;
 }
 
 .ask-shortcut {
