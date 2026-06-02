@@ -35,7 +35,7 @@ const INSIGHT_ID = "ins_dev_gmail_self_test";
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
 
-  const { prisma, runWithWorkspace, ProposedActionState } = await import(
+  const { prisma, ProposedActionState } = await import(
     "@cobrain/database"
   );
   const { readSecret } = await import("@cobrain/vault");
@@ -106,7 +106,10 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
-  await runWithWorkspace(WORKSPACE_ID, async () => {
+  // Run WITHOUT the ALS workspace context (like the demo seed): these are
+  // seed-style writes that carry explicit workspaceId, and unscoped upsert
+  // `where: { id }` selectors would otherwise trip the F1 tenancy backstop.
+  await (async () => {
     // Resolve-or-create the brain gmail Connection (shared with ingest-gmail).
     const existingConn = await prisma.connection.findFirst({
       where: { workspaceId: WORKSPACE_ID, connectorTypeId: connectorType.id },
@@ -194,7 +197,7 @@ async function main(): Promise<void> {
         "/decision { decision: APPROVE } (real emulator-authed). " +
         "This sends a REAL email to your own inbox.",
     );
-  });
+  })();
 
   await prisma.$disconnect();
 }
