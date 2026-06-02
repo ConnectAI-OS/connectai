@@ -15,7 +15,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@cobrain/connectors-core": "*",
+    "@cobrain/database": "*",
     "@cobrain/result": "*",
+    "@cobrain/vault": "*",
     "zod": "^4.1.5"
   },
   "devDependencies": {
