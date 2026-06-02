@@ -418,11 +418,36 @@ export function isToolRegistered(toolName: string): boolean {
   return REGISTRY.has(toolName);
 }
 
+/**
+ * Sentinel returned by {@link redactToolInputForPersistence} when the named
+ * tool is unregistered or declares no `persistence.input` redactor. It is a
+ * HARD sentinel: callers writing the ledger MUST treat it as "no redactor
+ * available" and REFUSE to persist (cc-0), never hash/store the raw payload.
+ * Failing CLOSED here means no caller can accidentally fail open.
+ */
+export const REDACTION_UNAVAILABLE = Symbol.for(
+  "cobrain.toolbus.redaction.unavailable",
+);
+
+/**
+ * Redact a tool input for durable persistence (ledger / proposal). FAIL CLOSED
+ * (cc-0): if the tool is unregistered or has no `persistence.input` redactor,
+ * return {@link REDACTION_UNAVAILABLE} rather than the RAW input, so a caller
+ * cannot hash/store an un-redacted comms body. The previous `?? input` fallback
+ * failed OPEN and is the bug this fixes.
+ */
 export function redactToolInputForPersistence(
   toolName: string,
   input: unknown,
 ): unknown {
-  return REGISTRY.get(toolName)?.persistence?.input?.(input) ?? input;
+  const redactor = REGISTRY.get(toolName)?.persistence?.input;
+  if (!redactor) return REDACTION_UNAVAILABLE;
+  return redactor(input);
+}
+
+/** True iff a redactor exists for the tool (the persistence redactor is present). */
+export function hasPersistenceInputRedactor(toolName: string): boolean {
+  return Boolean(REGISTRY.get(toolName)?.persistence?.input);
 }
 
 export function redactToolOutputForPersistence(

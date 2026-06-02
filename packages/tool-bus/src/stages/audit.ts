@@ -28,6 +28,7 @@ import {
   getInternalToolMetadata,
   redactToolInputForPersistence,
   redactToolOutputForPersistence,
+  REDACTION_UNAVAILABLE,
 } from "../registry.js";
 import type { ToolHandler, ToolMiddleware } from "../pipeline.js";
 import type { LedgerOutcome, LedgerPort } from "../ports/ledger.js";
@@ -73,10 +74,20 @@ export function makeWithAudit(port: LedgerPort): ToolMiddleware {
       // input is never written to the ledger. The input reaching this stage
       // is already schema-stripped to declared fields (tb-2), so no
       // model-attached extra key reaches the redacted summary.
-      const inputSummary = redactToolInputForPersistence(
+      const redacted = redactToolInputForPersistence(
         envelope.toolName,
         envelope.input,
       );
+      // FAIL CLOSED (cc-0): a tool with no persistence.input redactor must NEVER
+      // have its RAW input hashed/stored. redactToolInputForPersistence returns
+      // the REDACTION_UNAVAILABLE sentinel in that case; substitute a hard
+      // redaction placeholder (NOT the raw input) so the row records that an
+      // action occurred while the payload stays redacted. The previous `?? input`
+      // fallback failed OPEN and let raw values reach the ledger.
+      const inputSummary =
+        redacted === REDACTION_UNAVAILABLE
+          ? { "[REDACTED]": "no-redactor" }
+          : redacted;
       const actionType = meta.audit.verbInferrer(envelope.input);
       const occurredAt = new Date().toISOString();
       const actor = {

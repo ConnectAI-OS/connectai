@@ -6,10 +6,19 @@
 // this hold: it serializes read-head + append so two concurrent appends cannot
 // both read the same head.
 //
-// Then demonstrate that WITHOUT the lock the same workload FORKS the chain
-// (multiple rows sharing a prevHash), proving the lock load-bears. The
+// Then demonstrate that WITHOUT the lock the same workload would FORK the chain
+// (multiple rows reading the same head), proving the lock load-bears. The
 // no-lock variant replicates appendLedgerEntry's body minus the
 // pg_advisory_xact_lock line.
+//
+// cc-3 BACKSTOP: with the partial unique indexes
+// (action_ledger_workspace_prevhash_unique / _genesis_unique) in place, the
+// forking no-lock writes can no longer all COMMIT: the colliding ones (a shared
+// prevHash or a second genesis row) are rejected by the DB with a unique
+// violation. So the no-lock test now asserts that (a) at least one write was
+// rejected by the backstop AND (b) the rows that DID commit are a strict linear
+// chain (no fork survived). This proves the unique index hard-stops a fork even
+// if the advisory lock is bypassed.
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -51,8 +60,32 @@ afterAll(async () => {
   stopThrowawayPg(harness);
 });
 
-/** Append WITHOUT the advisory lock (replicates the body minus the lock). */
+/**
+ * Append WITHOUT the advisory lock (replicates the body minus the lock).
+ * Returns true if the write committed, false if it was rejected by a unique
+ * violation (the cc-3 backstop catching a fork). Any other error rethrows.
+ */
 async function appendWithoutLock(
+  seeded: SeededWorkspace,
+  i: number,
+): Promise<boolean> {
+  try {
+    await appendWithoutLockInner(seeded, i);
+    return true;
+  } catch (e) {
+    if (isUniqueViolation(e)) return false; // the backstop rejected a fork
+    throw e;
+  }
+}
+
+/** Postgres unique_violation is SQLSTATE 23505 (Prisma surfaces code P2002). */
+function isUniqueViolation(e: unknown): boolean {
+  const msg = e instanceof Error ? e.message : String(e);
+  const code = (e as { code?: string })?.code;
+  return code === "P2002" || /23505|unique constraint/i.test(msg);
+}
+
+async function appendWithoutLockInner(
   seeded: SeededWorkspace,
   i: number,
 ): Promise<void> {
@@ -155,26 +188,35 @@ describe("concurrent appendLedgerEntry under the advisory lock (integration)", (
   });
 });
 
-describe("WITHOUT the advisory lock (proof the lock load-bears)", () => {
-  it("FORKS the chain: at least one prevHash is shared by multiple rows", async () => {
+describe("WITHOUT the advisory lock, the cc-3 unique-index backstop hard-stops forks", () => {
+  it("rejects the forking writes and leaves a strict linear chain", async () => {
     const seeded = await seedWorkspace(prisma, "concurrent-unlocked-ws");
 
-    await Promise.all(
+    // Fire N appends in parallel WITHOUT the lock. Without serialization many
+    // reads see the same head and try to write the same prevHash (or a second
+    // genesis row). The cc-3 partial unique indexes reject those colliding
+    // writes; appendWithoutLock returns false for a rejected one.
+    const committed = await Promise.all(
       Array.from({ length: N }, (_unused, i) => appendWithoutLock(seeded, i)),
     );
+    const committedCount = committed.filter(Boolean).length;
+    const rejectedCount = committed.filter((c) => !c).length;
+
+    // (a) At least one forking write was rejected by the backstop. (Without the
+    // unique index every write would commit and the chain would fork; the index
+    // is what turns a fork into a hard DB error.)
+    expect(rejectedCount).toBeGreaterThanOrEqual(1);
 
     const rows = await prisma.actionLedgerEntry.findMany({
       where: { workspaceId: seeded.workspaceId },
       select: { prevHash: true, integrityHash: true },
     });
-    expect(rows).toHaveLength(N);
+    // Only the non-rejected writes persisted.
+    expect(rows).toHaveLength(committedCount);
 
+    // (b) No fork survived: exactly one genesis row and no shared prevHash.
     const { maxShared, genesisCount } = countSharedPrevHashes(rows);
-
-    // The fork signature: either multiple genesis rows (all read a null head),
-    // or some non-genesis prevHash shared by >1 row. Without serialization the
-    // concurrent reads see the same head and write the same prevHash.
-    const forked = genesisCount > 1 || maxShared > 1;
-    expect(forked).toBe(true);
+    expect(genesisCount).toBe(1);
+    expect(maxShared).toBe(1);
   });
 });

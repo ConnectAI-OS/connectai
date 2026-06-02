@@ -27,3 +27,10 @@ export const RUNTIME_ERROR_APPROVAL_REJECTED = "APPROVAL_REJECTED";
 export const RUNTIME_ERROR_CROSS_WORKSPACE_DENIED = "CROSS_WORKSPACE_DENIED";
 export const RUNTIME_ERROR_PROPOSAL_NOT_FOUND = "PROPOSAL_NOT_FOUND";
 export const RUNTIME_ERROR_ACT_FAILED = "ACT_FAILED";
+/** EDIT decision arrived without a non-empty editedPayload (fs-1). */
+export const RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED = "EDIT_PAYLOAD_REQUIRED";
+/**
+ * The resolved tool has no persistence.input redactor, so the ledger cannot be
+ * written fail-closed (cc-0). We refuse rather than hash/store a raw payload.
+ */
+export const RUNTIME_ERROR_REDACTION_UNAVAILABLE = "REDACTION_UNAVAILABLE";

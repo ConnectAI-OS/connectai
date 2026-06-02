@@ -62,6 +62,8 @@ export {
   isToolRegistered,
   redactToolInputForPersistence,
   redactToolOutputForPersistence,
+  hasPersistenceInputRedactor,
+  REDACTION_UNAVAILABLE,
   __resetRegistryForTests,
   DuplicateToolRegistrationError,
   MissingApprovalRendererError,

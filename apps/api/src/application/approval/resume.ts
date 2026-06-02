@@ -1,22 +1,42 @@
 // resumeExecution (F7). Cobrain-first-class resume: the owner's decision drives
 // the F5 act step EXACTLY once, then writes the hash-chained ActionLedgerEntry
-// row and flips the proposal to EXECUTED, ALL IN ONE transaction.
+// row and flips the proposal to EXECUTED.
 //
-// Exactly-once is the EXECUTED CAS: the act call + appendLedgerEntry + the
-// `APPROVED|EDITED -> EXECUTED` updateMany live in one tx. A second concurrent
-// decision that lost the APPROVED CAS never gets here; one that somehow re-enters
-// loses the EXECUTED CAS (count===0) and the whole tx rolls back (no second act,
-// no second ledger row). The act runs INSIDE the tx so a rollback also unwinds
-// the EXECUTED flip if the ledger write fails.
+// EXACTLY-ONCE + ACT-OUTSIDE-TX (cc-2). The connector act is a live network
+// call; running it INSIDE prisma.$transaction while holding the per-workspace
+// advisory lock, under Prisma's default 5s interactive-tx timeout, would hold
+// the lock across the send and risk a timeout mid-send. So the flow is:
+//
+//   1. CAS the proposal PENDING -> APPROVED|EDITED (owned by the caller,
+//      decide.ts): the SOLE actor is the CAS winner.
+//   2. Perform the connector act OUTSIDE any DB transaction (here).
+//   3. In a SHORT tx (acquiring the advisory lock): append the ledger row +
+//      CAS APPROVED|EDITED -> EXECUTED. The EXECUTED CAS is the exactly-once
+//      gate for the EXECUTED flip + the success ledger row.
+//   4. On act failure: a SHORT tx appends a FAILED (redacted) ledger row and
+//      the proposal is LEFT APPROVED/EDITED (cc-1: NOT rolled back, which would
+//      risk a double-send given the at-least-once act). Auto-retry is OUT of
+//      MVP scope (a manual / F8 concern).
+//
+// AT-LEAST-ONCE (documented, inherent, acceptable). Because the external send
+// happens before the ledger commit, a crash between the send and the
+// ledger/EXECUTED commit means the side effect HAPPENED without an EXECUTED
+// flip. This is at-least-once and inherent to a non-transactional external
+// system; the CAS prevents double-acting on the happy path (the lost-CAS path
+// never re-sends). A concurrent decision that lost the APPROVED CAS never gets
+// here; one that somehow re-enters loses the EXECUTED CAS and no second ledger
+// row is written.
+//
+// REDACTION FAILS CLOSED (cc-0). If the resolved tool has NO persistence.input
+// redactor, redactToolInputForPersistence returns the REDACTION_UNAVAILABLE
+// sentinel. We REFUSE to write the ledger (no raw payload is ever hashed or
+// stored) and return a structured error. We additionally assert the derived
+// bodySnapshot is a redaction sentinel (matches /^\[REDACTED/ or is null)
+// before storing; if not, we refuse.
 //
 // The act side-effect is injected as a ConnectorActPort so the exactly-once
-// guarantee is unit-testable without the live vault / Gmail. The live boot wires
-// the real F5 connector act.
-//
-// Finalize-on-throw / on-failure: if the act returns a FAILED AppResult we still
-// append a FAILED ledger row (the chain records the attempt) but DO NOT flip to
-// EXECUTED (the proposal stays APPROVED/EDITED so a retry is possible), and we
-// surface the act error.
+// guarantee is unit-testable without the live vault / Gmail. The live boot
+// wires the real F5 connector act.
 
 import { ok, err, type AppResult } from "@cobrain/result";
 import {
@@ -26,8 +46,14 @@ import {
   ActionOutcome,
   appendLedgerEntry,
 } from "@cobrain/database";
-import { redactToolInputForPersistence } from "@cobrain/tool-bus";
-import { RUNTIME_ERROR_ACT_FAILED } from "./constants.js";
+import {
+  redactToolInputForPersistence,
+  REDACTION_UNAVAILABLE,
+} from "@cobrain/tool-bus";
+import {
+  RUNTIME_ERROR_ACT_FAILED,
+  RUNTIME_ERROR_REDACTION_UNAVAILABLE,
+} from "./constants.js";
 
 /** The outcome of a single F5 act call. */
 export interface ActResult {
@@ -74,6 +100,11 @@ const OUTCOME_MAP: Record<ActResult["outcome"], ActionOutcome> = {
   PARTIAL: ActionOutcome.PARTIAL,
 };
 
+/** A bodySnapshot is storable iff it is null or a redaction sentinel. */
+function isRedactionSentinel(bodySnapshot: string | null): boolean {
+  return bodySnapshot === null || /^\[REDACTED/.test(bodySnapshot);
+}
+
 /** Derive the redacted comms-body sentinel from the redacted input summary. */
 function bodySentinel(inputSummary: unknown): string | null {
   if (inputSummary && typeof inputSummary === "object") {
@@ -87,10 +118,10 @@ function bodySentinel(inputSummary: unknown): string | null {
  * Re-drive the act for an APPROVED/EDITED proposal exactly once and finalize.
  *
  * Picks the payload off `state` (EDITED -> editedPayload, else draftPayload),
- * runs the act, REDACTS the payload before any ledger write (BINDING,
- * .claude/rules/database.md section 4), appends the hashed ledger row under the
- * per-workspace advisory lock, and CAS-flips the proposal to EXECUTED, all in
- * one tx. Returns the new ledger entry id on success.
+ * REDACTS the payload FAIL-CLOSED (cc-0) before any ledger write, runs the act
+ * OUTSIDE any DB tx (cc-2), then appends the hashed ledger row under the
+ * per-workspace advisory lock and CAS-flips the proposal to EXECUTED in a SHORT
+ * tx. Returns the new ledger entry id on success.
  */
 export async function resumeExecution(
   prisma: PrismaClient,
@@ -100,52 +131,82 @@ export async function resumeExecution(
   const useEdited = proposal.state === ProposedActionState.EDITED;
   const payload = useEdited ? proposal.editedPayload : proposal.draftPayload;
 
-  // REDACT BEFORE HASH: the inputSummary / bodySnapshot are the redacted
-  // sentinel; the raw comms body never reaches the ledger or the hash.
+  // REDACT BEFORE HASH, FAIL CLOSED (cc-0). If the tool has no persistence.input
+  // redactor, redactToolInputForPersistence returns the REDACTION_UNAVAILABLE
+  // sentinel; refuse to write the ledger rather than hash/store the raw payload.
+  // (The FAILED path below is reachable for an ACT_KIND_UNSUPPORTED actionType,
+  // so this guard must fire BEFORE either the success or the FAILED append.)
   const inputSummary = redactToolInputForPersistence(
     proposal.actionType,
     payload,
   );
+  if (inputSummary === REDACTION_UNAVAILABLE) {
+    return err({
+      code: RUNTIME_ERROR_REDACTION_UNAVAILABLE,
+      message: `No persistence redactor for actionType '${proposal.actionType}'; refusing to write the ledger.`,
+      statusHint: 500,
+      details: { actionType: proposal.actionType },
+    });
+  }
+
   const bodySnapshot = bodySentinel(inputSummary);
+  // Defense in depth: never store a body that is not a redaction sentinel.
+  if (!isRedactionSentinel(bodySnapshot)) {
+    return err({
+      code: RUNTIME_ERROR_REDACTION_UNAVAILABLE,
+      message: `Refusing to write a non-redacted bodySnapshot for actionType '${proposal.actionType}'.`,
+      statusHint: 500,
+      details: { actionType: proposal.actionType },
+    });
+  }
+
   const actorString = `USER:${proposal.approvedByUserId}`;
+  const redactedInput = inputSummary as Prisma.InputJsonValue;
+
+  // STEP 2 (cc-2): drive the act OUTSIDE any DB transaction. The CAS winner
+  // (decide.ts already won PENDING -> APPROVED|EDITED) is the sole actor here.
+  // AT-LEAST-ONCE: a crash after this send but before the ledger commit means
+  // the side effect happened without an EXECUTED flip; inherent and acceptable.
+  const acted = await actPort.act({
+    workspaceId: proposal.workspaceId,
+    connectionId: proposal.connectionId,
+    actionType: proposal.actionType,
+    payload,
+  });
+
+  if (!acted.ok) {
+    // STEP 4 (cc-1): act failed. Append a FAILED (redacted) ledger row in a
+    // SHORT tx and LEAVE the proposal APPROVED/EDITED (do NOT roll back to
+    // PENDING, which would risk a double-send). Auto-retry is OUT of MVP scope.
+    await prisma.$transaction(async (tx) => {
+      await appendLedgerEntry(tx, {
+        workspaceId: proposal.workspaceId,
+        connectionId: proposal.connectionId,
+        proposedActionId: proposal.id,
+        approvedByUserId: proposal.approvedByUserId,
+        actor: actorString,
+        actionType: proposal.actionType,
+        inputSummary: redactedInput,
+        bodySnapshot,
+        outcome: ActionOutcome.FAILED,
+        outcomeDetail: { errorCode: acted.error.code },
+      });
+    });
+    return err({
+      code: RUNTIME_ERROR_ACT_FAILED,
+      message: acted.error.message,
+      statusHint: acted.error.statusHint ?? 502,
+      details: { errorCode: acted.error.code },
+    });
+  }
+
+  // STEP 3 (cc-2): the send succeeded. In a SHORT tx, append the success ledger
+  // row under the advisory lock and CAS-flip the proposal to EXECUTED.
+  const outcome = OUTCOME_MAP[acted.data.outcome];
+  const externalEntityId = acted.data.externalEntityId ?? null;
 
   try {
     return await prisma.$transaction(async (tx) => {
-      // Drive the act EXACTLY once. The act runs inside the tx so a ledger /
-      // CAS failure unwinds it. (At MVP single-user volume holding the
-      // advisory lock for the send's duration is acceptable; F7 spec Risks.)
-      const acted = await actPort.act({
-        workspaceId: proposal.workspaceId,
-        connectionId: proposal.connectionId,
-        actionType: proposal.actionType,
-        payload,
-      });
-
-      if (!acted.ok) {
-        // Finalize-on-failure: write a FAILED ledger row (the chain records the
-        // attempt) but leave the proposal APPROVED/EDITED so a retry is
-        // possible. Surface the act error.
-        await appendLedgerEntry(tx, {
-          workspaceId: proposal.workspaceId,
-          connectionId: proposal.connectionId,
-          proposedActionId: proposal.id,
-          approvedByUserId: proposal.approvedByUserId,
-          actor: actorString,
-          actionType: proposal.actionType,
-          inputSummary: (inputSummary ?? null) as Prisma.InputJsonValue,
-          bodySnapshot,
-          outcome: ActionOutcome.FAILED,
-          outcomeDetail: { errorCode: acted.error.code },
-        });
-        return err({
-          code: RUNTIME_ERROR_ACT_FAILED,
-          message: acted.error.message,
-          statusHint: acted.error.statusHint ?? 502,
-          details: { errorCode: acted.error.code },
-        });
-      }
-
-      const outcome = OUTCOME_MAP[acted.data.outcome];
       const appended = await appendLedgerEntry(tx, {
         workspaceId: proposal.workspaceId,
         connectionId: proposal.connectionId,
@@ -153,18 +214,17 @@ export async function resumeExecution(
         approvedByUserId: proposal.approvedByUserId,
         actor: actorString,
         actionType: proposal.actionType,
-        inputSummary: (inputSummary ?? null) as Prisma.InputJsonValue,
+        inputSummary: redactedInput,
         bodySnapshot,
         outcome,
-        outcomeDetail: acted.data.externalEntityId
-          ? { externalEntityId: acted.data.externalEntityId }
-          : null,
+        outcomeDetail: externalEntityId ? { externalEntityId } : null,
       });
 
       // EXECUTED CAS: only flip a still-APPROVED/EDITED proposal. A concurrent
       // decision that already executed leaves count===0 here; we throw to roll
-      // the whole tx back (unwinding this act + this ledger row) so the FIRST
-      // winner's single EXECUTED + single ledger row stand.
+      // THIS short tx back (unwinding this ledger row) so the FIRST winner's
+      // single EXECUTED + single ledger row stand. (The act already happened
+      // for both; at-least-once. The CAS prevents a SECOND ledger/EXECUTED.)
       // Unchecked variant so the scalar FK `actionLedgerEntryId` is settable in
       // updateMany.
       const executedData: Prisma.ProposedActionUncheckedUpdateManyInput = {
@@ -175,6 +235,8 @@ export async function resumeExecution(
       const flipped = await tx.proposedAction.updateMany({
         where: {
           id: proposal.id,
+          // workspace-scoped (fs-0) for the ALS tenancy backstop.
+          workspaceId: proposal.workspaceId,
           state: {
             in: [ProposedActionState.APPROVED, ProposedActionState.EDITED],
           },
@@ -191,8 +253,10 @@ export async function resumeExecution(
     if (e instanceof ExecutedCasLost) {
       // The tx rolled back: another decision already executed this proposal.
       // Read the committed ledger entry id and report an idempotent no-op.
-      const existing = await prisma.proposedAction.findUnique({
-        where: { id: proposal.id },
+      // SCOPED to the workspace (fs-0): a bare findUnique under the live ALS
+      // context would throw the F1 tenancy backstop.
+      const existing = await prisma.proposedAction.findFirst({
+        where: { id: proposal.id, workspaceId: proposal.workspaceId },
         select: { actionLedgerEntryId: true },
       });
       return ok({

@@ -234,12 +234,32 @@ export const ProposalParamsSchema = z.object({
     .openapi({ param: { name: "id", in: "path" } }),
 });
 
-export const ProposalDecisionBodySchema = z.object({
-  decision: z.enum(["APPROVE", "EDIT", "REJECT"]),
-  // The edited action payload, required only when decision === 'EDIT'. The
-  // service substitutes it for draftPayload on the act path.
-  editedPayload: z.unknown().optional(),
-});
+export const ProposalDecisionBodySchema = z
+  .object({
+    decision: z.enum(["APPROVE", "EDIT", "REJECT"]),
+    // The edited action payload, required only when decision === 'EDIT'. The
+    // service substitutes it for draftPayload on the act path.
+    editedPayload: z.unknown().optional(),
+  })
+  // fs-1: EDIT implies a non-empty editedPayload. Without this, an EDIT with no
+  // editedPayload would act on null (the service would substitute null for the
+  // draft). Reject at the transport boundary (400) so a malformed EDIT never
+  // reaches the act path. "Non-empty" = present, non-null, and (for an object)
+  // having at least one key.
+  .refine(
+    (b) =>
+      b.decision !== "EDIT" ||
+      (b.editedPayload !== undefined &&
+        b.editedPayload !== null &&
+        !(
+          typeof b.editedPayload === "object" &&
+          Object.keys(b.editedPayload as object).length === 0
+        )),
+    {
+      message: "EDIT requires a non-empty editedPayload",
+      path: ["editedPayload"],
+    },
+  );
 
 export const ProposalDecisionDataSchema = registry.register(
   "ProposalDecision",

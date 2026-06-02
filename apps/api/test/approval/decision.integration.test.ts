@@ -18,7 +18,7 @@ import type { ConnectorActPort } from "../../src/application/approval/resume.js"
 import { decideProposal } from "../../src/application/approval/decide.js";
 import { sweepExpiredProposals } from "../../src/application/approval/sweep-expired.js";
 import { enforceApprovalGate } from "../../src/application/approval/gate.js";
-import { verifyWorkspaceChain } from "@cobrain/database";
+import { verifyWorkspaceChain, runWithWorkspace } from "@cobrain/database";
 
 const CONTAINER_NAME = `cobrain-f7-api-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55439;
@@ -76,6 +76,7 @@ async function seedWorkspace(label: string): Promise<Seed> {
 async function seedProposal(
   seed: Seed,
   draftPayload: unknown,
+  actionType = "draft_and_send_email",
 ): Promise<string> {
   const insight = await prisma.insight.create({
     data: {
@@ -91,7 +92,7 @@ async function seedProposal(
       insightId: insight.id,
       workspaceId: seed.workspaceId,
       connectionId: seed.connectionId,
-      actionType: "draft_and_send_email",
+      actionType,
       draftPayload: draftPayload as never,
       state: "PENDING",
     },
@@ -384,5 +385,187 @@ describe("decideProposal end-to-end (integration)", () => {
       sessionWorkspaceId: seed.workspaceId,
     });
     expect(proceed.ok).toBe(true);
+  });
+});
+
+describe("decideProposal under the real ALS tenant context (fs-0)", () => {
+  // The existing tests call decideProposal with NO ambient workspace context,
+  // which masked fs-0: the post-CAS re-reads used a bare
+  // findUnique({where:{id}}). Under the live auth hook the request runs inside
+  // runWithWorkspace(workspaceId, ...), and the @cobrain/database $extends
+  // tenancy backstop throws "Tenancy violation" for any tenant-model read that
+  // is not workspace-scoped. This test drives the APPROVE/EDIT path THROUGH
+  // runWithWorkspace and proves no tenancy throw + a ledger row is written.
+  it("APPROVE does not throw a tenancy violation and writes the ledger row", async () => {
+    const seed = await seedWorkspace("als-approve-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["als@e.com"],
+      subject: "als",
+      body: "als body",
+    });
+
+    // Drive the decision inside the ambient tenant context, exactly as the auth
+    // hook does for a live request.
+    const res = await runWithWorkspace(seed.workspaceId, () =>
+      decideProposal(prisma, actPort, {
+        proposedActionId: proposalId,
+        decision: "APPROVE",
+        userId: seed.userId,
+        workspaceId: seed.workspaceId,
+      }),
+    );
+
+    // No "Tenancy violation" thrown; the result is ok and EXECUTED.
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.state).toBe("EXECUTED");
+    expect(actPort.calls).toHaveLength(1);
+
+    const ledger = await prisma.actionLedgerEntry.findMany({
+      where: { proposedActionId: proposalId },
+      select: { bodySnapshot: true },
+    });
+    expect(ledger).toHaveLength(1);
+    expect(ledger[0]!.bodySnapshot).toBe("[REDACTED:body]");
+
+    const final = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("EXECUTED");
+  });
+
+  it("EDIT under ALS does not throw a tenancy violation and executes the edit", async () => {
+    const seed = await seedWorkspace("als-edit-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["draft@e.com"],
+      subject: "draft",
+      body: "draft body",
+    });
+
+    const res = await runWithWorkspace(seed.workspaceId, () =>
+      decideProposal(prisma, actPort, {
+        proposedActionId: proposalId,
+        decision: "EDIT",
+        editedPayload: {
+          to: ["edited@e.com"],
+          subject: "edited",
+          body: "edited body",
+        },
+        userId: seed.userId,
+        workspaceId: seed.workspaceId,
+      }),
+    );
+
+    expect(res.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(1);
+    const payload = actPort.calls[0]!.payload as Record<string, unknown>;
+    expect(payload["subject"]).toBe("edited");
+  });
+});
+
+describe("decideProposal redaction fails CLOSED (cc-0)", () => {
+  // An actionType with NO registered persistence.input redactor must NOT have
+  // its raw payload hashed/stored. resume.ts refuses (REDACTION_UNAVAILABLE)
+  // BEFORE acting and BEFORE any ledger write.
+  it("an unredactable actionType writes NO ledger row (errors instead)", async () => {
+    const seed = await seedWorkspace("redaction-closed-ws");
+    const actPort = countingActPort();
+    // "unregistered_action" has no entry in the tool registry, so
+    // redactToolInputForPersistence returns the REDACTION_UNAVAILABLE sentinel.
+    const proposalId = await seedProposal(
+      seed,
+      { secret: "raw-customer-body-must-not-be-stored" },
+      "unregistered_action",
+    );
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "APPROVE",
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    // The decision errors (REDACTION_UNAVAILABLE) rather than storing a raw body.
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.code).toBe("REDACTION_UNAVAILABLE");
+
+    // The act never ran (we refuse BEFORE acting) and NO ledger row was written.
+    expect(actPort.calls).toHaveLength(0);
+    const ledger = await prisma.actionLedgerEntry.findMany({
+      where: { proposedActionId: proposalId },
+    });
+    expect(ledger).toHaveLength(0);
+
+    // Absolutely no raw body leaked into the ledger for this workspace.
+    const allRows = await prisma.actionLedgerEntry.findMany({
+      where: { workspaceId: seed.workspaceId },
+    });
+    expect(allRows).toHaveLength(0);
+  });
+});
+
+describe("decideProposal EDIT requires a non-empty editedPayload (fs-1)", () => {
+  it("EDIT with no editedPayload is rejected (400) and does not act", async () => {
+    const seed = await seedWorkspace("edit-required-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["x@e.com"],
+      subject: "x",
+      body: "x",
+    });
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      // editedPayload omitted.
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe("EDIT_PAYLOAD_REQUIRED");
+      expect(res.error.statusHint).toBe(400);
+    }
+    expect(actPort.calls).toHaveLength(0);
+
+    // The proposal is untouched (still PENDING, re-decidable).
+    const final = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("PENDING");
+  });
+
+  it("EDIT with a payload that fails the action's input schema is rejected (fs-2)", async () => {
+    const seed = await seedWorkspace("edit-schema-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["x@e.com"],
+      subject: "x",
+      body: "x",
+    });
+
+    // draft_and_send_email requires `to` (non-empty array), `subject`, `body`.
+    // This payload omits them, so the fs-2 schema validation rejects it.
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: { unexpected: "field" },
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.statusHint).toBe(400);
+    expect(actPort.calls).toHaveLength(0);
+
+    const final = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("PENDING");
   });
 });
