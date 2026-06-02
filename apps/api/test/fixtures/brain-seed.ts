@@ -119,6 +119,13 @@ export interface SeededBrain {
   globex: SeededWorkspace & {
     shippingChunkId: string;
     refundPolicyId: string;
+    /** A globex-ONLY entity carrying a bi-temporal fact chain (for the get_entity_history cross-ws gate). */
+    histEntityId: string;
+    histClosedFactId: string;
+    histOpenFactId: string;
+    /** A globex-ONLY open LEAD with a stale (well past-threshold) last contact (for the find_stale cross-ws gate). */
+    staleLeadEntityId: string;
+    staleLeadFactId: string;
   };
   /** The transition instant between the closed and open deal-stage facts. */
   dealTransitionAt: Date;
@@ -326,6 +333,92 @@ export async function seedBrain(client: PrismaClient): Promise<SeededBrain> {
     },
   });
 
+  // --- GLOBEX-ONLY entity with a bi-temporal fact chain (for the
+  // get_entity_history cross-workspace gate, T1c). A closed older `stage`
+  // version + a current open version, so an acme-bound get_entity_history
+  // pointed at THIS globex entity id must return ZERO versions.
+  const globexHistEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: globex.workspaceId,
+      entityKey: "globex-secret-deal",
+      kind: "CUSTOMER",
+      attributes: { topic: "globex-only deal" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("GMAIL", "globex-deal"),
+    },
+  });
+  const globexHistEarlyEp = await seedEpisode(client, globex, "globex-deal-early", new Date("2026-03-05T00:00:00Z"));
+  const globexHistEp = await seedEpisode(client, globex, "globex-deal", new Date("2026-05-02T00:00:00Z"));
+  const globexClosedFact = await client.brainFact.create({
+    data: {
+      workspaceId: globex.workspaceId,
+      factKey: "globex:deal:stage",
+      kind: "DECISION",
+      statement: "The Globex deal is in the Discovery stage.",
+      confidence: 0.9,
+      validFrom: new Date("2026-03-05T00:00:00Z"),
+      validTo: new Date("2026-05-02T00:00:00Z"),
+      ingestedAt: new Date("2026-03-05T00:00:00Z"),
+      expiredAt: new Date("2026-05-02T00:00:00Z"),
+      status: "APPROVED",
+      derivedEntityId: globexHistEntity.id,
+      episodeId: globexHistEarlyEp.id,
+      breadcrumb: breadcrumb("GMAIL", "globex-deal-early"),
+    },
+  });
+  const globexOpenFact = await client.brainFact.create({
+    data: {
+      workspaceId: globex.workspaceId,
+      factKey: "globex:deal:stage",
+      kind: "DECISION",
+      statement: "The Globex deal moved to the Proposal stage.",
+      confidence: 0.95,
+      validFrom: new Date("2026-05-02T00:00:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2026-05-02T00:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: globexHistEntity.id,
+      episodeId: globexHistEp.id,
+      supersedesId: globexClosedFact.id,
+      breadcrumb: breadcrumb("GMAIL", "globex-deal"),
+    },
+  });
+
+  // --- GLOBEX-ONLY open LEAD with a stale last-contact (for the find_stale
+  // cross-workspace gate, T1c). An open LEAD whose only supporting episode is
+  // well past any reasonable threshold (occurred 2025-01), NOT marked closed,
+  // so find_stale COLD_LEAD bound to globex WOULD surface it. An acme-bound
+  // find_stale must NEVER include this globex entity or its citation.
+  const globexLeadEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: globex.workspaceId,
+      entityKey: "globex-cold-lead",
+      kind: "LEAD",
+      attributes: { topic: "globex-only cold lead" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("GMAIL", "globex-lead"),
+    },
+  });
+  const globexLeadEp = await seedEpisode(client, globex, "globex-lead-touch", new Date("2025-01-15T00:00:00Z"));
+  const globexLeadFact = await client.brainFact.create({
+    data: {
+      workspaceId: globex.workspaceId,
+      factKey: "globex:lead:status",
+      kind: "DECISION",
+      statement: "The Globex lead requested a follow-up call.",
+      confidence: 0.8,
+      validFrom: new Date("2025-01-15T00:00:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2025-01-15T00:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: globexLeadEntity.id,
+      episodeId: globexLeadEp.id,
+      breadcrumb: breadcrumb("GMAIL", "globex-lead-touch"),
+    },
+  });
+
   return {
     acme: {
       ...acme,
@@ -339,6 +432,11 @@ export async function seedBrain(client: PrismaClient): Promise<SeededBrain> {
       ...globex,
       shippingChunkId: globexShippingChunkId,
       refundPolicyId: globexPolicy.id,
+      histEntityId: globexHistEntity.id,
+      histClosedFactId: globexClosedFact.id,
+      histOpenFactId: globexOpenFact.id,
+      staleLeadEntityId: globexLeadEntity.id,
+      staleLeadFactId: globexLeadFact.id,
     },
     dealTransitionAt,
     beforeTransition,

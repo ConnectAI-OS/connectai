@@ -13,6 +13,16 @@ import { getQueryPrisma } from "./runtime-deps.js";
 import { getEntityHistorySchema, QUERY_AUDIT, BRAIN_READ } from "./schemas.js";
 import type { ToolCitation } from "./result-types.js";
 
+// HARD ceiling on the version-chain read. The model-facing schema declares no
+// `limit` field (a full history is the point), so neither the dispatch
+// parse-and-strip nor a schema default can bound it: an entity with a
+// pathologically long fact-version chain would otherwise be an unbounded read.
+// Cap the rows at a generous ceiling (transaction-time ASC, so the OLDEST
+// versions are kept and the chain reads from its origin) so the read is always
+// bounded regardless of the dispatch path. This is a safety bound, not a
+// product pager; a chain longer than this is not a real MVP-0 case.
+const MAX_HISTORY_VERSIONS = 500;
+
 export const getEntityHistoryToolBody: ToolMetadata = defineTool({
   name: "get_entity_history",
   kind: "QUERY",
@@ -54,6 +64,7 @@ export const getEntityHistoryToolBody: ToolMetadata = defineTool({
           breadcrumb: true,
         },
         orderBy: { ingestedAt: "asc" },
+        take: MAX_HISTORY_VERSIONS,
       });
       const freshness = await loadFreshness(ctx.workspaceId, new Date(), client);
       const citations: ToolCitation[] = versions.map((v) => ({

@@ -6,8 +6,12 @@
 // stage no longer does a two-phase PENDING/finalize split; it does:
 //
 //   1. REDACT FIRST (BINDING): run the tool's `persistence.input` redactor
-//      over the (already schema-stripped) input. A comms body becomes a
-//      redacted sentinel BEFORE it is ever written to the ledger
+//      over the (already schema-stripped) input. The input reaching this stage
+//      has been parsed + stripped against the registered zod inputSchema by
+//      dispatchToolCall on EVERY path (the compiled-toolset path AND the
+//      trivial dispatchQueryTool path), so unknown model-attached keys are
+//      already gone and schema defaults are already applied. A comms body
+//      becomes a redacted sentinel BEFORE it is ever written to the ledger
 //      (.claude/rules/database.md section 4).
 //   2. EXECUTE: run the rest of the pipeline (the tool body).
 //   3. APPEND ONCE: build the redacted entry with the outcome
@@ -72,8 +76,9 @@ export function makeWithAudit(port: LedgerPort): ToolMiddleware {
 
       // REDACTION BEFORE WRITE (BINDING). The redactor runs first; the raw
       // input is never written to the ledger. The input reaching this stage
-      // is already schema-stripped to declared fields (tb-2), so no
-      // model-attached extra key reaches the redacted summary.
+      // is already schema-stripped to declared fields by dispatchToolCall's
+      // parse-and-strip (tb-2), on the trivial path as well as the compiled
+      // path, so no model-attached extra key reaches the redacted summary.
       const redacted = redactToolInputForPersistence(
         envelope.toolName,
         envelope.input,

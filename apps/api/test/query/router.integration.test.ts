@@ -160,6 +160,14 @@ function classifyPlan(text: string): string {
       steps: [{ tool: "whats_changed", args: { since: "2026-04-20T00:00:00Z" } }],
     });
   }
+  if (/before coverage|two years ago|in 2019|2026-02-01/.test(q)) {
+    // An asOf BEFORE the seed's earliest covered date (earliest episode is
+    // 2026-03-01), so the as_of tool returns a coverage-limit decline.
+    return JSON.stringify({
+      intent: "trivial",
+      steps: [{ tool: "as_of", args: { asOf: "2026-02-01T00:00:00Z" } }],
+    });
+  }
   if (/as of|stage.*as of|what was/.test(q)) {
     return JSON.stringify({
       intent: "trivial",
@@ -232,6 +240,27 @@ describe("query router (integration)", () => {
     if (!result.ok) return;
     expect(result.data.declined).toBe(false);
     expect(result.data.citations.some((c) => /refund within 30 days/i.test(c.statement))).toBe(true);
+  });
+
+  it("(d) as_of BEFORE the coverage floor declines with coverage-limit + the earliest covered date (acc. d / Q15)", async () => {
+    const ctx = ctxFor(seeded.acme.workspaceId);
+    const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
+      routeAndAnswer(ctx, "What was the Initech deal stage two years ago?", routerDeps),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const r = result.data;
+    expect(r.declined).toBe(true);
+    if (!r.declined) return;
+    // The decline carries the coverage-limit texture, NOT a generic no-grounding
+    // or an empty answer (which would read as "nothing was true then").
+    expect(r.reason).toBe("coverage-limit");
+    expect(r.citations).toHaveLength(0);
+    // The coverage stamp carries the earliest covered date (2026-03-01), the
+    // seed's earliest episode, not an empty/null floor.
+    expect(r.coverage.earliestCovered).toBe("2026-03-01T00:00:00.000Z");
+    // Still carries the freshness stamp.
+    expect(r.freshness.label).toContain("as of last sync");
   });
 
   it("(d) decline: an unanswerable question declines with texture + freshness, no fabrication", async () => {

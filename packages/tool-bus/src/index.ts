@@ -19,6 +19,7 @@ export {
   setLedgerPort,
   getLedgerPort,
   RUNTIME_ERROR_DISPATCH_INFRA,
+  RUNTIME_ERROR_INVALID_TOOL_INPUT,
 } from "./dispatch.js";
 
 // Compile (the no-bypass core) + the model toolset adapter shapes.

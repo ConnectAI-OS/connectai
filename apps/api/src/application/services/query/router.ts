@@ -137,6 +137,14 @@ function buildClassifierUser(question: string): string {
   return `Question: ${question}\n\nReturn the JSON tool plan:`;
 }
 
+/**
+ * Test-only export of the REAL classifier system prompt so a live-Ollama
+ * integration test (FIX-4) can route a representative question through the
+ * SAME prompt via dispatchLLMCall and assert the selected tool, rather than a
+ * test-local regex classifier. Not part of the public router surface.
+ */
+export const __CLASSIFIER_SYSTEM_FOR_TESTS = CLASSIFIER_SYSTEM;
+
 /** Extract the first JSON object from model text (tolerant of stray prose / fences). */
 function extractJson(text: string): unknown {
   const fenced = text.replace(/```json|```/gi, "");

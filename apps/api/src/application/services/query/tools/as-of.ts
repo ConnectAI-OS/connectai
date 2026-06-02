@@ -9,7 +9,14 @@
 // synthesized coverage window, the honest answer is NOT an empty fact set
 // (which reads as "nothing was true then"); it is a coverage-limit decline
 // carrying the earliest covered date. Distinguishing "no facts valid then" from
-// "we cannot reconstruct that far back" is the texture the router needs.
+// "we cannot reconstruct that far back" is the texture the router needs. The
+// decline is checked on BOTH temporal axes: the valid-time floor (earliest
+// Episode.occurredAt) AND the transaction-time floor (earliest BrainFact
+// ingestedAt). The latter matters during backfill, when the earliest occurredAt
+// can precede the earliest ingestedAt: an asOf in that gap returns an empty set
+// from the `ingestedAt <= asOf` predicate, which without the txn-floor guard
+// would miscategorize "we hadn't learned anything yet" as "nothing was true
+// then" (see the second guard in the body).
 //
 // NOTE: the model-supplied `asOf` (a past instant) is DISTINCT from the server
 // as_of CLOCK (ctx.now, never a model arg). asOf is a legal schema field.
@@ -45,17 +52,57 @@ export const asOfToolBody: ToolMetadata = defineTool({
     const client = getQueryPrisma();
     const freshness = await loadFreshness(ctx.workspaceId, new Date(), client);
 
-    // COVERAGE-DECLINE: asOf precedes the earliest synthesized episode.
-    const earliest = freshness.coverage.earliestCovered;
-    if (earliest && asOf < earliest) {
+    // COVERAGE-DECLINE across BOTH temporal axes (the decline-vs-empty texture).
+    //
+    // The fact predicate below gates on TRANSACTION time (`ingestedAt <= asOf`):
+    // a fact only counts if the brain had LEARNED it by asOf. So the honest
+    // coverage floor must also include the transaction-time axis, not just the
+    // valid-time (occurredAt) axis. Two distinct floors:
+    //
+    //   - valid-time floor   = earliest Episode.occurredAt (freshness coverage):
+    //     before this, nothing had OCCURRED that we cover.
+    //   - txn-time floor      = earliest BrainFact.ingestedAt: before this, the
+    //     brain had not LEARNED anything yet (e.g. during a backfill the earliest
+    //     occurredAt can precede the earliest ingestedAt).
+    //
+    // An asOf before EITHER floor cannot be reconstructed: returning an empty
+    // fact set would miscategorize "we hadn't learned anything yet" (txn-floor)
+    // as "nothing was true then" (a real empty). Decline with coverage-limit
+    // carrying the relevant floor instead.
+    const validFloor = freshness.coverage.earliestCovered;
+    const earliestFact = await client.brainFact.findFirst({
+      where: { workspaceId: ctx.workspaceId, status: BrainStatus.APPROVED },
+      orderBy: { ingestedAt: "asc" },
+      select: { ingestedAt: true },
+    });
+    const txnFloor = earliestFact?.ingestedAt ?? null;
+
+    if (validFloor && asOf < validFloor) {
       return ok({
         declined: true as const,
         reason: "coverage-limit" as const,
         detail:
           `I cannot reconstruct the brain that far back yet. The earliest covered date is ` +
-          `${earliest.toISOString()}; ${asOf.toISOString()} precedes it` +
+          `${validFloor.toISOString()}; ${asOf.toISOString()} precedes it` +
           (freshness.coverage.backfilling ? " (still backfilling)." : "."),
-        earliestCovered: earliest,
+        earliestCovered: validFloor,
+        citations: [],
+        freshness,
+      });
+    }
+    if (txnFloor && asOf < txnFloor) {
+      // asOf is after the earliest OCCURRENCE but before the brain had LEARNED
+      // anything: this is "we hadn't learned anything yet", not "nothing was
+      // true then". Decline with coverage-limit and surface the txn-time floor.
+      return ok({
+        declined: true as const,
+        reason: "coverage-limit" as const,
+        detail:
+          `The brain had not learned anything by then. The earliest ingest (transaction) ` +
+          `time is ${txnFloor.toISOString()}; ${asOf.toISOString()} precedes it, so I cannot ` +
+          `reconstruct what was known at that instant` +
+          (freshness.coverage.backfilling ? " (still backfilling)." : "."),
+        earliestCovered: txnFloor,
         citations: [],
         freshness,
       });

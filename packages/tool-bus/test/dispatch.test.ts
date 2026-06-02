@@ -626,6 +626,92 @@ describe("(h) schema-strip: undeclared model keys never enter the envelope", () 
   });
 });
 
+describe("(i) trivial dispatch path parses + strips model input (FIX-1)", () => {
+  it("applies a zod .default(...) on the TRIVIAL path so an omitted limit is bounded, not undefined", async () => {
+    let seenInput: unknown;
+    const meta: ToolMetadata = {
+      name: "bounded_reader",
+      kind: "QUERY",
+      // Mirrors query_facts: a defaulted `limit` is the read bound. On the
+      // trivial path (dispatchToolCall with raw args) this default MUST land,
+      // else the body runs with take: undefined = an unbounded read.
+      inputSchema: { limit: z.number().int().min(1).max(200).default(50) },
+      audit: {
+        externalSystem: null,
+        verbInferrer: () => "QUERY",
+        entityIdInferrer: () => null,
+      },
+      requiresApproval: false,
+      execute: async (input) => {
+        seenInput = input;
+        return ok({ limit: (input as { limit: number }).limit });
+      },
+    };
+    registerTool(meta);
+
+    // Dispatch through the TRIVIAL path (NOT the compiled toolset): raw args
+    // with NO limit, exactly like the router's dispatchQueryTool would.
+    const result = await dispatchToolCall(envelope("bounded_reader", {}));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.data).toEqual({ limit: 50 });
+    // The body saw the DEFAULTED, bounded value (50), never undefined.
+    expect(seenInput).toEqual({ limit: 50 });
+    // The ledger row likewise records the bounded value (REDACTION_UNAVAILABLE
+    // sentinel here since the tool declares no persistence.input redactor).
+    const row = ledger.rows()[0]!;
+    expect(row.outcome).toBe("SUCCESS");
+  });
+
+  it("strips an undeclared model-attached key on the TRIVIAL path too", async () => {
+    let seenInput: unknown;
+    const meta: ToolMetadata = {
+      name: "trivial_stripper",
+      kind: "QUERY",
+      inputSchema: { q: z.string() },
+      audit: {
+        externalSystem: null,
+        verbInferrer: () => "QUERY",
+        entityIdInferrer: () => null,
+      },
+      requiresApproval: false,
+      execute: async (input) => {
+        seenInput = input;
+        return ok({});
+      },
+    };
+    registerTool(meta);
+    const result = await dispatchToolCall(
+      envelope("trivial_stripper", { q: "ok", leakedPII: "ssn-123-45-6789" }),
+    );
+    expect(result.ok).toBe(true);
+    // The extra key was stripped before the body / the ledger saw it.
+    expect(seenInput).toEqual({ q: "ok" });
+    const row = ledger.rows()[0]!;
+    expect(JSON.stringify(row.inputSummary)).not.toContain("ssn-123-45-6789");
+  });
+
+  it("a schema-invalid input on the trivial path surfaces INVALID_TOOL_INPUT (no ledger row)", async () => {
+    const meta: ToolMetadata = {
+      name: "needs_string",
+      kind: "QUERY",
+      inputSchema: { q: z.string() },
+      audit: {
+        externalSystem: null,
+        verbInferrer: () => "QUERY",
+        entityIdInferrer: () => null,
+      },
+      requiresApproval: false,
+      execute: async () => ok({}),
+    };
+    registerTool(meta);
+    const result = await dispatchToolCall(envelope("needs_string", { q: 123 }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("INVALID_TOOL_INPUT");
+    // Rejected before the pipeline ran, so no ledger row.
+    expect(ledger.rows()).toHaveLength(0);
+  });
+});
+
 describe("err helper import sanity", () => {
   it("err produces a failed AppResult", () => {
     const r = err({ code: "X", message: "m" });

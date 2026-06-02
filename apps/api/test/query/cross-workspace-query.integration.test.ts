@@ -2,7 +2,8 @@
 //
 // A query bound to ws-acme for content that lives ONLY in ws-globex returns
 // not-found / decline / empty and ZERO cross-workspace rows, across every reader:
-// semantic_search, query_facts, get_entity, whats_changed, as_of, lookup_policy.
+// semantic_search, query_facts, get_entity, get_entity_history, whats_changed,
+// as_of, find_stale, lookup_policy (T1c completeness, all 8 readers).
 // Each tool is dispatched through the BUS (dispatchQueryTool -> dispatchToolCall),
 // the same path the router uses, so this proves the bus + the per-tool
 // workspace predicates + the raw-vector hand-scope together never leak a tenant.
@@ -150,6 +151,64 @@ describe("cross-workspace query gate (AC-3 / T2)", () => {
     const acmeOwn = await callAsAcme("get_entity", { entityId: seeded.acme.dealEntityId });
     const entity = acmeOwn["entity"] as { id: string } | undefined;
     expect(entity?.id).toBe(seeded.acme.dealEntityId);
+  });
+
+  it("get_entity_history bound to acme returns ZERO versions for a globex-only entity", async () => {
+    // The globex entity carries a real bi-temporal fact chain (2 versions) in
+    // globex; an acme-bound get_entity_history pointed at its id must return
+    // EMPTY (the workspace predicate excludes by tenant, not by absence).
+    const data = await callAsAcme("get_entity_history", { entityId: seeded.globex.histEntityId });
+    const versions = (data["versions"] ?? []) as Array<{ id: string }>;
+    expect(versions).toHaveLength(0);
+    // Defense in depth: any returned version (none expected) must be acme's.
+    const ids = versions.map((v) => v.id);
+    const rows = await prisma.brainFact.findMany({
+      where: { id: { in: ids } },
+      select: { workspaceId: true },
+    });
+    expect(rows.every((r) => r.workspaceId === seeded.acme.workspaceId)).toBe(true);
+    // Positive control: bound to GLOBEX, the same entity DOES yield its chain,
+    // proving the empty acme result is a tenant filter, not a vacuous read.
+    const globexCtx = ctxFor(seeded.globex.workspaceId);
+    const globexRes = await runWithWorkspace(globexCtx.actor.workspaceId, () =>
+      dispatchQueryTool(globexCtx, "get_entity_history", { entityId: seeded.globex.histEntityId }),
+    );
+    expect(globexRes.ok).toBe(true);
+    if (globexRes.ok) {
+      const v = (globexRes.data as Record<string, unknown>)["versions"] as Array<{ id: string }>;
+      expect(v.length).toBe(2);
+    }
+  });
+
+  it("find_stale (COLD_LEAD) bound to acme never returns a globex-only stale lead", async () => {
+    const data = await callAsAcme("find_stale", { staleKind: "COLD_LEAD", thresholdDays: 14, limit: 100 });
+    const items = (data["items"] ?? []) as Array<{ entityId: string }>;
+    // The acme-bound scan must not include the globex-only cold lead.
+    const entityIds = items.map((i) => i.entityId);
+    expect(entityIds).not.toContain(seeded.globex.staleLeadEntityId);
+    // Every returned item (and every citation) must belong to acme.
+    const rows = await prisma.derivedEntity.findMany({
+      where: { id: { in: entityIds } },
+      select: { workspaceId: true },
+    });
+    expect(rows.every((r) => r.workspaceId === seeded.acme.workspaceId)).toBe(true);
+    const citations = (data["citations"] ?? []) as Array<{ id: string }>;
+    const citeRows = await prisma.brainFact.findMany({
+      where: { id: { in: citations.map((c) => c.id) } },
+      select: { workspaceId: true },
+    });
+    expect(citeRows.every((r) => r.workspaceId === seeded.acme.workspaceId)).toBe(true);
+    // Positive control: bound to GLOBEX, the cold lead IS surfaced (proves the
+    // acme exclusion is a tenant filter, not the lead being un-stale).
+    const globexCtx = ctxFor(seeded.globex.workspaceId);
+    const globexRes = await runWithWorkspace(globexCtx.actor.workspaceId, () =>
+      dispatchQueryTool(globexCtx, "find_stale", { staleKind: "COLD_LEAD", thresholdDays: 14, limit: 100 }),
+    );
+    expect(globexRes.ok).toBe(true);
+    if (globexRes.ok) {
+      const gItems = (globexRes.data as Record<string, unknown>)["items"] as Array<{ entityId: string }>;
+      expect(gItems.some((i) => i.entityId === seeded.globex.staleLeadEntityId)).toBe(true);
+    }
   });
 
   it("whats_changed bound to acme never returns globex changes", async () => {

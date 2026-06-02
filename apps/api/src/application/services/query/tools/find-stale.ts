@@ -7,7 +7,12 @@
 //               recent supporting episode (the latest occurredAt across its
 //               facts' episodes) is older than the threshold. A closed/won deal
 //               is NEVER cold: a fact stating the deal closed/won excludes the
-//               entity (so closed pipeline does not nag).
+//               entity (so closed pipeline does not nag). When an open lead has
+//               NO known last-contact instant (no supporting episode carries an
+//               occurredAt), it is treated as infinitely stale (always past the
+//               threshold) and surfaced with `lastContactedAt: null` and
+//               `staleForDays: null` (the duration is unknown, not -1): the
+//               consumer renders "no known contact" rather than a bogus -1.
 //   OVERDUE   : a currently-valid fact carrying a due/expected date in the past
 //               (parsed from the statement); the threshold does not apply (a due
 //               date is overdue the moment it passes).
@@ -47,10 +52,11 @@ export const findStaleToolBody: ToolMetadata = defineTool({
     // for the relational staleness scan the execute-time server clock is the
     // consistent reference.
     const now = new Date();
-    // The trivial dispatch path (dispatchQueryTool) passes raw model args to the
-    // body WITHOUT applying the zod schema defaults (only the compiled-toolset
-    // path parses). So a defaulted numeric field can arrive undefined; apply the
-    // schema defaults here defensively so `take` / interval math never become NaN.
+    // dispatchToolCall now parses + applies the zod schema defaults on BOTH the
+    // trivial (dispatchQueryTool) and compiled paths, so `thresholdDays` / `limit`
+    // arrive defaulted. The `??` fallbacks are kept as belt-and-suspenders so the
+    // interval math / `take` can never become NaN even if a future caller reached
+    // this body off the dispatch chokepoint.
     const thresholdDays = input.thresholdDays ?? 14;
     const limit = input.limit ?? 25;
     const thresholdMs = thresholdDays * 24 * 60 * 60 * 1000;
@@ -145,7 +151,9 @@ export const findStaleToolBody: ToolMetadata = defineTool({
         entityId: string;
         entityKey: string;
         lastContactedAt: Date | null;
-        staleForDays: number;
+        // null = no known last-contact instant (infinitely stale, duration
+        // unknown); a number = whole days since the last known contact.
+        staleForDays: number | null;
         citation: unknown;
       }> = [];
       const citations: ToolCitation[] = [];
@@ -168,7 +176,7 @@ export const findStaleToolBody: ToolMetadata = defineTool({
             entityKey: e.entityKey,
             lastContactedAt,
             staleForDays:
-              lastContactedAt === null ? -1 : Math.floor(ageMs / (24 * 60 * 60 * 1000)),
+              lastContactedAt === null ? null : Math.floor(ageMs / (24 * 60 * 60 * 1000)),
             citation: e.breadcrumb,
           });
           // Cite a supporting fact (derived) when present, else the entity breadcrumb.
