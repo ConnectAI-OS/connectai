@@ -3,22 +3,20 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 import RequireAuth from "@/components/RequireAuth";
 import LoginPage from "@/features/auth/LoginPage";
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
-import {
-  FeedPlaceholder,
-  AskPlaceholder,
-  BrainPlaceholder,
-} from "@/features/placeholders/Placeholders";
+import FeedPage from "@/features/feed/FeedPage";
+import AskPage from "@/features/ask/AskPage";
+import BrainPage from "@/features/brain/BrainPage";
 
 /**
- * App router (M5a).
+ * App router (M5b: the placeholders are replaced by the real feature pages).
  *
  *   - /login         public LoginPage (Firebase emulator sign-in locally).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
- *       - /            Feed (M5b placeholder)
- *       - /ask         Ask  (M5b placeholder)
- *       - /brain       Brain (M5b placeholder)
- *       - /connections the live M5a connect + status surface
+ *       - /            Feed (the take-action feed: insights + proposals).
+ *       - /ask         Ask  (the query/chat surface: cited, freshness-stamped).
+ *       - /brain       Brain (entities / facts / summaries over the read paths).
+ *       - /connections the connect + status + health + reconnect surface.
  *   - anything else -> redirect to /.
  *
  * No em dashes (CLAUDE.md).
@@ -31,9 +29,9 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
-      { path: "/", element: <FeedPlaceholder /> },
-      { path: "/ask", element: <AskPlaceholder /> },
-      { path: "/brain", element: <BrainPlaceholder /> },
+      { path: "/", element: <FeedPage /> },
+      { path: "/ask", element: <AskPage /> },
+      { path: "/brain", element: <BrainPage /> },
       { path: "/connections", element: <ConnectionsPage /> },
     ],
   },

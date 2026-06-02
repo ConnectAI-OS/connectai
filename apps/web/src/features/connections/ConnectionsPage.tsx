@@ -36,13 +36,14 @@ import Button from "@mui/material/Button";
 import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Alert from "@mui/material/Alert";
-import Chip from "@mui/material/Chip";
 import CircularProgress from "@mui/material/CircularProgress";
 
 import { useAsync } from "@/hooks/useAsync";
 import { listConnections } from "@/services/generated/api-client";
+import type { Connections } from "@/services/generated/api-types";
 import { apiBaseUrl } from "@/services/api";
 import { palette } from "@/theme";
+import ConnectionHealth from "@/features/connections/ConnectionHealth";
 
 // The provider catalog. The slug is the F4 :provider path segment; provider is
 // the ExternalProvider enum GET /connections returns.
@@ -96,18 +97,7 @@ function authorizeUrl(slug: string): string {
   return `${apiBaseUrl}/oauth/${slug}/authorize?returnTo=${encodeURIComponent(RETURN_TO_PATH)}`;
 }
 
-function statusChip(status: string | undefined) {
-  if (status === "READY") {
-    return { label: "Connected", color: palette.status.active, bg: palette.accent.faint };
-  }
-  if (status === "ACTION_REQUIRED") {
-    return { label: "Action required", color: palette.status.alert, bg: palette.bg.elevated };
-  }
-  if (status === "PENDING") {
-    return { label: "Pending", color: palette.status.stalled, bg: palette.bg.elevated };
-  }
-  return { label: "Not connected", color: palette.text.tertiary, bg: palette.bg.elevated };
-}
+type ConnectionRow = Connections["connections"][number];
 
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync(
@@ -148,9 +138,9 @@ export default function ConnectionsPage() {
     window.history.replaceState({}, "", next);
   }, [reload]);
 
-  const statusByProvider = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const c of data?.connections ?? []) map.set(c.provider, c.status);
+  const rowByProvider = useMemo(() => {
+    const map = new Map<string, ConnectionRow>();
+    for (const c of data?.connections ?? []) map.set(c.provider, c);
     return map;
   }, [data]);
 
@@ -177,59 +167,51 @@ export default function ConnectionsPage() {
 
       <Stack spacing={2}>
         {PROVIDERS.map((p) => {
-          const status = statusByProvider.get(p.provider);
-          const chip = statusChip(status);
-          const connected = status === "READY";
+          const row = rowByProvider.get(p.provider);
+          const connected = row?.status === "READY";
           return (
-            <Paper
-              key={p.slug}
-              sx={{
-                p: 3,
-                display: "flex",
-                alignItems: "center",
-                gap: 2,
-              }}
-              data-testid={`connection-${p.slug}`}
-            >
-              <Box sx={{ flexGrow: 1 }}>
-                <Typography variant="h6" sx={{ fontWeight: 600 }}>
-                  {p.label}
-                </Typography>
-                {loading ? (
-                  <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 0.5 }}>
-                    <CircularProgress size={12} />
-                    <Typography variant="body2" sx={{ color: palette.text.tertiary }}>
-                      Checking status...
-                    </Typography>
-                  </Stack>
-                ) : (
-                  <Chip
-                    size="small"
-                    label={chip.label}
-                    sx={{
-                      mt: 0.5,
-                      bgcolor: chip.bg,
-                      color: chip.color,
-                      fontWeight: 600,
-                      borderRadius: 1,
+            <Paper key={p.slug} sx={{ p: 3 }} data-testid={`connection-${p.slug}`}>
+              <Stack direction="row" alignItems="center" gap={2}>
+                <Box sx={{ flexGrow: 1 }}>
+                  <Typography variant="h6" sx={{ fontWeight: 600 }}>
+                    {p.label}
+                  </Typography>
+                </Box>
+                {!connected && row?.status !== "ACTION_REQUIRED" ? (
+                  <Button
+                    variant="contained"
+                    data-testid={`connect-${p.slug}`}
+                    href={authorizeUrl(p.slug)}
+                    // A real anchor href does a top-level GET navigation, carrying
+                    // the __session cookie. We also assign explicitly for clarity
+                    // and to keep the target programmatically assertable in tests.
+                    onClick={(ev) => {
+                      ev.preventDefault();
+                      window.location.assign(authorizeUrl(p.slug));
                     }}
-                  />
-                )}
-              </Box>
-              <Button
-                variant={connected ? "outlined" : "contained"}
-                data-testid={`connect-${p.slug}`}
-                href={authorizeUrl(p.slug)}
-                // A real anchor href does a top-level GET navigation, carrying
-                // the __session cookie. We also assign explicitly for clarity
-                // and to keep the target programmatically assertable in tests.
-                onClick={(ev) => {
-                  ev.preventDefault();
-                  window.location.assign(authorizeUrl(p.slug));
-                }}
-              >
-                {connected ? "Reconnect" : "Connect"}
-              </Button>
+                  >
+                    Connect
+                  </Button>
+                ) : null}
+              </Stack>
+              {loading ? (
+                <Stack direction="row" alignItems="center" spacing={1} sx={{ mt: 1.5 }}>
+                  <CircularProgress size={12} />
+                  <Typography variant="body2" sx={{ color: palette.text.tertiary }}>
+                    Checking status...
+                  </Typography>
+                </Stack>
+              ) : row ? (
+                // Full per-provider health: the status-token pill + lastSyncedAt +
+                // the Reconnect button on ACTION_REQUIRED (never stale-as-current).
+                <Box sx={{ mt: 1.5 }}>
+                  <ConnectionHealth row={row} />
+                </Box>
+              ) : (
+                <Typography variant="body2" sx={{ color: palette.text.tertiary, mt: 1.5 }}>
+                  Not connected.
+                </Typography>
+              )}
             </Paper>
           );
         })}

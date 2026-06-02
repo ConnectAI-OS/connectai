@@ -25,6 +25,8 @@ import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
 import { createConnectionsRoutes } from "./routes/connections.js";
+import { createInsightsRoutes } from "./routes/insights.js";
+import { createBrainRoutes } from "./routes/brain.js";
 import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
 import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
@@ -124,8 +126,17 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // always the live connector act port.
     createProposalsRoutes(prisma, resolveRealOrStubActPort(prisma)),
     // M5a: the read-only connection-status surface (provider + status only,
-    // no mailbox / display name). Session-scoped via the ALS tenant context.
+    // no mailbox / display name). M5b deepens it with lastSyncedAt + freshness.
+    // Session-scoped via the ALS tenant context.
     createConnectionsRoutes(prisma),
+    // M5b: the take-action feed read surface over the M4 read-only Insight rows
+    // (GET /insights), the UI dismissal flag (POST /insights/:id/dismiss), and
+    // the founder-triggered draft-from-insight affordance (POST
+    // /insights/:id/draft) that creates a PENDING proposal the founder approves.
+    createInsightsRoutes(prisma),
+    // M5b: the brain-view read surface (entities / entity detail via the M2
+    // get_entity tool body / summaries). Derived-only, session-scoped.
+    createBrainRoutes(prisma),
   ]);
 
   return app;

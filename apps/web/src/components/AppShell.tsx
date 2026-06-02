@@ -24,8 +24,7 @@ import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
 
 import { useAuth } from "@/context/AuthContext";
-import { useAsync } from "@/hooks/useAsync";
-import { listConnections } from "@/services/generated/api-client";
+import { useFreshness } from "@/hooks/useFreshness";
 import { palette } from "@/theme";
 
 const NAV = [
@@ -38,27 +37,37 @@ const NAV = [
 const SIDEBAR_WIDTH = 220;
 
 /**
- * The M5a connection-health pill. A small stub over GET /connections: READY when
- * any connection is READY, else a neutral "Not connected". M5b replaces this with
- * the per-source freshness pill (status.active / status.stalled / status.alert).
+ * The connection-health pill (M5b: live status via useFreshness). Reflects the
+ * worst-of across sources so the shell honestly surfaces attention:
+ *   - any stale source -> status.alert "Needs attention" (REQ-S2/C-4: a stale
+ *     source is flagged, never presented as current);
+ *   - else any READY source -> status.active "Connected";
+ *   - else neutral "Not connected".
+ * The useFreshness hook is shared with the feed banner + the answer view so the
+ * freshness verdict is consistent across surfaces (REQ-S4).
  */
 function HealthPill() {
-  const { data } = useAsync(
-    (signal) => listConnections({ signal }),
-    [],
-  );
+  const { anyStale, anyReady } = useFreshness();
 
-  const anyReady = (data?.connections ?? []).some((c) => c.status === "READY");
-  const label = anyReady ? "Connected" : "Not connected";
-  const color = anyReady ? palette.status.active : palette.text.tertiary;
+  const label = anyStale
+    ? "Needs attention"
+    : anyReady
+      ? "Connected"
+      : "Not connected";
+  const color = anyStale
+    ? palette.status.alert
+    : anyReady
+      ? palette.status.active
+      : palette.text.tertiary;
 
   return (
     <Chip
       size="small"
       label={label}
+      data-testid="shell-health-pill"
       aria-label={`Connection status: ${label}`}
       sx={{
-        bgcolor: anyReady ? palette.accent.faint : palette.bg.elevated,
+        bgcolor: anyReady && !anyStale ? palette.accent.faint : palette.bg.elevated,
         color,
         fontWeight: 600,
         borderRadius: 1,

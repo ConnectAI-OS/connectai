@@ -1,0 +1,164 @@
+// Brain controller (M5b). The "it already gets my business" read surface
+// (design-brief surface 11). All authRequired:true, session-scoped (SR-1),
+// DERIVED rows only.
+//
+// UI/AGENT PARITY: the entity DETAIL routes through the M2 `get_entity` typed
+// tool body via the tool-bus binding (dispatchQueryTool), so the brain view reads
+// the SAME tool the agent loop reads (no divergent UI query). The entity LIST and
+// the summaries list are thin workspace-scoped reads (no list tool exists; a thin
+// read controller is acceptable per the M5 doc).
+//
+// PRIVACY (BINDING, database.md section 3): derived entity labels (entityKey is
+// the opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
+// breadcrumbs only. NO raw body / subject / name / address.
+
+import type { PrismaClient } from "@cobrain/database";
+import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import { toAppContext } from "../transport/context.js";
+import { dispatchQueryTool } from "../application/services/query/tool-bus-binding.js";
+import type {
+  GetBrainEntitiesSchema,
+  GetBrainEntitySchema,
+  GetBrainSummariesSchema,
+} from "../openapi/registry.js";
+
+const MAX_ENTITIES = 200;
+const MAX_SUMMARIES = 100;
+
+export function createBrainController(prisma: PrismaClient) {
+  return {
+    async listEntities(
+      req: ApiRequest<GetBrainEntitiesSchema>,
+    ): Promise<ApiResponse<GetBrainEntitiesSchema>> {
+      const rows = await prisma.derivedEntity.findMany({
+        where: { workspaceId: req.workspaceId, supersededAt: null },
+        select: { id: true, entityKey: true, kind: true, breadcrumb: true },
+        orderBy: { createdAt: "desc" },
+        take: MAX_ENTITIES,
+      });
+      return {
+        ok: true,
+        data: {
+          entities: rows.map((r) => ({
+            id: r.id,
+            // entityKey is the opaque/derived handle (allowed durable), never a
+            // raw display name or address.
+            label: r.entityKey,
+            kind: r.kind,
+            breadcrumb: r.breadcrumb,
+          })),
+        },
+      };
+    },
+
+    async getEntity(
+      req: ApiRequest<GetBrainEntitySchema>,
+    ): Promise<ApiResponse<GetBrainEntitySchema>> {
+      // Route through the M2 get_entity tool body (UI/agent parity). The binding
+      // injects workspaceId + the server clock out-of-band (never model args).
+      const ctx = toAppContext(req);
+      const result = await dispatchQueryTool(ctx, "get_entity", {
+        entityId: req.params.id,
+      });
+
+      if (!result.ok) {
+        // A tool error is surfaced as a typed not-found rather than a 500: the
+        // founder asked for a specific entity that did not resolve.
+        return {
+          ok: true,
+          data: {
+            entity: { id: req.params.id, label: "", kind: "", breadcrumb: null },
+            facts: [],
+            links: [],
+            notFound: true,
+          },
+        };
+      }
+
+      const data = result.data as {
+        declined?: boolean;
+        entity?: {
+          id: string;
+          entityKey: string;
+          kind: string;
+          citation: unknown;
+        };
+        facts?: {
+          id: string;
+          factKey: string;
+          statement: string;
+          validFrom: Date | string | null;
+          citation: unknown;
+        }[];
+        links?: { direction: "in" | "out"; kind: string; entityId: string }[];
+      };
+
+      if (data.declined || !data.entity) {
+        return {
+          ok: true,
+          data: {
+            entity: { id: req.params.id, label: "", kind: "", breadcrumb: null },
+            facts: [],
+            links: [],
+            notFound: true,
+          },
+        };
+      }
+
+      return {
+        ok: true,
+        data: {
+          entity: {
+            id: data.entity.id,
+            label: data.entity.entityKey,
+            kind: data.entity.kind,
+            breadcrumb: data.entity.citation,
+          },
+          facts: (data.facts ?? []).map((f) => ({
+            id: f.id,
+            factKey: f.factKey,
+            statement: f.statement,
+            validFrom:
+              f.validFrom == null
+                ? null
+                : typeof f.validFrom === "string"
+                  ? f.validFrom
+                  : f.validFrom.toISOString(),
+            breadcrumb: f.citation,
+          })),
+          links: data.links ?? [],
+          notFound: false,
+        },
+      };
+    },
+
+    async listSummaries(
+      req: ApiRequest<GetBrainSummariesSchema>,
+    ): Promise<ApiResponse<GetBrainSummariesSchema>> {
+      const rows = await prisma.summary.findMany({
+        where: { workspaceId: req.workspaceId, supersededAt: null },
+        select: {
+          id: true,
+          granularity: true,
+          summaryText: true,
+          breadcrumbs: true,
+          createdAt: true,
+        },
+        orderBy: { createdAt: "desc" },
+        take: MAX_SUMMARIES,
+      });
+      return {
+        ok: true,
+        data: {
+          summaries: rows.map((r) => ({
+            id: r.id,
+            granularity: r.granularity,
+            summaryText: r.summaryText,
+            breadcrumbs: r.breadcrumbs,
+            createdAt: r.createdAt.toISOString(),
+          })),
+        },
+      };
+    },
+  };
+}
