@@ -478,6 +478,28 @@ export default function MarketingPage() {
         </div>
       </section>
 
+      <section className="marketing-band" id="thesis">
+        <div className="marketing-wrap">
+          <div className="marketing-section-head wide">
+            <span className="marketing-kicker">Thesis</span>
+            <h2>The missing layer is not chat. It is governed learning.</h2>
+            <p>
+              CoBrain observes the company, proposes the next action, waits for
+              approval, records the outcome, and turns repeated decisions into
+              reviewable learning.
+            </p>
+          </div>
+          <div className="marketing-thesis-grid">
+            {thesisCards.map((card) => (
+              <article className="marketing-thesis-card marketing-motion-card" key={card.title}>
+                <h3>{card.title}</h3>
+                <p>{card.text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
     </main>
   );
 }

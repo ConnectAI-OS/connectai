@@ -1865,3 +1865,90 @@ button:disabled {
   white-space: nowrap;
 }
 
+.marketing-band {
+  padding: clamp(42px, 5.8vw, 76px) 0;
+}
+
+.marketing-band.ink,
+.marketing-footer {
+  background: #0e120d;
+  color: #f3f1e8;
+}
+
+.marketing-section-head {
+  max-width: 620px;
+}
+
+.marketing-section-head.wide {
+  max-width: 780px;
+}
+
+.marketing-section-head h2,
+.marketing-price-card h2 {
+  margin-top: 12px;
+  font-size: clamp(1.7rem, 3.1vw, 3rem);
+  line-height: 1;
+}
+
+.marketing-section-head p,
+.marketing-price-card p {
+  max-width: 620px;
+  margin: 16px 0 0;
+  color: var(--fg-muted);
+  font-size: 15px;
+  line-height: 1.54;
+}
+
+.marketing-band.ink .marketing-section-head h2,
+.marketing-band.ink .marketing-section-head p,
+.marketing-footer {
+  color: #f3f1e8;
+}
+
+.marketing-band.ink .marketing-section-head p,
+.marketing-band.ink .marketing-loop-row p,
+.marketing-band.ink .marketing-trust-card p {
+  color: rgba(243, 241, 232, 0.68);
+}
+
+.marketing-thesis-grid {
+  display: grid;
+  grid-auto-flow: dense;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  margin-top: 30px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: hidden;
+}
+
+.marketing-thesis-card {
+  min-height: 160px;
+  padding: 18px;
+  border-right: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.marketing-thesis-card:last-child {
+  border-right: none;
+}
+
+.marketing-thesis-card h3,
+.marketing-loop-row h3,
+.marketing-product-card h3,
+.marketing-trust-card h3 {
+  margin: 0;
+  color: var(--fg-strong);
+  font-size: 18px;
+  line-height: 1.15;
+}
+
+.marketing-thesis-card p,
+.marketing-product-card p,
+.marketing-trust-card p {
+  margin: 12px 0 0;
+  color: var(--fg-muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
