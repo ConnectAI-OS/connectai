@@ -2725,6 +2725,236 @@ button:disabled {
   font-size: 13px;
 }
 
+:root[data-theme='light'] .marketing-brain-visual {
+  background:
+    linear-gradient(135deg, rgba(255, 255, 255, 0.78), transparent 38%),
+    radial-gradient(ellipse at 50% 43%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 15rem),
+    radial-gradient(ellipse at 72% 14%, color-mix(in srgb, var(--gold) 16%, transparent), transparent 15rem),
+    color-mix(in srgb, var(--surface) 92%, var(--bg));
+  box-shadow:
+    0 0 0 1px rgba(23, 32, 27, 0.035) inset,
+    0 18px 52px rgba(23, 32, 27, 0.12);
+}
+
+:root[data-theme='light'] .marketing-brain-visual::before {
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  box-shadow:
+    inset 0 0 48px rgba(37, 109, 90, 0.1),
+    0 0 58px rgba(37, 109, 90, 0.08);
+}
+
+:root[data-theme='light'] .marketing-brain-visual::after {
+  background-image:
+    linear-gradient(rgba(23, 32, 27, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(23, 32, 27, 0.045) 1px, transparent 1px);
+  opacity: 0.72;
+}
+
+:root[data-theme='light'] .flow-path {
+  stroke: color-mix(in srgb, var(--accent) 72%, transparent);
+  stroke-width: 1.85;
+  opacity: 0.9;
+  filter: drop-shadow(0 0 6px rgba(37, 109, 90, 0.22));
+  animation-name: marketing-context-thread-light;
+}
+
+:root[data-theme='light'] .path-signal {
+  stroke: color-mix(in srgb, var(--gold) 78%, var(--accent));
+  stroke-width: 2.3;
+  opacity: 0.96;
+  filter: drop-shadow(0 0 8px rgba(191, 132, 22, 0.24));
+  animation-name: marketing-decision-thread-light;
+}
+
+:root[data-theme='light'] .brain-outline {
+  filter:
+    drop-shadow(0 0 20px rgba(37, 109, 90, 0.22))
+    drop-shadow(0 14px 24px rgba(23, 32, 27, 0.18));
+}
+
+:root[data-theme='light'] .marketing-brain-caption {
+  text-shadow: 0 1px 10px rgba(17, 21, 15, 0.22);
+}
+
+:root[data-theme='light'] .marketing-decision-card {
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--gold) 14%, transparent)),
+    color-mix(in srgb, var(--surface) 96%, transparent);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.6) inset,
+    0 18px 42px rgba(23, 32, 27, 0.12),
+    0 0 34px rgba(37, 109, 90, 0.1);
+}
+
+:root[data-theme='light'] .marketing-decision-card p {
+  color: var(--fg-muted);
+}
+
+:root[data-theme='light'] .marketing-band.ink,
+:root[data-theme='light'] .marketing-footer,
+:root[data-theme='light'] .marketing-pricing {
+  background:
+    radial-gradient(circle at 80% 0%, color-mix(in srgb, var(--accent) 8%, transparent), transparent 34rem),
+    radial-gradient(circle at 12% 70%, color-mix(in srgb, var(--gold) 7%, transparent), transparent 30rem),
+    var(--bg);
+  color: var(--fg);
+}
+
+:root[data-theme='light'] .marketing-band.ink .marketing-section-head h2,
+:root[data-theme='light'] .marketing-band.ink .marketing-loop-row h3,
+:root[data-theme='light'] .marketing-band.ink .marketing-governed-stage h3,
+:root[data-theme='light'] .marketing-band.ink .marketing-governed-proof h3,
+:root[data-theme='light'] .marketing-price-card h2 {
+  color: var(--fg-strong);
+}
+
+:root[data-theme='light'] .marketing-band.ink .marketing-section-head p,
+:root[data-theme='light'] .marketing-band.ink .marketing-loop-row p,
+:root[data-theme='light'] .marketing-band.ink .marketing-governed-stage p,
+:root[data-theme='light'] .marketing-band.ink .marketing-governed-proof p,
+:root[data-theme='light'] .marketing-price-card p {
+  color: var(--fg-muted);
+}
+
+:root[data-theme='light'] .marketing-loop-list,
+:root[data-theme='light'] .marketing-governed-system,
+:root[data-theme='light'] .marketing-governed-proof {
+  border-top-color: var(--line);
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme='light'] .marketing-loop-row {
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme='light'] .marketing-loop-row:focus-visible,
+:root[data-theme='light'] .marketing-loop-row.is-active {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 10%, transparent), transparent 64%);
+}
+
+:root[data-theme='light'] .marketing-loop-index,
+:root[data-theme='light'] .marketing-governed-stage-top,
+:root[data-theme='light'] .marketing-governed-stage-copy > span {
+  color: var(--accent);
+}
+
+:root[data-theme='light'] .marketing-loop-more p {
+  color: var(--fg-muted);
+}
+
+:root[data-theme='light'] .marketing-loop-more li {
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+}
+
+:root[data-theme='light'] .marketing-governed-section::before {
+  background:
+    radial-gradient(ellipse at 74% 28%, rgba(49, 77, 134, 0.08), transparent 52%),
+    radial-gradient(ellipse at 34% 82%, rgba(215, 168, 66, 0.1), transparent 50%),
+    radial-gradient(ellipse at 50% 56%, rgba(37, 109, 90, 0.08), transparent 62%);
+}
+
+:root[data-theme='light'] .marketing-governed-system {
+  background:
+    linear-gradient(90deg, rgba(23, 32, 27, 0.04), transparent 44%),
+    rgba(255, 255, 255, 0.42);
+}
+
+:root[data-theme='light'] .marketing-governed-system::before {
+  background-image:
+    linear-gradient(rgba(23, 32, 27, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(23, 32, 27, 0.045) 1px, transparent 1px);
+}
+
+:root[data-theme='light'] .marketing-governed-stage {
+  border-right-color: var(--line);
+}
+
+:root[data-theme='light'] .marketing-governed-rail span::before {
+  background: var(--bg);
+}
+
+:root[data-theme='light'] .marketing-governed-stage-top span,
+:root[data-theme='light'] .marketing-governed-artifact span {
+  color: var(--fg-subtle);
+}
+
+:root[data-theme='light'] .marketing-governed-stage[data-tone="owner"] .marketing-governed-stage-top,
+:root[data-theme='light'] .marketing-governed-stage[data-tone="owner"] .marketing-governed-stage-copy > span {
+  color: var(--gold);
+}
+
+:root[data-theme='light'] .marketing-governed-stage[data-tone="brain"] .marketing-governed-stage-top,
+:root[data-theme='light'] .marketing-governed-stage[data-tone="brain"] .marketing-governed-stage-copy > span {
+  color: #6e42b8;
+}
+
+:root[data-theme='light'] .marketing-governed-stage[data-tone="ledger"] .marketing-governed-stage-top,
+:root[data-theme='light'] .marketing-governed-stage[data-tone="ledger"] .marketing-governed-stage-copy > span {
+  color: var(--slate);
+}
+
+:root[data-theme='light'] .marketing-governed-artifact,
+:root[data-theme='light'] .marketing-governed-proof,
+:root[data-theme='light'] .marketing-governed-proof article {
+  border-color: var(--line);
+}
+
+:root[data-theme='light'] .marketing-governed-artifact p {
+  color: var(--fg);
+}
+
+:root[data-theme='light'] .marketing-price-card {
+  border-color: color-mix(in srgb, var(--accent) 18%, var(--line));
+  background:
+    radial-gradient(circle at 84% 50%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 28rem),
+    radial-gradient(circle at 56% 92%, color-mix(in srgb, var(--gold) 10%, transparent), transparent 24rem),
+    color-mix(in srgb, var(--surface) 68%, transparent);
+  color: var(--fg);
+}
+
+:root[data-theme='light'] .network-line {
+  stroke: color-mix(in srgb, var(--accent) 62%, transparent);
+  filter: drop-shadow(0 0 7px rgba(37, 109, 90, 0.2));
+}
+
+:root[data-theme='light'] .network-node,
+:root[data-theme='light'] .network-core {
+  color: var(--fg);
+}
+
+:root[data-theme='light'] .network-node {
+  background:
+    radial-gradient(circle at 36% 26%, rgba(255, 255, 255, 0.72), transparent 28%),
+    radial-gradient(circle at 62% 72%, color-mix(in srgb, var(--node-color) 16%, transparent), transparent 44%),
+    color-mix(in srgb, var(--surface) 70%, transparent);
+  box-shadow:
+    0 0 0 1px rgba(255, 255, 255, 0.58) inset,
+    0 12px 30px rgba(23, 32, 27, 0.1),
+    0 0 28px color-mix(in srgb, var(--node-color) 18%, transparent);
+}
+
+:root[data-theme='light'] .network-core {
+  background:
+    radial-gradient(circle at 38% 30%, rgba(215, 168, 66, 0.22), transparent 32%),
+    radial-gradient(circle at 62% 68%, rgba(37, 109, 90, 0.16), transparent 38%),
+    var(--surface);
+  box-shadow:
+    0 0 0 10px rgba(215, 168, 66, 0.08),
+    0 20px 54px rgba(23, 32, 27, 0.12),
+    inset 0 0 28px rgba(255, 255, 255, 0.64);
+}
+
+:root[data-theme='light'] .network-core strong,
+:root[data-theme='light'] .marketing-footer a {
+  color: var(--fg-strong);
+}
+
+:root[data-theme='light'] .marketing-footer p {
+  color: var(--fg-subtle);
+}
+
 @media (hover: hover) and (pointer: fine) {
   .marketing-thesis-card,
   .marketing-governed-proof article {
@@ -3155,6 +3385,30 @@ button:disabled {
   }
 }
 
+:root[data-theme='light'] .marketing-governed-stage {
+  border-bottom-color: var(--line);
+}
+
+:root[data-theme='light'] .marketing-governed-proof article,
+:root[data-theme='light'] .marketing-governed-proof article:nth-child(n + 2) {
+  border-bottom-color: var(--line);
+}
+
+@media (max-width: 560px) {
+  :root[data-theme='light'] .marketing-ingest-lines {
+    display: block;
+    opacity: 0.82;
+  }
+
+  :root[data-theme='light'] .flow-path {
+    stroke-width: 1.45;
+  }
+
+  :root[data-theme='light'] .path-signal {
+    stroke-width: 1.8;
+  }
+}
+
 @keyframes marketing-network-flow {
   to {
     stroke-dashoffset: -72;
@@ -3189,6 +3443,38 @@ button:disabled {
   }
   100% {
     opacity: 0.36;
+    stroke-dashoffset: -58;
+  }
+}
+
+@keyframes marketing-context-thread-light {
+  0% {
+    opacity: 0.58;
+    stroke-dashoffset: 64;
+  }
+  18% {
+    opacity: 0.98;
+  }
+  78% {
+    opacity: 0.82;
+  }
+  100% {
+    opacity: 0.68;
+    stroke-dashoffset: -72;
+  }
+}
+
+@keyframes marketing-decision-thread-light {
+  0%,
+  34% {
+    opacity: 0.64;
+    stroke-dashoffset: 48;
+  }
+  52% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.74;
     stroke-dashoffset: -58;
   }
 }
