@@ -33,12 +33,24 @@ import {
   type FactToPersist,
   type EpisodeToPersist,
 } from "../../apps/api/src/application/services/ingest/ingest-gmail.js";
+import { makeOllamaGmailSynthesize } from "../../apps/api/src/application/services/ingest/gmail-synthesize.js";
 
 const WORKSPACE_ID = "wsp_seed_default";
 const GMAIL_CONNECTOR_KEY = "gmail";
 const DEMO_PLACEHOLDER_REFRESH_TOKEN = "demo-refresh-token-not-real";
 // Bi-temporal valid-from floor for ingested facts (now).
 const VALID_FROM = new Date();
+// Cap the demo run to the newest N threads so a per-thread local-model synthesize
+// completes in a few minutes. Override with GMAIL_INGEST_LIMIT (0 / unset = use
+// the default cap; a negative value means no cap).
+function resolveThreadLimit(): number | undefined {
+  const raw = process.env["GMAIL_INGEST_LIMIT"];
+  if (raw === undefined || raw.trim() === "") return 20;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 20;
+  if (n <= 0) return undefined; // explicit 0 / negative => no cap
+  return Math.floor(n);
+}
 
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
@@ -129,10 +141,35 @@ async function main(): Promise<void> {
 
   console.log(`[ingest-gmail] mailbox: ${account.externalAccountId}`);
 
-  // LIFTED: assemble the live connector (real token refresh + live transports).
+  // The Ollama-backed raw->derived synthesizer. It sends each thread's RAW bodies
+  // to the LOCAL model (synthesize-and-discard) and returns ONLY a derived,
+  // email-stripped summary. The connector then drops the raw bodies; only the
+  // derived summary reaches the LakeRecord (and feeds the fact extractor).
+  const gmailSynthesize = makeOllamaGmailSynthesize({
+    workspaceId: WORKSPACE_ID,
+    dispatch: (input) =>
+      dispatchLLMCall({
+        workspaceId: input.workspaceId,
+        system: input.system,
+        messages: input.messages,
+        kind: input.kind,
+        maxTokens: input.maxTokens,
+      }),
+    onWarn: (m) => console.warn(`[ingest-gmail] WARN synthesize ${m}`),
+  });
+
+  const threadLimit = resolveThreadLimit();
+  if (threadLimit !== undefined) {
+    console.log(`[ingest-gmail] capping to the newest ${threadLimit} thread(s).`);
+  }
+
+  // LIFTED: assemble the live connector (real token refresh + live transports),
+  // with the REAL synthesizer injected so read() returns derived CONTENT.
   const built = await buildServerConnectors({
     workspaceId: WORKSPACE_ID,
     providerAccountId: account.id,
+    gmailSynthesize,
+    ...(threadLimit !== undefined ? { gmailThreadLimit: threadLimit } : {}),
   });
   if (!built.ok) {
     console.error(
