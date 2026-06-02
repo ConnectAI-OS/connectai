@@ -50,6 +50,13 @@ export interface LakeRecord {
   occurredAt: Date | null;
   // Opaque, stable participant handle for entity resolution. Never display names / email addresses.
   participantsHash?: string;
+  // DERIVED thread metadata (M4): the direction of the most-recent message in the episode unit
+  // (INBOUND = the other party sent last, OUTBOUND = the owner sent last) and the message count
+  // (so "previously active" = > 1). These are direction enums / counts, NOT bodies / subjects /
+  // names, so they are allowed durable (database rules section 3). The connector derives them from
+  // the same transient per-message direction/sentAt it feeds the synthesizer, then drops the raw.
+  lastMessageDirection?: "INBOUND" | "OUTBOUND";
+  messageCount?: number;
 }
 
 export interface ActionOutcome {
@@ -59,13 +66,36 @@ export interface ActionOutcome {
   detail?: string;
 }
 
+// A read window. The M3 ingestion-orchestration change (the read() window-bug fix): a read may now
+// be bounded by a date range AND/OR an incremental cursor, so cold-start reads ONLY the recent
+// window, incremental reads ONLY the delta since the persisted cursor, and the daily reconcile reads
+// a bounded full window. Before M3 the connector ignored any window and pulled most-recent-N, which
+// made true windowed cold-start and incremental impossible.
+//
+// PRIVACY: a window carries ONLY non-sensitive bounds (an opaque provider cursor, dates, an integer
+// cap). It never carries a raw body / subject / address, and it never appears on a LakeRecord.
+export interface ReadWindow {
+  // An opaque, provider-specific incremental cursor (Gmail: a `historyId`). When present the
+  // connector takes its incremental delta path and returns ONLY items changed since this cursor.
+  sinceCursor?: string;
+  // Lower bound (inclusive-ish) on item event time. The connector returns ONLY items at/after this.
+  after?: Date;
+  // Upper bound on item event time. The connector returns ONLY items at/before this.
+  before?: Date;
+  // Optional cap on how many items to fetch + synthesize (a backfill page size, a smoke cap). A
+  // non-positive value is treated as "no cap". This is a bounded-page control, NOT the legacy
+  // most-recent-N default: the window (after/before/sinceCursor) is what scopes the result.
+  limit?: number;
+}
+
 // read() input. Discriminated by `kind` so a connector can validate the request against
 // capabilities().reads. Carries the workspace + account scope plus per-kind params.
 //
-// Pagination is INTERNAL to connectors at v1: a connector fully drains the provider's pages and
-// returns the complete LakeRecord[] for the requested window. An optional caller-facing `limit` /
-// `cursor` may be added here later if the loop needs to page results itself; it is intentionally
-// absent in v1 so callers never have to drive provider pagination.
+// Pagination is INTERNAL to connectors at v1: a connector fully drains the provider's pages within
+// the requested window and returns the complete result for that window. The `window` is the M3
+// caller-facing scope (date range and/or incremental cursor); a connector that ignores it would
+// re-read most-recent-N (the fixed bug). `read()` returns a ReadResult carrying the advanced cursor
+// watermark (nextCursor) so the orchestrator can persist it for the next incremental pass.
 export type ReadQuery =
   | {
       kind: "email.thread";
@@ -74,6 +104,8 @@ export type ReadQuery =
       // Optional free-form Gmail search filter; the connector defaults to the account mailbox when
       // omitted. Never persisted.
       filter?: string;
+      // The M3 read window (date range and/or historyId cursor). Omit for an unbounded read.
+      window?: ReadWindow;
     }
   | {
       kind: "calendar.event";
@@ -84,7 +116,25 @@ export type ReadQuery =
       timeMax?: string;
       // Calendar id; defaults to 'primary'.
       calendarId?: string;
+      // The M3 read window (the source-agnostic phase/cursor model also covers Calendar's sync
+      // token; Calendar's live two-source path is finalized in M6). Omit for an unbounded read.
+      window?: ReadWindow;
     };
+
+// The read() return shape. Carries the in-window records AND the advanced cursor watermark so the
+// orchestrator can persist it as the next incremental cursor (Gmail: the new historyId). When the
+// connector took the incremental delta path and the provider's cursor expired (Gmail 404s an old
+// historyId), `cursorReset` is true so the orchestrator falls back to a bounded date-window
+// reconcile and re-seeds the cursor rather than silently missing changes.
+export interface ReadResult {
+  records: LakeRecord[];
+  // The advanced provider cursor (Gmail: the new historyId watermark). Persist as the next
+  // Connection.syncCursor. Absent when the connector could not resolve a new watermark.
+  nextCursor?: string;
+  // True when an incremental read found its `sinceCursor` expired/invalid and fell back to a
+  // bounded full-window read; the orchestrator must reset the persisted cursor to nextCursor.
+  cursorReset?: boolean;
+}
 
 // act() input. Discriminated by `kind` so one act() switch handles both connectors' actions. The
 // approval gate, idempotency key, and ledger are an F7 concern wrapping this seam; act() itself does
@@ -120,7 +170,11 @@ export type ConnectorAction =
 // The unifying contract. Errors flow through AppResult; no thrown control flow.
 export interface Connector {
   capabilities(): CapabilityDescriptor;
-  read(query: ReadQuery): Promise<AppResult<LakeRecord[]>>;
+  // read() honors query.window (M3) and returns the in-window records plus the advanced cursor
+  // watermark (ReadResult.nextCursor) so the orchestrator can persist it for the next incremental
+  // pass. An unbounded read (no window) returns every matched record with nextCursor when the
+  // provider exposes one.
+  read(query: ReadQuery): Promise<AppResult<ReadResult>>;
   act(action: ConnectorAction): Promise<AppResult<ActionOutcome>>;
   healthCheck(): Promise<AppResult<ConnectionStatus>>;
 }

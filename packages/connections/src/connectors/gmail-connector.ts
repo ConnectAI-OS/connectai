@@ -18,6 +18,7 @@ import type {
   Connector,
   CapabilityDescriptor,
   LakeRecord,
+  ReadResult,
   ActionOutcome,
   ConnectionStatus,
   ReadQuery,
@@ -29,8 +30,11 @@ import {
 } from "../gmail/scopes.js";
 import {
   searchGmailConversationsForAccount,
+  listGmailHistoryDelta,
+  getGmailProfileHistoryId,
   type GmailSearchRepository,
   type GmailSearchTransport,
+  type GmailSearchWindow,
 } from "../gmail/search.js";
 import {
   fetchGmailConversation,
@@ -57,13 +61,20 @@ const GMAIL_PROVIDER = "GMAIL";
 // contract is body-free at the boundary even before the real F6 synthesizer lands; either way a raw
 // body never crosses the durable boundary. The synthesizer is the ONLY code that sees the raw body,
 // and its output is the only thing that reaches a LakeRecord.
+// All inputs here are RAW + TRANSIENT (subject, body): they are seen ONLY inside the synthesizer and
+// MUST NOT be echoed into the returned derived string (database rules section 2). `subject` is the
+// raw thread subject when the host can resolve it; it is optional because the thread-fetch path may
+// not carry it. The synthesizer is the only code that sees these raw values, and its output is the
+// only thing that reaches a LakeRecord. The synthesizer may be async (e.g. a local-model call).
 export type GmailSynthesize = (input: {
+  subject?: string | null;
   messages: ReadonlyArray<{
     direction: "INBOUND" | "OUTBOUND";
     sentAt: Date | null;
+    subject?: string | null;
     body: string;
   }>;
-}) => string;
+}) => string | Promise<string>;
 
 // Default synthesizer for F5: emit a non-verbatim derived summary (message count + direction
 // breakdown). Deliberately does NOT echo any body text, so even the fallback path cannot leak a raw
@@ -98,6 +109,14 @@ export type GmailConnectorDeps = {
   grantedScopes?: string | readonly string[];
   synthesize?: GmailSynthesize;
   resolveParticipants?: GmailParticipantsResolver;
+  // Optional DEFAULT page cap on how many in-window threads read() fetches + synthesizes, used only
+  // when a ReadQuery supplies no window.limit. The M3 orchestrator passes the page size via
+  // query.window.limit (a backfill page bound); this dep is the fallback for an unbounded call (e.g.
+  // a smoke run). It is NOT a most-recent-N default: the window (after/before/sinceCursor) scopes
+  // the result, and the cap only bounds the synthesis cost within that window. A non-positive value
+  // is treated as "no cap". (M3 fixed the window bug: read() honors the date/cursor window; this cap
+  // never overrides or substitutes for that window.)
+  limit?: number;
 };
 
 export type GmailSendFn = (input: {
@@ -137,7 +156,7 @@ export class GmailConnector implements Connector {
     };
   }
 
-  async read(query: ReadQuery): Promise<AppResult<LakeRecord[]>> {
+  async read(query: ReadQuery): Promise<AppResult<ReadResult>> {
     if (query.kind !== "email.thread") {
       return err({
         code: "GMAIL_READ_KIND_UNSUPPORTED",
@@ -148,19 +167,106 @@ export class GmailConnector implements Connector {
     if (!this.deps.repository || !this.deps.searchTransport || !this.deps.threadTransport) {
       return notIntegrated("Gmail read");
     }
+    const searchTransport = this.deps.searchTransport;
+    const repository = this.deps.repository;
 
-    const summaries = await searchGmailConversationsForAccount({
-      workspaceId: query.workspaceId,
-      providerAccountId: query.providerAccountId,
-      repository: this.deps.repository,
-      transport: this.deps.searchTransport,
-    });
+    const window = query.window;
+    // The date window (cold-start / reconcile) bounds the mailbox search; absent for incremental.
+    const dateWindow: GmailSearchWindow | undefined =
+      window && (window.after || window.before)
+        ? { ...(window.after ? { after: window.after } : {}), ...(window.before ? { before: window.before } : {}) }
+        : undefined;
+
+    // The advanced cursor watermark this read returns (Gmail historyId). On the incremental path it
+    // is the delta's newHistoryId; on the date-window / full path it is the mailbox's current
+    // profile historyId (so the next tick can go incremental). cursorReset signals the orchestrator
+    // to reseed a persisted cursor that the provider had expired.
+    let nextCursor: string | undefined;
+    let cursorReset = false;
+
+    // --- Resolve the in-window summaries (incremental delta vs date-window / full search) ---
+    let summaries: Awaited<ReturnType<typeof searchGmailConversationsForAccount>>;
+    if (window?.sinceCursor) {
+      // INCREMENTAL: list the changed thread ids since the cursor, then resolve summaries for only
+      // those. An expired cursor (Gmail 404) flips to a bounded date-window re-read + cursorReset.
+      const token = await repository.getAccountAccessToken({
+        workspaceId: query.workspaceId,
+        providerAccountId: query.providerAccountId,
+      });
+      if (!token.ok) return token;
+      const delta = await listGmailHistoryDelta({
+        accessToken: token.data,
+        startHistoryId: window.sinceCursor,
+        transport: searchTransport,
+      });
+      if (!delta.ok) return delta;
+
+      if (delta.data.expired) {
+        // History pruned: reconcile over the supplied date window (the orchestrator passes a bounded
+        // reconcile window on a reset), or, lacking one, fall back to a full mailbox search.
+        cursorReset = true;
+        summaries = await searchGmailConversationsForAccount({
+          workspaceId: query.workspaceId,
+          providerAccountId: query.providerAccountId,
+          repository,
+          transport: searchTransport,
+          ...(dateWindow ? { window: dateWindow } : {}),
+        });
+        const fresh = await getGmailProfileHistoryId({ accessToken: token.data, transport: searchTransport });
+        if (fresh) nextCursor = fresh;
+      } else {
+        nextCursor = delta.data.newHistoryId ?? window.sinceCursor;
+        summaries = await searchGmailConversationsForAccount({
+          workspaceId: query.workspaceId,
+          providerAccountId: query.providerAccountId,
+          repository,
+          transport: searchTransport,
+          threadIds: delta.data.changedThreadIds,
+        });
+      }
+    } else {
+      // DATE-WINDOW (cold-start / reconcile) or unbounded: the mailbox search, scoped by the window.
+      summaries = await searchGmailConversationsForAccount({
+        workspaceId: query.workspaceId,
+        providerAccountId: query.providerAccountId,
+        repository,
+        transport: searchTransport,
+        ...(dateWindow ? { window: dateWindow } : {}),
+      });
+      // Seed the historyId watermark so the NEXT tick can go incremental.
+      const token = await repository.getAccountAccessToken({
+        workspaceId: query.workspaceId,
+        providerAccountId: query.providerAccountId,
+      });
+      if (token.ok) {
+        const fresh = await getGmailProfileHistoryId({ accessToken: token.data, transport: searchTransport });
+        if (fresh) nextCursor = fresh;
+      }
+    }
     if (!summaries.ok) return summaries;
 
     const synthesize = this.deps.synthesize ?? defaultSynthesize;
     const records: LakeRecord[] = [];
 
-    for (const summary of summaries.data) {
+    // The page cap bounds synthesis cost WITHIN the window (a backfill page size or smoke cap). It
+    // is NOT a most-recent-N substitute for the window: the window already scoped the result; this
+    // only caps how many of those in-window threads we synthesize this call. query.window.limit
+    // wins; the connector dep is the fallback for an unbounded call. Order newest-first so a capped
+    // page is deterministic. A summary with no lastMessageAt sorts last.
+    const pageCap =
+      window?.limit !== undefined && window.limit > 0
+        ? window.limit
+        : this.deps.limit !== undefined && this.deps.limit > 0
+          ? this.deps.limit
+          : undefined;
+    const ordered = [...summaries.data].sort((a, b) => {
+      const at = a.lastMessageAt?.getTime() ?? 0;
+      const bt = b.lastMessageAt?.getTime() ?? 0;
+      return bt - at;
+    });
+    const limited = pageCap !== undefined ? ordered.slice(0, pageCap) : ordered;
+
+    for (const summary of limited) {
       const thread = await fetchGmailConversation({
         workspaceId: query.workspaceId,
         providerAccountId: query.providerAccountId,
@@ -176,9 +282,15 @@ export class GmailConnector implements Connector {
       const synthesisInput = thread.data.messages.map((message) => ({
         direction: message.direction,
         sentAt: message.sentAt,
+        // The raw thread subject (when the search resolved one) is transient input only: it feeds the
+        // synthesizer and is NEVER placed on the LakeRecord (database rules section 2).
+        subject: summary.transientTitle ?? null,
         body: message.transientBody,
       }));
-      const derived = synthesize({ messages: synthesisInput });
+      const derived = await synthesize({
+        subject: summary.transientTitle ?? null,
+        messages: synthesisInput,
+      });
 
       // The participants hash is built from raw labels the host resolves transiently, then dropped.
       // The Stafr transientParticipantLabels on the summary are deliberately NOT used as durable
@@ -191,6 +303,26 @@ export class GmailConnector implements Connector {
           })
         : (summary.transientParticipantLabels ?? []);
       const participantsHash = hashParticipants(rawParticipants);
+
+      // DERIVED thread metadata (M4): the direction of the MOST-RECENT message + the message count.
+      // Computed from the SAME transient per-message { direction, sentAt } that fed the synthesizer
+      // (synthesisInput), then the raw goes out of scope. The result is a direction enum + an integer,
+      // never a body / subject / name, so it is allowed durable (database rules section 3). The
+      // last message is the one with the greatest sentAt (ties / null sentAt fall back to thread
+      // order, last element). messageCount counts the messages the thread fetch returned.
+      const messageCount = synthesisInput.length;
+      let lastMessageDirection: "INBOUND" | "OUTBOUND" | undefined;
+      if (messageCount > 0) {
+        let latest = synthesisInput[0]!;
+        for (const m of synthesisInput) {
+          const mt = m.sentAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+          const lt = latest.sentAt?.getTime() ?? Number.NEGATIVE_INFINITY;
+          // >= so a later equal-or-greater timestamp (and the natural thread order on ties) wins,
+          // landing on the last message in provider order when timestamps are absent / equal.
+          if (mt >= lt) latest = m;
+        }
+        lastMessageDirection = latest.direction;
+      }
 
       records.push({
         connectorId: GMAIL_CONNECTOR_ID,
@@ -205,10 +337,16 @@ export class GmailConnector implements Connector {
         },
         occurredAt: summary.lastMessageAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(lastMessageDirection ? { lastMessageDirection } : {}),
+        ...(messageCount > 0 ? { messageCount } : {}),
       });
     }
 
-    return ok(records);
+    return ok({
+      records,
+      ...(nextCursor !== undefined ? { nextCursor } : {}),
+      ...(cursorReset ? { cursorReset: true } : {}),
+    });
   }
 
   async act(action: ConnectorAction): Promise<AppResult<ActionOutcome>> {

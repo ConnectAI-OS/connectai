@@ -17,6 +17,22 @@ const { z } = zod;
 
 export const registry = new OpenAPIRegistry();
 
+// -- Security scheme --------------------------------------------------------
+// The authed routes accept a Firebase id token as a Bearer credential (and, for the one OAuth
+// navigation, the httpOnly __session cookie). Declaring the scheme + attaching `security` to the
+// authRequired:true routes lets the generated web client emit an ACCURATE per-operation
+// `authRequired` flag: the generator reads op.security (an array -> true, absent -> false). The
+// server's onRequest auth hook remains the SOLE enforcement point; this is spec accuracy, not a new
+// gate.
+registry.registerComponent("securitySchemes", "bearerAuth", {
+  type: "http",
+  scheme: "bearer",
+  bearerFormat: "Firebase id token",
+});
+
+// Reusable `security` requirement for authRequired:true operations.
+const bearerSecurity = [{ bearerAuth: [] }];
+
 // -- okEnvelope helper ------------------------------------------------------
 // Mirrors FairShareEstate spec.ts: wraps the success 200/201 body so `data` is a
 // named sub-schema and the wire envelope { ok:true, data } is described faithfully.
@@ -125,6 +141,7 @@ registry.registerPath({
   operationId: "getWorkspace",
   tags: ["workspaces"],
   summary: "Get a workspace by id",
+  security: bearerSecurity,
   request: {
     params: WorkspaceParamsSchema,
   },
@@ -284,6 +301,7 @@ registry.registerPath({
   operationId: "decideProposal",
   tags: ["proposals"],
   summary: "Approve, edit, or reject a proposed action",
+  security: bearerSecurity,
   request: {
     params: ProposalParamsSchema,
     body: {
@@ -323,6 +341,42 @@ export const QueryBodySchema = z.object({
   question: z.string().min(1),
 });
 
+// M2 contract change (documented): the routed answer shape supersedes the
+// gmail-live `{ answer, citations, factsConsidered }`. The request body stays
+// `{ question }`. The response now carries:
+//   - `freshness`: the per-source last-sync stamp + the as_of clock + a label
+//     ("as of last sync ..." or "as of last sync (pending)" when M3's sync
+//     stamps are not yet written);
+//   - `coverage`: the synthesized coverage window (earliestCovered + backfilling);
+//   - `declined`: a discriminator so a ground-or-decline is a TYPED outcome (not
+//     an empty answer); when true, `reason` carries the decline texture.
+// `factsConsidered` is RETAINED conceptually by `citations.length` (the count of
+// load-bearing citations); the dedicated field is dropped from the contract.
+export const FreshnessStampSchema = z.object({
+  label: z.string(),
+  pending: z.boolean(),
+  asOfClock: z.string(),
+  perSource: z.array(
+    z.object({
+      provider: z.string(),
+      status: z.string(),
+      lastSyncedAt: z.string().nullable(),
+      actionRequired: z.boolean(),
+      // M6 (REQ-S2 / W3, additive): the staleness verdict + the reconnect prompt the
+      // M5 UI renders. `stale` is true when the source is ACTION_REQUIRED (answered
+      // from last-synced data, never presented as current); `reconnectPrompt` is the
+      // no-PII string surfaced verbatim when stale.
+      stale: z.boolean(),
+      reconnectPrompt: z.string().optional(),
+    }),
+  ),
+});
+
+export const CoverageStampSchema = z.object({
+  earliestCovered: z.string().nullable(),
+  backfilling: z.boolean(),
+});
+
 export const QueryDataSchema = registry.register(
   "QueryAnswer",
   z.object({
@@ -333,7 +387,13 @@ export const QueryDataSchema = registry.register(
         breadcrumb: z.unknown(),
       }),
     ),
-    factsConsidered: z.number().int(),
+    freshness: FreshnessStampSchema,
+    coverage: CoverageStampSchema,
+    declined: z.boolean(),
+    // Present only on a decline; names the decline texture.
+    reason: z
+      .enum(["no-grounding", "coverage-limit", "stale", "ambiguous"])
+      .optional(),
   }),
 );
 
@@ -349,6 +409,7 @@ registry.registerPath({
   operationId: "answerQuestion",
   tags: ["query"],
   summary: "Answer a natural-language question grounded in the company brain",
+  security: bearerSecurity,
   request: {
     body: {
       content: {
@@ -373,6 +434,441 @@ registry.registerPath({
       description: "Retrieval or inference failure",
       ...apiError,
     },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Connections (M5a): the read-only connection-status surface. GET /connections
+// lists the workspace's ProviderConnection rows so the UI can render which
+// providers are connected (and at what status). authRequired:true; session-
+// scoped (workspaceId resolved from the verified session, SR-1, never input).
+//
+// PRIVACY (BINDING, database.md section 2): the payload exposes the PROVIDER
+// and the connection STATUS only. NO mailbox email address, NO display name.
+// The accountLabel column in the DB embeds the mailbox (e.g. "Gmail - x@y.com"),
+// so it is DELIBERATELY NOT returned here. M5a ships the minimal shape; M5b adds
+// lastSyncedAt + freshness (still non-raw, non-PII).
+// ---------------------------------------------------------------------------
+
+export const ConnectionItemSchema = z.object({
+  // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+  // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
+  // ACTION_REQUIRED). Non-PII metadata only.
+  status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
+  // M5b: the brain-side Connection's last successful sync, ISO-8601, or null when
+  // never synced (M3 pending). Non-PII metadata only. Resolved by joining the
+  // OAuth-side ProviderConnection to the brain-side Connection on (workspace,
+  // provider) so the UI can render "as of last sync ..." per source (REQ-S4).
+  lastSyncedAt: z.string().nullable(),
+  // M5b: a coarse freshness verdict the UI maps to a status-token pill:
+  //   - "fresh": READY + a real lastSyncedAt;
+  //   - "pending": READY but no sync stamp yet (M3 sync not yet written);
+  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect.
+  // Derived server-side from status + lastSyncedAt; the UI never recomputes it.
+  freshness: z.enum(["fresh", "pending", "stale"]),
+});
+
+export const ConnectionsDataSchema = registry.register(
+  "Connections",
+  z.object({
+    connections: z.array(ConnectionItemSchema),
+  }),
+);
+
+export const GetConnectionsSchema = {
+  response: ConnectionsDataSchema,
+} satisfies RouteSchema;
+export type GetConnectionsSchema = typeof GetConnectionsSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/connections",
+  operationId: "listConnections",
+  tags: ["connections"],
+  summary: "List the workspace's provider connections (provider + status only)",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "The provider connections for the session's workspace",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectionsDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Insights (M5b read surface over the M4 read-only Insight rows). GET /insights
+// lists the workspace's proffered-insight cards; POST /insights/:id/dismiss is a
+// UI dismissal state (REQ-U8: a UI flag, not brain learning); POST
+// /insights/:id/draft is the FOUNDER-TRIGGERED draft-from-insight affordance (the
+// resolved pending-proposal source, M5 doc "Risks / open questions"): it creates
+// a PENDING draft_and_send_email ProposedAction paired to the insight so the feed
+// has a real proposal to approve. All authRequired:true, session-scoped (SR-1).
+//
+// PRIVACY (BINDING, database.md): the payload is DERIVED text only (the
+// observation + rationale are deterministic templates with no sender name /
+// subject / body), the breadcrumb (the re-fetch handle), confidence, type, and
+// non-content metadata. NO raw field crosses to the SPA.
+// ---------------------------------------------------------------------------
+
+export const InsightItemSchema = z.object({
+  id: z.string(),
+  insightType: z.string(),
+  // DERIVED template text (no raw body / subject / name).
+  observation: z.string(),
+  rationale: z.string(),
+  confidence: z.number(),
+  // The re-fetch handle: { provider, externalId, permalink }. Allowed durable.
+  breadcrumb: z.unknown(),
+  relatedEntityId: z.string().nullable(),
+  createdAt: z.string(),
+  // Set when the founder dismissed the card (a UI state). Null = open.
+  dismissedAt: z.string().nullable(),
+  // True when this insight is ACTIONABLE (an unanswered_email): the feed shows a
+  // "Draft a reply" control wired to POST /insights/:id/draft. Derived from
+  // insightType server-side so the UI does not hardcode the type list.
+  actionable: z.boolean(),
+  // True when a PENDING ProposedAction is already paired to this insight (a draft
+  // exists). The feed then renders the ProposalCard instead of offering "Draft".
+  hasPendingProposal: z.boolean(),
+});
+
+export const InsightsDataSchema = registry.register(
+  "Insights",
+  z.object({
+    insights: z.array(InsightItemSchema),
+  }),
+);
+
+// GET /insights?status=open (default) | all. open = not dismissed.
+export const InsightsQuerySchema = z.object({
+  status: z
+    .enum(["open", "all"])
+    .optional()
+    .openapi({ param: { name: "status", in: "query" } }),
+});
+
+export const GetInsightsSchema = {
+  querystring: InsightsQuerySchema,
+  response: InsightsDataSchema,
+} satisfies RouteSchema;
+export type GetInsightsSchema = typeof GetInsightsSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/insights",
+  operationId: "listInsights",
+  tags: ["insights"],
+  summary: "List the workspace's proffered-insight cards (derived text only)",
+  security: bearerSecurity,
+  request: { query: InsightsQuerySchema },
+  responses: {
+    200: {
+      description: "The proffered-insight cards for the session's workspace",
+      content: {
+        "application/json": { schema: okEnvelope(InsightsDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+export const InsightParamsSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const InsightDismissDataSchema = registry.register(
+  "InsightDismiss",
+  z.object({
+    id: z.string(),
+    dismissedAt: z.string(),
+  }),
+);
+
+export const PostInsightDismissSchema = {
+  params: InsightParamsSchema,
+  response: InsightDismissDataSchema,
+} satisfies RouteSchema;
+export type PostInsightDismissSchema = typeof PostInsightDismissSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/insights/{id}/dismiss",
+  operationId: "dismissInsight",
+  tags: ["insights"],
+  summary: "Dismiss an insight card (a UI state, not brain learning)",
+  security: bearerSecurity,
+  request: { params: InsightParamsSchema },
+  responses: {
+    200: {
+      description: "The insight is dismissed",
+      content: {
+        "application/json": { schema: okEnvelope(InsightDismissDataSchema) },
+      },
+    },
+    404: { description: "No such insight in this workspace", ...apiError },
+  },
+});
+
+// The draft-from-insight result: the id of the PENDING ProposedAction created
+// (or the pre-existing one if already drafted, idempotent). The founder then
+// approves it via the existing POST /proposals/:id/decision path.
+export const InsightDraftDataSchema = registry.register(
+  "InsightDraft",
+  z.object({
+    proposedActionId: z.string(),
+    insightId: z.string(),
+    state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
+    // The redacted/derived draft summary the feed renders (NEVER a raw body).
+    draftSummary: z.string(),
+    created: z.boolean(),
+  }),
+);
+
+export const PostInsightDraftSchema = {
+  params: InsightParamsSchema,
+  response: InsightDraftDataSchema,
+} satisfies RouteSchema;
+export type PostInsightDraftSchema = typeof PostInsightDraftSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/insights/{id}/draft",
+  operationId: "draftFromInsight",
+  tags: ["insights"],
+  summary: "Draft a reply from an actionable insight (creates a PENDING proposal)",
+  security: bearerSecurity,
+  request: { params: InsightParamsSchema },
+  responses: {
+    200: {
+      description: "A PENDING draft_and_send_email proposal paired to the insight",
+      content: {
+        "application/json": { schema: okEnvelope(InsightDraftDataSchema) },
+      },
+    },
+    404: { description: "No such (actionable) insight in this workspace", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Proposals list (M5b). GET /proposals?status=PENDING returns the pending
+// drafted actions the feed renders as ProposalCards. The existing
+// POST /proposals/:id/decision is UNCHANGED. authRequired:true, session-scoped.
+//
+// PRIVACY (database.md section 4): draftSummary is a REDACTED/DERIVED one-line
+// summary, never the real send body. The connector composes / re-fetches the
+// live body at act time; the ledger stores a redacted sentinel.
+// ---------------------------------------------------------------------------
+
+export const ProposalItemSchema = z.object({
+  id: z.string(),
+  actionType: z.string(),
+  insightId: z.string().nullable(),
+  // A DERIVED one-line summary of the drafted action (no raw body).
+  draftSummary: z.string(),
+  // The editable fields the founder may tweak on EDIT (derived; no raw body).
+  // For draft_and_send_email this is { subject, body } (a derived reply).
+  editableDraft: z.unknown(),
+  createdAt: z.string(),
+  state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
+});
+
+export const ProposalsDataSchema = registry.register(
+  "Proposals",
+  z.object({
+    proposals: z.array(ProposalItemSchema),
+  }),
+);
+
+export const ProposalsQuerySchema = z.object({
+  status: z
+    .enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"])
+    .optional()
+    .openapi({ param: { name: "status", in: "query" } }),
+});
+
+export const GetProposalsSchema = {
+  querystring: ProposalsQuerySchema,
+  response: ProposalsDataSchema,
+} satisfies RouteSchema;
+export type GetProposalsSchema = typeof GetProposalsSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/proposals",
+  operationId: "listProposals",
+  tags: ["proposals"],
+  summary: "List drafted actions for the feed (redacted summaries; default PENDING)",
+  security: bearerSecurity,
+  request: { query: ProposalsQuerySchema },
+  responses: {
+    200: {
+      description: "The drafted actions for the session's workspace",
+      content: {
+        "application/json": { schema: okEnvelope(ProposalsDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Brain read surface (M5b). The "it already gets my business" proof surface. All
+// authRequired:true, session-scoped, DERIVED rows only. The entity DETAIL routes
+// through the M2 get_entity tool body (UI/agent parity: the brain view reads the
+// same typed tool body the loop reads); the list + summaries are thin scoped
+// reads (no tool exists for a list).
+//
+// PRIVACY (database.md section 3): derived entity labels (entityKey is the
+// opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
+// breadcrumbs only. NO raw body / subject / name / address.
+// ---------------------------------------------------------------------------
+
+export const BrainEntityItemSchema = z.object({
+  id: z.string(),
+  // The opaque/derived entity handle (e.g. a first-name or hashed key), never a
+  // raw display name or email address.
+  label: z.string(),
+  kind: z.string(),
+  // The re-fetch handle.
+  breadcrumb: z.unknown(),
+});
+
+export const BrainEntitiesDataSchema = registry.register(
+  "BrainEntities",
+  z.object({
+    entities: z.array(BrainEntityItemSchema),
+  }),
+);
+
+export const GetBrainEntitiesSchema = {
+  response: BrainEntitiesDataSchema,
+} satisfies RouteSchema;
+export type GetBrainEntitiesSchema = typeof GetBrainEntitiesSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/brain/entities",
+  operationId: "listBrainEntities",
+  tags: ["brain"],
+  summary: "List the derived entities in the company brain (derived labels only)",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "The currently-valid derived entities for the workspace",
+      content: {
+        "application/json": { schema: okEnvelope(BrainEntitiesDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+export const BrainEntityParamsSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const BrainFactItemSchema = z.object({
+  id: z.string(),
+  factKey: z.string(),
+  statement: z.string(),
+  validFrom: z.string().nullable(),
+  breadcrumb: z.unknown(),
+});
+
+export const BrainLinkItemSchema = z.object({
+  direction: z.enum(["in", "out"]),
+  kind: z.string(),
+  entityId: z.string(),
+});
+
+export const BrainEntityDetailDataSchema = registry.register(
+  "BrainEntityDetail",
+  z.object({
+    entity: BrainEntityItemSchema,
+    facts: z.array(BrainFactItemSchema),
+    links: z.array(BrainLinkItemSchema),
+    // True when the entity was not found (a typed not-found, never fabricated).
+    notFound: z.boolean(),
+  }),
+);
+
+export const GetBrainEntitySchema = {
+  params: BrainEntityParamsSchema,
+  response: BrainEntityDetailDataSchema,
+} satisfies RouteSchema;
+export type GetBrainEntitySchema = typeof GetBrainEntitySchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/brain/entities/{id}",
+  operationId: "getBrainEntity",
+  tags: ["brain"],
+  summary: "Get one entity's currently-valid facts + one-hop links + breadcrumbs",
+  security: bearerSecurity,
+  request: { params: BrainEntityParamsSchema },
+  responses: {
+    200: {
+      description: "The entity detail (derived facts + links + breadcrumbs)",
+      content: {
+        "application/json": { schema: okEnvelope(BrainEntityDetailDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+export const BrainSummaryItemSchema = z.object({
+  id: z.string(),
+  granularity: z.string(),
+  summaryText: z.string(),
+  breadcrumbs: z.unknown(),
+  createdAt: z.string(),
+});
+
+export const BrainSummariesDataSchema = registry.register(
+  "BrainSummaries",
+  z.object({
+    summaries: z.array(BrainSummaryItemSchema),
+  }),
+);
+
+export const GetBrainSummariesSchema = {
+  response: BrainSummariesDataSchema,
+} satisfies RouteSchema;
+export type GetBrainSummariesSchema = typeof GetBrainSummariesSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/brain/summaries",
+  operationId: "listBrainSummaries",
+  tags: ["brain"],
+  summary: "List recent derived summaries + breadcrumbs",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "Recent derived summaries for the workspace",
+      content: {
+        "application/json": { schema: okEnvelope(BrainSummariesDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
   },
 });
 

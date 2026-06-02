@@ -10,10 +10,14 @@ export {
   buildGmailConversationSearchQuery,
   parseGmailConversationSummary,
   searchGmailConversationsForAccount,
+  listGmailHistoryDelta,
+  getGmailProfileHistoryId,
 } from "./search.js";
 export type {
   GmailSearchTransport,
   GmailSearchRepository,
+  GmailSearchWindow,
+  GmailHistoryDelta,
 } from "./search.js";
 
 export {

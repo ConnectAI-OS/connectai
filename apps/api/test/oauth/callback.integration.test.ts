@@ -71,6 +71,11 @@ const OAUTH_STATE_SECRET = "f4-test-oauth-state-secret";
 // 32-byte hex key for the local AES-256-GCM vault fallback (no Infisical in tests).
 const ENCRYPTION_SECRET = "11".repeat(32);
 const PUBLIC_BASE_URL = "https://api.cobrain.test";
+// The SPA origin. The post-round-trip browser redirect MUST land here (the web app), NOT on the api
+// origin (PUBLIC_BASE_URL), or the founder hits a 404. This is a DIFFERENT origin from the api on
+// purpose, so the assertion proves the FIX-1 web-origin resolution rather than coincidentally
+// matching the api base.
+const WEB_ORIGIN = "https://app.cobrain.test";
 
 let app: FastifyInstance;
 let prisma: import("@cobrain/database").PrismaClient;
@@ -112,6 +117,10 @@ beforeAll(async () => {
   // Pin the public base so the redirect_uri / redirect base are deterministic (and os-1 is satisfied
   // without trusting headers).
   process.env["PUBLIC_BASE_URL"] = PUBLIC_BASE_URL;
+  // FIX-1: the callback resolves the safe returnTo PATH against WEB_ORIGIN for the final browser
+  // redirect (the SPA), not against PUBLIC_BASE_URL (the api). Set it to a distinct origin so the
+  // assertion below proves the founder lands on the SPA, not the api.
+  process.env["WEB_ORIGIN"] = WEB_ORIGIN;
   // Local vault fallback (no Infisical): a per-run store file + an encryption key.
   process.env["ENCRYPTION_SECRET"] = ENCRYPTION_SECRET;
   delete process.env["INFISICAL_CLIENT_ID"];
@@ -187,7 +196,9 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     const location = res.headers["location"] as string;
     expect(location).toBeTruthy();
     const redirectUrl = new URL(location);
-    expect(redirectUrl.origin).toBe(PUBLIC_BASE_URL);
+    // FIX-1: the founder lands on the SPA (WEB_ORIGIN), NOT on the api origin (PUBLIC_BASE_URL).
+    expect(redirectUrl.origin).toBe(WEB_ORIGIN);
+    expect(redirectUrl.origin).not.toBe(PUBLIC_BASE_URL);
     expect(redirectUrl.pathname).toBe("/connections/gmail");
     expect(redirectUrl.searchParams.get("oauth")).toBe("success");
     expect(redirectUrl.searchParams.get("reason")).toBeNull();

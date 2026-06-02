@@ -7,11 +7,12 @@
 //
 // This barrel deliberately does NOT export the test-only seams
 // (__setRunnerForTests, __setLlmHardTimeoutForTests,
-// __resetMockSeedCacheForTests, __resetOverloadCircuitForTests) or the
+// __resetMockSeedCacheForTests, __resetOverloadCircuitForTests,
+// __setEmbedRunnerForTests, __setEmbedHardTimeoutForTests) or the
 // internal mock-seed loader. Tests import those from the source modules
 // directly.
 
-// Model catalog.
+// Model catalog (text + embedding).
 export * from "./models.js";
 
 // The chokepoint + its public types and error codes.
@@ -32,6 +33,19 @@ export {
   type LLMDispatchInput,
   type LLMDispatchOutput,
 } from "./dispatch-llm.js";
+
+// The embedding chokepoint + its public types and error codes. embed() is the
+// ONE legal entry point for embedding calls (sibling of dispatchLLMCall). Test
+// seams (__setEmbedRunnerForTests, __setEmbedHardTimeoutForTests) are NOT
+// exported here; tests import them from ./embed.js directly.
+export {
+  embed,
+  ERROR_EMBEDDING_INFERENCE,
+  ERROR_EMBEDDING_DIMENSION_MISMATCH,
+  ERROR_EMBEDDING_INPUT_REJECTED,
+  type EmbedInput,
+  type EmbedOutput,
+} from "./embed.js";
 
 // Structured result type.
 export { ok, err, type AppResult, type AppError } from "./result.js";

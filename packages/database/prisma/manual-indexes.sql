@@ -16,11 +16,36 @@
 -- pgvector extension (idempotent).
 CREATE EXTENSION IF NOT EXISTS "vector";
 
--- Dense-retrieval HNSW index over the 1536-dim embedding (cosine distance).
-CREATE INDEX IF NOT EXISTS "embedding_vector_hnsw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops);
+-- Dense-retrieval HNSW index over the 1024-dim embedding (cosine distance) (D5, M1).
+-- DROP-then-CREATE (not CREATE IF NOT EXISTS): the D5 dim migration alters the column
+-- from vector(1536) to vector(1024), and an HNSW index built over the old dim must be
+-- recreated at the new dim. The DROP also self-heals the spurious `DROP INDEX
+-- "embedding_vector_hnsw"` that `migrate dev` re-emits. Idempotent and re-runnable.
+DROP INDEX IF EXISTS "embedding_vector_hnsw";
+CREATE INDEX "embedding_vector_hnsw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops);
 
 -- Keyword / BM25-style full-text GIN index over derived chunk text (hybrid retrieval, ADR-6).
 CREATE INDEX IF NOT EXISTS "chunk_derivedtext_fts" ON "Chunk" USING gin (to_tsvector('english', "derivedText"));
+
+-- Bi-temporal invariant (M1, ADR-3 / TR-3): at most ONE OPEN valid-time interval per
+-- (workspaceId, factKey). validTo IS NULL marks the open (currently-valid) row; the partial
+-- unique index is the HARD backstop behind the interval-splitting supersession logic, so a
+-- bug that tries to leave two open rows for one factKey becomes a DB error, not a silent fork.
+-- Prisma cannot model a partial unique index, so it lives here (reasserted by db:migrate).
+CREATE UNIQUE INDEX IF NOT EXISTS "brainfact_one_open_interval_per_key"
+  ON "BrainFact" ("workspaceId", "factKey")
+  WHERE "validTo" IS NULL;
+
+-- Bi-temporal invariant for entities (M1): at most ONE CURRENT (non-superseded)
+-- DerivedEntity row per (workspaceId, entityKey). supersededAt IS NULL marks the
+-- current row; the partial unique index is the HARD backstop behind the
+-- close-first append-and-supersede in brain-sinks.ts persistEntity, so a bug that
+-- tries to leave two open rows for one entityKey becomes a DB error, not a silent
+-- fork. Mirrors brainfact_one_open_interval_per_key. Prisma cannot model a partial
+-- unique index, so it lives here (reasserted by db:migrate).
+CREATE UNIQUE INDEX IF NOT EXISTS "derivedentity_one_current_per_key"
+  ON "DerivedEntity" ("workspaceId", "entityKey")
+  WHERE "supersededAt" IS NULL;
 
 -- SR-9 append-only ledger guard. CREATE OR REPLACE the function, then drop and
 -- recreate the trigger so this block is fully re-runnable.

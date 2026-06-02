@@ -1,0 +1,106 @@
+// Connections controller (M5a). GET /connections -> listConnections.
+//
+// workspaceId is bound from the verified session (the auth hook stashed it on
+// the ApiRequest AND set the ALS tenant context, SR-1), NEVER from input. The
+// query carries no fields. The handler reads the workspace's ProviderConnection
+// rows and maps them to the minimal, privacy-safe { provider, status } shape.
+//
+// TENANCY (SR-2 default-deny): the @cobrain/database $extends backstop REJECTS a
+// bare findMany even inside the ALS workspace context; every query must carry an
+// explicit where that scopes every matched row to the active workspace. So this
+// passes `where: { workspaceId: req.workspaceId }` (req.workspaceId is the
+// session-bound tenant the auth hook resolved, never client input). This mirrors
+// the F4 callback route's workspace-scoped findFirst.
+//
+// PRIVACY (BINDING, database.md section 2): this returns provider + status
+// ONLY. The accountLabel column embeds the mailbox address (e.g. "Gmail -
+// x@y.com"), so it is DELIBERATELY excluded from the select and the payload. No
+// mailbox address, no display name, ever crosses to the SPA.
+
+import type { PrismaClient } from "@cobrain/database";
+import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import type { GetConnectionsSchema } from "../openapi/registry.js";
+
+export function createConnectionsController(prisma: PrismaClient) {
+  return {
+    async list(
+      req: ApiRequest<GetConnectionsSchema>,
+    ): Promise<ApiResponse<GetConnectionsSchema>> {
+      // The where scopes to the session's workspace (SR-1 + SR-2 default-deny).
+      // The select is the privacy chokepoint: provider + status only, NEVER
+      // accountLabel / accountUrl / credentialId / metadata (any of which could
+      // leak the mailbox).
+      const rows = await prisma.providerConnection.findMany({
+        where: { workspaceId: req.workspaceId },
+        select: { provider: true, status: true },
+        orderBy: { provider: "asc" },
+      });
+
+      // M5b: deepen with lastSyncedAt + freshness. The OAuth-side
+      // ProviderConnection (provider + status) is joined to the brain-side
+      // Connection (lastSyncAt lives there, on the connectorType key) on
+      // (workspace, provider). This is the same model split loadFreshness
+      // (services/query/freshness.ts) reads, so the freshness stamp on /query
+      // and the per-source pill on /connections agree (REQ-S4, useFreshness).
+      // Still NON-PII: only a timestamp + a coarse verdict cross to the SPA.
+      const brainConnections = await prisma.connection.findMany({
+        where: { workspaceId: req.workspaceId },
+        select: {
+          lastSyncAt: true,
+          connectorType: { select: { key: true } },
+        },
+      });
+
+      // Map an OAuth provider enum to the brain connector key substring. FIX-5:
+      // an EXPLICIT map keyed by the ExternalProvider enum (mirrors the SPA's
+      // SLUG_BY_PROVIDER). The seeds use connectorType.key "gmail" and
+      // "google_calendar"; we match case-insensitively on a substring. A provider
+      // with NO entry returns null (fail-closed): a new source must be mapped
+      // here deliberately rather than silently bucketing as Calendar.
+      const KEY_SUBSTRING_BY_PROVIDER: Record<string, string> = {
+        GMAIL: "gmail",
+        GOOGLE_CALENDAR: "calendar",
+      };
+      const lastSyncByProvider = (provider: string): Date | null => {
+        const want = KEY_SUBSTRING_BY_PROVIDER[provider];
+        if (!want) return null; // fail-closed: unmapped provider -> pending
+        let latest: Date | null = null;
+        for (const c of brainConnections) {
+          const key = c.connectorType.key.toLowerCase();
+          if (!key.includes(want)) continue;
+          if (c.lastSyncAt && (!latest || c.lastSyncAt > latest)) {
+            latest = c.lastSyncAt;
+          }
+        }
+        return latest;
+      };
+
+      // Coarse freshness verdict the UI maps to a status-token pill. NEVER render
+      // ACTION_REQUIRED data as current (REQ-S2): an ACTION_REQUIRED source is
+      // "stale" regardless of a stale sync stamp.
+      const freshnessOf = (
+        status: string,
+        lastSyncedAt: Date | null,
+      ): "fresh" | "pending" | "stale" => {
+        if (status === "ACTION_REQUIRED") return "stale";
+        if (status !== "READY") return "pending";
+        return lastSyncedAt ? "fresh" : "pending";
+      };
+
+      return {
+        ok: true,
+        data: {
+          connections: rows.map((r) => {
+            const lastSyncedAt = lastSyncByProvider(r.provider);
+            return {
+              provider: r.provider,
+              status: r.status,
+              lastSyncedAt: lastSyncedAt ? lastSyncedAt.toISOString() : null,
+              freshness: freshnessOf(r.status, lastSyncedAt),
+            };
+          }),
+        },
+      };
+    },
+  };
+}

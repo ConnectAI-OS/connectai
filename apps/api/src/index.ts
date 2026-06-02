@@ -14,8 +14,7 @@ import {
 } from "@cobrain/database";
 import type { PrismaClient } from "@cobrain/database";
 import {
-  registerAllTools,
-  registerToolIfAbsent,
+  registerActionTools,
   setLedgerPort,
 } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
@@ -25,8 +24,11 @@ import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
-import { resolveConnectorActPort } from "./application/approval/dev-stub-act-port.js";
-import { answerQuestionTool } from "./application/services/query/answer-question-tool.js";
+import { createConnectionsRoutes } from "./routes/connections.js";
+import { createInsightsRoutes } from "./routes/insights.js";
+import { createBrainRoutes } from "./routes/brain.js";
+import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
+import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
@@ -60,18 +62,18 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
 
   const app = Fastify({ logger: true });
 
-  // F6: register the MVP-0 tool/query surface (8 query tools + 2 write
-  // actions) into the tool-bus registry. Idempotent, so a second buildServer
-  // (tests) does not crash. Every model-visible tool call routes through
-  // @cobrain/tool-bus's dispatchToolCall after this.
-  registerAllTools();
-
-  // stage/queryable-demo: register the REAL `answer_question` query tool. Its
-  // body (workspace-grounded Q&A over BrainFacts via the F3 inference
-  // chokepoint) lives in apps/api so tool-bus stays framework-light; it is
-  // dispatched through the same bus chokepoint as every other tool (no bypass).
-  // Idempotent so a second buildServer (tests) does not crash.
-  registerToolIfAbsent(answerQuestionTool);
+  // M2 register wiring (doc option (a), documented in
+  // application/services/query/tools/index.ts): register the 2 write ACTIONS
+  // (F5/F7's surface) plus the 8 REAL apps/api query-tool bodies. We do NOT call
+  // registerAllTools() (which would also register the queries.ts
+  // `stubQueryExecute` query tools); the real bodies own the
+  // `semantic_search`/`query_facts`/... names instead. The gmail-live
+  // `answer_question` tool is RETIRED from the boot path (its keyword-only path
+  // is subsumed by semantic_search + query_facts under the router). Idempotent,
+  // so a second buildServer (tests) does not crash. Every model-visible tool
+  // call routes through @cobrain/tool-bus's dispatchToolCall after this.
+  registerActionTools();
+  registerQueryToolBodies();
 
   // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
   // model-driven act path writes through the per-workspace advisory-locked
@@ -80,8 +82,16 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   setLedgerPort(createDatabaseLedgerPort(prisma));
 
   // rel-4 / api-2: scope CORS to the web origin instead of the permissive default.
+  // credentials:true is REQUIRED because the SPA sends fetches with
+  // `credentials: 'include'` (so the httpOnly __session cookie rides along for
+  // the one OAuth navigation path). Without it the browser blocks the response
+  // on the preflight (Access-Control-Allow-Credentials must be 'true' when the
+  // request's credentials mode is 'include'). The origin stays scoped to the web
+  // origin (NOT '*'), which is mandatory: a wildcard origin is incompatible with
+  // credentialed requests.
   app.register(cors, {
     origin: process.env["WEB_ORIGIN"] ?? "http://localhost:5173",
+    credentials: true,
   });
 
   // F1: @fastify/cookie powers the __session cookie set/clear in the auth routes.
@@ -108,11 +118,25 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // request.auth (SR-1, never the body) and dispatches answer_question through
     // the tool-bus binding under the ALS context.
     createQueryRoutes(),
-    // F7: the approval-gate decision endpoint, driving the F5 act path once. In
-    // local dev (COBRAIN_DEV_STUB_ACT=1) the act is a dry-run stub returning
-    // SUCCESS (no real Google account), so approve -> EXECUTED -> ledger
-    // completes; otherwise the live connector act port is used.
-    createProposalsRoutes(prisma, resolveConnectorActPort(prisma)),
+    // F7: the approval-gate decision endpoint, driving the F5 act path once.
+    // The act port routes PER ACT (gmail-live): a workspace with a REAL connected
+    // Gmail (a non-placeholder refresh token in the vault) drives a REAL send;
+    // a workspace with only the demo placeholder credential uses the dry-run stub
+    // when COBRAIN_DEV_STUB_ACT=1. In production the stub never arms, so this is
+    // always the live connector act port.
+    createProposalsRoutes(prisma, resolveRealOrStubActPort(prisma)),
+    // M5a: the read-only connection-status surface (provider + status only,
+    // no mailbox / display name). M5b deepens it with lastSyncedAt + freshness.
+    // Session-scoped via the ALS tenant context.
+    createConnectionsRoutes(prisma),
+    // M5b: the take-action feed read surface over the M4 read-only Insight rows
+    // (GET /insights), the UI dismissal flag (POST /insights/:id/dismiss), and
+    // the founder-triggered draft-from-insight affordance (POST
+    // /insights/:id/draft) that creates a PENDING proposal the founder approves.
+    createInsightsRoutes(prisma),
+    // M5b: the brain-view read surface (entities / entity detail via the M2
+    // get_entity tool body / summaries). Derived-only, session-scoped.
+    createBrainRoutes(prisma),
   ]);
 
   return app;

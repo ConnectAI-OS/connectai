@@ -19,7 +19,7 @@ export async function getHealth(options: ApiCallOptions = {}): Promise<ApiTypes.
 export async function getWorkspace(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.Workspace> {
   return apiRequest<ApiTypes.Workspace>(`/workspaces/${params.id}`, {
     method: "GET",
-    authRequired: false,
+    authRequired: true,
     signal: options.signal
   });
 }
@@ -45,7 +45,7 @@ export async function decideProposal(params: { id: string }, body: { "decision":
   return apiRequest<ApiTypes.ProposalDecision>(`/proposals/${params.id}/decision`, {
     method: "POST",
     body,
-    authRequired: false,
+    authRequired: true,
     signal: options.signal
   });
 }
@@ -54,7 +54,81 @@ export async function answerQuestion(body: { "question": string; }, options: Api
   return apiRequest<ApiTypes.QueryAnswer>(`/query`, {
     method: "POST",
     body,
-    authRequired: false,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listConnections(options: ApiCallOptions = {}): Promise<ApiTypes.Connections> {
+  return apiRequest<ApiTypes.Connections>(`/connections`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listInsights(params: { status?: "open" | "all" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Insights> {
+  const query = new URLSearchParams();
+  if (params["status"] !== undefined) {
+    query.set("status", String(params["status"]));
+  }
+  const requestPath = query.size > 0 ? `/insights` + "?" + query.toString() : `/insights`;
+  return apiRequest<ApiTypes.Insights>(requestPath, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function dismissInsight(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.InsightDismiss> {
+  return apiRequest<ApiTypes.InsightDismiss>(`/insights/${params.id}/dismiss`, {
+    method: "POST",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function draftFromInsight(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.InsightDraft> {
+  return apiRequest<ApiTypes.InsightDraft>(`/insights/${params.id}/draft`, {
+    method: "POST",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listProposals(params: { status?: "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Proposals> {
+  const query = new URLSearchParams();
+  if (params["status"] !== undefined) {
+    query.set("status", String(params["status"]));
+  }
+  const requestPath = query.size > 0 ? `/proposals` + "?" + query.toString() : `/proposals`;
+  return apiRequest<ApiTypes.Proposals>(requestPath, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listBrainEntities(options: ApiCallOptions = {}): Promise<ApiTypes.BrainEntities> {
+  return apiRequest<ApiTypes.BrainEntities>(`/brain/entities`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function getBrainEntity(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.BrainEntityDetail> {
+  return apiRequest<ApiTypes.BrainEntityDetail>(`/brain/entities/${params.id}`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listBrainSummaries(options: ApiCallOptions = {}): Promise<ApiTypes.BrainSummaries> {
+  return apiRequest<ApiTypes.BrainSummaries>(`/brain/summaries`, {
+    method: "GET",
+    authRequired: true,
     signal: options.signal
   });
 }

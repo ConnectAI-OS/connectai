@@ -63,6 +63,16 @@ enum EpisodeKind {
   DOCUMENT
 }
 
+// Thread-level last-message direction (M4). DERIVED metadata: the direction (not a
+// body / subject / name) of the most-recent message in a thread Episode, durable so
+// the M4 deterministic detectors (unanswered-email / quiet-thread) can read it
+// without re-deriving from raw. INBOUND = the other party sent last; OUTBOUND = the
+// owner sent last. Allowed durable (database.md section 3: derived metadata, no PII).
+enum EpisodeDirection {
+  INBOUND
+  OUTBOUND
+}
+
 // Cold-start coverage marker (ERD 4.6; engineering.md ADR-7).
 enum CoverageState {
   RECENT_WINDOW
@@ -293,6 +303,36 @@ model Connection {
 }
 
 // ---------------------------------------------------------------------------
+// M3 ConnectionSyncClaim: per-CONNECTION single-flight + fencing lease + backfill resume watermark.
+// The sync unit is a CONNECTION (a workspace may have Gmail + Calendar, each on its own
+// cursor/cadence), so single-flight is keyed on connectionId @unique (re-keyed from F8's
+// per-workspace WorkspaceLoopClaim). A sync claims the row by CAS (UPDATE ... WHERE claimedAt IS
+// NULL OR leaseExpiresAt < now()); the loser gets CONNECTION_BUSY. backfillCursor persists the
+// backward-paging position so a crash resumes mid-backfill, not from scratch. replicaId fences the
+// release (WHERE replicaId = self) so a stale-lease replica's late release never clobbers a
+// re-claim. NO raw-body column, ever (privacy section 2): this row holds only orchestration state.
+// ---------------------------------------------------------------------------
+
+model ConnectionSyncClaim {
+  id             String    @id @default(cuid())
+  connectionId   String    @unique
+  workspaceId    String
+  // The phase this claim is running (COLD_START_RECENT / BACKFILL / INCREMENTAL / RECONCILE), kept
+  // as a free string so adding a phase needs no enum migration. Non-sensitive.
+  phase          String
+  claimedAt      DateTime?
+  leaseExpiresAt DateTime?
+  // The backward-paging watermark for a resumable backfill (an opaque cursor / ISO date string).
+  backfillCursor String?
+  // The replica that currently holds the lease, for fenced release. Non-sensitive opaque id.
+  replicaId      String?
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
 // 4.5 ConnectionSession: vault reference only. No plaintext secrets, ever (SR-6).
 // ---------------------------------------------------------------------------
 
@@ -416,6 +456,12 @@ model Episode {
   rawRef          String?
   synthesizedAt   DateTime?
   coverageState   CoverageState @default(RECENT_WINDOW)
+  // M4 (additive, nullable): thread-level last-message DIRECTION + message COUNT,
+  // derived metadata for the proffered-insight detectors. lastMessageAt is NOT a new
+  // column: occurredAt already carries the most-recent-message timestamp for a thread
+  // Episode (see brain-sinks.persistEpisode). No raw subject/body/name is added.
+  lastMessageDirection EpisodeDirection?
+  messageCount    Int?
   createdAt       DateTime      @default(now())
 
   workspace   Workspace       @relation(fields: [workspaceId], references: [id])
@@ -474,10 +520,12 @@ model Chunk {
 }
 
 // ---------------------------------------------------------------------------
-// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1536.
+// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1024
+// (D5, M1: matches mxbai-embed-large for dev and the named 1024-dim prod model; the pin is
+// the single source of truth COBRAIN_EMBEDDING_DIM in packages/inference/src/models.ts).
 // vector is Unsupported and NOT exposed as a typed client field; reads/writes use
-// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in the
-// migration (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
+// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in
+// manual-indexes.sql (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
 // via @@index([workspaceId]) below (the tenancy filter rides this index, SR-2/TR-1).
 // ---------------------------------------------------------------------------
 
@@ -485,7 +533,7 @@ model Embedding {
   id          String                       @id @default(cuid())
   workspaceId String
   chunkId     String                       @unique
-  vector      Unsupported("vector(1536)")
+  vector      Unsupported("vector(1024)")
   model       String
   createdAt   DateTime                     @default(now())
 
@@ -632,6 +680,16 @@ model Insight {
   insightType       String
   relatedEntityId   String?
   citationSummaryId String?
+  // M4 (additive, nullable): the deterministic idempotency anchor for the scheduled
+  // insight pass. Folds {insightType, provider, externalId, day-bucket of last
+  // activity}; the @@unique below makes the pass upsert a DB-enforced no-op on the
+  // unchanged condition. Nullable so the legacy dev-self-test insight (no key) is
+  // unaffected and only M4's pass populates it (NULLs do not collide in the unique).
+  dedupeKey         String?
+  // M5b (additive, nullable): the founder's UI dismissal state (REQ-U8). Set when
+  // the founder dismisses the card from the feed. A UI flag, NOT brain learning:
+  // it filters GET /insights?status=open and never mutates the derived brain.
+  dismissedAt       DateTime?
   createdAt         DateTime @default(now())
 
   workspace       Workspace        @relation(fields: [workspaceId], references: [id])
@@ -640,6 +698,7 @@ model Insight {
   proposedAction  ProposedAction?
   learningSignals LearningSignal[]
 
+  @@unique([workspaceId, dedupeKey])
   @@index([workspaceId])
   @@index([relatedEntityId])
 }

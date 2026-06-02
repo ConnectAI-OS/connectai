@@ -60,8 +60,8 @@ describe("CalendarConnector.read (privacy)", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.data).toHaveLength(1);
-    const record = result.data[0]!;
+    expect(result.data.records).toHaveLength(1);
+    const record = result.data.records[0]!;
 
     expect(record.connectorId).toBe("google-calendar");
     expect(record.kind).toBe("calendar.event");
@@ -138,7 +138,7 @@ describe("CalendarConnector.read (pagination)", () => {
     expect(listEvents).toHaveBeenCalledTimes(2);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const ids = result.data.map((r) => r.breadcrumb.externalId).sort();
+    const ids = result.data.records.map((r) => r.breadcrumb.externalId).sort();
     expect(ids).toEqual(["evt-page1", "evt-page2"]);
   });
 });
@@ -180,7 +180,7 @@ describe("CalendarConnector.read (cancelled / malformed)", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    const ids = result.data.map((r) => r.breadcrumb.externalId);
+    const ids = result.data.records.map((r) => r.breadcrumb.externalId);
     expect(ids).toEqual(["evt-confirmed"]);
     expect(ids).not.toContain("evt-cancelled");
     expect(ids).not.toContain("evt-no-start");

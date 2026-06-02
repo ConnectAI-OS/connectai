@@ -1,0 +1,238 @@
+// REUSABLE durable-write privacy assertion (M1; .claude/rules/database.md
+// section 2). The cross-cutting privacy gate named in PLAN.md section 2: after
+// an ingest, scan every durable row written for a workspace and FAIL if any
+// FORBIDDEN field appears (a raw body / subject / snippet, a display name, an
+// email address, a per-message provider id, or verbatim transcript), OR if any
+// EpisodeRaw row survives past synthesis. M3/M4/M5 import and re-run this.
+//
+// This is a plain importable helper (NOT a *.test.ts) so the integration tests
+// and later milestones can call it; its OWN test is durable-write-assertion.test.ts.
+//
+// It throws an Error (with the offending column + value snippet) on a violation,
+// so a caller can `await assertNoForbiddenDurableFields(...)` and let the test
+// fail with a precise message. It returns void on a clean scan.
+
+import type { PrismaClient } from "@cobrain/database";
+
+/** An email address anywhere in derived text is a hard violation (the strip backstop failed). */
+const EMAIL_RE = /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/;
+
+export interface ForbiddenRawInputs {
+  /** Raw message bodies that must never appear (as a substring) in any durable text. */
+  readonly bodies?: readonly string[];
+  /** Raw subjects / snippets that must never appear. */
+  readonly subjects?: readonly string[];
+  /** Display names that must never appear. */
+  readonly names?: readonly string[];
+  /** Email addresses that must never appear. */
+  readonly addresses?: readonly string[];
+  /** Per-message provider ids (beyond the episode-unit externalId breadcrumb) that must never appear. */
+  readonly perMessageIds?: readonly string[];
+}
+
+export interface AssertArgs {
+  readonly prisma: PrismaClient;
+  readonly workspaceId: string;
+  readonly raw?: ForbiddenRawInputs;
+}
+
+/** Collect every textual value worth scanning out of a JSON breadcrumb/attributes blob. */
+function collectStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    out.push(value);
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const v of value) collectStrings(v, out);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const v of Object.values(value as Record<string, unknown>)) collectStrings(v, out);
+  }
+}
+
+/**
+ * The breadcrumb is ALLOWED to carry the episode-unit externalId + permalink (a
+ * mailbox thread URL). So when scanning breadcrumb JSON we exempt the known
+ * breadcrumb keys (provider/externalId/permalink) from the substring scans for
+ * subjects/names/bodies (those keys are the legitimate re-fetch handle), but we
+ * still run the EMAIL_RE over everything (no address may appear anywhere).
+ */
+const BREADCRUMB_KEYS = new Set(["provider", "externalId", "permalink"]);
+
+function collectNonBreadcrumbStrings(blob: unknown, out: string[]): void {
+  if (!blob || typeof blob !== "object") {
+    collectStrings(blob, out);
+    return;
+  }
+  if (Array.isArray(blob)) {
+    for (const v of blob) collectNonBreadcrumbStrings(v, out);
+    return;
+  }
+  for (const [key, v] of Object.entries(blob as Record<string, unknown>)) {
+    if (BREADCRUMB_KEYS.has(key)) continue;
+    collectStrings(v, out);
+  }
+}
+
+function fail(column: string, reason: string, sample: string): never {
+  throw new Error(
+    `FORBIDDEN durable field (privacy violation): ${column} ${reason}. ` +
+      `Offending value: ${JSON.stringify(sample.slice(0, 120))}`,
+  );
+}
+
+/**
+ * Scan one derived-text string for forbidden content. `column` names the source
+ * for the error. `allowBreadcrumbHandles` is false for derived-text columns
+ * (statement/derivedText/summaryText): NO email, and none of the supplied raw
+ * substrings, may appear.
+ */
+function scanDerivedText(column: string, text: string, raw: ForbiddenRawInputs): void {
+  if (EMAIL_RE.test(text)) {
+    fail(column, "contains an email address", text);
+  }
+  for (const body of raw.bodies ?? []) {
+    if (body.length >= 8 && text.includes(body)) fail(column, "contains a raw message body", text);
+  }
+  for (const subject of raw.subjects ?? []) {
+    if (subject.length >= 4 && text.includes(subject)) fail(column, "contains a raw subject/snippet", text);
+  }
+  for (const name of raw.names ?? []) {
+    if (name.length >= 3 && text.includes(name)) fail(column, "contains a display name", text);
+  }
+  for (const address of raw.addresses ?? []) {
+    if (address.length >= 4 && text.includes(address)) fail(column, "contains an email address", text);
+  }
+  for (const pmid of raw.perMessageIds ?? []) {
+    if (pmid.length >= 6 && text.includes(pmid)) fail(column, "contains a per-message provider id", text);
+  }
+}
+
+/**
+ * Scan all durable rows the ingest wrote for a workspace and throw on any
+ * forbidden field. Covers Episode (breadcrumb + participantsHash),
+ * Chunk.derivedText, BrainFact.statement, DerivedEntity.attributes, EntityEdge,
+ * Summary.summaryText, and Embedding.model; and fails if any EpisodeRaw survives.
+ */
+export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<void> {
+  const { prisma, workspaceId } = args;
+  const raw = args.raw ?? {};
+
+  // 1. EpisodeRaw must NOT survive synthesis (synthesize-and-discard).
+  const survivingRaw = await prisma.episodeRaw.count({ where: { workspaceId } });
+  if (survivingRaw > 0) {
+    throw new Error(
+      `FORBIDDEN: ${survivingRaw} EpisodeRaw row(s) survived synthesis for workspace ${workspaceId}. ` +
+        `EpisodeRaw is synthesize-and-discard: it must be DELETED after synthesis (database.md section 2).`,
+    );
+  }
+
+  // 2. Episode: breadcrumb (exempt the re-fetch handle keys) + participantsHash.
+  //    participantsHash must be an opaque hash, never a name/address.
+  const episodes = await prisma.episode.findMany({
+    where: { workspaceId },
+    select: { id: true, breadcrumb: true, participantsHash: true },
+  });
+  for (const ep of episodes) {
+    const strings: string[] = [];
+    collectNonBreadcrumbStrings(ep.breadcrumb, strings);
+    collectStrings(ep.participantsHash, strings);
+    for (const s of strings) scanDerivedText(`Episode.breadcrumb/participantsHash (${ep.id})`, s, raw);
+  }
+
+  // 3. Chunk.derivedText (the dense/keyword retrieval text; must be derived only).
+  const chunks = await prisma.chunk.findMany({
+    where: { workspaceId },
+    select: { id: true, derivedText: true, breadcrumb: true },
+  });
+  for (const c of chunks) {
+    scanDerivedText(`Chunk.derivedText (${c.id})`, c.derivedText, raw);
+    const bc: string[] = [];
+    collectNonBreadcrumbStrings(c.breadcrumb, bc);
+    for (const s of bc) scanDerivedText(`Chunk.breadcrumb (${c.id})`, s, raw);
+  }
+
+  // 4. BrainFact.statement.
+  const facts = await prisma.brainFact.findMany({
+    where: { workspaceId },
+    select: { id: true, statement: true, factKey: true },
+  });
+  for (const f of facts) {
+    scanDerivedText(`BrainFact.statement (${f.id})`, f.statement, raw);
+    // factKey is a hash of derived text; an email there is a violation too.
+    if (EMAIL_RE.test(f.factKey)) fail(`BrainFact.factKey (${f.id})`, "contains an email address", f.factKey);
+  }
+
+  // 5. DerivedEntity.attributes (generic, no-PII) + breadcrumb.
+  const entities = await prisma.derivedEntity.findMany({
+    where: { workspaceId },
+    select: { id: true, attributes: true, breadcrumb: true, entityKey: true },
+  });
+  for (const e of entities) {
+    const attrs: string[] = [];
+    collectStrings(e.attributes, attrs);
+    for (const s of attrs) scanDerivedText(`DerivedEntity.attributes (${e.id})`, s, raw);
+    if (EMAIL_RE.test(e.entityKey)) fail(`DerivedEntity.entityKey (${e.id})`, "contains an email address", e.entityKey);
+    const bc: string[] = [];
+    collectNonBreadcrumbStrings(e.breadcrumb, bc);
+    for (const s of bc) scanDerivedText(`DerivedEntity.breadcrumb (${e.id})`, s, raw);
+  }
+
+  // 6. EntityEdge.kind (a label; must carry no PII).
+  const edges = await prisma.entityEdge.findMany({
+    where: { workspaceId },
+    select: { id: true, kind: true },
+  });
+  for (const edge of edges) scanDerivedText(`EntityEdge.kind (${edge.id})`, edge.kind, raw);
+
+  // 7. Summary.summaryText + breadcrumbs.
+  const summaries = await prisma.summary.findMany({
+    where: { workspaceId },
+    select: { id: true, summaryText: true, breadcrumbs: true },
+  });
+  for (const s of summaries) {
+    scanDerivedText(`Summary.summaryText (${s.id})`, s.summaryText, raw);
+    const bc: string[] = [];
+    collectNonBreadcrumbStrings(s.breadcrumbs, bc);
+    for (const str of bc) scanDerivedText(`Summary.breadcrumbs (${s.id})`, str, raw);
+  }
+
+  // 8. Embedding.model metadata (non-sensitive, but scan anyway: no address).
+  const embeddings = await prisma.embedding.findMany({
+    where: { workspaceId },
+    select: { id: true, model: true },
+  });
+  for (const emb of embeddings) {
+    if (EMAIL_RE.test(emb.model)) fail(`Embedding.model (${emb.id})`, "contains an email address", emb.model);
+  }
+
+  // 9. Insight.observation / rationale (M4 durable derived text). The proffered-insight cards are
+  //    derived templates; no raw body / subject / name / address may appear. insightType + dedupeKey
+  //    are scanned for an email too (the dedupeKey folds the breadcrumb externalId, which is allowed,
+  //    but never an address).
+  await assertNoForbiddenInsightFields(args);
+}
+
+/**
+ * Scan every Insight row the pass wrote for a workspace and throw on any forbidden field (M4;
+ * database.md section 2). Covers observation / rationale (derived text) + insightType + dedupeKey.
+ * Exported separately so the M4 privacy test can target just the Insight surface, and reused inside
+ * assertNoForbiddenDurableFields above so the M1 gate now also covers M4's rows.
+ */
+export async function assertNoForbiddenInsightFields(args: AssertArgs): Promise<void> {
+  const { prisma, workspaceId } = args;
+  const raw = args.raw ?? {};
+  const insights = await prisma.insight.findMany({
+    where: { workspaceId },
+    select: { id: true, observation: true, rationale: true, insightType: true, dedupeKey: true },
+  });
+  for (const ins of insights) {
+    scanDerivedText(`Insight.observation (${ins.id})`, ins.observation, raw);
+    scanDerivedText(`Insight.rationale (${ins.id})`, ins.rationale, raw);
+    if (EMAIL_RE.test(ins.insightType)) fail(`Insight.insightType (${ins.id})`, "contains an email address", ins.insightType);
+    if (ins.dedupeKey && EMAIL_RE.test(ins.dedupeKey)) {
+      fail(`Insight.dedupeKey (${ins.id})`, "contains an email address", ins.dedupeKey);
+    }
+  }
+}

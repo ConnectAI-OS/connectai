@@ -5,8 +5,18 @@ const DEFAULT = "/connections";
 
 describe("safeReturnTo open-redirect guard", () => {
   it("passes a valid same-origin path through unchanged", () => {
+    // FIX-1: the SPA now sends a RELATIVE /connections path; it must survive the guard verbatim so
+    // the api can resolve it against the WEB origin for the final redirect.
+    expect(safeReturnTo("/connections")).toBe("/connections");
     expect(safeReturnTo("/connections/gmail")).toBe("/connections/gmail");
     expect(safeReturnTo("/dashboard?tab=email")).toBe("/dashboard?tab=email");
+  });
+
+  // A bare (non-slash-prefixed) value is not a same-origin absolute path and is rejected: a relative
+  // value like "connections" or "evil.com/path" could resolve against the wrong base.
+  it("rejects a non-slash-prefixed value", () => {
+    expect(safeReturnTo("connections")).toBe(DEFAULT);
+    expect(safeReturnTo("evil.example/path")).toBe(DEFAULT);
   });
 
   it("falls back to DEFAULT for empty / null / undefined", () => {

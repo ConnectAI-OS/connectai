@@ -15,6 +15,7 @@ import type {
   Connector,
   CapabilityDescriptor,
   LakeRecord,
+  ReadResult,
   ActionOutcome,
   ConnectionStatus,
   ReadQuery,
@@ -142,7 +143,7 @@ export class CalendarConnector implements Connector {
     };
   }
 
-  async read(query: ReadQuery): Promise<AppResult<LakeRecord[]>> {
+  async read(query: ReadQuery): Promise<AppResult<ReadResult>> {
     if (query.kind !== "calendar.event") {
       return err({
         code: "CALENDAR_READ_KIND_UNSUPPORTED",
@@ -249,7 +250,9 @@ export class CalendarConnector implements Connector {
       });
     }
 
-    return ok(records);
+    // Calendar's incremental syncToken model (the source-agnostic cursor analogue) is wired in M6;
+    // M3 returns the records with no advanced cursor (the loop re-reads a bounded date window).
+    return ok({ records });
   }
 
   async act(action: ConnectorAction): Promise<AppResult<ActionOutcome>> {

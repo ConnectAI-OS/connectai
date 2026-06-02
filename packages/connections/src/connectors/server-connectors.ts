@@ -24,8 +24,15 @@ import {
 import { refreshGoogleAccessToken } from "../oauth/refresh.js";
 import { OAUTH_CONFIG } from "../oauth/platforms.js";
 import { sendGmailMessage } from "../oauth/transport.js";
-import { GmailConnector, type GmailSendFn } from "./gmail-connector.js";
-import { CalendarConnector } from "./calendar-connector.js";
+import {
+  GmailConnector,
+  type GmailSendFn,
+  type GmailSynthesize,
+} from "./gmail-connector.js";
+import {
+  CalendarConnector,
+  type CalendarSynthesize,
+} from "./calendar-connector.js";
 import { createCalendarTransport } from "./calendar/transport.js";
 import type { GmailSearchTransport } from "../gmail/search.js";
 import type { GmailThreadTransport } from "../gmail/thread.js";
@@ -230,6 +237,33 @@ function buildGmailTransports(fetcher: typeof fetch): {
       return { ok: response.ok, status: response.status, data };
     },
     fetchThread,
+    // M3 incremental: users.history.list from a startHistoryId. A 404/410 (history pruned) is
+    // surfaced as-is so listGmailHistoryDelta maps it to a full re-sync. `data` carries thread ids +
+    // the historyId watermark only; no body is read here (the thread-fetch path synthesizes).
+    async listHistory(input) {
+      const url = new URL(`${apiBase}/users/me/history`);
+      url.searchParams.set("startHistoryId", input.startHistoryId);
+      if (input.pageToken) url.searchParams.set("pageToken", input.pageToken);
+      const response = await fetcher(url.toString(), {
+        headers: {
+          authorization: `Bearer ${input.accessToken}`,
+          accept: "application/json",
+        },
+      });
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data };
+    },
+    // M3 cursor seed: users.getProfile carries the mailbox's current historyId watermark.
+    async getProfileHistoryId(input) {
+      const response = await fetcher(`${apiBase}/users/me/profile`, {
+        headers: {
+          authorization: `Bearer ${input.accessToken}`,
+          accept: "application/json",
+        },
+      });
+      const data = await response.json().catch(() => null);
+      return { ok: response.ok, status: response.status, data };
+    },
   };
 
   const threadTransport: GmailThreadTransport = {
@@ -283,6 +317,20 @@ export async function buildServerConnectors(args: {
   providerAccountId: string;
   registry?: ConnectorRegistry;
   fetcher?: typeof fetch;
+  // Optional override for the Gmail raw->derived synthesizer. When omitted, GmailConnector uses its
+  // body-free default (a count summary). A caller (e.g. the ingest pipeline) passes a real
+  // local-model synthesizer here so read() returns derived CONTENT, not just a count. The connector
+  // package stays free of @cobrain/inference: the synthesizer is injected from the host.
+  gmailSynthesize?: GmailSynthesize;
+  // Optional cap on how many of the newest Gmail threads read() fetches + synthesizes (forwarded to
+  // GmailConnector.limit). Useful to keep a local-model demo run bounded. Omit for no limit.
+  gmailThreadLimit?: number;
+  // Optional override for the Calendar raw->derived synthesizer (M6). When omitted, CalendarConnector
+  // uses its body-free default (a count summary). The live ingest path passes the M1-style no-PII
+  // synthesizer here (a cache-backed sync reader over pre-computed derived lines) so read() returns
+  // derived CONTENT, not just a count. The connector package stays free of @cobrain/inference: the
+  // synthesizer is injected from the host (apps/api), exactly like gmailSynthesize.
+  calendarSynthesize?: CalendarSynthesize;
 }): Promise<AppResult<ServerConnectorsResult>> {
   // Fail loudly if the shared-Google-client invariant the dual-wire relies on ever breaks (if-3).
   assertSharedGoogleOAuthClient();
@@ -315,12 +363,17 @@ export async function buildServerConnectors(args: {
     threadTransport,
     send,
     refreshProbe,
+    ...(args.gmailSynthesize ? { synthesize: args.gmailSynthesize } : {}),
+    ...(args.gmailThreadLimit !== undefined
+      ? { limit: args.gmailThreadLimit }
+      : {}),
   });
 
   const calendar = new CalendarConnector({
     repository,
     transport: createCalendarTransport(fetcher),
     refreshProbe,
+    ...(args.calendarSynthesize ? { synthesize: args.calendarSynthesize } : {}),
   });
 
   const registry = args.registry ?? new ConnectorRegistry();

@@ -273,6 +273,60 @@ describe("decideProposal end-to-end (integration)", () => {
     expect(final?.state).toBe("EXECUTED");
   });
 
+  it("FIX-1: EDIT with a FOREIGN `to` is IGNORED; the send targets the draft recipient; subject/body edits ARE honored", async () => {
+    const seed = await seedWorkspace("e2e-recipient-pin-ws");
+    const actPort = countingActPort();
+    // The draft recipient is the owner's OWN mailbox (server-composed).
+    const ownerMailbox = "owner-self@example.com";
+    const proposalId = await seedProposal(seed, {
+      to: [ownerMailbox],
+      subject: "draft subject",
+      body: "draft body",
+    });
+
+    // An authed client (or the agent-native path) tries to exfiltrate the reply
+    // by EDITing the recipient to an arbitrary external address.
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: {
+        to: ["attacker@evil.com"],
+        cc: ["leak@evil.com"],
+        bcc: ["leak2@evil.com"],
+        subject: "edited subject",
+        body: "edited body",
+      },
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(1);
+    const payload = actPort.calls[0]!.payload as Record<string, unknown>;
+
+    // The recipient was RE-PINNED to the owner's own mailbox; the foreign address
+    // is ignored. cc/bcc are taken from the draft (absent), never the client.
+    expect(payload["to"]).toEqual([ownerMailbox]);
+    expect(payload["cc"]).toBeUndefined();
+    expect(payload["bcc"]).toBeUndefined();
+
+    // The {subject, body} edits ARE honored.
+    expect(payload["subject"]).toBe("edited subject");
+    expect(payload["body"]).toBe("edited body");
+
+    // The durable editedPayload row also carries the pinned recipient, not the
+    // foreign one (the foreign address never reaches the database).
+    const stored = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { editedPayload: true, state: true },
+    });
+    const storedEdit = stored?.editedPayload as Record<string, unknown>;
+    expect(storedEdit["to"]).toEqual([ownerMailbox]);
+    expect(storedEdit["cc"]).toBeUndefined();
+    expect(storedEdit["subject"]).toBe("edited subject");
+    expect(stored?.state).toBe("EXECUTED");
+  });
+
   it("REJECT -> terminal, no act, no ledger row", async () => {
     const seed = await seedWorkspace("e2e-reject-ws");
     const actPort = countingActPort();

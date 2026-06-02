@@ -104,8 +104,8 @@ describe("GmailConnector.read (privacy)", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.data).toHaveLength(1);
-    const record = result.data[0]!;
+    expect(result.data.records).toHaveLength(1);
+    const record = result.data.records[0]!;
 
     // The breadcrumb carries the thread id only.
     expect(record.connectorId).toBe("gmail");
@@ -158,7 +158,7 @@ describe("GmailConnector.read (privacy)", () => {
     expect(passed).toContain(RAW_BODY_SECRET);
     if (result.ok) {
       expect(JSON.stringify(result.data)).not.toContain(RAW_BODY_SECRET);
-      expect(result.data[0]!.derived).toBe("DERIVED-SUMMARY-NO-RAW");
+      expect(result.data.records[0]!.derived).toBe("DERIVED-SUMMARY-NO-RAW");
     }
   });
 });

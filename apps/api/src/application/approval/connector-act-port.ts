@@ -34,12 +34,21 @@ function toConnectorAction(args: {
   providerAccountId: string;
   actionType: string;
   payload: unknown;
+  /**
+   * fs-3 defense-in-depth: the server-resolved self-send recipient (the owner's
+   * OWN mailbox). For a self-send action this OVERRIDES any payload-supplied
+   * `to`; the payload recipient is never trusted at the act boundary.
+   */
+  pinnedRecipient?: string;
 }): AppResult<ConnectorAction> {
   const p = (args.payload ?? {}) as Record<string, unknown>;
 
   if (args.actionType === "draft_and_send_email") {
-    const to = Array.isArray(p["to"]) ? (p["to"] as unknown[]) : [];
-    const recipient = typeof to[0] === "string" ? (to[0] as string) : undefined;
+    // fs-3: the recipient is the server-resolved owner mailbox (pinnedRecipient).
+    // We deliberately do NOT read `payload.to` here: decide.ts already re-pins it
+    // on the EDIT path, and this layer ignores it entirely as defense in depth so
+    // a self-send can never target a client-supplied foreign address.
+    const recipient = args.pinnedRecipient;
     const body = typeof p["body"] === "string" ? (p["body"] as string) : "";
     const subject = typeof p["subject"] === "string" ? (p["subject"] as string) : undefined;
     return {
@@ -105,7 +114,7 @@ export function createConnectorActPort(prisma: PrismaClient): ConnectorActPort {
 
       const account = await prisma.providerAccount.findFirst({
         where: { workspaceId: input.workspaceId, status: "READY" },
-        select: { id: true },
+        select: { id: true, externalAccountId: true },
         orderBy: { createdAt: "desc" },
       });
       if (!account) {
@@ -116,11 +125,33 @@ export function createConnectorActPort(prisma: PrismaClient): ConnectorActPort {
         });
       }
 
+      // fs-3 defense-in-depth: for the self-send email action, re-resolve the
+      // recipient from the owner's OWN READY mailbox (the GMAIL_MAILBOX account's
+      // externalAccountId) and IGNORE any payload-supplied `to`. The recipient is
+      // never client-editable for a self-send; decide.ts already re-pins it on the
+      // EDIT path, and this layer is the second, independent guard at the act
+      // boundary so a foreign `to` can never escape to a real send.
+      let pinnedRecipient: string | undefined;
+      if (input.actionType === "draft_and_send_email") {
+        const mailbox = await prisma.providerAccount.findFirst({
+          where: {
+            workspaceId: input.workspaceId,
+            provider: "GMAIL",
+            kind: "GMAIL_MAILBOX",
+            status: "READY",
+          },
+          select: { externalAccountId: true },
+          orderBy: { createdAt: "desc" },
+        });
+        pinnedRecipient = mailbox?.externalAccountId ?? account.externalAccountId;
+      }
+
       const connectorAction = toConnectorAction({
         workspaceId: input.workspaceId,
         providerAccountId: account.id,
         actionType: input.actionType,
         payload: input.payload,
+        pinnedRecipient,
       });
       if (!connectorAction.ok) return connectorAction;
 
