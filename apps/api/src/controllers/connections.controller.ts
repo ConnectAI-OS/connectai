@@ -36,13 +36,69 @@ export function createConnectionsController(prisma: PrismaClient) {
         orderBy: { provider: "asc" },
       });
 
+      // M5b: deepen with lastSyncedAt + freshness. The OAuth-side
+      // ProviderConnection (provider + status) is joined to the brain-side
+      // Connection (lastSyncAt lives there, on the connectorType key) on
+      // (workspace, provider). This is the same model split loadFreshness
+      // (services/query/freshness.ts) reads, so the freshness stamp on /query
+      // and the per-source pill on /connections agree (REQ-S4, useFreshness).
+      // Still NON-PII: only a timestamp + a coarse verdict cross to the SPA.
+      const brainConnections = await prisma.connection.findMany({
+        where: { workspaceId: req.workspaceId },
+        select: {
+          lastSyncAt: true,
+          connectorType: { select: { key: true } },
+        },
+      });
+
+      // Map an OAuth provider enum to the brain connector key substring. FIX-5:
+      // an EXPLICIT map keyed by the ExternalProvider enum (mirrors the SPA's
+      // SLUG_BY_PROVIDER). The seeds use connectorType.key "gmail" and
+      // "google_calendar"; we match case-insensitively on a substring. A provider
+      // with NO entry returns null (fail-closed): a new source must be mapped
+      // here deliberately rather than silently bucketing as Calendar.
+      const KEY_SUBSTRING_BY_PROVIDER: Record<string, string> = {
+        GMAIL: "gmail",
+        GOOGLE_CALENDAR: "calendar",
+      };
+      const lastSyncByProvider = (provider: string): Date | null => {
+        const want = KEY_SUBSTRING_BY_PROVIDER[provider];
+        if (!want) return null; // fail-closed: unmapped provider -> pending
+        let latest: Date | null = null;
+        for (const c of brainConnections) {
+          const key = c.connectorType.key.toLowerCase();
+          if (!key.includes(want)) continue;
+          if (c.lastSyncAt && (!latest || c.lastSyncAt > latest)) {
+            latest = c.lastSyncAt;
+          }
+        }
+        return latest;
+      };
+
+      // Coarse freshness verdict the UI maps to a status-token pill. NEVER render
+      // ACTION_REQUIRED data as current (REQ-S2): an ACTION_REQUIRED source is
+      // "stale" regardless of a stale sync stamp.
+      const freshnessOf = (
+        status: string,
+        lastSyncedAt: Date | null,
+      ): "fresh" | "pending" | "stale" => {
+        if (status === "ACTION_REQUIRED") return "stale";
+        if (status !== "READY") return "pending";
+        return lastSyncedAt ? "fresh" : "pending";
+      };
+
       return {
         ok: true,
         data: {
-          connections: rows.map((r) => ({
-            provider: r.provider,
-            status: r.status,
-          })),
+          connections: rows.map((r) => {
+            const lastSyncedAt = lastSyncByProvider(r.provider);
+            return {
+              provider: r.provider,
+              status: r.status,
+              lastSyncedAt: lastSyncedAt ? lastSyncedAt.toISOString() : null,
+              freshness: freshnessOf(r.status, lastSyncedAt),
+            };
+          }),
         },
       };
     },

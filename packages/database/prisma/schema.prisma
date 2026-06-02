@@ -686,6 +686,10 @@ model Insight {
   // unchanged condition. Nullable so the legacy dev-self-test insight (no key) is
   // unaffected and only M4's pass populates it (NULLs do not collide in the unique).
   dedupeKey         String?
+  // M5b (additive, nullable): the founder's UI dismissal state (REQ-U8). Set when
+  // the founder dismisses the card from the feed. A UI flag, NOT brain learning:
+  // it filters GET /insights?status=open and never mutates the derived brain.
+  dismissedAt       DateTime?
   createdAt         DateTime @default(now())
 
   workspace       Workspace        @relation(fields: [workspaceId], references: [id])

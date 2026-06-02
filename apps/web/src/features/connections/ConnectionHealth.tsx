@@ -1,0 +1,117 @@
+/**
+ * ConnectionHealth (M5b, REQ-S2/S4, REQ-W3, design-brief C-4): the per-provider
+ * health + freshness pill, used in the shell pill and the Connections page.
+ *
+ * Maps GET /connections status -> a status-token pill (the @/theme `status`
+ * tokens, ONE palette):
+ *   - READY  -> status.active, with a "as of last sync ..." stamp;
+ *   - stale (freshness === "stale" / ACTION_REQUIRED) -> status.alert + a
+ *     RECONNECT button re-driving GET /oauth/:provider/authorize (the same F4
+ *     navigation the connect uses; UI/agent parity: reconnect = the same route);
+ *   - pending / not connected -> status.idle / status.stalled.
+ *
+ * THE STALE-NEVER-CURRENT RULE (REQ-S2): an ACTION_REQUIRED source renders as
+ * "Needs reconnect" and is NEVER presented as current; its lastSyncedAt stamp is
+ * suppressed so a stale sync time cannot read as fresh.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import Stack from "@mui/material/Stack";
+import Box from "@mui/material/Box";
+import Chip from "@mui/material/Chip";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+
+import { apiBaseUrl } from "@/services/api";
+import { freshnessLabel, type ConnectionRow } from "@/hooks/useFreshness";
+import { palette } from "@/theme";
+
+// The F4 :provider slug for an authorize/reconnect navigation, keyed off the
+// provider enum the connections payload carries.
+const SLUG_BY_PROVIDER: Record<string, string> = {
+  GMAIL: "gmail",
+  GOOGLE_CALENDAR: "google-calendar",
+};
+
+const RETURN_TO_PATH = "/connections";
+
+function authorizeUrl(slug: string): string {
+  return `${apiBaseUrl}/oauth/${slug}/authorize?returnTo=${encodeURIComponent(RETURN_TO_PATH)}`;
+}
+
+interface PillSpec {
+  label: string;
+  color: string;
+  bg: string;
+}
+
+export function healthPill(row: ConnectionRow): PillSpec {
+  if (row.status === "ACTION_REQUIRED" || row.freshness === "stale") {
+    return { label: "Needs reconnect", color: palette.status.alert, bg: palette.bg.elevated };
+  }
+  if (row.status === "READY") {
+    return { label: "Connected", color: palette.status.active, bg: palette.accent.faint };
+  }
+  if (row.status === "PENDING") {
+    return { label: "Connecting", color: palette.status.stalled, bg: palette.bg.elevated };
+  }
+  return { label: "Not connected", color: palette.text.tertiary, bg: palette.bg.elevated };
+}
+
+export default function ConnectionHealth({ row }: { row: ConnectionRow }) {
+  const pill = healthPill(row);
+  const slug = SLUG_BY_PROVIDER[row.provider] ?? row.provider.toLowerCase();
+  const needsReconnect = row.status === "ACTION_REQUIRED" || row.freshness === "stale";
+  const isReady = row.status === "READY" && !needsReconnect;
+
+  const reconnect = () => {
+    // The same top-level GET navigation the connect uses (carries the __session
+    // cookie). UI/agent parity: this is the F4 authorize route the loop drives.
+    window.location.assign(authorizeUrl(slug));
+  };
+
+  return (
+    <Stack direction="row" alignItems="center" spacing={1.5} data-testid={`health-${slug}`}>
+      <Chip
+        size="small"
+        label={pill.label}
+        data-testid={`health-pill-${slug}`}
+        sx={{
+          bgcolor: pill.bg,
+          color: pill.color,
+          fontWeight: 600,
+          borderRadius: 1,
+          "&::before": {
+            content: '""',
+            display: "inline-block",
+            width: 8,
+            height: 8,
+            borderRadius: "50%",
+            backgroundColor: pill.color,
+            marginRight: 1,
+          },
+        }}
+      />
+      {/* The freshness stamp is shown ONLY for a genuinely current (READY, not
+          stale) source: a stale source must never present a sync time as fresh. */}
+      {isReady ? (
+        <Typography variant="caption" sx={{ color: palette.text.tertiary }} data-testid={`health-synced-${slug}`}>
+          {freshnessLabel(row.lastSyncedAt)}
+        </Typography>
+      ) : null}
+      <Box sx={{ flexGrow: 1 }} />
+      {needsReconnect ? (
+        <Button
+          variant="outlined"
+          size="small"
+          color="warning"
+          onClick={reconnect}
+          data-testid={`reconnect-${slug}`}
+        >
+          Reconnect
+        </Button>
+      ) : null}
+    </Stack>
+  );
+}

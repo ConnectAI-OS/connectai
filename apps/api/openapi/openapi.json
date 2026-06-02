@@ -270,17 +270,356 @@
                     "READY",
                     "ACTION_REQUIRED"
                   ]
+                },
+                "lastSyncedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "freshness": {
+                  "type": "string",
+                  "enum": [
+                    "fresh",
+                    "pending",
+                    "stale"
+                  ]
                 }
               },
               "required": [
                 "provider",
-                "status"
+                "status",
+                "lastSyncedAt",
+                "freshness"
               ]
             }
           }
         },
         "required": [
           "connections"
+        ]
+      },
+      "Insights": {
+        "type": "object",
+        "properties": {
+          "insights": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "insightType": {
+                  "type": "string"
+                },
+                "observation": {
+                  "type": "string"
+                },
+                "rationale": {
+                  "type": "string"
+                },
+                "confidence": {
+                  "type": "number"
+                },
+                "breadcrumb": {},
+                "relatedEntityId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "createdAt": {
+                  "type": "string"
+                },
+                "dismissedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "actionable": {
+                  "type": "boolean"
+                },
+                "hasPendingProposal": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "id",
+                "insightType",
+                "observation",
+                "rationale",
+                "confidence",
+                "relatedEntityId",
+                "createdAt",
+                "dismissedAt",
+                "actionable",
+                "hasPendingProposal"
+              ]
+            }
+          }
+        },
+        "required": [
+          "insights"
+        ]
+      },
+      "InsightDismiss": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "dismissedAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "dismissedAt"
+        ]
+      },
+      "InsightDraft": {
+        "type": "object",
+        "properties": {
+          "proposedActionId": {
+            "type": "string"
+          },
+          "insightId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "EDITED",
+              "REJECTED",
+              "EXECUTED"
+            ]
+          },
+          "draftSummary": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proposedActionId",
+          "insightId",
+          "state",
+          "draftSummary",
+          "created"
+        ]
+      },
+      "Proposals": {
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "actionType": {
+                  "type": "string"
+                },
+                "insightId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "draftSummary": {
+                  "type": "string"
+                },
+                "editableDraft": {},
+                "createdAt": {
+                  "type": "string"
+                },
+                "state": {
+                  "type": "string",
+                  "enum": [
+                    "PENDING",
+                    "APPROVED",
+                    "EDITED",
+                    "REJECTED",
+                    "EXECUTED"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "actionType",
+                "insightId",
+                "draftSummary",
+                "createdAt",
+                "state"
+              ]
+            }
+          }
+        },
+        "required": [
+          "proposals"
+        ]
+      },
+      "BrainEntities": {
+        "type": "object",
+        "properties": {
+          "entities": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "breadcrumb": {}
+              },
+              "required": [
+                "id",
+                "label",
+                "kind"
+              ]
+            }
+          }
+        },
+        "required": [
+          "entities"
+        ]
+      },
+      "BrainEntityDetail": {
+        "type": "object",
+        "properties": {
+          "entity": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "kind": {
+                "type": "string"
+              },
+              "breadcrumb": {}
+            },
+            "required": [
+              "id",
+              "label",
+              "kind"
+            ]
+          },
+          "facts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "factKey": {
+                  "type": "string"
+                },
+                "statement": {
+                  "type": "string"
+                },
+                "validFrom": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "breadcrumb": {}
+              },
+              "required": [
+                "id",
+                "factKey",
+                "statement",
+                "validFrom"
+              ]
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "direction": {
+                  "type": "string",
+                  "enum": [
+                    "in",
+                    "out"
+                  ]
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "entityId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "direction",
+                "kind",
+                "entityId"
+              ]
+            }
+          },
+          "notFound": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entity",
+          "facts",
+          "links",
+          "notFound"
+        ]
+      },
+      "BrainSummaries": {
+        "type": "object",
+        "properties": {
+          "summaries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "granularity": {
+                  "type": "string"
+                },
+                "summaryText": {
+                  "type": "string"
+                },
+                "breadcrumbs": {},
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "granularity",
+                "summaryText",
+                "createdAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "summaries"
         ]
       }
     },
@@ -689,6 +1028,430 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/Connections"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/insights": {
+      "get": {
+        "operationId": "listInsights",
+        "tags": [
+          "insights"
+        ],
+        "summary": "List the workspace's proffered-insight cards (derived text only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "all"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The proffered-insight cards for the session's workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Insights"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/insights/{id}/dismiss": {
+      "post": {
+        "operationId": "dismissInsight",
+        "tags": [
+          "insights"
+        ],
+        "summary": "Dismiss an insight card (a UI state, not brain learning)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The insight is dismissed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/InsightDismiss"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such insight in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/insights/{id}/draft": {
+      "post": {
+        "operationId": "draftFromInsight",
+        "tags": [
+          "insights"
+        ],
+        "summary": "Draft a reply from an actionable insight (creates a PENDING proposal)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A PENDING draft_and_send_email proposal paired to the insight",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/InsightDraft"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such (actionable) insight in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/proposals": {
+      "get": {
+        "operationId": "listProposals",
+        "tags": [
+          "proposals"
+        ],
+        "summary": "List drafted actions for the feed (redacted summaries; default PENDING)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "PENDING",
+                "APPROVED",
+                "EDITED",
+                "REJECTED",
+                "EXECUTED"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The drafted actions for the session's workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Proposals"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/brain/entities": {
+      "get": {
+        "operationId": "listBrainEntities",
+        "tags": [
+          "brain"
+        ],
+        "summary": "List the derived entities in the company brain (derived labels only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The currently-valid derived entities for the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BrainEntities"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/brain/entities/{id}": {
+      "get": {
+        "operationId": "getBrainEntity",
+        "tags": [
+          "brain"
+        ],
+        "summary": "Get one entity's currently-valid facts + one-hop links + breadcrumbs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The entity detail (derived facts + links + breadcrumbs)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BrainEntityDetail"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/brain/summaries": {
+      "get": {
+        "operationId": "listBrainSummaries",
+        "tags": [
+          "brain"
+        ],
+        "summary": "List recent derived summaries + breadcrumbs",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Recent derived summaries for the workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BrainSummaries"
                     }
                   },
                   "required": [
