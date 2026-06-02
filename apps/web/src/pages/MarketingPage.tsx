@@ -350,7 +350,7 @@ export default function MarketingPage() {
             className="marketing-brain-visual"
             aria-label="Company brain deriving source context and proposing governed decisions"
           >
-            <div className="marketing-ingest-label">Context in</div>
+            <div className="marketing-ingest-label">Context</div>
             <svg className="marketing-ingest-lines" viewBox="0 0 560 520" fill="none" aria-hidden="true">
               <defs>
                 <linearGradient id="contextPath" x1="136" y1="120" x2="356" y2="238" gradientUnits="userSpaceOnUse">
@@ -363,48 +363,28 @@ export default function MarketingPage() {
                   <stop offset="1" stopColor="#e0b860" stopOpacity="0.9" />
                 </linearGradient>
               </defs>
-              <path className="flow-path path-gmail" d="M154 96 C 214 102, 274 146, 336 212" />
-              <path className="flow-path path-calendar" d="M154 145 C 222 149, 286 176, 342 220" />
-              <path className="flow-path path-slack" d="M154 194 C 228 198, 294 214, 348 230" />
-              <path className="flow-path path-granola" d="M154 244 C 226 256, 288 250, 348 240" />
-              <path className="flow-path path-drive" d="M154 294 C 220 304, 286 276, 350 248" />
-              <path className="flow-path path-signal" d="M374 282 C 394 324, 424 358, 448 398" />
+              <path className="flow-path path-email" d="M96 108 C 172 102, 278 146, 336 212" />
+              <path className="flow-path path-calendar" d="M246 88 C 286 116, 318 170, 342 220" />
+              <path className="flow-path path-slack" d="M108 224 C 190 210, 294 214, 348 230" />
+              <path className="flow-path path-granola" d="M214 324 C 250 286, 302 254, 348 240" />
+              <path className="flow-path path-drive" d="M464 214 C 424 206, 386 218, 350 248" />
+              <path className="flow-path path-signal" d="M374 282 C 398 326, 426 360, 448 398" />
             </svg>
-            <div className="marketing-source-map">
-              <span className="source-node source-gmail">
+            <div className="marketing-source-map" aria-hidden="true">
+              <span className="source-node source-email">
                 <MarketingIcon name="mail" />
-                <span>
-                  Email
-                  <small>threads</small>
-                </span>
               </span>
               <span className="source-node source-calendar">
                 <MarketingIcon name="calendar" />
-                <span>
-                  Calendar
-                  <small>cadence</small>
-                </span>
               </span>
               <span className="source-node source-slack">
                 <MarketingIcon name="slack" />
-                <span>
-                  Team chat
-                  <small>decisions</small>
-                </span>
               </span>
               <span className="source-node source-granola">
                 <MarketingIcon name="mic" />
-                <span>
-                  Meeting notes
-                  <small>notes</small>
-                </span>
               </span>
               <span className="source-node source-drive">
                 <MarketingIcon name="file" />
-                <span>
-                  Documents
-                  <small>docs</small>
-                </span>
               </span>
             </div>
             <div className="marketing-brain-core">
@@ -461,19 +441,13 @@ export default function MarketingPage() {
               </svg>
               <div className="marketing-brain-caption">
                 <strong>Company Brain</strong>
-                <span>evidence, voice, policies, context</span>
+                <span>context to action</span>
               </div>
             </div>
             <div className="marketing-decision-card">
-              <div>
-                <span className="marketing-decision-label">Signal proposed</span>
-                <h2>Reply to Dana today</h2>
-                <p>Email thread is stale. Calendar shows a partner update Thursday.</p>
-              </div>
-              <div className="marketing-decision-actions" aria-hidden="true">
-                <span>Edit</span>
-                <strong>Approve</strong>
-              </div>
+              <MarketingIcon name="brain" />
+              <span className="marketing-decision-label">Signal</span>
+              <h2>Reply today</h2>
             </div>
           </div>
         </div>
