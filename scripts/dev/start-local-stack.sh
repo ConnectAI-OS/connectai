@@ -44,6 +44,13 @@ INFISICAL_PORT=8082
 API_PORT="${API_PORT:-4000}"
 WEB_PORT="${WEB_PORT:-5173}"
 
+# Local inference (F3 chokepoint). Defaults mirror .env.local.example so the
+# brain runs against a local Ollama instance with no Anthropic key. The
+# .env.local values (loaded below) override these if present.
+COBRAIN_INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
+OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
+OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:latest}"
+
 DB_NAME=cobrain_dev
 DB_PASSWORD=postgres
 # Infisical gets its OWN database in the same Postgres instance. It runs its own
@@ -422,6 +429,29 @@ cleanup() {
   echo "    stopped containers + dev servers"
 }
 
+# ---------------------------------------------------------------------------
+# check_ollama: NON-FATAL local-inference health probe. When the provider is
+# `ollama`, curl the instance's /api/tags. If it is down, WARN loudly (local
+# inference will fail until `ollama serve` is running) but DO NOT abort the
+# stack: the rest of the dev environment is still useful, and the developer
+# may start Ollama after the stack is up.
+# ---------------------------------------------------------------------------
+check_ollama() {
+  if [[ "${COBRAIN_INFERENCE_PROVIDER}" != "ollama" ]]; then
+    echo "==> Inference provider: ${COBRAIN_INFERENCE_PROVIDER} (skipping Ollama check)"
+    return 0
+  fi
+  echo "==> Checking local Ollama (${OLLAMA_BASE_URL})"
+  if curl -sf "${OLLAMA_BASE_URL}/api/tags" >/dev/null 2>&1; then
+    echo "    ollama: reachable (model ${OLLAMA_MODEL})"
+  else
+    echo "    WARNING: Ollama is NOT reachable at ${OLLAMA_BASE_URL}."
+    echo "             COBRAIN_INFERENCE_PROVIDER=ollama, so LOCAL INFERENCE WILL FAIL"
+    echo "             until you start it (\`ollama serve\` and \`ollama pull ${OLLAMA_MODEL}\`)."
+    echo "             The rest of the stack will start normally."
+  fi
+}
+
 print_summary() {
   echo ""
   echo "  +---------------------------------------------------------------+"
@@ -432,6 +462,11 @@ print_summary() {
   echo "    postgres:        postgresql://postgres:****@127.0.0.1:${PG_PORT}/${DB_NAME}"
   echo "    redis:           redis://127.0.0.1:${REDIS_PORT}"
   echo "    infisical:       ${INFISICAL_SITE_URL:-(soft-failed; ENCRYPTION_SECRET fallback)}"
+  if [[ "${COBRAIN_INFERENCE_PROVIDER}" == "ollama" ]]; then
+    echo "    inference:       ollama @ ${OLLAMA_BASE_URL} (${OLLAMA_MODEL})"
+  else
+    echo "    inference:       ${COBRAIN_INFERENCE_PROVIDER} (Anthropic-direct; needs ANTHROPIC_API_KEY)"
+  fi
   echo ""
   echo "  Press Ctrl+C to stop (containers + dev servers are torn down)."
   echo ""
@@ -446,6 +481,11 @@ main() {
   start_postgres
   start_redis
   start_infisical
+
+  # Export the inference env so apps/api (and any child it spawns) inherit the
+  # provider selection. The api's @cobrain/inference chokepoint reads these.
+  export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
+  check_ollama
 
   export DATABASE_URL="postgresql://postgres:${DB_PASSWORD}@127.0.0.1:${PG_PORT}/${DB_NAME}"
   run_database

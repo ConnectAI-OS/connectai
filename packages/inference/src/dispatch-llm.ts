@@ -40,7 +40,7 @@ import { z } from "zod";
 
 import { ok, err, type AppResult, type AppError } from "./result.js";
 import {
-  DEFAULT_MODEL,
+  resolveDefaultModel,
   lookupModel,
   type InferenceModelEntry,
 } from "./models.js";
@@ -83,6 +83,15 @@ export const ERROR_OUTPUT_CONTRACT_VALIDATOR_THREW =
   "OUTPUT_CONTRACT_VALIDATOR_THREW";
 export const ERROR_LLM_HARD_TIMEOUT = "LLM_HARD_TIMEOUT";
 export const ERROR_LLM_PROVIDER_OVERLOAD = "LLM_PROVIDER_OVERLOAD";
+/** The local Ollama instance could not be reached (connection refused / fetch threw). */
+export const ERROR_LLM_PROVIDER_UNREACHABLE = "LLM_PROVIDER_UNREACHABLE";
+
+/** Base URL for the local Ollama instance. Overridable via OLLAMA_BASE_URL. */
+export const OLLAMA_BASE_URL_DEFAULT = "http://localhost:11434";
+
+function ollamaBaseUrl(): string {
+  return process.env["OLLAMA_BASE_URL"] ?? OLLAMA_BASE_URL_DEFAULT;
+}
 
 // ---------------------------------------------------------------------------
 // Public types.
@@ -144,11 +153,17 @@ export interface LLMDispatchOutput {
 // Provider client + test seam.
 //
 // The runner takes the resolved params and returns { finalText,
-// finishReason }. Production binds it to a real Anthropic messages.create
-// call; tests substitute a stub so no network is touched.
+// finishReason }. Production binds it to a dispatcher that routes by the
+// resolved model's provider: ANTHROPIC -> anthropicRunner (a real
+// messages.create call), OLLAMA -> ollamaRunner (a plain fetch to a local
+// `ollama serve`). Tests substitute a stub via __setRunnerForTests so no
+// network is touched; the stub overrides the WHOLE dispatcher, so a test
+// runner replaces both provider paths at once.
 // ---------------------------------------------------------------------------
 
 interface RunnerParams {
+  /** The resolved provider this call routes to (drives runner selection). */
+  readonly provider: InferenceModelEntry["provider"];
   readonly modelId: string;
   readonly system: string;
   readonly messages: readonly LLMMessage[];
@@ -174,8 +189,8 @@ function getAnthropicClient(): Anthropic {
   return _anthropicClient;
 }
 
-/** Production runner: a single Anthropic messages.create request/response call. */
-const productionRunner: LLMRunner = async (params) => {
+/** Anthropic runner: a single messages.create request/response call. */
+const anthropicRunner: LLMRunner = async (params) => {
   const client = getAnthropicClient();
   const response = await client.messages.create(
     {
@@ -198,6 +213,112 @@ const productionRunner: LLMRunner = async (params) => {
     finalText,
     finishReason: response.stop_reason ?? "end_turn",
   };
+};
+
+// Minimal shape of the Ollama /api/chat non-streaming response we read.
+// `thinking` is present for reasoning ("thinking") models (e.g. qwen3.5),
+// which emit their chain-of-thought separately from the final `content`.
+interface OllamaChatResponse {
+  readonly message?: { readonly content?: string; readonly thinking?: string };
+  readonly done_reason?: string;
+}
+
+/**
+ * Ollama runner: a single non-streaming POST to a local `ollama serve`'s
+ * /api/chat endpoint. Uses plain `fetch` (NO new SDK) so the @anthropic
+ * SDK chokepoint lint rule is unaffected. A connection failure (the
+ * server is not running) is mapped to ERROR_LLM_PROVIDER_UNREACHABLE with
+ * a remediation hint rather than a generic inference failure.
+ */
+const ollamaRunner: LLMRunner = async (params) => {
+  const url = `${ollamaBaseUrl()}/api/chat`;
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      signal: params.abortSignal,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        model: params.modelId,
+        stream: false,
+        messages: [
+          { role: "system", content: params.system },
+          ...params.messages.map((m) => ({ role: m.role, content: m.content })),
+        ],
+        options: { num_predict: params.maxTokens },
+      }),
+    });
+  } catch (e) {
+    // fetch rejects on a connection failure (ECONNREFUSED) before any
+    // HTTP status exists. Surface a clear, actionable error.
+    throw new OllamaUnreachableError(ollamaBaseUrl(), e);
+  }
+  if (!response.ok) {
+    const bodyText = await response.text().catch(() => "");
+    // 404 with a model-not-found body is the most common local-dev failure
+    // after "server down": the model has not been pulled. Surface the exact
+    // remediation (the model is in the body) rather than a generic 502.
+    if (response.status === 404 && /model/i.test(bodyText)) {
+      throw new OllamaUnreachableError(
+        ollamaBaseUrl(),
+        new Error(
+          `model "${params.modelId}" is not available. Run: ollama pull ${params.modelId}`,
+        ),
+      );
+    }
+    throw new Error(
+      `Ollama /api/chat returned HTTP ${response.status} ${response.statusText}: ${bodyText.slice(0, 300)}`,
+    );
+  }
+  const data = (await response.json()) as OllamaChatResponse;
+  // `content` is the answer. Reasoning ("thinking") models stream their
+  // chain-of-thought into a separate `thinking` field and only fill
+  // `content` once they finish reasoning; if a tight num_predict budget
+  // truncates before the answer, `content` is empty and `thinking` holds
+  // the partial output. Fall back to `thinking` so a local-dev call never
+  // returns a silently empty completion.
+  const content = data.message?.content ?? "";
+  const finalText = content !== "" ? content : (data.message?.thinking ?? "");
+  return {
+    finalText,
+    finishReason: data.done_reason ?? "stop",
+  };
+};
+
+/**
+ * Marker error thrown by ollamaRunner when the local Ollama instance is
+ * unreachable. dispatch maps it to ERROR_LLM_PROVIDER_UNREACHABLE.
+ */
+class OllamaUnreachableError extends Error {
+  constructor(
+    readonly baseUrl: string,
+    cause: unknown,
+  ) {
+    super(
+      `Ollama not reachable at ${baseUrl}; is \`ollama serve\` running? (${cause instanceof Error ? cause.message : String(cause)})`,
+      { cause },
+    );
+    this.name = "OllamaUnreachableError";
+  }
+}
+
+/**
+ * Production runner: routes to the provider-specific runner from the
+ * resolved model entry's provider. __setRunnerForTests overrides this
+ * whole dispatcher (so a test stub replaces both provider paths).
+ */
+const productionRunner: LLMRunner = async (params) => {
+  switch (params.provider) {
+    case "OLLAMA":
+      return ollamaRunner(params);
+    case "ANTHROPIC":
+      return anthropicRunner(params);
+    default: {
+      // Exhaustiveness floor: a new provider must add a runner branch.
+      const _exhaustive: never = params.provider;
+      throw new Error(`no runner for provider ${String(_exhaustive)}`);
+    }
+  }
 };
 
 let _runnerImpl: LLMRunner = productionRunner;
@@ -374,8 +495,11 @@ function tryHandleOverload(
 export async function dispatchLLMCall(
   input: LLMDispatchInput,
 ): Promise<AppResult<LLMDispatchOutput>> {
+  // No explicit override -> the provider-aware default. With
+  // COBRAIN_INFERENCE_PROVIDER=ollama this routes the default call to the
+  // local Ollama instance; otherwise it is the Anthropic DEFAULT_MODEL.
   const modelEntry: InferenceModelEntry =
-    (input.model ? lookupModel(input.model) : undefined) ?? DEFAULT_MODEL;
+    (input.model ? lookupModel(input.model) : undefined) ?? resolveDefaultModel();
   const kind: BudgetKind = input.kind ?? "query";
 
   // ---- BUDGET GATE: runs BEFORE the audit hook and BEFORE any SDK call.
@@ -411,7 +535,7 @@ export async function dispatchLLMCall(
   );
   const onCall = input.onCall ?? defaultOnCall;
   const onCallFinalized = input.onCallFinalized ?? defaultOnCallFinalized;
-  const externalSystem = modelEntry.provider; // 'ANTHROPIC'
+  const externalSystem = modelEntry.provider; // 'ANTHROPIC' | 'OLLAMA'
 
   try {
     await onCall({
@@ -555,6 +679,7 @@ async function runOnce(
 ): Promise<AppResult<RunnerResult>> {
   const timeoutSignal = AbortSignal.timeout(_llmHardTimeoutMs);
   const params: RunnerParams = {
+    provider: modelEntry.provider,
     modelId: modelEntry.modelId,
     system: input.system,
     messages: input.messages,
@@ -596,6 +721,16 @@ async function runOnce(
         code: ERROR_LLM_HARD_TIMEOUT,
         message: `LLM call exceeded hard timeout (${_llmHardTimeoutMs}ms)`,
         statusHint: 504,
+      });
+    }
+    // Local-dev Ollama down: surface a distinct, actionable error rather
+    // than a generic inference failure. (The overload circuit is an
+    // Anthropic-specific concern and is not tripped by this path.)
+    if (e instanceof OllamaUnreachableError) {
+      return err({
+        code: ERROR_LLM_PROVIDER_UNREACHABLE,
+        message: e.message,
+        statusHint: 503,
       });
     }
     const overloadMapped = tryHandleOverload(e, input);

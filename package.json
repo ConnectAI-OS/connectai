@@ -15,6 +15,7 @@
     "lint": "turbo run lint",
     "format": "prettier --write .",
     "dev:stack": "bash scripts/dev/start-local-stack.sh",
+    "dev:inference-smoke": "tsx scripts/dev/inference-smoke.ts",
     "openapi:client": "node scripts/openapi/generate-web-client.mjs",
     "openapi": "npm run openapi:generate -w @cobrain/api && npm run openapi:client",
     "openapi:check": "npm run openapi:generate:check -w @cobrain/api && node scripts/openapi/generate-web-client.mjs --check"
@@ -25,6 +26,7 @@
     "eslint-config-prettier": "^9.1.0",
     "globals": "^15.14.0",
     "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
     "turbo": "^2.8.7",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.18.2"
