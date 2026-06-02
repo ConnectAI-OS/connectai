@@ -548,7 +548,7 @@ function SignalsView() {
                 {active.evidence.map((evidence) => {
                   const [source, ...detail] = evidence.split(': ');
                   return (
-                    <button className="compact-card source-row" key={evidence} type="button">
+                    <button className="source-row" key={evidence} type="button">
                       <span>{source}</span>
                       <strong>{detail.join(': ') || evidence}</strong>
                       <small>Open source</small>
@@ -558,7 +558,7 @@ function SignalsView() {
               </div>
             </section>
 
-            <section className="compact-card decision-composer">
+            <section className="decision-composer">
               <div className="draft-heading">
                 <div>
                   <h2>{active.kind === 'batch' ? 'Same-action batch' : 'Proposed action'}</h2>
@@ -637,7 +637,7 @@ function SignalsView() {
         <div className="queue-list">
           {signals.map((signal, index) => (
             <button
-              className={`compact-card ${index === activeIndex ? 'is-current' : ''}`}
+              className={`queue-item ${index === activeIndex ? 'is-current' : ''}`}
               key={signal.id}
               onClick={() => setActiveIndex(index)}
               type="button"
@@ -705,7 +705,7 @@ function BrainView({
         </div>
         <div className="diff-stack">
           {diffs.map((diff) => (
-            <article className={`compact-card diff-card ${diff.state}`} key={diff.id}>
+            <article className={`diff-card ${diff.state}`} key={diff.id}>
               <header>
                 <div>
                   <span>{diff.area}</span>
@@ -760,7 +760,7 @@ function BrainView({
         </div>
         <div className="brain-memory-list">
           {brainCategories.map((category) => (
-            <article className="compact-card brain-memory-row" key={category.title}>
+            <article className="brain-memory-row" key={category.title}>
               <header>
                 <div>
                   <h3>{category.title}</h3>
@@ -796,7 +796,7 @@ function ConnectionsView() {
       </div>
       <div className="work-surface connection-list">
         {connections.map((connection) => (
-          <article className="compact-card connection-row" key={connection.name}>
+          <article className="connection-row" key={connection.name}>
             <div className="connection-icon">
               <Icon name={connection.name === 'Google Calendar' ? 'signals' : 'plug'} />
             </div>
@@ -841,7 +841,7 @@ function LedgerView() {
         </div>
         <div className="ledger-table">
           {ledgerRows.map((row) => (
-            <article className="compact-card ledger-row" key={`${row.event}-${row.time}`}>
+            <article className="ledger-row" key={`${row.event}-${row.time}`}>
               <div>
                 <h2>{row.event}</h2>
                 <p>{row.detail}</p>
