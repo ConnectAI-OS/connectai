@@ -474,10 +474,12 @@ model Chunk {
 }
 
 // ---------------------------------------------------------------------------
-// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1536.
+// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1024
+// (D5, M1: matches mxbai-embed-large for dev and the named 1024-dim prod model; the pin is
+// the single source of truth COBRAIN_EMBEDDING_DIM in packages/inference/src/models.ts).
 // vector is Unsupported and NOT exposed as a typed client field; reads/writes use
-// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in the
-// migration (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
+// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in
+// manual-indexes.sql (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
 // via @@index([workspaceId]) below (the tenancy filter rides this index, SR-2/TR-1).
 // ---------------------------------------------------------------------------
 
@@ -485,7 +487,7 @@ model Embedding {
   id          String                       @id @default(cuid())
   workspaceId String
   chunkId     String                       @unique
-  vector      Unsupported("vector(1536)")
+  vector      Unsupported("vector(1024)")
   model       String
   createdAt   DateTime                     @default(now())
 

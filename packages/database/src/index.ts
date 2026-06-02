@@ -34,6 +34,17 @@ export {
 // LedgerPort adapter, and verifyWorkspaceChain).
 export * from "./ledger/index.js";
 
+// M1: the raw-SQL embedding helpers (the pgvector vector column is Unsupported,
+// so reads/writes go through $queryRaw/$executeRaw, each hand-scoping workspaceId).
+export {
+  insertEmbedding,
+  semanticNeighbors,
+  getEmbeddingByChunk,
+  EMBEDDING_DIM,
+  type InsertEmbeddingArgs,
+  type SemanticNeighbor,
+} from "./embeddings.js";
+
 import { PrismaClient, Prisma } from "./generated/prisma/index.js";
 import { getWorkspaceContext } from "./session-context.js";
 
