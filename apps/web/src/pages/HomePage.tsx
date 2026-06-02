@@ -626,7 +626,7 @@ function SignalsView() {
         </div>
       </section>
 
-      <aside className="work-surface queue-rail">
+      <aside className="queue-rail">
         <div className="queue-heading">
           <span className="surface-kicker">Waiting</span>
           <span className="live-chip">

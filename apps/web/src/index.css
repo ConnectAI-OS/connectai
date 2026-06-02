@@ -171,14 +171,34 @@ button:disabled {
 
 .sidebar {
   position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
   min-width: 0;
   padding: 18px 14px;
-  border-right: 1px solid var(--line);
+  border-right: 1px solid color-mix(in srgb, var(--line) 38%, transparent);
   background:
-    linear-gradient(180deg, color-mix(in srgb, var(--surface) 96%, transparent), var(--surface)),
-    var(--surface);
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--surface) 44%, var(--bg)),
+      color-mix(in srgb, var(--surface) 18%, var(--bg))
+    ),
+    var(--bg);
+}
+
+.sidebar::after {
+  position: absolute;
+  top: 0;
+  right: -34px;
+  bottom: 0;
+  width: 34px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--bg) 42%, transparent),
+    transparent
+  );
+  content: '';
 }
 
 .brand-lockup {
@@ -498,8 +518,8 @@ button:disabled {
 
 .signals-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 290px;
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(238px, 270px);
+  gap: clamp(24px, 3vw, 40px);
   align-items: start;
 }
 
@@ -924,8 +944,10 @@ button:disabled {
 
 .queue-rail {
   position: sticky;
-  top: 0;
-  padding: 16px 0;
+  top: 18px;
+  margin-top: clamp(124px, 10vw, 144px);
+  padding: 0;
+  background: transparent;
 }
 
 .queue-heading {
@@ -2642,7 +2664,8 @@ button:disabled {
 
   .queue-rail {
     position: static;
-    padding: 16px;
+    margin-top: 4px;
+    padding: 0;
   }
 }
 
