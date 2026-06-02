@@ -24,6 +24,7 @@ import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
+import { createConnectionsRoutes } from "./routes/connections.js";
 import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
 import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
@@ -79,8 +80,16 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   setLedgerPort(createDatabaseLedgerPort(prisma));
 
   // rel-4 / api-2: scope CORS to the web origin instead of the permissive default.
+  // credentials:true is REQUIRED because the SPA sends fetches with
+  // `credentials: 'include'` (so the httpOnly __session cookie rides along for
+  // the one OAuth navigation path). Without it the browser blocks the response
+  // on the preflight (Access-Control-Allow-Credentials must be 'true' when the
+  // request's credentials mode is 'include'). The origin stays scoped to the web
+  // origin (NOT '*'), which is mandatory: a wildcard origin is incompatible with
+  // credentialed requests.
   app.register(cors, {
     origin: process.env["WEB_ORIGIN"] ?? "http://localhost:5173",
+    credentials: true,
   });
 
   // F1: @fastify/cookie powers the __session cookie set/clear in the auth routes.
@@ -114,6 +123,9 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // when COBRAIN_DEV_STUB_ACT=1. In production the stub never arms, so this is
     // always the live connector act port.
     createProposalsRoutes(prisma, resolveRealOrStubActPort(prisma)),
+    // M5a: the read-only connection-status surface (provider + status only,
+    // no mailbox / display name). Session-scoped via the ALS tenant context.
+    createConnectionsRoutes(prisma),
   ]);
 
   return app;

@@ -18,7 +18,7 @@ import {
   signOAuthState,
 } from "@cobrain/connections";
 import { STATUS } from "../../../constants.js";
-import { publicBase } from "../request-origin.js";
+import { publicBase, webBase } from "../request-origin.js";
 
 type ProviderParams = { provider: string };
 type AuthorizeQuery = { returnTo?: string };
@@ -35,7 +35,12 @@ export function registerOAuthAuthorizeRoute(app: FastifyInstance): void {
       }>,
       reply: FastifyReply,
     ) => {
-      const base = publicBase(request);
+      // apiBase (publicBase) is the base for the token-exchange redirect_uri ONLY (it must byte-match
+      // the Google console). The pre-round-trip error redirects (unsupported / missing_config) bounce
+      // the founder back to the SPA, so they resolve against the configured WEB ORIGIN, not the api
+      // origin (which would 404). Same WEB_ORIGIN env the CORS config + callback use.
+      const apiBase = publicBase(request);
+      const webRedirectBase = webBase();
 
       // request.auth is set by the F1 auth hook (authRequired:true). Defensive: if absent, 401.
       const auth = request.auth;
@@ -50,14 +55,14 @@ export function registerOAuthAuthorizeRoute(app: FastifyInstance): void {
       const config = getOAuthConfig(provider);
       if (!config) {
         return reply.redirect(
-          `${base}/connections?oauth=unsupported&provider=${encodeURIComponent(provider)}`,
+          `${webRedirectBase}/connections?oauth=unsupported&provider=${encodeURIComponent(provider)}`,
         );
       }
 
       const env = getOAuthEnv(config);
       if (!env.clientId) {
         return reply.redirect(
-          `${base}/connections?oauth=missing_config&provider=${encodeURIComponent(provider)}`,
+          `${webRedirectBase}/connections?oauth=missing_config&provider=${encodeURIComponent(provider)}`,
         );
       }
 
@@ -74,11 +79,11 @@ export function registerOAuthAuthorizeRoute(app: FastifyInstance): void {
       } catch {
         // signing failed (OAUTH_STATE_SECRET unset): redirect rather than 500.
         return reply.redirect(
-          `${base}/connections?oauth=missing_config&provider=${encodeURIComponent(provider)}&reason=signing`,
+          `${webRedirectBase}/connections?oauth=missing_config&provider=${encodeURIComponent(provider)}&reason=signing`,
         );
       }
 
-      const redirectUri = `${base}/oauth/${provider}/callback`;
+      const redirectUri = `${apiBase}/oauth/${provider}/callback`;
 
       const authUrl = new URL(env.authorizationUrl);
       authUrl.searchParams.set("response_type", "code");

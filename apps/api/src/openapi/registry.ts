@@ -17,6 +17,22 @@ const { z } = zod;
 
 export const registry = new OpenAPIRegistry();
 
+// -- Security scheme --------------------------------------------------------
+// The authed routes accept a Firebase id token as a Bearer credential (and, for the one OAuth
+// navigation, the httpOnly __session cookie). Declaring the scheme + attaching `security` to the
+// authRequired:true routes lets the generated web client emit an ACCURATE per-operation
+// `authRequired` flag: the generator reads op.security (an array -> true, absent -> false). The
+// server's onRequest auth hook remains the SOLE enforcement point; this is spec accuracy, not a new
+// gate.
+registry.registerComponent("securitySchemes", "bearerAuth", {
+  type: "http",
+  scheme: "bearer",
+  bearerFormat: "Firebase id token",
+});
+
+// Reusable `security` requirement for authRequired:true operations.
+const bearerSecurity = [{ bearerAuth: [] }];
+
 // -- okEnvelope helper ------------------------------------------------------
 // Mirrors FairShareEstate spec.ts: wraps the success 200/201 body so `data` is a
 // named sub-schema and the wire envelope { ok:true, data } is described faithfully.
@@ -125,6 +141,7 @@ registry.registerPath({
   operationId: "getWorkspace",
   tags: ["workspaces"],
   summary: "Get a workspace by id",
+  security: bearerSecurity,
   request: {
     params: WorkspaceParamsSchema,
   },
@@ -284,6 +301,7 @@ registry.registerPath({
   operationId: "decideProposal",
   tags: ["proposals"],
   summary: "Approve, edit, or reject a proposed action",
+  security: bearerSecurity,
   request: {
     params: ProposalParamsSchema,
     body: {
@@ -385,6 +403,7 @@ registry.registerPath({
   operationId: "answerQuestion",
   tags: ["query"],
   summary: "Answer a natural-language question grounded in the company brain",
+  security: bearerSecurity,
   request: {
     body: {
       content: {
@@ -407,6 +426,62 @@ registry.registerPath({
     },
     500: {
       description: "Retrieval or inference failure",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Connections (M5a): the read-only connection-status surface. GET /connections
+// lists the workspace's ProviderConnection rows so the UI can render which
+// providers are connected (and at what status). authRequired:true; session-
+// scoped (workspaceId resolved from the verified session, SR-1, never input).
+//
+// PRIVACY (BINDING, database.md section 2): the payload exposes the PROVIDER
+// and the connection STATUS only. NO mailbox email address, NO display name.
+// The accountLabel column in the DB embeds the mailbox (e.g. "Gmail - x@y.com"),
+// so it is DELIBERATELY NOT returned here. M5a ships the minimal shape; M5b adds
+// lastSyncedAt + freshness (still non-raw, non-PII).
+// ---------------------------------------------------------------------------
+
+export const ConnectionItemSchema = z.object({
+  // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+  // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
+  // ACTION_REQUIRED). Non-PII metadata only.
+  status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
+});
+
+export const ConnectionsDataSchema = registry.register(
+  "Connections",
+  z.object({
+    connections: z.array(ConnectionItemSchema),
+  }),
+);
+
+export const GetConnectionsSchema = {
+  response: ConnectionsDataSchema,
+} satisfies RouteSchema;
+export type GetConnectionsSchema = typeof GetConnectionsSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/connections",
+  operationId: "listConnections",
+  tags: ["connections"],
+  summary: "List the workspace's provider connections (provider + status only)",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "The provider connections for the session's workspace",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectionsDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
       ...apiError,
     },
   },
