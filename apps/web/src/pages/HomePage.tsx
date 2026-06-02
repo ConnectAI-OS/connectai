@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
+import gsap from 'gsap';
+import { useGSAP } from '@gsap/react';
 
 import darkMark from '@/assets/cobrain-mark-paper.svg';
 import lightMark from '@/assets/cobrain-mark.svg';
@@ -9,6 +11,8 @@ import { createCobrainTheme } from '@/theme';
 
 const healthProbe: typeof getHealth = getHealth;
 void healthProbe;
+
+gsap.registerPlugin(useGSAP);
 
 type ViewId = 'signals' | 'brain' | 'connections' | 'ledger';
 type ThemeMode = 'dark' | 'light';
@@ -475,10 +479,29 @@ function SignalsView() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [excluded, setExcluded] = useState<Record<string, boolean>>({});
   const [decision, setDecision] = useState<string | null>(null);
+  const signalScope = useRef<HTMLDivElement>(null);
   const active = signals[activeIndex];
   const decisionIcon = decision === 'Approved' ? 'check' : decision === 'Rejected' ? 'x' : 'ledger';
   const nextLabel =
     activeIndex === signals.length - 1 ? 'All Signals reviewed' : 'Advance to next Signal';
+
+  useGSAP(
+    () => {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+      gsap.fromTo(
+        '.signal-workbench',
+        { y: 10, opacity: 0.88 },
+        { y: 0, opacity: 1, duration: 0.28, ease: 'power3.out' },
+      );
+      gsap.fromTo(
+        '.source-row',
+        { y: 4, opacity: 0.62 },
+        { y: 0, opacity: 1, duration: 0.24, stagger: 0.04, ease: 'power3.out' },
+      );
+    },
+    { dependencies: [active.id], scope: signalScope },
+  );
 
   function decide(label: string) {
     setDecision(label);
@@ -489,9 +512,9 @@ function SignalsView() {
   }
 
   return (
-    <div className="surface-grid signals-layout">
-      <section className="surface-main">
-        <div className="surface-heading">
+    <div className="surface-grid signals-layout" ref={signalScope}>
+      <section className="surface-main signal-stage">
+        <div className="surface-heading signal-heading">
           <div>
             <span className="surface-kicker">Signals</span>
             <h1>{active.title}</h1>
@@ -505,8 +528,8 @@ function SignalsView() {
           </div>
         </div>
 
-        <article className={`signal-card ${decision ? 'is-deciding' : ''}`} key={active.id}>
-          <header className="signal-card-header">
+        <article className={`signal-workbench ${decision ? 'is-deciding' : ''}`} key={active.id}>
+          <header className="signal-workbench-header">
             <div>
               <span className={`confidence ${active.risk}`}>{active.confidence}</span>
               <span>{active.noticedAt}</span>
@@ -514,25 +537,33 @@ function SignalsView() {
             <span>{active.source}</span>
           </header>
 
-          <div className="signal-body">
-            <section className="observation-panel">
-              <h2>Noticed</h2>
+          <div className="signal-workbench-body">
+            <section className="signal-intel">
+              <h2>What CoBrain noticed</h2>
               <p>{active.observation}</p>
-              <div className="evidence-list">
-                {active.evidence.map((evidence) => (
-                  <button key={evidence} type="button">
-                    {evidence}
-                  </button>
-                ))}
+              <div className="source-table" aria-label="Evidence sources">
+                {active.evidence.map((evidence) => {
+                  const [source, ...detail] = evidence.split(': ');
+                  return (
+                    <button className="source-row" key={evidence} type="button">
+                      <span>{source}</span>
+                      <strong>{detail.join(': ') || evidence}</strong>
+                      <small>Open source</small>
+                    </button>
+                  );
+                })}
               </div>
             </section>
 
-            <section className="draft-panel">
+            <section className="decision-composer">
               <div className="draft-heading">
-                <h2>{active.kind === 'batch' ? 'Same-action batch' : 'Proposed action'}</h2>
-                <span>{active.proposedAction}</span>
+                <div>
+                  <h2>{active.kind === 'batch' ? 'Same-action batch' : 'Proposed action'}</h2>
+                  <span>{active.proposedAction}</span>
+                </div>
+                <p>Why: {active.why}</p>
               </div>
-              <p>{active.draft}</p>
+              <blockquote>{active.draft}</blockquote>
               {active.items ? (
                 <div className="batch-list" aria-label="Batch review items">
                   {active.items.map((item) => {
@@ -558,27 +589,24 @@ function SignalsView() {
                   })}
                 </div>
               ) : null}
+              <div className="action-row decision-actions">
+                <button className="text-button" onClick={() => decide('Rejected')} type="button">
+                  Reject
+                </button>
+                <button className="secondary-button" onClick={() => decide('Snoozed')} type="button">
+                  Snooze
+                </button>
+                <button className="secondary-button" onClick={() => decide('Editing')} type="button">
+                  <Icon name="edit" />
+                  Edit
+                </button>
+                <button className="primary-button" onClick={() => decide('Approved')} type="button">
+                  {active.proposedAction}
+                </button>
+              </div>
             </section>
           </div>
 
-          <footer className="signal-footer">
-            <p>Why: {active.why}</p>
-            <div className="action-row">
-              <button className="text-button" onClick={() => decide('Rejected')} type="button">
-                Reject
-              </button>
-              <button className="secondary-button" onClick={() => decide('Snoozed')} type="button">
-                Snooze
-              </button>
-              <button className="secondary-button" onClick={() => decide('Editing')} type="button">
-                <Icon name="edit" />
-                Edit
-              </button>
-              <button className="primary-button" onClick={() => decide('Approved')} type="button">
-                {active.proposedAction}
-              </button>
-            </div>
-          </footer>
           {decision ? (
             <div className="decision-overlay" aria-live="polite">
               <span>
@@ -595,7 +623,7 @@ function SignalsView() {
         </div>
       </section>
 
-      <aside className="queue-panel">
+      <aside className="queue-rail">
         <div className="queue-heading">
           <span className="surface-kicker">Waiting</span>
           <span className="live-chip">
@@ -720,23 +748,31 @@ function BrainView({
         </div>
       </section>
 
-      <section className="brain-categories">
-        {brainCategories.map((category) => (
-          <article className="brain-category" key={category.title}>
-            <header>
-              <div>
-                <h2>{category.title}</h2>
-                <p>{category.summary}</p>
-              </div>
-              <span>{category.count}</span>
-            </header>
-            <ul>
-              {category.items.map((item) => (
-                <li key={item}>{item}</li>
-              ))}
-            </ul>
-          </article>
-        ))}
+      <section className="brain-map" aria-label="Durable brain memory">
+        <div className="section-head">
+          <div>
+            <h2>Durable memory</h2>
+            <p>Readable knowledge grouped by what it changes in daily work.</p>
+          </div>
+        </div>
+        <div className="brain-memory-list">
+          {brainCategories.map((category) => (
+            <article className="brain-memory-row" key={category.title}>
+              <header>
+                <div>
+                  <h3>{category.title}</h3>
+                  <p>{category.summary}</p>
+                </div>
+                <span>{category.count}</span>
+              </header>
+              <ul>
+                {category.items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </div>
       </section>
     </div>
   );
