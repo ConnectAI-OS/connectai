@@ -19,7 +19,31 @@ export type GmailSearchTransport = {
     accessToken: string;
     threadId: string;
   }): Promise<{ ok: boolean; status: number; data: unknown }>;
+  // Incremental delta over users.history.list (M3). Returns the raw Gmail history page; a 404
+  // signals the startHistoryId is too old (history pruned), which the caller maps to a full re-sync.
+  // Optional so a transport that does not implement it (e.g. a calendar-only mock) still type-checks;
+  // the incremental path checks for it before use.
+  listHistory?(input: {
+    accessToken: string;
+    startHistoryId: string;
+    pageToken?: string;
+  }): Promise<{ ok: boolean; status: number; data: unknown }>;
+  // The mailbox's current historyId watermark, from users.getProfile (M3). After a cold-start /
+  // reconcile (date-window) read the orchestrator persists this as the cursor so the NEXT tick can
+  // take the incremental delta path. Optional: a transport without it forces a date-window-only
+  // re-sync (no incremental), which is correct but more expensive.
+  getProfileHistoryId?(input: {
+    accessToken: string;
+  }): Promise<{ ok: boolean; status: number; data: unknown }>;
 };
+
+// A read window scoped to non-sensitive date / cursor bounds (mirrors connectors-core ReadWindow,
+// kept local so this pure module does not depend on the connectors-core package). Never carries a
+// raw body / subject / address; never persisted.
+export interface GmailSearchWindow {
+  after?: Date;
+  before?: Date;
+}
 
 export type GmailSearchRepository = {
   getAccountAccessToken(args: {
@@ -32,9 +56,134 @@ export type GmailSearchRepository = {
   }): Promise<AppResult<string>>;
 };
 
-export function buildGmailConversationSearchQuery(emailAddress: string): string {
+// Gmail search uses whole-day `after:`/`before:` filters keyed on UNIX epoch SECONDS (Gmail accepts
+// `after:<epoch-seconds>`), so a date window narrows the search server-side to the requested range
+// rather than returning most-recent-N. `before:` in Gmail is exclusive of the given instant; we pass
+// the raw epoch so the bound is the caller's instant, and the per-thread lastMessageAt is the final
+// arbiter (the orchestrator and the connector both re-filter on the parsed date as a belt).
+export function buildGmailConversationSearchQuery(
+  emailAddress: string,
+  window?: GmailSearchWindow,
+): string {
   const normalized = emailAddress.trim().toLowerCase();
-  return `{from:${normalized} to:${normalized} cc:${normalized} bcc:${normalized}}`;
+  const mailbox = `{from:${normalized} to:${normalized} cc:${normalized} bcc:${normalized}}`;
+  const clauses: string[] = [mailbox];
+  if (window?.after) {
+    clauses.push(`after:${Math.floor(window.after.getTime() / 1000)}`);
+  }
+  if (window?.before) {
+    clauses.push(`before:${Math.floor(window.before.getTime() / 1000)}`);
+  }
+  return clauses.join(" ");
+}
+
+// The result of an incremental history-delta listing (M3; Gmail users.history.list mechanics, lifted
+// from the Stafr historyId discipline, WITHOUT the Pub/Sub watch/webhook path: cobrain polls,
+// ADR-5). `expired` is true when Gmail 404s the startHistoryId (history pruned), which the
+// orchestrator treats as "fall back to a bounded date-window reconcile and reset the cursor".
+export interface GmailHistoryDelta {
+  changedThreadIds: string[];
+  newHistoryId: string | null;
+  expired: boolean;
+}
+
+// List the changed thread ids since `startHistoryId` over users.history.list, following pageTokens.
+// Returns the union of threadIds touched by messagesAdded / labels changes and the latest historyId
+// watermark. A 404 (or 410) on the first page means the startHistoryId is too old: we return
+// expired=true and an empty delta so the caller falls back to a full date-window reconcile.
+//
+// PRIVACY: this returns ONLY thread ids + the opaque historyId watermark. It never reads or returns
+// a body / subject / address; those are fetched + synthesized-and-discarded downstream by the
+// thread-fetch path, exactly as the non-incremental search does.
+export async function listGmailHistoryDelta(args: {
+  accessToken: string;
+  startHistoryId: string;
+  transport: GmailSearchTransport;
+}): Promise<AppResult<GmailHistoryDelta>> {
+  if (!args.transport.listHistory) {
+    return err({
+      code: "GMAIL_HISTORY_UNSUPPORTED",
+      message: "This Gmail transport does not implement users.history.list",
+      statusHint: 501,
+    });
+  }
+
+  const changed = new Set<string>();
+  let newHistoryId: string | null = null;
+  let pageToken: string | undefined;
+  let firstPage = true;
+
+  // Bound the page walk so a pathological history never loops unbounded.
+  for (let page = 0; page < 50; page++) {
+    const response = await args.transport.listHistory({
+      accessToken: args.accessToken,
+      startHistoryId: args.startHistoryId,
+      ...(pageToken ? { pageToken } : {}),
+    });
+    // 404/410: the startHistoryId is too old (history pruned). Signal expired so the caller does a
+    // bounded date-window reconcile + cursor reset, never silently missing changes.
+    if (firstPage && (response.status === 404 || response.status === 410)) {
+      return ok({ changedThreadIds: [], newHistoryId: null, expired: true });
+    }
+    if (!response.ok) {
+      return err({
+        code: "GMAIL_HISTORY_FAILED",
+        message: `Gmail history list returned ${response.status}`,
+        statusHint: response.status === 401 ? 412 : 502,
+      });
+    }
+    firstPage = false;
+    const data =
+      response.data && typeof response.data === "object"
+        ? (response.data as Record<string, unknown>)
+        : {};
+    if (typeof data["historyId"] === "string") newHistoryId = data["historyId"];
+
+    const history = Array.isArray(data["history"]) ? data["history"] : [];
+    for (const entry of history) {
+      if (!entry || typeof entry !== "object") continue;
+      const rec = entry as Record<string, unknown>;
+      // messagesAdded / messagesDeleted / labelsAdded / labelsRemoved each carry { message: { threadId } }.
+      for (const key of ["messagesAdded", "messagesDeleted", "labelsAdded", "labelsRemoved"]) {
+        const items = Array.isArray(rec[key]) ? (rec[key] as unknown[]) : [];
+        for (const item of items) {
+          const message =
+            item && typeof item === "object"
+              ? (item as Record<string, unknown>)["message"]
+              : undefined;
+          const threadId =
+            message && typeof message === "object"
+              ? (message as Record<string, unknown>)["threadId"]
+              : undefined;
+          if (typeof threadId === "string" && threadId) changed.add(threadId);
+        }
+      }
+    }
+
+    const next = data["nextPageToken"];
+    if (typeof next === "string" && next) {
+      pageToken = next;
+    } else {
+      break;
+    }
+  }
+
+  return ok({ changedThreadIds: [...changed], newHistoryId, expired: false });
+}
+
+// The mailbox's current historyId watermark (users.getProfile). Used to seed Connection.syncCursor
+// after a cold-start / reconcile date-window read so the next tick can go incremental. Returns null
+// when the transport does not expose it or the profile carried no historyId (then the orchestrator
+// falls back to a date-window re-sync, which is correct, just more work). Never returns body/PII.
+export async function getGmailProfileHistoryId(args: {
+  accessToken: string;
+  transport: GmailSearchTransport;
+}): Promise<string | null> {
+  if (!args.transport.getProfileHistoryId) return null;
+  const response = await args.transport.getProfileHistoryId({ accessToken: args.accessToken });
+  if (!response.ok || !response.data || typeof response.data !== "object") return null;
+  const id = (response.data as Record<string, unknown>)["historyId"];
+  return typeof id === "string" && id ? id : null;
 }
 
 function headerValue(payload: unknown, name: string): string | null {
@@ -146,6 +295,12 @@ export async function searchGmailConversationsForAccount(args: {
   providerAccountId: string;
   repository: GmailSearchRepository;
   transport: GmailSearchTransport;
+  // The M3 date window. When present, the search query appends after:/before: so the provider
+  // returns only in-range threads (not most-recent-N). Omit for an unbounded mailbox search.
+  window?: GmailSearchWindow;
+  // The M3 incremental path: when present, restrict the summaries to exactly these thread ids
+  // (the changed-only delta from listGmailHistoryDelta) instead of running the mailbox search.
+  threadIds?: readonly string[];
 }): Promise<AppResult<LiveConversationSummary[]>> {
   const [accessToken, emailAddress] = await Promise.all([
     args.repository.getAccountAccessToken({
@@ -160,9 +315,22 @@ export async function searchGmailConversationsForAccount(args: {
   if (!accessToken.ok) return accessToken;
   if (!emailAddress.ok) return emailAddress;
 
+  // Incremental delta path: the caller already resolved the changed thread ids (history delta), so
+  // skip the mailbox search and resolve summaries for exactly those ids.
+  if (args.threadIds) {
+    return resolveSummariesForThreadIds({
+      threadIds: args.threadIds,
+      providerAccountId: args.providerAccountId,
+      emailAddress: emailAddress.data,
+      accessToken: accessToken.data,
+      transport: args.transport,
+      window: args.window,
+    });
+  }
+
   const response = await args.transport.searchThreads({
     accessToken: accessToken.data,
-    query: buildGmailConversationSearchQuery(emailAddress.data),
+    query: buildGmailConversationSearchQuery(emailAddress.data, args.window),
   });
   if (!response.ok) {
     return err({
@@ -205,8 +373,61 @@ export async function searchGmailConversationsForAccount(args: {
       emailAddress: emailAddress.data,
       data: threadResponse.data,
     });
-    if (summary) summaries.push(summary);
+    // Belt over the server-side after:/before: clauses: re-check the parsed lastMessageAt against
+    // the window so a thread whose newest message falls outside the range is dropped even if the
+    // coarse day-granularity Gmail filter let it through.
+    if (summary && summaryInWindow(summary, args.window)) summaries.push(summary);
   }
 
+  return ok(summaries);
+}
+
+// True when the summary's newest message falls inside the date window (or there is no window). A
+// summary with no resolvable lastMessageAt is kept (it cannot be proven outside the range).
+function summaryInWindow(
+  summary: LiveConversationSummary,
+  window?: GmailSearchWindow,
+): boolean {
+  if (!window) return true;
+  const at = summary.lastMessageAt;
+  if (!at) return true;
+  if (window.after && at.getTime() < window.after.getTime()) return false;
+  if (window.before && at.getTime() > window.before.getTime()) return false;
+  return true;
+}
+
+// Resolve summaries for an explicit set of thread ids (the incremental delta). Each id is fetched +
+// parsed exactly like the search path; the same window belt applies. A thread that 404s (deleted
+// since the delta was computed) is skipped, not fatal.
+async function resolveSummariesForThreadIds(args: {
+  threadIds: readonly string[];
+  providerAccountId: string;
+  emailAddress: string;
+  accessToken: string;
+  transport: GmailSearchTransport;
+  window?: GmailSearchWindow;
+}): Promise<AppResult<LiveConversationSummary[]>> {
+  const summaries: LiveConversationSummary[] = [];
+  for (const externalConversationId of args.threadIds) {
+    const threadResponse = await args.transport.fetchThread({
+      accessToken: args.accessToken,
+      threadId: externalConversationId,
+    });
+    if (threadResponse.status === 404) continue;
+    if (!threadResponse.ok) {
+      return err({
+        code: "GMAIL_THREAD_METADATA_FAILED",
+        message: `Gmail thread metadata fetch returned ${threadResponse.status}`,
+        statusHint: threadResponse.status === 401 ? 412 : 502,
+      });
+    }
+    const summary = parseGmailConversationSummary({
+      providerAccountId: args.providerAccountId,
+      externalConversationId,
+      emailAddress: args.emailAddress,
+      data: threadResponse.data,
+    });
+    if (summary && summaryInWindow(summary, args.window)) summaries.push(summary);
+  }
   return ok(summaries);
 }

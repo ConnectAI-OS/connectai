@@ -17,7 +17,7 @@ function stubConnector(connectorId: string, provider: string): Connector {
   };
   return {
     capabilities: () => capabilities,
-    read: async () => ok([]),
+    read: async () => ok({ records: [] }),
     act: async () => ok({ status: "SUBMITTED" }),
     healthCheck: async () => ok({ state: "HEALTHY" }),
   };

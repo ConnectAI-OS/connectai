@@ -293,6 +293,36 @@ model Connection {
 }
 
 // ---------------------------------------------------------------------------
+// M3 ConnectionSyncClaim: per-CONNECTION single-flight + fencing lease + backfill resume watermark.
+// The sync unit is a CONNECTION (a workspace may have Gmail + Calendar, each on its own
+// cursor/cadence), so single-flight is keyed on connectionId @unique (re-keyed from F8's
+// per-workspace WorkspaceLoopClaim). A sync claims the row by CAS (UPDATE ... WHERE claimedAt IS
+// NULL OR leaseExpiresAt < now()); the loser gets CONNECTION_BUSY. backfillCursor persists the
+// backward-paging position so a crash resumes mid-backfill, not from scratch. replicaId fences the
+// release (WHERE replicaId = self) so a stale-lease replica's late release never clobbers a
+// re-claim. NO raw-body column, ever (privacy section 2): this row holds only orchestration state.
+// ---------------------------------------------------------------------------
+
+model ConnectionSyncClaim {
+  id             String    @id @default(cuid())
+  connectionId   String    @unique
+  workspaceId    String
+  // The phase this claim is running (COLD_START_RECENT / BACKFILL / INCREMENTAL / RECONCILE), kept
+  // as a free string so adding a phase needs no enum migration. Non-sensitive.
+  phase          String
+  claimedAt      DateTime?
+  leaseExpiresAt DateTime?
+  // The backward-paging watermark for a resumable backfill (an opaque cursor / ISO date string).
+  backfillCursor String?
+  // The replica that currently holds the lease, for fenced release. Non-sensitive opaque id.
+  replicaId      String?
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
 // 4.5 ConnectionSession: vault reference only. No plaintext secrets, ever (SR-6).
 // ---------------------------------------------------------------------------
 
