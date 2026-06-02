@@ -15,7 +15,17 @@ function freshness(actionRequired = false): QueryAnswer["freshness"] {
     pending: false,
     asOfClock: "2026-06-02T00:00:00.000Z",
     perSource: [
-      { provider: "GMAIL", status: actionRequired ? "ACTION_REQUIRED" : "READY", lastSyncedAt: "2026-06-01T12:00:00.000Z", actionRequired },
+      {
+        provider: "GMAIL",
+        status: actionRequired ? "ACTION_REQUIRED" : "READY",
+        lastSyncedAt: "2026-06-01T12:00:00.000Z",
+        actionRequired,
+        // M6: a source in ACTION_REQUIRED is stale and carries a reconnect prompt.
+        stale: actionRequired,
+        ...(actionRequired
+          ? { reconnectPrompt: "Your Gmail connection needs to be reconnected. This answer draws on the last synced data and may be out of date." }
+          : {}),
+      },
     ],
   };
 }

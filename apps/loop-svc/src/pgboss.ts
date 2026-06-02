@@ -39,6 +39,10 @@ export const QUEUE_RAW_SWEEP = "raw.sweep";
 // brain. Both routes are idempotent (the dedupe key), so a missed / duplicated tick is harmless.
 export const QUEUE_INSIGHT_TICK = "insight.tick";
 export const QUEUE_INSIGHT_PASS = "insight.pass";
+// M6: the connection health pass. A token-refresh probe per connection that flips a
+// failed-refresh source to ACTION_REQUIRED (so its answers degrade honestly). Runs on
+// a cron cadence here, alongside (NOT a second scheduler) the M3 sync schedules.
+export const QUEUE_CONNECTION_HEALTH = "connection.health";
 
 export const ALL_QUEUES = [
   QUEUE_SYNC_TICK,
@@ -47,6 +51,7 @@ export const ALL_QUEUES = [
   QUEUE_RAW_SWEEP,
   QUEUE_INSIGHT_TICK,
   QUEUE_INSIGHT_PASS,
+  QUEUE_CONNECTION_HEALTH,
 ] as const;
 
 // Cron schedules (tunable defaults). sync.tick every 15 minutes (the re-sync cadence); raw.sweep
@@ -57,6 +62,9 @@ export const RAW_SWEEP_CRON_DEFAULT = "0 * * * *";
 // sync tick (whose chained per-connection insight.pass already covered freshly-synced workspaces).
 // Default every 15 minutes at :05 past the quarter (the sync tick is at :00). Tunable via env.
 export const INSIGHT_TICK_CRON_DEFAULT = "5,20,35,50 * * * *";
+// M6 connection.health: every 15 minutes at :10 past the quarter, offset off the
+// sync tick (:00) and the insight tick (:05) so the three cadences do not pile up.
+export const CONNECTION_HEALTH_CRON_DEFAULT = "10,25,40,55 * * * *";
 
 export function syncTickCron(): string {
   return process.env["COBRAIN_SYNC_TICK_CRON"] ?? SYNC_TICK_CRON_DEFAULT;
@@ -66,6 +74,9 @@ export function rawSweepCron(): string {
 }
 export function insightTickCron(): string {
   return process.env["COBRAIN_INSIGHT_TICK_CRON"] ?? INSIGHT_TICK_CRON_DEFAULT;
+}
+export function connectionHealthCron(): string {
+  return process.env["COBRAIN_HEALTH_PASS_CRON"] ?? CONNECTION_HEALTH_CRON_DEFAULT;
 }
 
 // Retry / backoff policy for every job (the spirit of the Stafr dispatcher exponential backoff): a
@@ -120,4 +131,6 @@ export async function registerSchedules(boss: PgBoss): Promise<void> {
   await boss.schedule(QUEUE_RAW_SWEEP, rawSweepCron());
   // M4: the insight-pass safety-net fan-out (the chained-after-sync route is the primary path).
   await boss.schedule(QUEUE_INSIGHT_TICK, insightTickCron());
+  // M6: the connection health pass (token-refresh probe -> ACTION_REQUIRED on failure).
+  await boss.schedule(QUEUE_CONNECTION_HEALTH, connectionHealthCron());
 }

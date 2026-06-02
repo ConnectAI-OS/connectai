@@ -17,8 +17,10 @@ import {
   QUEUE_SYNC_CONNECTION,
   QUEUE_SYNC_BACKFILL,
   QUEUE_RAW_SWEEP,
+  QUEUE_CONNECTION_HEALTH,
   JOB_RETRY_POLICY,
 } from "./pgboss.js";
+import { runHealthPassForAll } from "../../api/src/application/services/connections/health-pass.job.js";
 import { runSyncTick } from "./sync/tick.js";
 import {
   syncConnectionCore,
@@ -215,6 +217,17 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
         (result.alertSynthesizedLingered > 0
           ? ` (ALERT: ${result.alertSynthesizedLingered} already-synthesized lingered)`
           : ""),
+    );
+  });
+
+  // --- connection.health: the M6 token-refresh probe pass across all workspaces ---
+  boss.work<unknown>(QUEUE_CONNECTION_HEALTH, async () => {
+    const summary = await runHealthPassForAll({ client: prisma, onWarn: warn });
+    const flips = summary.results
+      .flatMap((r) => r.verdicts)
+      .filter((v) => v.dbStatusWritten === "ACTION_REQUIRED").length;
+    info(
+      `connection.health checked ${summary.workspacesChecked} workspace(s); ${flips} source(s) flagged ACTION_REQUIRED`,
     );
   });
 }

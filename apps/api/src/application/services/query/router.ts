@@ -68,6 +68,10 @@ export interface FreshnessPerSource {
   status: string;
   lastSyncedAt: string | null;
   actionRequired: boolean;
+  /** M6: true when the source is ACTION_REQUIRED (answered from last-synced data, never as current). */
+  stale: boolean;
+  /** M6: a no-PII reconnect prompt the UI surfaces when stale. Present only when stale. */
+  reconnectPrompt?: string;
 }
 
 export interface FreshnessStamp {
@@ -329,6 +333,8 @@ function toFreshnessStamp(f: Freshness): FreshnessStamp {
       status: s.status,
       lastSyncedAt: s.lastSyncedAt ? s.lastSyncedAt.toISOString() : null,
       actionRequired: s.actionRequired,
+      stale: s.stale,
+      ...(s.reconnectPrompt ? { reconnectPrompt: s.reconnectPrompt } : {}),
     })),
   };
 }

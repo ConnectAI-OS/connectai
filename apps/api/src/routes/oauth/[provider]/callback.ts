@@ -328,6 +328,22 @@ export function registerOAuthCallbackRoute(
         });
       }
 
+      // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must
+      // clear the staleness flag immediately. Freshness reads the BRAIN Connection's
+      // status (joined to this OAuth side by (workspaceId, provider) -> the
+      // ConnectorType.key, the connector id). So flip the matching brain Connection(s)
+      // back to READY here too: a prior failed health pass set them ACTION_REQUIRED,
+      // and a successful reconnect means the source is live again, so the next
+      // /query is no longer flagged stale (it does not have to wait for the next
+      // scheduled health pass). The connectorType.key is the connector id
+      // ("gmail" / "google-calendar"); a workspace without a brain Connection row yet
+      // (connected but not yet synced) is a no-op updateMany.
+      const connectorKey = provider; // OAuth provider key == ConnectorType.key
+      await prisma.connection.updateMany({
+        where: { workspaceId: auth.workspaceId, connectorType: { key: connectorKey } },
+        data: { status: "READY" },
+      });
+
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.
       clearStateCookie(reply);

@@ -69,6 +69,14 @@ export interface FactToPersist extends ExtractedFact {
 export interface EpisodeToPersist {
   readonly externalId: string;
   readonly provider: string;
+  /**
+   * The connector read `kind` for the source record (e.g. "email.thread" /
+   * "calendar.event"). The sink maps it to the durable Episode.kind enum
+   * (EMAIL_THREAD / CALENDAR_EVENT). Optional + additive: when omitted the sink
+   * defaults to EMAIL_THREAD (the pre-M6 behavior), so existing callers are
+   * unchanged. This is what makes ONE pipeline serve two sources.
+   */
+  readonly recordKind?: string;
   readonly breadcrumb: LakeRecord["breadcrumb"];
   readonly occurredAt: Date | null;
   readonly participantsHash?: string;
@@ -148,7 +156,11 @@ export function parseExtractedFacts(finalText: string): ExtractedFact[] {
  * statement. Two runs that extract the same statement for the same thread
  * collide on this key (the persist sink upserts on it).
  */
-export function deriveFactKey(externalId: string, statement: string): string {
+export function deriveFactKey(
+  externalId: string,
+  statement: string,
+  connectorId = "gmail",
+): string {
   const normalized = statement.trim().toLowerCase();
   // Tiny FNV-1a hash; collisions across distinct statements are vanishingly
   // unlikely at MVP volume and a collision merely de-dupes, never corrupts.
@@ -158,7 +170,10 @@ export function deriveFactKey(externalId: string, statement: string): string {
     hash = Math.imul(hash, 0x01000193);
   }
   const suffix = (hash >>> 0).toString(36);
-  return `gmail:${externalId}:${suffix}`;
+  // The connectorId namespaces the key so a Gmail thread and a Calendar event can
+  // never collide on the same externalId across sources (one ingest pipeline, two
+  // sources). Defaults to "gmail" so existing keys / tests are unchanged.
+  return `${connectorId}:${externalId}:${suffix}`;
 }
 
 /**
@@ -350,6 +365,7 @@ export async function ingestGmailBrain(args: {
       const { episodeId } = await args.sinks.persistEpisode({
         externalId: record.breadcrumb.externalId,
         provider: record.breadcrumb.provider,
+        recordKind: record.kind,
         breadcrumb: record.breadcrumb,
         occurredAt: record.occurredAt,
         ...(record.participantsHash ? { participantsHash: record.participantsHash } : {}),
@@ -424,7 +440,7 @@ export async function ingestGmailBrain(args: {
           for (const fact of facts) {
             const result = await args.sinks.persistFact({
               ...fact,
-              factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement),
+              factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement, record.connectorId),
               breadcrumb: record.breadcrumb,
               occurredAt: record.occurredAt,
               // valid-time = the episode's event time when known (so out-of-order
