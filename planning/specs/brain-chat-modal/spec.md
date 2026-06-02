@@ -170,4 +170,3 @@ The modal should cover these visible states:
 - The modal closes with Escape and the close button.
 - The prototype remains visually consistent with the existing app shell in dark and light themes.
 - Frontend lint, typecheck, and build pass after implementation.
-

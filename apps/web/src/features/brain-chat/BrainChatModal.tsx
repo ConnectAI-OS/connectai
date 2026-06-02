@@ -42,7 +42,31 @@ function makeAssistantMessage(answer: BrainChatAnswer): BrainChatMessage {
   };
 }
 
-function SourceList({ answer }: { answer: BrainChatAnswer }) {
+function CloseIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="co-icon"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    >
+      <path d="M6 6l12 12" />
+      <path d="M18 6 6 18" />
+    </svg>
+  );
+}
+
+function SourceList({
+  answer,
+  setSourceNotice,
+}: {
+  answer: BrainChatAnswer;
+  setSourceNotice: (notice: string) => void;
+}) {
   if (answer.sources.length === 0) {
     return <p className="brain-chat-empty-note">No grounded sources available.</p>;
   }
@@ -50,17 +74,26 @@ function SourceList({ answer }: { answer: BrainChatAnswer }) {
   return (
     <div className="brain-chat-sources">
       {answer.sources.map((source) => (
-        <button
-          aria-label={`${source.provider}: ${source.label}. ${source.freshness}`}
+        <article
           className={source.stale ? 'is-stale' : ''}
           key={source.id}
-          type="button"
         >
           <span>{source.provider}</span>
           <strong>{source.label}</strong>
           <small>{source.freshness}</small>
           <em>{source.detail}</em>
-        </button>
+          {source.stale ? (
+            <button
+              className="brain-chat-reconnect"
+              onClick={() =>
+                setSourceNotice(`${source.provider} reconnect staged for review. No connection changed.`)
+              }
+              type="button"
+            >
+              Reconnect source
+            </button>
+          ) : null}
+        </article>
       ))}
     </div>
   );
@@ -98,10 +131,12 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
   const [isThinking, setIsThinking] = useState(false);
   const [activeThreadId, setActiveThreadId] = useState<string | null>(null);
   const [selectedAction, setSelectedAction] = useState<string | null>(null);
-  const [lastSubmittedPrompt, setLastSubmittedPrompt] = useState('');
+  const [sourceNotice, setSourceNotice] = useState<string | null>(null);
   const modalRef = useRef<HTMLElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const pendingAnswerTimeoutRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
+  const handledInitialPromptRef = useRef('');
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const titleId = useId();
   const descriptionId = useId();
@@ -115,6 +150,22 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
         }),
     [messages],
   );
+  const selectedActionDetail = useMemo(() => {
+    if (!latestAnswer || !selectedAction) return null;
+
+    return latestAnswer.answer.actions.find((action) => action.id === selectedAction) ?? null;
+  }, [latestAnswer, selectedAction]);
+
+  function clearPendingAnswer(resetThinking = true) {
+    if (pendingAnswerTimeoutRef.current) {
+      window.clearTimeout(pendingAnswerTimeoutRef.current);
+      pendingAnswerTimeoutRef.current = null;
+    }
+
+    if (resetThinking) {
+      setIsThinking(false);
+    }
+  }
 
   useEffect(() => {
     if (!isOpen) return;
@@ -130,14 +181,23 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
   useEffect(() => {
     if (isOpen) return;
 
-    setLastSubmittedPrompt('');
+    clearPendingAnswer();
+    handledInitialPromptRef.current = '';
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || !initialPrompt.trim() || initialPrompt === lastSubmittedPrompt) return;
+    return () => clearPendingAnswer(false);
+  }, []);
 
-    submitPrompt(initialPrompt);
-  }, [initialPrompt, isOpen, lastSubmittedPrompt]);
+  useEffect(() => {
+    const trimmedInitialPrompt = initialPrompt.trim();
+    if (!isOpen || !trimmedInitialPrompt || trimmedInitialPrompt === handledInitialPromptRef.current) {
+      return;
+    }
+
+    handledInitialPromptRef.current = trimmedInitialPrompt;
+    submitPrompt(trimmedInitialPrompt);
+  }, [initialPrompt, isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -177,28 +237,31 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
   }, [isOpen, onClose]);
 
   function loadThread(thread: BrainChatThread) {
+    clearPendingAnswer();
     setActiveThreadId(thread.id);
     setSelectedAction(null);
-    setLastSubmittedPrompt(thread.prompt);
+    setSourceNotice(null);
     setMessages([makeUserMessage(thread.prompt), makeAssistantMessage(thread.answer)]);
   }
 
   function submitPrompt(prompt: string) {
     const trimmedPrompt = prompt.trim();
-    if (!trimmedPrompt || isThinking) return;
+    if (!trimmedPrompt) return;
 
+    clearPendingAnswer();
     setComposer('');
     setActiveThreadId(null);
     setSelectedAction(null);
-    setLastSubmittedPrompt(trimmedPrompt);
+    setSourceNotice(null);
     setMessages((currentMessages) => [...currentMessages, makeUserMessage(trimmedPrompt)]);
     setIsThinking(true);
 
-    window.setTimeout(() => {
+    pendingAnswerTimeoutRef.current = window.setTimeout(() => {
       setMessages((currentMessages) => [
         ...currentMessages,
         makeAssistantMessage(selectBrainChatAnswer(trimmedPrompt)),
       ]);
+      pendingAnswerTimeoutRef.current = null;
       setIsThinking(false);
     }, 520);
   }
@@ -222,7 +285,7 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
           </div>
           <div className="brain-chat-status" id={descriptionId}>
             <span>Northwind Studio</span>
-            <small>Gmail and Calendar fresh, Slack stale</small>
+            <small>Fixture prototype, sample brain data, no live sync</small>
           </div>
           <button
             aria-label="Close Brain Chat"
@@ -231,7 +294,7 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
             ref={closeButtonRef}
             type="button"
           >
-            x
+            <CloseIcon />
           </button>
         </header>
 
@@ -255,7 +318,7 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
             {messages.length === 0 ? (
               <div className="brain-chat-empty">
                 <h3>Ask what changed, what is stale, or what the company knows.</h3>
-                <p>CoBrain will answer from mocked company memory in this prototype.</p>
+                <p>CoBrain will answer from fixture-backed company memory in this prototype.</p>
               </div>
             ) : null}
 
@@ -268,7 +331,7 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
 
             {isThinking ? (
               <div className="brain-chat-thinking">
-                Checking Brain freshness and source coverage.
+                Checking sample Brain coverage.
               </div>
             ) : null}
           </main>
@@ -277,21 +340,22 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
             {latestAnswer ? (
               <>
                 <div className="brain-chat-answer-card">
-                  <span className="surface-kicker">Answer state</span>
+                  <span className="surface-kicker">Fixture answer</span>
                   <h3>{latestAnswer.answer.title}</h3>
                   <p>{latestAnswer.answer.freshness}</p>
                   <small>{latestAnswer.answer.coverage}</small>
                   {latestAnswer.answer.warning ? <strong>{latestAnswer.answer.warning}</strong> : null}
                 </div>
-                <SourceList answer={latestAnswer.answer} />
+                <SourceList answer={latestAnswer.answer} setSourceNotice={setSourceNotice} />
+                {sourceNotice ? <p className="brain-chat-source-notice">{sourceNotice}</p> : null}
                 <ActionList
                   actions={latestAnswer.answer.actions}
                   selectedAction={selectedAction}
                   setSelectedAction={setSelectedAction}
                 />
-                {selectedAction ? (
+                {selectedActionDetail ? (
                   <p className="brain-chat-selected-action">
-                    Proposed action selected for review. Nothing has executed.
+                    {selectedActionDetail.label} staged for review. Nothing has executed.
                   </p>
                 ) : null}
               </>

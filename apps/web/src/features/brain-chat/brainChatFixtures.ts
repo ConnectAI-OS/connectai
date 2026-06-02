@@ -40,35 +40,49 @@ const sharedSources: Record<string, BrainChatSource> = {
     label: 'Dana at Sequoia thread',
     provider: 'Gmail',
     detail: 'Data room follow-up and May metrics request.',
-    freshness: 'Synced 4 min ago',
+    freshness: 'Sample sync: 4 min ago',
   },
   gmailLeads: {
     id: 'gmail-leads',
     label: 'Launch lead follow-ups',
     provider: 'Gmail',
     detail: 'Arcadia, Northstar, and Morrow Labs stalled after pricing and scheduling asks.',
-    freshness: 'Synced 4 min ago',
+    freshness: 'Sample sync: 4 min ago',
+  },
+  gmailAcme: {
+    id: 'gmail-acme',
+    label: 'Acme contract thread',
+    provider: 'Gmail',
+    detail: 'Acme asked for implementation timing, renewal terms, and support coverage.',
+    freshness: 'Sample sync: 12 min ago',
+  },
+  gmailFrustration: {
+    id: 'gmail-frustration',
+    label: 'Delivery concern threads',
+    provider: 'Gmail',
+    detail: 'Two customers used urgent language around delivery timing and onboarding gaps.',
+    freshness: 'Sample sync: 9 min ago',
   },
   calendarMaya: {
     id: 'calendar-maya',
     label: 'Maya 1:1 cadence',
     provider: 'Calendar',
     detail: 'Recurring founder check-in moved twice this week and is missing from Friday.',
-    freshness: 'Synced 4 min ago',
+    freshness: 'Sample sync: 4 min ago',
   },
   brainPolicy: {
     id: 'brain-policy',
     label: 'Discount policy',
     provider: 'Brain',
     detail: 'Annual discounts over 15 percent require founder approval.',
-    freshness: 'Confirmed today',
+    freshness: 'Sample policy: confirmed today',
   },
   slackSales: {
     id: 'slack-sales',
     label: 'Sales channel',
     provider: 'Slack',
     detail: 'Launch lead discussion and buyer objections.',
-    freshness: 'Session expired yesterday',
+    freshness: 'Sample state: session expired yesterday',
     stale: true,
   },
   granolaReview: {
@@ -76,7 +90,7 @@ const sharedSources: Record<string, BrainChatSource> = {
     label: 'April customer review',
     provider: 'Granola',
     detail: 'Transcript notes about onboarding, delivery concerns, and open commitments.',
-    freshness: 'Synced 18 min ago',
+    freshness: 'Sample sync: 18 min ago',
   },
 };
 
@@ -87,8 +101,8 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
     intent: 'changed',
     answer:
       "Three things moved this week: Dana asked for refreshed raise materials twice, Maya's recurring check-in fell off Friday, and two launch leads went quiet after pricing questions. The highest-leverage move is to clear the investor reply first, then restore the Maya 1:1 before Friday.",
-    freshness: 'Answered as of 2:14 PM',
-    coverage: 'Covers Gmail, Calendar, Granola, and the approved Brain. Slack is stale.',
+    freshness: 'Fixture answer, sample as of 2:14 PM',
+    coverage: 'Sample coverage: Gmail, Calendar, Granola, and the approved Brain. Slack is stale.',
     sources: [
       sharedSources.gmailInvestor,
       sharedSources.calendarMaya,
@@ -104,13 +118,13 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
       },
       {
         id: 'schedule-maya',
-        label: 'Restore Maya 1:1',
-        detail: 'Create a Friday calendar hold and note that the time can move.',
+        label: 'Stage Maya hold draft',
+        detail: 'Prepare a Friday calendar hold for review. Nothing is created.',
         kind: 'calendar',
       },
       {
         id: 'turn-into-signal',
-        label: 'Turn into Signal',
+        label: 'Stage Signal',
         detail: 'Stage the two highest-risk changes for owner review.',
         kind: 'signal',
       },
@@ -123,8 +137,8 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
     intent: 'semantic',
     answer:
       'Arcadia, Northstar, and Morrow Labs are the quiet launch leads. Arcadia asked for pricing and has not replied in four days. Northstar came through a warm intro and went silent after the first reply. Morrow Labs requested a Tuesday slot and never confirmed.',
-    freshness: 'Answered as of 2:14 PM',
-    coverage: 'Recent 30-day Gmail window plus approved lead summaries.',
+    freshness: 'Fixture answer, sample as of 2:14 PM',
+    coverage: 'Sample coverage: recent 30-day Gmail window plus approved lead summaries.',
     sources: [sharedSources.gmailLeads, sharedSources.slackSales],
     actions: [
       {
@@ -135,8 +149,8 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
       },
       {
         id: 'show-threads',
-        label: 'Show source threads',
-        detail: 'Open the cited lead threads in the answer panel.',
+        label: 'Review source threads',
+        detail: 'Inspect the cited lead threads in the answer panel.',
         kind: 'search',
       },
     ],
@@ -148,13 +162,13 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
     intent: 'policy',
     answer:
       'The current discount policy is that annual discounts over 15 percent require founder approval. Standard annual discounts up to 15 percent can be offered when the customer commits to an annual term.',
-    freshness: 'Policy confirmed today',
-    coverage: 'Authoritative Brain policy, with supporting sales threads available.',
+    freshness: 'Fixture policy, sample confirmed today',
+    coverage: 'Sample coverage: authoritative Brain policy, with supporting sales threads available.',
     sources: [sharedSources.brainPolicy],
     actions: [
       {
         id: 'copy-policy',
-        label: 'Use in reply',
+        label: 'Draft reply wording',
         detail: 'Prepare a short policy-safe wording for a pricing email.',
         kind: 'draft',
       },
@@ -172,14 +186,14 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
     intent: 'history',
     answer:
       'Maya has asked to keep Friday reviews consistent, and the check-in moved twice this week. The useful prep is to cover hiring blockers, the April customer review follow-up, and whether the recurring time should move permanently.',
-    freshness: 'Answered as of 2:14 PM',
-    coverage: 'Calendar and Granola are current. Gmail coverage is the recent 30-day window.',
+    freshness: 'Fixture answer, sample as of 2:14 PM',
+    coverage: 'Sample coverage: Calendar and Granola are current. Gmail is a recent 30-day window.',
     sources: [sharedSources.calendarMaya, sharedSources.granolaReview],
     actions: [
       {
         id: 'create-prep-block',
-        label: 'Create prep block',
-        detail: 'Draft a 15-minute calendar prep block before the 1:1.',
+        label: 'Draft prep block',
+        detail: 'Prepare a 15-minute calendar prep block for review. Nothing is created.',
         kind: 'calendar',
       },
       {
@@ -196,8 +210,8 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
     intent: 'cross-source',
     answer:
       'The stuck investor thread is Dana at Sequoia. She asked about the refreshed data room twice, and there is no later outbound reply in the connected Gmail window. Calendar also has a partner update block Thursday, so the reply should go before that meeting.',
-    freshness: 'Answered as of 2:14 PM',
-    coverage: 'Gmail and Calendar are current. Full raise history is still represented by summaries.',
+    freshness: 'Fixture answer, sample as of 2:14 PM',
+    coverage: 'Sample coverage: Gmail and Calendar are current. Full raise history uses summaries.',
     sources: [sharedSources.gmailInvestor, sharedSources.calendarMaya],
     actions: [
       {
@@ -208,9 +222,57 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
       },
       {
         id: 'find-raise-gaps',
-        label: 'Find raise gaps',
+        label: 'Search raise gaps',
         detail: 'Look for other investor threads waiting on founder action.',
         kind: 'search',
+      },
+    ],
+  },
+  acmeLatest: {
+    id: 'acme-latest',
+    title: 'Latest with Acme',
+    intent: 'cross-source',
+    answer:
+      'Acme is waiting on implementation timing and support coverage. The last sample thread shows they are still interested, but the next useful move is a short reply that confirms rollout timing and offers a technical follow-up.',
+    freshness: 'Fixture answer, sample as of 2:14 PM',
+    coverage: 'Sample coverage: Gmail contract thread plus Brain account summary.',
+    sources: [sharedSources.gmailAcme, sharedSources.brainPolicy],
+    actions: [
+      {
+        id: 'draft-acme-reply',
+        label: 'Draft Acme reply',
+        detail: 'Prepare a response about rollout timing and support coverage.',
+        kind: 'draft',
+      },
+      {
+        id: 'review-acme-history',
+        label: 'Review Acme history',
+        detail: 'Open the sample account history inside this modal.',
+        kind: 'review',
+      },
+    ],
+  },
+  frustratedCustomers: {
+    id: 'frustrated-customers',
+    title: 'Customer frustration threads',
+    intent: 'semantic',
+    answer:
+      'The sample brain finds two delivery concern threads and one onboarding gap. The pattern is not churn yet, but the language is urgent enough to review before the next customer update.',
+    freshness: 'Fixture answer, sample as of 2:14 PM',
+    coverage: 'Sample coverage: recent Gmail window and Granola customer review.',
+    sources: [sharedSources.gmailFrustration, sharedSources.granolaReview],
+    actions: [
+      {
+        id: 'summarize-frustration',
+        label: 'Summarize concerns',
+        detail: 'Prepare a short brief of the customer concerns for review.',
+        kind: 'review',
+      },
+      {
+        id: 'stage-customer-signal',
+        label: 'Stage customer Signal',
+        detail: 'Stage the delivery concern pattern as a read-only Signal.',
+        kind: 'signal',
       },
     ],
   },
@@ -220,7 +282,7 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
     intent: 'decline',
     answer:
       'I cannot reconstruct that far back from the current mock brain. The prototype only has recent-window fixtures, so it should decline instead of pretending to know the answer.',
-    freshness: 'No grounded answer',
+    freshness: 'No grounded fixture answer',
     coverage: 'The requested period is outside the mocked coverage window.',
     sources: [],
     actions: [
@@ -232,6 +294,25 @@ export const brainChatAnswers: Record<string, BrainChatAnswer> = {
       },
     ],
     warning: 'Coverage-limited answer.',
+  },
+  noGroundingDecline: {
+    id: 'no-grounding-decline',
+    title: 'No grounded fixture',
+    intent: 'decline',
+    answer:
+      'I do not have a grounded fixture for that question. This prototype should decline rather than return a confident unrelated answer.',
+    freshness: 'No grounded fixture answer',
+    coverage: 'Try Acme, Maya, investor threads, quiet leads, discount policy, or customer frustration.',
+    sources: [],
+    actions: [
+      {
+        id: 'try-suggested-query',
+        label: 'Try suggested query',
+        detail: 'Ask one of the fixture-backed example questions.',
+        kind: 'search',
+      },
+    ],
+    warning: 'No matching fixture.',
   },
 };
 
@@ -279,9 +360,24 @@ export function selectBrainChatAnswer(prompt: string): BrainChatAnswer {
   if (
     normalizedPrompt.includes('three months') ||
     normalizedPrompt.includes('last year') ||
-    normalizedPrompt.includes('january')
+    normalizedPrompt.includes('january') ||
+    normalizedPrompt.includes('as of')
   ) {
     return brainChatAnswers.coverageDecline;
+  }
+
+  if (normalizedPrompt.includes('acme') || normalizedPrompt.includes('latest')) {
+    return brainChatAnswers.acmeLatest;
+  }
+
+  if (
+    normalizedPrompt.includes('frustrated') ||
+    normalizedPrompt.includes('complained') ||
+    normalizedPrompt.includes('complaint') ||
+    normalizedPrompt.includes('churn') ||
+    normalizedPrompt.includes('delivery')
+  ) {
+    return brainChatAnswers.frustratedCustomers;
   }
 
   if (normalizedPrompt.includes('discount') || normalizedPrompt.includes('policy')) {
@@ -308,5 +404,9 @@ export function selectBrainChatAnswer(prompt: string): BrainChatAnswer {
     return brainChatAnswers.investorStuck;
   }
 
-  return brainChatAnswers.changedThisWeek;
+  if (normalizedPrompt.includes('changed') || normalizedPrompt.includes('this week')) {
+    return brainChatAnswers.changedThisWeek;
+  }
+
+  return brainChatAnswers.noGroundingDecline;
 }
