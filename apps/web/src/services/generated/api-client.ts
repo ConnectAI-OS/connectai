@@ -24,3 +24,29 @@ export async function getWorkspace(params: { id: string }, options: ApiCallOptio
   });
 }
 
+export async function createSession(body: { "idToken": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/session`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function signout(options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/signout`, {
+    method: "POST",
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function decideProposal(params: { id: string }, body: { "decision": "APPROVE" | "EDIT" | "REJECT"; "editedPayload"?: unknown; }, options: ApiCallOptions = {}): Promise<ApiTypes.ProposalDecision> {
+  return apiRequest<ApiTypes.ProposalDecision>(`/proposals/${params.id}/decision`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+

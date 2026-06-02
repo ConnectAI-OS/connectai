@@ -97,6 +97,39 @@
         "required": [
           "ok"
         ]
+      },
+      "ProposalDecision": {
+        "type": "object",
+        "properties": {
+          "proposedActionId": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "EDITED",
+              "REJECTED",
+              "EXECUTED"
+            ]
+          },
+          "ledgerEntryId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "noop": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "proposedActionId",
+          "state",
+          "ledgerEntryId",
+          "noop"
+        ]
       }
     },
     "parameters": {}
@@ -289,6 +322,97 @@
                     "ok",
                     "data"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/proposals/{id}/decision": {
+      "post": {
+        "operationId": "decideProposal",
+        "tags": [
+          "proposals"
+        ],
+        "summary": "Approve, edit, or reject a proposed action",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVE",
+                      "EDIT",
+                      "REJECT"
+                    ]
+                  },
+                  "editedPayload": {}
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decision recorded (and act executed on approve/edit)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ProposalDecision"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Proposal rejected / cross-tenant denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such proposal in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }
