@@ -257,21 +257,6 @@ export default function MarketingPage() {
         },
       });
 
-      gsap.fromTo(
-        ".marketing-cta-network",
-        { opacity: 0.42, filter: "saturate(0.7)" },
-        {
-          opacity: 1,
-          filter: "saturate(1.25)",
-          duration: 0.8,
-          ease: "power3.out",
-          scrollTrigger: {
-            trigger: ".marketing-pricing",
-            start: "top 78%",
-          },
-        },
-      );
-
       gsap.utils.toArray<HTMLElement>(".marketing-motion-card").forEach((card) => {
         gsap.fromTo(
           card,
@@ -633,23 +618,45 @@ export default function MarketingPage() {
                 Request early access
               </a>
             </div>
-            <div className="marketing-cta-network" aria-hidden="true">
-              <svg viewBox="0 0 560 480" fill="none">
-                <path className="network-line line-a" d="M111 102 C 180 125, 221 170, 281 230" />
-                <path className="network-line line-b" d="M440 82 C 384 145, 345 184, 281 230" />
-                <path className="network-line line-c" d="M492 300 C 410 290, 340 258, 281 230" />
-                <path className="network-line line-d" d="M280 388 C 276 328, 278 284, 281 230" />
-                <path className="network-line line-e" d="M88 325 C 166 305, 226 272, 281 230" />
-              </svg>
-              <span className="network-node node-sources">Sources</span>
-              <span className="network-node node-signals">Signals</span>
-              <span className="network-node node-founder">Owner approval</span>
-              <span className="network-node node-ledger">Ledger</span>
-              <span className="network-node node-learning">Learning diff</span>
-              <span className="network-core">
-                <img src={darkMark} alt="" />
-                <strong>Brain</strong>
-              </span>
+            <div className="marketing-access-path" aria-label="Early access path">
+              <div className="marketing-access-path-head">
+                <span>What happens next</span>
+                <strong>Start with one owner-level loop.</strong>
+              </div>
+              <ol className="marketing-access-steps">
+                <li className="marketing-access-step" data-tone="scope">
+                  <span>01</span>
+                  <div>
+                    <h3>Scope the routine decision</h3>
+                    <p>Pick one follow-up, approval, handoff, or exception that still costs owner attention.</p>
+                  </div>
+                </li>
+                <li className="marketing-access-step" data-tone="connect">
+                  <span>02</span>
+                  <div>
+                    <h3>Connect the working context</h3>
+                    <p>Email, calendar, notes, and documents become the source material for the first Brain pass.</p>
+                  </div>
+                </li>
+                <li className="marketing-access-step" data-tone="signal">
+                  <span>03</span>
+                  <div>
+                    <h3>Approve the first Signal</h3>
+                    <p>You see the action, evidence, consequence, and proposed learning before anything leaves.</p>
+                  </div>
+                </li>
+                <li className="marketing-access-step" data-tone="price">
+                  <span>04</span>
+                  <div>
+                    <h3>Price from hours removed</h3>
+                    <p>The package follows real owner-hours saved, not the number of seats watching a dashboard.</p>
+                  </div>
+                </li>
+              </ol>
+              <div className="marketing-access-proof">
+                <span>First cohort</span>
+                <strong>Hands-on setup, real work, and owner approval before automation.</strong>
+              </div>
             </div>
           </div>
         </div>
