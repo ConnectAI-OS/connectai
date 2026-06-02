@@ -353,22 +353,22 @@ export default function MarketingPage() {
             <div className="marketing-ingest-label">Context</div>
             <svg className="marketing-ingest-lines" viewBox="0 0 560 520" fill="none" aria-hidden="true">
               <defs>
-                <linearGradient id="contextPath" x1="136" y1="120" x2="356" y2="238" gradientUnits="userSpaceOnUse">
+                <linearGradient id="contextPath" x1="96" y1="84" x2="280" y2="268" gradientUnits="userSpaceOnUse">
                   <stop stopColor="#7fd0b6" stopOpacity="0.16" />
                   <stop offset="0.62" stopColor="#7fd0b6" stopOpacity="0.72" />
                   <stop offset="1" stopColor="#f3f1e8" stopOpacity="0.5" />
                 </linearGradient>
-                <linearGradient id="decisionPath" x1="370" y1="282" x2="458" y2="398" gradientUnits="userSpaceOnUse">
+                <linearGradient id="decisionPath" x1="280" y1="314" x2="280" y2="410" gradientUnits="userSpaceOnUse">
                   <stop stopColor="#7fd0b6" stopOpacity="0.8" />
                   <stop offset="1" stopColor="#e0b860" stopOpacity="0.9" />
                 </linearGradient>
               </defs>
-              <path className="flow-path path-email" d="M96 112 C 170 132, 254 184, 336 238" />
-              <path className="flow-path path-calendar" d="M204 84 C 240 128, 302 190, 342 246" />
-              <path className="flow-path path-slack" d="M310 72 C 316 128, 334 196, 348 252" />
-              <path className="flow-path path-granola" d="M396 84 C 384 132, 362 200, 350 260" />
-              <path className="flow-path path-drive" d="M470 112 C 418 140, 382 204, 350 268" />
-              <path className="flow-path path-signal" d="M374 314 C 396 346, 424 372, 448 398" />
+              <path className="flow-path path-email" d="M96 112 C 146 132, 218 186, 272 238" />
+              <path className="flow-path path-calendar" d="M204 84 C 222 128, 250 190, 276 246" />
+              <path className="flow-path path-slack" d="M310 72 C 304 126, 292 196, 282 252" />
+              <path className="flow-path path-granola" d="M396 84 C 364 128, 316 198, 286 260" />
+              <path className="flow-path path-drive" d="M470 112 C 414 142, 340 204, 292 268" />
+              <path className="flow-path path-signal" d="M284 314 C 282 346, 282 374, 282 408" />
             </svg>
             <div className="marketing-source-map" aria-hidden="true">
               <span className="source-node source-email">

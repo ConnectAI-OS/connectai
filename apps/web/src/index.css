@@ -1528,8 +1528,8 @@ button:disabled {
   border-radius: 24px;
   background:
     linear-gradient(135deg, rgba(243, 241, 232, 0.055), transparent 38%),
-    radial-gradient(ellipse at 60% 42%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 15rem),
-    radial-gradient(ellipse at 82% 14%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 15rem),
+    radial-gradient(ellipse at 50% 43%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 15rem),
+    radial-gradient(ellipse at 72% 14%, color-mix(in srgb, var(--gold) 14%, transparent), transparent 15rem),
     color-mix(in srgb, var(--panel) 88%, transparent);
   overflow: hidden;
   box-shadow:
@@ -1539,10 +1539,10 @@ button:disabled {
 
 .marketing-brain-visual::before {
   position: absolute;
-  top: 46px;
-  right: 42px;
-  bottom: 128px;
-  left: 178px;
+  top: 48px;
+  right: 92px;
+  bottom: 122px;
+  left: 92px;
   z-index: 0;
   border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
   border-radius: 46% 54% 48% 52%;
@@ -1550,7 +1550,7 @@ button:disabled {
     inset 0 0 48px rgba(127, 208, 182, 0.08),
     0 0 70px rgba(127, 208, 182, 0.08);
   opacity: 0.82;
-  transform: rotate(-7deg);
+  transform: rotate(-3deg);
   content: "";
 }
 
@@ -1563,7 +1563,7 @@ button:disabled {
     linear-gradient(rgba(243, 241, 232, 0.045) 1px, transparent 1px),
     linear-gradient(90deg, rgba(243, 241, 232, 0.035) 1px, transparent 1px);
   background-size: 54px 54px;
-  mask-image: radial-gradient(ellipse at 63% 42%, #000 0, #000 38%, transparent 72%);
+  mask-image: radial-gradient(ellipse at 50% 42%, #000 0, #000 40%, transparent 72%);
   opacity: 0.5;
   content: "";
 }
@@ -1743,10 +1743,10 @@ button:disabled {
 
 .marketing-brain-core {
   position: absolute;
-  top: 51%;
-  left: 65%;
-  z-index: 2;
-  width: min(246px, 50%);
+  top: 49%;
+  left: 50%;
+  z-index: 3;
+  width: min(258px, 54%);
   aspect-ratio: 1.28;
   text-align: center;
   transform: translate(-50%, -50%);
@@ -1856,24 +1856,25 @@ button:disabled {
 
 .marketing-decision-card {
   position: absolute;
-  bottom: 22px;
+  bottom: 18px;
   left: 50%;
-  z-index: 4;
+  z-index: 6;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr);
-  width: min(388px, calc(100% - 40px));
-  gap: 10px;
+  grid-template-columns: 32px minmax(0, 1fr);
+  width: min(434px, calc(100% - 36px));
+  gap: 12px;
   align-items: center;
-  padding: 10px 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  border-radius: 18px;
+  min-height: 84px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--gold) 26%, var(--accent));
+  border-radius: 16px;
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--accent) 15%, transparent), color-mix(in srgb, var(--gold) 10%, transparent)),
-    color-mix(in srgb, var(--panel) 74%, transparent);
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--gold) 14%, transparent)),
+    color-mix(in srgb, var(--panel) 82%, transparent);
   box-shadow:
-    0 0 0 1px rgba(243, 241, 232, 0.035) inset,
-    0 18px 46px rgba(0, 0, 0, 0.25),
-    0 0 34px rgba(127, 208, 182, 0.15);
+    0 0 0 1px rgba(243, 241, 232, 0.055) inset,
+    0 22px 58px rgba(0, 0, 0, 0.3),
+    0 0 44px rgba(127, 208, 182, 0.18);
   overflow: hidden;
   transform: translateX(-50%);
 }
@@ -1892,8 +1893,8 @@ button:disabled {
 .marketing-decision-card svg {
   position: relative;
   z-index: 1;
-  width: 18px;
-  height: 18px;
+  width: 22px;
+  height: 22px;
   color: var(--gold);
   filter: drop-shadow(0 0 12px rgba(224, 184, 96, 0.36));
 }
@@ -1910,7 +1911,7 @@ button:disabled {
   display: inline-flex;
   color: var(--accent-ink);
   font-family: var(--font-mono);
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -1921,7 +1922,7 @@ button:disabled {
   z-index: 1;
   margin: 3px 0 0;
   color: var(--fg-strong);
-  font-size: 14px;
+  font-size: 16px;
   font-weight: 700;
   line-height: 1.1;
 }
@@ -1931,7 +1932,7 @@ button:disabled {
   z-index: 1;
   margin: 4px 0 0;
   color: rgba(243, 241, 232, 0.66);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.3;
 }
 
@@ -3058,32 +3059,32 @@ button:disabled {
   }
 
   .source-email {
-    top: 66px;
-    left: 24px;
+    top: 72px;
+    left: 7%;
   }
 
   .source-calendar {
-    top: 48px;
-    left: 96px;
+    top: 52px;
+    left: 25%;
     right: auto;
   }
 
   .source-slack {
-    top: 58px;
-    left: 166px;
+    top: 44px;
+    left: calc(50% - 23px);
     right: auto;
   }
 
   .source-granola {
-    top: 48px;
-    right: auto;
+    top: 52px;
+    right: 25%;
     bottom: auto;
-    left: 236px;
+    left: auto;
   }
 
   .source-drive {
-    top: 76px;
-    right: 20px;
+    top: 72px;
+    right: 7%;
     bottom: auto;
     left: auto;
   }
@@ -3097,8 +3098,18 @@ button:disabled {
   .marketing-decision-card {
     bottom: 16px;
     left: 50%;
-    width: min(330px, calc(100% - 32px));
-    padding: 10px 12px;
+    grid-template-columns: 28px minmax(0, 1fr);
+    width: min(350px, calc(100% - 28px));
+    min-height: 78px;
+    padding: 12px 13px;
+  }
+
+  .marketing-decision-card h2 {
+    font-size: 15px;
+  }
+
+  .marketing-decision-card p {
+    font-size: 11px;
   }
 
   .network-node {
