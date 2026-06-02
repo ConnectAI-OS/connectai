@@ -2143,13 +2143,9 @@ button:disabled {
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  transition:
-    flex var(--dur-slow) var(--ease-out),
-    background var(--dur-base) var(--ease-out);
 }
 
-.marketing-product-card.large {
-  flex: 1.35 1 0;
+.marketing-product-card:first-child {
   min-height: 0;
   background:
     radial-gradient(circle at 86% 16%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 18rem),
@@ -2170,30 +2166,6 @@ button:disabled {
 
 .marketing-product-card:last-child {
   border-right: 0;
-}
-
-.marketing-product-card.large:hover,
-.marketing-product-card.large:focus-within {
-  flex: 1.85 1 0;
-  background:
-    radial-gradient(circle at 86% 16%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 18rem),
-    color-mix(in srgb, var(--panel) 30%, transparent);
-}
-
-.marketing-product-card:nth-child(2):hover,
-.marketing-product-card:nth-child(2):focus-within {
-  flex: 1.85 1 0;
-  background:
-    radial-gradient(circle at 78% 18%, color-mix(in srgb, var(--gold) 20%, transparent), transparent 16rem),
-    color-mix(in srgb, var(--panel) 30%, transparent);
-}
-
-.marketing-product-card:nth-child(3):hover,
-.marketing-product-card:nth-child(3):focus-within {
-  flex: 1.85 1 0;
-  background:
-    radial-gradient(circle at 78% 18%, color-mix(in srgb, var(--slate) 22%, transparent), transparent 16rem),
-    color-mix(in srgb, var(--panel) 30%, transparent);
 }
 
 .marketing-product-card span {
@@ -2585,7 +2557,6 @@ button:disabled {
 
 @media (hover: hover) and (pointer: fine) {
   .marketing-thesis-card,
-  .marketing-product-card,
   .marketing-learning-step,
   .marketing-trust-card {
     transition:
@@ -2685,8 +2656,7 @@ button:disabled {
     padding-block: 18px;
   }
 
-  .marketing-product-card,
-  .marketing-product-card.large {
+  .marketing-product-card {
     flex: 1 1 auto;
   }
 

@@ -577,20 +577,20 @@ export default function MarketingPage() {
       <section className="marketing-band" id="product">
         <div className="marketing-wrap marketing-product-grid">
           <div className="marketing-product-stack">
-            <article className="marketing-product-card large marketing-motion-card">
+            <article className="marketing-product-card">
               <span>Signals</span>
-              <h3>One proposed external action in focus.</h3>
+              <h3>One proposed action in focus.</h3>
               <p>
                 Evidence, draft, rationale, and owner controls are visible
                 without forcing a founder to manage a backlog.
               </p>
             </article>
-            <article className="marketing-product-card marketing-motion-card">
+            <article className="marketing-product-card">
               <span>Brain</span>
               <h3>Learning waits for judgment.</h3>
               <p>Accept or deny proposed changes before they become durable memory.</p>
             </article>
-            <article className="marketing-product-card marketing-motion-card">
+            <article className="marketing-product-card">
               <span>Ledger</span>
               <h3>Trust stays inspectable.</h3>
               <p>Every action, outcome, and brain mutation has a founder-readable trail.</p>
