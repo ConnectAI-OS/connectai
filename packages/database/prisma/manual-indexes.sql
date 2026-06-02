@@ -36,6 +36,17 @@ CREATE UNIQUE INDEX IF NOT EXISTS "brainfact_one_open_interval_per_key"
   ON "BrainFact" ("workspaceId", "factKey")
   WHERE "validTo" IS NULL;
 
+-- Bi-temporal invariant for entities (M1): at most ONE CURRENT (non-superseded)
+-- DerivedEntity row per (workspaceId, entityKey). supersededAt IS NULL marks the
+-- current row; the partial unique index is the HARD backstop behind the
+-- close-first append-and-supersede in brain-sinks.ts persistEntity, so a bug that
+-- tries to leave two open rows for one entityKey becomes a DB error, not a silent
+-- fork. Mirrors brainfact_one_open_interval_per_key. Prisma cannot model a partial
+-- unique index, so it lives here (reasserted by db:migrate).
+CREATE UNIQUE INDEX IF NOT EXISTS "derivedentity_one_current_per_key"
+  ON "DerivedEntity" ("workspaceId", "entityKey")
+  WHERE "supersededAt" IS NULL;
+
 -- SR-9 append-only ledger guard. CREATE OR REPLACE the function, then drop and
 -- recreate the trigger so this block is fully re-runnable.
 CREATE OR REPLACE FUNCTION cobrain_action_ledger_append_only() RETURNS trigger AS $$

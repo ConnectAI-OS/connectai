@@ -71,6 +71,20 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
       return { episodeId: created.id };
     });
 
+  // Narrow adapter (FIX-9): the EpisodeRawStore interface is a deliberate SUBSET
+  // of the Prisma episodeRaw delegate (narrower arg shapes + a {id} create
+  // result). Rather than a `prisma as unknown as EpisodeRawStore` double cast that
+  // hides any future drift, we adapt the three methods we use explicitly: each
+  // forwards to the real delegate, so a signature change on the Prisma side
+  // surfaces here as a type error instead of being masked.
+  const episodeRawStore: EpisodeRawStore = {
+    episodeRaw: {
+      create: (createArgs) => prisma.episodeRaw.create({ ...createArgs, select: { id: true } }),
+      updateMany: (updateArgs) => prisma.episodeRaw.updateMany(updateArgs),
+      deleteMany: (deleteArgs) => prisma.episodeRaw.deleteMany(deleteArgs),
+    },
+  };
+
   const withRawBuffer = <T>(
     args: { episodeId: string; objectRef: string },
     fn: () => Promise<T>,
@@ -78,7 +92,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
     runWithWorkspace(workspaceId, () =>
       withEpisodeRawBuffer(
         {
-          store: prisma as unknown as EpisodeRawStore,
+          store: episodeRawStore,
           workspaceId,
           episodeId: args.episodeId,
           objectRef: args.objectRef,
@@ -86,6 +100,30 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         fn,
       ),
     );
+
+  const clearEpisodeChunks: BrainPersistSinks["clearEpisodeChunks"] = (args) =>
+    runWithWorkspace(workspaceId, async () => {
+      // Embedding.chunkId FK is ON DELETE RESTRICT (see the init migration), so a
+      // bare Chunk delete with an existing Embedding would fail. Delete the
+      // Embedding rows for this episode's chunks FIRST, then the chunks. Both are
+      // workspace-scoped so the $extends tenancy backstop is satisfied. Run inside
+      // a transaction so a re-ingest never half-clears (chunks gone, embeddings
+      // orphaned, or vice versa).
+      await prisma.$transaction(async (tx) => {
+        const priorChunks = await tx.chunk.findMany({
+          where: { workspaceId, episodeId: args.episodeId },
+          select: { id: true },
+        });
+        if (priorChunks.length === 0) return;
+        const chunkIds = priorChunks.map((c) => c.id);
+        await tx.embedding.deleteMany({
+          where: { workspaceId, chunkId: { in: chunkIds } },
+        });
+        await tx.chunk.deleteMany({
+          where: { workspaceId, episodeId: args.episodeId },
+        });
+      });
+    });
 
   const persistChunk: BrainPersistSinks["persistChunk"] = (chunk) =>
     runWithWorkspace(workspaceId, async () => {
@@ -114,111 +152,156 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
 
   const persistEntity: BrainPersistSinks["persistEntity"] = (entity) =>
     runWithWorkspace(workspaceId, async () => {
-      // Append-and-supersede on entityKey: close the prior current row, link new.
-      const prior = await prisma.derivedEntity.findFirst({
-        where: { workspaceId, entityKey: entity.entityKey, supersededAt: null },
-        orderBy: { createdAt: "desc" },
-        select: { id: true, kind: true, attributes: true },
-      });
       const kind = DerivedEntityKind[entity.kind];
-      // Skip a no-op re-resolution (same kind + same attributes) to avoid churn.
-      if (
-        prior &&
-        prior.kind === kind &&
-        JSON.stringify(prior.attributes) === JSON.stringify(entity.attributes)
-      ) {
-        // Still ensure a co-occurrence edge exists for this episode (idempotent).
-        return;
-      }
-      const created = await prisma.derivedEntity.create({
-        data: {
-          workspaceId,
-          entityKey: entity.entityKey,
-          kind,
-          attributes: entity.attributes as Prisma.InputJsonValue,
-          status: BrainStatus.APPROVED,
-          breadcrumb: entity.breadcrumb,
-          ...(prior ? { supersedesId: prior.id } : {}),
-        },
-        select: { id: true },
-      });
-      if (prior) {
-        await prisma.derivedEntity.updateMany({
-          where: { id: prior.id, workspaceId },
-          data: { supersededAt: new Date() },
+      // Append-and-supersede on entityKey: close the prior current row FIRST, then
+      // create the new one, mirroring supersedeFact's close-first ordering. The
+      // close + create run in a single transaction (FIX-4) so a mid-op crash can
+      // never leave two supersededAt:null rows for one entityKey (the partial
+      // unique index derivedentity_one_current_per_key is the HARD backstop).
+      await prisma.$transaction(async (tx) => {
+        const prior = await tx.derivedEntity.findFirst({
+          where: { workspaceId, entityKey: entity.entityKey, supersededAt: null },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, kind: true, attributes: true },
         });
-      }
-      // A self-edge of kind PARTICIPATES marks the entity's co-occurrence in this
-      // episode unit. (The richer subject/predicate/object edge is a TASK-4
-      // fast-follow; M1 ships the simple EntityEdge.) Idempotent-ish: one per pair.
-      const existingEdge = await prisma.entityEdge.findFirst({
-        where: { workspaceId, fromEntityId: created.id, toEntityId: created.id, kind: "PARTICIPATES" },
-        select: { id: true },
-      });
-      if (!existingEdge) {
-        await prisma.entityEdge.create({
+        // No-op re-resolution (same kind + same attributes): nothing changed, so
+        // leave the current row open and write no new row (avoids churn). The
+        // co-occurrence edge already exists from the run that first created it.
+        if (
+          prior &&
+          prior.kind === kind &&
+          JSON.stringify(prior.attributes) === JSON.stringify(entity.attributes)
+        ) {
+          return;
+        }
+        // Close the prior open row FIRST so the partial unique index never sees
+        // two open rows for the key, even momentarily within the transaction.
+        if (prior) {
+          await tx.derivedEntity.updateMany({
+            where: { id: prior.id, workspaceId },
+            data: { supersededAt: new Date() },
+          });
+        }
+        const created = await tx.derivedEntity.create({
           data: {
             workspaceId,
-            fromEntityId: created.id,
-            toEntityId: created.id,
-            kind: "PARTICIPATES",
+            entityKey: entity.entityKey,
+            kind,
+            attributes: entity.attributes as Prisma.InputJsonValue,
+            status: BrainStatus.APPROVED,
+            breadcrumb: entity.breadcrumb,
+            ...(prior ? { supersedesId: prior.id } : {}),
           },
+          select: { id: true },
         });
-      }
+        // A self-edge of kind PARTICIPATES marks the entity's co-occurrence in this
+        // episode unit. (The richer subject/predicate/object edge is a TASK-4
+        // fast-follow; M1 ships the simple EntityEdge.) One per (entity, kind).
+        const existingEdge = await tx.entityEdge.findFirst({
+          where: { workspaceId, fromEntityId: created.id, toEntityId: created.id, kind: "PARTICIPATES" },
+          select: { id: true },
+        });
+        if (!existingEdge) {
+          await tx.entityEdge.create({
+            data: {
+              workspaceId,
+              fromEntityId: created.id,
+              toEntityId: created.id,
+              kind: "PARTICIPATES",
+            },
+          });
+        }
+      });
     });
 
   const persistFact: BrainPersistSinks["persistFact"] = (fact) =>
     runWithWorkspace(workspaceId, async () => {
-      const effects: SupersedeFactEffects = {
-        findOpenFact: async (ws, factKey) => {
-          const row = await prisma.brainFact.findFirst({
-            where: { workspaceId: ws, factKey, validTo: null },
-            orderBy: { validFrom: "desc" },
-            select: { id: true, validFrom: true, statement: true },
-          });
-          return row ? { id: row.id, validFrom: row.validFrom, statement: row.statement } : null;
-        },
-        closeOpenFact: async (factId, validTo) => {
-          // updateMany with (id, workspaceId): id is unique so it targets one row,
-          // and carrying workspaceId satisfies the tenancy $extends backstop.
-          await prisma.brainFact.updateMany({
-            where: { id: factId, workspaceId },
-            data: { validTo },
-          });
-        },
-        insertFact: async (insert) => {
-          const created = await prisma.brainFact.create({
-            data: {
-              workspaceId: insert.workspaceId,
-              factKey: insert.factKey,
-              kind: BrainFactKind[insert.kind],
-              statement: insert.statement,
-              confidence: insert.confidence,
-              validFrom: insert.validFrom,
-              validTo: insert.validTo,
-              status: BrainStatus.APPROVED,
-              breadcrumb: insert.breadcrumb,
-              ...(insert.episodeId ? { episodeId: insert.episodeId } : {}),
-              ...(insert.supersedesId ? { supersedesId: insert.supersedesId } : {}),
-            },
-            select: { id: true },
-          });
-          return created.id;
-        },
-      };
-      const outcome = await supersedeFact(
-        {
-          workspaceId,
-          factKey: fact.factKey,
-          statement: fact.statement,
-          kind: fact.kind,
-          confidence: fact.confidence,
-          validFrom: fact.validFrom,
-          breadcrumb: fact.breadcrumb,
-          episodeId: fact.episodeId,
-        },
-        effects,
-      );
+      // The close + insert (and the backfill next-interval lookup) run in a SINGLE
+      // interactive transaction (FIX-4) so a crash between the close and the
+      // insert cannot leave a factKey with ZERO open intervals, and concurrent
+      // ingests serialize on the row rather than hard-failing the partial unique
+      // index brainfact_one_open_interval_per_key. The tx client carries the same
+      // $extends tenancy backstop, and we stay inside runWithWorkspace.
+      const outcome = await prisma.$transaction(async (tx) => {
+        const effects: SupersedeFactEffects = {
+          findOpenFact: async (ws, factKey) => {
+            const row = await tx.brainFact.findFirst({
+              where: { workspaceId: ws, factKey, validTo: null },
+              orderBy: { validFrom: "desc" },
+              select: { id: true, validFrom: true, statement: true },
+            });
+            return row ? { id: row.id, validFrom: row.validFrom, statement: row.statement } : null;
+          },
+          findNextValidFromAfter: async (ws, factKey, after) => {
+            // Smallest validFrom strictly greater than `after`, across closed AND
+            // open rows: the start of the next interval (bounds a backfill that
+            // lands in a gap so out-of-order backfills never overlap).
+            const row = await tx.brainFact.findFirst({
+              where: { workspaceId: ws, factKey, validFrom: { gt: after } },
+              orderBy: { validFrom: "asc" },
+              select: { validFrom: true },
+            });
+            return row ? row.validFrom : null;
+          },
+          findCoveringClosedInterval: async (ws, factKey, at) => {
+            // The CLOSED interval with validFrom <= at < validTo (a backfill landing
+            // inside it splits it). validTo not null excludes the open row.
+            const row = await tx.brainFact.findFirst({
+              where: {
+                workspaceId: ws,
+                factKey,
+                validFrom: { lte: at },
+                validTo: { gt: at },
+              },
+              orderBy: { validFrom: "desc" },
+              select: { id: true, validFrom: true, validTo: true },
+            });
+            return row && row.validTo
+              ? { id: row.id, validFrom: row.validFrom, validTo: row.validTo }
+              : null;
+          },
+          setFactValidTo: async (factId, validTo) => {
+            // updateMany with (id, workspaceId): id is unique so it targets one row,
+            // and carrying workspaceId satisfies the tenancy $extends backstop.
+            await tx.brainFact.updateMany({
+              where: { id: factId, workspaceId },
+              data: { validTo },
+            });
+          },
+          insertFact: async (insert) => {
+            const created = await tx.brainFact.create({
+              data: {
+                workspaceId: insert.workspaceId,
+                factKey: insert.factKey,
+                kind: BrainFactKind[insert.kind],
+                statement: insert.statement,
+                confidence: insert.confidence,
+                validFrom: insert.validFrom,
+                validTo: insert.validTo,
+                status: BrainStatus.APPROVED,
+                breadcrumb: insert.breadcrumb,
+                ...(insert.episodeId ? { episodeId: insert.episodeId } : {}),
+                ...(insert.supersedesId ? { supersedesId: insert.supersedesId } : {}),
+              },
+              select: { id: true },
+            });
+            return created.id;
+          },
+        };
+        return supersedeFact(
+          {
+            workspaceId,
+            factKey: fact.factKey,
+            statement: fact.statement,
+            kind: fact.kind,
+            confidence: fact.confidence,
+            validFrom: fact.validFrom,
+            breadcrumb: fact.breadcrumb,
+            episodeId: fact.episodeId,
+          },
+          effects,
+        );
+      });
       return { written: outcome.kind !== "NOOP_DUPLICATE" };
     });
 
@@ -251,5 +334,13 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
       });
     });
 
-  return { persistEpisode, withRawBuffer, persistChunk, persistEntity, persistFact, persistSummary };
+  return {
+    persistEpisode,
+    withRawBuffer,
+    clearEpisodeChunks,
+    persistChunk,
+    persistEntity,
+    persistFact,
+    persistSummary,
+  };
 }

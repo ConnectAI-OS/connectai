@@ -1,8 +1,16 @@
 // embed: cobrain's EMBEDDING chokepoint. The ONE legal entry point for every
 // embedding call in the brain. A sibling of dispatchLLMCall (the text
-// chokepoint): same provider-routing + budget + audit + timeout + fail-closed
-// envelope, but a DISTINCT provider endpoint (Ollama /api/embeddings, NOT
-// /api/chat; a managed embeddings endpoint in prod, NOT messages.create).
+// chokepoint): it shares MOST of dispatchLLMCall's envelope (provider-routing +
+// budget gate + audit + hard timeout + fail-closed) over a DISTINCT provider
+// endpoint (Ollama /api/embeddings, NOT /api/chat; a managed embeddings endpoint
+// in prod, NOT messages.create).
+//
+// NOT FULL ENVELOPE PARITY at MVP-0: the overload / circuit-breaker that
+// dispatch-llm.ts wires is deliberately NOT part of the embed envelope yet,
+// because only the local Ollama embed path is wired at M1 (the prod embed runner
+// is not live until M7). When the prod embed runner lands, wire the overload
+// circuit into the ANTHROPIC arm below (see the TODO(M7) there) so embed reaches
+// the same resilience parity as the text chokepoint.
 //
 // ---------------------------------------------------------------------------
 // NO SDK IMPORT HERE (chokepoint cleanliness). The Ollama embed path uses
@@ -195,6 +203,10 @@ const productionEmbedRunner: EmbedRunner = async (params) => {
     case "OLLAMA":
       return ollamaEmbedRunner(params);
     case "ANTHROPIC":
+      // TODO(M7): when the prod embed runner is wired to a live managed endpoint,
+      // wire the overload / circuit-breaker (the dispatch-llm.ts resilience
+      // envelope) into this arm so embed reaches full parity with the text
+      // chokepoint. At MVP-0 only the Ollama path is live, so this fails closed.
       return prodEmbedRunner(params);
     default: {
       const _exhaustive: never = params.entry.provider;

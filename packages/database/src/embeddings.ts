@@ -64,8 +64,10 @@ export async function insertEmbedding(
   const id = args.id ?? cuidish();
   // ON CONFLICT (chunkId) so a re-ingest of the same chunk replaces the vector
   // rather than failing the unique constraint. The workspaceId is part of the
-  // written row; the conflict target is the chunk's unique key.
-  await client.$executeRaw`
+  // written row; the conflict target is the chunk's unique key. The UPDATE branch
+  // is WHERE-scoped to the workspace, so a conflict on a chunkId owned by a
+  // DIFFERENT workspace updates 0 rows (and inserts 0, the conflict suppressed it).
+  const affected = await client.$executeRaw`
     INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
     VALUES (${id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${args.model}, now())
     ON CONFLICT ("chunkId") DO UPDATE
@@ -73,6 +75,17 @@ export async function insertEmbedding(
           "model" = EXCLUDED."model"
     WHERE "Embedding"."workspaceId" = ${args.workspaceId}
   `;
+  // Loud failure (FIX-7): a 0-row upsert means the conflicting chunk's embedding
+  // belongs to another workspace (the WHERE-scoped UPDATE matched nothing and the
+  // INSERT was suppressed by the conflict). Silently no-op'ing would drop a vector
+  // and corrupt dense retrieval, so fail closed with a precise message.
+  if (affected === 0) {
+    throw new Error(
+      `insertEmbedding: upsert affected 0 rows for chunkId=${args.chunkId} in ` +
+        `workspaceId=${args.workspaceId}. The chunk's existing embedding is owned by a ` +
+        `different workspace (the workspace-scoped ON CONFLICT UPDATE matched no row).`,
+    );
+  }
 }
 
 export interface SemanticNeighbor {

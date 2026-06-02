@@ -28,7 +28,32 @@ function makeStore() {
         .sort((a, b) => b.validFrom.getTime() - a.validFrom.getTime())[0];
       return open ? { id: open.id, validFrom: open.validFrom, statement: open.statement } : null;
     },
-    closeOpenFact: async (factId, validTo) => {
+    findNextValidFromAfter: async (ws, factKey, after): Promise<Date | null> => {
+      // Smallest validFrom strictly greater than `after`, across closed AND open rows.
+      const next = rows
+        .filter(
+          (r) => r.workspaceId === ws && r.factKey === factKey && r.validFrom.getTime() > after.getTime(),
+        )
+        .sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime())[0];
+      return next ? next.validFrom : null;
+    },
+    findCoveringClosedInterval: async (ws, factKey, at) => {
+      // The closed interval with validFrom <= at < validTo (open row has null validTo).
+      const covering = rows
+        .filter(
+          (r) =>
+            r.workspaceId === ws &&
+            r.factKey === factKey &&
+            r.validTo !== null &&
+            r.validFrom.getTime() <= at.getTime() &&
+            (r.validTo as Date).getTime() > at.getTime(),
+        )
+        .sort((a, b) => b.validFrom.getTime() - a.validFrom.getTime())[0];
+      return covering && covering.validTo
+        ? { id: covering.id, validFrom: covering.validFrom, validTo: covering.validTo }
+        : null;
+    },
+    setFactValidTo: async (factId, validTo) => {
       const row = rows.find((r) => r.id === factId);
       if (row) (row as { validTo: Date | null }).validTo = validTo;
     },
@@ -109,5 +134,52 @@ describe("supersedeFact (interval-splitting)", () => {
     expect(open[0].statement).toBe("v2");
     const backfilled = rows.find((r) => r.statement === "v1");
     expect(backfilled?.validTo?.toISOString()).toBe(new Date("2026-02-01").toISOString());
+  });
+
+  it("two out-of-order backfills produce NON-overlapping closed intervals (FIX-5)", async () => {
+    // Insert order: open@100, backfill@10, backfill@50. Expected NON-overlapping
+    // intervals (validFrom, validTo):
+    //   [10, 50)   closed  (the @50 backfill SPLIT the [10,100) interval)
+    //   [50, 100)  closed  (bounded by the open @100's start)
+    //   [100, null) open
+    // The old behavior produced the OVERLAPPING [10,100) and [50,100).
+    const { rows, effects } = makeStore();
+    const at10 = new Date("2026-01-10T00:00:00Z");
+    const at50 = new Date("2026-01-20T00:00:00Z");
+    const at100 = new Date("2026-02-01T00:00:00Z");
+
+    const o = await supersedeFact(input("open@100", at100), effects); // INSERTED_OPEN
+    const b1 = await supersedeFact(input("backfill@10", at10), effects); // BACKFILLED_CLOSED -> [10,100)
+    const b2 = await supersedeFact(input("backfill@50", at50), effects); // BACKFILLED_CLOSED -> splits [10,100)
+
+    expect(o.kind).toBe("INSERTED_OPEN");
+    expect(b1.kind).toBe("BACKFILLED_CLOSED");
+    expect(b2.kind).toBe("BACKFILLED_CLOSED");
+    expect(rows).toHaveLength(3);
+
+    // Exactly one open interval: the @100 row.
+    expect(openRows(rows)).toHaveLength(1);
+    expect(openRows(rows)[0].statement).toBe("open@100");
+
+    const r10 = rows.find((r) => r.statement === "backfill@10")!;
+    const r50 = rows.find((r) => r.statement === "backfill@50")!;
+    const r100 = rows.find((r) => r.statement === "open@100")!;
+
+    // @10 was inserted into a gap (only [100,null) existed) -> [10,100). When @50
+    // landed INSIDE [10,100), it SPLIT it: @10 trimmed to end at 50, @50 = [50,100).
+    expect(r10.validFrom.toISOString()).toBe(at10.toISOString());
+    expect(r10.validTo?.toISOString()).toBe(at50.toISOString());
+    expect(r50.validFrom.toISOString()).toBe(at50.toISOString());
+    expect(r50.validTo?.toISOString()).toBe(at100.toISOString());
+    expect(r100.validTo).toBeNull();
+
+    // NON-OVERLAP invariant: sort closed intervals by validFrom; each ends at or
+    // before the next one's start.
+    const closed = rows
+      .filter((r) => r.validTo !== null)
+      .sort((a, b) => a.validFrom.getTime() - b.validFrom.getTime());
+    for (let i = 0; i < closed.length - 1; i++) {
+      expect((closed[i].validTo as Date).getTime()).toBeLessThanOrEqual(closed[i + 1].validFrom.getTime());
+    }
   });
 });

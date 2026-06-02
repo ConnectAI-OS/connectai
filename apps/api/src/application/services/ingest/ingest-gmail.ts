@@ -264,6 +264,14 @@ export interface BrainPersistSinks {
     args: { episodeId: string; objectRef: string },
     fn: () => Promise<T>,
   ) => Promise<T>;
+  /**
+   * Delete the prior derived Chunk (and the cascaded Embedding) rows for an
+   * episode before re-deriving, so a re-ingest replaces chunks cleanly instead of
+   * accumulating duplicate Chunk+Embedding rows (each persistChunk mints a fresh
+   * chunkId, so insertEmbedding's ON CONFLICT(chunkId) would never fire on a
+   * re-run). Called ONCE per episode before the chunk loop.
+   */
+  clearEpisodeChunks: (args: { episodeId: string }) => Promise<void>;
   /** Persist a derived chunk + its embedding vector. Returns the chunk id. */
   persistChunk: (chunk: ChunkWithEmbedding & { episodeId: string }) => Promise<{ chunkId: string }>;
   /** Persist (append-and-supersede) a resolved entity + its co-occurrence edge. */
@@ -285,6 +293,8 @@ export interface BrainIngestSummary {
   readonly factsExtracted: number;
   readonly factsWritten: number;
   readonly summariesWritten: number;
+  /** Records whose derive stage threw and were skipped (logged via onWarn, no-PII). */
+  readonly recordsSkipped: number;
 }
 
 /**
@@ -316,104 +326,126 @@ export async function ingestGmailBrain(args: {
   let factsExtracted = 0;
   let factsWritten = 0;
   let summariesWritten = 0;
+  let recordsSkipped = 0;
 
   for (const record of read.data) {
-    // Episode first (durable anchor; chunks/facts/summaries FK to it).
-    const { episodeId } = await args.sinks.persistEpisode({
-      externalId: record.breadcrumb.externalId,
-      provider: record.breadcrumb.provider,
-      breadcrumb: record.breadcrumb,
-      occurredAt: record.occurredAt,
-      ...(record.participantsHash ? { participantsHash: record.participantsHash } : {}),
-    });
-    episodesWritten++;
-
-    // The objectRef is a NON-SENSITIVE lifecycle marker (breadcrumb ref), never
-    // a raw body. The raw payload was already discarded at the connector boundary.
-    const objectRef = record.breadcrumb.permalink ?? `${record.breadcrumb.provider}:${record.breadcrumb.externalId}`;
-
-    await args.sinks.withRawBuffer({ episodeId, objectRef }, async () => {
-      // --- Chunks + embeddings (over derived text only) ---
-      const chunks = synthesizeChunks(record.derived);
-      for (const chunk of chunks) {
-        const embedded = await args.embed({
-          workspaceId: args.workspaceId,
-          texts: [chunk.derivedText],
-        });
-        if (!embedded.ok) {
-          onWarn(
-            `embed failed for chunk ${chunk.ordinal} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
-          );
-          continue;
-        }
-        const vector = embedded.data.vectors[0];
-        if (!vector) {
-          onWarn(`embed returned no vector for chunk ${chunk.ordinal} of ${record.breadcrumb.externalId}`);
-          continue;
-        }
-        await args.sinks.persistChunk({
-          ...chunk,
-          breadcrumb: record.breadcrumb,
-          vector,
-          embeddingModel: embedded.data.model,
-          episodeId,
-        });
-        chunksWritten++;
-        embeddingsWritten++;
-      }
-
-      // --- Entity resolution (from the opaque participantsHash) ---
-      const entity = await resolveEntities({
-        workspaceId: args.workspaceId,
-        record,
-        dispatch: args.dispatch,
-        onWarn,
+    // PER-RECORD FAILURE ISOLATION: any throw from a sink (a DB error, a
+    // constraint violation, etc.) is caught here so one bad thread does not abort
+    // the whole run. We log a NO-PII warn (the breadcrumb provider/externalId
+    // only, never raw content), count the skip, and continue to the next record.
+    // The withRawBuffer finally still drops that record's EpisodeRaw buffer.
+    try {
+      // Episode first (durable anchor; chunks/facts/summaries FK to it).
+      const { episodeId } = await args.sinks.persistEpisode({
+        externalId: record.breadcrumb.externalId,
+        provider: record.breadcrumb.provider,
+        breadcrumb: record.breadcrumb,
+        occurredAt: record.occurredAt,
+        ...(record.participantsHash ? { participantsHash: record.participantsHash } : {}),
       });
-      if (entity) {
-        await args.sinks.persistEntity({ ...entity, episodeId });
-        entitiesWritten++;
-      }
+      episodesWritten++;
 
-      // --- Bi-temporal facts (interval-splitting supersession) ---
-      const llm = await args.dispatch({
-        workspaceId: args.workspaceId,
-        system: INGEST_SYSTEM_PROMPT,
-        messages: [{ role: "user", content: buildUserMessage(record.derived) }],
-        kind: "synthesis",
-        maxTokens: 768,
-      });
-      if (llm.ok) {
-        const facts = parseExtractedFacts(llm.data.finalText);
-        factsExtracted += facts.length;
-        for (const fact of facts) {
-          const result = await args.sinks.persistFact({
-            ...fact,
-            factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement),
+      // The objectRef is a NON-SENSITIVE lifecycle marker (breadcrumb ref), never
+      // a raw body. The raw payload was already discarded at the connector boundary.
+      const objectRef = record.breadcrumb.permalink ?? `${record.breadcrumb.provider}:${record.breadcrumb.externalId}`;
+
+      await args.sinks.withRawBuffer({ episodeId, objectRef }, async () => {
+        // --- Chunks + embeddings (over derived text only) ---
+        // Clear the prior derived chunks (and cascaded embeddings) for this episode
+        // FIRST, so a re-ingest replaces them cleanly instead of accumulating
+        // duplicate Chunk+Embedding rows (each persistChunk mints a fresh chunkId).
+        await args.sinks.clearEpisodeChunks({ episodeId });
+        const chunks = synthesizeChunks(record.derived);
+        let chunkIndex = 0;
+        for (const chunk of chunks) {
+          const ordinal = chunkIndex++;
+          const embedded = await args.embed({
+            workspaceId: args.workspaceId,
+            texts: [chunk.derivedText],
+          });
+          if (!embedded.ok) {
+            onWarn(
+              `embed failed for chunk ${ordinal} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
+            );
+            continue;
+          }
+          const vector = embedded.data.vectors[0];
+          if (!vector) {
+            onWarn(`embed returned no vector for chunk ${ordinal} of ${record.breadcrumb.externalId}`);
+            continue;
+          }
+          await args.sinks.persistChunk({
+            ...chunk,
             breadcrumb: record.breadcrumb,
-            occurredAt: record.occurredAt,
-            // valid-time = the episode's event time when known (so out-of-order
-            // backfill orders by event time, not ingest time), else the run floor.
-            validFrom: record.occurredAt ?? validFrom,
+            vector,
+            embeddingModel: embedded.data.model,
             episodeId,
           });
-          if (result.written) factsWritten++;
+          chunksWritten++;
+          embeddingsWritten++;
         }
-      } else {
-        onWarn(
-          `fact extraction failed for thread ${record.breadcrumb.externalId}: ${llm.error.code}: ${llm.error.message}`,
-        );
-      }
 
-      // --- Summary (granularity EPISODE) ---
-      const summary = await synthesizeSummary({
-        workspaceId: args.workspaceId,
-        record,
-        dispatch: args.dispatch,
-        onWarn,
+        // --- Entity resolution (from the opaque participantsHash) ---
+        const entity = await resolveEntities({
+          workspaceId: args.workspaceId,
+          record,
+          dispatch: args.dispatch,
+          onWarn,
+        });
+        if (entity) {
+          await args.sinks.persistEntity({ ...entity, episodeId });
+          entitiesWritten++;
+        }
+
+        // --- Bi-temporal facts (interval-splitting supersession) ---
+        const llm = await args.dispatch({
+          workspaceId: args.workspaceId,
+          system: INGEST_SYSTEM_PROMPT,
+          messages: [{ role: "user", content: buildUserMessage(record.derived) }],
+          kind: "synthesis",
+          maxTokens: 768,
+        });
+        if (llm.ok) {
+          const facts = parseExtractedFacts(llm.data.finalText);
+          factsExtracted += facts.length;
+          for (const fact of facts) {
+            const result = await args.sinks.persistFact({
+              ...fact,
+              factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement),
+              breadcrumb: record.breadcrumb,
+              occurredAt: record.occurredAt,
+              // valid-time = the episode's event time when known (so out-of-order
+              // backfill orders by event time, not ingest time), else the run floor.
+              validFrom: record.occurredAt ?? validFrom,
+              episodeId,
+            });
+            if (result.written) factsWritten++;
+          }
+        } else {
+          onWarn(
+            `fact extraction failed for thread ${record.breadcrumb.externalId}: ${llm.error.code}: ${llm.error.message}`,
+          );
+        }
+
+        // --- Summary (granularity EPISODE) ---
+        const summary = await synthesizeSummary({
+          workspaceId: args.workspaceId,
+          record,
+          dispatch: args.dispatch,
+          onWarn,
+        });
+        await args.sinks.persistSummary({ ...summary, episodeId });
+        summariesWritten++;
       });
-      await args.sinks.persistSummary({ ...summary, episodeId });
-      summariesWritten++;
-    });
+    } catch (e) {
+      // NO-PII: only the breadcrumb provider/externalId + the error message reach
+      // the log. Never the derived text, never a raw body.
+      recordsSkipped++;
+      onWarn(
+        `derive stage failed for thread ${record.breadcrumb.provider}:${record.breadcrumb.externalId}; skipping record: ${(e as Error).message}`,
+      );
+      continue;
+    }
   }
 
   return ok({
@@ -425,5 +457,6 @@ export async function ingestGmailBrain(args: {
     factsExtracted,
     factsWritten,
     summariesWritten,
+    recordsSkipped,
   });
 }

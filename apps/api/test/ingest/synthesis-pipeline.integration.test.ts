@@ -239,16 +239,32 @@ describe("M1 synthesis pipeline (integration)", () => {
   });
 
   it("re-ingesting an UPDATED thread supersedes (closes prior open interval), not duplicates", async () => {
-    // Same thread (thread-1) but an updated derived summary -> the SAME factKey is
-    // derived from the SAME statement, so a changed statement supersedes. To force
-    // a supersession on a stable factKey we re-ingest with the SAME statement text
-    // but a later validFrom via a later occurredAt; the fact-key is content-derived,
-    // so we instead change the statement and assert one open interval per key holds.
+    // Same thread (thread-1), re-ingested. The dispatched fact STATEMENT is held
+    // CONSTANT across both ingests (the stub returns the same statement text), so
+    // deriveFactKey produces the SAME factKey both times. The only thing that
+    // differs is the episode's occurredAt: the second ingest carries a LATER
+    // occurredAt (2026-06-01 > 2026-05-20), which becomes a LATER validFrom and so
+    // forces the supersession (the prior open interval closes at the new validFrom,
+    // the new row opens). The updated `derived` summary below only changes the
+    // chunk/summary text, not the factKey.
     const derived = "The renewal terms were revised; the customer now renews at a higher tier.";
     const record = fixtureRecord("thread-1", derived, new Date("2026-06-01T10:00:00Z"));
 
     // Count open facts before.
     const openBefore = await prisma.brainFact.count({ where: { workspaceId, validTo: null } });
+
+    // FIX-1: capture the episode + its chunk/embedding counts BEFORE the re-ingest,
+    // so we can assert a re-ingest REPLACES chunks (clears then re-creates) rather
+    // than DOUBLING them. thread-1 was ingested in the first test of this file.
+    const episodeBefore = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "thread-1" },
+      select: { id: true },
+    });
+    const chunksForEpisodeBefore = await prisma.chunk.count({
+      where: { workspaceId, episodeId: episodeBefore.id },
+    });
+    const embeddingsBefore = await prisma.embedding.count({ where: { workspaceId } });
+    expect(chunksForEpisodeBefore).toBeGreaterThanOrEqual(1);
 
     const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
     const result = await ingestGmailBrain({
@@ -289,6 +305,20 @@ describe("M1 synthesis pipeline (integration)", () => {
     const openAfter = await prisma.brainFact.count({ where: { workspaceId, validTo: null } });
     // openBefore counted the single open fact; after supersession it is still 1 open for that key.
     expect(openAfter).toBeLessThanOrEqual(openBefore + 1);
+
+    // FIX-1: re-ingesting the SAME thread yields the SAME chunk count for that
+    // episode (clear-then-recreate), NOT a doubled count, and the embedding total
+    // did not grow (clearEpisodeChunks dropped the prior embeddings via the
+    // workspace-scoped delete before the new chunks + embeddings were written).
+    const chunksForEpisodeAfter = await prisma.chunk.count({
+      where: { workspaceId, episodeId: episodeBefore.id },
+    });
+    expect(chunksForEpisodeAfter).toBe(chunksForEpisodeBefore);
+    const embeddingsAfter = await prisma.embedding.count({ where: { workspaceId } });
+    expect(embeddingsAfter).toBe(embeddingsBefore);
+    // Every chunk still has exactly one embedding (no orphans, no duplicates).
+    const totalChunks = await prisma.chunk.count({ where: { workspaceId } });
+    expect(embeddingsAfter).toBe(totalChunks);
   });
 
   it("HNSW $queryRaw cosine search is workspace-scoped (returns own, zero foreign)", async () => {
@@ -329,6 +359,150 @@ describe("M1 synthesis pipeline (integration)", () => {
       semanticNeighbors({ workspaceId: emptyWs.id, query: queryVector, limit: 50 }, prisma),
     );
     expect(foreign).toHaveLength(0);
+  });
+
+  it("one failing thread does not abort the others; the summary reports the skip (FIX-2)", async () => {
+    // Three threads. The MIDDLE one's persistFact sink throws (simulating a DB /
+    // constraint error mid-derive). The per-record try/catch must skip it (NO-PII
+    // warn) and still fully ingest threads 1 and 3.
+    const skipWs = await prisma.workspace.create({ data: { name: "Skip WS" } });
+    const ct = await prisma.connectorType.findFirstOrThrow({ where: { key: "gmail" } });
+    const conn = await prisma.connection.create({
+      data: { workspaceId: skipWs.id, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+
+    const records = [
+      fixtureRecord("skip-ok-a", "Thread A: a customer confirmed a renewal date.", new Date("2026-05-10T10:00:00Z")),
+      fixtureRecord("skip-boom", "Thread B: a customer asked about pricing.", new Date("2026-05-11T10:00:00Z")),
+      fixtureRecord("skip-ok-c", "Thread C: a vendor proposed a delivery schedule.", new Date("2026-05-12T10:00:00Z")),
+    ];
+
+    const baseSinks = buildBrainSinks({ prisma, workspaceId: skipWs.id, connectionId: conn.id });
+    // Wrap persistFact so the middle thread (skip-boom) throws; others pass through.
+    const sinks = {
+      ...baseSinks,
+      persistFact: async (fact: Parameters<typeof baseSinks.persistFact>[0]) => {
+        if (fact.breadcrumb.externalId === "skip-boom") {
+          throw new Error("simulated sink failure for skip-boom");
+        }
+        return baseSinks.persistFact(fact);
+      },
+    };
+
+    const warnings: string[] = [];
+    const result = await ingestGmailBrain({
+      workspaceId: skipWs.id,
+      read: async () => ok(records),
+      dispatch: makeStubDispatch({ statement: "A durable decision was recorded.", kind: "DECISION", confidence: 0.9 }),
+      embed: stubEmbed,
+      sinks,
+      onWarn: (m) => warnings.push(m),
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // One record skipped, the other two fully derived (threadsRead counts all 3).
+    expect(result.data.threadsRead).toBe(3);
+    expect(result.data.recordsSkipped).toBe(1);
+    expect(result.data.summariesWritten).toBe(2);
+    expect(result.data.factsWritten).toBe(2);
+
+    // The skip warn is NO-PII: it carries only the breadcrumb provider:externalId.
+    const skipWarn = warnings.find((w) => w.includes("derive stage failed"));
+    expect(skipWarn).toContain("GMAIL:skip-boom");
+    // It must NOT echo the derived thread text (no raw content in the warn).
+    expect(skipWarn).not.toContain("pricing");
+
+    // The two surviving threads produced durable rows; the failing one wrote no fact.
+    const okFacts = await prisma.brainFact.count({ where: { workspaceId: skipWs.id } });
+    expect(okFacts).toBe(2);
+    // No EpisodeRaw survived for any of the three (the withRawBuffer finally drops it).
+    expect(await prisma.episodeRaw.count({ where: { workspaceId: skipWs.id } })).toBe(0);
+  });
+
+  it("leaky derived text: stripEmails neutralizes the address, and the privacy assertion is non-vacuous (FIX-6)", async () => {
+    // Feed a DELIBERATELY leaky derived summary (a planted email + a planted
+    // display-name token) through the REAL synthesizeChunks / synthesizeSummary
+    // path. The per-passage stripEmails (in both) MUST neutralize the address so
+    // no durable row carries it; assertNoForbiddenDurableFields then passes for the
+    // address. To prove the assertion is NON-VACUOUS (it would actually catch a
+    // leak), we force-write a Chunk carrying the planted name and assert it throws.
+    const leakWs = await prisma.workspace.create({ data: { name: "Leak WS" } });
+    const ct = await prisma.connectorType.findFirstOrThrow({ where: { key: "gmail" } });
+    const conn = await prisma.connection.create({
+      data: { workspaceId: leakWs.id, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+
+    const PLANTED_EMAIL = "leaky.person@evil.example";
+    const PLANTED_NAME = "Mallory Quux";
+    const leakyDerived =
+      `A customer (contact ${PLANTED_EMAIL}, ${PLANTED_NAME}) discussed an annual renewal ` +
+      `and asked to lock the rate before quarter end.`;
+    const record = fixtureRecord("leak-thread-1", leakyDerived, new Date("2026-05-22T10:00:00Z"));
+
+    // The summary dispatch ALSO returns a leaky sentence (planted email + name), so
+    // the summary path's stripEmails is exercised on the model output too.
+    const leakyDispatch: IngestDispatch = async (input) => {
+      if (input.system === INGEST_SYSTEM_PROMPT) {
+        return ok({ finalText: JSON.stringify([{ statement: "The customer agreed to renew.", kind: "DECISION", confidence: 0.9 }]) });
+      }
+      if (input.system === ENTITY_RESOLVE_SYSTEM_PROMPT) {
+        return ok({ finalText: JSON.stringify({ kind: "CUSTOMER", role: "customer", topic: "renewal" }) });
+      }
+      // Summary path: a leaky model output (email must be stripped before durable).
+      return ok({ finalText: `Summary: a customer (${PLANTED_EMAIL}) discussed a renewal.` });
+    };
+
+    const sinks = buildBrainSinks({ prisma, workspaceId: leakWs.id, connectionId: conn.id });
+    const result = await ingestGmailBrain({
+      workspaceId: leakWs.id,
+      read: async () => ok([record]),
+      dispatch: leakyDispatch,
+      embed: stubEmbed,
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+
+    // 1. The planted ADDRESS was stripped everywhere (the chunk + summary stripEmails
+    //    backstop fired). The privacy assertion passes with the address supplied.
+    await expect(
+      assertNoForbiddenDurableFields({
+        prisma,
+        workspaceId: leakWs.id,
+        raw: { addresses: [PLANTED_EMAIL] },
+      }),
+    ).resolves.toBeUndefined();
+
+    // Belt-and-suspenders: no durable chunk/summary text contains the '@' address.
+    const leakChunks = await prisma.chunk.findMany({ where: { workspaceId: leakWs.id }, select: { derivedText: true } });
+    for (const c of leakChunks) expect(c.derivedText).not.toContain(PLANTED_EMAIL);
+    const leakSummaries = await prisma.summary.findMany({ where: { workspaceId: leakWs.id }, select: { summaryText: true } });
+    for (const s of leakSummaries) expect(s.summaryText).not.toContain(PLANTED_EMAIL);
+
+    // 2. NON-VACUOUS proof: force a Chunk that DOES carry the planted name (a strip
+    //    bypass / upstream regression). assertNoForbiddenDurableFields MUST throw.
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId: leakWs.id, externalId: "leak-thread-1" },
+      select: { id: true },
+    });
+    await runWithWorkspace(leakWs.id, () =>
+      prisma.chunk.create({
+        data: {
+          workspaceId: leakWs.id,
+          episodeId: episode.id,
+          derivedText: `A customer named ${PLANTED_NAME} agreed to renew.`,
+          breadcrumb: record.breadcrumb,
+          tokenCount: 12,
+        },
+      }),
+    );
+    await expect(
+      assertNoForbiddenDurableFields({
+        prisma,
+        workspaceId: leakWs.id,
+        raw: { names: [PLANTED_NAME], addresses: [PLANTED_EMAIL] },
+      }),
+    ).rejects.toThrow(/FORBIDDEN durable field/);
   });
 });
 

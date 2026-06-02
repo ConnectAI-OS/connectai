@@ -14,11 +14,14 @@
 
 import { stripEmails } from "./gmail-synthesize.js";
 
-/** A derived passage ready to become a Chunk. derivedText is post-stripEmails. */
+/**
+ * A derived passage ready to become a Chunk. derivedText is post-stripEmails.
+ * No `ordinal`: the Chunk table has no ordinal column at MVP-0 (out of M1 scope),
+ * so a persisted ordinal would be dead data. Chunk order, where a warn message
+ * needs it, is a LOCAL loop index at the call site.
+ */
 export interface ChunkToPersist {
   readonly derivedText: string;
-  /** Ordinal within the episode (0-based) so chunk order is stable. */
-  readonly ordinal: number;
   readonly tokenCount: number;
 }
 
@@ -54,17 +57,15 @@ export function synthesizeChunks(
           .flatMap((para) => hardWrap(para.trim(), maxChars));
 
   const passages: ChunkToPersist[] = [];
-  let ordinal = 0;
   for (const passage of rawPassages) {
     // stripEmails again per-passage (defense in depth) and trim.
     const text = stripEmails(passage).trim();
     if (text.length === 0) continue;
-    passages.push({ derivedText: text, ordinal, tokenCount: estimateTokens(text) });
-    ordinal++;
+    passages.push({ derivedText: text, tokenCount: estimateTokens(text) });
   }
   // Guarantee at least one chunk when there was meaningful derived text.
   if (passages.length === 0) {
-    passages.push({ derivedText: cleaned, ordinal: 0, tokenCount: estimateTokens(cleaned) });
+    passages.push({ derivedText: cleaned, tokenCount: estimateTokens(cleaned) });
   }
   return passages;
 }

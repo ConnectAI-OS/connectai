@@ -15,8 +15,13 @@
 //   - No open row exists: insert the new fact as the OPEN row.
 //   - New fact is OLDER than the current open row (out-of-order backfill,
 //     newValidFrom < openValidFrom): DO NOT touch the open row. Insert the
-//     backfilled fact as a CLOSED historical interval [newValidFrom, openValidFrom)
-//     between the existing intervals. The latest open row stays open. This is the
+//     backfilled fact as a CLOSED historical interval that does NOT overlap any
+//     existing interval. If it lands INSIDE an existing closed interval, that
+//     interval is SPLIT (trimmed to end at newValidFrom; the backfill takes the
+//     rest). If it lands in a GAP, its upper bound is the start of the next
+//     interval (smallest existing validFrom strictly greater than newValidFrom).
+//     So inserting open@100, backfill@10, backfill@50 yields the non-overlapping
+//     [10,50), [50,100), open@100. The latest open row stays open. This is the
 //     load-bearing "a backfilled OLDER fact never blindly closes the current open
 //     row" behavior.
 //   - Idempotent re-ingest: if an OPEN row already exists with the same statement
@@ -41,6 +46,17 @@ export interface OpenFactRow {
   readonly id: string;
   readonly validFrom: Date;
   readonly statement: string;
+}
+
+/**
+ * A CLOSED interval [validFrom, validTo) that strictly covers a point in time:
+ * validFrom <= t < validTo. Used to SPLIT the containing interval when an
+ * out-of-order backfill lands inside an already-closed interval.
+ */
+export interface CoveringInterval {
+  readonly id: string;
+  readonly validFrom: Date;
+  readonly validTo: Date;
 }
 
 /** A new fact to supersede-insert. */
@@ -74,8 +90,35 @@ export interface FactInsert {
 export interface SupersedeFactEffects {
   /** Return the current OPEN row (validTo IS NULL) for (workspaceId, factKey), or null. */
   findOpenFact: (workspaceId: string, factKey: string) => Promise<OpenFactRow | null>;
-  /** Close an open row: set validTo and (when newId is known) supersededBy linkage. */
-  closeOpenFact: (factId: string, validTo: Date) => Promise<void>;
+  /**
+   * Return the SMALLEST existing validFrom strictly greater than `after` for
+   * (workspaceId, factKey), across ALL rows (closed AND open), or null when none
+   * exists. This is the start of the NEXT interval, used to upper-bound a
+   * backfilled older fact that falls in a GAP (no closed interval covers it), so
+   * multiple out-of-order backfills never overlap.
+   */
+  findNextValidFromAfter: (
+    workspaceId: string,
+    factKey: string,
+    after: Date,
+  ) => Promise<Date | null>;
+  /**
+   * Return the CLOSED interval that strictly covers `at` (validFrom <= at <
+   * validTo) for (workspaceId, factKey), or null when none does. When a backfill
+   * lands INSIDE an existing closed interval, that interval is SPLIT: it is
+   * trimmed to end at the backfill's validFrom, and the backfill takes the rest of
+   * its span. (The open row is never returned here: its validTo is null.)
+   */
+  findCoveringClosedInterval: (
+    workspaceId: string,
+    factKey: string,
+    at: Date,
+  ) => Promise<CoveringInterval | null>;
+  /**
+   * Set a row's validTo by id (closes the open row in the forward case; trims a
+   * covering closed interval in the backfill-split case). Targets exactly one row.
+   */
+  setFactValidTo: (factId: string, validTo: Date) => Promise<void>;
   /** Insert a new BrainFact row. Returns the new row id (for supersedesId linkage). */
   insertFact: (insert: FactInsert) => Promise<string>;
 }
@@ -111,17 +154,53 @@ export async function supersedeFact(
     return { kind: "NOOP_DUPLICATE" };
   }
 
-  // Out-of-order OLDER backfill: insert as a CLOSED interval ending where the
-  // current open interval begins; never touch the open row. (ADR-3 / M3.)
+  // Out-of-order OLDER backfill: insert as a CLOSED interval, never touching the
+  // open row (ADR-3 / M3). The upper bound is chosen so multiple out-of-order
+  // backfills never overlap:
+  //   (a) If the backfill lands INSIDE an existing CLOSED interval, SPLIT it: trim
+  //       the covering interval to end at the backfill's validFrom, and the
+  //       backfill takes [validFrom, that interval's old validTo). So inserting
+  //       open@100, backfill@10, backfill@50 yields [10,50), [50,100), open@100
+  //       (the @50 backfill split the [10,100) interval), NOT the overlapping
+  //       [10,100) and [50,100).
+  //   (b) Otherwise the backfill lands in a GAP: its validTo is the start of the
+  //       NEXT interval (smallest existing validFrom strictly greater), which is
+  //       the open row's validFrom when nothing closed sits in between.
   if (input.validFrom.getTime() < open.validFrom.getTime()) {
-    await effects.insertFact(buildInsert(input, open.validFrom, undefined));
+    const covering = await effects.findCoveringClosedInterval(
+      input.workspaceId,
+      input.factKey,
+      input.validFrom,
+    );
+    if (covering) {
+      // Split: trim the covering interval to end at the backfill start, then the
+      // backfill inherits the covering interval's old upper bound.
+      await effects.setFactValidTo(covering.id, input.validFrom);
+      await effects.insertFact(buildInsert(input, covering.validTo, undefined));
+      return { kind: "BACKFILLED_CLOSED" };
+    }
+    const nextValidFrom =
+      (await effects.findNextValidFromAfter(input.workspaceId, input.factKey, input.validFrom)) ??
+      open.validFrom;
+    await effects.insertFact(buildInsert(input, nextValidFrom, undefined));
     return { kind: "BACKFILLED_CLOSED" };
   }
+
+  // ZERO-WIDTH INTERVAL (FIX-10): when input.validFrom === open.validFrom but the
+  // statement differs, the forward branch below closes the open row at the same
+  // instant it opened, producing a degenerate [vf, vf) historical interval. We
+  // accept that empty historical interval deliberately rather than synthesizing a
+  // tie-break offset: validFrom is event time (the connector's occurredAt), and
+  // nudging it forward by an epsilon would falsify the temporal record (a fact
+  // would appear valid at a time it was not) and complicate the "as-of T" query.
+  // An empty [vf, vf) interval is harmless (no instant T satisfies validFrom <= T
+  // < validTo), the supersession linkage still records the order, and the new row
+  // becomes the correct open interval. So no tie-break: empty intervals are OK.
 
   // Forward case: close the current open row at the new validFrom, then insert
   // the new fact as the new open row, linked via supersedesId. Close FIRST so
   // the partial unique index never sees two open rows for the key.
-  await effects.closeOpenFact(open.id, input.validFrom);
+  await effects.setFactValidTo(open.id, input.validFrom);
   await effects.insertFact(buildInsert(input, null, open.id));
   return { kind: "SUPERSEDED", closedId: open.id };
 }
