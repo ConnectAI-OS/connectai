@@ -47,6 +47,16 @@ type LearningDiff = {
   state: LearningState;
 };
 
+type BrainTab =
+  | { id: string; kind: 'learning'; title: string; meta: string; diff: LearningDiff }
+  | {
+      id: string;
+      kind: 'memory';
+      title: string;
+      meta: string;
+      category: (typeof brainCategories)[number];
+    };
+
 const signals: Signal[] = [
   {
     id: 'sequoia-reply',
@@ -370,6 +380,7 @@ function Sidebar({
             key={item.id}
             onClick={() => setActiveView(item.id)}
             type="button"
+            aria-label={item.label}
           >
             <Icon name={item.icon} />
             <span className="nav-label">{item.label}</span>
@@ -386,6 +397,7 @@ function Sidebar({
             key={item.id}
             onClick={() => setActiveView(item.id)}
             type="button"
+            aria-label={item.label}
           >
             <Icon name={item.icon} />
             <span className="nav-label">{item.label}</span>
@@ -676,107 +688,136 @@ function BrainView({
   diffs: LearningDiff[];
   setDiffs: (diffs: LearningDiff[]) => void;
 }) {
+  const [activeIndex, setActiveIndex] = useState(0);
   const pending = diffs.filter((diff) => diff.state === 'pending');
+  const brainTabs: BrainTab[] = [
+    ...diffs.map((diff) => ({
+      id: diff.id,
+      kind: 'learning' as const,
+      title: diff.source,
+      meta: diff.state,
+      diff,
+    })),
+    ...brainCategories.map((category) => ({
+      id: `memory-${category.title}`,
+      kind: 'memory' as const,
+      title: category.title,
+      meta: `${category.count} known`,
+      category,
+    })),
+  ];
+  const active = brainTabs[Math.min(activeIndex, brainTabs.length - 1)];
 
   function updateDiff(id: string, state: LearningState) {
     setDiffs(diffs.map((diff) => (diff.id === id ? { ...diff, state } : diff)));
   }
 
   return (
-    <div className="brain-view">
-      <section className="surface-heading brain-heading">
-        <div>
-          <span className="surface-kicker">Brain</span>
-          <h1>What CoBrain knows, and what it wants to learn.</h1>
-          <p>
-            Durable knowledge is readable by default. Proposed learning waits here until you accept
-            or deny it.
-          </p>
-        </div>
-        <div className="progress-chip">{pending.length} proposed learnings</div>
-      </section>
-
-      <section className="work-surface learning-review" aria-label="Learning review">
-        <div className="section-head">
+    <div className="surface-grid brain-layout">
+      <section className="surface-main brain-stage">
+        <div className="surface-heading brain-heading">
           <div>
-            <h2>Learning review</h2>
-            <p>Accept or deny meaningful changes. Nothing becomes policy silently.</p>
+            <span className="surface-kicker">Brain</span>
+            <h1>{active.kind === 'learning' ? active.diff.source : active.category.title}</h1>
+            <p>
+              Durable knowledge and proposed learning in one focused review surface. Pick the next
+              Brain item from the rail.
+            </p>
           </div>
+          <div className="progress-chip">{pending.length} proposed learnings</div>
         </div>
-        <div className="diff-stack">
-          {diffs.map((diff) => (
-            <article className={`diff-card ${diff.state}`} key={diff.id}>
+
+        <article
+          className={`work-surface brain-workbench ${
+            active.kind === 'learning' ? active.diff.state : 'memory'
+          }`}
+          key={active.id}
+        >
+          {active.kind === 'learning' ? (
+            <>
               <header>
                 <div>
-                  <span>{diff.area}</span>
-                  <h3>{diff.source}</h3>
+                  <span>{active.diff.area}</span>
+                  <h2>Learning review</h2>
                 </div>
-                <strong>{diff.state}</strong>
+                <strong>{active.diff.state}</strong>
               </header>
               <div className="diff-grid">
                 <div>
                   <span>Before</span>
-                  <p>{diff.before}</p>
+                  <p>{active.diff.before}</p>
                 </div>
                 <div className="diff-bridge" aria-hidden="true">
                   <span />
                 </div>
                 <div>
                   <span>After</span>
-                  <p>{diff.after}</p>
+                  <p>{active.diff.after}</p>
                 </div>
               </div>
-              <p className="diff-why">Why: {diff.why}</p>
-              <p className="diff-affects">Affects: {diff.affects}</p>
-              {diff.state === 'pending' ? (
+              <p className="diff-why">Why: {active.diff.why}</p>
+              <p className="diff-affects">Affects: {active.diff.affects}</p>
+              {active.diff.state === 'pending' ? (
                 <div className="action-row">
                   <button
                     className="secondary-button"
-                    onClick={() => updateDiff(diff.id, 'denied')}
+                    onClick={() => updateDiff(active.diff.id, 'denied')}
                     type="button"
                   >
                     Deny
                   </button>
                   <button
                     className="primary-button"
-                    onClick={() => updateDiff(diff.id, 'accepted')}
+                    onClick={() => updateDiff(active.diff.id, 'accepted')}
                     type="button"
                   >
                     Accept learning
                   </button>
                 </div>
               ) : null}
-            </article>
-          ))}
-        </div>
-      </section>
-
-      <section className="work-surface brain-map" aria-label="Durable brain memory">
-        <div className="section-head">
-          <div>
-            <h2>Durable memory</h2>
-            <p>Readable knowledge grouped by what it changes in daily work.</p>
-          </div>
-        </div>
-        <div className="brain-memory-list">
-          {brainCategories.map((category) => (
-            <article className="brain-memory-row" key={category.title}>
+            </>
+          ) : (
+            <>
               <header>
                 <div>
-                  <h3>{category.title}</h3>
-                  <p>{category.summary}</p>
+                  <span>Durable memory</span>
+                  <h2>{active.category.title}</h2>
                 </div>
-                <span>{category.count}</span>
+                <strong>{active.category.count} known</strong>
               </header>
-              <ul>
-                {category.items.map((item) => (
+              <p className="brain-memory-summary">{active.category.summary}</p>
+              <ul className="brain-memory-chips">
+                {active.category.items.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
-            </article>
+            </>
+          )}
+        </article>
+      </section>
+
+      <aside className="queue-rail brain-rail">
+        <div className="queue-heading">
+          <span className="surface-kicker">Brain tabs</span>
+          <span className="live-chip">
+            <span />
+            Learning
+          </span>
+        </div>
+        <div className="queue-list">
+          {brainTabs.map((tab, index) => (
+            <button
+              className={`queue-item ${index === activeIndex ? 'is-current' : ''}`}
+              key={tab.id}
+              onClick={() => setActiveIndex(index)}
+              type="button"
+            >
+              <span>{tab.title}</span>
+              <small>{tab.meta}</small>
+            </button>
           ))}
         </div>
-      </section>
+      </aside>
     </div>
   );
 }
@@ -794,9 +835,9 @@ function ConnectionsView() {
           </p>
         </div>
       </div>
-      <div className="work-surface connection-list">
+      <div className="connection-list">
         {connections.map((connection) => (
-          <article className="connection-row" key={connection.name}>
+          <article className="compact-card connection-row" key={connection.name}>
             <div className="connection-icon">
               <Icon name={connection.name === 'Google Calendar' ? 'signals' : 'plug'} />
             </div>
