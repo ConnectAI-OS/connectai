@@ -312,7 +312,7 @@ export default function BrainChatModal({ initialPrompt, isOpen, onClose }: Brain
         >
           <input
             aria-label="Message CoBrain"
-            placeholder="Ask CoBrain anything about the business"
+            placeholder="Ask CoBrain..."
             ref={inputRef}
             value={composer}
             onChange={(event) => setComposer(event.target.value)}
