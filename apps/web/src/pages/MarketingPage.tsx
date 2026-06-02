@@ -63,6 +63,32 @@ const loopLayers = [
     facts: ["Decision", "Ledger", "Learning diff"],
   },
 ];
+const productStages = [
+  {
+    label: "Signals",
+    tone: "signal",
+    verb: "Notice",
+    title: "One decision arrives with context.",
+    text: "Evidence, draft, rationale, and owner controls stay in one review moment instead of becoming another backlog.",
+    artifact: "Investor follow-up is stale. Thursday meeting moved.",
+  },
+  {
+    label: "Brain",
+    tone: "brain",
+    verb: "Learn",
+    title: "Every edit becomes a proposed memory change.",
+    text: "Voice, policy, entity, and playbook updates wait for explicit judgment before they become durable behavior.",
+    artifact: "Late investor replies: apologize once, then get to the detail.",
+  },
+  {
+    label: "Ledger",
+    tone: "ledger",
+    verb: "Prove",
+    title: "The trail stays readable after the action.",
+    text: "Each proposal, owner decision, approved action, outcome, and Brain mutation has a founder-readable record.",
+    artifact: "Draft approved. Reply sent. Outcome observed.",
+  },
+];
 const trustItems = [
   ["Human at the edge", "Nothing touches the outside world without explicit owner approval."],
   ["Action Ledger", "Every proposal, decision, execution, outcome, and brain mutation is readable later."],
@@ -576,36 +602,46 @@ export default function MarketingPage() {
 
       <section className="marketing-band" id="product">
         <div className="marketing-wrap marketing-product-grid">
-          <div className="marketing-product-stack">
-            <article className="marketing-product-card">
-              <span>Signals</span>
-              <h3>One proposed action in focus.</h3>
-              <p>
-                Evidence, draft, rationale, and owner controls are visible
-                without forcing a founder to manage a backlog.
-              </p>
-            </article>
-            <article className="marketing-product-card">
-              <span>Brain</span>
-              <h3>Learning waits for judgment.</h3>
-              <p>Accept or deny proposed changes before they become durable memory.</p>
-            </article>
-            <article className="marketing-product-card">
-              <span>Ledger</span>
-              <h3>Trust stays inspectable.</h3>
-              <p>Every action, outcome, and brain mutation has a founder-readable trail.</p>
-            </article>
-          </div>
           <div className="marketing-section-head product-copy">
-            <span className="marketing-kicker">Product surface</span>
-            <h2>Not a dashboard to babysit. A governed work loop.</h2>
-            <p>
-              CoBrain should feel like a precise instrument: calm enough for daily
-              use, explicit enough for trust, and alive where the Brain improves.
-            </p>
+            <div>
+              <span className="marketing-kicker">Product surface</span>
+              <h2>Not a dashboard to babysit. A governed work loop.</h2>
+              <p>
+                CoBrain should feel like a precise instrument: calm enough for daily
+                use, explicit enough for trust, and alive where the Brain improves.
+              </p>
+            </div>
             <Link className="marketing-button primary large" to="/">
               View Signals
             </Link>
+          </div>
+          <div className="marketing-product-system" aria-label="Product surface flow">
+            <div className="marketing-product-rail" aria-hidden="true">
+              {productStages.map((stage) => (
+                <span key={stage.label} />
+              ))}
+            </div>
+            {productStages.map((stage, index) => (
+              <article
+                className="marketing-product-stage"
+                data-tone={stage.tone}
+                key={stage.label}
+              >
+                <div className="marketing-product-stage-top">
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <strong>{stage.verb}</strong>
+                </div>
+                <div className="marketing-product-stage-copy">
+                  <span>{stage.label}</span>
+                  <h3>{stage.title}</h3>
+                  <p>{stage.text}</p>
+                </div>
+                <div className="marketing-product-artifact">
+                  <span>Review artifact</span>
+                  <p>{stage.artifact}</p>
+                </div>
+              </article>
+            ))}
           </div>
         </div>
       </section>

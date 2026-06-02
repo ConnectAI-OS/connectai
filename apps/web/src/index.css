@@ -1945,7 +1945,7 @@ button:disabled {
 
 .marketing-thesis-card h3,
 .marketing-loop-row h3,
-.marketing-product-card h3,
+.marketing-product-stage h3,
 .marketing-trust-card h3 {
   margin: 0;
   color: var(--fg-strong);
@@ -1954,7 +1954,7 @@ button:disabled {
 }
 
 .marketing-thesis-card p,
-.marketing-product-card p,
+.marketing-product-stage p,
 .marketing-trust-card p {
   margin: 12px 0 0;
   color: var(--fg-muted);
@@ -2120,24 +2120,122 @@ button:disabled {
 
 .marketing-product-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(340px, 0.82fr);
-  gap: clamp(28px, 5vw, 60px);
-  align-items: center;
+  gap: 28px;
+  align-items: start;
 }
 
-.marketing-product-stack {
-  display: flex;
-  grid-auto-flow: dense;
-  min-height: 320px;
+.product-copy {
+  display: grid;
+  grid-template-columns: minmax(0, 0.72fr) auto;
+  gap: clamp(24px, 4vw, 52px);
+  align-items: end;
+  max-width: none;
+}
+
+.product-copy .marketing-button {
+  justify-self: end;
+  min-width: 220px;
+  margin-top: 0;
+}
+
+.marketing-product-system {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 388px;
+  overflow: hidden;
   border-top: 1px solid var(--line);
   border-bottom: 1px solid var(--line);
+  background:
+    linear-gradient(90deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0)),
+    linear-gradient(180deg, color-mix(in srgb, var(--paper) 94%, #fff), var(--paper));
 }
 
-.marketing-product-card {
-  flex: 1 1 0;
+.marketing-product-system::before {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(16, 20, 16, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(16, 20, 16, 0.045) 1px, transparent 1px);
+  background-size: 100% 64px, 64px 100%;
+  content: "";
+}
+
+.marketing-product-rail {
+  position: absolute;
+  top: 76px;
+  right: clamp(26px, 4vw, 46px);
+  left: clamp(26px, 4vw, 46px);
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--accent) 78%, #fff),
+    color-mix(in srgb, var(--gold) 76%, #fff),
+    color-mix(in srgb, var(--slate) 78%, #fff)
+  );
+}
+
+.marketing-product-rail span {
+  position: relative;
+}
+
+.marketing-product-rail span::before,
+.marketing-product-rail span::after {
+  position: absolute;
+  top: 50%;
+  border-radius: var(--radius-full);
+  transform: translate(-50%, -50%);
+  content: "";
+}
+
+.marketing-product-rail span::before {
+  left: 0;
+  width: 11px;
+  height: 11px;
+  background: var(--paper);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 62%, transparent);
+}
+
+.marketing-product-rail span::after {
+  left: 0;
+  width: 5px;
+  height: 5px;
+  background: var(--accent);
+}
+
+.marketing-product-rail span:nth-child(2)::before {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 62%, transparent);
+}
+
+.marketing-product-rail span:nth-child(2)::after {
+  background: var(--gold);
+}
+
+.marketing-product-rail span:nth-child(3)::before {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--slate) 62%, transparent);
+}
+
+.marketing-product-rail span:nth-child(3)::after {
+  background: var(--slate);
+}
+
+.marketing-product-rail span:last-child::before,
+.marketing-product-rail span:last-child::after {
+  left: 100%;
+}
+
+.marketing-product-stage {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: 92px minmax(0, 1fr) auto;
   min-width: 0;
   min-height: 0;
-  padding: 24px 18px;
+  padding: 24px clamp(18px, 2.6vw, 30px) 26px;
   border: 0;
   border-right: 1px solid var(--line);
   border-radius: 0;
@@ -2145,53 +2243,111 @@ button:disabled {
   box-shadow: none;
 }
 
-.marketing-product-card:first-child {
-  min-height: 0;
-  background:
-    radial-gradient(circle at 86% 16%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 18rem),
-    transparent;
+.marketing-product-stage::before {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 3px;
+  background: var(--accent);
+  content: "";
 }
 
-.marketing-product-card:nth-child(2) {
-  background:
-    radial-gradient(circle at 78% 18%, color-mix(in srgb, var(--gold) 12%, transparent), transparent 16rem),
-    transparent;
+.marketing-product-stage[data-tone="signal"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 12%, transparent), transparent 34%);
 }
 
-.marketing-product-card:nth-child(3) {
-  background:
-    radial-gradient(circle at 78% 18%, color-mix(in srgb, var(--slate) 13%, transparent), transparent 16rem),
-    transparent;
+.marketing-product-stage[data-tone="brain"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--gold) 13%, transparent), transparent 34%);
 }
 
-.marketing-product-card:last-child {
+.marketing-product-stage[data-tone="brain"]::before {
+  background: var(--gold);
+}
+
+.marketing-product-stage[data-tone="ledger"] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--slate) 14%, transparent), transparent 34%);
+}
+
+.marketing-product-stage[data-tone="ledger"]::before {
+  background: var(--slate);
+}
+
+.marketing-product-stage:last-child {
   border-right: 0;
 }
 
-.marketing-product-card span {
+.marketing-product-stage-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   color: var(--accent-ink);
   font-family: var(--font-mono);
   font-size: 10px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
 }
 
-.marketing-product-card:nth-child(2) span {
-  color: color-mix(in srgb, var(--gold) 82%, #fff);
+.marketing-product-stage-top span {
+  color: var(--fg-muted);
 }
 
-.marketing-product-card:nth-child(3) span {
-  color: color-mix(in srgb, var(--slate) 82%, #fff);
+.marketing-product-stage-top strong,
+.marketing-product-stage-copy > span,
+.marketing-product-artifact span {
+  font: inherit;
 }
 
-.marketing-product-card h3 {
-  margin-top: 12px;
+.marketing-product-stage[data-tone="brain"] .marketing-product-stage-top,
+.marketing-product-stage[data-tone="brain"] .marketing-product-stage-copy > span {
+  color: color-mix(in srgb, var(--gold) 86%, #3a321b);
+}
+
+.marketing-product-stage[data-tone="ledger"] .marketing-product-stage-top,
+.marketing-product-stage[data-tone="ledger"] .marketing-product-stage-copy > span {
+  color: color-mix(in srgb, var(--slate) 88%, #17202a);
+}
+
+.marketing-product-stage-copy {
+  max-width: 390px;
+}
+
+.marketing-product-stage-copy > span {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.marketing-product-stage h3 {
+  margin-top: 16px;
   font-family: var(--font-serif);
-  font-size: clamp(1.3rem, 2vw, 2.25rem);
+  font-size: clamp(1.5rem, 2.9vw, 3rem);
   font-weight: 500;
+  line-height: 0.96;
 }
 
-.product-copy .marketing-button {
-  margin-top: 22px;
+.marketing-product-artifact {
+  min-height: 92px;
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--fg-strong) 16%, transparent);
+}
+
+.marketing-product-artifact span {
+  display: block;
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.marketing-product-artifact p {
+  margin-top: 10px;
+  color: var(--fg-strong);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .marketing-learning-section {
@@ -2656,23 +2812,80 @@ button:disabled {
     padding-block: 18px;
   }
 
-  .marketing-product-card {
-    flex: 1 1 auto;
+  .product-copy {
+    grid-template-columns: 1fr;
+    align-items: start;
   }
 
-  .marketing-product-stack {
-    flex-direction: column;
+  .product-copy .marketing-button {
+    justify-self: start;
+    min-width: 0;
+    width: fit-content;
+  }
+
+  .marketing-product-system {
+    grid-template-columns: 1fr;
     min-height: 0;
   }
 
-  .marketing-product-card {
-    border-right: 0;
-    border-bottom: 1px solid var(--line);
-    padding: 22px 0;
+  .marketing-product-rail {
+    top: 24px;
+    bottom: 24px;
+    left: 22px;
+    display: block;
+    width: 1px;
+    height: auto;
+    background: linear-gradient(
+      180deg,
+      color-mix(in srgb, var(--accent) 78%, #fff),
+      color-mix(in srgb, var(--gold) 76%, #fff),
+      color-mix(in srgb, var(--slate) 78%, #fff)
+    );
   }
 
-  .marketing-product-card:last-child {
+  .marketing-product-rail span {
+    position: absolute;
+    left: 0;
+    width: 1px;
+    height: 1px;
+  }
+
+  .marketing-product-rail span:nth-child(1) {
+    top: 0;
+  }
+
+  .marketing-product-rail span:nth-child(2) {
+    top: 50%;
+  }
+
+  .marketing-product-rail span:nth-child(3) {
+    top: 100%;
+  }
+
+  .marketing-product-rail span::before,
+  .marketing-product-rail span::after,
+  .marketing-product-rail span:last-child::before,
+  .marketing-product-rail span:last-child::after {
+    left: 0;
+  }
+
+  .marketing-product-stage {
+    grid-template-rows: auto auto auto;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+    padding: 26px 22px 26px 44px;
+  }
+
+  .marketing-product-stage:last-child {
     border-bottom: 0;
+  }
+
+  .marketing-product-stage-top {
+    margin-bottom: 26px;
+  }
+
+  .marketing-product-artifact {
+    min-height: 0;
   }
 
   .marketing-loop-row,
