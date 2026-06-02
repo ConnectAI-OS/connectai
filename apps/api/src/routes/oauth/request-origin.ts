@@ -54,3 +54,23 @@ export function publicBase(request: FastifyRequest): string {
   }
   return `${proto}://${host}`;
 }
+
+// webBase: the configured WEB ORIGIN (the SPA's origin), used as the base the OAuth callback
+// resolves the validated safe returnTo PATH against for the FINAL browser redirect. The api and the
+// SPA live on different origins (api :4000, SPA :5173), so the post-round-trip Location MUST point
+// at the web origin, NOT publicBase (the api origin), or the founder lands on a 404 at the api.
+//
+// This reuses the SAME WEB_ORIGIN env M5a's CORS config already scopes against (apps/api/src/index.ts),
+// with the same localhost dev default, so CORS and the post-connect redirect agree on the SPA origin.
+// safeReturnTo still validates the value is a same-origin PATH (no open redirect); only the base it
+// resolves against changes from publicBase to this web origin.
+export function webBase(): string {
+  const configured = process.env["WEB_ORIGIN"];
+  if (configured && configured.length > 0) {
+    return configured.replace(/\/+$/, "");
+  }
+  // Mirror the CORS default. Outside dev/test, an unset WEB_ORIGIN means the deploy is
+  // misconfigured; the localhost default is harmless (it is same-origin to nothing in prod) and
+  // surfaces the misconfiguration as a visible wrong redirect rather than a forged-header trust.
+  return "http://localhost:5173";
+}

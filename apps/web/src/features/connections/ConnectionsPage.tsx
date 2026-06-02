@@ -85,16 +85,15 @@ const OUTCOME_COPY: Record<OauthOutcome, { severity: "success" | "error"; text: 
   },
 };
 
-// The web origin the callback redirects back to. Prefer the explicit env, fall
-// back to the live window origin.
-function webOrigin(): string {
-  const fromEnv = import.meta.env.VITE_WEB_ORIGIN as string | undefined;
-  return (fromEnv ?? window.location.origin).replace(/\/+$/, "");
-}
+// returnTo is a RELATIVE same-origin PATH, never an absolute URL. The server guard
+// (safeReturnTo) accepts ONLY a same-origin path and rejects absolute / cross-origin
+// / protocol-relative values (open-redirect defense). The api owns the final browser
+// redirect: it resolves this validated path against the configured WEB ORIGIN so the
+// founder lands back on the SPA (:5173/connections), not on the api origin (:4000).
+const RETURN_TO_PATH = "/connections";
 
 function authorizeUrl(slug: string): string {
-  const returnTo = `${webOrigin()}/connections`;
-  return `${apiBaseUrl}/oauth/${slug}/authorize?returnTo=${encodeURIComponent(returnTo)}`;
+  return `${apiBaseUrl}/oauth/${slug}/authorize?returnTo=${encodeURIComponent(RETURN_TO_PATH)}`;
 }
 
 function statusChip(status: string | undefined) {

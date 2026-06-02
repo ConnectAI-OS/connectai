@@ -12,6 +12,13 @@
     }
   ],
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Firebase id token"
+      }
+    },
     "schemas": {
       "ApiError": {
         "type": "object",
@@ -323,6 +330,11 @@
           "workspaces"
         ],
         "summary": "Get a workspace by id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -481,6 +493,11 @@
           "proposals"
         ],
         "summary": "Approve, edit, or reject a proposed action",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "parameters": [
           {
             "schema": {
@@ -572,6 +589,11 @@
           "query"
         ],
         "summary": "Answer a natural-language question grounded in the company brain",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -646,6 +668,11 @@
           "connections"
         ],
         "summary": "List the workspace's provider connections (provider + status only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "responses": {
           "200": {
             "description": "The provider connections for the session's workspace",

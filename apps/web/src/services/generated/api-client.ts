@@ -19,7 +19,7 @@ export async function getHealth(options: ApiCallOptions = {}): Promise<ApiTypes.
 export async function getWorkspace(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.Workspace> {
   return apiRequest<ApiTypes.Workspace>(`/workspaces/${params.id}`, {
     method: "GET",
-    authRequired: false,
+    authRequired: true,
     signal: options.signal
   });
 }
@@ -45,7 +45,7 @@ export async function decideProposal(params: { id: string }, body: { "decision":
   return apiRequest<ApiTypes.ProposalDecision>(`/proposals/${params.id}/decision`, {
     method: "POST",
     body,
-    authRequired: false,
+    authRequired: true,
     signal: options.signal
   });
 }
@@ -54,7 +54,7 @@ export async function answerQuestion(body: { "question": string; }, options: Api
   return apiRequest<ApiTypes.QueryAnswer>(`/query`, {
     method: "POST",
     body,
-    authRequired: false,
+    authRequired: true,
     signal: options.signal
   });
 }
@@ -62,7 +62,7 @@ export async function answerQuestion(body: { "question": string; }, options: Api
 export async function listConnections(options: ApiCallOptions = {}): Promise<ApiTypes.Connections> {
   return apiRequest<ApiTypes.Connections>(`/connections`, {
     method: "GET",
-    authRequired: false,
+    authRequired: true,
     signal: options.signal
   });
 }

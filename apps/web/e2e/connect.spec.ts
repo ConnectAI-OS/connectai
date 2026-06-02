@@ -51,7 +51,11 @@ test("login renders, sign-in routes to the shell, connect targets the F4 routes"
   await page.getByRole("link", { name: "Connections" }).click();
   await expect(page).toHaveURL(`${WEB_BASE}/connections`);
 
-  const expectedReturnTo = encodeURIComponent(`${WEB_BASE}/connections`);
+  // returnTo is a RELATIVE same-origin path (/connections), NOT an absolute URL: the
+  // server's safeReturnTo guard accepts only a same-origin path (open-redirect defense),
+  // and the api resolves it against the configured WEB origin for the final redirect so
+  // the founder lands back on the SPA.
+  const expectedReturnTo = encodeURIComponent("/connections");
   const gmailHref = await page.getByTestId("connect-gmail").getAttribute("href");
   const calendarHref = await page
     .getByTestId("connect-google-calendar")

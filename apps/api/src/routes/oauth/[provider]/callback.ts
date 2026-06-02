@@ -45,7 +45,7 @@ import {
 } from "@cobrain/connections";
 import { writeSecret } from "@cobrain/vault";
 import { STATUS } from "../../../constants.js";
-import { publicBase } from "../request-origin.js";
+import { publicBase, webBase } from "../request-origin.js";
 
 type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string };
@@ -113,7 +113,13 @@ export function registerOAuthCallbackRoute(
       }>,
       reply: FastifyReply,
     ) => {
-      const base = publicBase(request);
+      // publicBase (the api origin) is the base for the token-exchange redirect_uri ONLY: it must
+      // byte-match the value registered in the Google console. The FINAL browser redirect resolves
+      // the validated safe returnTo PATH against the configured WEB ORIGIN (the SPA, a different
+      // origin), so the founder lands back on the SPA, not on a 404 at the api. safeReturnTo still
+      // guarantees a same-origin path (no open redirect); only the base differs.
+      const apiBase = publicBase(request);
+      const redirectBase = webBase();
       const { provider } = request.params;
 
       const auth = request.auth;
@@ -127,7 +133,7 @@ export function registerOAuthCallbackRoute(
       const config = getOAuthConfig(provider);
       if (!config || !isOAuthProvider(provider)) {
         clearStateCookie(reply);
-        return redirectWithStatus(reply, base, "/connections", "unsupported");
+        return redirectWithStatus(reply, redirectBase, "/connections", "unsupported");
       }
 
       const code = request.query.code;
@@ -152,14 +158,14 @@ export function registerOAuthCallbackRoute(
         // it before signing, but this removes the non-local invariant).
         return redirectWithStatus(
           reply,
-          base,
+          redirectBase,
           safeReturnTo(decoded?.returnTo),
           "state_mismatch",
         );
       }
 
       const returnTo = safeReturnTo(decoded.returnTo);
-      const redirectUri = `${base}/oauth/${provider}/callback`;
+      const redirectUri = `${apiBase}/oauth/${provider}/callback`;
 
       const tokens = await exchangeGoogleCode({
         provider,
@@ -173,7 +179,7 @@ export function registerOAuthCallbackRoute(
           "oauth.callback token exchange failed",
         );
         clearStateCookie(reply);
-        return redirectWithStatus(reply, base, returnTo, "error", tokens.error.code);
+        return redirectWithStatus(reply, redirectBase, returnTo, "error", tokens.error.code);
       }
 
       const { refreshToken, emailAddress, scopes } = tokens.data;
@@ -211,7 +217,7 @@ export function registerOAuthCallbackRoute(
         clearStateCookie(reply);
         return redirectWithStatus(
           reply,
-          base,
+          redirectBase,
           returnTo,
           "error",
           "credential_upsert_failed",
@@ -237,7 +243,7 @@ export function registerOAuthCallbackRoute(
         clearStateCookie(reply);
         return redirectWithStatus(
           reply,
-          base,
+          redirectBase,
           returnTo,
           "error",
           "vault_write_failed",
@@ -325,7 +331,7 @@ export function registerOAuthCallbackRoute(
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.
       clearStateCookie(reply);
-      return redirectWithStatus(reply, base, returnTo, "success");
+      return redirectWithStatus(reply, redirectBase, returnTo, "success");
     },
   });
 }
