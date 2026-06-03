@@ -1,0 +1,175 @@
+// CODEGEN TEMPLATE. /buildConnector copies this to
+// packages/connections/src/connectors/{{connectorId}}-connector.ts and fills the marked TODOs.
+// Placeholders: {{connectorId}} (e.g. 'slack'), {{Pascal}} (e.g. 'Slack'), {{PROVIDER}} (e.g. 'SLACK'),
+// {{readKind}} (e.g. 'chat.thread').
+//
+// The shape mirrors the shipped GmailConnector: a DI-injected class implementing the four Connector
+// methods, AppResult returns (no throws), and a read() that synthesizes-and-discards the raw body so
+// the returned LakeRecord carries ONLY derived text + breadcrumb + a single opaque participantsHash.
+//
+// This is a SKELETON, not a finished connector. The single-call Client below is the simplest shape; a
+// real provider is usually multi-stage (list units, then fetch each unit's content), like the shipped
+// gmail-connector.ts (search summaries, then per-thread fetch, then synthesize the whole thread). Widen
+// the Client interface to fit the provider; keep read() synthesize-and-discard. If {{readKind}} is not
+// yet in the ReadQuery union in @cobrain/connectors-core, that union edit is a human-gated contract
+// change (Gate B) and must land first or this file will not typecheck.
+
+import { err, ok, type AppResult } from "@cobrain/result";
+import type {
+  Connector,
+  CapabilityDescriptor,
+  LakeRecord,
+  ReadResult,
+  ReadWindow,
+  ActionOutcome,
+  ConnectionStatus,
+  ReadQuery,
+  ConnectorAction,
+} from "@cobrain/connectors-core";
+import { hashParticipants } from "./privacy.js";
+
+const {{PROVIDER}}_CONNECTOR_ID = "{{connectorId}}";
+const {{PROVIDER}}_PROVIDER = "{{PROVIDER}}";
+
+// raw -> derived. The ONLY code that sees the raw provider content; its output is the only thing that
+// reaches a LakeRecord. The default never echoes raw text, so even before the real synthesizer is
+// wired the boundary stays body-free.
+export type {{Pascal}}Synthesize = (input: { units: ReadonlyArray<{ text: string }> }) => string;
+
+const defaultSynthesize: {{Pascal}}Synthesize = ({ units }) =>
+  `{{Pascal}} {{readKind}} with ${units.length} unit(s).`;
+
+// Raw participant identifiers (handles / ids) that feed the opaque participantsHash. The host resolves
+// them; the connector hashes-and-discards them and never returns them.
+export type {{Pascal}}ParticipantsResolver = (args: {
+  workspaceId: string;
+  providerAccountId: string;
+  externalId: string;
+}) => Promise<string[]>;
+
+export type {{Pascal}}ConnectorDeps = {
+  // TODO: the provider client / transport (DI for offline tests), composed in the live factory.
+  client?: {{Pascal}}Client;
+  grantedScopes?: string | readonly string[];
+  refreshProbe?: () => Promise<AppResult<string>>;
+  synthesize?: {{Pascal}}Synthesize;
+  resolveParticipants?: {{Pascal}}ParticipantsResolver;
+};
+
+// TODO: define the provider client interface the live factory injects (the API/browser transport). It
+// honors the M3 window (date range and/or incremental cursor) and returns the advanced cursor watermark
+// so read() can pass it back as ReadResult.nextCursor.
+export interface {{Pascal}}Client {
+  list(args: { workspaceId: string; providerAccountId: string; window?: ReadWindow }): Promise<
+    AppResult<{
+      items: Array<{ externalId: string; occurredAt: Date | null; rawText: string; permalink?: string }>;
+      nextCursor?: string;
+    }>
+  >;
+}
+
+function notIntegrated(operation: string): AppResult<never> {
+  return err({
+    code: "{{PROVIDER}}_CONNECTOR_NOT_INTEGRATED",
+    message: `${operation} is not configured for this connector context`,
+    statusHint: 501,
+  });
+}
+
+export class {{Pascal}}Connector implements Connector {
+  constructor(private readonly deps: {{Pascal}}ConnectorDeps = {}) {}
+
+  capabilities(): CapabilityDescriptor {
+    return {
+      connectorId: {{PROVIDER}}_CONNECTOR_ID,
+      provider: {{PROVIDER}}_PROVIDER,
+      reads: ["{{readKind}}"],
+      actions: [], // TODO: add action kinds when this connector gains act() capabilities.
+      scopes: Array.isArray(this.deps.grantedScopes)
+        ? [...this.deps.grantedScopes]
+        : this.deps.grantedScopes
+          ? [this.deps.grantedScopes]
+          : [],
+    };
+  }
+
+  async read(query: ReadQuery): Promise<AppResult<ReadResult>> {
+    if (query.kind !== "{{readKind}}") {
+      return err({
+        code: "{{PROVIDER}}_READ_KIND_UNSUPPORTED",
+        message: `{{Pascal}}Connector cannot read kind '${query.kind}'`,
+        statusHint: 400,
+      });
+    }
+    if (!this.deps.client) return notIntegrated("{{Pascal}} read");
+
+    // Honor the M3 window: a cold-start read is bounded by window.after, an incremental read by
+    // window.sinceCursor, a reconcile by both. Pass it through so the client scopes the result.
+    const listed = await this.deps.client.list({
+      workspaceId: query.workspaceId,
+      providerAccountId: query.providerAccountId,
+      window: query.window,
+    });
+    if (!listed.ok) return listed;
+
+    const synthesize = this.deps.synthesize ?? defaultSynthesize;
+    const records: LakeRecord[] = [];
+
+    for (const unit of listed.data.items) {
+      // SYNTHESIZE-AND-DISCARD: rawText lives only inside this iteration; it is passed to the
+      // synthesizer and goes out of scope. It is NEVER placed on the LakeRecord.
+      const derived = synthesize({ units: [{ text: unit.rawText }] });
+
+      const rawParticipants = this.deps.resolveParticipants
+        ? await this.deps.resolveParticipants({
+            workspaceId: query.workspaceId,
+            providerAccountId: query.providerAccountId,
+            externalId: unit.externalId,
+          })
+        : [];
+      const participantsHash = hashParticipants(rawParticipants);
+
+      records.push({
+        connectorId: {{PROVIDER}}_CONNECTOR_ID,
+        kind: "{{readKind}}",
+        derived,
+        breadcrumb: {
+          provider: {{PROVIDER}}_PROVIDER,
+          externalId: unit.externalId,
+          // If the provider gives a full URL, pass it through. If you BUILD the permalink from an id,
+          // encode the id first: `https://app.example.com/x/${encodeURIComponent(unit.externalId)}`
+          // (never interpolate a provider-controlled id raw into a URL). The privacy lint rejects an
+          // email embedded in a permalink, so do not put a user handle in the path.
+          permalink: unit.permalink,
+        },
+        occurredAt: unit.occurredAt,
+        ...(participantsHash ? { participantsHash } : {}),
+      });
+    }
+
+    // ReadResult carries the records plus the advanced cursor watermark the orchestrator persists as
+    // the next incremental cursor. Set cursorReset when an incremental read found its cursor expired.
+    return ok({ records, nextCursor: listed.data.nextCursor });
+  }
+
+  async act(action: ConnectorAction): Promise<AppResult<ActionOutcome>> {
+    // TODO: implement when this connector advertises action kinds; otherwise reject all.
+    return err({
+      code: "{{PROVIDER}}_ACT_KIND_UNSUPPORTED",
+      message: `{{Pascal}}Connector cannot act on kind '${action.kind}'`,
+      statusHint: 400,
+    });
+  }
+
+  async healthCheck(): Promise<AppResult<ConnectionStatus>> {
+    if (!this.deps.refreshProbe) return notIntegrated("{{Pascal}} health check");
+    const probe = await this.deps.refreshProbe();
+    if (!probe.ok) {
+      return ok({
+        state: "ACTION_REQUIRED",
+        reason: "{{Pascal}} session is no longer valid; re-authorize to restore it.",
+      });
+    }
+    return ok({ state: "HEALTHY" });
+  }
+}

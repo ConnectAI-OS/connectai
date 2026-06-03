@@ -26,6 +26,20 @@ set -euo pipefail
 # There are no START_* opt-out flags: every component always starts. Press
 # Ctrl+C (or SIGTERM) and the EXIT trap removes the three containers and kills
 # the api/web dev servers.
+#
+# DEMO SEED (M8-4, opt-in, DEFAULT OFF): the lean seed (workspace + owner +
+# connector catalog + emulator user) ALWAYS runs. The DEMO seed (a placeholder
+# GMAIL connection + demo BrainFacts + a pending ProposedAction in
+# wsp_seed_default) is OPT-IN behind COBRAIN_SEED_DEMO=1. It is off by default so
+# a real in-browser connect on the default workspace starts PRISTINE: a real
+# Gmail connect is not shadowed by a placeholder connection, and a real /query is
+# not polluted by demo facts. Enable it only for the demo / the M5b founder-loop
+# e2e:
+#
+#   COBRAIN_SEED_DEMO=1 npm run dev:stack
+#
+# (The founder-loop + functional e2e scripts run `db:seed:demo` explicitly, so
+# they get their fixtures regardless of this toggle.)
 # ===========================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,6 +58,42 @@ INFISICAL_PORT=8082
 API_PORT="${API_PORT:-4000}"
 WEB_PORT="${WEB_PORT:-5173}"
 
+# Local inference (F3 chokepoint). Defaults mirror .env.local.example so the
+# brain runs against a local Ollama instance with no Anthropic key. The
+# .env.local values (loaded below) override these if present.
+COBRAIN_INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
+OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
+OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:latest}"
+
+# NODE_ENV MUST be an explicit dev value for the dev backdoors below to arm.
+# The app code is FAIL-CLOSED (default-deny): isNonProdEnv() is true ONLY when
+# NODE_ENV is exactly 'development' or 'test'. An unset/unknown NODE_ENV is
+# treated as production, which (a) disarms the dev auth/act shims AND (b) makes
+# buildServer THROW at boot because the backdoor env vars below are set. So we
+# pin NODE_ENV=development for the whole local stack.
+NODE_ENV="${NODE_ENV:-development}"
+
+# stage/queryable-demo: local-dev connector-stub knob so the approve -> ledger
+# e2e is reachable WITHOUT a real Google account. It is HARD-GATED (fail-closed)
+# in the app code; it arms ONLY when NODE_ENV is exactly 'development'/'test'
+# (set above):
+#   - COBRAIN_DEV_STUB_ACT=1: the connector act is a dry-run stub returning
+#     SUCCESS (no real send), so approve -> EXECUTED -> ledger completes.
+# Auth has NO dev knob: identity is ALWAYS verified through Firebase, against
+# the local Auth emulator started below.
+COBRAIN_DEV_STUB_ACT="${COBRAIN_DEV_STUB_ACT:-1}"
+
+# Firebase Auth emulator (the genuine verifyIdToken path in local dev). The API
+# verifies emulator-signed tokens; there is no auth bypass. The emulator binary
+# needs a JRE to RUN (firebase-tools installs without one); start_firebase_auth_emulator
+# below degrades gracefully (warns, non-fatal) when java is absent.
+FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID:-demo-cobrain}"
+FIREBASE_AUTH_EMULATOR_PORT="${FIREBASE_AUTH_EMULATOR_PORT:-9099}"
+FIREBASE_AUTH_EMULATOR_HOST_VALUE="127.0.0.1:${FIREBASE_AUTH_EMULATOR_PORT}"
+# Log file + PID for the background emulator (cleaned up by the trap).
+FIREBASE_EMULATOR_LOG="${ROOT_DIR}/.firebase-emulator.log"
+FIREBASE_EMULATOR_PID=""
+
 DB_NAME=cobrain_dev
 DB_PASSWORD=postgres
 # Infisical gets its OWN database in the same Postgres instance. It runs its own
@@ -54,6 +104,19 @@ INFISICAL_DB_NAME=infisical
 # Child dev-server PIDs (filled in as we start them, cleaned up by the trap).
 API_PID=""
 WEB_PID=""
+
+# Local Stripe billing mock (scripts/test/stripe-mock-server.js). Defaults are
+# safe dummies: any secret key works against the mock, and the webhook secret is
+# the HMAC key the mock signs with AND the api verifies with (they MUST match).
+# STRIPE_API_BASE is filled in by start_stripe_mock once it binds a port; the api
+# (and loop-svc) point the Stripe SDK at the mock through it. .env.local overrides
+# any of these (e.g. a real sandbox key + a `stripe listen` whsec_).
+STRIPE_SECRET_KEY="${STRIPE_SECRET_KEY:-sk_test_local_dev_mock}"
+STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET:-whsec_local}"
+STRIPE_PRICE_ID="${STRIPE_PRICE_ID:-price_local_dev}"
+STRIPE_WEBHOOK_URL="${STRIPE_WEBHOOK_URL:-http://localhost:${API_PORT}/billing/webhook}"
+STRIPE_MOCK_DIR=""
+STRIPE_MOCK_PID=""
 
 # ---------------------------------------------------------------------------
 # load_env_if_present: minimal .env parser. Exports KEY=VALUE lines, ignoring
@@ -330,6 +393,82 @@ start_infisical() {
 }
 
 # ---------------------------------------------------------------------------
+# start_firebase_auth_emulator: start the Firebase Auth emulator (the genuine
+# verifyIdToken path) so authed routes work in local dev without a real Firebase
+# project. DEGRADES GRACEFULLY: the emulator binary needs a JRE to run, which is
+# not always present. If `java` is missing we WARN clearly and continue WITHOUT
+# exporting FIREBASE_AUTH_EMULATOR_HOST, so the api does not try to verify tokens
+# against a dead emulator (authed routes cleanly 401 until a JRE is installed).
+# When java IS present: start the emulator in the background (logging to a file),
+# wait for :PORT, export FIREBASE_AUTH_EMULATOR_HOST, then seed the emulator user.
+# ---------------------------------------------------------------------------
+start_firebase_auth_emulator() {
+  echo "==> Starting Firebase Auth emulator (:${FIREBASE_AUTH_EMULATOR_PORT})"
+  if ! command -v java >/dev/null 2>&1; then
+    echo "    WARNING: the Firebase Auth emulator needs a JRE: run"
+    echo "             \`sudo apt-get install -y default-jre\`, then re-run \`npm run dev:stack\`."
+    echo "             Authed routes (/query, /workspaces, /proposals) will 401 until then."
+    echo "             The rest of the stack will start normally."
+    # Do NOT leave FIREBASE_AUTH_EMULATOR_HOST set: with no emulator the api must
+    # not point its verifyIdToken at a dead host. .env.local may have exported it
+    # (the load step runs first), so actively UNSET it here. Authed routes then
+    # fail clearly (verifyIdToken cannot reach a missing prod cert either, so the
+    # cleanest local state is "no emulator host" -> swallowed 401).
+    unset FIREBASE_AUTH_EMULATOR_HOST
+    return 0
+  fi
+
+  export FIREBASE_PROJECT_ID
+  : >"${FIREBASE_EMULATOR_LOG}"
+  npx --yes firebase-tools emulators:start --only auth --project "${FIREBASE_PROJECT_ID}" \
+    >"${FIREBASE_EMULATOR_LOG}" 2>&1 &
+  FIREBASE_EMULATOR_PID="$!"
+
+  local attempt=0
+  until curl -sf "http://${FIREBASE_AUTH_EMULATOR_HOST_VALUE}/" >/dev/null 2>&1; do
+    if ! kill -0 "${FIREBASE_EMULATOR_PID}" >/dev/null 2>&1; then
+      echo "    WARNING: the Firebase Auth emulator exited before becoming ready."
+      echo "             (see ${FIREBASE_EMULATOR_LOG}); authed routes will 401."
+      FIREBASE_EMULATOR_PID=""
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 60 ]]; then
+      echo "    WARNING: the Firebase Auth emulator did not become ready in time."
+      echo "             (see ${FIREBASE_EMULATOR_LOG}); authed routes will 401."
+      return 0
+    fi
+    sleep 1
+  done
+
+  export FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}"
+  # Client-side (Vite SPA) Firebase config. The web AuthContext reads these
+  # VITE_FIREBASE_* vars and calls connectAuthEmulator ONLY when the emulator host
+  # is set, so the SPA signs in against the emulator instead of real Firebase
+  # (which rejects the placeholder apiKey with auth/api-key-not-valid). Vite
+  # exposes VITE_-prefixed vars from process.env to import.meta.env, so exporting
+  # them here (before start_web) is enough; no .env file needed. This mirrors the
+  # api's FIREBASE_AUTH_EMULATOR_HOST export above and is gated on the emulator
+  # being up, so the no-JRE path leaves them unset and the SPA degrades the same
+  # way the api does (authed routes 401, no false emulator connection attempt).
+  export VITE_FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}"
+  export VITE_FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}"
+  export VITE_FIREBASE_API_KEY="${VITE_FIREBASE_API_KEY:-demo-emulator-key}"
+  echo "    firebase-auth: http://${FIREBASE_AUTH_EMULATOR_HOST_VALUE} ready"
+
+  # Bootstrap the emulator with the seeded owner (uid must match the seeded DB
+  # User.authSubjectId) so verifyIdToken resolves to the seeded workspace owner.
+  echo "==> Seeding Firebase Auth emulator user (uid=dev-owner-subject)"
+  if FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}" \
+     FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" \
+     npx tsx "${SCRIPT_DIR}/seed-emulator-user.ts"; then
+    echo "    firebase-auth: emulator user ready"
+  else
+    echo "    WARNING: seeding the emulator user failed; authed routes may 401."
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # run_database: generate the (gitignored) Prisma client, then migrate + seed.
 # Generate runs FIRST because apps/api imports @cobrain/database, whose client
 # lives in src/generated (not committed) and must exist locally.
@@ -339,14 +478,60 @@ run_database() {
   npm run db:generate -w @cobrain/database
   echo "==> Applying migrations (prisma migrate deploy)"
   npm run db:migrate -w @cobrain/database
-  echo "==> Seeding database"
+  echo "==> Seeding database (lean seed)"
   npm run db:seed -w @cobrain/database
+  # M8-4: the demo seed is OPT-IN (default off) so the default workspace starts
+  # pristine for a real connect. Enable with COBRAIN_SEED_DEMO=1.
+  if [[ "${COBRAIN_SEED_DEMO:-0}" == "1" ]]; then
+    echo "==> Seeding database (demo seed: brain facts + connected account + pending proposal) [COBRAIN_SEED_DEMO=1]"
+    npm run db:seed:demo -w @cobrain/database
+  else
+    echo "==> Skipping demo seed (default; set COBRAIN_SEED_DEMO=1 to enable). Default workspace starts pristine."
+  fi
 }
 
 # ---------------------------------------------------------------------------
 # start_api / start_web: launch the dev servers in the background, wait for the
 # health endpoints.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# start_stripe_mock: launch the local Stripe API mock (no Docker, pure node) on
+# an ephemeral port, then export STRIPE_API_BASE so the api's Stripe SDK talks to
+# it instead of api.stripe.com. The mock signs checkout webhooks with
+# STRIPE_WEBHOOK_SECRET and POSTs them to STRIPE_WEBHOOK_URL (the api's
+# /billing/webhook), which verifies with the same secret. Must run BEFORE
+# start_api so the api child inherits STRIPE_API_BASE.
+# ---------------------------------------------------------------------------
+start_stripe_mock() {
+  echo "==> Starting Stripe mock (billing)"
+  STRIPE_MOCK_DIR="$(mktemp -d)"
+  local port_file="${STRIPE_MOCK_DIR}/.port"
+  STRIPE_MOCK_DIR="${STRIPE_MOCK_DIR}" \
+    STRIPE_WEBHOOK_URL="${STRIPE_WEBHOOK_URL}" \
+    STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET}" \
+    STRIPE_PRICE_ID="${STRIPE_PRICE_ID}" \
+    node "${ROOT_DIR}/scripts/test/stripe-mock-server.js" >"${port_file}" &
+  STRIPE_MOCK_PID="$!"
+  local attempt=0
+  while [[ ${attempt} -lt 40 ]]; do
+    if ! kill -0 "${STRIPE_MOCK_PID}" >/dev/null 2>&1; then
+      echo "ERROR: Stripe mock exited before binding a port." >&2
+      exit 1
+    fi
+    [[ -s "${port_file}" ]] && break
+    sleep 0.1
+    attempt=$((attempt + 1))
+  done
+  local mock_port
+  mock_port="$(head -n1 "${port_file}" | tr -d '[:space:]')"
+  if [[ -z "${mock_port}" ]]; then
+    echo "ERROR: Stripe mock did not report a port in time." >&2
+    exit 1
+  fi
+  export STRIPE_API_BASE="http://127.0.0.1:${mock_port}/v1"
+  echo "    stripe mock: ${STRIPE_API_BASE} (webhook -> ${STRIPE_WEBHOOK_URL})"
+}
+
 start_api() {
   echo "==> Starting apps/api (Fastify :${API_PORT})"
   API_PORT="${API_PORT}" npm run dev -w @cobrain/api &
@@ -413,6 +598,11 @@ cleanup() {
   echo "==> Cleaning up dev stack"
   _kill_tree "${API_PID}"
   _kill_tree "${WEB_PID}"
+  _kill_tree "${FIREBASE_EMULATOR_PID}"
+  _kill_tree "${STRIPE_MOCK_PID}"
+  # Belt-and-suspenders: free the emulator port too (firebase-tools spawns a
+  # Java child that can outlive the npx wrapper PID).
+  lsof -tiTCP:"${FIREBASE_AUTH_EMULATOR_PORT}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
   # Belt-and-suspenders: free the dev-server ports directly in case anything
   # was reparented away from the captured PIDs (same sweep as kill_stale_stack).
   for port in "${API_PORT}" "${WEB_PORT:-5173}"; do
@@ -420,6 +610,29 @@ cleanup() {
   done
   docker rm -f "${PG_CONTAINER}" "${REDIS_CONTAINER}" "${INFISICAL_CONTAINER}" >/dev/null 2>&1 || true
   echo "    stopped containers + dev servers"
+}
+
+# ---------------------------------------------------------------------------
+# check_ollama: NON-FATAL local-inference health probe. When the provider is
+# `ollama`, curl the instance's /api/tags. If it is down, WARN loudly (local
+# inference will fail until `ollama serve` is running) but DO NOT abort the
+# stack: the rest of the dev environment is still useful, and the developer
+# may start Ollama after the stack is up.
+# ---------------------------------------------------------------------------
+check_ollama() {
+  if [[ "${COBRAIN_INFERENCE_PROVIDER}" != "ollama" ]]; then
+    echo "==> Inference provider: ${COBRAIN_INFERENCE_PROVIDER} (skipping Ollama check)"
+    return 0
+  fi
+  echo "==> Checking local Ollama (${OLLAMA_BASE_URL})"
+  if curl -sf "${OLLAMA_BASE_URL}/api/tags" >/dev/null 2>&1; then
+    echo "    ollama: reachable (model ${OLLAMA_MODEL})"
+  else
+    echo "    WARNING: Ollama is NOT reachable at ${OLLAMA_BASE_URL}."
+    echo "             COBRAIN_INFERENCE_PROVIDER=ollama, so LOCAL INFERENCE WILL FAIL"
+    echo "             until you start it (\`ollama serve\` and \`ollama pull ${OLLAMA_MODEL}\`)."
+    echo "             The rest of the stack will start normally."
+  fi
 }
 
 print_summary() {
@@ -431,7 +644,18 @@ print_summary() {
   echo "    web (Vite):      http://localhost:${WEB_PORT}"
   echo "    postgres:        postgresql://postgres:****@127.0.0.1:${PG_PORT}/${DB_NAME}"
   echo "    redis:           redis://127.0.0.1:${REDIS_PORT}"
+  echo "    stripe mock:     ${STRIPE_API_BASE:-(not started)}"
   echo "    infisical:       ${INFISICAL_SITE_URL:-(soft-failed; ENCRYPTION_SECRET fallback)}"
+  if [[ -n "${FIREBASE_AUTH_EMULATOR_HOST:-}" ]]; then
+    echo "    firebase-auth:   http://${FIREBASE_AUTH_EMULATOR_HOST}  (emulator; verifyIdToken)"
+  else
+    echo "    firebase-auth:   (not running; needs a JRE: \`sudo apt-get install -y default-jre\`. authed routes 401)"
+  fi
+  if [[ "${COBRAIN_INFERENCE_PROVIDER}" == "ollama" ]]; then
+    echo "    inference:       ollama @ ${OLLAMA_BASE_URL} (${OLLAMA_MODEL})"
+  else
+    echo "    inference:       ${COBRAIN_INFERENCE_PROVIDER} (Anthropic-direct; needs ANTHROPIC_API_KEY)"
+  fi
   echo ""
   echo "  Press Ctrl+C to stop (containers + dev servers are torn down)."
   echo ""
@@ -447,8 +671,26 @@ main() {
   start_redis
   start_infisical
 
+  # Export the inference env so apps/api (and any child it spawns) inherit the
+  # provider selection. The api's @cobrain/inference chokepoint reads these.
+  # Also export the hard-gated local-dev act knob + the Firebase project id (the
+  # auth emulator branch in firebase-admin reads FIREBASE_PROJECT_ID).
+  export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
+  export NODE_ENV COBRAIN_DEV_STUB_ACT FIREBASE_PROJECT_ID
+  check_ollama
+
   export DATABASE_URL="postgresql://postgres:${DB_PASSWORD}@127.0.0.1:${PG_PORT}/${DB_NAME}"
   run_database
+
+  # Start the auth emulator BEFORE the api so the api boots with FIREBASE_AUTH_EMULATOR_HOST
+  # exported and the emulator reachable. Non-fatal when java is absent (warns + continues).
+  start_firebase_auth_emulator
+
+  # Billing: start the Stripe mock and export the Stripe env so the api child (and
+  # any loop-svc) inherit the secret key, webhook secret, price id, and the mock
+  # base URL (STRIPE_API_BASE, set by start_stripe_mock).
+  start_stripe_mock
+  export STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID STRIPE_API_BASE
 
   start_api
   start_web

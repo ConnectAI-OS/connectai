@@ -63,6 +63,16 @@ enum EpisodeKind {
   DOCUMENT
 }
 
+// Thread-level last-message direction (M4). DERIVED metadata: the direction (not a
+// body / subject / name) of the most-recent message in a thread Episode, durable so
+// the M4 deterministic detectors (unanswered-email / quiet-thread) can read it
+// without re-deriving from raw. INBOUND = the other party sent last; OUTBOUND = the
+// owner sent last. Allowed durable (database.md section 3: derived metadata, no PII).
+enum EpisodeDirection {
+  INBOUND
+  OUTBOUND
+}
+
 // Cold-start coverage marker (ERD 4.6; engineering.md ADR-7).
 enum CoverageState {
   RECENT_WINDOW
@@ -128,6 +138,54 @@ enum LearningDecision {
   REJECTED
 }
 
+// External OAuth provider the OAuth-side identity binds to (F4). A single Google OAuth client
+// covers both GMAIL and GOOGLE_CALENDAR (one consent, two scopes); the enum is per-provider so
+// the ProviderConnection unique key (workspaceId, provider) stays granular. Outlook / Meta /
+// LinkedIn / Twilio / Threads from the Stafr set are intentionally dropped: CoBrain ships Gmail
+// first and adds providers as additive, non-breaking enum extensions.
+enum ExternalProvider {
+  GMAIL
+  GOOGLE_CALENDAR
+  // Granola meeting notes (connector-platform): an API connector authenticated by a static grn_ key.
+  // An additive, non-breaking enum extension, per the note above.
+  GRANOLA
+  // Slack (connector-platform): an OAuth API connector (bot/user token).
+  SLACK
+  // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
+  NOTION
+}
+
+// The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
+// key (connectionId, kind, externalAccountId), so a single connection can carry distinct account
+// kinds without colliding.
+enum ProviderAccountKind {
+  GMAIL_MAILBOX
+  GOOGLE_CALENDAR
+  SLACK_CHANNEL
+  NOTION_WORKSPACE
+  GRANOLA_NOTES
+}
+
+// Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
+// metadata only; the plaintext payload lives in the vault under `cred_<id>`. Trimmed from the
+// Stafr set to the providers CoBrain ships connectors for; extending it later is an additive,
+// non-breaking enum change.
+enum CredentialType {
+  GOOGLE
+  API_KEY
+  USERNAME_PASSWORD
+  SESSION_TOKEN
+  CUSTOM
+  // Per-workspace email OAuth credentials used by the Gmail connector send/read paths.
+  // Plaintext payload in the vault: `{ provider, refreshToken, emailAddress, scopes }`. The
+  // DB row holds metadata only.
+  GMAIL_OAUTH
+  // Slack OAuth bot/user token (connector-platform). Vault payload: `{ provider, botToken, userToken?, scopes }`.
+  SLACK_OAUTH
+  // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
+  NOTION_OAUTH
+}
+
 // ---------------------------------------------------------------------------
 // 4.1 Workspace: the tenant boundary.
 // ---------------------------------------------------------------------------
@@ -154,6 +212,11 @@ model Workspace {
   actionLedgerEntries ActionLedgerEntry[]
   learningSignals    LearningSignal[]
   entityEdges        EntityEdge[]
+  credentials        Credential[]
+  providerConnections ProviderConnection[]
+  providerAccounts    ProviderAccount[]
+  subscription        Subscription?
+  subscriptionEvents  SubscriptionEvent[]
 }
 
 // ---------------------------------------------------------------------------
@@ -174,7 +237,41 @@ model User {
   approvedLedger     ActionLedgerEntry[] @relation("LedgerApprover")
   decidedSignals     LearningSignal[]    @relation("LearningDecider")
 
+  // F1 defense-in-depth: the composite unique backs the default-deny scoped lookup
+  // (where: { id, workspaceId }) with an index and makes a cross-tenant id collision
+  // impossible at the DB level. Added on the F1-worked tenant table; other tenant tables
+  // (which only carry @@index([workspaceId]) today) are a follow-up.
+  @@unique([id, workspaceId])
   @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
+// 4.2b Credential: workspace-scoped credential METADATA (database privacy rule section 5;
+// ERD section 4.5). No plaintext column: the secret payload lives only in the vault under
+// `cred_<id>`. The DB row holds id, workspaceId, type, label, and timestamps. Lifted from the
+// Stafr `agent-configuration-service` vault, trimmed to metadata only.
+// ---------------------------------------------------------------------------
+
+model Credential {
+  id          String         @id @default(cuid())
+  workspaceId String
+  workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  type        CredentialType
+  label       String
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  // F4 back-relations: a Credential may back at most one ProviderConnection (unique FK on the
+  // connection side, onDelete: SetNull) and any number of ProviderAccounts.
+  providerConnection ProviderConnection? @relation("ProviderConnectionCredential")
+  providerAccounts   ProviderAccount[]   @relation("ProviderAccountCredential")
+
+  // One label per workspace (the upsert key). The composite [id, workspaceId] backs the F1
+  // default-deny scoped lookup (where: { id, workspaceId }) and makes a cross-tenant id
+  // collision impossible at the DB level.
+  @@unique([workspaceId, label])
+  @@unique([id, workspaceId])
+  @@index([workspaceId, type, createdAt])
 }
 
 // ---------------------------------------------------------------------------
@@ -222,6 +319,36 @@ model Connection {
 }
 
 // ---------------------------------------------------------------------------
+// M3 ConnectionSyncClaim: per-CONNECTION single-flight + fencing lease + backfill resume watermark.
+// The sync unit is a CONNECTION (a workspace may have Gmail + Calendar, each on its own
+// cursor/cadence), so single-flight is keyed on connectionId @unique (re-keyed from F8's
+// per-workspace WorkspaceLoopClaim). A sync claims the row by CAS (UPDATE ... WHERE claimedAt IS
+// NULL OR leaseExpiresAt < now()); the loser gets CONNECTION_BUSY. backfillCursor persists the
+// backward-paging position so a crash resumes mid-backfill, not from scratch. replicaId fences the
+// release (WHERE replicaId = self) so a stale-lease replica's late release never clobbers a
+// re-claim. NO raw-body column, ever (privacy section 2): this row holds only orchestration state.
+// ---------------------------------------------------------------------------
+
+model ConnectionSyncClaim {
+  id             String    @id @default(cuid())
+  connectionId   String    @unique
+  workspaceId    String
+  // The phase this claim is running (COLD_START_RECENT / BACKFILL / INCREMENTAL / RECONCILE), kept
+  // as a free string so adding a phase needs no enum migration. Non-sensitive.
+  phase          String
+  claimedAt      DateTime?
+  leaseExpiresAt DateTime?
+  // The backward-paging watermark for a resumable backfill (an opaque cursor / ISO date string).
+  backfillCursor String?
+  // The replica that currently holds the lease, for fenced release. Non-sensitive opaque id.
+  replicaId      String?
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
 // 4.5 ConnectionSession: vault reference only. No plaintext secrets, ever (SR-6).
 // ---------------------------------------------------------------------------
 
@@ -242,6 +369,92 @@ model ConnectionSession {
 }
 
 // ---------------------------------------------------------------------------
+// F4 ProviderConnection: the OAuth-side identity (which external provider the workspace connected,
+// the credential reference, and connection status). Lifted-adapted from the Stafr
+// ProviderConnection (schema ~2188), trimmed to the Gmail-first surface.
+//
+// RECONCILIATION (spec section 1): the brain-side Connection / ConnectionSession pair (the
+// connector registry: mechanism, sync cursor, coverage window, the durable anchor the ingest loop
+// joins on) is left UNTOUCHED. The OAuth-side ProviderConnection / ProviderAccount pair is ADDED
+// ALONGSIDE it, not collapsed into it. JOIN DIRECTION (flagged for review): ProviderConnection is
+// standalone (no FK to Connection). The ingest loop resolves the brain Connection from the OAuth
+// ProviderConnection by (workspaceId, provider), or a later stage carries a providerConnectionId on
+// Connection.config. This is the simplest additive shape that keeps both pairs independent for F4.
+//
+// Reuses the existing ConnectionStatus enum (NOT_CONNECTED / PENDING / READY / ACTION_REQUIRED),
+// which already matches the target. Stafr's ContentIntegrationStatus.BANNED is dropped.
+// ---------------------------------------------------------------------------
+
+model ProviderConnection {
+  id           String           @id @default(cuid())
+  workspaceId  String
+  provider     ExternalProvider
+  status       ConnectionStatus @default(NOT_CONNECTED)
+  accountLabel String?
+  accountUrl   String?
+  // Unique FK to the F2 Credential. onDelete: SetNull so deleting a credential does not cascade
+  // away the connection row (the connection survives, marked unusable until reconnected).
+  credentialId String?          @unique
+  metadata     Json?
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  workspace  Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  credential Credential?       @relation("ProviderConnectionCredential", fields: [credentialId], references: [id], onDelete: SetNull)
+  accounts   ProviderAccount[]
+
+  // One connection per (workspace, provider): the OAuth callback upsert key.
+  @@unique([workspaceId, provider])
+  // Composite for tenant-safe FK joins (matches the F1 default-deny scoped-lookup pattern).
+  @@unique([id, workspaceId])
+  @@index([workspaceId, status])
+}
+
+// ---------------------------------------------------------------------------
+// F4 ProviderAccount: the concrete account under a ProviderConnection (e.g. a Gmail mailbox). The
+// lookup key is the proper (connectionId, kind, externalAccountId) tuple, NOT a display label
+// (Stafr's documented label-as-key fragility is dropped: externalAccountId is the stable mailbox
+// address, displayName is a separate human-facing column). Lifted-adapted from Stafr
+// ProviderAccount (schema ~2208), trimmed of the multi-channel sprawl.
+//
+// PRIVACY NOTE (database rules section 2): externalAccountId holds the mailbox address, which is
+// the OAuth-side identity of the connected account itself (the owner's own connected mailbox), not
+// a third-party participant address. It is the stable connection key, comparable to the vault
+// `cred_<id>` reference, and is required to resolve which mailbox a credential drives. It is NOT a
+// participant/sender address harvested from message bodies (those remain forbidden).
+// ---------------------------------------------------------------------------
+
+model ProviderAccount {
+  id                String              @id @default(cuid())
+  workspaceId       String
+  connectionId      String
+  credentialId      String?
+  provider          ExternalProvider
+  kind              ProviderAccountKind
+  status            ConnectionStatus    @default(NOT_CONNECTED)
+  // Stable lookup key: the mailbox address from the id_token (NOT a display label).
+  externalAccountId String
+  // Human-facing label, a separate column (e.g. "Gmail - owner@example.com").
+  displayName       String?
+  accountUrl        String?
+  lastError         String?
+  metadata          Json?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  workspace  Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  connection ProviderConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  credential Credential?        @relation("ProviderAccountCredential", fields: [credentialId], references: [id], onDelete: SetNull)
+
+  // The proper upsert key (NOT a label): one account per (connection, kind, mailbox).
+  @@unique([connectionId, kind, externalAccountId])
+  // Composite for tenant-safe FK joins.
+  @@unique([id, workspaceId])
+  @@index([workspaceId, provider, kind, status])
+  @@index([credentialId])
+}
+
+// ---------------------------------------------------------------------------
 // 4.6 Episode: canonical, durable. Holds only non-sensitive metadata + breadcrumb.
 // Raw payload lives transiently in EpisodeRaw (privacy section 2).
 // ---------------------------------------------------------------------------
@@ -259,6 +472,12 @@ model Episode {
   rawRef          String?
   synthesizedAt   DateTime?
   coverageState   CoverageState @default(RECENT_WINDOW)
+  // M4 (additive, nullable): thread-level last-message DIRECTION + message COUNT,
+  // derived metadata for the proffered-insight detectors. lastMessageAt is NOT a new
+  // column: occurredAt already carries the most-recent-message timestamp for a thread
+  // Episode (see brain-sinks.persistEpisode). No raw subject/body/name is added.
+  lastMessageDirection EpisodeDirection?
+  messageCount    Int?
   createdAt       DateTime      @default(now())
 
   workspace   Workspace       @relation(fields: [workspaceId], references: [id])
@@ -317,10 +536,12 @@ model Chunk {
 }
 
 // ---------------------------------------------------------------------------
-// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1536.
+// 4.9 Embedding: pgvector dense-retrieval vector for a chunk. Dimension pinned at 1024
+// (D5, M1: matches mxbai-embed-large for dev and the named 1024-dim prod model; the pin is
+// the single source of truth COBRAIN_EMBEDDING_DIM in packages/inference/src/models.ts).
 // vector is Unsupported and NOT exposed as a typed client field; reads/writes use
-// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in the
-// migration (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
+// $queryRaw (engineering.md ADR-6, Q-1). The HNSW index is added by hand in
+// manual-indexes.sql (Prisma cannot express HNSW); the workspaceId btree is Prisma-managed
 // via @@index([workspaceId]) below (the tenancy filter rides this index, SR-2/TR-1).
 // ---------------------------------------------------------------------------
 
@@ -328,7 +549,7 @@ model Embedding {
   id          String                       @id @default(cuid())
   workspaceId String
   chunkId     String                       @unique
-  vector      Unsupported("vector(1536)")
+  vector      Unsupported("vector(1024)")
   model       String
   createdAt   DateTime                     @default(now())
 
@@ -475,6 +696,16 @@ model Insight {
   insightType       String
   relatedEntityId   String?
   citationSummaryId String?
+  // M4 (additive, nullable): the deterministic idempotency anchor for the scheduled
+  // insight pass. Folds {insightType, provider, externalId, day-bucket of last
+  // activity}; the @@unique below makes the pass upsert a DB-enforced no-op on the
+  // unchanged condition. Nullable so the legacy dev-self-test insight (no key) is
+  // unaffected and only M4's pass populates it (NULLs do not collide in the unique).
+  dedupeKey         String?
+  // M5b (additive, nullable): the founder's UI dismissal state (REQ-U8). Set when
+  // the founder dismisses the card from the feed. A UI flag, NOT brain learning:
+  // it filters GET /insights?status=open and never mutates the derived brain.
+  dismissedAt       DateTime?
   createdAt         DateTime @default(now())
 
   workspace       Workspace        @relation(fields: [workspaceId], references: [id])
@@ -483,6 +714,7 @@ model Insight {
   proposedAction  ProposedAction?
   learningSignals LearningSignal[]
 
+  @@unique([workspaceId, dedupeKey])
   @@index([workspaceId])
   @@index([relatedEntityId])
 }
@@ -602,4 +834,67 @@ model EntityEdge {
   @@index([workspaceId])
   @@index([fromEntityId])
   @@index([toEntityId])
+}
+
+// ---------------------------------------------------------------------------
+// Billing (single platform plan: $200/mo, 14-day trial). Lifted and flattened
+// from the Stafr per-seat model (per-seat quantity sync, topups, and Connect
+// are deliberately dropped: one fixed price, quantity 1, one subscription per
+// workspace).
+//
+// PRIVACY NOTE: the columns below (stripeId, stripeCustomerId, status, period
+// bounds) are FIRST-PARTY operational billing identifiers, not ingested
+// provider intelligence. The forbidden-fields list in .claude/rules/database.md
+// section 2 governs raw provider bodies / names / addresses / message ids from
+// connected tools; it does not reach billing identifiers, which are safe as
+// plaintext here. The Stripe SECRET stays in env per section 5 (no secrets in
+// the DB): STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_ID.
+// ---------------------------------------------------------------------------
+
+// Webhook processing lifecycle for the idempotency / audit ledger.
+enum SubscriptionEventStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// One subscription per workspace. Entitlement = status in {active, trialing}
+// (see packages/database/src/entitlement.ts, the single source of truth used by
+// both the API gate and the loop-svc ingest/synthesis gate).
+model Subscription {
+  id                 String              @id @default(cuid())
+  workspaceId        String              @unique
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stripeId           String              @unique
+  stripeCustomerId   String?
+  status             String
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  events             SubscriptionEvent[]
+
+  @@index([workspaceId])
+}
+
+// Idempotency + audit ledger. The unique stripeEventId makes re-delivered Stripe
+// webhooks a no-op (the second insert hits the unique constraint and is skipped).
+model SubscriptionEvent {
+  id             String                  @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   Subscription?           @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  stripeEventId  String                  @unique
+  eventType      String
+  status         SubscriptionEventStatus @default(PENDING)
+  failureReason  String?
+  payload        Json
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  @@index([workspaceId])
+  @@index([status])
 }

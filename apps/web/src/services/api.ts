@@ -12,6 +12,34 @@
 
 const CONTENT_TYPE_JSON = "application/json";
 
+// --- Injected auth wiring (set once at boot by main.tsx) -------------------
+// The id token is read through an INJECTED getter (not a module global owned
+// here), so the always-current token lives in the AuthContext and a refreshed
+// token is automatically honored. main.tsx calls setAuthToken / setOnUnauthorized
+// once at boot, after the AuthProvider mounts.
+//
+// Why a getter, not a stored string: emulator id tokens expire (~1h) and the
+// SDK rotates them; reading the live token per request avoids sending a stale
+// credential.
+
+type TokenGetter = () => Promise<string | null>;
+
+let getAuthToken: TokenGetter | null = null;
+let onUnauthorized: (() => void | Promise<void>) | null = null;
+
+/** Inject the id-token getter (AuthContext.getIdToken). Called once at boot. */
+export function setAuthTokenGetter(getter: TokenGetter): void {
+  getAuthToken = getter;
+}
+
+/**
+ * Inject the 401 re-auth hook. Called ONCE on a 401 per request (no loop): the
+ * hook decides to refresh-and-retry or redirect to login. main.tsx wires it.
+ */
+export function setOnUnauthorized(handler: () => void | Promise<void>): void {
+  onUnauthorized = handler;
+}
+
 /** Base URL for the API. Overridable via the `VITE_API_BASE_URL` env var. */
 export const apiBaseUrl = (
   import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000"
@@ -81,27 +109,70 @@ async function parseJsonSafe(response: Response): Promise<unknown> {
   }
 }
 
+async function doFetch(
+  path: string,
+  { method, body, headers, hasBody }: {
+    method: ApiMethod;
+    body?: unknown;
+    headers: Record<string, string>;
+    hasBody: boolean;
+  },
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  // Attach the Firebase id token as Authorization: Bearer <token> when present
+  // (the primary credential, the same one the CLI sends). credentials:'include'
+  // makes the httpOnly __session cookie ride along for the one OAuth navigation
+  // path; on a fetch the Bearer header takes precedence in the api auth hook.
+  const token = getAuthToken ? await getAuthToken() : null;
+  return fetch(buildUrl(path), {
+    method,
+    signal,
+    credentials: "include",
+    headers: {
+      // Only declare a JSON content type when there is actually a body, so
+      // bodyless GETs stay CORS-simple and semantically correct.
+      ...(hasBody ? { "Content-Type": CONTENT_TYPE_JSON } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: hasBody ? JSON.stringify(body) : undefined,
+  });
+}
+
 export async function apiRequest<T>(
   path: string,
   { method, body, headers = {}, signal }: ApiRequestOptions,
 ): Promise<T> {
   const hasBody = body !== undefined;
-  const response = await fetch(buildUrl(path), {
-    method,
-    signal,
-    headers: {
-      // Only declare a JSON content type when there is actually a body, so
-      // bodyless GETs stay CORS-simple and semantically correct.
-      ...(hasBody ? { "Content-Type": CONTENT_TYPE_JSON } : {}),
-      ...headers,
-    },
-    body: hasBody ? JSON.stringify(body) : undefined,
-  });
+  const fetchArgs = { method, body, headers, hasBody };
+
+  let response = await doFetch(path, fetchArgs, signal);
+
+  // On a 401, run the injected re-auth hook ONCE, then retry ONCE (no loop).
+  // The hook refreshes the token (or redirects to login); the retry re-reads
+  // the now-refreshed token via getAuthToken. If the retry still 401s, the
+  // error falls through to the ApiError below (surfaced to the caller).
+  if (response.status === 401 && onUnauthorized) {
+    await onUnauthorized();
+    response = await doFetch(path, fetchArgs, signal);
+  }
 
   const parsed = (await parseJsonSafe(response)) as ApiEnvelope<T> | null;
 
   if (isObject(parsed) && parsed.ok === false && isObject(parsed.error)) {
     const { code, message, details } = parsed.error as ApiErrorBody;
+    // Billing hard gate (belt-and-suspenders): if the subscription lapses
+    // mid-session, a core call 403s with this code. Route the user to the paywall
+    // instead of surfacing a raw error. The RequireSubscription guard is the
+    // primary enforcement on navigation; this catches an in-place call. /billing
+    // itself is allowlisted by the API gate, so this never loops.
+    if (
+      code === "subscription_required" &&
+      typeof window !== "undefined" &&
+      window.location.pathname !== "/billing"
+    ) {
+      window.location.assign("/billing");
+    }
     throw new ApiError(
       message || `Request failed with status ${response.status}.`,
       response.status,

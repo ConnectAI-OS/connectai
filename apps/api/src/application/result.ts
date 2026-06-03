@@ -1,20 +1,8 @@
-// Ported verbatim from FairShareEstate functions/src/application/result.ts.
-// AppResult is the application-layer outcome type; AppError its failure shape.
+// AppResult / AppError: the application-layer outcome type and its failure
+// shape. Re-exported from the shared @cobrain/result package so there is a
+// single canonical definition (this used to carry its own copy, duplicated
+// in packages/inference/src/result.ts). Kept as a thin re-export so every
+// existing apps/api import path (`application/result`) stays stable.
 // Transport maps AppError -> ApiResponse error via transport/result.ts (appErr).
 
-export interface AppError {
-  code: string;
-  message: string;
-  statusHint?: number;
-  details?: unknown;
-}
-
-export type AppResult<T> = { ok: true; data: T } | { ok: false; error: AppError };
-
-export function ok<T>(data: T): AppResult<T> {
-  return { ok: true, data };
-}
-
-export function err<T = never>(error: AppError): AppResult<T> {
-  return { ok: false, error };
-}
+export * from "@cobrain/result";
