@@ -30,7 +30,12 @@
 import { requireEnv } from "./load-env-local.js";
 
 const WORKSPACE_ID = "wsp_seed_default";
-const CALENDAR_CONNECTOR_KEY = "google-calendar";
+// The seeded ConnectorType.key (prisma/seed.ts) and the derived-row connectorId
+// namespace, both "google_calendar" (underscore), consistent with how Gmail uses
+// connectorId "gmail" = its ConnectorType.key. NOTE: "google-calendar" (hyphen)
+// is the OAuth provider SLUG (the F4 route + OAUTH_CONFIG), a DISTINCT identifier.
+// Using the slug here previously broke the connectorType lookup (live ingest failed).
+const CALENDAR_CONNECTOR_KEY = "google_calendar";
 
 function resolveDays(): number {
   const idx = process.argv.indexOf("--days");
@@ -81,7 +86,7 @@ async function main(): Promise<void> {
     select: { id: true },
   });
   if (!connectorType) {
-    console.error("[ingest-calendar] missing connectorType 'google-calendar'. Seed it first.");
+    console.error(`[ingest-calendar] missing connectorType '${CALENDAR_CONNECTOR_KEY}'. Seed it first (npm run db:seed).`);
     await prisma.$disconnect();
     process.exit(1);
   }
