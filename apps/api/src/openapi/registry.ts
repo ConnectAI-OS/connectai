@@ -505,6 +505,73 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
+// a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
+// DROPS the vault credential (mandatory, no orphaned token), best-effort revokes
+// the Google token, and KEEPS the derived brain by default (a "remove and
+// forget" purge is a separate future action). authRequired:true, session-scoped
+// (a workspace cannot disconnect another's connection). The same capability is
+// exposed as the disconnect_source tool-bus path (agent parity, PLAN.md sec 2).
+//
+// The :provider path segment is the ExternalProvider enum (GMAIL |
+// GOOGLE_CALENDAR), the same identifier GET /connections returns.
+// ---------------------------------------------------------------------------
+
+export const DisconnectParamsSchema = z.object({
+  provider: z
+    .enum(["GMAIL", "GOOGLE_CALENDAR"])
+    .openapi({ param: { name: "provider", in: "path" } }),
+});
+
+export const DisconnectDataSchema = registry.register(
+  "Disconnect",
+  z.object({
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+    // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
+    status: z.literal("NOT_CONNECTED"),
+    // True when a vault credential was dropped (false when there was none).
+    credentialDropped: z.boolean(),
+    // True when Google acknowledged the best-effort token revoke.
+    tokenRevoked: z.boolean(),
+    // True (default): the derived brain was kept (derived-only, breadcrumb-grounded).
+    brainKept: z.boolean(),
+  }),
+);
+
+export const DeleteConnectionSchema = {
+  params: DisconnectParamsSchema,
+  response: DisconnectDataSchema,
+} satisfies RouteSchema;
+export type DeleteConnectionSchema = typeof DeleteConnectionSchema;
+
+registry.registerPath({
+  method: "delete",
+  path: "/connections/{provider}",
+  operationId: "disconnectConnection",
+  tags: ["connections"],
+  summary: "Disconnect a source (drop the credential, revoke the token, keep the derived brain)",
+  security: bearerSecurity,
+  request: { params: DisconnectParamsSchema },
+  responses: {
+    200: {
+      description: "The source was disconnected",
+      content: {
+        "application/json": {
+          schema: okEnvelope(DisconnectDataSchema),
+        },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+    404: { description: "No such connection in this workspace", ...apiError },
+    // CREDENTIAL_DROP_INCOMPLETE: a vault secret drop (or the credential-row
+    // delete / status flip) failed, so the connection was NOT disconnected and
+    // the orphaned state is surfaced for retry rather than reported as success
+    // (privacy-binding, database.md section 5: no silently-orphaned token).
+    502: { description: "The credential drop did not complete; retry", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Insights (M5b read surface over the M4 read-only Insight rows). GET /insights
 // lists the workspace's proffered-insight cards; POST /insights/:id/dismiss is a
 // UI dismissal state (REQ-U8: a UI flag, not brain learning); POST

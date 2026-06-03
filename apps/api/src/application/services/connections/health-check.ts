@@ -2,6 +2,27 @@
 // probe that flips a broken connection to ACTION_REQUIRED so every answer drawing
 // on it degrades honestly (flagged stale, never presented as current).
 //
+// M8-2 RECOVERY DECISION (reconnect-only, the safer path; M8 doc M8-2 option b):
+// the health pass is DETECT-ONLY. It does not attempt to auto-heal an
+// ACTION_REQUIRED connection by probing a non-READY ProviderAccount, because a
+// probe-build that tolerates a non-READY account risks masking a genuinely
+// revoked grant as healthy (the failure mode the milestone forbids). Recovery is
+// the explicit RECONNECT (re-OAuth) path: a successful callback re-points the
+// credential and flips ProviderConnection + ProviderAccount + the brain
+// Connection back to READY in one place (oauth/[provider]/callback.ts), clearing
+// the query-time stale flag without waiting for the next pass. The health pass
+// stays fail-closed: it never flips a dead credential to READY. (Auto-heal stays
+// available as a future, separately-approved change if the product wants it.)
+//
+// M8-5 BRAIN-CONNECTION KEY (the join the freshness reader depends on): the brain
+// Connection's ConnectorType.key is "gmail" / "google_calendar" (UNDERSCORE for
+// calendar), the same key the ingest path (scripts/dev/ingest-calendar.ts) and
+// the lean seed (prisma/seed.ts) use. The OAuth connector id is "gmail" /
+// "google-calendar" (HYPHEN for calendar). persistHealth MUST resolve the brain
+// Connection by the brain key (brainConnectorKeyForProvider), NOT the connector
+// id, or the calendar brain Connection never matches and loadFreshness reads a
+// divergent status (the M8-5 drift). The two mappings are kept distinct + named.
+//
 // THE TWO ConnectionStatus ENUMS (the footgun the milestone calls out):
 //   - connector-level (@cobrain/connectors-core): HEALTHY | ACTION_REQUIRED | ERROR
 //     (the live health verdict a connector.healthCheck() returns).
@@ -227,8 +248,18 @@ export async function runConnectionHealthPass(
   return ok({ workspaceId, checked: providerConnections.length, verdicts });
 }
 
+// The OAuth CONNECTOR ID (the registry / authorize slug): hyphenated for calendar.
 function connectorIdForProvider(provider: ExternalProvider): string {
   return provider === "GOOGLE_CALENDAR" ? "google-calendar" : "gmail";
+}
+
+// M8-5: the BRAIN ConnectorType.key (what the ingest path + the lean seed write,
+// and what loadFreshness joins on): UNDERSCORE for calendar. This is DISTINCT
+// from connectorIdForProvider (the hyphenated OAuth connector id). Resolving the
+// brain Connection by this key is what keeps the OAuth-side status and the
+// freshness-read brain status in sync per provider.
+export function brainConnectorKeyForProvider(provider: ExternalProvider): string {
+  return provider === "GOOGLE_CALENDAR" ? "google_calendar" : "gmail";
 }
 
 // Persist the mapped verdict. Updates the OAuth-side ProviderConnection +
@@ -262,9 +293,12 @@ async function persistHealth(
       },
     });
     // Brain-side Connection (joined by (workspaceId, provider) -> connectorType.key).
-    // The brain Connection.connectorType.key is the connector id ("gmail" /
-    // "google-calendar"); resolve it and stamp status (when present) + lastHealthCheckAt.
-    const connectorKey = connectorIdForProvider(provider);
+    // M8-5: resolve by the BRAIN key ("gmail" / "google_calendar", underscore for
+    // calendar), NOT the hyphenated OAuth connector id. The calendar brain
+    // Connection is keyed "google_calendar" by the ingest path + the lean seed;
+    // using the hyphenated id here left it unmatched, so a health flip never
+    // reached the brain Connection that loadFreshness reads (the M8-5 drift).
+    const connectorKey = brainConnectorKeyForProvider(provider);
     const brainConnections = await client.connection.findMany({
       where: { workspaceId, connectorType: { key: connectorKey } },
       select: { id: true },

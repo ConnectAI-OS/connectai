@@ -205,7 +205,7 @@ export default function ConnectionsPage() {
                 // Full per-provider health: the status-token pill + lastSyncedAt +
                 // the Reconnect button on ACTION_REQUIRED (never stale-as-current).
                 <Box sx={{ mt: 1.5 }}>
-                  <ConnectionHealth row={row} />
+                  <ConnectionHealth row={row} onDisconnected={reload} />
                 </Box>
               ) : (
                 <Typography variant="body2" sx={{ color: palette.text.tertiary, mt: 1.5 }}>

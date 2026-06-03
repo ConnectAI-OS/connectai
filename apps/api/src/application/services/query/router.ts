@@ -119,6 +119,16 @@ export type RoutedResult = RoutedAnswer | RoutedDecline;
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
 
+// M8-1: a generic, no-PII clean-decline answer used whenever a dispatched tool
+// returns an AppError (validation or otherwise). NEVER surface the raw error
+// text (the zod validation message, the entityType-unmappable message, etc.):
+// that can leak internal detail and reads as a broken answer to the owner. The
+// router DROPS the failed tool result and either re-plans once or declines with
+// this typed texture (the symmetric gap to the faithfulness gate: no fabrication
+// AND no raw-error leakage).
+const TOOL_ERROR_DECLINE_TEXT =
+  "I could not ground a confident answer in the connected sources.";
+
 // ---------------------------------------------------------------------------
 // Plan shape returned by the classifier.
 // ---------------------------------------------------------------------------
@@ -384,36 +394,67 @@ function decline(
 // routeAndAnswer
 // ---------------------------------------------------------------------------
 
-export async function routeAndAnswer(
+/**
+ * Classify the question into a validated ToolPlan. On any classifier failure
+ * (unreachable model, non-JSON, off-vocabulary plan), fall back to the safe
+ * single-tool default (semantic_search over the question).
+ */
+async function classify(
   ctx: AppContext,
   question: string,
-  deps: RouterDeps = defaultDeps,
-): Promise<AppResult<RoutedResult>> {
-  const workspaceId = ctx.actor.workspaceId;
-  const client = getQueryPrisma();
-
-  // ---- 1. Classify intent (LLM over the fixed vocabulary). On any failure,
-  // fall back to a plain semantic_search (a safe, single-tool default).
-  let plan: ToolPlan;
+  deps: RouterDeps,
+): Promise<ToolPlan> {
   const classification = await deps.dispatchLLM({
-    workspaceId,
+    workspaceId: ctx.actor.workspaceId,
     system: CLASSIFIER_SYSTEM,
     messages: [{ role: "user", content: buildClassifierUser(question) }],
     kind: "query",
     maxTokens: 512,
   });
   if (classification.ok) {
-    plan = validatePlan(extractJson(classification.data.finalText)) ?? fallbackPlan();
-  } else {
-    plan = fallbackPlan();
+    return validatePlan(extractJson(classification.data.finalText)) ?? fallbackPlan();
   }
+  return fallbackPlan();
+}
 
-  // ---- 2-3. Execute the plan through the bus, under a hard step budget. Feed
-  // a resolved entityId from an earlier step into a later step that needs one.
-  const allCitations: ToolCitation[] = [];
+/**
+ * The outcome of executing one plan through the bus: the accumulated citations,
+ * the compose-ready evidence blocks, the LAST tool-surfaced decline (texture
+ * only, NEVER a raw error), and whether ANY dispatched tool returned an AppError
+ * (M8-1). A `dispatchError: true` with no citations is the re-plan trigger.
+ */
+interface PlanExecution {
+  citations: ToolCitation[];
+  evidenceBlocks: string[];
+  /** The last TYPED decline a tool surfaced (coverage-limit / no-grounding). Never a raw error. */
+  lastDecline: { reason: RoutedDecline["reason"]; detail: string } | null;
+  /** M8-1: true when a dispatched tool returned an AppError (e.g. INVALID_TOOL_INPUT). */
+  dispatchError: boolean;
+  /** The failed tool name + error code (for re-plan feedback only; never user-facing, never a raw message). */
+  dispatchErrorFeedback: string | null;
+}
+
+/**
+ * Execute a validated plan through the bus, under the hard step budget. Threads
+ * a resolved entityId between steps. M8-1: a tool DISPATCH AppError (validation
+ * or otherwise) is recorded as `dispatchError` and the raw error text is NOT
+ * retained as decline detail; the step sequence ends and the caller decides to
+ * re-plan once or cleanly decline. A tool's own TYPED decline (coverage-limit /
+ * no-grounding) is retained as texture (it is derived, no-PII, intended to
+ * surface).
+ */
+async function runPlan(
+  ctx: AppContext,
+  question: string,
+  plan: ToolPlan,
+  deps: RouterDeps,
+): Promise<PlanExecution> {
+  const citations: ToolCitation[] = [];
   const evidenceBlocks: string[] = [];
   let lastDecline: { reason: RoutedDecline["reason"]; detail: string } | null = null;
   let resolvedEntityId: string | undefined;
+  let dispatchError = false;
+  let dispatchErrorFeedback: string | null = null;
 
   const steps = plan.steps.slice(0, MAX_STEPS);
   for (const step of steps) {
@@ -442,13 +483,18 @@ export async function routeAndAnswer(
 
     const result = await dispatchQueryTool(ctx, step.tool, args);
     if (!result.ok) {
-      // A tool-level error (e.g. unmappable entityType) ends the sequence; we
-      // answer from what we have or decline.
-      lastDecline = { reason: "no-grounding", detail: result.error.message };
+      // M8-1: a tool DISPATCH error (e.g. RUNTIME_ERROR_INVALID_TOOL_INPUT from
+      // the bus's schema validation, or an unmappable entityType). DROP this
+      // tool result. Do NOT retain result.error.message anywhere user-facing:
+      // the raw zod array / internal message must never reach the answer field.
+      // Record only the tool name + error CODE for an optional re-plan, end the
+      // sequence, and let the caller re-plan once or cleanly decline.
+      dispatchError = true;
+      dispatchErrorFeedback = `${step.tool} -> ${result.error.code}`;
       break;
     }
     const inspected = inspectResult(result.data);
-    allCitations.push(...inspected.citations);
+    citations.push(...inspected.citations);
     evidenceBlocks.push(inspected.evidenceText);
     if (inspected.declined) {
       lastDecline = {
@@ -462,14 +508,53 @@ export async function routeAndAnswer(
     if (ent?.id) resolvedEntityId = ent.id;
   }
 
+  return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback };
+}
+
+export async function routeAndAnswer(
+  ctx: AppContext,
+  question: string,
+  deps: RouterDeps = defaultDeps,
+): Promise<AppResult<RoutedResult>> {
+  const workspaceId = ctx.actor.workspaceId;
+  const client = getQueryPrisma();
+
+  // ---- 1. Classify intent (LLM over the fixed vocabulary). On any failure,
+  // fall back to a plain semantic_search (a safe, single-tool default).
+  const plan = await classify(ctx, question, deps);
+
+  // ---- 2-3. Execute the plan through the bus, under a hard step budget.
+  let exec = await runPlan(ctx, question, plan, deps);
+
+  // ---- M8-1: re-plan ONCE on a tool dispatch error with no grounding. A live
+  // model can emit an invalid tool plan (e.g. find_stale with an off-enum
+  // staleKind), which the bus rejects with RUNTIME_ERROR_INVALID_TOOL_INPUT.
+  // Rather than surfacing that raw error, drop the failed result and fall back
+  // to the safe single-tool default (semantic_search over the question). This
+  // is bounded (one re-plan, one extra dispatch) and stays well within the step
+  // budget. If the re-plan also fails to ground, we clean-decline below.
+  if (exec.dispatchError && exec.citations.length === 0) {
+    exec = await runPlan(ctx, question, fallbackPlan(), deps);
+  }
+
   const freshness = await loadFreshness(workspaceId, new Date(), client);
 
   // ---- 4. Ground-or-decline. If a tool explicitly declined (coverage-limit /
   // no-grounding) and produced no citations, surface that decline with texture.
+  const allCitations = exec.citations;
+  const evidenceBlocks = exec.evidenceBlocks;
+  const lastDecline = exec.lastDecline;
   const uniqueCitations = dedupeCitations(allCitations);
   if (uniqueCitations.length === 0) {
     if (lastDecline) {
+      // A tool's OWN typed decline (coverage-limit / no-grounding): derived,
+      // no-PII texture, intended to surface verbatim.
       return ok(decline(lastDecline.reason, lastDecline.detail, freshness));
+    }
+    if (exec.dispatchError) {
+      // M8-1: a tool dispatch error (and the re-plan also failed to ground).
+      // Clean-decline with the GENERIC typed texture, NEVER the raw error text.
+      return ok(decline("no-grounding", TOOL_ERROR_DECLINE_TEXT, freshness));
     }
     return ok(
       decline(

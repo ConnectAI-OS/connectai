@@ -19,7 +19,11 @@
 
 import type { PrismaClient } from "@cobrain/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
-import type { GetConnectionsSchema } from "../openapi/registry.js";
+import type {
+  GetConnectionsSchema,
+  DeleteConnectionSchema,
+} from "../openapi/registry.js";
+import { disconnectProvider } from "../application/services/connections/disconnect.js";
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
@@ -101,6 +105,38 @@ export function createConnectionsController(prisma: PrismaClient) {
           }),
         },
       };
+    },
+
+    // DELETE /connections/:provider (M8-3). Disconnects the source: flips status
+    // to NOT_CONNECTED, drops the vault credential (mandatory), best-effort
+    // revokes the Google token, keeps the derived brain (default). Session-scoped
+    // (req.workspaceId is the session-bound tenant, SR-1, never input): a
+    // workspace cannot disconnect another's connection (the service finds nothing
+    // in scope and returns CONNECTION_NOT_FOUND -> a 404 envelope).
+    async disconnect(
+      req: ApiRequest<DeleteConnectionSchema>,
+    ): Promise<ApiResponse<DeleteConnectionSchema>> {
+      const result = await disconnectProvider(prisma, {
+        workspaceId: req.workspaceId,
+        provider: req.params.provider,
+        // AppLogger exposes only `error`; a soft warning (best-effort revoke
+        // failure, or a credential-drop failure) is logged through it. The
+        // service builds only non-sensitive strings: a Credential ROW id + a
+        // generic "vault secret drop failed" message, never the cred_<id> vault
+        // key name nor the raw vault cause.message (FIX-2).
+        onWarn: (m) => req.logger?.error({ provider: req.params.provider }, m),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
     },
   };
 }
