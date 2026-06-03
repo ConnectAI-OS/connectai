@@ -39,7 +39,18 @@ export function registerToolRequestRoutes(
       }
 
       const { tool, url, email } = parsed.data;
-      await prisma.toolRequest.create({ data: { tool, url: url ?? null, email } });
+      try {
+        await prisma.toolRequest.create({ data: { tool, url: url ?? null, email } });
+      } catch {
+        // Never leak DB internals on a public endpoint; return the standard envelope.
+        return reply.code(STATUS.internal).send({
+          ok: false,
+          error: {
+            code: ERROR_CODE.internal,
+            message: ERROR_MESSAGE.internal,
+          },
+        });
+      }
 
       return reply.code(STATUS.ok).send({ ok: true, data: { ok: true } });
     },
