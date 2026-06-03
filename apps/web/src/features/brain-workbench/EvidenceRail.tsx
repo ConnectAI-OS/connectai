@@ -17,7 +17,10 @@ export default function EvidenceRail({ item, notice, onRoute }: EvidenceRailProp
       <div className="brain-workbench-source-list" aria-label="Source rows">
         {item.sources.map((source) => (
           <article className={source.health ? `is-${source.health}` : undefined} key={source.id}>
-            <span>{source.provider}</span>
+            <span>
+              {source.provider}
+              {source.health ? ` · ${source.health}` : ''}
+            </span>
             <strong>{source.title}</strong>
             <small>{source.freshness}</small>
             <p>{source.detail}</p>
