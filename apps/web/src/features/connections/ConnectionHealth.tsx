@@ -34,6 +34,8 @@ import { palette } from "@/theme";
 const SLUG_BY_PROVIDER: Record<string, string> = {
   GMAIL: "gmail",
   GOOGLE_CALENDAR: "google-calendar",
+  SLACK: "slack",
+  NOTION: "notion",
 };
 
 const RETURN_TO_PATH = "/connections";
@@ -64,10 +66,15 @@ export function healthPill(row: ConnectionRow): PillSpec {
 export default function ConnectionHealth({
   row,
   onDisconnected,
+  suppressReconnect = false,
 }: {
   row: ConnectionRow;
   // Called after a successful disconnect so the page can refetch the status.
   onDisconnected?: () => void;
+  // Hide the OAuth Reconnect button for key-paste providers (e.g. Granola): the
+  // page renders its own paste-key form for re-connecting, so the F4 authorize
+  // navigation (which does not exist for a non-OAuth provider) must not show.
+  suppressReconnect?: boolean;
 }) {
   const pill = healthPill(row);
   const slug = SLUG_BY_PROVIDER[row.provider] ?? row.provider.toLowerCase();
@@ -128,7 +135,7 @@ export default function ConnectionHealth({
         </Typography>
       ) : null}
       <Box sx={{ flexGrow: 1 }} />
-      {needsReconnect ? (
+      {needsReconnect && !suppressReconnect ? (
         <Button
           variant="outlined"
           size="small"

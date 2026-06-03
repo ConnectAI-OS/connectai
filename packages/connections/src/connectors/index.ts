@@ -26,6 +26,53 @@ export type {
   CalendarTransportResponse,
 } from "./calendar/transport.js";
 
+export { GranolaConnector } from "./granola-connector.js";
+export type {
+  GranolaConnectorDeps,
+  GranolaClient,
+  GranolaNote,
+  GranolaSynthesize,
+} from "./granola-connector.js";
+
+export { createGranolaTransport } from "./granola/transport.js";
+
+export { SlackConnector } from "./slack-connector.js";
+export type {
+  SlackConnectorDeps,
+  SlackClient,
+  SlackThread,
+  SlackSynthesize,
+  SlackParticipantsResolver,
+} from "./slack-connector.js";
+
+export { createSlackTransport } from "./slack/transport.js";
+export type { SlackTransportOptions } from "./slack/transport.js";
+
+export { buildSlackConnector } from "./slack/server.js";
+export type { BuildSlackConnectorResult } from "./slack/server.js";
+
+export { NotionConnector } from "./notion-connector.js";
+export type {
+  NotionConnectorDeps,
+  NotionClient,
+  NotionPage,
+  NotionSynthesize,
+  NotionParticipantsResolver,
+} from "./notion-connector.js";
+
+export { createNotionTransport, DEFAULT_NOTION_VERSION } from "./notion/transport.js";
+export type { NotionTransportOptions } from "./notion/transport.js";
+
+export { buildNotionConnector } from "./notion/server.js";
+export type { BuildNotionConnectorResult } from "./notion/server.js";
+
+export { resolveLiveConnector } from "./resolve-live-connector.js";
+export type {
+  ResolvedLiveConnector,
+  LiveConnectorSynthesizers,
+  TextSynthesize,
+} from "./resolve-live-connector.js";
+
 export { hashParticipants } from "./privacy.js";
 
 export {
@@ -33,6 +80,9 @@ export {
   assertSharedGoogleOAuthClient,
 } from "./server-connectors.js";
 export type { ServerConnectorsResult } from "./server-connectors.js";
+
+export { buildGranolaConnector } from "./granola/server.js";
+export type { BuildGranolaConnectorResult } from "./granola/server.js";
 
 export {
   normalizeGrantedScopes,

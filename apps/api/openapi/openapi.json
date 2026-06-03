@@ -266,7 +266,10 @@
                   "type": "string",
                   "enum": [
                     "GMAIL",
-                    "GOOGLE_CALENDAR"
+                    "GOOGLE_CALENDAR",
+                    "GRANOLA",
+                    "SLACK",
+                    "NOTION"
                   ]
                 },
                 "status": {
@@ -306,6 +309,35 @@
           "connections"
         ]
       },
+      "ConnectGranola": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "GRANOLA"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY"
+            ]
+          },
+          "providerConnectionId": {
+            "type": "string"
+          },
+          "brainConnectionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "providerConnectionId",
+          "brainConnectionId"
+        ]
+      },
       "Disconnect": {
         "type": "object",
         "properties": {
@@ -313,7 +345,10 @@
             "type": "string",
             "enum": [
               "GMAIL",
-              "GOOGLE_CALENDAR"
+              "GOOGLE_CALENDAR",
+              "GRANOLA",
+              "SLACK",
+              "NOTION"
             ]
           },
           "status": {
@@ -1239,6 +1274,85 @@
         }
       }
     },
+    "/connections/granola": {
+      "post": {
+        "operationId": "connectGranola",
+        "tags": [
+          "connections"
+        ],
+        "summary": "Connect Granola with a pasted API key (validate, vault the key, create the connection)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiKey": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "apiKey"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Granola connected (READY)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ConnectGranola"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid Granola API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/connections/{provider}": {
       "delete": {
         "operationId": "disconnectConnection",
@@ -1257,7 +1371,10 @@
               "type": "string",
               "enum": [
                 "GMAIL",
-                "GOOGLE_CALENDAR"
+                "GOOGLE_CALENDAR",
+                "GRANOLA",
+                "SLACK",
+                "NOTION"
               ]
             },
             "required": true,

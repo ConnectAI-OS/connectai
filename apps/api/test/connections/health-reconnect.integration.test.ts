@@ -21,7 +21,7 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { ok, err, type AppResult } from "@cobrain/result";
 import { CalendarConnector, GmailConnector } from "@cobrain/connections";
-import { ConnectorRegistry, type Connector } from "@cobrain/connectors-core";
+import type { Connector } from "@cobrain/connectors-core";
 import {
   runConnectionHealthPass,
   type HealthConnectorsBuilder,
@@ -58,7 +58,7 @@ async function waitForPostgres(): Promise<void> {
 
 // Build a connectors bundle whose Calendar refreshProbe behaves per `mode`.
 function builderFor(mode: "fail" | "ok" | "transient-error"): HealthConnectorsBuilder {
-  return async () => {
+  return async (args) => {
     const refreshProbe = async (): Promise<AppResult<string>> => {
       if (mode === "ok") return ok("fresh-access-token");
       // A refresh FAILURE (the canonical re-auth signal -> ACTION_REQUIRED).
@@ -75,10 +75,11 @@ function builderFor(mode: "fail" | "ok" | "transient-error"): HealthConnectorsBu
           }
         : new CalendarConnector({ refreshProbe });
     const gmail = new GmailConnector({ refreshProbe });
-    const registry = new ConnectorRegistry();
-    registry.register("google-calendar", calendar);
-    registry.register("gmail", gmail);
-    return ok({ registry, gmail, calendar });
+    // The new builder seam returns the wired Connector + its registry id for the requested provider
+    // (the shared resolveLiveConnector shape), not the old Google ServerConnectorsResult bundle.
+    return args.provider === "GOOGLE_CALENDAR"
+      ? ok({ connectorId: "google-calendar", connector: calendar })
+      : ok({ connectorId: "gmail", connector: gmail });
   };
 }
 

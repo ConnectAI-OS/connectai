@@ -195,3 +195,162 @@ export async function exchangeGoogleCode({
     scopes: scopes.length > 0 ? scopes : [...GMAIL_OMNICHANNEL_SCOPES],
   });
 }
+
+// ---------------------------------------------------------------------------
+// Slack OAuth v2 token exchange. POST oauth.v2.access with the form-encoded code + client creds.
+// Slack returns the bot token (access_token, xoxb), the granted scope string, the team, and the
+// authed user's token. No refresh token (Slack tokens do not expire on a timer). Slack returns HTTP
+// 200 with { ok: false, error } on failure, so the result is read from the body, not the status.
+// The fetcher is injectable for tests (the same code path runs in prod and test).
+// ---------------------------------------------------------------------------
+
+const SlackTokenResponseSchema = z
+  .object({
+    ok: z.boolean(),
+    error: z.string().optional(),
+    access_token: z.string().optional(),
+    token_type: z.string().optional(),
+    scope: z.string().optional(),
+    bot_user_id: z.string().optional(),
+    team: z.object({ id: z.string(), name: z.string().optional() }).optional(),
+    authed_user: z
+      .object({ id: z.string().optional(), access_token: z.string().optional() })
+      .optional(),
+  })
+  .passthrough();
+
+export type SlackTokenExchangeResult = {
+  botToken: string;
+  userToken?: string;
+  teamId: string;
+  teamName: string;
+  scopes: string[];
+};
+
+export async function exchangeSlackCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<SlackTokenExchangeResult>> {
+  const config = getOAuthConfig("slack");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for slack", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "SLACK_CLIENT_ID / SLACK_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof SlackTokenResponseSchema>;
+  try {
+    parsed = SlackTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+  if (!parsed.ok || !parsed.access_token || !parsed.team) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Slack oauth.v2.access failed: ${parsed.error ?? "missing token/team"}`, statusHint: 502 });
+  }
+  const scopes = parsed.scope
+    ? parsed.scope.split(",").map((s) => s.trim()).filter(Boolean)
+    : [];
+  return ok({
+    botToken: parsed.access_token,
+    ...(parsed.authed_user?.access_token ? { userToken: parsed.authed_user.access_token } : {}),
+    teamId: parsed.team.id,
+    teamName: parsed.team.name ?? parsed.team.id,
+    scopes,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Notion OAuth token exchange. POST /v1/oauth/token with HTTP Basic auth (client_id:client_secret)
+// and a JSON body { grant_type, code, redirect_uri }. Notion returns the bot access_token, the
+// bot_id, and the workspace. No granular scopes. The fetcher is injectable for tests.
+// ---------------------------------------------------------------------------
+
+const NotionTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    bot_id: z.string().optional(),
+    workspace_id: z.string().min(1),
+    workspace_name: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type NotionTokenExchangeResult = {
+  accessToken: string;
+  botId?: string;
+  workspaceId: string;
+  workspaceName: string;
+};
+
+export async function exchangeNotionCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<NotionTokenExchangeResult>> {
+  const config = getOAuthConfig("notion");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for notion", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "NOTION_CLIENT_ID / NOTION_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+  const basic = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64");
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Basic ${basic}` },
+      body: JSON.stringify({ grant_type: "authorization_code", code, redirect_uri: redirectUri }),
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Notion token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+  let parsed: z.infer<typeof NotionTokenResponseSchema>;
+  try {
+    parsed = NotionTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.bot_id ? { botId: parsed.bot_id } : {}),
+    workspaceId: parsed.workspace_id,
+    workspaceName: parsed.workspace_name ?? parsed.workspace_id,
+  });
+}

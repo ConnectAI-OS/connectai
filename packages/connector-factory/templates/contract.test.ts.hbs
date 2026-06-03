@@ -1,0 +1,71 @@
+// CODEGEN TEMPLATE. /buildConnector copies this to
+// packages/connections/src/connectors/__tests__/{{connectorId}}-connector.test.ts and fills the
+// fixture wiring. The whole point: a connector's contract test is the harness call plus DI fixtures.
+//
+// PREREQUISITE: this import requires "@cobrain/connector-factory" in the devDependencies of the package
+// that hosts the connector (packages/connections/package.json). Add it before running typecheck, or the
+// import will not resolve and `turbo run typecheck` goes red. /buildConnector does this in stage 6.
+
+import { ok } from "@cobrain/result";
+import { runConnectorContractTests } from "@cobrain/connector-factory/harness";
+import { {{Pascal}}Connector, type {{Pascal}}Client } from "../{{connectorId}}-connector.js";
+
+// A recorded, offline client: replays fixture units, never touches the network. rawText carries the
+// values the lint will assert never reach `derived`.
+function fixtureClient(): {{Pascal}}Client {
+  return {
+    async list() {
+      return ok({
+        items: [
+          {
+            externalId: "{{connectorId}}-unit-1",
+            occurredAt: new Date("2026-01-01T00:00:00.000Z"),
+            rawText: "Raw provider text that must be synthesized then dropped.",
+            permalink: "https://example.com/{{connectorId}}/unit-1",
+          },
+        ],
+        nextCursor: "{{connectorId}}-watermark-1",
+      });
+    },
+  };
+}
+
+runConnectorContractTests({
+  makeConnector: () =>
+    new {{Pascal}}Connector({
+      client: fixtureClient(),
+      refreshProbe: async () => ok("fresh-token"),
+      resolveParticipants: async () => ["handle-a", "handle-b"],
+    }),
+  expect: { connectorId: "{{connectorId}}", reads: ["{{readKind}}"], actions: [] },
+  reads: [
+    {
+      name: "default read",
+      // NOTE: if {{readKind}} is not yet in the ReadQuery union in @cobrain/connectors-core, this does
+      // not typecheck. Adding the kind is a human-gated contract edit (see CONNECTOR_FACTORY.md gate B).
+      query: { kind: "{{readKind}}", workspaceId: "w1", providerAccountId: "a1" },
+      // REQUIRED and non-empty: the raw values the lint asserts are absent from any derived text. List
+      // the real names/emails/subjects/body fragments your fixture feeds synthesis, so the lint proves
+      // synthesize-and-discard actually discarded.
+      knownForbiddenStrings: ["Raw provider text", "handle-a", "handle-b"],
+      minRecords: 1,
+    },
+  ],
+  // REQUIRED: at least one record the lint MUST reject, proving the tripwire fires on this connector's
+  // own leak shape. Replace with the field your connector is most likely to leak.
+  negativePrivacyCases: [
+    {
+      name: "an email leaked into derived",
+      records: [
+        {
+          connectorId: "{{connectorId}}",
+          kind: "{{readKind}}",
+          derived: "Message from leaked@example.com about the deal.",
+          breadcrumb: { provider: "{{PROVIDER}}", externalId: "leaky-1", permalink: "https://example.com/leaky-1" },
+          occurredAt: null,
+        },
+      ],
+      expectRule: "CONTAINS_EMAIL",
+    },
+  ],
+});

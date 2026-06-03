@@ -146,6 +146,13 @@ enum LearningDecision {
 enum ExternalProvider {
   GMAIL
   GOOGLE_CALENDAR
+  // Granola meeting notes (connector-platform): an API connector authenticated by a static grn_ key.
+  // An additive, non-breaking enum extension, per the note above.
+  GRANOLA
+  // Slack (connector-platform): an OAuth API connector (bot/user token).
+  SLACK
+  // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
+  NOTION
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -154,6 +161,9 @@ enum ExternalProvider {
 enum ProviderAccountKind {
   GMAIL_MAILBOX
   GOOGLE_CALENDAR
+  SLACK_CHANNEL
+  NOTION_WORKSPACE
+  GRANOLA_NOTES
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -170,6 +180,10 @@ enum CredentialType {
   // Plaintext payload in the vault: `{ provider, refreshToken, emailAddress, scopes }`. The
   // DB row holds metadata only.
   GMAIL_OAUTH
+  // Slack OAuth bot/user token (connector-platform). Vault payload: `{ provider, botToken, userToken?, scopes }`.
+  SLACK_OAUTH
+  // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
+  NOTION_OAUTH
 }
 
 // ---------------------------------------------------------------------------
