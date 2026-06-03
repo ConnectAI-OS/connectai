@@ -107,6 +107,10 @@ function fireCheckoutWebhook(rawBody) {
     10,
   );
   const trialEnd = trialDays > 0 ? nowSec + trialDays * 24 * 3600 : null;
+  // For a trialing subscription the (real) latest invoice period ends when the
+  // trial ends, so the "Trial ends on ..." date the UI renders is accurate; an
+  // active (no-trial) subscription bills on the 30-day cycle.
+  const periodEnd = trialEnd ?? currentPeriodEnd;
 
   // Shape mirrors Stripe API 2026-03-25.dahlia: period fields live on the latest
   // (expanded) invoice, not the Subscription root (see subscription-sync.ts).
@@ -133,7 +137,7 @@ function fireCheckoutWebhook(rawBody) {
       id: "in_mock_" + Date.now(),
       object: "invoice",
       period_start: nowSec,
-      period_end: currentPeriodEnd,
+      period_end: periodEnd,
     },
   };
 

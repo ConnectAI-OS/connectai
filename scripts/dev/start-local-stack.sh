@@ -442,6 +442,18 @@ start_firebase_auth_emulator() {
   done
 
   export FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}"
+  # Client-side (Vite SPA) Firebase config. The web AuthContext reads these
+  # VITE_FIREBASE_* vars and calls connectAuthEmulator ONLY when the emulator host
+  # is set, so the SPA signs in against the emulator instead of real Firebase
+  # (which rejects the placeholder apiKey with auth/api-key-not-valid). Vite
+  # exposes VITE_-prefixed vars from process.env to import.meta.env, so exporting
+  # them here (before start_web) is enough; no .env file needed. This mirrors the
+  # api's FIREBASE_AUTH_EMULATOR_HOST export above and is gated on the emulator
+  # being up, so the no-JRE path leaves them unset and the SPA degrades the same
+  # way the api does (authed routes 401, no false emulator connection attempt).
+  export VITE_FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}"
+  export VITE_FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}"
+  export VITE_FIREBASE_API_KEY="${VITE_FIREBASE_API_KEY:-demo-emulator-key}"
   echo "    firebase-auth: http://${FIREBASE_AUTH_EMULATOR_HOST_VALUE} ready"
 
   # Bootstrap the emulator with the seeded owner (uid must match the seeded DB
