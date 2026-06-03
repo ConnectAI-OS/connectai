@@ -12,6 +12,7 @@
 
 import type PgBoss from "pg-boss";
 import type { PrismaClient } from "@cobrain/database";
+import { loopEntitled } from "./billing-gate.js";
 import {
   QUEUE_SYNC_TICK,
   QUEUE_SYNC_CONNECTION,
@@ -106,6 +107,11 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
   // --- sync.connection: run one connection's sync (cold-start / incremental / reconcile) ---
   boss.work<SyncConnectionJob>(QUEUE_SYNC_CONNECTION, async ([job]) => {
     const { workspaceId, connectionId, phase } = job.data;
+    // Billing hard gate (ingest): skip BEFORE claiming the connection or burning
+    // concurrency, so an unentitled workspace consumes no lease and no synthesis.
+    if (!(await loopEntitled(prisma, workspaceId, `sync.connection ${connectionId}`, info))) {
+      return;
+    }
     const begun = replica.concurrency.begin(`sync:${connectionId}`);
     if (!begun) {
       info(`sync.connection ${connectionId} deferred (replica at cap / draining)`);
@@ -175,6 +181,10 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
   // --- sync.backfill: run one budget-gated backfill page; re-enqueue to page / defer ---
   boss.work<BackfillJob>(QUEUE_SYNC_BACKFILL, async ([job]) => {
     const { workspaceId, connectionId } = job.data;
+    // Billing hard gate (ingest): backfill is historical ingestion.
+    if (!(await loopEntitled(prisma, workspaceId, `backfill ${connectionId}`, info))) {
+      return;
+    }
     const effects = await resolveEffects(prisma, workspaceId, connectionId);
     if (!effects) return;
 

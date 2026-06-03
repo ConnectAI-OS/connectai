@@ -29,6 +29,9 @@ export {
   type WorkspaceContext,
 } from "./session-context.js";
 
+// Billing entitlement: the single predicate gating both the API and the loop.
+export { isWorkspaceEntitled, ENTITLED_STATUSES } from "./entitlement.js";
+
 // F7: the hashed ActionLedgerEntry chain helpers (computeIntegrityHash,
 // appendLedgerEntry under the per-workspace advisory lock, the tool-bus
 // LedgerPort adapter, and verifyWorkspaceChain).
