@@ -1,25 +1,28 @@
 # Connector Spec: Granola
 
-> Granola (AI meeting notes) connector for CoBrain. Mechanism: official REST API. Read-only source of `meeting.transcript` records. Implements the `Connector` contract from `@cobrain/connectors-core`: `read()` fetches from the provider, synthesizes derived text, discards the raw, and returns `LakeRecord[]` (derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared pipeline persists those records; the connector never writes durable rows. Privacy posture DERIVED-DURABLE, RAW-EPHEMERAL is BINDING (`.claude/rules/database.md`). No em dashes in this doc.
+> Status: BUILT. Implemented at `packages/connections/src/connectors/granola-connector.ts` (+ `granola/transport.ts`, `granola/server.ts`); in-tree summary at `granola/SPEC.md`.
+
+> Granola (AI meeting notes) connector for CoBrain. Mechanism: official REST API. Read-only source of `meeting.transcript` records. Implements the `Connector` contract from `@cobrain/connectors-core`: `read()` fetches from the provider, synthesizes derived text, discards the raw, and returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` (derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared pipeline persists those records; the connector never writes durable rows. Privacy posture DERIVED-DURABLE, RAW-EPHEMERAL is BINDING (`.claude/rules/database.md`). No em dashes in this doc.
 
 ## 0. Contract conformance
 
-Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. Persistence maps the dotted read kind to the EpisodeKind enum.
+Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` (derived + breadcrumb + single participantsHash), never raw bodies. Persistence maps the dotted read kind to the EpisodeKind enum.
 
-**BUILD PREREQUISITE (Gate B human-gated):** the read kind `meeting.transcript` is NOT yet in the shipped ReadQuery union in `packages/connectors-core/src/types.ts` (which today has only `email.thread` and `calendar.event`). Building this connector requires first adding the union arm, which is a contract change owned by the contract owner and a /buildConnector Gate B STOP condition. Therefore this connector CANNOT self-merge; it lands as a human-reviewed first-of-its-kind connector.
+**BUILD PREREQUISITE (Gate B) SATISFIED:** the read kind `meeting.transcript` ReadQuery union arm HAS BEEN ADDED to `packages/connectors-core/src/types.ts` in this connector's PR (the human-gated contract edit, reviewed in this PR). Before this edit the shipped union had only `email.thread` and `calendar.event`. Because this arm is a contract change owned by the contract owner, the connector still required human review (the contract edit, plus a new `ExternalProvider.GRANOLA` enum value and its migration), so it landed as a human-reviewed first-of-its-kind connector, NOT a self-merge.
 
-The literal proposed union arm to add:
+The union arm that was added:
 
 ```ts
-| { kind: "meeting.transcript"; workspaceId: string; providerAccountId: string }
+| { kind: "meeting.transcript"; workspaceId: string; providerAccountId: string; window?: ReadWindow }
 ```
 
-Note: the PERSISTENCE EpisodeKind enum already contains the matching member (MEETING_TRANSCRIPT for Granola), so NO new EpisodeKind migration is needed. The only contract blocker is the ReadQuery union arm above.
+Note: the PERSISTENCE EpisodeKind enum already contained the matching member (MEETING_TRANSCRIPT for Granola), so NO new EpisodeKind migration was needed; the only schema migration was the new `ExternalProvider.GRANOLA` enum value.
 
 ## 1. Identity
 
 | Field | Value |
 |-------|-------|
+| status | `BUILT` (conforms to the M3 `Connector` contract) |
 | `CapabilityDescriptor.connectorId` | `granola` |
 | `CapabilityDescriptor.provider` | `GRANOLA` |
 | `CapabilityDescriptor.reads` | `['meeting.transcript']` |
@@ -77,7 +80,7 @@ Notes:
 ```
 
 - **reads: `['meeting.transcript']`.** The dotted read kind `'meeting.transcript'` maps to `EpisodeKind.MEETING_TRANSCRIPT` at the persistence boundary (by the ingestion orchestrator, not the connector).
-  - Incremental fetch via the `created_after` filter plus cursor pagination (section 7) is a behavior of `read()`, not a contract field.
+  - Incremental fetch via the `created_after` filter plus cursor pagination (section 7) is a behavior of `read()`, not a contract field. `read()` honors the optional `query.window` ({ sinceCursor, after, before, limit }): Granola maps `window.after` -> `created_after` and `window.sinceCursor` -> the persisted created-at watermark, and returns the advanced watermark as `ReadResult.nextCursor` (which the orchestrator persists, section 7).
   - Backfill is **structurally capped**: the API returns only notes that already have a generated AI summary AND a transcript. Notes still processing, or never summarized, do not appear. This is a hard, vendor-side data limit, not a CoBrain choice. Backfill can walk `created_after` backward but can never surface an un-summarized older meeting (section 7, section 14).
 - **actions: `[]`.** Granola is a read-only source. The connector exposes no `act()` capabilities; `act()` returns an `err` for any action kind (section 12).
 
@@ -104,7 +107,7 @@ Notes:
 - The note `title`.
 - The owner block `{ name, email }` (used transiently only if a synthesize step needs it for entity resolution, then dropped; see section 6 for the binding rule that none of it persists).
 
-`read()` passes this raw material to the pluggable `synthesize` fn (meeting facts, decisions, action items, who-said-what-policy statements) to build `LakeRecord.derived`, then discards the raw. Nothing raw crosses the contract boundary: `read()` returns only the derived `LakeRecord[]` via `AppResult`. Extraction into `BrainFact` / `Summary` / `EntityRelation` rows is the shared pipeline's job at persistence, not the connector's.
+`read()` passes this raw material to the pluggable `synthesize` fn (meeting facts, decisions, action items, who-said-what-policy statements) to build `LakeRecord.derived`, then discards the raw. Nothing raw crosses the contract boundary: `read()` returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` via `AppResult`. Extraction into `BrainFact` / `Summary` / `EntityRelation` rows is the shared pipeline's job at persistence, not the connector's.
 
 ## 6. Privacy mapping (BINDING)
 
@@ -140,11 +143,11 @@ Authority: `.claude/rules/database.md`, posture DERIVED-DURABLE, RAW-EPHEMERAL. 
 { "lastCreatedAt": "<ISO-8601 timestamp>", "cursor": "<opaque granola cursor or null>" }
 ```
 
-- **Watermark:** `created_after`. Incremental polls request notes created after `lastCreatedAt`.
+- **Watermark:** `created_after`. Incremental polls request notes created after `lastCreatedAt`. `read()` exposes this watermark through the contract: `query.window.sinceCursor` carries the persisted created-at watermark into `read()`, and `read()` returns the advanced watermark as `ReadResult.nextCursor`, which the orchestrator persists back into `lastCreatedAt`. `query.window.after` maps to `created_after` for an explicit lower bound.
 - **Cursor:** within a single poll, walk pages with the Granola `cursor` token while `hasMore` is true (section 8). `cursor` in `syncCursor` holds the in-progress page token so an interrupted multi-page poll resumes mid-walk; it is cleared (null) once a poll fully drains.
 - **Cold-start window:** on first connect, seed `lastCreatedAt` to `now - N days` (default cold-start window, e.g. last 30 days) and ingest summarized+transcribed notes in that window. `Connection.coverageWindowStart` is set to this cold-start boundary so the UI can state how far back coverage reaches.
 - **Backfill:** to extend coverage earlier than the cold-start window, walk `created_after` backward in windows (decrement the boundary, page each window). Backfill is **structurally capped**: only notes that already have an AI summary AND a transcript are ever returned. Older meetings that were never summarized are permanently invisible to the API and cannot be backfilled. `coverageWindowStart` reflects the earliest summarized note actually retrieved, and the UI must communicate that pre-summary-era meetings are not present (section 14).
-- **Advancing the watermark:** after a poll fully drains, set `lastCreatedAt` to the max `created_at` seen (or the poll start time if zero new notes), and null the page `cursor`.
+- **Advancing the watermark:** after a poll fully drains, set `lastCreatedAt` to the max `created_at` seen (or the poll start time if zero new notes), and null the page `cursor`. This advanced watermark is what `read()` returns as `ReadResult.nextCursor` for the orchestrator to persist.
 - **Cadence:** poll on a periodic schedule (e.g. every 15 minutes), well within rate limits (section 8). Granola has no documented push webhook on the REST API, so incremental sync is poll-based on the `created_after` watermark. (A Zapier "new note" trigger exists as a separate vendor surface; payload depth is unverified, section 14.)
 
 ## 8. Rate limits & pagination
@@ -194,7 +197,7 @@ N/A. Granola is a read-only source: the official API exposes note/transcript rea
   - `GET /v1/notes` (a cursor page: includes `id`, `title`, `owner {name,email}`, `summary`, `created_at`, plus `cursor` and `hasMore`).
   - `GET /v1/notes/{id}?include=transcript` (full note with `transcript` as `{ speaker source, text }` turns).
   - A second `/v1/notes` page exercising `cursor` + `hasMore: true -> false` pagination.
-- **Golden read case:** feed the recorded fixtures through `read({ kind: "meeting.transcript", ... })` and assert the returned `ok(LakeRecord[])` has each `LakeRecord` with `connectorId="granola"`, `kind="meeting.transcript"`, `breadcrumb.externalId` equal to the note `id`, `occurredAt` equal to the meeting timestamp, `breadcrumb` equal to `{provider:"GRANOLA", externalId, permalink}`, `participantsHash` a single `hashParticipants()` digest over speaker handles only, and `derived` a synthesized (non-verbatim) string. Assert that the diarized turns and Granola summary text were synthesized-and-discarded inside `read()` and never appear on the returned record.
+- **Golden read case:** feed the recorded fixtures through `read({ kind: "meeting.transcript", ... })` and assert the returned `ok({ records: LakeRecord[], nextCursor })` has each `LakeRecord` with `connectorId="granola"`, `kind="meeting.transcript"`, `breadcrumb.externalId` equal to the note `id`, `occurredAt` equal to the meeting timestamp, `breadcrumb` equal to `{provider:"GRANOLA", externalId, permalink}`, `participantsHash` a single `hashParticipants()` digest over speaker handles only, and `derived` a synthesized (non-verbatim) string. Assert that the diarized turns and Granola summary text were synthesized-and-discarded inside `read()` and never appear on the returned record.
 - **Negative privacy-lint fixture (must reject):** a fixture where a returned `LakeRecord` (or any persistence-bound mapping) erroneously includes `owner.email` (or `title`, or verbatim transcript text). The privacy lint MUST flag and reject it. This guards the binding rule of section 6: owner email/name, title-as-preview, summary text, and verbatim transcript must never reach a durable column.
 - **429 backoff case:** a fixture returning 429 then 200 asserts the limiter backs off and resumes from the persisted cursor without dropping or duplicating notes.
 - **401 case:** a 401 fixture asserts `healthCheck()` returns `ok({ state: 'ACTION_REQUIRED', reason: 'invalid_credentials' })`.

@@ -26,6 +26,16 @@ export type {
   CalendarTransportResponse,
 } from "./calendar/transport.js";
 
+export { GranolaConnector } from "./granola-connector.js";
+export type {
+  GranolaConnectorDeps,
+  GranolaClient,
+  GranolaNote,
+  GranolaSynthesize,
+} from "./granola-connector.js";
+
+export { createGranolaTransport } from "./granola/transport.js";
+
 export { hashParticipants } from "./privacy.js";
 
 export {
@@ -33,6 +43,9 @@ export {
   assertSharedGoogleOAuthClient,
 } from "./server-connectors.js";
 export type { ServerConnectorsResult } from "./server-connectors.js";
+
+export { buildGranolaConnector } from "./granola/server.js";
+export type { BuildGranolaConnectorResult } from "./granola/server.js";
 
 export {
   normalizeGrantedScopes,

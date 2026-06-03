@@ -55,10 +55,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Granola (connector-platform): read-only meeting-notes source, API mechanism, key-paste (grn_).
+  const granola = await prisma.connectorType.upsert({
+    where: { key: 'granola' },
+    update: { displayName: 'Granola', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'granola',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['meeting_transcript'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Granola',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key],
   })
 }
 

@@ -146,6 +146,9 @@ enum LearningDecision {
 enum ExternalProvider {
   GMAIL
   GOOGLE_CALENDAR
+  // Granola meeting notes (connector-platform): an API connector authenticated by a static grn_ key.
+  // An additive, non-breaking enum extension, per the note above.
+  GRANOLA
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
