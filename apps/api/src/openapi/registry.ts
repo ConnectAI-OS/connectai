@@ -563,6 +563,11 @@ registry.registerPath({
     },
     401: { description: "Unauthorized", ...apiError },
     404: { description: "No such connection in this workspace", ...apiError },
+    // CREDENTIAL_DROP_INCOMPLETE: a vault secret drop (or the credential-row
+    // delete / status flip) failed, so the connection was NOT disconnected and
+    // the orphaned state is surfaced for retry rather than reported as success
+    // (privacy-binding, database.md section 5: no silently-orphaned token).
+    502: { description: "The credential drop did not complete; retry", ...apiError },
   },
 });
 

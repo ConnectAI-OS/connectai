@@ -119,8 +119,11 @@ export function createConnectionsController(prisma: PrismaClient) {
       const result = await disconnectProvider(prisma, {
         workspaceId: req.workspaceId,
         provider: req.params.provider,
-        // AppLogger exposes only `error`; a best-effort-revoke soft warning is
-        // logged through it (code + provider only, never a token).
+        // AppLogger exposes only `error`; a soft warning (best-effort revoke
+        // failure, or a credential-drop failure) is logged through it. The
+        // service builds only non-sensitive strings: a Credential ROW id + a
+        // generic "vault secret drop failed" message, never the cred_<id> vault
+        // key name nor the raw vault cause.message (FIX-2).
         onWarn: (m) => req.logger?.error({ provider: req.params.provider }, m),
       });
       if (!result.ok) {

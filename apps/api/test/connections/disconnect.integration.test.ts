@@ -246,4 +246,87 @@ describe("disconnect a source (M8-3)", () => {
     expect(credb).not.toBeNull();
     await expect(readSecret(`cred_${credBId}`)).resolves.toContain("b@acme.example.com");
   });
+
+  it("partial failure: a failed vault deleteSecret returns CREDENTIAL_DROP_INCOMPLETE (NOT a false disconnect), and a retry completes the drop", async () => {
+    // Seed a fresh connected Gmail (workspace D) so this test is independent of
+    // the happy-path drop above.
+    const d = await prisma.workspace.create({ data: { name: "Acme D" } });
+    const wsD = d.id;
+    const credD = await prisma.credential.create({
+      data: { workspaceId: wsD, type: "GMAIL_OAUTH", label: "gmail:d@acme.example.com" },
+    });
+    const credDId = credD.id;
+    await writeSecret(`cred_${credDId}`, JSON.stringify({ provider: "gmail", emailAddress: "d@acme.example.com" }));
+    const pConnD = await prisma.providerConnection.create({
+      data: { workspaceId: wsD, provider: "GMAIL", status: "READY", accountLabel: "Gmail - D", credentialId: credDId },
+    });
+    const pcD = pConnD.id;
+    const pAccD = await prisma.providerAccount.create({
+      data: {
+        workspaceId: wsD,
+        connectionId: pcD,
+        credentialId: credDId,
+        provider: "GMAIL",
+        kind: "GMAIL_MAILBOX",
+        status: "READY",
+        externalAccountId: "d@acme.example.com",
+      },
+    });
+    const paD = pAccD.id;
+
+    // Inject a deleteSecret that throws: simulate the vault being unreachable
+    // exactly when we try to drop the cred_<id> secret.
+    const failingDeleteSecret = async (_key: string): Promise<void> => {
+      throw new Error("vault unreachable (injected)");
+    };
+
+    const failed = await disconnectProvider(prisma, {
+      workspaceId: wsD,
+      provider: "GMAIL",
+      deleteSecretFn: failingDeleteSecret,
+    });
+
+    // It returns the non-OK CREDENTIAL_DROP_INCOMPLETE result (502), NOT success.
+    expect(failed.ok).toBe(false);
+    if (failed.ok) return;
+    expect(failed.error.code).toBe("CREDENTIAL_DROP_INCOMPLETE");
+    expect(failed.error.statusHint).toBe(502);
+
+    // The connection is NOT left in a false "disconnected" state: the OAuth rows
+    // are STILL READY, the credential pointer + row are intact, and the live
+    // vault secret SURVIVES (the orphaned-token risk is visible, not hidden).
+    const pcStill = await prisma.providerConnection.findUnique({
+      where: { id: pcD },
+      select: { status: true, credentialId: true },
+    });
+    expect(pcStill?.status).toBe("READY");
+    expect(pcStill?.credentialId).toBe(credDId);
+    const paStill = await prisma.providerAccount.findUnique({
+      where: { id: paD },
+      select: { status: true, credentialId: true },
+    });
+    expect(paStill?.status).toBe("READY");
+    expect(paStill?.credentialId).toBe(credDId);
+    const credStill = await prisma.credential.findUnique({ where: { id: credDId } });
+    expect(credStill).not.toBeNull();
+    await expect(readSecret(`cred_${credDId}`)).resolves.toContain("d@acme.example.com");
+
+    // RETRY with the failure cleared (the real deleteSecret): the drop now
+    // completes cleanly.
+    const retry = await disconnectProvider(prisma, { workspaceId: wsD, provider: "GMAIL" });
+    expect(retry.ok).toBe(true);
+    if (!retry.ok) return;
+    expect(retry.data.status).toBe("NOT_CONNECTED");
+    expect(retry.data.credentialDropped).toBe(true);
+
+    const pcDone = await prisma.providerConnection.findUnique({
+      where: { id: pcD },
+      select: { status: true, credentialId: true },
+    });
+    expect(pcDone?.status).toBe("NOT_CONNECTED");
+    expect(pcDone?.credentialId).toBeNull();
+    const credGone = await prisma.credential.findUnique({ where: { id: credDId } });
+    expect(credGone).toBeNull();
+    await expect(readSecret(`cred_${credDId}`)).rejects.toThrow();
+  });
 });

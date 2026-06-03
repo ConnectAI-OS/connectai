@@ -1163,6 +1163,16 @@
                 }
               }
             }
+          },
+          "502": {
+            "description": "The credential drop did not complete; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
