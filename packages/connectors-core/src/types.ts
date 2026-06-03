@@ -140,6 +140,15 @@ export type ReadQuery =
       workspaceId: string;
       providerAccountId: string;
       window?: ReadWindow;
+    }
+  | {
+      // A document source (Notion pages, including database rows which are themselves pages). Maps to
+      // EpisodeKind.DOCUMENT at the persistence boundary. window.sinceCursor / window.after carry the
+      // last_edited_time lower bound; the connector returns the max last_edited_time seen as nextCursor.
+      kind: "document";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
     };
 
 // The read() return shape. Carries the in-window records AND the advanced cursor watermark so the

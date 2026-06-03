@@ -81,10 +81,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Notion (connector-platform): read-only documents, OAuth public-integration API mechanism.
+  const notion = await prisma.connectorType.upsert({
+    where: { key: 'notion' },
+    update: { displayName: 'Notion', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'notion',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['document'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Notion',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key],
   })
 }
 

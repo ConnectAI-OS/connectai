@@ -151,6 +151,8 @@ enum ExternalProvider {
   GRANOLA
   // Slack (connector-platform): an OAuth API connector (bot/user token).
   SLACK
+  // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
+  NOTION
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -160,6 +162,7 @@ enum ProviderAccountKind {
   GMAIL_MAILBOX
   GOOGLE_CALENDAR
   SLACK_CHANNEL
+  NOTION_WORKSPACE
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
