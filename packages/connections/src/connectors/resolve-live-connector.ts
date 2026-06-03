@@ -9,10 +9,10 @@
 // optional: the sync loop injects them (so read() returns real derived content), the health pass
 // omits them (it only calls healthCheck(), never read()).
 
-import { err, ok, type AppResult } from "@cobrain/result";
-import type { Connector, ReadQuery } from "@cobrain/connectors-core";
-import type { ConnectorRegistry } from "@cobrain/connectors-core";
-import type { ExternalProvider } from "@cobrain/database";
+import { err, ok, type AppResult } from "@connectai/result";
+import type { Connector, ReadQuery } from "@connectai/connectors-core";
+import type { ConnectorRegistry } from "@connectai/connectors-core";
+import type { ExternalProvider } from "@connectai/database";
 import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";

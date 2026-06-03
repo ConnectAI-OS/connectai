@@ -6,7 +6,7 @@
 // (workspaceId, providerAccountId, externalConversationId). All sends funnel through this one
 // orchestration so a future action ledger has a single call site.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 
 type GmailSendResult = {
   messageId: string;

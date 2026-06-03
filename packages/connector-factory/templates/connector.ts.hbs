@@ -11,10 +11,10 @@
 // real provider is usually multi-stage (list units, then fetch each unit's content), like the shipped
 // gmail-connector.ts (search summaries, then per-thread fetch, then synthesize the whole thread). Widen
 // the Client interface to fit the provider; keep read() synthesize-and-discard. If {{readKind}} is not
-// yet in the ReadQuery union in @cobrain/connectors-core, that union edit is a human-gated contract
+// yet in the ReadQuery union in @connectai/connectors-core, that union edit is a human-gated contract
 // change (Gate B) and must land first or this file will not typecheck.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -25,7 +25,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
 
 const {{PROVIDER}}_CONNECTOR_ID = "{{connectorId}}";

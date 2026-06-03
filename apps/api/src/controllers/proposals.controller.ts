@@ -5,8 +5,8 @@
 // carries only { decision, editedPayload? }. The controller maps the
 // application-layer AppResult to the transport ApiResponse.
 
-import type { PrismaClient } from "@cobrain/database";
-import { ProposedActionState } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { ProposedActionState } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { appErr } from "../transport/result.js";
 import {

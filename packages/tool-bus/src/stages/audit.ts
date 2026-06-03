@@ -27,7 +27,7 @@
 // stage is testable with the in-memory port and F7 can bind the real writer.
 
 import { createHash } from "node:crypto";
-import { err, type AppResult } from "@cobrain/result";
+import { err, type AppResult } from "@connectai/result";
 import {
   getInternalToolMetadata,
   redactToolInputForPersistence,

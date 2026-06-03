@@ -17,12 +17,12 @@
 // returns a structured ACT_NOT_WIRED error (the resume then writes a FAILED
 // ledger row and leaves the proposal retryable).
 
-import { err, type AppResult } from "@cobrain/result";
-import type { PrismaClient } from "@cobrain/database";
+import { err, type AppResult } from "@connectai/result";
+import type { PrismaClient } from "@connectai/database";
 import {
   buildServerConnectors,
-} from "@cobrain/connections";
-import type { ConnectorAction } from "@cobrain/connectors-core";
+} from "@connectai/connections";
+import type { ConnectorAction } from "@connectai/connectors-core";
 import type {
   ActResult,
   ConnectorActPort,

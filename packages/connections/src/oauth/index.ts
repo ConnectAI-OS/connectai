@@ -1,5 +1,5 @@
 // Google-only OAuth surface barrel. Importers consume from this path so the domain stays swappable
-// behind a single import. sendGmailMessage is exported here (CoBrain has no dispatch-lockdown eslint
+// behind a single import. sendGmailMessage is exported here (ConnectAI has no dispatch-lockdown eslint
 // rule yet); all sends should still funnel through the gmail/send.ts orchestration so a future
 // action ledger has one call site.
 

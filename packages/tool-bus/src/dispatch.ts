@@ -1,6 +1,6 @@
 // dispatchToolCall: the typed pipeline chokepoint.
 //
-// The single legal entry point for every tool/query call in cobrain. The
+// The single legal entry point for every tool/query call in connectai. The
 // composed stage order is load-bearing:
 //   - withWorkspaceAuth runs first (denied calls never reach audit/execute)
 //   - withApprovalGate runs before withAudit (no ledger pollution on an
@@ -18,7 +18,7 @@
 // writer at boot. Re-binding rebuilds the composed pipeline.
 
 import { z } from "zod";
-import { err, type AppResult } from "@cobrain/result";
+import { err, type AppResult } from "@connectai/result";
 import { pipeline, type ToolCallEnvelope, type ToolHandler } from "./pipeline.js";
 import { withWorkspaceAuth } from "./stages/auth.js";
 import { withApprovalGate } from "./stages/approval.js";

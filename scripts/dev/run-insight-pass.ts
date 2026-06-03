@@ -22,7 +22,7 @@ function arg(name: string): string | undefined {
 }
 
 async function runOne(
-  prisma: import("@cobrain/database").PrismaClient,
+  prisma: import("@connectai/database").PrismaClient,
   workspaceId: string,
 ): Promise<void> {
   const result = await runInsightPass({ workspaceId, deps: { prisma } });
@@ -40,7 +40,7 @@ async function runOne(
 
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
-  const { prisma } = await import("@cobrain/database");
+  const { prisma } = await import("@connectai/database");
 
   const workspaceId = arg("--workspace");
   const workspaces = workspaceId ? [workspaceId] : await dueInsightWorkspaces(prisma);

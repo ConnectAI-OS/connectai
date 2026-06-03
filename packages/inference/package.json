@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/inference",
+  "name": "@connectai/inference",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain inference chokepoint. The single lint-enforced entry point (dispatchLLMCall) for every model call: model catalog, output-contract retry, hard timeout, overload circuit, per-workspace budget gate, deterministic mock seam, and an injectable two-phase audit hook.",
+  "description": "ConnectAI inference chokepoint. The single lint-enforced entry point (dispatchLLMCall) for every model call: model catalog, output-contract retry, hard timeout, overload circuit, per-workspace budget gate, deterministic mock seam, and an injectable two-phase audit hook.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -17,8 +17,8 @@
   "dependencies": {
     "@ai-sdk/gateway": "^3.0.104",
     "ai": "^6.0.141",
-    "@cobrain/database": "*",
-    "@cobrain/result": "*",
+    "@connectai/database": "*",
+    "@connectai/result": "*",
     "zod": "^4.1.5"
   },
   "devDependencies": {

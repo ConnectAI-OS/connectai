@@ -21,7 +21,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-// IMPORTANT: load .env.local BEFORE importing @cobrain/database. The prisma
+// IMPORTANT: load .env.local BEFORE importing @connectai/database. The prisma
 // singleton resolves datasource env("DATABASE_URL") at construction time with
 // NO fallback, so without this the first direct DB call dies with a
 // PrismaClientInitializationError. This side-effecting import runs first (ESM
@@ -32,7 +32,7 @@ requireEnv("DATABASE_URL");
 
 import { initializeApp, getApps } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
-import { prisma, verifyWorkspaceChain } from "@cobrain/database";
+import { prisma, verifyWorkspaceChain } from "@connectai/database";
 
 const API_BASE = process.env["API_BASE"] ?? "http://localhost:4000";
 const WORKSPACE_ID = "wsp_seed_default";
@@ -161,7 +161,7 @@ function dataOf(json: unknown): Record<string, unknown> | null {
 
 async function main(): Promise<void> {
   console.log("======================================================");
-  console.log(" CoBrain live functional e2e");
+  console.log(" ConnectAI live functional e2e");
   console.log(`   API_BASE=${API_BASE}`);
   console.log("======================================================\n");
 

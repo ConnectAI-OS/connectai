@@ -4,7 +4,7 @@
 // new-customer vs existing-customer branches and the already-subscribed guard.
 
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 
 const create = vi.fn(async () => ({ url: "https://checkout.stripe.test/sess" }));
 

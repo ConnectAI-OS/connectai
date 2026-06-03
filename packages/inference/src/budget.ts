@@ -1,4 +1,4 @@
-// Per-workspace budget gate. cobrain adds this on top of Stafr's
+// Per-workspace budget gate. connectai adds this on top of Stafr's
 // chokepoint: before any spend, read the workspace's budget columns and
 // refuse the call (structured BUDGET_EXCEEDED, statusHint 429) when over
 // budget. Called inside dispatchLLMCall BEFORE the audit hook and BEFORE
@@ -7,7 +7,7 @@
 // Privacy: this gate reads only the workspace's integer budget columns.
 // It persists nothing, and never touches prompt bodies (database.md).
 
-import { prisma } from "@cobrain/database";
+import { prisma } from "@connectai/database";
 import { err, ok, type AppResult } from "./result.js";
 
 /**

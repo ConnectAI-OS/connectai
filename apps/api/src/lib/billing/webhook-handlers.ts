@@ -15,7 +15,7 @@
 //
 // These handlers run with NO ambient workspace context (the webhook route is
 // authRequired:false, so the auth hook never establishes runWithWorkspace). The
-// @cobrain/database tenant backstop EXEMPTS context-free calls, which is correct
+// @connectai/database tenant backstop EXEMPTS context-free calls, which is correct
 // here: the webhook is a trusted, Stripe-signature-verified system path keyed by
 // Stripe identifiers, not a user request. workspaceId is resolved from the
 // signed event payload (client_reference_id / subscription metadata) or by
@@ -27,8 +27,8 @@
 // table (.claude/rules/database.md). The Stripe secret never touches the DB.
 
 import type Stripe from "stripe";
-import type { PrismaClient } from "@cobrain/database";
-import { Prisma } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { Prisma } from "@connectai/database";
 import { syncSubscriptionFromStripe } from "./subscription-sync.js";
 
 // A PROCESSING row older than this is assumed orphaned by a crashed attempt and

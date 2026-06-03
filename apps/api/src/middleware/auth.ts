@@ -7,17 +7,17 @@
 //
 // Adaptation:
 //   - Web Request -> Fastify request.headers.authorization (lowercased string).
-//   - Stafr `firebaseUid` -> cobrain `User.authSubjectId @unique`; `user.workspace.id` ->
+//   - Stafr `firebaseUid` -> connectai `User.authSubjectId @unique`; `user.workspace.id` ->
 //     `user.workspaceId` scalar (D1: 1 user = 1 workspace; no Workspace.userId back-relation).
 //   - On success the hook attaches { userId, workspaceId } to request.auth AND runs the request
 //     continuation inside runWithWorkspace(workspaceId, done) so every downstream Prisma call
-//     observes the active tenant (the ALS-bound $extends backstop in @cobrain/database).
+//     observes the active tenant (the ALS-bound $extends backstop in @connectai/database).
 //   - The route's authRequired is read from request.routeOptions.config.authRequired (Fastify v5),
 //     stashed there by the adapter at registration time. Default true.
 
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from "fastify";
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
 import { getFirebaseAuth } from "../lib/firebase-admin.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
@@ -97,7 +97,7 @@ async function verifyToUid(
  * The Bearer `Authorization` header takes precedence; the httpOnly `__session` cookie is the
  * FALLBACK when no Bearer header is present (so the cookie the /auth/session route sets is
  * actually consumed). The User lookup runs with NO ambient workspace context (the
- * @cobrain/database $extends exempts the pre-auth lookup).
+ * @connectai/database $extends exempts the pre-auth lookup).
  *
  * CSRF GATE (sec-2, enforced): cookie-borne auth is vulnerable to CSRF on STATE-CHANGING routes.
  * M5b adds cookie-reachable mutating tenant routes (POST /insights/:id/draft, POST

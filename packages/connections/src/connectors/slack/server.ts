@@ -10,10 +10,10 @@
 // granted scopes, the opt-in conversation config).
 
 import { z } from "zod";
-import { err, ok, type AppResult } from "@cobrain/result";
-import { prisma } from "@cobrain/database";
-import { readSecret } from "@cobrain/vault";
-import { ConnectorRegistry, type Connector } from "@cobrain/connectors-core";
+import { err, ok, type AppResult } from "@connectai/result";
+import { prisma } from "@connectai/database";
+import { readSecret } from "@connectai/vault";
+import { ConnectorRegistry, type Connector } from "@connectai/connectors-core";
 import { SlackConnector, type SlackSynthesize } from "../slack-connector.js";
 import { createSlackTransport, type SlackTransportOptions } from "./transport.js";
 import { normalizeGrantedScopes } from "../connector-helpers.js";
@@ -59,7 +59,7 @@ export async function buildSlackConnector(args: {
   fetcher?: typeof fetch;
   // Optional override for the raw->derived synthesizer. When omitted, SlackConnector uses its
   // body-free default. The live ingest path injects the local-model synthesizer so read() returns
-  // derived CONTENT. The connector package stays free of @cobrain/inference: it is injected from the host.
+  // derived CONTENT. The connector package stays free of @connectai/inference: it is injected from the host.
   synthesize?: SlackSynthesize;
 }): Promise<AppResult<BuildSlackConnectorResult>> {
   const account = await prisma.providerAccount.findFirst({

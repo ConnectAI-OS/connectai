@@ -10,7 +10,7 @@
 //     is NOT enabled (the production default; live surfaces ACT_NOT_WIRED).
 
 import { describe, expect, it, vi } from "vitest";
-import { ok, type AppResult } from "@cobrain/result";
+import { ok, type AppResult } from "@connectai/result";
 import { createRealOrStubActPort } from "../../src/application/approval/real-or-stub-act-port.js";
 import type { ActResult, ConnectorActPort } from "../../src/application/approval/resume.js";
 

@@ -11,7 +11,7 @@
 // per-message ids and ts, member display names and email addresses (including everything users.info
 // returns) never appear on a LakeRecord (SLACK_CONNECTOR.md section 6).
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -22,7 +22,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
 
 const SLACK_CONNECTOR_ID = "slack";

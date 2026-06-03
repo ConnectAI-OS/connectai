@@ -17,11 +17,11 @@
 //
 // No em dashes (CLAUDE.md).
 
-import type { AppResult } from "@cobrain/result";
+import type { AppResult } from "@connectai/result";
 import type {
   LLMDispatchInput,
   LLMDispatchOutput,
-} from "@cobrain/inference";
+} from "@connectai/inference";
 import type { EvalReport } from "./run-eval.js";
 
 // The PINNED judge model id, recorded in every report. A catalog key the chokepoint

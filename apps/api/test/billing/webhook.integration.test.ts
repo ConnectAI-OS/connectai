@@ -22,13 +22,13 @@ vi.mock("../../src/lib/billing/stripe-client.js", () => ({
 
 import { processStripeEvent } from "../../src/lib/billing/webhook-handlers.js";
 
-const CONTAINER_NAME = `cobrain-billing-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-billing-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55471;
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 const PRICE_ID = "price_test_200";
 
-let prisma: import("@cobrain/database").PrismaClient;
-let isWorkspaceEntitled: typeof import("@cobrain/database").isWorkspaceEntitled;
+let prisma: import("@connectai/database").PrismaClient;
+let isWorkspaceEntitled: typeof import("@connectai/database").isWorkspaceEntitled;
 
 function sh(cmd: string): string {
   return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
@@ -88,7 +88,7 @@ beforeAll(async () => {
 
   sh(`DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`);
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   isWorkspaceEntitled = db.isWorkspaceEntitled;
 }, 180_000);

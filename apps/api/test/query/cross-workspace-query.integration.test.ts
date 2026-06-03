@@ -17,14 +17,14 @@ import { randomUUID } from "node:crypto";
 import { seedBrain, embedQueryForSeed, type SeededBrain } from "../fixtures/brain-seed.js";
 import type { AppContext } from "../../src/application/context.js";
 
-const CONTAINER_NAME = `cobrain-m2xws-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m2xws-pg-${randomUUID().slice(0, 8)}`;
 // Randomized high port (see router test note) to avoid a fixed-port collision
 // with a lingering --rm container in the shared singleFork process.
 const PG_PORT = 57500 + Math.floor(Math.random() * 1500);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let dispatchQueryTool: typeof import("../../src/application/services/query/tool-bus-binding.js").dispatchQueryTool;
 let seeded: SeededBrain;
 
@@ -69,7 +69,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
   seeded = await seedBrain(prisma);
@@ -78,7 +78,7 @@ beforeAll(async () => {
   deps.__setQueryPrismaForTests(prisma);
   deps.__setQueryEmbedderForTests((_ws, query) => Promise.resolve(embedQueryForSeed(query)));
 
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();

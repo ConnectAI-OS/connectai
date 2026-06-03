@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import { CalendarConnector } from "../calendar-connector.js";
 import type { CalendarTransport } from "../calendar/transport.js";
 

@@ -1,13 +1,13 @@
-# CoBrain ROI Deck
+# ConnectAI ROI Deck
 
 Audience: pre-seed VCs (AI-native founders aligned with the "self-improving company" thesis)
-Narrative: CoBrain removes the owner's busywork and gives back owner-hours by turning the tools a business already uses into self-improving loops.
+Narrative: ConnectAI removes the owner's busywork and gives back owner-hours by turning the tools a business already uses into self-improving loops.
 
 ## 1. Title
 
 Burn tokens, not headcount. Run the whole business without adding people.
 
-CoBrain connects the tools a business already uses, derives a company brain you can query, and surfaces the insights and small actions it would take, one tap to approve. The constraint becomes token usage, not hiring. The owner keeps the relationships; CoBrain removes the after-hours admin.
+ConnectAI connects the tools a business already uses, derives a company brain you can query, and surfaces the insights and small actions it would take, one tap to approve. The constraint becomes token usage, not hiring. The owner keeps the relationships; ConnectAI removes the after-hours admin.
 
 Honest status: pre-users, pre-revenue. The first milestone (MVP-0) is connected and queryable, with a thin proof of action.
 
@@ -30,13 +30,13 @@ The market offers tools, not operating leverage.
 - Use automation: brittle rules with no judgment and no memory.
 - Use copilots: individual speed, but a human still has to drive every step.
 
-CoBrain difference: a self-improving loop with an ingested brain, one-tap approval, and learning from your edits.
+ConnectAI difference: a self-improving loop with an ingested brain, one-tap approval, and learning from your edits.
 
 ## 4. Solution
 
-CoBrain turns the tools the business already uses into managed self-improving loops.
+ConnectAI turns the tools the business already uses into managed self-improving loops.
 
-The owner connects their core tools (Granola, Slack, and Gmail first, with Drive and SharePoint on deck via browser-use), CoBrain derives the brain, and the owner can query it and get proffered insights. The first release also proves a small approved action: a Gmail send or a Calendar event, each logged.
+The owner connects their core tools (Granola, Slack, and Gmail first, with Drive and SharePoint on deck via browser-use), ConnectAI derives the brain, and the owner can query it and get proffered insights. The first release also proves a small approved action: a Gmail send or a Calendar event, each logged.
 
 ## 5. ROI Loops
 
@@ -64,7 +64,7 @@ The investor proof is run-to-run improvement and owner-hours removed, not generi
 Simple enough for an owner. Strong enough for governed execution.
 
 1. Connect the tools you already use (Granola, Slack, and Gmail first; Drive and SharePoint on deck via a one-time browser-use login).
-2. CoBrain derives the brain. Ask it questions and get a real proffered insight within minutes.
+2. ConnectAI derives the brain. Ask it questions and get a real proffered insight within minutes.
 3. Approve a small action (a Gmail send or a Calendar event). Nothing external happens without a tap, and every action is logged.
 4. The edit-driven learning loop, where the edit teaches the brain and the next proposal gets better, lands in the next release.
 
@@ -93,12 +93,12 @@ The buyer is the AI-native founder who saw the talk. The loop generalizes to any
 Onboard by ingestion, not by a blank page.
 
 - Competitors onboard greenfield: "describe your business," "tell the agent what to do."
-- CoBrain onboards by ingestion: "connect the tools you already use and watch it propose your first action."
+- ConnectAI onboards by ingestion: "connect the tools you already use and watch it propose your first action."
 - The owner's first interaction is approving real work on their real business, with zero authoring.
 
 ## 11. Moat
 
-CoBrain gets harder to replace as it learns how the business actually runs.
+ConnectAI gets harder to replace as it learns how the business actually runs.
 
 - Per-business brain: voice, policies, customers, and rules accrue over time.
 - Governed execution: the approval gate and the action ledger let owners trust autonomy gradually.

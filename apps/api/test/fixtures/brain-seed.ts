@@ -26,7 +26,7 @@
 // names, no addresses). The privacy assertion (durable-write-assertion.ts) can
 // be run over the seeded workspaces and finds 0 forbidden fields.
 
-import { EMBEDDING_DIM, type PrismaClient } from "@cobrain/database";
+import { EMBEDDING_DIM, type PrismaClient } from "@connectai/database";
 
 export const EMBED_MODEL = "mxbai-embed-large";
 
@@ -88,7 +88,7 @@ export function embedQueryForSeed(query: string): number[] {
 // ---------------------------------------------------------------------------
 // Raw-SQL embedding insert (the vector column is Unsupported; the typed client
 // cannot write it). HAND-SCOPED to the workspace, vector bound as a ::vector
-// parameter (never concatenated). Mirrors @cobrain/database insertEmbedding but
+// parameter (never concatenated). Mirrors @connectai/database insertEmbedding but
 // is inlined here so the fixture controls the id deterministically.
 // ---------------------------------------------------------------------------
 

@@ -4,7 +4,7 @@
 // can actually pay. The Stripe webhook is NOT here: it needs the raw request body
 // for signature verification and is registered directly (see ./webhook.ts).
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ControllerDefinition } from "../../transport/types.js";
 import { defineRoute } from "../../transport/types.js";
 import {

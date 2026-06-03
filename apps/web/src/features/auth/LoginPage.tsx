@@ -6,7 +6,7 @@
  * fastpuma21@gmail.com). The "Sign in as dev owner" button prefills + mints via
  * the Firebase JS SDK; an email/password form is also available. On success the
  * AuthContext establishes the api session cookie (POST /auth/session) and routes
- * to the feed (/).
+ * to the feed (/dashboard).
  *
  * Voice: "connecting, not configuring" (design-brief UX principle). No setup
  * project, no config wizard: the founder signs in and the work happens behind
@@ -19,7 +19,7 @@
  */
 
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link as RouterLink, Navigate, useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
@@ -27,8 +27,13 @@ import TextField from "@mui/material/TextField";
 import Button from "@mui/material/Button";
 import Alert from "@mui/material/Alert";
 import Stack from "@mui/material/Stack";
+import Link from "@mui/material/Link";
+
+import Divider from "@mui/material/Divider";
+import { GoogleIcon } from "@/components/icons/GoogleIcon";
 
 import { useAuth } from "@/context/AuthContext";
+import { firebaseAuthMessage } from "@/features/auth/authErrors";
 import { palette } from "@/theme";
 
 const DEV_OWNER_EMAIL =
@@ -40,7 +45,7 @@ const DEV_OWNER_PASSWORD =
 const IS_EMULATOR = Boolean(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_HOST);
 
 export default function LoginPage() {
-  const { status, signIn } = useAuth();
+  const { status, signIn, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState(IS_EMULATOR ? DEV_OWNER_EMAIL : "");
@@ -50,7 +55,7 @@ export default function LoginPage() {
 
   // Already authed (e.g. a refresh after sign-in): go straight to the feed.
   if (status === "authenticated") {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   const doSignIn = async (e: string, p: string) => {
@@ -58,13 +63,26 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signIn(e, p);
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Sign-in failed. Check the emulator is running and try again.",
-      );
+      // null means stay silent (the shared map swallows e.g. dismissed popups).
+      const message = firebaseAuthMessage(err);
+      if (message) setError(message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await signInWithGoogle();
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      // null means stay silent (the shared map swallows e.g. dismissed popups).
+      const message = firebaseAuthMessage(err);
+      if (message) setError(message);
     } finally {
       setBusy(false);
     }
@@ -88,13 +106,13 @@ export default function LoginPage() {
     >
       <Paper sx={{ p: 5, maxWidth: 440, width: "100%" }}>
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-          CoBrain
+          ConnectAI
         </Typography>
         <Typography
           variant="body1"
           sx={{ color: palette.text.secondary, mb: 4 }}
         >
-          Connect your tools and CoBrain derives your company brain. No setup
+          Connect your tools and ConnectAI derives your company brain. No setup
           project, no dashboards to assemble. Just connect, and ask.
         </Typography>
 
@@ -103,6 +121,19 @@ export default function LoginPage() {
             {error}
           </Alert>
         ) : null}
+
+        <Button
+          variant="outlined"
+          size="large"
+          fullWidth
+          disabled={busy}
+          startIcon={<GoogleIcon />}
+          onClick={() => void handleGoogle()}
+          sx={{ mb: 3 }}
+        >
+          Continue with Google
+        </Button>
+        <Divider sx={{ mb: 3, color: palette.text.tertiary }}>or</Divider>
 
         <form onSubmit={handleSubmit}>
           <Stack spacing={2.5}>
@@ -137,6 +168,16 @@ export default function LoginPage() {
             </Button>
           </Stack>
         </form>
+
+        <Typography
+          variant="body2"
+          sx={{ color: palette.text.tertiary, mt: 3, textAlign: "center" }}
+        >
+          Need an account?{" "}
+          <Link component={RouterLink} to="/signup">
+            Sign up
+          </Link>
+        </Typography>
 
         {IS_EMULATOR ? (
           <>

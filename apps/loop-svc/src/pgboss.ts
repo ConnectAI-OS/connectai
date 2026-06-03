@@ -1,7 +1,7 @@
-// pg-boss: the durable scheduler / job runner for cobrain (D2). M3 is where pg-boss is stood up.
+// pg-boss: the durable scheduler / job runner for connectai (D2). M3 is where pg-boss is stood up.
 //
 // PLACEMENT DECISION (the FIRST decision, shapes the app layout): pg-boss runs HERE, in a net-new
-// thin worker `apps/loop-svc` (@cobrain/loop-svc, the F8 loop-svc shape brought forward), NOT in the
+// thin worker `apps/loop-svc` (@connectai/loop-svc, the F8 loop-svc shape brought forward), NOT in the
 // request-path apps/api. Rationale:
 //   (a) apps/api is stateless + horizontally scalable; embedding a scheduler + long-running backfill
 //       jobs in it couples request capacity to job capacity and complicates graceful deploy/drain.
@@ -15,13 +15,13 @@
 // entrypoint; the worker/ boundary keeps the later split a move, not a rewrite.
 //
 // SCHEMA COEXISTENCE: pg-boss creates + owns its own `pgboss` schema on the SAME Postgres
-// (DATABASE_URL) as the cobrain Prisma schema (which lives in `public`). The two schemas coexist;
-// pg-boss never touches a cobrain table and the cobrain $extends never sees a pgboss table. Confirmed
+// (DATABASE_URL) as the connectai Prisma schema (which lives in `public`). The two schemas coexist;
+// pg-boss never touches a connectai table and the connectai $extends never sees a pgboss table. Confirmed
 // on first boot: `\dn` shows both `public` and `pgboss`.
 //
 // PRIVACY: a job payload carries only orchestration ids (workspaceId, connectionId, phase). NO body /
 // subject / address is ever placed on a job. All LLM/embed inside a handler routes through
-// @cobrain/inference (the F3 chokepoint); pg-boss imports no model SDK.
+// @connectai/inference (the F3 chokepoint); pg-boss imports no model SDK.
 
 import PgBoss from "pg-boss";
 

@@ -2,11 +2,11 @@
 
 > Status: BUILT. Implemented at `packages/connections/src/connectors/granola-connector.ts` (+ `granola/transport.ts`, `granola/server.ts`); in-tree summary at `granola/SPEC.md`.
 
-> Granola (AI meeting notes) connector for CoBrain. Mechanism: official REST API. Read-only source of `meeting.transcript` records. Implements the `Connector` contract from `@cobrain/connectors-core`: `read()` fetches from the provider, synthesizes derived text, discards the raw, and returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` (derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared pipeline persists those records; the connector never writes durable rows. Privacy posture DERIVED-DURABLE, RAW-EPHEMERAL is BINDING (`.claude/rules/database.md`). No em dashes in this doc.
+> Granola (AI meeting notes) connector for ConnectAI. Mechanism: official REST API. Read-only source of `meeting.transcript` records. Implements the `Connector` contract from `@connectai/connectors-core`: `read()` fetches from the provider, synthesizes derived text, discards the raw, and returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` (derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared pipeline persists those records; the connector never writes durable rows. Privacy posture DERIVED-DURABLE, RAW-EPHEMERAL is BINDING (`.claude/rules/database.md`). No em dashes in this doc.
 
 ## 0. Contract conformance
 
-Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` (derived + breadcrumb + single participantsHash), never raw bodies. Persistence maps the dotted read kind to the EpisodeKind enum.
+Conforms to @connectai/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a `ReadResult` ({ records, nextCursor }) carrying the derived `LakeRecord[]` (derived + breadcrumb + single participantsHash), never raw bodies. Persistence maps the dotted read kind to the EpisodeKind enum.
 
 **BUILD PREREQUISITE (Gate B) SATISFIED:** the read kind `meeting.transcript` ReadQuery union arm HAS BEEN ADDED to `packages/connectors-core/src/types.ts` in this connector's PR (the human-gated contract edit, reviewed in this PR). Before this edit the shipped union had only `email.thread` and `calendar.event`. Because this arm is a contract change owned by the contract owner, the connector still required human review (the contract edit, plus a new `ExternalProvider.GRANOLA` enum value and its migration), so it landed as a human-reviewed first-of-its-kind connector, NOT a self-merge.
 
@@ -41,7 +41,7 @@ Granola is a read-only source. It contributes meeting intelligence to the compan
 
 `mechanism = API`.
 
-- **Sanctioned API exists = YES.** Granola shipped an official REST API in Feb-Mar 2026 at base `https://public-api.granola.ai/v1/`. Under CoBrain's never-browser-if-sanctioned-API rule, the existence of a sanctioned API forbids a `BROWSER` mechanism for this connector.
+- **Sanctioned API exists = YES.** Granola shipped an official REST API in Feb-Mar 2026 at base `https://public-api.granola.ai/v1/`. Under ConnectAI's never-browser-if-sanctioned-API rule, the existence of a sanctioned API forbids a `BROWSER` mechanism for this connector.
 - **Browser forbidden.** `BROWSER` is not used. Granola is desktop-only with no web app, so there is no DOM surface to drive or scrape even if browser mechanism were permitted. Browser mechanism is therefore both forbidden (rule) and impossible (no web app).
 - **Local-file read is DEAD.** The local Granola cache has been encrypted since v6 (~Mar 2026). Reading `~/Library/Application Support/Granola/...` cache files directly is no longer viable and is not attempted.
 - **Conclusion.** The connector talks HTTP to the official REST API only. The MCP server (section 3) is noted as an alternative auth transport but the `grn_` key REST path is the implemented default because it is the simplest backend integration (a static bearer header, no token-refresh dance).
@@ -58,12 +58,12 @@ Granola is a read-only source. It contributes meeting intelligence to the compan
 
 Notes:
 
-- **Not an OAuth app registration.** Onboarding is a **key paste**, not an OAuth consent redirect. The user generates the `grn_` key in the Granola desktop app and pastes it into CoBrain. There is no client-id/client-secret app to register, no redirect URI, no authorization-code exchange. `capabilities().scopes` is `['api_key']` to mark the key-paste model rather than carrying real OAuth scope strings.
+- **Not an OAuth app registration.** Onboarding is a **key paste**, not an OAuth consent redirect. The user generates the `grn_` key in the Granola desktop app and pastes it into ConnectAI. There is no client-id/client-secret app to register, no redirect URI, no authorization-code exchange. `capabilities().scopes` is `['api_key']` to mark the key-paste model rather than carrying real OAuth scope strings.
 - **No new secrets beyond the key-paste = NO additional secrets.** The connector requires exactly one secret (the `grn_` key). No per-request signing secret, no refresh token, no second credential.
-- **Vault custody.** On connect, CoBrain writes the `grn_` plaintext to the vault under `cred_<id>`. The bearer is read from vault at request time and injected into the connector through its live-factory deps (the same vault-backed-dependency pattern Gmail uses), never through a connector-context session object. The DB row holds only the vault key plus non-sensitive metadata (scope, created-at), never the plaintext, never in logs.
+- **Vault custody.** On connect, ConnectAI writes the `grn_` plaintext to the vault under `cred_<id>`. The bearer is read from vault at request time and injected into the connector through its live-factory deps (the same vault-backed-dependency pattern Gmail uses), never through a connector-context session object. The DB row holds only the vault key plus non-sensitive metadata (scope, created-at), never the plaintext, never in logs.
 - **Expiry.** The key has no documented expiry. It remains valid until the user revokes it in the desktop app, or until plan-tier access is lost (section 11). There is no refresh cycle to manage.
 - **Plan-tier gating (onboarding precondition).** Self-service key creation is a **Business plan** capability. **Enterprise** workspaces require admin approval and may route through a separate Enterprise API. Onboarding must surface this: if the user cannot self-create a key (Enterprise without admin approval, or a lower tier that lacks API access), the connect flow explains the gating rather than failing opaquely. Tier is not machine-detectable pre-key, so the UI states the requirement and the first health check (section 9) confirms the pasted key actually works.
-- **MCP as alternative auth (noted, not default).** Granola also exposes an official MCP server at `https://mcp.granola.ai/mcp` using OAuth 2.1 + PKCE, with tools `list_meetings`, `get_meetings`, `get_meeting_transcript`, `query_granola_meetings`. This is a legitimate alternative authentication and transport. CoBrain does not implement it for v1 because the static `grn_` bearer over REST is simpler for an unattended backend (no PKCE redirect, no token refresh). MCP is retained as a documented alternative if a future workspace prefers OAuth over a pasted key (section 14).
+- **MCP as alternative auth (noted, not default).** Granola also exposes an official MCP server at `https://mcp.granola.ai/mcp` using OAuth 2.1 + PKCE, with tools `list_meetings`, `get_meetings`, `get_meeting_transcript`, `query_granola_meetings`. This is a legitimate alternative authentication and transport. ConnectAI does not implement it for v1 because the static `grn_` bearer over REST is simpler for an unattended backend (no PKCE redirect, no token refresh). MCP is retained as a documented alternative if a future workspace prefers OAuth over a pasted key (section 14).
 
 ## 4. Capabilities
 
@@ -81,7 +81,7 @@ Notes:
 
 - **reads: `['meeting.transcript']`.** The dotted read kind `'meeting.transcript'` maps to `EpisodeKind.MEETING_TRANSCRIPT` at the persistence boundary (by the ingestion orchestrator, not the connector).
   - Incremental fetch via the `created_after` filter plus cursor pagination (section 7) is a behavior of `read()`, not a contract field. `read()` honors the optional `query.window` ({ sinceCursor, after, before, limit }): Granola maps `window.after` -> `created_after` and `window.sinceCursor` -> the persisted created-at watermark, and returns the advanced watermark as `ReadResult.nextCursor` (which the orchestrator persists, section 7).
-  - Backfill is **structurally capped**: the API returns only notes that already have a generated AI summary AND a transcript. Notes still processing, or never summarized, do not appear. This is a hard, vendor-side data limit, not a CoBrain choice. Backfill can walk `created_after` backward but can never surface an un-summarized older meeting (section 7, section 14).
+  - Backfill is **structurally capped**: the API returns only notes that already have a generated AI summary AND a transcript. Notes still processing, or never summarized, do not appear. This is a hard, vendor-side data limit, not a ConnectAI choice. Backfill can walk `created_after` backward but can never surface an un-summarized older meeting (section 7, section 14).
 - **actions: `[]`.** Granola is a read-only source. The connector exposes no `act()` capabilities; `act()` returns an `err` for any action kind (section 12).
 
 ## 5. LakeRecord mapping
@@ -102,7 +102,7 @@ Notes:
 
 `read()` fetches and consumes, then DISCARDS:
 
-- The diarized transcript turns: an ordered list of `{ speakerHandle, text }` from `GET /v1/notes/{id}?include=transcript`. CoBrain **consumes Granola's diarization as-is and does NOT re-diarize.** The `speaker.source` Granola provides is the diarization signal; CoBrain trusts it.
+- The diarized transcript turns: an ordered list of `{ speakerHandle, text }` from `GET /v1/notes/{id}?include=transcript`. ConnectAI **consumes Granola's diarization as-is and does NOT re-diarize.** The `speaker.source` Granola provides is the diarization signal; ConnectAI trusts it.
 - The note `summary` text (the AI-generated meeting summary).
 - The note `title`.
 - The owner block `{ name, email }` (used transiently only if a synthesize step needs it for entity resolution, then dropped; see section 6 for the binding rule that none of it persists).
@@ -125,7 +125,7 @@ Authority: `.claude/rules/database.md`, posture DERIVED-DURABLE, RAW-EPHEMERAL. 
 - The note `title` (a title must never be persisted as a subject, snippet, or preview).
 - The owner `name` and owner `email` (display names and email addresses are forbidden durable).
 - Any speaker display names or addresses (only hashed handles persist).
-- The AI `summary` text (verbatim provider-derived body; the durable artifact is CoBrain's own re-synthesis, not Granola's summary string).
+- The AI `summary` text (verbatim provider-derived body; the durable artifact is ConnectAI's own re-synthesis, not Granola's summary string).
 - The verbatim transcript turns (raw transcript text is forbidden durable).
 - The per-note provider id beyond the breadcrumb `externalId`. No secondary message/segment ids persist.
 
@@ -189,7 +189,7 @@ On the read/act path, errors flow through `AppResult` (`err({ code, message, sta
 
 ## 12. Act semantics
 
-N/A. Granola is a read-only source: the official API exposes note/transcript reads only, and CoBrain treats meeting notes as a sensing input, not an actuation target. The connector declares `actions: []` (section 4); `act()` returns an `err` for any action kind. No `ActionLedgerEntry` rows originate from this connector.
+N/A. Granola is a read-only source: the official API exposes note/transcript reads only, and ConnectAI treats meeting notes as a sensing input, not an actuation target. The connector declares `actions: []` (section 4); `act()` returns an `err` for any action kind. No `ActionLedgerEntry` rows originate from this connector.
 
 ## 13. Test fixtures & golden cases
 
@@ -204,7 +204,7 @@ N/A. Granola is a read-only source: the official API exposes note/transcript rea
 
 ## 14. Open dependencies
 
-1. **THE SUMMARY+TRANSCRIPT-ONLY BACKFILL GAP (primary).** The REST API only returns notes that already have both an AI summary and a transcript. Meetings that were never summarized (older meetings, recordings still processing, abandoned notes) are structurally invisible and can never be backfilled. CoBrain's coverage UI MUST reflect this honestly: `coverageWindowStart` shows the earliest summarized note retrieved, and the UI must state that pre-summary or un-summarized meetings are not present, so the owner does not assume the brain has total meeting history.
+1. **THE SUMMARY+TRANSCRIPT-ONLY BACKFILL GAP (primary).** The REST API only returns notes that already have both an AI summary and a transcript. Meetings that were never summarized (older meetings, recordings still processing, abandoned notes) are structurally invisible and can never be backfilled. ConnectAI's coverage UI MUST reflect this honestly: `coverageWindowStart` shows the earliest summarized note retrieved, and the UI must state that pre-summary or un-summarized meetings are not present, so the owner does not assume the brain has total meeting history.
 2. **Business-plan gating.** Self-service `grn_` key creation requires the Business plan; Enterprise needs admin approval and may use a separate Enterprise API. Onboarding must communicate the tier requirement, and a plan downgrade is an `ACTION_REQUIRED` condition (section 11). Programmatic tier detection pre-key is unavailable; confirmation comes from the first health check.
 3. **MCP / OAuth as alternative auth.** The official MCP server (`https://mcp.granola.ai/mcp`, OAuth 2.1 + PKCE, tools `list_meetings`/`get_meetings`/`get_meeting_transcript`/`query_granola_meetings`) is a viable alternative transport not implemented in v1. Revisit if a workspace prefers OAuth over a pasted key.
 4. **Unofficial WorkOS-JWT fallback (flagged).** The `api.granola.ai` + WorkOS-JWT-from-`supabase.json` path is MEDIUM-HIGH ToS risk, brittle, and reverse-engineering-based. It is a flagged fallback only and requires separate approval before any use. Default stays on the official API.

@@ -47,11 +47,11 @@ async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
   const days = resolveDays();
 
-  const { prisma, runWithWorkspace } = await import("@cobrain/database");
-  const { readSecret } = await import("@cobrain/vault");
+  const { prisma, runWithWorkspace } = await import("@connectai/database");
+  const { readSecret } = await import("@connectai/vault");
   const { buildServerConnectors, createCalendarTransport, refreshGoogleAccessToken } =
-    await import("@cobrain/connections");
-  const { dispatchLLMCall, embed: inferenceEmbed } = await import("@cobrain/inference");
+    await import("@connectai/connections");
+  const { dispatchLLMCall, embed: inferenceEmbed } = await import("@connectai/inference");
   const { buildBrainSinks } = await import(
     "../../apps/api/src/application/services/ingest/brain-sinks.js"
   );

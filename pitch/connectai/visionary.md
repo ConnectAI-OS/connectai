@@ -1,13 +1,13 @@
-# CoBrain Visionary Deck
+# ConnectAI Visionary Deck
 
 Audience: pre-seed VCs (founders who saw Tom Blomfield's "self-improving company" talk and want to build AI-native from day one)
-Narrative: companies are moving from human hierarchy to self-improving AI-native loops, and CoBrain commoditizes that loop for everyone who will never build it themselves.
+Narrative: companies are moving from human hierarchy to self-improving AI-native loops, and ConnectAI commoditizes that loop for everyone who will never build it themselves.
 
 ## 1. Title
 
-CoBrain builds self-improving companies, for everyone who will never build one by hand.
+ConnectAI builds self-improving companies, for everyone who will never build one by hand.
 
-The next company is not a hierarchy of people passing information around. It is a set of loops that sense, decide, act, and learn. YC built one by hand. CoBrain ships it out of the box.
+The next company is not a hierarchy of people passing information around. It is a set of loops that sense, decide, act, and learn. YC built one by hand. ConnectAI ships it out of the box.
 
 Honest status: no users or revenue yet. This deck sells the company we are building.
 
@@ -41,20 +41,20 @@ Suites can sense, decide, act, and prove what they did. None has the learning la
 
 The canonical proof: a monitoring agent watches every query, sees when one fails, and asks what would have made it succeed (a new tool, an updated skills file, a new database view, a new index). It writes the code overnight, opens a merge request, and another agent reviews, merges, and deploys it. The same query succeeds the next morning. The company improves while you sleep. That is the difference between a sidekick (+20-30%) and a self-improving company.
 
-Legibility is the precondition: if it was recorded, it happened to the AI; if it was not recorded, it did not happen to your intelligence. CoBrain records the business by ingesting the tools it already runs on.
+Legibility is the precondition: if it was recorded, it happened to the AI; if it was not recorded, it did not happen to your intelligence. ConnectAI records the business by ingesting the tools it already runs on.
 
 ## 5. Insight
 
 The moat is not the first action. It is week ten.
 
-CoBrain turns every approval, edit, rejection, and outcome into the training signal for the next loop. The brain gets measurably better at *your* business every week, taught by nothing more than the edits the owner would make anyway.
+ConnectAI turns every approval, edit, rejection, and outcome into the training signal for the next loop. The brain gets measurably better at *your* business every week, taught by nothing more than the edits the owner would make anyway.
 
 ## 6. Product
 
-CoBrain is the take-action feed for the self-improving company.
+ConnectAI is the take-action feed for the self-improving company.
 
 - Connect the tools the business already uses (Granola, Slack, and Gmail first; Drive and SharePoint on deck via browser-use).
-- Derive a durable Company Brain. You cannot pump 100,000 hours into a context window, so CoBrain diarizes, aggregates, and synthesizes the business into its important parts, then hands the agent breadcrumbs back to the source.
+- Derive a durable Company Brain. You cannot pump 100,000 hours into a context window, so ConnectAI diarizes, aggregates, and synthesizes the business into its important parts, then hands the agent breadcrumbs back to the source.
 - Propose: each day, a feed of "here is what I noticed, here is what I would do, tap to approve."
 - Govern: the company brain sits in the middle, humans sit at the edge where the intelligence makes contact with reality. The approval gate is that edge; the action ledger is the audit surface.
 
@@ -95,7 +95,7 @@ Sources:
 
 ## 10. Moat
 
-CoBrain compounds around the company brain.
+ConnectAI compounds around the company brain.
 
 Day 1: a brain seeded from the owner's connected tools, default approvals.
 Month 6: voice, policies, customers, edge cases, the action ledger, and learned preferences, all accrued and reversible.
@@ -128,4 +128,4 @@ Fund the commoditized self-improving company.
 
 Use of funds: ship MVP-0 (connect Granola, Slack, and Gmail, derive a queryable brain, prove a small approved action), then the MVP-1 edit-driven learning loop, then MVP-2 browser-use scale, onboarding a hand-picked design-partner cohort along the way.
 
-CoBrain starts connected and queryable, with a thin proof of action. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.
+ConnectAI starts connected and queryable, with a thin proof of action. The long-term company is the setup-and-agent layer that makes any business queryable and actionable by an agent.

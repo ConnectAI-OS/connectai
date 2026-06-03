@@ -1,13 +1,13 @@
-# CoBrain Product Roadmap
+# ConnectAI Product Roadmap
 
-> Versioned release plan for CoBrain. Date: 2026-05-29.
-> Reads on top of `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (the what and the how: architecture, phases, MVP slices, connection model), `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `planning/COMPETITIVE_LANDSCAPE.md` (where CoBrain sits). This document does not re-derive any of that. It sequences the build into versioned releases, sets success criteria, and names the north star. Where a claim is made, it points back to the source doc.
+> Versioned release plan for ConnectAI. Date: 2026-05-29.
+> Reads on top of `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (the what and the how: architecture, phases, MVP slices, connection model), `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `planning/COMPETITIVE_LANDSCAPE.md` (where ConnectAI sits). This document does not re-derive any of that. It sequences the build into versioned releases, sets success criteria, and names the north star. Where a claim is made, it points back to the source doc.
 
 ---
 
 ## Product vision
 
-CoBrain is the commoditized self-improving company OS for SMB owner-operators. The owner connects the tools their business already runs on, and CoBrain ingests that activity, derives a durable Company Brain (voice, policies, entities, history), and runs a continuous agent loop that proposes "here is what I noticed, here is what I would do, tap to approve." The owner approves with one tap, edits before approving, or rejects, and every one of those decisions is the training signal that teaches the workers their business specifically. The customer manages nothing: connections are ours to run (hybrid API plus browser-use), the lake is ours to hold (Postgres plus pgvector for the derived-durable zone, an ephemeral or governed raw buffer), and the loop runtime is ours to keep alive. This is the part of Blomfield's five-layer loop that Stafr never built, the learning layer, shipped out of the box for the tens of millions of owner-operators who will never hire an engineer to build it for themselves (see `SELF_IMPROVING_COMPANY_REFRAME.md` sections 1 and 7). The defensible wedge is the full intersection no competitor occupies today: non-technical owner-operator, whole-company, ingests the tools you already use, derives a durable brain, proposes one-tap actions, learns from your edits (see `COMPETITIVE_LANDSCAPE.md`).
+ConnectAI is the commoditized self-improving company OS for SMB owner-operators. The owner connects the tools their business already runs on, and ConnectAI ingests that activity, derives a durable Company Brain (voice, policies, entities, history), and runs a continuous agent loop that proposes "here is what I noticed, here is what I would do, tap to approve." The owner approves with one tap, edits before approving, or rejects, and every one of those decisions is the training signal that teaches the workers their business specifically. The customer manages nothing: connections are ours to run (hybrid API plus browser-use), the lake is ours to hold (Postgres plus pgvector for the derived-durable zone, an ephemeral or governed raw buffer), and the loop runtime is ours to keep alive. This is the part of Blomfield's five-layer loop that Stafr never built, the learning layer, shipped out of the box for the tens of millions of owner-operators who will never hire an engineer to build it for themselves (see `SELF_IMPROVING_COMPANY_REFRAME.md` sections 1 and 7). The defensible wedge is the full intersection no competitor occupies today: non-technical owner-operator, whole-company, ingests the tools you already use, derives a durable brain, proposes one-tap actions, learns from your edits (see `COMPETITIVE_LANDSCAPE.md`).
 
 ---
 
@@ -141,7 +141,7 @@ Maps to **Phase 4** and **MVP-2** of `SELF_IMPROVING_COMPANY_PIVOT.md` (section 
 
 This is the pivot doc's stated MVP-2 success test (Pivot section 9):
 
-- A tool CoBrain wrote zero API code for becomes a working source and action target.
+- A tool ConnectAI wrote zero API code for becomes a working source and action target.
 - It is onboarded by a one-time login alone.
 - The browser-use agent reads from it into the lake and executes an approved action against it, with the action and a screenshot recorded in the ledger.
 
@@ -153,7 +153,7 @@ Follows v0.7. Browser-use is greenfield (no existing infra in the repo) and is t
 
 ## v1.0: Breadth and depth, hardened learning
 
-Maps to **Phase 5** of `SELF_IMPROVING_COMPANY_PIVOT.md` section 10. Goal: grow the surface area of what CoBrain can notice and act on, with breadth pulled by real need rather than pushed speculatively.
+Maps to **Phase 5** of `SELF_IMPROVING_COMPANY_PIVOT.md` section 10. Goal: grow the surface area of what ConnectAI can notice and act on, with breadth pulled by real need rather than pushed speculatively.
 
 ### Scope
 
@@ -202,7 +202,7 @@ These are deliberately deferred, each grounded in the source docs. Naming them p
 - **Full automatic tool synthesis.** Detecting and surfacing the connection gap is in scope and cheap; generating new tools end to end is too far and too risky for someone's livelihood (Pivot section 8; Reframe section 3 Piece 3).
 - **Multi-tenant cross-business content sharing.** Cross-business learning is structural and privacy-first (it learns from the shape of what works, never from stored customer content). Sharing customer content across businesses is never in scope (Reframe section 4; Pivot section 2.7).
 - **Enterprise compliance machinery.** Only the SOC2-grade two-phase extras are deferred. The per-row hash-chained, integrity-checkable action ledger (prevHash plus integrityHash) ships in MVP-0 as the audit and learning trail; the heavier two-phase machinery returns only when compliance demands it (Pivot section 2.7, section 3, section 10 Phase 5).
-- **Governed-raw retention, until the privacy decision is made.** A full encrypted, per-tenant, retention-bounded raw store is an option, but it makes CoBrain a PII custodian with the security obligations that follow. It stays out until the Phase 0 posture decision is settled and, if chosen, formally rewrites the privacy rule (Pivot section 5; Reframe section 3 Piece 2).
+- **Governed-raw retention, until the privacy decision is made.** A full encrypted, per-tenant, retention-bounded raw store is an option, but it makes ConnectAI a PII custodian with the security obligations that follow. It stays out until the Phase 0 posture decision is settled and, if chosen, formally rewrites the privacy rule (Pivot section 5; Reframe section 3 Piece 2).
 
 ---
 
@@ -213,6 +213,6 @@ The single hard prerequisite for the lake, and therefore for everything downstre
 A lake that durably holds communications collides head-on with the existing rule (`.claude/rules/database.md`) that forbids persisting provider message bodies, subjects, sender names, and message IDs. The vision and that rule cannot both be literally true (Reframe section 3 Piece 2; Pivot section 5). The posture must be chosen consciously before the lake schema is built:
 
 - **Default (recommended): derived-durable, raw-ephemeral.** Durably store only synthesized intelligence plus breadcrumbs. Preserves the trust posture, relaxes the rule minimally, still feeds learning.
-- **Option: governed raw retention.** Per-tenant, encrypted, retention-bounded, opt-in. Accepts that CoBrain becomes a PII custodian and requires formally rewriting the privacy rule with new security obligations.
+- **Option: governed raw retention.** Per-tenant, encrypted, retention-bounded, opt-in. Accepts that ConnectAI becomes a PII custodian and requires formally rewriting the privacy rule with new security obligations.
 
 This decision "gates the lake schema and the privacy-rule rewrite" and is "the single most important thing to settle in week one" (Pivot section 5). Until it is settled, v0.1 cannot finalize the lake schema, and the governed-raw path stays out of scope (see above). It is listed first in Phase 0 of the pivot doc's workstream sequencing for exactly this reason (Pivot section 10).

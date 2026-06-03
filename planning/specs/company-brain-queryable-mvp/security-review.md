@@ -1,4 +1,4 @@
-# Threat Model: CoBrain MVP-0 (Connected and Queryable)
+# Threat Model: ConnectAI MVP-0 (Connected and Queryable)
 
 **Mode:** plan (pre-implementation)
 **Source:** planning/specs/company-brain-queryable-mvp/ (plan, product, engineering, TASKS), with planning/SELF_IMPROVING_COMPANY_PIVOT.md and planning/ENGINEERING_ROADMAP.md
@@ -8,7 +8,7 @@
 
 ## Summary
 
-CoBrain MVP-0 ingests a company's most sensitive systems (Granola, Slack, Gmail; Google Drive and SharePoint on deck via browser agents) into one multi-tenant Postgres-derived brain that an LLM agent queries, plus a thin approval-gated action proof (send email, create calendar event). The architecture already has strong security bones: typed function-calling retrieval tools instead of free-form SQL, a credential vault, derived-durable / raw-ephemeral storage, a human-in-the-loop approval gate, and cross-workspace isolation named as the top guardrail. The dominant risks are therefore not classic web bugs but (1) tenant isolation that must be enforced in the retrieval primitive and bound at runtime rather than by the model, (2) indirect prompt injection and brain poisoning from untrusted ingested content, (3) a brand new and under-specified access-control question: the brain flattens each source system's own permissions, so a workspace member could query content they could never see in Slack or SharePoint, and (4) the browser-use session model granting unscoped standing account access plus SSRF egress. None are blockers to planning, but four should be designed in before the build, not retrofitted.
+ConnectAI MVP-0 ingests a company's most sensitive systems (Granola, Slack, Gmail; Google Drive and SharePoint on deck via browser agents) into one multi-tenant Postgres-derived brain that an LLM agent queries, plus a thin approval-gated action proof (send email, create calendar event). The architecture already has strong security bones: typed function-calling retrieval tools instead of free-form SQL, a credential vault, derived-durable / raw-ephemeral storage, a human-in-the-loop approval gate, and cross-workspace isolation named as the top guardrail. The dominant risks are therefore not classic web bugs but (1) tenant isolation that must be enforced in the retrieval primitive and bound at runtime rather than by the model, (2) indirect prompt injection and brain poisoning from untrusted ingested content, (3) a brand new and under-specified access-control question: the brain flattens each source system's own permissions, so a workspace member could query content they could never see in Slack or SharePoint, and (4) the browser-use session model granting unscoped standing account access plus SSRF egress. None are blockers to planning, but four should be designed in before the build, not retrofitted.
 
 ## Founder decisions (2026-05-29)
 
@@ -78,8 +78,8 @@ CoBrain MVP-0 ingests a company's most sensitive systems (Granola, Slack, Gmail;
 ### A07 Identification and Authentication Failures
 - **Session-capture binding** [HIGH]
   - Where: the one-time browser login flow.
-  - Attack: if the captured session is not cryptographically bound to the authenticated CoBrain user and workspace, a session could be attached to the wrong workspace, or an attacker mid-flow could inject their own session.
-  - Mitigation: bind capture to an authenticated CoBrain session over a secure channel; verify the resulting account identity; tie the stored session to one workspace; re-verify on use.
+  - Attack: if the captured session is not cryptographically bound to the authenticated ConnectAI user and workspace, a session could be attached to the wrong workspace, or an attacker mid-flow could inject their own session.
+  - Mitigation: bind capture to an authenticated ConnectAI session over a secure channel; verify the resulting account identity; tie the stored session to one workspace; re-verify on use.
 - **OAuth flow integrity** [MEDIUM]
   - Reuse the HMAC-signed state and identity-token patterns lifted from Stafr for Gmail/Slack/Granola/Calendar; verify redirect URIs; force refresh-token rotation.
 

@@ -2,7 +2,7 @@
 // cancel. Adapted from crew-workforce portal.ts. The customer id comes from the
 // local Subscription row (written by the checkout/subscription webhooks).
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { getStripeClient } from "./stripe-client.js";
 import { getAppUrl } from "./env.js";
 import { noCustomer } from "./errors.js";

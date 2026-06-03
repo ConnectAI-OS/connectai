@@ -34,19 +34,19 @@ async function waitForPostgres(containerName: string): Promise<void> {
 /**
  * Start a throwaway pgvector container, apply migrations, and return its
  * DATABASE_URL. The caller sets process.env.DATABASE_URL then dynamically
- * imports @cobrain/database (so the client binds the test DB) or uses
+ * imports @connectai/database (so the client binds the test DB) or uses
  * createPrismaClient(url) directly.
  */
 export async function startThrowawayPg(): Promise<PgHarness> {
   const suffix = randomUUID().slice(0, 8);
-  const containerName = `cobrain-f7-ledger-pg-${suffix}`;
+  const containerName = `connectai-f7-ledger-pg-${suffix}`;
   // A high, suffix-derived port so parallel files do not collide on 55438.
   const port = 55440 + (parseInt(suffix.slice(0, 4), 16) % 200);
-  const databaseUrl = `postgresql://postgres:postgres@127.0.0.1:${port}/cobrain_f7_ledger?schema=public`;
+  const databaseUrl = `postgresql://postgres:postgres@127.0.0.1:${port}/connectai_f7_ledger?schema=public`;
 
   sh(
     `docker run --rm -d --name ${containerName} ` +
-      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cobrain_f7_ledger ` +
+      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=connectai_f7_ledger ` +
       `-p ${port}:5432 pgvector/pgvector:pg16`,
   );
   await waitForPostgres(containerName);

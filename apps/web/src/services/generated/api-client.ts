@@ -33,6 +33,15 @@ export async function createSession(body: { "idToken": string; }, options: ApiCa
   });
 }
 
+export async function createSignup(body: { "idToken": string; "workspaceName"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/signup`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
 export async function signout(options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
   return apiRequest<ApiTypes.AuthOk>(`/auth/signout`, {
     method: "POST",

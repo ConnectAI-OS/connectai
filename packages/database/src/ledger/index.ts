@@ -1,4 +1,4 @@
-// @cobrain/database ledger barrel (F7). Re-exports the hashed
+// @connectai/database ledger barrel (F7). Re-exports the hashed
 // ActionLedgerEntry chain helpers: the integrity-hash formula, the
 // append-under-advisory-lock writer + the tool-bus LedgerPort adapter, and the
 // chain verifier.

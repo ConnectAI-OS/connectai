@@ -14,7 +14,7 @@
 //   - On empty / failed output we fall back to a body-free sentinel, never the raw text.
 //
 // LAYERING: lives in apps/api (not the connectors package) so the connectors package stays free of
-// @cobrain/inference. The dispatch fn is INJECTED, so this is unit-testable with a mocked dispatch.
+// @connectai/inference. The dispatch fn is INJECTED, so this is unit-testable with a mocked dispatch.
 
 import type { IngestDispatch } from "./ingest-gmail.js";
 import { stripEmails } from "./gmail-synthesize.js";

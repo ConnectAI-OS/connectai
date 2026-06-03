@@ -19,7 +19,7 @@
 //
 // HERMETIC STORAGE: a throwaway pgvector container holds the Chunk/Embedding the
 // real vector is written into; hybridSearch runs against a factory client bound
-// to it. The embed() budget gate reads the @cobrain/database singleton, which we
+// to it. The embed() budget gate reads the @connectai/database singleton, which we
 // point at the same throwaway DB (and seed a no-limit workspace into) so the
 // chokepoint runs unmocked. If the singleton was already bound to another file's
 // (now-torn-down) DB in the shared singleFork process, we detect the budget read
@@ -30,13 +30,13 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { AppContext } from "../../src/application/context.js";
 
-const CONTAINER_NAME = `cobrain-m2real-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m2real-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 58000 + Math.floor(Math.random() * 900);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 const OLLAMA_BASE_URL = process.env["OLLAMA_BASE_URL"] ?? "http://localhost:11434";
 
-let prismaFactory: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prismaFactory: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let dispatchQueryTool: typeof import("../../src/application/services/query/tool-bus-binding.js").dispatchQueryTool;
 let routeAndAnswer: typeof import("../../src/application/services/query/router.js").routeAndAnswer;
 let workspaceId = "";
@@ -112,16 +112,16 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prismaFactory = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 
   // Seed a workspace + the shipping-delays chunk, with the REAL embed() vector.
-  const inference = await import("@cobrain/inference");
+  const inference = await import("@connectai/inference");
   const ws = await prismaFactory.workspace.create({ data: { name: "RealEmbed" } });
   workspaceId = ws.id;
 
-  // The embed() budget gate reads the @cobrain/database SINGLETON. Make the
+  // The embed() budget gate reads the @connectai/database SINGLETON. Make the
   // singleton's view carry this workspace (null budgets = no limit). If the
   // singleton is bound to this throwaway DB the factory create above already
   // sufficed; if it is bound elsewhere (shared singleFork), create it there too.
@@ -191,7 +191,7 @@ beforeAll(async () => {
     return r.data.vectors[0]!;
   });
 
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();
@@ -256,7 +256,7 @@ describe("real-embedding + real-routing (live Ollama; skipped when down)", () =>
     // the bus binding by re-importing and wrapping is intrusive; instead assert
     // the classifier output directly through the router's public path is not
     // exposed, so we re-run just the classification leg through dispatchLLMCall.
-    const inference = await import("@cobrain/inference");
+    const inference = await import("@connectai/inference");
     const router = await import("../../src/application/services/query/router.js");
     // Build the SAME classifier prompt the router uses, over the fixed vocab.
     const classification = await inference.dispatchLLMCall({

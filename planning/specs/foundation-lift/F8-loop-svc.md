@@ -6,7 +6,7 @@
 
 ## Objective
 
-Stand up `apps/loop-svc` (`@cobrain/loop-svc`): a standalone worker process that runs a single, thin, durable pass of the continuous per-workspace loop. The thin slice proves the spine of the REBUILD end to end:
+Stand up `apps/loop-svc` (`@connectai/loop-svc`): a standalone worker process that runs a single, thin, durable pass of the continuous per-workspace loop. The thin slice proves the spine of the REBUILD end to end:
 
 1. **Claim a workspace** under per-workspace single-flight (the lifted claim-CAS pattern, re-keyed from `Worker.currentRunId @unique` to a per-workspace claim).
 2. **Sense:** query the company brain through the F6 tool/query bus (read-side tools only; no mutation).
@@ -14,7 +14,7 @@ Stand up `apps/loop-svc` (`@cobrain/loop-svc`): a standalone worker process that
 4. **Propose:** create an `Insight` + a `ProposedAction` in state `PENDING` through the F7 approval path. The loop NEVER executes the action: it hands off to the F7 gate (owner approves with one tap; the gate executes and writes the hash-chained ledger row). The act side stays human-gated.
 5. **Drain:** SIGTERM stops claiming, lets the in-flight pass finish (or checkpoints it), and releases the workspace claim cleanly.
 
-cobrain replaces Stafr's discrete `trigger -> Run` dispatch with a continuous `sense -> derive -> propose -> act -> learn` loop, per workspace (CLAUDE.md). The thin slice lands `sense -> derive -> propose` only; `act` is the F7 gate, `learn` (LearningSignal -> brain write) is post-MVP. Full continuity (always-on re-sync cadence), cross-workspace fairness, ingestion-as-its-own-service, and the browser-worker are all post-MVP-0 and out of scope here.
+connectai replaces Stafr's discrete `trigger -> Run` dispatch with a continuous `sense -> derive -> propose -> act -> learn` loop, per workspace (CLAUDE.md). The thin slice lands `sense -> derive -> propose` only; `act` is the F7 gate, `learn` (LearningSignal -> brain write) is post-MVP. Full continuity (always-on re-sync cadence), cross-workspace fairness, ingestion-as-its-own-service, and the browser-worker are all post-MVP-0 and out of scope here.
 
 This is engine-scaffolding plus one vertical pass, not the full loop. The point is to lift the hardened concurrency / durability / drain patterns once, re-keyed correctly, so the full loop builds on a proven substrate.
 
@@ -24,7 +24,7 @@ This is engine-scaffolding plus one vertical pass, not the full loop. The point 
 - **F7 (approval gate + lean hashed ledger)** for the propose / act boundary: the `ProposedAction` state machine (`PENDING -> APPROVED/EDITED -> EXECUTED`), first-class idempotent resume, the hash-chained `ActionLedgerEntry`. The loop produces `PENDING` proposals; F7 owns everything downstream.
 - **F3 (inference chokepoint)** transitively (via F6's reasoning tools and the derive step's direct `dispatchLLMCall`): single lint-enforced LLM entry, budget gate on `Workspace.tokenBudget` / `dailySynthesisBudget`.
 - **F1 (auth + tenancy spine)** transitively: every loop query and write is `workspaceId`-scoped through the scoped repository ports and the ALS-bound Prisma `$extends` assertion. The loop is a privileged SYSTEM initiator but is still tenant-bound: a pass for workspace A must never read or write workspace B.
-- **D2 (durable execution):** pg-boss + the explicit `ProposedAction` state machine, NOT Inngest (PLAN.md section 0, ERD.md section 5, section 6). pg-boss carries the sense / derive jobs; the `ProposedAction` row IS the durable state for the act boundary. Stafr's runtime is Postgres-row-state + heartbeat reaping with no durable-step engine, so the Postgres path lets us lift Stafr's dispatcher patterns directly while reusing cobrain's existing proposal / ledger / budget columns.
+- **D2 (durable execution):** pg-boss + the explicit `ProposedAction` state machine, NOT Inngest (PLAN.md section 0, ERD.md section 5, section 6). pg-boss carries the sense / derive jobs; the `ProposedAction` row IS the durable state for the act boundary. Stafr's runtime is Postgres-row-state + heartbeat reaping with no durable-step engine, so the Postgres path lets us lift Stafr's dispatcher patterns directly while reusing connectai's existing proposal / ledger / budget columns.
 
 ## Source files to lift
 
@@ -48,9 +48,9 @@ All paths under `crew-workforce/agent-runtime-service/apps/api/src/`. Verdicts: 
 | `@stafr/skill-catalog` (+ `skill-packs`) | The whole skill-spec catalog is a pivot casualty (PLAN.md section 3.5). DROP. |
 | Run / RunStep / Issue / RunCancellation / RunArtifact models and their side effects | The discrete-task data model. The loop's durable state is `pg-boss` jobs + `Insight` / `ProposedAction` / `ActionLedgerEntry` (ERD.md sections 4.14-4.16). DROP. |
 
-## Target files in cobrain
+## Target files in connectai
 
-New app `apps/loop-svc` (`@cobrain/loop-svc`). A plain Node worker process (no HTTP surface required for the thin slice; a tiny Fastify `/healthz` is acceptable for liveness probes). Consumes `packages/tool-bus` (F6), the F7 proposal / approval service, `packages/inference` (F3), and `packages/database` (F1 scoping + ALS `$extends`).
+New app `apps/loop-svc` (`@connectai/loop-svc`). A plain Node worker process (no HTTP surface required for the thin slice; a tiny Fastify `/healthz` is acceptable for liveness probes). Consumes `packages/tool-bus` (F6), the F7 proposal / approval service, `packages/inference` (F3), and `packages/database` (F1 scoping + ALS `$extends`).
 
 | Target file | Lifted from | Responsibility |
 |---|---|---|
@@ -70,7 +70,7 @@ New app `apps/loop-svc` (`@cobrain/loop-svc`). A plain Node worker process (no H
 
 ## Implementation steps
 
-1. **Scaffold `apps/loop-svc`** as a workspace package (`@cobrain/loop-svc`), plain Node worker, wired into the turborepo (`turbo run typecheck`/`lint`/`build` green across workspaces). Add `pg-boss` as a dependency. Add `/healthz` only if a liveness probe is needed.
+1. **Scaffold `apps/loop-svc`** as a workspace package (`@connectai/loop-svc`), plain Node worker, wired into the turborepo (`turbo run typecheck`/`lint`/`build` green across workspaces). Add `pg-boss` as a dependency. Add `/healthz` only if a liveness probe is needed.
 2. **pg-boss init** (`pgboss.ts`): boot pg-boss against the same Postgres, register the loop queue(s), set retry / backoff (lift the spirit of the dispatcher's exponential backoff). Graceful `stop()` on SIGTERM.
 3. **Per-workspace claim** (`claim.ts`): port `claimRun`'s CAS discipline. Add the `WorkspaceLoopClaim` migration. The claim CAS is `UPDATE WorkspaceLoopClaim SET claimedAt=now, leaseExpiresAt=..., replicaId=... WHERE workspaceId=$1 AND (claimedAt IS NULL OR leaseExpiresAt < now)` returning the affected count, OR a pg-boss singleton-job concurrency key of `workspaceId`. Pick ONE and document why (the claim-row CAS is the closer lift; the pg-boss key is the more durable). Loser gets `WORKSPACE_BUSY`.
 4. **Loop tick** (`tick.ts` + `timers.ts`): port `runCronTick`'s `pg_try_advisory_xact_lock(hashtext('loop-tick'))` so two replicas serialize the "select due workspaces" scan. For the thin slice, "due" can be "the one configured demo workspace" or "any workspace not claimed in the last N minutes." Enqueue a pass per due workspace into pg-boss OUTSIDE the lock (lift the cron-tick drain-outside-lock pattern). Wire the in-process self-rescheduling timer from `timers.ts`.
@@ -86,12 +86,12 @@ New app `apps/loop-svc` (`@cobrain/loop-svc`). A plain Node worker process (no H
 ## Adaptation / coupling to sever
 
 - **Worker -> workspace re-key (the central adaptation).** Every "Worker" in the lifted scaffolding becomes a "workspace." `Worker.currentRunId @unique` (Stafr's one-in-flight-run-per-worker invariant) becomes one-in-flight-pass-per-workspace, enforced by a `WorkspaceLoopClaim` CAS row or a pg-boss concurrency key = `workspaceId`. The single-flight unit shifts from "a worker" to "a workspace."
-- **Discrete Run -> continuous pass.** Stafr dispatches a discrete `Run` per trigger and terminates it. cobrain runs a continuous per-workspace loop. The thin slice does ONE pass, but the data model and claim are shaped for a recurring cadence (`leaseExpiresAt`, re-sync interval), not a one-shot run.
+- **Discrete Run -> continuous pass.** Stafr dispatches a discrete `Run` per trigger and terminates it. connectai runs a continuous per-workspace loop. The thin slice does ONE pass, but the data model and claim are shaped for a recurring cadence (`leaseExpiresAt`, re-sync interval), not a one-shot run.
 - **Heartbeat-reap -> durable steps (the D2 sever).** DROP Stafr's `WorkerHeartbeat` stall-reaper as the recovery mechanism. It can only reap a stalled run to a terminal failure: it cannot resume mid-step, so it loses the work. Replace with pg-boss step durability (resume from the last committed step) + the `ProposedAction` state machine for the act boundary. Keep at most the single-statement status-gated upsert PATTERN as a claim-lease liveness marker, not as a reaper.
 - **Skill-spec core -> sense/derive/propose.** DROP `claimed-run.ts`, `compile.ts`, `@stafr/skill-catalog`, `verifyCompletion`, the 12-section system-prompt assembly, RunArtifacts, and the chat-fallback machinery. The loop's reasoning is one `dispatchLLMCall` over a brain context bundle, producing an insight + a drafted action, full stop.
 - **Cron schedule polling -> due-workspace selection.** `runCronTick`'s cron-string schedule polling (`isCronDue`, `resolveSkillSpecForRun`, the issue-backstop) becomes "select workspaces due for a re-sync pass." Thin slice: one workspace, on demand.
 - **Privacy coupling (binding, `.claude/rules/database.md`).** The loop reads the DERIVED brain (facts, summaries, chunks of derived text), never raw provider bodies. Sense goes through the F6 bus, which returns derived content + breadcrumbs. The `ProposedAction.draftPayload` and any `ActionLedgerEntry.inputSummary` for customer-comm sends carry the redacted sentinel, never a real body. The loop never persists a raw body.
-- **The loop never executes.** The strongest coupling to sever from "agent runtime" intuition: Stafr's executor RUNS the action. cobrain's loop PROPOSES and stops. `act()` happens only behind the F7 owner-approval gate. Nothing mutating leaves the loop without an owner tap (CLAUDE.md, ERD.md section 5, engineering.md SR-4).
+- **The loop never executes.** The strongest coupling to sever from "agent runtime" intuition: Stafr's executor RUNS the action. connectai's loop PROPOSES and stops. `act()` happens only behind the F7 owner-approval gate. Nothing mutating leaves the loop without an owner tap (CLAUDE.md, ERD.md section 5, engineering.md SR-4).
 
 ## Acceptance criteria
 
@@ -127,9 +127,9 @@ New app `apps/loop-svc` (`@cobrain/loop-svc`). A plain Node worker process (no H
 
 > Paste this into the implementer subagent. You work ONLY in your assigned worktree. Do NOT run git (the orchestrator handles branch / commit / push / PR). Reference repos under `/home/thor/repos/crew-workforce` are READ-ONLY; never modify them.
 
-**Context:** This is F8, the post-MVP-0 first slice of cobrain's continuous per-workspace loop engine (the REBUILD). It depends on F6 (tool/query bus) and F7 (approval gate + hashed ledger) being merged into `epic/foundation-lift`. Decision D2: durable execution = pg-boss + the existing `ProposedAction` state machine, NOT Inngest. You are lifting Stafr's dispatcher SCAFFOLDING (concurrency / durability / drain patterns), re-keying it from per-Worker to per-WORKSPACE, and DROPPING the Run / skill-spec execution core (the wrong shape for a continuous loop).
+**Context:** This is F8, the post-MVP-0 first slice of connectai's continuous per-workspace loop engine (the REBUILD). It depends on F6 (tool/query bus) and F7 (approval gate + hashed ledger) being merged into `epic/foundation-lift`. Decision D2: durable execution = pg-boss + the existing `ProposedAction` state machine, NOT Inngest. You are lifting Stafr's dispatcher SCAFFOLDING (concurrency / durability / drain patterns), re-keying it from per-Worker to per-WORKSPACE, and DROPPING the Run / skill-spec execution core (the wrong shape for a continuous loop).
 
-**Build `apps/loop-svc` (`@cobrain/loop-svc`)**, a standalone Node worker (optional `/healthz`), that runs ONE thin durable pass: claim a workspace (per-workspace single-flight) -> sense (F6 bus read-side tools, derived brain only) -> derive (one `dispatchLLMCall` through the F3 chokepoint, budget-gated on `Workspace.tokenBudget` / `dailySynthesisBudget`) -> propose (`Insight` + `ProposedAction(state=PENDING)` through the F7 proposal service). The loop NEVER executes the action: `act()` is the F7 owner-approval gate. SIGTERM drains cleanly.
+**Build `apps/loop-svc` (`@connectai/loop-svc`)**, a standalone Node worker (optional `/healthz`), that runs ONE thin durable pass: claim a workspace (per-workspace single-flight) -> sense (F6 bus read-side tools, derived brain only) -> derive (one `dispatchLLMCall` through the F3 chokepoint, budget-gated on `Workspace.tokenBudget` / `dailySynthesisBudget`) -> propose (`Insight` + `ProposedAction(state=PENDING)` through the F7 proposal service). The loop NEVER executes the action: `act()` is the F7 owner-approval gate. SIGTERM drains cleanly.
 
 **Lift (LA, re-key per-Worker -> per-workspace) from `crew-workforce/agent-runtime-service/apps/api/src/`:**
 - `dispatcher/dispatcher.ts`: `claimRun` CAS, the count-gated idempotent terminal transition, the `FOR UPDATE SKIP LOCKED` claim, the re-entrancy guard, recursive `setTimeout` + exponential backoff, `start`/`stop` drain.
@@ -154,4 +154,4 @@ New app `apps/loop-svc` (`@cobrain/loop-svc`). A plain Node worker process (no H
 
 **Tests:** per-workspace single-flight (concurrent claim, one wins), idempotent re-propose (retry -> one proposal), SIGTERM drain (in-flight pass finishes / checkpoints, no half-write), budget gate (exhausted -> no proposal, no spend), tenant isolation (A cannot touch B).
 
-**Self-validate with real commands** (do NOT run git): `npm install` clean; `npm run db:generate -w @cobrain/database`; `npx turbo run typecheck` + `lint` + `build` green across workspaces; apply the migration on a throwaway `pgvector/pgvector:pg16` container and run the loop-svc tests; tear down every container you start (`docker rm -f`), free ports, leave no stray processes. Report the exact commands and their output.
+**Self-validate with real commands** (do NOT run git): `npm install` clean; `npm run db:generate -w @connectai/database`; `npx turbo run typecheck` + `lint` + `build` green across workspaces; apply the migration on a throwaway `pgvector/pgvector:pg16` container and run the loop-svc tests; tear down every container you start (`docker rm -f`), free ports, leave no stray processes. Report the exact commands and their output.

@@ -1,13 +1,13 @@
-# Database Privacy Rules: CoBrain (binding)
+# Database Privacy Rules: ConnectAI (binding)
 
 > **Status: BINDING. Posture = DERIVED-DURABLE, RAW-EPHEMERAL (founder decision, 2026-05-29).**
-> This is the authoritative privacy / forbidden-fields rule for every durable CoBrain table. It is referenced as binding by `planning/ERD.md` (sections 2, 4.5, 4.6, 4.7, 4.16), `planning/specs/company-brain-queryable-mvp/INGESTION.md`, and `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 5. It encodes the resolved Phase-0 privacy posture (engineering.md Q-4, SR-6, SR-9, SR-10; ERD.md section 2). No em dashes (CLAUDE.md); use commas, colons, periods, or parentheses.
+> This is the authoritative privacy / forbidden-fields rule for every durable ConnectAI table. It is referenced as binding by `planning/ERD.md` (sections 2, 4.5, 4.6, 4.7, 4.16), `planning/specs/company-brain-queryable-mvp/INGESTION.md`, and `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 5. It encodes the resolved Phase-0 privacy posture (engineering.md Q-4, SR-6, SR-9, SR-10; ERD.md section 2). No em dashes (CLAUDE.md); use commas, colons, periods, or parentheses.
 
 ## 1. The posture
 
-CoBrain durably stores only synthesized intelligence plus breadcrumbs. Raw provider bodies are transient during ingest (the TTL-bounded `EpisodeRaw` zone), then dropped, and re-fetched live when needed. The governed-raw alternative (a durable encrypted raw zone) is **not** adopted. Adopting governed-raw later is a deliberate, separately-approved privacy-rule change, not the current posture (pivot section 5, section 11; ERD.md section 2).
+ConnectAI durably stores only synthesized intelligence plus breadcrumbs. Raw provider bodies are transient during ingest (the TTL-bounded `EpisodeRaw` zone), then dropped, and re-fetched live when needed. The governed-raw alternative (a durable encrypted raw zone) is **not** adopted. Adopting governed-raw later is a deliberate, separately-approved privacy-rule change, not the current posture (pivot section 5, section 11; ERD.md section 2).
 
-The source systems stay the systems of record. CoBrain ingests-and-derives, keeps durable derived knowledge plus breadcrumbs, and re-fetches the original live when needed.
+The source systems stay the systems of record. ConnectAI ingests-and-derives, keeps durable derived knowledge plus breadcrumbs, and re-fetches the original live when needed.
 
 ## 2. FORBIDDEN in any durable table
 
@@ -25,7 +25,7 @@ These values **may** pass through the ephemeral `EpisodeRaw` zone transiently (o
 
 - **Derived / synthesized text only.** `Chunk.derivedText`, `BrainFact.statement`, `ProceduralRecord.statement`, `EntityRelation` claims, and `Summary.summaryText`. An extracted atomic statement or a summarized passage, never a verbatim raw provider body. Embeddings are vectors over derived text, never over raw bodies.
 - **Stable hashed / opaque participant handles.** `Episode.participantsHash` (and the entity-resolution keys derived from it). Hashed or opaque handles for entity resolution, never display names or addresses.
-- **Breadcrumbs.** `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord`, so an agent can re-fetch the original live instead of CoBrain storing it (ERD.md section 2; pivot section 2.2).
+- **Breadcrumbs.** `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord`, so an agent can re-fetch the original live instead of ConnectAI storing it (ERD.md section 2; pivot section 2.2).
 
 ## 4. Action ledger redaction
 
@@ -38,4 +38,4 @@ These values **may** pass through the ephemeral `EpisodeRaw` zone transiently (o
 
 ## 6. Grounding degrades honestly
 
-The breadcrumb re-fetch of the live original is a **best-effort** enrichment, not a precondition. The durable citation is the derived statement itself. When a re-fetch 404s, returns changed content, or is throttled, the answer surfaces a "derived; source no longer available" state (a dead breadcrumb) rather than silently failing or fabricating. CoBrain never depends on the source still existing to keep an answer grounded (ERD.md section 2; engineering.md ADR-7).
+The breadcrumb re-fetch of the live original is a **best-effort** enrichment, not a precondition. The durable citation is the derived statement itself. When a re-fetch 404s, returns changed content, or is throttled, the answer surfaces a "derived; source no longer available" state (a dead breadcrumb) rather than silently failing or fabricating. ConnectAI never depends on the source still existing to keep an answer grounded (ERD.md section 2; engineering.md ADR-7).

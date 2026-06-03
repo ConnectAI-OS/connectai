@@ -2,7 +2,7 @@
 // communication/providers/gmail/thread.ts. The `../types` import is localized to ./types.js; the
 // dependency-injected transport + repository ports are kept.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   LiveConversationMessage,
   LiveConversationThread,

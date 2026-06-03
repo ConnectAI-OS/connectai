@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { LakeRecord } from "@connectai/connectors-core";
 import { lintLakeRecords } from "../src/privacy-lint.js";
 
 // A clean, contract-conformant record: derived text only, opaque breadcrumb, sha256 participantsHash.

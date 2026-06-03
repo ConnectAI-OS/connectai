@@ -43,10 +43,10 @@ F3 inference chokepoint ──────────────────�
 - **rm:** a hook blocks `rm -rf`; remove single files with plain `rm`, or use `git worktree remove --force`.
 - **prism-mcp** is unreachable; skip its session load/save steps in skills.
 - **Docker:** validation may run `dev:stack` and throwaway `pgvector/pgvector:pg16` containers; always tear them down (`docker rm -f`), and free ports. An unrelated `serena-cobrain-os` container is fine.
-- **Generated Prisma client** (`packages/database/src/generated/prisma`) is gitignored; run `npm run db:generate -w @cobrain/database` after install before any api/loop typecheck.
+- **Generated Prisma client** (`packages/database/src/generated/prisma`) is gitignored; run `npm run db:generate -w @connectai/database` after install before any api/loop typecheck.
 
 ## Validation expectations (every stage)
-`npm install` clean; `npm run db:generate -w @cobrain/database`; `npx turbo run typecheck` + `lint` green across workspaces; the stage's own acceptance criteria proven with real command output (migrations on pgvector, live OAuth/API calls where applicable, tenancy suite green); no leftover containers/processes.
+`npm install` clean; `npm run db:generate -w @connectai/database`; `npx turbo run typecheck` + `lint` green across workspaces; the stage's own acceptance criteria proven with real command output (migrations on pgvector, live OAuth/API calls where applicable, tenancy suite green); no leftover containers/processes.
 
 ## Source-repo path index
 - Stafr app-side (auth, vault, oauth, gmail): `crew-workforce/agent-configuration-service/src/lib/{auth,vault,email/oauth,communication/providers/gmail,api}/`

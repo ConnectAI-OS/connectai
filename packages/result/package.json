@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/result",
+  "name": "@connectai/result",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain shared Result type. The canonical AppError / AppResult outcome shape (ok / err) used across apps and packages. Type-only, no runtime deps.",
+  "description": "ConnectAI shared Result type. The canonical AppError / AppResult outcome shape (ok / err) used across apps and packages. Type-only, no runtime deps.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {

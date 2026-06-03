@@ -2,11 +2,11 @@
 # per-connection sync tick, progressive cold-start, budget-throttled backfill,
 # EpisodeRaw TTL sweep, health/insight passes).
 #
-# Mirrors the api image's MVP scaffold: @cobrain/database ships TypeScript source
+# Mirrors the api image's MVP scaffold: @connectai/database ships TypeScript source
 # (package exports "./src/index.ts"), so the worker boots through tsx, not plain
 # node. Unlike the surgical api Dockerfile, this copies the whole repo source
 # (node_modules/dist/apps-web are excluded by .dockerignore) and runs one npm ci,
-# because loop-svc pulls in six workspace packages (@cobrain/connections,
+# because loop-svc pulls in six workspace packages (@connectai/connections,
 # connectors-core, inference, result, tool-bus, database) plus the api ingest
 # services its tsconfig includes. Reliability over image size for the MVP.
 #
@@ -32,14 +32,14 @@ COPY . .
 # Lockfile-deterministic install (devDeps included: tsx is the runtime loader),
 # then generate the Prisma client into packages/database/src/generated.
 RUN npm ci \
-  && npm run db:generate -w @cobrain/database
+  && npm run db:generate -w @connectai/database
 
 RUN groupadd --system --gid 1001 nodejs \
-  && useradd --system --uid 1001 cobrain \
-  && chown -R cobrain:nodejs /repo
-USER cobrain
+  && useradd --system --uid 1001 connectai \
+  && chown -R connectai:nodejs /repo
+USER connectai
 EXPOSE 4100
 
-# Boot via tsx on source: the worker imports @cobrain/database TS source, which
+# Boot via tsx on source: the worker imports @connectai/database TS source, which
 # plain node cannot resolve. Local binary (no registry resolution at boot).
 CMD ["node_modules/.bin/tsx", "apps/loop-svc/src/index.ts"]

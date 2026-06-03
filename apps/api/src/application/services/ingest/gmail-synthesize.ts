@@ -23,10 +23,10 @@
 //     summary (NEVER the raw text).
 //
 // LAYERING: this lives in apps/api (not the connectors package) so the connectors
-// package stays free of @cobrain/inference. The dispatch fn is INJECTED, so this
+// package stays free of @connectai/inference. The dispatch fn is INJECTED, so this
 // is unit-testable with a mocked dispatch (no network, no Ollama).
 
-import type { GmailSynthesize } from "@cobrain/connections";
+import type { GmailSynthesize } from "@connectai/connections";
 import type { IngestDispatch } from "./ingest-gmail.js";
 
 // The system prompt that drives the derived summary. It is explicit about the

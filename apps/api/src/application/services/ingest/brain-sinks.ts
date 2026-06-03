@@ -12,7 +12,7 @@
 // breadcrumbs are written. EpisodeRaw is written-then-dropped. Embeddings are
 // over Chunk.derivedText only. DerivedEntity.attributes is generic + no-PII.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import {
   Prisma,
   runWithWorkspace,
@@ -23,7 +23,7 @@ import {
   EpisodeDirection,
   EpisodeKind,
   SummaryGranularity,
-} from "@cobrain/database";
+} from "@connectai/database";
 import type {
   BrainPersistSinks,
   EpisodeToPersist,

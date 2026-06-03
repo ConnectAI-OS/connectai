@@ -21,15 +21,15 @@ import { writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const CONTAINER_NAME = `cobrain-m8disc-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m8disc-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 57100 + Math.floor(Math.random() * 200);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
-const VAULT_STORE = join(tmpdir(), `cobrain-m8disc-secrets-${randomUUID().slice(0, 8)}.json`);
+const VAULT_STORE = join(tmpdir(), `connectai-m8disc-secrets-${randomUUID().slice(0, 8)}.json`);
 
-let prisma: import("@cobrain/database").PrismaClient;
+let prisma: import("@connectai/database").PrismaClient;
 let disconnectProvider: typeof import("../../src/application/services/connections/disconnect.js").disconnectProvider;
-let readSecret: typeof import("@cobrain/vault").readSecret;
-let writeSecret: typeof import("@cobrain/vault").writeSecret;
+let readSecret: typeof import("@connectai/vault").readSecret;
+let writeSecret: typeof import("@connectai/vault").writeSecret;
 
 let wsA: string;
 let wsB: string;
@@ -80,10 +80,10 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   disconnectProvider = (await import("../../src/application/services/connections/disconnect.js")).disconnectProvider;
-  const vault = await import("@cobrain/vault");
+  const vault = await import("@connectai/vault");
   readSecret = vault.readSecret;
   writeSecret = vault.writeSecret;
 
@@ -226,7 +226,7 @@ describe("disconnect a source (M8-3)", () => {
     // workspace A. To prove the boundary, a workspace with NO GMAIL connection
     // (a fresh workspace C) attempting to disconnect GMAIL resolves nothing in
     // scope -> CONNECTION_NOT_FOUND, and workspace B's GMAIL row is untouched.
-    const db = await import("@cobrain/database");
+    const db = await import("@connectai/database");
     const c = await prisma.workspace.create({ data: { name: "Acme C" } });
     const wsC = c.id;
 

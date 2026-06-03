@@ -44,14 +44,16 @@ import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
+  GoogleAuthProvider,
   onIdTokenChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut as firebaseSignOut,
   type Auth,
   type User,
 } from "firebase/auth";
 
-import { createSession, signout } from "@/services/generated/api-client";
+import { createSession, createSignup, signout } from "@/services/generated/api-client";
 
 type AuthStatus = "loading" | "authenticated" | "unauthenticated";
 
@@ -63,6 +65,12 @@ export interface AuthContextValue {
   getIdToken: () => Promise<string | null>;
   /** Sign in with email/password (the seeded dev owner locally). */
   signIn: (email: string, password: string) => Promise<void>;
+  /** Sign in with a Google popup (emulator picker locally, real Google in prod). */
+  signInWithGoogle: () => Promise<void>;
+  /** Create an account with email/password, provision a workspace, then sign in. */
+  signUp: (email: string, password: string, workspaceName: string) => Promise<void>;
+  /** Create an account via a Google popup, provision a workspace, then sign in. */
+  signUpWithGoogle: (workspaceName?: string) => Promise<void>;
   /** Sign out of both the api session and Firebase. */
   signOut: () => Promise<void>;
 }
@@ -155,6 +163,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [auth]);
 
+  // Shared post-sign-in tail: mint the id token and establish the api session
+  // cookie BEFORE marking authed (the cookie must exist for the one OAuth
+  // navigation). The Bearer header (the primary credential) is wired in
+  // services/api.ts. Used by both email/password and Google sign-in.
+  const establishSession = useCallback(async (): Promise<void> => {
+    const current = auth.currentUser;
+    if (!current) {
+      throw new Error("Sign-in succeeded but no current user is set.");
+    }
+    const token = await current.getIdToken();
+    await createSession({ idToken: token });
+    setIdToken(token);
+    setUser(current);
+    setStatus("authenticated");
+  }, [auth]);
+
+  // Provisioning tail: mint the current id token and call POST /auth/signup,
+  // which idempotently creates the User + Workspace (OWNER) rows for a fresh
+  // Firebase identity. This runs BEFORE establishSession so the User row exists
+  // before the SPA hits any gated read. The endpoint does not set the cookie
+  // (that stays establishSession) and does not start the trial (that starts at
+  // /billing, by design). Used by both signup paths.
+  const provision = useCallback(
+    async (workspaceName?: string): Promise<void> => {
+      const current = auth.currentUser;
+      if (!current) {
+        throw new Error("Sign-up succeeded but no current user is set.");
+      }
+      const token = await current.getIdToken();
+      await createSignup({ idToken: token, workspaceName });
+    },
+    [auth],
+  );
+
   const signIn = useCallback(
     async (email: string, password: string): Promise<void> => {
       // Local (emulator): the seeded owner is created by seed-emulator-user.ts
@@ -180,20 +222,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Mint the id token and establish the api session cookie BEFORE marking
-      // authed: the cookie must exist for the one OAuth navigation. The Bearer
-      // header (the primary credential) is wired separately in services/api.ts.
-      const current = auth.currentUser;
-      if (!current) {
-        throw new Error("Sign-in succeeded but no current user is set.");
-      }
-      const token = await current.getIdToken();
-      await createSession({ idToken: token });
-      setIdToken(token);
-      setUser(current);
-      setStatus("authenticated");
+      // Idempotent self-heal (NOT lazy provisioning of /auth/session): an identity
+      // whose signup provision failed mid-flight has a Firebase account but no DB
+      // User row, so it would 401 forever. provision() is idempotent: for an
+      // existing user the route returns 200 immediately after the authSubjectId
+      // findUnique (a cheap no-op); for a stranded identity it creates the missing
+      // row. Run it BEFORE establishSession, symmetric with the signup paths.
+      await provision();
+      await establishSession();
     },
-    [auth],
+    [auth, provision, establishSession],
+  );
+
+  const signInWithGoogle = useCallback(async (): Promise<void> => {
+    const provider = new GoogleAuthProvider();
+    // select_account so the user can choose an account each time (emulator shows
+    // its account picker; production shows the real Google chooser).
+    provider.setCustomParameters({ prompt: "select_account" });
+    await signInWithPopup(auth, provider);
+    // Idempotent self-heal (see signIn): provision() is a no-op for an existing
+    // user, and recreates a row stranded by a mid-signup failure, before the
+    // session cookie is established.
+    await provision();
+    await establishSession();
+  }, [auth, provision, establishSession]);
+
+  const signUp = useCallback(
+    async (
+      email: string,
+      password: string,
+      workspaceName: string,
+    ): Promise<void> => {
+      await createUserWithEmailAndPassword(auth, email, password);
+      await provision(workspaceName);
+      await establishSession();
+    },
+    [auth, provision, establishSession],
+  );
+
+  const signUpWithGoogle = useCallback(
+    async (workspaceName?: string): Promise<void> => {
+      const provider = new GoogleAuthProvider();
+      // select_account so the user can choose an account each time (mirrors
+      // signInWithGoogle: emulator picker locally, real Google chooser in prod).
+      provider.setCustomParameters({ prompt: "select_account" });
+      await signInWithPopup(auth, provider);
+      await provision(workspaceName);
+      await establishSession();
+    },
+    [auth, provision, establishSession],
   );
 
   const signOut = useCallback(async (): Promise<void> => {
@@ -211,8 +288,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [auth]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, idToken, status, getIdToken, signIn, signOut }),
-    [user, idToken, status, getIdToken, signIn, signOut],
+    () => ({
+      user,
+      idToken,
+      status,
+      getIdToken,
+      signIn,
+      signInWithGoogle,
+      signUp,
+      signUpWithGoogle,
+      signOut,
+    }),
+    [
+      user,
+      idToken,
+      status,
+      getIdToken,
+      signIn,
+      signInWithGoogle,
+      signUp,
+      signUpWithGoogle,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

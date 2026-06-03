@@ -10,7 +10,7 @@
 // summary (title) is also treated as raw provider text and is NOT echoed verbatim into the durable
 // record; only the non-verbatim derived line survives.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -20,7 +20,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
 import {
   normalizeGrantedScopes,

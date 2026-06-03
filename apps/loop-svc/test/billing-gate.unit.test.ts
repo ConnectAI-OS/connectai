@@ -1,11 +1,11 @@
 // Unit: the loop billing gate. Hermetic (fake prisma); no DB. Proves an entitled
 // workspace is allowed with no log, and an unentitled one is skipped WITH a SKIP
-// log line. The per-status truth table is covered in @cobrain/database's
+// log line. The per-status truth table is covered in @connectai/database's
 // entitlement test; here we assert the loop's allow/skip + logging contract that
 // both ingest (sync.connection, backfill) and synthesis (insight.pass) rely on.
 
 import { describe, expect, it, vi } from "vitest";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { loopEntitled } from "../src/billing-gate.js";
 
 function prismaWith(status: string | null): PrismaClient {

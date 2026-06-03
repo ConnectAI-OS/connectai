@@ -2,8 +2,8 @@
 //
 // Lifted from Stafr's tools/compile.ts `buildAiSdkToolSet`, reduced to the
 // no-bypass wrapper. Stafr's per-worker skill-catalog / WorkerEdge / pillar /
-// toolScope machinery has no cobrain MVP-0 analog (one owner, one workspace,
-// no worker graph) and is dropped. cobrain's `compile` = "wrap the registered
+// toolScope machinery has no connectai MVP-0 analog (one owner, one workspace,
+// no worker graph) and is dropped. connectai's `compile` = "wrap the registered
 // tool surface (filtered to the run's allowed set) into the model ToolSet".
 //
 // For each registered tool with an `inputSchema`, build a CompiledTool whose
@@ -18,7 +18,7 @@
 // structurally; SR-1).
 
 import { z } from "zod";
-import { ok, type AppResult } from "@cobrain/result";
+import { ok, type AppResult } from "@connectai/result";
 import {
   listInternalTools,
   type ToolMetadata,

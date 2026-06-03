@@ -57,7 +57,7 @@ async function waitFor(
 
 async function main(): Promise<void> {
   const { createPrismaClient, isWorkspaceEntitled } = await import(
-    "@cobrain/database"
+    "@connectai/database"
   );
   const { buildServer } = await import("../../apps/api/src/index.js");
   const { createCheckoutSession } = await import(

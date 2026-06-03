@@ -16,9 +16,9 @@
 //
 // Idempotent: re-connecting updates the same rows. No em dashes (CLAUDE.md).
 
-// Load .env.local before importing @cobrain/database (the prisma singleton reads DATABASE_URL at
-// construction with no fallback). Everything that transitively imports @cobrain/database (the prisma
-// client, the vault, the @cobrain/connections barrel) is dynamically imported AFTER requireEnv.
+// Load .env.local before importing @connectai/database (the prisma singleton reads DATABASE_URL at
+// construction with no fallback). Everything that transitively imports @connectai/database (the prisma
+// client, the vault, the @connectai/connections barrel) is dynamically imported AFTER requireEnv.
 import { requireEnv } from "./load-env-local.js";
 
 const WORKSPACE_ID = "wsp_seed_default";
@@ -42,10 +42,10 @@ async function main(): Promise<void> {
     );
   }
 
-  const { createGranolaTransport } = await import("@cobrain/connections");
-  const { saveCredential } = await import("@cobrain/vault");
+  const { createGranolaTransport } = await import("@connectai/connections");
+  const { saveCredential } = await import("@connectai/vault");
   const { prisma, runWithWorkspace, CredentialType, ExternalProvider, ProviderAccountKind } =
-    await import("@cobrain/database");
+    await import("@connectai/database");
 
   // Validate the key with a live ping. Best-effort: warn but still create the rows if the ping fails
   // (e.g. no network), so the connection exists; the first healthCheck / sync surfaces a bad key.
@@ -144,7 +144,7 @@ async function main(): Promise<void> {
     select: { id: true },
   });
   if (!connectorType) {
-    fail("missing connectorType 'granola'. Run the seed first: npm run db:seed -w @cobrain/database");
+    fail("missing connectorType 'granola'. Run the seed first: npm run db:seed -w @connectai/database");
   }
   const brainConnectionId = await runWithWorkspace(WORKSPACE_ID, async () => {
     const existingConn = await prisma.connection.findFirst({

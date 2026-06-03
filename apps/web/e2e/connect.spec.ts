@@ -27,7 +27,7 @@ test("login renders, sign-in routes to the shell, connect targets the F4 routes"
 }) => {
   // 1. Login renders.
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "CoBrain" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "ConnectAI" })).toBeVisible();
 
   // Capture the GET /connections response status to prove the Bearer header is
   // attached (200, not 401) after sign-in.
