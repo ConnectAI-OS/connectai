@@ -17,7 +17,6 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { ok, err, type AppResult } from "@cobrain/result";
 import { CalendarConnector, GmailConnector } from "@cobrain/connections";
-import { ConnectorRegistry } from "@cobrain/connectors-core";
 import {
   runConnectionHealthPass,
   brainConnectorKeyForProvider,
@@ -51,15 +50,15 @@ async function waitForPostgres(): Promise<void> {
 
 // Both connectors share a refreshProbe that FAILS (invalid_grant) -> both flip
 // to ACTION_REQUIRED.
-const failingBuilder: HealthConnectorsBuilder = async () => {
+const failingBuilder: HealthConnectorsBuilder = async (args) => {
   const refreshProbe = async (): Promise<AppResult<string>> =>
     err({ code: "invalid_grant", message: "token revoked", statusHint: 401 });
   const calendar = new CalendarConnector({ refreshProbe });
   const gmail = new GmailConnector({ refreshProbe });
-  const registry = new ConnectorRegistry();
-  registry.register("google-calendar", calendar);
-  registry.register("gmail", gmail);
-  return ok({ registry, gmail, calendar });
+  // The new builder seam returns the wired Connector + its registry id for the requested provider.
+  return args.provider === "GOOGLE_CALENDAR"
+    ? ok({ connectorId: "google-calendar", connector: calendar })
+    : ok({ connectorId: "gmail", connector: gmail });
 };
 
 beforeAll(async () => {

@@ -66,6 +66,13 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export { resolveLiveConnector } from "./resolve-live-connector.js";
+export type {
+  ResolvedLiveConnector,
+  LiveConnectorSynthesizers,
+  TextSynthesize,
+} from "./resolve-live-connector.js";
+
 export { hashParticipants } from "./privacy.js";
 
 export {

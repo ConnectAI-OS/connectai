@@ -59,10 +59,7 @@ import {
   type PrismaClient,
   runWithWorkspace,
 } from "@cobrain/database";
-import {
-  buildServerConnectors,
-  type ServerConnectorsResult,
-} from "@cobrain/connections";
+import { resolveLiveConnector } from "@cobrain/connections";
 import type {
   Connector,
   ConnectionStatus as ConnectorConnectionStatus,
@@ -121,30 +118,29 @@ export interface HealthPassResult {
   readonly verdicts: readonly SourceHealthVerdict[];
 }
 
-// Map an ExternalProvider to the connector id the registry resolves it by, and to
-// the ServerConnectorsResult field that holds the built Connector.
-function connectorForProvider(
-  built: ServerConnectorsResult,
-  provider: ExternalProvider,
-): { connectorId: string; connector: Connector } {
-  if (provider === "GOOGLE_CALENDAR") {
-    return { connectorId: "google-calendar", connector: built.calendar };
-  }
-  return { connectorId: "gmail", connector: built.gmail };
-}
-
 /**
- * Injectable builder so the health-reconnect integration test can inject a connector
- * whose refreshProbe is forced to fail / succeed (deterministic, no live Google),
- * while production uses buildServerConnectors (vault cred -> live token refresh).
+ * Injectable builder so the health-reconnect integration test can inject a connector whose
+ * healthCheck / refreshProbe is forced to fail / succeed (deterministic, no live provider), while
+ * production uses resolveLiveConnector (the shared provider -> wired-connector dispatch, the same one
+ * the sync loop uses). It returns the wired Connector + its registry id for ANY provider, so the
+ * health pass is no longer Gmail/Calendar-only.
  */
 export type HealthConnectorsBuilder = (args: {
   workspaceId: string;
   providerAccountId: string;
-}) => Promise<AppResult<ServerConnectorsResult>>;
+  provider: ExternalProvider;
+}) => Promise<AppResult<{ connectorId: string; connector: Connector }>>;
 
-const defaultBuilder: HealthConnectorsBuilder = (args) =>
-  buildServerConnectors(args);
+const defaultBuilder: HealthConnectorsBuilder = async (args) => {
+  // Health only probes liveness (healthCheck), never read(), so no synthesizers are injected.
+  const resolved = await resolveLiveConnector({
+    workspaceId: args.workspaceId,
+    providerAccountId: args.providerAccountId,
+    provider: args.provider,
+  });
+  if (!resolved.ok) return resolved;
+  return ok({ connectorId: resolved.data.connectorId, connector: resolved.data.connector });
+};
 
 /**
  * Run the connection health pass for ONE workspace. For each ProviderConnection in
@@ -194,7 +190,11 @@ export async function runConnectionHealthPass(
       continue;
     }
 
-    const built = await buildConnectors({ workspaceId, providerAccountId: account.id });
+    const built = await buildConnectors({
+      workspaceId,
+      providerAccountId: account.id,
+      provider: pc.provider,
+    });
     if (!built.ok) {
       // Could not even build the connector (e.g. credential unreadable). Treat as a
       // transient ERROR: record lastError, do NOT flip to ACTION_REQUIRED.
@@ -212,7 +212,7 @@ export async function runConnectionHealthPass(
       continue;
     }
 
-    const { connectorId, connector } = connectorForProvider(built.data, pc.provider);
+    const { connectorId, connector } = built.data;
     const verdict = await connector.healthCheck();
     if (!verdict.ok) {
       // healthCheck() should not error (refreshProbeToStatus never throws), but if a
@@ -248,9 +248,22 @@ export async function runConnectionHealthPass(
   return ok({ workspaceId, checked: providerConnections.length, verdicts });
 }
 
-// The OAuth CONNECTOR ID (the registry / authorize slug): hyphenated for calendar.
+// The OAuth / registry CONNECTOR ID: hyphenated for calendar. Used for the ERROR-path verdict (when
+// the connector could not be built); the success path takes the id from resolveLiveConnector.
 function connectorIdForProvider(provider: ExternalProvider): string {
-  return provider === "GOOGLE_CALENDAR" ? "google-calendar" : "gmail";
+  switch (provider) {
+    case "GOOGLE_CALENDAR":
+      return "google-calendar";
+    case "GRANOLA":
+      return "granola";
+    case "SLACK":
+      return "slack";
+    case "NOTION":
+      return "notion";
+    case "GMAIL":
+    default:
+      return "gmail";
+  }
 }
 
 // M8-5: the BRAIN ConnectorType.key (what the ingest path + the lean seed write,
