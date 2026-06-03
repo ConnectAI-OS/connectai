@@ -898,3 +898,16 @@ model SubscriptionEvent {
   @@index([workspaceId])
   @@index([status])
 }
+
+// Public marketing lead-capture for "request the tools you use" (NOT brain data).
+// Deliberately NON-TENANT: there is no workspaceId because the submitter is an
+// anonymous public visitor, not an authenticated tenant. This table is OUTSIDE the
+// company-brain derived-durable zone governed by .claude/rules/database.md: it holds
+// self-submitted contact data from a public form, never provider-derived content.
+model ToolRequest {
+  id        String   @id @default(cuid())
+  tool      String
+  url       String?
+  email     String
+  createdAt DateTime @default(now())
+}

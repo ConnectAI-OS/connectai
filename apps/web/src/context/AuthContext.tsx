@@ -44,8 +44,10 @@ import {
   connectAuthEmulator,
   createUserWithEmailAndPassword,
   getAuth,
+  GoogleAuthProvider,
   onIdTokenChanged,
   signInWithEmailAndPassword,
+  signInWithPopup,
   signOut as firebaseSignOut,
   type Auth,
   type User,
@@ -63,6 +65,8 @@ export interface AuthContextValue {
   getIdToken: () => Promise<string | null>;
   /** Sign in with email/password (the seeded dev owner locally). */
   signIn: (email: string, password: string) => Promise<void>;
+  /** Sign in with a Google popup (emulator picker locally, real Google in prod). */
+  signInWithGoogle: () => Promise<void>;
   /** Sign out of both the api session and Firebase. */
   signOut: () => Promise<void>;
 }
@@ -155,6 +159,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [auth]);
 
+  // Shared post-sign-in tail: mint the id token and establish the api session
+  // cookie BEFORE marking authed (the cookie must exist for the one OAuth
+  // navigation). The Bearer header (the primary credential) is wired in
+  // services/api.ts. Used by both email/password and Google sign-in.
+  const establishSession = useCallback(async (): Promise<void> => {
+    const current = auth.currentUser;
+    if (!current) {
+      throw new Error("Sign-in succeeded but no current user is set.");
+    }
+    const token = await current.getIdToken();
+    await createSession({ idToken: token });
+    setIdToken(token);
+    setUser(current);
+    setStatus("authenticated");
+  }, [auth]);
+
   const signIn = useCallback(
     async (email: string, password: string): Promise<void> => {
       // Local (emulator): the seeded owner is created by seed-emulator-user.ts
@@ -180,21 +200,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }
 
-      // Mint the id token and establish the api session cookie BEFORE marking
-      // authed: the cookie must exist for the one OAuth navigation. The Bearer
-      // header (the primary credential) is wired separately in services/api.ts.
-      const current = auth.currentUser;
-      if (!current) {
-        throw new Error("Sign-in succeeded but no current user is set.");
-      }
-      const token = await current.getIdToken();
-      await createSession({ idToken: token });
-      setIdToken(token);
-      setUser(current);
-      setStatus("authenticated");
+      await establishSession();
     },
-    [auth],
+    [auth, establishSession],
   );
+
+  const signInWithGoogle = useCallback(async (): Promise<void> => {
+    const provider = new GoogleAuthProvider();
+    // select_account so the user can choose an account each time (emulator shows
+    // its account picker; production shows the real Google chooser).
+    provider.setCustomParameters({ prompt: "select_account" });
+    await signInWithPopup(auth, provider);
+    await establishSession();
+  }, [auth, establishSession]);
 
   const signOut = useCallback(async (): Promise<void> => {
     // Clear the api session cookie first (best-effort), then Firebase. Swallow a
@@ -211,8 +229,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [auth]);
 
   const value = useMemo<AuthContextValue>(
-    () => ({ user, idToken, status, getIdToken, signIn, signOut }),
-    [user, idToken, status, getIdToken, signIn, signOut],
+    () => ({ user, idToken, status, getIdToken, signIn, signInWithGoogle, signOut }),
+    [user, idToken, status, getIdToken, signIn, signInWithGoogle, signOut],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

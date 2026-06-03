@@ -28,6 +28,9 @@ import Button from "@mui/material/Button";
 import Alert from "@mui/material/Alert";
 import Stack from "@mui/material/Stack";
 
+import Divider from "@mui/material/Divider";
+import { GoogleIcon } from "@/components/icons/GoogleIcon";
+
 import { useAuth } from "@/context/AuthContext";
 import { palette } from "@/theme";
 
@@ -40,7 +43,7 @@ const DEV_OWNER_PASSWORD =
 const IS_EMULATOR = Boolean(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_HOST);
 
 export default function LoginPage() {
-  const { status, signIn } = useAuth();
+  const { status, signIn, signInWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState(IS_EMULATOR ? DEV_OWNER_EMAIL : "");
@@ -64,6 +67,29 @@ export default function LoginPage() {
         err instanceof Error
           ? err.message
           : "Sign-in failed. Check the emulator is running and try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleGoogle = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      await signInWithGoogle();
+      navigate("/", { replace: true });
+    } catch (err) {
+      // The user dismissing the popup is not an error worth showing.
+      const code =
+        typeof err === "object" && err !== null && "code" in err
+          ? String((err as { code: unknown }).code)
+          : "";
+      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+        return;
+      }
+      setError(
+        err instanceof Error ? err.message : "Google sign-in failed. Please try again.",
       );
     } finally {
       setBusy(false);
@@ -103,6 +129,19 @@ export default function LoginPage() {
             {error}
           </Alert>
         ) : null}
+
+        <Button
+          variant="outlined"
+          size="large"
+          fullWidth
+          disabled={busy}
+          startIcon={<GoogleIcon />}
+          onClick={() => void handleGoogle()}
+          sx={{ mb: 3 }}
+        >
+          Continue with Google
+        </Button>
+        <Divider sx={{ mb: 3, color: palette.text.tertiary }}>or</Divider>
 
         <form onSubmit={handleSubmit}>
           <Stack spacing={2.5}>
