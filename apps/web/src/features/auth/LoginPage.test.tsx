@@ -7,6 +7,12 @@ import userEvent from "@testing-library/user-event";
 import LoginPage from "@/features/auth/LoginPage";
 import { renderWithProviders } from "@/test/render";
 
+const navigate = vi.fn();
+vi.mock("react-router-dom", async (orig) => {
+  const actual = await orig<typeof import("react-router-dom")>();
+  return { ...actual, useNavigate: () => navigate };
+});
+
 const signIn = vi.fn();
 const signInWithGoogle = vi.fn();
 
@@ -25,14 +31,16 @@ vi.mock("@/context/AuthContext", () => ({
 beforeEach(() => {
   signIn.mockReset();
   signInWithGoogle.mockReset();
+  navigate.mockReset();
 });
 
 describe("LoginPage Google sign-in", () => {
-  it("renders a Continue with Google button and calls signInWithGoogle", async () => {
+  it("renders a Continue with Google button and calls signInWithGoogle, then navigates home", async () => {
     signInWithGoogle.mockResolvedValue(undefined);
     renderWithProviders(<LoginPage />);
     await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
     expect(signInWithGoogle).toHaveBeenCalledOnce();
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/", { replace: true }));
   });
 
   it("shows an error Alert when Google sign-in fails", async () => {
@@ -40,15 +48,19 @@ describe("LoginPage Google sign-in", () => {
     renderWithProviders(<LoginPage />);
     await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+    expect(screen.getByRole("alert")).toHaveTextContent("network blip");
   });
 
-  it("stays quiet when the user closes the popup", async () => {
-    signInWithGoogle.mockRejectedValue(
-      Object.assign(new Error("popup closed"), { code: "auth/popup-closed-by-user" }),
-    );
-    renderWithProviders(<LoginPage />);
-    await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
-    await waitFor(() => expect(signInWithGoogle).toHaveBeenCalled());
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-  });
+  it.each(["auth/popup-closed-by-user", "auth/cancelled-popup-request"])(
+    "stays quiet when the popup is cancelled (%s)",
+    async (code) => {
+      signInWithGoogle.mockRejectedValue(
+        Object.assign(new Error("popup closed"), { code }),
+      );
+      renderWithProviders(<LoginPage />);
+      await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+      await waitFor(() => expect(signInWithGoogle).toHaveBeenCalled());
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    },
+  );
 });
