@@ -14,7 +14,7 @@
 //
 // PRIVACY: the scan reads only Connection metadata (id, workspaceId, lastSyncAt, status). No bodies.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 
 export const SYNC_TICK_LOCK_KEY = "sync-tick";
 

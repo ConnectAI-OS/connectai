@@ -1,6 +1,6 @@
 // Stripe SDK factory. Lifted verbatim from crew-workforce Stafr
 // (agent-configuration-service/src/lib/billing/stripe-client.ts), restyled to the
-// cobrain api conventions (double quotes, semicolons).
+// connectai api conventions (double quotes, semicolons).
 //
 // The STRIPE_API_BASE override is load-bearing: it points the SDK at the local
 // Stripe mock (scripts/test/stripe-mock-server.js, wired into dev:stack) so the

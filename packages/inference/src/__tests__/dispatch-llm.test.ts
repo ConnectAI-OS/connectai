@@ -1,12 +1,12 @@
-// Chokepoint tests. Hermetic: @cobrain/database is mocked so the budget
+// Chokepoint tests. Hermetic: @connectai/database is mocked so the budget
 // gate reads a fake Workspace row (no real Postgres needed), and the
 // model runner is stubbed so no network is touched.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// --- Mock @cobrain/database so checkWorkspaceBudget reads a fake row. ---
+// --- Mock @connectai/database so checkWorkspaceBudget reads a fake row. ---
 const findFirstMock = vi.fn();
-vi.mock("@cobrain/database", () => ({
+vi.mock("@connectai/database", () => ({
   prisma: {
     workspace: {
       findFirst: (...args: unknown[]) => findFirstMock(...args),

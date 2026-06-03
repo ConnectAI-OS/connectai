@@ -28,7 +28,7 @@ import { useFreshness } from "@/hooks/useFreshness";
 import { palette } from "@/theme";
 
 const NAV = [
-  { to: "/", label: "Feed", end: true },
+  { to: "/dashboard", label: "Feed", end: true },
   { to: "/ask", label: "Ask", end: false },
   { to: "/brain", label: "Brain", end: false },
   { to: "/connections", label: "Connections", end: false },
@@ -111,7 +111,7 @@ export default function AppShell() {
             variant="h6"
             sx={{ fontWeight: 700, letterSpacing: "-0.01em", flexShrink: 0 }}
           >
-            CoBrain
+            ConnectAI
           </Typography>
           <Box sx={{ flexGrow: 1 }} />
           <HealthPill />

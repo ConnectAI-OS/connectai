@@ -13,7 +13,7 @@
 // block text, per-block ids, and author display names / email addresses never appear on a LakeRecord.
 // The no-email user capability is mandatory, so an email can never enter even the transient zone.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -24,7 +24,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
 
 const NOTION_CONNECTOR_ID = "notion";

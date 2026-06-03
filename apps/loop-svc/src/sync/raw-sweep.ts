@@ -20,8 +20,8 @@
 // ALERT: if the sweep ever deletes a row that ALREADY had synthesizedAt set (the immediate drop
 // failed to run after synthesis), it logs a non-zero alert count: the M1 drop is failing.
 
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
 
 export interface RawSweepResult {
   // Total expired EpisodeRaw rows deleted this sweep.

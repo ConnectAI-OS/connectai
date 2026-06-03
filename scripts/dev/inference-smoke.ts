@@ -1,4 +1,4 @@
-// inference-smoke: prove the F3 chokepoint (@cobrain/inference's
+// inference-smoke: prove the F3 chokepoint (@connectai/inference's
 // dispatchLLMCall) reaches the configured provider and returns a real
 // completion. Designed for the local Ollama path:
 //
@@ -19,8 +19,8 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { prisma } from "@cobrain/database";
-import { dispatchLLMCall } from "@cobrain/inference";
+import { prisma } from "@connectai/database";
+import { dispatchLLMCall } from "@connectai/inference";
 
 // Stub the budget read to a no-limit workspace so the smoke needs no DB.
 // Workspace is a non-tenant model, so this findFirst is exempt from the

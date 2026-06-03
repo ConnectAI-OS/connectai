@@ -37,7 +37,7 @@
 // Pure of DB: all effects are injected, so the deference rules are unit-testable
 // with no database. No em dashes (CLAUDE.md).
 
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { LakeRecord } from "@connectai/connectors-core";
 
 export type ProcedureStatus = "PROPOSED" | "APPROVED" | "REJECTED";
 

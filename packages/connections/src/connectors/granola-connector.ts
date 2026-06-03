@@ -9,7 +9,7 @@
 // participantsHash over the speaker handles. Raw transcript turns, the summary body, the note title,
 // and owner name / email never appear on a LakeRecord.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -20,7 +20,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
 import { refreshProbeToStatus } from "./connector-helpers.js";
 

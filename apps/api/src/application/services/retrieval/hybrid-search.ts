@@ -6,7 +6,7 @@
 // (later) the loop's recall path.
 //
 // TENANCY (load-bearing, SR-2): `workspaceId` is the NON-optional first arg.
-// The dense leg is a raw `$queryRaw` query, and the @cobrain/database `$extends`
+// The dense leg is a raw `$queryRaw` query, and the @connectai/database `$extends`
 // tenancy backstop does NOT intercept `$queryRaw`/`$executeRaw` (documented in
 // packages/database/src/index.ts). So the dense SQL HAND-SCOPES the tenant with
 // an explicit `WHERE "Embedding"."workspaceId" = ${workspaceId}` predicate, with
@@ -20,20 +20,20 @@
 // PRIVACY (.claude/rules/database.md): every returned passage is the DERIVED
 // `Chunk.derivedText` plus its `breadcrumb` (provider/externalId/permalink),
 // never a raw provider body. The query embedding is computed over the OWNER's
-// free-text query string through the @cobrain/inference `embed()` chokepoint;
+// free-text query string through the @connectai/inference `embed()` chokepoint;
 // the tool layer redacts that query to a sentinel before any ledger hash.
 //
 // DIM: the embedding dimension is read from the resolved D5 value
-// (EMBEDDING_DIM, exported by @cobrain/database, which equals the inference
+// (EMBEDDING_DIM, exported by @connectai/database, which equals the inference
 // catalog `dimensions` and the schema `vector(1024)`). It is never re-hardcoded
 // here. The vector is bound as a `::vector` cast parameter.
 
-import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from "@cobrain/database";
-import { embed } from "@cobrain/inference";
+import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from "@connectai/database";
+import { embed } from "@connectai/inference";
 import { reciprocalRankFusion } from "./rrf.js";
 
 /**
- * The query-embedding function. Defaults to the real @cobrain/inference embed()
+ * The query-embedding function. Defaults to the real @connectai/inference embed()
  * chokepoint (which carries the budget gate, audit, dim assertion, and routes to
  * the configured provider). Injectable so a hermetic integration test can supply
  * a deterministic theme-keyed vector without standing up the inference

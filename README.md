@@ -1,8 +1,8 @@
-# CoBrain
+# ConnectAI
 
 > The self-improving company OS for small business.
 
-CoBrain connects the tools a business already uses (Gmail, Slack, Granola, the CRM, the accounting tool), derives a durable **company brain** from them, and runs continuous agents that proactively propose actions. The owner approves each one with a single tap, and every edit they make teaches the system their voice. The company gets measurably better at running itself every week, with the owner always at the edge.
+ConnectAI connects the tools a business already uses (Gmail, Slack, Granola, the CRM, the accounting tool), derives a durable **company brain** from them, and runs continuous agents that proactively propose actions. The owner approves each one with a single tap, and every edit they make teaches the system their voice. The company gets measurably better at running itself every week, with the owner always at the edge.
 
 This is the commoditized version of the "recursive self-improving company" thesis: not a co-pilot bolted onto an existing tool, but a company that senses, decides, acts, and learns on its own, governed by one-tap approvals an owner already trusts.
 
@@ -12,7 +12,7 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 
 - **`planning/SELF_IMPROVING_COMPANY_REFRAME.md`**: the why. Maps the five-layer self-improving-company loop and where the opportunity sits.
 - **`planning/SELF_IMPROVING_COMPANY_PIVOT.md`**: the what and how. Greenfield build plan, system architecture, the hybrid API + browser-use connection model, and a two-slice MVP.
-- **`planning/COMPETITIVE_LANDSCAPE.md`**: the field. Where CoBrain sits against Stafr, Gooseworks, Motion, Ema, Paperclip, Goose, and the rest.
+- **`planning/COMPETITIVE_LANDSCAPE.md`**: the field. Where ConnectAI sits against Stafr, Gooseworks, Motion, Ema, Paperclip, Goose, and the rest.
 - **`planning/PRODUCT_ROADMAP.md`**: versioned releases (v0.1 foundation, v0.5 prove the loop on Gmail, v0.7 browser-use, v1.0 breadth), success criteria, and the north-star metrics.
 - **`planning/PRODUCT_SPEC.md`**: the product details. Target user, principles, the key surfaces (onboarding/connect, the take-action feed, the insight card, the brain view), and the MVP feature list.
 - **`planning/GO_TO_MARKET.md`**: segments and beachhead, positioning and wedge, launch sequence, channels.
@@ -24,7 +24,7 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 
 The repo is a Turborepo + npm-workspaces monorepo: `apps/api` (Fastify REST API), `apps/web` (Vite + React SPA), and `packages/database` (Prisma + pgvector brain schema). One command boots the whole local stack in Docker.
 
-**Local inference uses Ollama by default.** The F3 inference chokepoint (`@cobrain/inference`) routes every model call. In local dev the env default `COBRAIN_INFERENCE_PROVIDER=ollama` points it at a local `ollama serve` (`OLLAMA_BASE_URL=http://localhost:11434`, `OLLAMA_MODEL=qwen3.5:latest`) so the brain runs with **no Anthropic key**. Start Ollama separately (`ollama serve` + `ollama pull qwen3.5:latest`); `dev:stack` runs a non-fatal reachability check and warns (without aborting) if it is down. The production path is `COBRAIN_INFERENCE_PROVIDER=anthropic`, which is Anthropic-direct and requires `ANTHROPIC_API_KEY`.
+**Local inference uses Ollama by default.** The F3 inference chokepoint (`@connectai/inference`) routes every model call. In local dev the env default `COBRAIN_INFERENCE_PROVIDER=ollama` points it at a local `ollama serve` (`OLLAMA_BASE_URL=http://localhost:11434`, `OLLAMA_MODEL=qwen3.5:latest`) so the brain runs with **no Anthropic key**. Start Ollama separately (`ollama serve` + `ollama pull qwen3.5:latest`); `dev:stack` runs a non-fatal reachability check and warns (without aborting) if it is down. The production path is `COBRAIN_INFERENCE_PROVIDER=anthropic`, which is Anthropic-direct and requires `ANTHROPIC_API_KEY`.
 
 Smoke-test the chokepoint against the local model end to end:
 
@@ -43,7 +43,7 @@ COBRAIN_INFERENCE_PROVIDER=ollama OLLAMA_BASE_URL=http://localhost:11434 OLLAMA_
 
 ```bash
 cp .env.local.example .env.local   # optional; dev:stack also fills in Infisical creds
-npm install                        # installs + links the @cobrain/* workspaces
+npm install                        # installs + links the @connectai/* workspaces
 npm run dev:stack                  # boots everything; Ctrl+C tears it all down
 ```
 
@@ -52,7 +52,7 @@ npm run dev:stack                  # boots everything; Ctrl+C tears it all down
 1. Start **Postgres** (`pgvector/pgvector:pg16`, container `cobrain-postgres`), wait for `pg_isready`.
 2. Start **Redis** (`redis:7-alpine`, container `cobrain-redis`).
 3. Start **Infisical** (`infisical/infisical:latest`, container `cobrain-infisical`), wait for `/api/status`, then provision a machine identity and persist `INFISICAL_CLIENT_ID/SECRET/PROJECT_ID` into `.env.local`. Provisioning is idempotent (skipped when creds already exist) and soft-fails (the api boots on the `ENCRYPTION_SECRET` dev fallback if it cannot provision).
-4. `prisma generate` + `prisma migrate deploy` + seed for `@cobrain/database`.
+4. `prisma generate` + `prisma migrate deploy` + seed for `@connectai/database`.
 5. Start the **api** (Fastify, port 4000), wait for `/health`.
 6. Start the **web** dev server (Vite, port 5173).
 
@@ -89,8 +89,8 @@ builds the `apps/api` service image (3-stage: deps / builder / runner; runs `pri
 
 ## Pitch
 
-`pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to CoBrain (see the naming note in the founding-strategy PR).
+`pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to ConnectAI (see the naming note in the founding-strategy PR).
 
 ## Lifting from Stafr
 
-CoBrain lifts hardened pieces (credential vault, the Gmail connector) from the existing Stafr codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.
+ConnectAI lifts hardened pieces (credential vault, the Gmail connector) from the existing Stafr codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.

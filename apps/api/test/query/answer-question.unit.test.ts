@@ -1,7 +1,7 @@
 // Unit: the REAL answer_question tool body (stage/queryable-demo).
 //
-// Mocks the F1-scoped prisma (@cobrain/database) and the F3 inference chokepoint
-// (@cobrain/inference) so the test exercises the body's logic without a DB or a
+// Mocks the F1-scoped prisma (@connectai/database) and the F3 inference chokepoint
+// (@connectai/inference) so the test exercises the body's logic without a DB or a
 // live model:
 //   - the retrieval query is workspace-scoped (carries ctx.workspaceId) and
 //     filters to current APPROVED facts,
@@ -18,7 +18,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 // Mock the scoped prisma. brainFact.findMany is the only call the body makes.
 const findMany = vi.fn();
-vi.mock("@cobrain/database", () => ({
+vi.mock("@connectai/database", () => ({
   prisma: { brainFact: { findMany: (...a: unknown[]) => findMany(...a) } },
   // The body reads BrainStatus.APPROVED for the where filter.
   BrainStatus: { PROPOSED: "PROPOSED", APPROVED: "APPROVED", REJECTED: "REJECTED" },
@@ -26,7 +26,7 @@ vi.mock("@cobrain/database", () => ({
 
 // Mock the inference chokepoint.
 const dispatchLLMCall = vi.fn();
-vi.mock("@cobrain/inference", () => ({
+vi.mock("@connectai/inference", () => ({
   dispatchLLMCall: (...a: unknown[]) => dispatchLLMCall(...a),
 }));
 

@@ -10,16 +10,16 @@
 // markEpisodesBackfilled all hand-carry { connectionId, workspaceId } so the backstop passes and a
 // cross-tenant write is impossible.
 
-import { ok, err, type AppResult } from "@cobrain/result";
-import type { ReadQuery, ReadResult, ReadWindow } from "@cobrain/connectors-core";
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace, type Prisma } from "@cobrain/database";
+import { ok, err, type AppResult } from "@connectai/result";
+import type { ReadQuery, ReadResult, ReadWindow } from "@connectai/connectors-core";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace, type Prisma } from "@connectai/database";
 import {
   buildServerConnectors,
   resolveLiveConnector,
   type GmailSynthesize,
-} from "@cobrain/connections";
-import { dispatchLLMCall, embed as inferenceEmbed } from "@cobrain/inference";
+} from "@connectai/connections";
+import { dispatchLLMCall, embed as inferenceEmbed } from "@connectai/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
 import { makeOllamaTextSynthesize } from "../../../api/src/application/services/ingest/text-synthesize.js";
@@ -34,7 +34,7 @@ import {
 import { parseSyncCursor, type SyncCursor } from "./phases.js";
 
 // The F3 chokepoint dispatch + embed, adapted to the M1 ingest surface. No direct SDK import: all
-// LLM/embed routes through @cobrain/inference (the chokepoint).
+// LLM/embed routes through @connectai/inference (the chokepoint).
 export const liveDispatch: IngestDispatch = (input) =>
   dispatchLLMCall({
     workspaceId: input.workspaceId,

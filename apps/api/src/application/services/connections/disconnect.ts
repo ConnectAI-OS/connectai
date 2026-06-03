@@ -48,15 +48,15 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   ConnectionStatus as DbConnectionStatus,
   type ExternalProvider,
   type PrismaClient,
   runWithWorkspace,
-} from "@cobrain/database";
-import { readSecret, deleteSecret } from "@cobrain/vault";
-import { revokeGoogleToken } from "@cobrain/connections";
+} from "@connectai/database";
+import { readSecret, deleteSecret } from "@connectai/vault";
+import { revokeGoogleToken } from "@connectai/connections";
 
 export interface DisconnectResult {
   readonly provider: ExternalProvider;

@@ -1,13 +1,13 @@
-// createDatabaseLedgerPort: the @cobrain/tool-bus LedgerPort adapter (F7).
+// createDatabaseLedgerPort: the @connectai/tool-bus LedgerPort adapter (F7).
 //
 // The tool-bus audit stage is bound to a `LedgerPort` (an injectable
 // `append(entry) -> AppResult<{id}>`). F6 ships an in-memory default; F7 binds
 // THIS adapter at boot via `setLedgerPort(createDatabaseLedgerPort(prisma))`, so
 // the bus writes through the real hashed ActionLedgerEntry chain.
 //
-// @cobrain/database does NOT depend on @cobrain/tool-bus (the dependency runs the
+// @connectai/database does NOT depend on @connectai/tool-bus (the dependency runs the
 // other way), so the port's entry shape is mirrored here STRUCTURALLY. It must
-// stay byte-compatible with @cobrain/tool-bus's `LedgerAppendEntry`
+// stay byte-compatible with @connectai/tool-bus's `LedgerAppendEntry`
 // (packages/tool-bus/src/ports/ledger.ts); the adapter return type
 // `AppResult<{id}>` is structurally the LedgerPort.append contract.
 //
@@ -17,14 +17,14 @@
 
 import { ActionOutcome, Prisma } from "../generated/prisma/index.js";
 import type { PrismaClient } from "../generated/prisma/index.js";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import { appendLedgerEntry } from "./append.js";
 
 /** The act outcome as the bus sends it (mirrors LedgerOutcome). */
 type PortLedgerOutcome = "SUCCESS" | "FAILED" | "PARTIAL";
 
 /**
- * Structural mirror of @cobrain/tool-bus `LedgerAppendEntry`. Kept in lockstep
+ * Structural mirror of @connectai/tool-bus `LedgerAppendEntry`. Kept in lockstep
  * with packages/tool-bus/src/ports/ledger.ts. The bus already redacted every
  * comms-body field before building this entry.
  */
@@ -42,7 +42,7 @@ export interface DatabaseLedgerAppendEntry {
   readonly occurredAt: string;
 }
 
-/** The LedgerPort contract (structural; mirrors @cobrain/tool-bus). */
+/** The LedgerPort contract (structural; mirrors @connectai/tool-bus). */
 export interface DatabaseLedgerPort {
   append(
     entry: DatabaseLedgerAppendEntry,
@@ -61,7 +61,7 @@ function actorString(actor: { type: string; userId?: string }): string {
 }
 
 /**
- * Build the @cobrain/database-backed LedgerPort. Bound at boot via
+ * Build the @connectai/database-backed LedgerPort. Bound at boot via
  * `setLedgerPort(createDatabaseLedgerPort(prisma))`.
  *
  * The schema requires a non-null `connectionId` and `approvedByUserId`; the

@@ -1,5 +1,5 @@
 // Ported (trimmed) from FairShareEstate functions/src/constants.ts.
-// The cobrain MVP surface: HTTP methods, HTTP status codes, the shared error-code
+// The connectai MVP surface: HTTP methods, HTTP status codes, the shared error-code
 // vocabulary, and default error messages. Frozen contract: PLAN.md §2.2.
 
 export const HTTP_METHOD = {
@@ -49,7 +49,7 @@ export const ERROR_MESSAGE = {
   conflict: "Conflict.",
   internal: "Unexpected error in api handler.",
   rateLimited: "Too many requests. Please try again later.",
-  subscriptionRequired: "An active subscription is required to use CoBrain.",
+  subscriptionRequired: "An active subscription is required to use ConnectAI.",
 } as const;
 
 export const CONTENT_TYPE = {

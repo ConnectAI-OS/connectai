@@ -1,4 +1,4 @@
-// Idempotent DEMO seed for the CoBrain queryable demo (stage/queryable-demo).
+// Idempotent DEMO seed for the ConnectAI queryable demo (stage/queryable-demo).
 //
 // SEPARATE from the lean seed.ts (which stays minimal: workspace + owner +
 // connector catalog). This seed adds REAL grounding so the /query path has
@@ -188,7 +188,7 @@ async function seedConnectedAccount(): Promise<void> {
 
   try {
     // Lazy import so a missing/soft-failed vault never blocks fact + proposal seeding.
-    const { saveCredential } = await import('@cobrain/vault')
+    const { saveCredential } = await import('@connectai/vault')
     await saveCredential(WORKSPACE_ID, CREDENTIAL_LABEL, CredentialType.GMAIL_OAUTH, {
       provider: 'GMAIL',
       refreshToken: 'demo-refresh-token-not-real',
@@ -322,7 +322,7 @@ async function main(): Promise<void> {
   await prisma.workspace.upsert({
     where: { id: WORKSPACE_ID },
     update: {},
-    create: { id: WORKSPACE_ID, name: 'CoBrain Dev Workspace' },
+    create: { id: WORKSPACE_ID, name: 'ConnectAI Dev Workspace' },
   })
 
   // Defensively ensure the calendar connector exists (the lean seed creates it).

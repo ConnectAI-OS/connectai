@@ -2,7 +2,7 @@
 // (openGatewayFundsCircuit + the 402 detector), routed through the Vercel AI
 // Gateway like Stafr.
 //
-// Provider note: cobrain routes model calls through the Vercel AI Gateway
+// Provider note: connectai routes model calls through the Vercel AI Gateway
 // (@ai-sdk/gateway). A gateway 402 is the literal insufficient-funds signal;
 // 429 / 529 are transient overload. We keep the circuit STRUCTURE (a
 // per-replica time-boxed open state + a one-shot "just opened" signal) and

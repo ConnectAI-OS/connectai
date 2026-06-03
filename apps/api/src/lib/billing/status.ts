@@ -2,8 +2,8 @@
 // from the same predicate the gates use (active|trialing) so the UI and the
 // enforcement never disagree.
 
-import type { PrismaClient } from "@cobrain/database";
-import { ENTITLED_STATUSES } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { ENTITLED_STATUSES } from "@connectai/database";
 
 export interface BillingStatus {
   // null when the workspace has never started a checkout.

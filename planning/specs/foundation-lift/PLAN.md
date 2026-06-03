@@ -8,9 +8,9 @@
 
 - **Posture: lift maximally.** Prefer porting actual files and re-pointing their coupling over reuse-from-scratch. Even the loop engine is lifted as scaffolding (dispatcher/executor/cron/heartbeat) and re-keyed, not rewritten blank.
 - **D1 (1 user = 1 workspace): ADOPT.** Stafr assumes `Workspace.userId @unique`; auth resolves the workspace from the user's single workspace. This is the cheapest lift and matches MVP-0 (single privileged user). The auth layer hides this behind `{ userId, workspaceId }` so a future membership model is a single swap point.
-- **D2 (durable execution): pg-boss + explicit `ProposedAction` state machine.** Stafr's runtime is Postgres-row-state + heartbeat reaping (no durable-step engine), so the Postgres path lets us LIFT Stafr's dispatcher patterns directly and reuses cobrain's existing `ProposedActionState`/`ActionLedgerEntry`/budget columns. Inngest stays a documented alternative if pause/resume ergonomics demand it later.
+- **D2 (durable execution): pg-boss + explicit `ProposedAction` state machine.** Stafr's runtime is Postgres-row-state + heartbeat reaping (no durable-step engine), so the Postgres path lets us LIFT Stafr's dispatcher patterns directly and reuses connectai's existing `ProposedActionState`/`ActionLedgerEntry`/budget columns. Inngest stays a documented alternative if pause/resume ergonomics demand it later.
 - **D3 (auth/IdP): keep Firebase.** Lift Stafr's Firebase admin token-verify path. `workspaceId` is resolved server-side from the session (the user's single workspace), never client-settable. Swap point preserved if a different IdP is wanted later.
-- **D4 (email-body privacy): keep cobrain's derived-durable / raw-ephemeral posture.** Compatible with Stafr's "never persist bodies" stance; the Gmail `read()` contract returns derived content + breadcrumb, raw bodies live only in the TTL raw zone during ingest.
+- **D4 (email-body privacy): keep connectai's derived-durable / raw-ephemeral posture.** Compatible with Stafr's "never persist bodies" stance; the Gmail `read()` contract returns derived content + breadcrumb, raw bodies live only in the TTL raw zone during ingest.
 
 These are starting assumptions. Each is isolated behind an interface so reversing it is contained.
 
@@ -68,7 +68,7 @@ Verdicts: **LW** lift-wholesale, **LA** lift-and-adapt, **RP** reuse-pattern-reb
 | Subsystem | Source | Verdict | Target | MVP-0 |
 |---|---|---|---|---|
 | `Connector` interface (read/act/healthCheck/capabilities) | NEW (Stafr has only a messaging-shaped adapter) | build | `packages/connectors-core` | yes |
-| `AppResult<T>` result type | Stafr `lib/api/result.ts` | LW (~25 LOC; cobrain api already has the equivalent ApiResponse; align) | `packages/connectors-core` / reuse api result | yes |
+| `AppResult<T>` result type | Stafr `lib/api/result.ts` | LW (~25 LOC; connectai api already has the equivalent ApiResponse; align) | `packages/connectors-core` / reuse api result | yes |
 | Gmail pure mechanics: scopes, search, thread, send | Stafr `lib/communication/providers/gmail/{scopes,search,thread,send}.ts` | LW (pure, DI-shaped) | `packages/connections` (gmail) | yes |
 | Gmail OAuth: token-exchange, refresh, transport (RFC822 build + send), platforms config | Stafr `lib/email/oauth/{token-exchange,refresh,transport,platforms}.ts` | LW (platforms LA: drop Outlook, add Calendar entry) | `packages/connections` | yes |
 | Gmail adapter (reshape messaging-adapter -> Connector) | Stafr `lib/communication/providers/gmail/adapter.ts` | LA (reshape to read/act/healthCheck/capabilities) | `packages/connections` | yes |
@@ -78,11 +78,11 @@ Verdicts: **LW** lift-wholesale, **LA** lift-and-adapt, **RP** reuse-pattern-reb
 ### 3.4 Tool bus, approval, ledger, inference
 | Subsystem | Source | Verdict | Target | MVP-0 |
 |---|---|---|---|---|
-| Typed `dispatchToolCall` pipeline (zod registry + middleware composer + AppResult) | Stafr `dispatch/{pipeline,tool,auth,credentials,tool-execute}.ts`, `tools/{registry,compile}.ts` | LA (re-point envelope runId/runStepId/workerId -> workspaceId/proposedActionId; drop credential-Buffer teardown to cobrain vault) | `packages/tool-bus` (used by apps/api query layer + loop) | yes (query side + 2 actions) |
+| Typed `dispatchToolCall` pipeline (zod registry + middleware composer + AppResult) | Stafr `dispatch/{pipeline,tool,auth,credentials,tool-execute}.ts`, `tools/{registry,compile}.ts` | LA (re-point envelope runId/runStepId/workerId -> workspaceId/proposedActionId; drop credential-Buffer teardown to connectai vault) | `packages/tool-bus` (used by apps/api query layer + loop) | yes (query side + 2 actions) |
 | Approval gate (pause -> review item -> resume idempotent, fail-closed, status-guarded, cross-tenant FK check) | Stafr `dispatch/approval.ts` | RP onto `ProposedAction` (better substrate; has EDITED). MAKE RESUME FIRST-CLASS (Stafr punted it) | `apps/api` proposal/approval service | yes (2-action) |
 | Hash-chain ledger (canonicalize + `SHA256(prev||input||output||ts)`, chain-verify, per-workspace advisory-lock serialization) | Stafr `dispatch/audit.ts`, `dispatcher/cron-audit-integrity.ts` | LA the hashing + verify + serialization (skip two-phase outbox + SECURITY DEFINER for MVP) | `packages/database` helper + `ActionLedgerEntry` write path | yes (lean) |
 | Inference chokepoint (single lint-enforced entry, provider matrix, retry/timeout, 402 circuit breaker, audit-on-call) | Stafr `dispatch/llm.ts`, `packages/inference-models` | LA; wire `Workspace.tokenBudget`/`dailySynthesisBudget` as the cost gate | `packages/inference` | yes |
-| Inference model catalog | Stafr `inference-models/models.ts` | RP (catalog pattern; cobrain's own model list) | `packages/inference` | yes |
+| Inference model catalog | Stafr `inference-models/models.ts` | RP (catalog pattern; connectai's own model list) | `packages/inference` | yes |
 | `runtime-events` SSE contract | Stafr `packages/runtime-events` | DROP as loop trigger (UI presentation contract; reuse the convention for UI streaming later) | - | no |
 
 ### 3.5 Agent runtime / the loop (the rebuild, lifted maximally)
@@ -93,7 +93,7 @@ Verdicts: **LW** lift-wholesale, **LA** lift-and-adapt, **RP** reuse-pattern-reb
 | Skill-spec catalog | Stafr `@stafr/skill-catalog`, `skill-packs` | DROP (pivot) | - | - |
 
 ### 3.6 Services and packages overview
-| Stafr service/package | cobrain disposition |
+| Stafr service/package | connectai disposition |
 |---|---|
 | agent-configuration-service (Next UI + Gmail/vault/oauth + webhooks) | SPLIT: UI -> `apps/web` (carve-out, not a lift); connector/vault/oauth -> packages + `apps/api` (ingestion lives in apps/api for MVP, own service later) |
 | agent-runtime-service (Fastify runtime) | -> `apps/loop-svc` (rebuild engine, lift dispatcher patterns) |
@@ -132,7 +132,7 @@ Dependency-ordered. Each stage is one worktree/PR into the epic. Effort: S/M/L.
 - **Durable execution (D2)** is a starting assumption; if pause/resume plumbing on pg-boss gets heavy, Inngest is the documented pivot.
 - **1user=1workspace (D1)** is assumed throughout the auth layer; revisit before any multi-user requirement.
 - **Privacy (D4):** the Gmail `read()` contract must drop raw bodies after synthesis; verify in F5 against the raw-ephemeral posture.
-- **Chain-write serialization** is a real gap in cobrain's current ledger; F7 must add the per-workspace advisory lock or concurrent writes fork the chain.
+- **Chain-write serialization** is a real gap in connectai's current ledger; F7 must add the per-workspace advisory lock or concurrent writes fork the chain.
 
 ## 7. Source path index (for implementers)
 

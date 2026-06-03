@@ -26,7 +26,7 @@
 // string (not in the model enum) maps to `null` and the caller DECLINES rather
 // than ignoring the filter.
 
-import { DerivedEntityKind } from "@cobrain/database";
+import { DerivedEntityKind } from "@connectai/database";
 
 /** The model-facing entityType vocabulary (matches the tool zod enum). */
 export type ModelEntityType =

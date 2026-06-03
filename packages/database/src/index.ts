@@ -1,4 +1,4 @@
-// @cobrain/database public surface.
+// @connectai/database public surface.
 // Re-exports the generated Prisma client (types + enums) and a process-wide singleton.
 //
 // The exported `prisma` is wrapped with a $extends client extension (query component) that
@@ -60,6 +60,7 @@ const NON_TENANT_MODELS = new Set<Prisma.ModelName>([
   "Workspace", // tenant root: its own id is the workspaceId
   "ConnectorType", // global connector catalog
   "ConnectionSession", // scoped via parent connectionId, no workspaceId column
+  "ToolRequest", // public marketing lead-capture; no workspaceId (not tenant-owned)
 ]);
 
 // Operations that accept a `where` filter and read/write existing rows. `create` and
@@ -294,7 +295,7 @@ function assertTenantScope(
  * (assertTenantScope) and observing the SAME runWithWorkspace ALS context.
  *
  * cf-1 (test reliability): pass `databaseUrl` to bind the client to an explicit datasource URL
- * WITHOUT touching the process-wide `globalThis.__cobrainPrisma` singleton. Integration tests
+ * WITHOUT touching the process-wide `globalThis.__connectaiPrisma` singleton. Integration tests
  * stand up their own throwaway container and build their own client via this factory, so two
  * test files running in one process (vitest singleFork) no longer race to bind the shared
  * singleton to whichever DATABASE_URL their beforeAll set first. The extension is identical to
@@ -321,15 +322,15 @@ export function createPrismaClient(databaseUrl?: string): PrismaClient {
 
 declare global {
   // eslint-disable-next-line no-var
-  var __cobrainPrisma: PrismaClient | undefined;
+  var __connectaiPrisma: PrismaClient | undefined;
 }
 
 // Singleton: reuse one client across hot reloads / module re-evaluation. NOTE: tests that need a
 // client bound to a specific (throwaway) datasource MUST use createPrismaClient(url) instead of
 // this global, so they never bind/clobber the shared singleton (cf-1).
 export const prisma: PrismaClient =
-  globalThis.__cobrainPrisma ?? createPrismaClient();
+  globalThis.__connectaiPrisma ?? createPrismaClient();
 
 if (process.env["NODE_ENV"] !== "production") {
-  globalThis.__cobrainPrisma = prisma;
+  globalThis.__connectaiPrisma = prisma;
 }

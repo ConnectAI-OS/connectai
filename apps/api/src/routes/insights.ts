@@ -5,7 +5,7 @@
 // workspaceId } and sets the ALS tenant context before the handler runs). No
 // route declares a workspaceId input (SR-1).
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import {

@@ -22,8 +22,8 @@ import type {
   FastifyRequest,
   HookHandlerDoneFunction,
 } from "fastify";
-import type { PrismaClient } from "@cobrain/database";
-import { isWorkspaceEntitled } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { isWorkspaceEntitled } from "@connectai/database";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
 // Path prefixes that bypass the gate. A path matches a prefix P iff it equals P

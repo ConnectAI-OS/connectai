@@ -2,12 +2,12 @@
 // packages/connections/src/connectors/__tests__/{{connectorId}}-connector.test.ts and fills the
 // fixture wiring. The whole point: a connector's contract test is the harness call plus DI fixtures.
 //
-// PREREQUISITE: this import requires "@cobrain/connector-factory" in the devDependencies of the package
+// PREREQUISITE: this import requires "@connectai/connector-factory" in the devDependencies of the package
 // that hosts the connector (packages/connections/package.json). Add it before running typecheck, or the
 // import will not resolve and `turbo run typecheck` goes red. /buildConnector does this in stage 6.
 
-import { ok } from "@cobrain/result";
-import { runConnectorContractTests } from "@cobrain/connector-factory/harness";
+import { ok } from "@connectai/result";
+import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { {{Pascal}}Connector, type {{Pascal}}Client } from "../{{connectorId}}-connector.js";
 
 // A recorded, offline client: replays fixture units, never touches the network. rawText carries the
@@ -41,7 +41,7 @@ runConnectorContractTests({
   reads: [
     {
       name: "default read",
-      // NOTE: if {{readKind}} is not yet in the ReadQuery union in @cobrain/connectors-core, this does
+      // NOTE: if {{readKind}} is not yet in the ReadQuery union in @connectai/connectors-core, this does
       // not typecheck. Adding the kind is a human-gated contract edit (see CONNECTOR_FACTORY.md gate B).
       query: { kind: "{{readKind}}", workspaceId: "w1", providerAccountId: "a1" },
       // REQUIRED and non-empty: the raw values the lint asserts are absent from any derived text. List

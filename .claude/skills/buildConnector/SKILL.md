@@ -1,12 +1,12 @@
 ---
 name: buildConnector
-description: Build a new CoBrain data-source connector from an app name to a merged PR. Use when adding an integration (Slack, Notion, Linear, HubSpot, etc.) to the company brain. Researches the app, decides API vs browser mechanism, fills the connector spec, generates and implements the Connector against @cobrain/connectors-core, wires the golden harness, runs the gates, and either self-merges (LOW-risk API) or stops for human review.
+description: Build a new ConnectAI data-source connector from an app name to a merged PR. Use when adding an integration (Slack, Notion, Linear, HubSpot, etc.) to the company brain. Researches the app, decides API vs browser mechanism, fills the connector spec, generates and implements the Connector against @connectai/connectors-core, wires the golden harness, runs the gates, and either self-merges (LOW-risk API) or stops for human review.
 ---
 
 # buildConnector
 
 Take a connector from idea to a green, mergeable PR with little human intervention for the easy cases.
-Every connector conforms to `@cobrain/connectors-core` and must pass the `@cobrain/connector-factory`
+Every connector conforms to `@connectai/connectors-core` and must pass the `@connectai/connector-factory`
 golden harness before it can merge.
 
 ## Inputs
@@ -45,7 +45,7 @@ golden harness before it can merge.
    `packages/connections/src/connectors/<id>/SPEC.md` and fill every section from research. Put
    anything you cannot answer under "open dependencies"; never guess auth or scopes.
 
-5. **Generate + implement.** Add `"@cobrain/connector-factory": "*"` to the `devDependencies` of
+5. **Generate + implement.** Add `"@connectai/connector-factory": "*"` to the `devDependencies` of
    `packages/connections/package.json` (the generated test imports its harness). Instantiate
    `templates/connector.ts.hbs` to `packages/connections/src/connectors/<id>-connector.ts` and implement
    the four methods against the provider's real shapes. The template `Client` is a SKELETON: real
@@ -113,8 +113,8 @@ condition.
 
 ## Troubleshooting the gates (the two most common first failures)
 
-- `tsc` error "Cannot find module '@cobrain/connector-factory/harness'": you skipped the stage-5
-  devDependency. Add `"@cobrain/connector-factory": "*"` to `packages/connections/package.json`
+- `tsc` error "Cannot find module '@connectai/connector-factory/harness'": you skipped the stage-5
+  devDependency. Add `"@connectai/connector-factory": "*"` to `packages/connections/package.json`
   devDependencies and reinstall.
 - `tsc` error "... is not assignable to type 'ReadQuery'" or a `kind` comparison error on your read
   kind: your kind is not in the `ReadQuery` union. This is the stage-3b stop. Do not force-cast around

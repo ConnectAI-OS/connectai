@@ -18,13 +18,13 @@
 // the request body.
 
 import { z } from "zod";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   type PrismaClient,
   type Prisma,
   ProposedActionState,
-} from "@cobrain/database";
-import { getToolMetadata } from "@cobrain/tool-bus";
+} from "@connectai/database";
+import { getToolMetadata } from "@connectai/tool-bus";
 import {
   RUNTIME_ERROR_APPROVAL_REJECTED,
   RUNTIME_ERROR_CROSS_WORKSPACE_DENIED,

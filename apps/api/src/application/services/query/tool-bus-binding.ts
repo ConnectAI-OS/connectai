@@ -1,4 +1,4 @@
-// Query-layer binding to @cobrain/tool-bus.
+// Query-layer binding to @connectai/tool-bus.
 //
 // This is the apps/api seam onto the typed tool/query bus (F6). It binds the
 // two server-only values the model can never set:
@@ -25,7 +25,7 @@ import {
   InitiatorType,
   AccessLevel,
   type CompiledToolSet,
-} from "@cobrain/tool-bus";
+} from "@connectai/tool-bus";
 import type { AppResult } from "../../result.js";
 import type { AppContext } from "../../context.js";
 

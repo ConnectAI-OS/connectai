@@ -40,8 +40,8 @@
 // relatedEntityId, timestamps). The draftSummary is a DERIVED one-line summary,
 // never a raw body. No sender name / subject / address ever crosses to the SPA.
 
-import type { PrismaClient } from "@cobrain/database";
-import { ProposedActionState } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { ProposedActionState } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import type {
   GetInsightsSchema,
@@ -93,7 +93,7 @@ function composeDerivedReply(rationale: string): string {
   return (
     "Thanks for reaching out. I wanted to follow up on this. " +
     "I will review and get back to you shortly.\n\n" +
-    "(Drafted by CoBrain from a derived insight: " +
+    "(Drafted by ConnectAI from a derived insight: " +
     rationale.replace(/\s+/g, " ").trim() +
     ")"
   );

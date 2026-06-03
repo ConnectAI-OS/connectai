@@ -151,7 +151,7 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.cobrain-app {
+.connectai-app {
   display: grid;
   grid-template-columns: 78px minmax(0, 1fr);
   height: 100vh;
@@ -2104,7 +2104,6 @@ button:disabled {
   margin-left: auto;
 }
 
-.marketing-icon-button,
 .marketing-button {
   display: inline-flex;
   align-items: center;
@@ -2119,14 +2118,6 @@ button:disabled {
     background var(--dur-base) var(--ease-out),
     color var(--dur-base) var(--ease-out),
     box-shadow var(--dur-base) var(--ease-out);
-}
-
-.marketing-icon-button {
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  color: var(--fg-muted);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
-  font-size: 12px;
 }
 
 .marketing-button {
@@ -2160,13 +2151,11 @@ button:disabled {
   background: var(--gold);
 }
 
-.marketing-button:hover,
-.marketing-icon-button:hover {
+.marketing-button:hover {
   transform: translateY(-1px);
 }
 
-.marketing-button:active,
-.marketing-icon-button:active {
+.marketing-button:active {
   transform: scale(0.97);
 }
 
@@ -2712,6 +2701,102 @@ button:disabled {
   color: var(--fg-muted);
   font-size: 13px;
   white-space: nowrap;
+}
+
+.marketing-launch {
+  padding: clamp(38px, 5.5vw, 72px) 0 clamp(56px, 7vw, 96px);
+  border-top: 1px solid var(--line);
+  background:
+    radial-gradient(circle at 80% 10%, color-mix(in srgb, var(--accent) 18%, transparent), transparent 28rem),
+    radial-gradient(circle at 18% 82%, color-mix(in srgb, var(--gold) 10%, transparent), transparent 24rem),
+    #0e120d;
+  scroll-margin-top: 88px;
+}
+
+.marketing-launch-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.92fr) minmax(360px, 1.08fr);
+  gap: clamp(24px, 4.5vw, 54px);
+  align-items: start;
+}
+
+.marketing-launch-copy h2 {
+  max-width: 640px;
+  margin: 12px 0 0;
+  color: #fff;
+  font-family: var(--font-serif);
+  font-size: clamp(1.9rem, 3.4vw, 3.6rem);
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 0.98;
+  text-wrap: balance;
+}
+
+.marketing-launch-copy p {
+  max-width: 560px;
+  margin: 16px 0 0;
+  color: rgba(243, 241, 232, 0.72);
+  font-size: 15px;
+  line-height: 1.54;
+}
+
+.marketing-launch-form {
+  display: grid;
+  gap: 12px;
+  min-height: 190px;
+  padding: clamp(20px, 3.2vw, 34px);
+  border-top: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  border-bottom: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
+  background:
+    radial-gradient(circle at 92% 16%, color-mix(in srgb, var(--gold) 13%, transparent), transparent 18rem),
+    color-mix(in srgb, var(--panel) 76%, transparent);
+}
+
+.marketing-launch-form label {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.marketing-launch-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
+}
+
+.marketing-launch-row input {
+  width: 100%;
+  min-height: 46px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  padding: 0 16px;
+  color: var(--fg-strong);
+  background: color-mix(in srgb, var(--panel-sunken) 76%, transparent);
+  font: inherit;
+  outline: none;
+  transition:
+    border-color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+.marketing-launch-row input::placeholder {
+  color: var(--fg-subtle);
+}
+
+.marketing-launch-row input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+.marketing-launch-success {
+  margin: 0;
+  color: #bfe6d9;
+  font-size: 13px;
+  font-weight: 700;
 }
 
 .marketing-band {
@@ -3286,27 +3371,13 @@ button:disabled {
   margin-top: 24px;
 }
 
-.marketing-access-path {
-  position: relative;
-  z-index: 2;
+.marketing-supported-tools {
   display: grid;
-  align-content: center;
-  min-height: 340px;
-  padding-block: clamp(4px, 1.5vw, 10px);
-  border-top: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  gap: 12px;
+  margin-top: 28px;
 }
 
-.marketing-access-path-head {
-  display: grid;
-  gap: 10px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
-}
-
-.marketing-access-path-head span,
-.marketing-access-step > span,
-.marketing-access-proof span {
+.marketing-supported-tools span {
   color: var(--accent-ink);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -3315,89 +3386,58 @@ button:disabled {
   text-transform: uppercase;
 }
 
-.marketing-access-path-head strong {
-  max-width: 420px;
-  color: var(--fg-strong);
-  font-family: var(--font-serif);
-  font-size: clamp(1.55rem, 2.8vw, 2.55rem);
-  font-weight: 500;
-  line-height: 0.98;
-}
-
-.marketing-access-steps {
-  display: grid;
+.marketing-supported-tools ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.marketing-access-step {
-  --access-tone: var(--accent);
-  position: relative;
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
-  gap: 16px;
-  padding: 16px 0 17px;
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
-}
-
-.marketing-access-step::before {
-  position: absolute;
-  top: 17px;
-  bottom: 17px;
-  left: 42px;
-  width: 2px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--access-tone) 82%, #fff), transparent);
-  content: "";
-}
-
-.marketing-access-step[data-tone="connect"] {
-  --access-tone: var(--gold);
-}
-
-.marketing-access-step[data-tone="signal"] {
-  --access-tone: #b98cff;
-}
-
-.marketing-access-step[data-tone="price"] {
-  --access-tone: var(--slate);
-}
-
-.marketing-access-step > span {
-  color: color-mix(in srgb, var(--access-tone) 82%, #fff);
-}
-
-.marketing-access-step h3 {
-  margin: 0;
-  color: var(--fg-strong);
-  font-size: 17px;
-  line-height: 1.15;
-}
-
-.marketing-access-step p {
-  margin: 7px 0 0;
-  color: var(--fg-muted);
-  font-size: 13px;
-  line-height: 1.48;
-}
-
-.marketing-access-proof {
-  display: grid;
-  grid-template-columns: 108px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-  padding-top: 18px;
-}
-
-.marketing-access-proof span {
-  color: var(--gold);
-}
-
-.marketing-access-proof strong {
+.marketing-supported-tools li {
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  border-radius: var(--radius-full);
   color: var(--fg);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.marketing-request-tool {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 18px;
+  align-content: center;
+  padding: clamp(20px, 2.4vw, 28px);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--bg) 64%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.marketing-request-tool-head {
+  display: grid;
+  gap: 10px;
+}
+
+.marketing-request-tool-head span {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.marketing-request-tool-head h3 {
+  margin: 0;
+  max-width: 420px;
+  color: var(--fg-strong);
+  font-family: var(--font-serif);
+  font-size: clamp(1.4rem, 2.4vw, 2rem);
+  font-weight: 500;
+  line-height: 1;
 }
 
 .marketing-footer {
@@ -3647,6 +3687,7 @@ button:disabled {
 @media (max-width: 1120px) {
   .marketing-hero-grid,
   .marketing-loop-grid,
+  .marketing-launch-grid,
   .marketing-price-card {
     grid-template-columns: 1fr;
   }
@@ -3833,7 +3874,11 @@ button:disabled {
     min-height: 0;
   }
 
-  .cobrain-app {
+  .marketing-launch-row {
+    grid-template-columns: 1fr;
+  }
+
+  .connectai-app {
     grid-template-columns: 78px minmax(0, 1fr);
   }
 
@@ -3978,6 +4023,7 @@ button:disabled {
 
   .marketing-hero-copy > p,
   .marketing-section-head p,
+  .marketing-launch-copy p,
   .marketing-price-card p {
     font-size: 15px;
   }

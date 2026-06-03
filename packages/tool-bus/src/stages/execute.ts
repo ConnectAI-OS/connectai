@@ -1,14 +1,14 @@
 // withToolExecution: innermost stage of the dispatch pipeline.
 //
 // Lifted from Stafr's dispatch/tool-execute.ts, re-keyed. Resolves the
-// registry `execute` body and runs it with the cobrain ToolExecuteContext
+// registry `execute` body and runs it with the connectai ToolExecuteContext
 // (runCtx, workspaceId, proposedActionId, toolCallId,
 // approvedByProposedActionId, abortSignal). A registered tool with no body
 // surfaces TOOL_NOT_YET_IMPLEMENTED; a body that throws surfaces
 // TOOL_EXECUTION_THREW (distinct from a structured AppError the body
 // returned).
 
-import { err, type AppResult } from "@cobrain/result";
+import { err, type AppResult } from "@connectai/result";
 import { getInternalToolMetadata } from "../registry.js";
 import type { ToolHandler } from "../pipeline.js";
 

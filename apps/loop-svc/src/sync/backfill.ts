@@ -12,12 +12,12 @@
 // PRIVACY: backfill drives M1's derive (no new durable writer). The watermark is an ISO date string.
 //
 // CHOKEPOINT: the budget gate reads only the workspace's integer budget columns via
-// @cobrain/inference checkWorkspaceBudget; no direct SDK import.
+// @connectai/inference checkWorkspaceBudget; no direct SDK import.
 
-import { type AppResult } from "@cobrain/result";
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
-import { checkWorkspaceBudget } from "@cobrain/inference";
+import { type AppResult } from "@connectai/result";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
+import { checkWorkspaceBudget } from "@connectai/inference";
 import {
   syncConnectionCore,
   type SyncConnectionEffects,

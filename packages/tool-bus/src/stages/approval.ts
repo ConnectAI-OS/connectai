@@ -18,7 +18,7 @@
 // The reserved error codes (AWAITING_APPROVAL / APPROVAL_REJECTED) are part
 // of the F7 contract and are exported here so F7 can reuse them.
 
-import { err, type AppResult } from "@cobrain/result";
+import { err, type AppResult } from "@connectai/result";
 import { getToolMetadata } from "../registry.js";
 import type { ToolHandler, ToolMiddleware } from "../pipeline.js";
 

@@ -17,8 +17,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { ok, type AppResult } from "@cobrain/result";
-import { CalendarConnector } from "@cobrain/connections";
+import { ok, type AppResult } from "@connectai/result";
+import { CalendarConnector } from "@connectai/connections";
 import type { AppContext } from "../../src/application/context.js";
 import { assertNoForbiddenDurableFields } from "../privacy/durable-write-assertion.js";
 import {
@@ -29,7 +29,7 @@ import {
 import { ingestRecords } from "../../src/application/services/ingest/ingest-records.js";
 import { fixtureThemeVector } from "../eval/fixture-brain.js";
 
-const CONTAINER_NAME = `cobrain-m6xsrc-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m6xsrc-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 59700 + Math.floor(Math.random() * 200);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
@@ -46,8 +46,8 @@ const RAW_GMAIL_BODY =
   "Hi team, confirming the budget for the renewal is approved at the agreed figure.";
 const RAW_GMAIL_SUBJECT = "Re: Initech renewal budget";
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let workspaceId: string;
 let connectionId: string;
 let routeAndAnswer: typeof import("../../src/application/services/query/router.js").routeAndAnswer;
@@ -144,7 +144,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 
@@ -167,7 +167,7 @@ beforeAll(async () => {
     Promise.resolve(fixtureThemeVector("vendor_contract")),
   );
 
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();
@@ -211,7 +211,7 @@ beforeAll(async () => {
   // ---- INGEST: one Calendar event (via the connector + the real synthesize) + one
   // Gmail thread (a derived LakeRecord), both into ws-acme, through ingestRecords.
   const { buildBrainSinks } = await import("../../src/application/services/ingest/brain-sinks.js");
-  const { embed: _embed } = await import("@cobrain/inference");
+  const { embed: _embed } = await import("@connectai/inference");
   void _embed;
 
   // Deterministic embed: theme vendor_contract for every chunk so the dense leg

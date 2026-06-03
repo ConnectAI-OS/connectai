@@ -5,7 +5,7 @@
 // query carries no fields. The handler reads the workspace's ProviderConnection
 // rows and maps them to the minimal, privacy-safe { provider, status } shape.
 //
-// TENANCY (SR-2 default-deny): the @cobrain/database $extends backstop REJECTS a
+// TENANCY (SR-2 default-deny): the @connectai/database $extends backstop REJECTS a
 // bare findMany even inside the ALS workspace context; every query must carry an
 // explicit where that scopes every matched row to the active workspace. So this
 // passes `where: { workspaceId: req.workspaceId }` (req.workspaceId is the
@@ -17,7 +17,7 @@
 // x@y.com"), so it is DELIBERATELY excluded from the select and the payload. No
 // mailbox address, no display name, ever crosses to the SPA.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import type {
   GetConnectionsSchema,

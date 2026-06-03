@@ -3,7 +3,7 @@
 // before the handler runs). The route schema declares NO workspaceId param (SR-1);
 // the body carries only { decision, editedPayload? }.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import {

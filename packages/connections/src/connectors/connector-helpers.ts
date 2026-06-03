@@ -2,8 +2,8 @@
 // scope-normalization and the refresh-probe -> ACTION_REQUIRED / HEALTHY healthCheck tail that both
 // connectors' capabilities() / healthCheck() carried verbatim.
 
-import { ok, type AppResult } from "@cobrain/result";
-import type { ConnectionStatus } from "@cobrain/connectors-core";
+import { ok, type AppResult } from "@connectai/result";
+import type { ConnectionStatus } from "@connectai/connectors-core";
 
 // Normalize a granted-scopes input into a string[]. Accepts either a space-delimited string (the raw
 // OAuth `scope` claim) or an already-split readonly array. Falls back to the connector's required

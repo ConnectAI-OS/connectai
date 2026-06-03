@@ -16,7 +16,7 @@
 
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import type Stripe from "stripe";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { getStripeClient } from "../../lib/billing/stripe-client.js";
 import { getStripeWebhookSecret } from "../../lib/billing/env.js";
 import { processStripeEvent } from "../../lib/billing/webhook-handlers.js";

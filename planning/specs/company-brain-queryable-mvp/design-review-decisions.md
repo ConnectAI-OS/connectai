@@ -49,7 +49,7 @@ Roadmap/pivot/plan defer the hash chain; SR-9/ERD/TASK-4 ship it.
 **RESOLUTION: Add columns + interval-splitting.** Add `subjectEntityId` + `predicate` (+ optional object) so `factKey` is deterministic, AND specify supersession by valid-time interval-splitting (a backfilled older fact inserts between intervals, never blindly closes the current row), with a constraint/test: at most one open interval per key. Design before TASK-4/TASK-6.
 
 ### D-B3: Bi-temporal columns on entities and procedures `[P2]`
-**RESOLUTION: Add transaction-time columns.** Make `DerivedEntity` and `ProceduralRecord` genuinely bi-temporal (`ingestedAt`/`expiredAt`) so transaction-time reflection ("what did CoBrain believe last month") works for entities and procedures, not just facts.
+**RESOLUTION: Add transaction-time columns.** Make `DerivedEntity` and `ProceduralRecord` genuinely bi-temporal (`ingestedAt`/`expiredAt`) so transaction-time reflection ("what did ConnectAI believe last month") works for entities and procedures, not just facts.
 
 ### D-B4: Procedural-record currency `[P2]`
 **RESOLUTION: `isCurrent` authoritative + partial unique index.** Keep `isCurrent`, drop the redundant `supersededAt` currency source, add partial unique index `(workspaceId, procedureKey) WHERE isCurrent` for the exactly-one `lookup_policy` guarantee.

@@ -8,9 +8,9 @@
 // Optional entityType (mapped through the shared map; unmappable -> decline) and
 // factKeys scope. Scope from ctx.workspaceId, under the ALS context.
 
-import { ok, err } from "@cobrain/result";
-import { BrainStatus, type Prisma } from "@cobrain/database";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
+import { ok, err } from "@connectai/result";
+import { BrainStatus, type Prisma } from "@connectai/database";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { loadFreshness } from "../freshness.js";
 import { getQueryPrisma } from "./runtime-deps.js";
 import { mapEntityType, ENTITY_TYPE_MAP_NOTE } from "./entity-type-map.js";

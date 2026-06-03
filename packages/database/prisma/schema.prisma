@@ -1,4 +1,4 @@
-// CoBrain MVP-0 brain schema.
+// ConnectAI MVP-0 brain schema.
 // Authoritative data model: planning/ERD.md sections 4.1-4.17 (+ section 2 privacy posture).
 // Privacy posture (ERD section 2): DERIVED-DURABLE, RAW-EPHEMERAL. No durable raw provider
 // bodies. The only raw zone is EpisodeRaw, which is TTL-bounded and ages out after synthesis.
@@ -141,7 +141,7 @@ enum LearningDecision {
 // External OAuth provider the OAuth-side identity binds to (F4). A single Google OAuth client
 // covers both GMAIL and GOOGLE_CALENDAR (one consent, two scopes); the enum is per-provider so
 // the ProviderConnection unique key (workspaceId, provider) stays granular. Outlook / Meta /
-// LinkedIn / Twilio / Threads from the Stafr set are intentionally dropped: CoBrain ships Gmail
+// LinkedIn / Twilio / Threads from the Stafr set are intentionally dropped: ConnectAI ships Gmail
 // first and adds providers as additive, non-breaking enum extensions.
 enum ExternalProvider {
   GMAIL
@@ -168,7 +168,7 @@ enum ProviderAccountKind {
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
 // metadata only; the plaintext payload lives in the vault under `cred_<id>`. Trimmed from the
-// Stafr set to the providers CoBrain ships connectors for; extending it later is an additive,
+// Stafr set to the providers ConnectAI ships connectors for; extending it later is an additive,
 // non-breaking enum change.
 enum CredentialType {
   GOOGLE
@@ -897,4 +897,17 @@ model SubscriptionEvent {
 
   @@index([workspaceId])
   @@index([status])
+}
+
+// Public marketing lead-capture for "request the tools you use" (NOT brain data).
+// Deliberately NON-TENANT: there is no workspaceId because the submitter is an
+// anonymous public visitor, not an authenticated tenant. This table is OUTSIDE the
+// company-brain derived-durable zone governed by .claude/rules/database.md: it holds
+// self-submitted contact data from a public form, never provider-derived content.
+model ToolRequest {
+  id        String   @id @default(cuid())
+  tool      String
+  url       String?
+  email     String
+  createdAt DateTime @default(now())
 }

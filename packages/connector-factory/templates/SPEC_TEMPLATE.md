@@ -1,11 +1,11 @@
 # Connector Spec: <Display Name>
 
 > Fill every section. If a section is N/A, write `N/A` plus one reason. `/buildConnector` fills this
-> from research BEFORE generating code. Conforms to `@cobrain/connectors-core` (`Connector` /
+> from research BEFORE generating code. Conforms to `@connectai/connectors-core` (`Connector` /
 > `LakeRecord` / `AppResult`). No em dashes.
 
 ## 0. Contract conformance
-Conforms to `@cobrain/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
+Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
 (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text + breadcrumb
 + a single opaque `participantsHash`), never raw bodies. `read()` honors the optional `query.window`
 (`{ sinceCursor, after, before, limit }`) and returns the advanced `nextCursor` in the `ReadResult`,
@@ -39,7 +39,7 @@ persistence boundary by the ingestion orchestrator, not by the connector.
 > Merging the connector code does NOT make it functional. List every step a human must complete before a
 > first real connection can go live, with owner and lead time. Mark the connector `needs-provisioning`
 > until done.
-- One-time platform app registration (OAUTH): `<provider developer console URL; register the CoBrain
+- One-time platform app registration (OAUTH): `<provider developer console URL; register the ConnectAI
   app; obtain client_id + client_secret; configure redirect URI(s); request/justify the exact scopes;
   any app review / verification / marketplace listing required, with lead time; where the PLATFORM
   client credentials are stored (vault, NOT per-user cred_<id>)>` or `N/A` for non-OAuth.
@@ -112,4 +112,4 @@ persistence boundary by the ingestion orchestrator, not by the connector.
 
 ## 14. Open dependencies
 - `<provider gotchas; whether a NEW EpisodeKind enum member + migration is needed; whether a new
-  ReadQuery kind must be added to @cobrain/connectors-core (a human-gated contract change)>`
+  ReadQuery kind must be added to @connectai/connectors-core (a human-gated contract change)>`

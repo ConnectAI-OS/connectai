@@ -1,6 +1,6 @@
-// @cobrain/inference public barrel.
+// @connectai/inference public barrel.
 //
-// The ONLY legal entry point for model calls in cobrain is dispatchLLMCall
+// The ONLY legal entry point for model calls in connectai is dispatchLLMCall
 // (re-exported here). The repo-root eslint no-restricted-imports rule
 // confines the gateway SDK (@ai-sdk/gateway) to gateway.ts and the AI SDK
 // call helpers (`ai`) to the dispatch-llm.ts / embed.ts runners.

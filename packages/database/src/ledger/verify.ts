@@ -13,7 +13,7 @@
 // re-threaded in their original append order.
 //
 // MVP scope cut: no AuditChainWatermark, no pagination cursor, no ORPHAN /
-// synthetic-marker handling (cobrain writes one inline CONFIRMED row, never a
+// synthetic-marker handling (connectai writes one inline CONFIRMED row, never a
 // synthetic chainHash:'' marker). A simple full-walk verify is enough at MVP
 // volume (F7 spec).
 

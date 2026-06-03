@@ -13,16 +13,16 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ConnectorActPort } from "../../src/application/approval/resume.js";
 import { decideProposal } from "../../src/application/approval/decide.js";
 import { sweepExpiredProposals } from "../../src/application/approval/sweep-expired.js";
 import { enforceApprovalGate } from "../../src/application/approval/gate.js";
-import { verifyWorkspaceChain, runWithWorkspace } from "@cobrain/database";
+import { verifyWorkspaceChain, runWithWorkspace } from "@connectai/database";
 
-const CONTAINER_NAME = `cobrain-f7-api-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-f7-api-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55439;
-const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_f7_api?schema=public`;
+const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/connectai_f7_api?schema=public`;
 
 let prisma: PrismaClient;
 
@@ -120,7 +120,7 @@ function countingActPort(): ConnectorActPort & {
 beforeAll(async () => {
   sh(
     `docker run --rm -d --name ${CONTAINER_NAME} ` +
-      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cobrain_f7_api ` +
+      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=connectai_f7_api ` +
       `-p ${PG_PORT}:5432 pgvector/pgvector:pg16`,
   );
   await waitForPostgres();
@@ -135,12 +135,12 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   // Register the MVP-0 tool surface so redactToolInputForPersistence resolves
   // the action redactor in resume.ts.
-  const bus = await import("@cobrain/tool-bus");
+  const bus = await import("@connectai/tool-bus");
   bus.registerAllTools();
 });
 
@@ -446,7 +446,7 @@ describe("decideProposal under the real ALS tenant context (fs-0)", () => {
   // The existing tests call decideProposal with NO ambient workspace context,
   // which masked fs-0: the post-CAS re-reads used a bare
   // findUnique({where:{id}}). Under the live auth hook the request runs inside
-  // runWithWorkspace(workspaceId, ...), and the @cobrain/database $extends
+  // runWithWorkspace(workspaceId, ...), and the @connectai/database $extends
   // tenancy backstop throws "Tenancy violation" for any tenant-model read that
   // is not workspace-scoped. This test drives the APPROVE/EDIT path THROUGH
   // runWithWorkspace and proves no tenancy throw + a ledger row is written.

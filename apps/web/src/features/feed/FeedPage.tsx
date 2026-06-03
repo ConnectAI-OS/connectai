@@ -1,5 +1,5 @@
 /**
- * FeedPage (M5b): the take-action feed (the authed `/` landing).
+ * FeedPage (M5b): the take-action feed (the authed `/dashboard` landing).
  *
  * Fetches GET /insights?status=open + GET /proposals?status=PENDING and renders a
  * single ranked stream of cards: PENDING ProposalCards first (they need a
@@ -102,7 +102,7 @@ export default function FeedPage() {
             Nothing needs you right now
           </Typography>
           <Typography variant="body2" sx={{ color: palette.text.secondary }}>
-            CoBrain is watching your connected sources. When something needs your
+            ConnectAI is watching your connected sources. When something needs your
             attention, it will show up here.
           </Typography>
         </Paper>

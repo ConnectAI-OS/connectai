@@ -4,7 +4,7 @@
 // zod schemas that drive validation and the emitted OpenAPI spec.
 //
 // Deviation from the source: RouteOptions is trimmed to authRequired/streaming/rateLimit
-// (the FairShareEstate billing/terms/mfa flags do not exist in the cobrain MVP surface).
+// (the FairShareEstate billing/terms/mfa flags do not exist in the connectai MVP surface).
 
 import type { ZodType } from "zod";
 import type { IncomingMessage } from "node:http";
@@ -68,7 +68,7 @@ export interface ApiRequest<TSchema extends RouteSchema = RouteSchema> {
 }
 
 // -- Route options ----------------------------------------------------------
-// Trimmed to the cobrain MVP surface.
+// Trimmed to the connectai MVP surface.
 //
 // authRequired is ENFORCED (F1 auth/tenancy spine): the adapter stashes it on the Fastify
 // route `config` and the onRequest auth hook (middleware/auth.ts) reads it. Default true: a

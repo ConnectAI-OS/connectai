@@ -2,19 +2,19 @@
 set -euo pipefail
 
 # ===========================================================================
-# CoBrain local dev stack (npm run dev:stack)
+# ConnectAI local dev stack (npm run dev:stack)
 # ===========================================================================
 # One command, always-on. Boots the full local environment:
 #
 #   1. Postgres + pgvector  (cobrain-postgres :5432)
 #   2. Redis                (cobrain-redis    :6379)
 #   3. Infisical            (cobrain-infisical:8082)  + machine-identity provisioning
-#   4. Prisma generate + migrate deploy + seed  (@cobrain/database)
+#   4. Prisma generate + migrate deploy + seed  (@connectai/database)
 #   5. apps/api  (Fastify  :4000)
 #   6. apps/web  (Vite     :5173)
 #
 # IMPORTANT: the Postgres image MUST be `pgvector/pgvector:pg16`. The brain
-# schema (@cobrain/database) declares `Embedding.vector vector(1536)` and an
+# schema (@connectai/database) declares `Embedding.vector vector(1536)` and an
 # HNSW index; vanilla `postgres:16` lacks the `vector` extension and the
 # migration WILL fail with `type "vector" does not exist`. Do not swap it.
 #
@@ -147,7 +147,7 @@ load_env_if_present() {
 
 # ---------------------------------------------------------------------------
 # kill_stale_stack: free every port the stack uses by killing listeners and
-# removing any leftover cobrain-* containers from a previous (crashed) run.
+# removing any leftover connectai-* containers from a previous (crashed) run.
 # ---------------------------------------------------------------------------
 kill_stale_stack() {
   echo "==> Clearing stale processes + containers"
@@ -278,7 +278,7 @@ provision_infisical_identity() {
   local signup_resp token org_id
   signup_resp="$(curl -sf -X POST "${base_url}/api/v1/auth/admin/signup" \
     -H "Content-Type: application/json" \
-    -d "{\"email\":\"admin@cobrain.local\",\"firstName\":\"CoBrain\",\"lastName\":\"Admin\",\"password\":\"${admin_password}\",\"organizationName\":\"cobrain-dev\"}" \
+    -d "{\"email\":\"admin@cobrain.local\",\"firstName\":\"ConnectAI\",\"lastName\":\"Admin\",\"password\":\"${admin_password}\",\"organizationName\":\"connectai-dev\"}" \
     2>/dev/null || true)"
   token="$(echo "${signup_resp}" | _jv "token")"
   org_id="$(echo "${signup_resp}" | _jv "organization.id")"
@@ -292,7 +292,7 @@ provision_infisical_identity() {
   local proj_resp workspace_id
   proj_resp="$(curl -sf -X POST "${base_url}/api/v2/workspace" \
     -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
-    -d "{\"workspaceName\":\"cobrain-dev\",\"organizationId\":\"${org_id}\"}" \
+    -d "{\"workspaceName\":\"connectai-dev\",\"organizationId\":\"${org_id}\"}" \
     2>/dev/null || true)"
   workspace_id="$(echo "${proj_resp}" | _jv "workspace.id")"
   [[ -z "${workspace_id}" ]] && workspace_id="$(echo "${proj_resp}" | _jv "id")"
@@ -305,7 +305,7 @@ provision_infisical_identity() {
   local id_resp identity_id
   id_resp="$(curl -sf -X POST "${base_url}/api/v1/identities" \
     -H "Content-Type: application/json" -H "Authorization: Bearer ${token}" \
-    -d "{\"name\":\"cobrain-dev-app\",\"organizationId\":\"${org_id}\",\"role\":\"admin\"}" \
+    -d "{\"name\":\"connectai-dev-app\",\"organizationId\":\"${org_id}\",\"role\":\"admin\"}" \
     2>/dev/null || true)"
   identity_id="$(echo "${id_resp}" | _jv "identity.id")"
   [[ -z "${identity_id}" ]] && identity_id="$(echo "${id_resp}" | _jv "id")"
@@ -470,21 +470,21 @@ start_firebase_auth_emulator() {
 
 # ---------------------------------------------------------------------------
 # run_database: generate the (gitignored) Prisma client, then migrate + seed.
-# Generate runs FIRST because apps/api imports @cobrain/database, whose client
+# Generate runs FIRST because apps/api imports @connectai/database, whose client
 # lives in src/generated (not committed) and must exist locally.
 # ---------------------------------------------------------------------------
 run_database() {
-  echo "==> Generating Prisma client (@cobrain/database)"
-  npm run db:generate -w @cobrain/database
+  echo "==> Generating Prisma client (@connectai/database)"
+  npm run db:generate -w @connectai/database
   echo "==> Applying migrations (prisma migrate deploy)"
-  npm run db:migrate -w @cobrain/database
+  npm run db:migrate -w @connectai/database
   echo "==> Seeding database (lean seed)"
-  npm run db:seed -w @cobrain/database
+  npm run db:seed -w @connectai/database
   # M8-4: the demo seed is OPT-IN (default off) so the default workspace starts
   # pristine for a real connect. Enable with COBRAIN_SEED_DEMO=1.
   if [[ "${COBRAIN_SEED_DEMO:-0}" == "1" ]]; then
     echo "==> Seeding database (demo seed: brain facts + connected account + pending proposal) [COBRAIN_SEED_DEMO=1]"
-    npm run db:seed:demo -w @cobrain/database
+    npm run db:seed:demo -w @connectai/database
   else
     echo "==> Skipping demo seed (default; set COBRAIN_SEED_DEMO=1 to enable). Default workspace starts pristine."
   fi
@@ -534,7 +534,7 @@ start_stripe_mock() {
 
 start_api() {
   echo "==> Starting apps/api (Fastify :${API_PORT})"
-  API_PORT="${API_PORT}" npm run dev -w @cobrain/api &
+  API_PORT="${API_PORT}" npm run dev -w @connectai/api &
   API_PID="$!"
   local attempt=0
   until curl -sf "http://localhost:${API_PORT}/health" >/dev/null 2>&1; do
@@ -554,7 +554,7 @@ start_api() {
 
 start_web() {
   echo "==> Starting apps/web (Vite :${WEB_PORT})"
-  npm run dev -w @cobrain/web &
+  npm run dev -w @connectai/web &
   WEB_PID="$!"
   local attempt=0
   until curl -sf "http://localhost:${WEB_PORT}" >/dev/null 2>&1; do
@@ -638,7 +638,7 @@ check_ollama() {
 print_summary() {
   echo ""
   echo "  +---------------------------------------------------------------+"
-  echo "  |  CoBrain local dev stack is up                                |"
+  echo "  |  ConnectAI local dev stack is up                                |"
   echo "  +---------------------------------------------------------------+"
   echo "    api (Fastify):   http://localhost:${API_PORT}      (/health)"
   echo "    web (Vite):      http://localhost:${WEB_PORT}"
@@ -672,7 +672,7 @@ main() {
   start_infisical
 
   # Export the inference env so apps/api (and any child it spawns) inherit the
-  # provider selection. The api's @cobrain/inference chokepoint reads these.
+  # provider selection. The api's @connectai/inference chokepoint reads these.
   # Also export the hard-gated local-dev act knob + the Firebase project id (the
   # auth emulator branch in firebase-admin reads FIREBASE_PROJECT_ID).
   export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
