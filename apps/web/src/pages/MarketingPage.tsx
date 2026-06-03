@@ -6,12 +6,13 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 import darkMark from "@/assets/cobrain-mark-paper.svg";
 import lightMark from "@/assets/cobrain-mark.svg";
+import RequestToolForm from "@/features/marketing/RequestToolForm";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
 
 type MarketingTheme = "dark" | "light";
 
-const tools = ["Email", "Calendar", "Team chat", "Meeting notes", "Documents", "Customer records"];
+const tools = ["Gmail", "Google Calendar", "Slack", "Notion", "Granola"];
 const thesisCards = [
   {
     title: "Context becomes memory",
@@ -292,7 +293,7 @@ export default function MarketingPage() {
           <a href="#thesis">Thesis</a>
           <a href="#loop">Loop</a>
           <a href="#product">Product</a>
-          <a href="#pricing">Access</a>
+          <a href="#pricing">Pricing</a>
         </div>
         <div className="marketing-nav-actions">
           <button
@@ -306,7 +307,7 @@ export default function MarketingPage() {
             Open app
           </Link>
           <a className="marketing-button primary" href="#pricing">
-            Request access
+            See pricing
           </a>
         </div>
       </nav>
@@ -323,7 +324,7 @@ export default function MarketingPage() {
             </p>
             <div className="marketing-cta-row">
               <a className="marketing-button primary large" href="#pricing">
-                Request access
+                Start free trial
               </a>
               <a className="marketing-button ghost large" href="#loop">
                 See the loop
@@ -607,56 +608,31 @@ export default function MarketingPage() {
         <div className="marketing-wrap">
           <div className="marketing-price-card">
             <div className="marketing-price-content">
-              <span className="marketing-kicker">Access</span>
-              <h2>Priced like a partner in the work, not a per-seat tax.</h2>
+              <span className="marketing-kicker">Pricing</span>
+              <h2>$200 per month. Start with a 14-day free trial.</h2>
               <p>
-                CoBrain is opening a hands-on first cohort for business owners who
-                want the Brain running on real work. Packaging should follow the
-                owner-hours removed and the trust earned.
+                One price for the whole loop: connect your tools, derive your
+                company Brain, and approve the work. No per-seat tax, no setup
+                fees. Cancel anytime during the trial.
               </p>
-              <a className="marketing-button gold large" href="mailto:hello@cobrain.ai">
-                Request early access
-              </a>
+              <Link className="marketing-button gold large" to="/">
+                Start your 14-day trial
+              </Link>
+              <div className="marketing-supported-tools" aria-label="Supported tools">
+                <span>Supported today</span>
+                <ul>
+                  {tools.map((tool) => (
+                    <li key={tool}>{tool}</li>
+                  ))}
+                </ul>
+              </div>
             </div>
-            <div className="marketing-access-path" aria-label="Early access path">
-              <div className="marketing-access-path-head">
-                <span>What happens next</span>
-                <strong>Start with one owner-level loop.</strong>
+            <div className="marketing-request-tool" id="request-tools" aria-label="Request a tool">
+              <div className="marketing-request-tool-head">
+                <span>Request a tool</span>
+                <strong>Do not see the tool you use?</strong>
               </div>
-              <ol className="marketing-access-steps">
-                <li className="marketing-access-step" data-tone="scope">
-                  <span>01</span>
-                  <div>
-                    <h3>Scope the routine decision</h3>
-                    <p>Pick one follow-up, approval, handoff, or exception that still costs owner attention.</p>
-                  </div>
-                </li>
-                <li className="marketing-access-step" data-tone="connect">
-                  <span>02</span>
-                  <div>
-                    <h3>Connect the working context</h3>
-                    <p>Email, calendar, notes, and documents become the source material for the first Brain pass.</p>
-                  </div>
-                </li>
-                <li className="marketing-access-step" data-tone="signal">
-                  <span>03</span>
-                  <div>
-                    <h3>Approve the first Signal</h3>
-                    <p>You see the action, evidence, consequence, and proposed learning before anything leaves.</p>
-                  </div>
-                </li>
-                <li className="marketing-access-step" data-tone="price">
-                  <span>04</span>
-                  <div>
-                    <h3>Price from hours removed</h3>
-                    <p>The package follows real owner-hours saved, not the number of seats watching a dashboard.</p>
-                  </div>
-                </li>
-              </ol>
-              <div className="marketing-access-proof">
-                <span>First cohort</span>
-                <strong>Hands-on setup, real work, and owner approval before automation.</strong>
-              </div>
+              <RequestToolForm />
             </div>
           </div>
         </div>
@@ -675,7 +651,7 @@ export default function MarketingPage() {
             <a href="#thesis">Thesis</a>
             <a href="#loop">Loop</a>
             <a href="#product">Product</a>
-            <a href="#pricing">Access</a>
+            <a href="#pricing">Pricing</a>
           </div>
         </div>
       </footer>
