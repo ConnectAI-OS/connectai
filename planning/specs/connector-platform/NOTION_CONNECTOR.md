@@ -4,9 +4,9 @@
 
 ## 0. Contract conformance
 
-Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a ReadResult ({ records, nextCursor }) carrying the derived LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. read() honors the optional query.window (sinceCursor/after/before/limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists. Persistence maps the dotted read kind to the EpisodeKind enum.
+Conforms to @connectai/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a ReadResult ({ records, nextCursor }) carrying the derived LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. read() honors the optional query.window (sinceCursor/after/before/limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists. Persistence maps the dotted read kind to the EpisodeKind enum.
 
-A connector's job: implement the `Connector` contract from `@cobrain/connectors-core`. `read()` fetches from the provider, synthesizes derived text from the raw page content, discards the raw, and returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The connector NEVER writes durable rows. One shared pipeline persists those records (extracting facts, entities, and summaries). Privacy rules in `.claude/rules/database.md` are BINDING.
+A connector's job: implement the `Connector` contract from `@connectai/connectors-core`. `read()` fetches from the provider, synthesizes derived text from the raw page content, discards the raw, and returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The connector NEVER writes durable rows. One shared pipeline persists those records (extracting facts, entities, and summaries). Privacy rules in `.claude/rules/database.md` are BINDING.
 
 **BUILD PREREQUISITE (Gate B human-gated):** the read kind `document` is NOT yet in the shipped ReadQuery union in `packages/connectors-core/src/types.ts` (which today has only `email.thread` and `calendar.event`). Building this connector requires first adding the union arm, which is a contract change owned by the contract owner and a /buildConnector Gate B STOP condition. Therefore this connector CANNOT self-merge; it lands as a human-reviewed first-of-its-kind connector.
 
@@ -61,7 +61,7 @@ Why the API is compliant: read access is governed by an explicit user grant (the
 
 1. Redirect the owner to the authorization endpoint:
    `https://api.notion.com/v1/oauth/authorize?client_id=<CLIENT_ID>&redirect_uri=<REDIRECT_URI>&response_type=code&owner=user&state=<csrf>`.
-2. Notion shows the **page-picker**: the owner selects which pages and databases to share with the CoBrain integration (the picker only lists resources the owner has full access to; selecting a parent grants child pages). The owner can revise these grants later in Notion under Connections.
+2. Notion shows the **page-picker**: the owner selects which pages and databases to share with the ConnectAI integration (the picker only lists resources the owner has full access to; selecting a parent grants child pages). The owner can revise these grants later in Notion under Connections.
 3. Notion redirects back to `redirect_uri` with a short-lived `code`.
 4. The backend exchanges the code at the token endpoint `POST https://api.notion.com/v1/oauth/token`, authenticating with HTTP Basic auth (`base64(CLIENT_ID:CLIENT_SECRET)`), body `{ grant_type: "authorization_code", code, redirect_uri }`.
 5. Notion returns `access_token` (the bot token), `refresh_token`, `bot_id`, `workspace_id`, plus workspace metadata. The natural connection key is `bot_id` (one bot install per workspace).
@@ -73,7 +73,7 @@ Notion does **not** use Google-style per-resource OAuth scopes in the authorize 
 - **Integration capabilities**, declared on the integration in the Notion developer portal (not per-authorize-request). The capability set enforces which endpoints the token may call and what it may see. The capabilities are: Read content, Update content, Insert content, Read comments, Insert comments, and a user-information tier (one of: No user information, User information without email addresses, User information with email addresses).
 - **Shared pages and databases**: the integration can only touch pages and databases the owner has explicitly shared with it (via the OAuth page-picker or later in the Notion Connections UI). Capabilities never exceed the installing user's own permissions: if the owner loses access to a page, so does the integration.
 
-CoBrain MVP requests, for the integration:
+ConnectAI MVP requests, for the integration:
 
 - **Read content** (required for `/v1/search`, page reads, block-children reads, database/data-source queries).
 - **User information WITHOUT email addresses** (required to resolve `created_by` / `last_edited_by` user ids; the without-email variant is mandatory, see section 6 and 14).
@@ -148,7 +148,7 @@ DERIVED-DURABLE, RAW-EPHEMERAL. Raw page content is seen only transiently inside
 - `EntityRelation` claims and `DerivedEntity` rows: resolved projects, products, teams, and the relations among them.
 - `Summary.summaryText`: a synthesized summary of the page, never the verbatim title or body.
 - `Chunk.derivedText` plus embeddings: embeddings are vectors over derived text, never over raw page bodies or titles.
-- Durable breadcrumb on every derived row (`{ provider, externalId, permalink }`) so an agent can re-fetch the live page rather than CoBrain storing it.
+- Durable breadcrumb on every derived row (`{ provider, externalId, permalink }`) so an agent can re-fetch the live page rather than ConnectAI storing it.
 - `LakeRecord.participantsHash`: a single opaque sha256 digest over the normalized, sorted actor-set, produced by the shipped `hashParticipants()` helper (section 5), never names or emails. It is UNSALTED and global: the same handle yields the same digest within and across workspaces, so it does NOT provide cross-workspace non-correlation (section 14).
 
 ### 6.3 The email capability nuance (CALL-OUT)
@@ -252,11 +252,11 @@ Distinction that matters: **token-level** failures (`401`, capability `403`) dri
 
 ## 12. Act semantics
 
-**MVP: N/A (read-only).** Reason: `capabilities().actions` is empty (section 4); `act()` returns an `err` for any action kind. CoBrain MVP only ingests-and-derives from Notion.
+**MVP: N/A (read-only).** Reason: `capabilities().actions` is empty (section 4); `act()` returns an `err` for any action kind. ConnectAI MVP only ingests-and-derives from Notion.
 
 Post-MVP candidate actions (each added to `capabilities().actions` and handled by `act()` returning `AppResult<ActionOutcome>`, would require the Insert content / Update content capabilities, raising `tosRisk` review):
 
-- `append_block`: `PATCH /v1/blocks/{id}/children` to append derived content (for example post a synthesized summary block into a page). The appended block text is CoBrain-authored derived content, not a customer-comms send, so the action-ledger `bodySnapshot` need not be sentinel-redacted the way a comms send is; it still records only metadata plus a derived reference, never raw provider bodies (database.md section 4).
+- `append_block`: `PATCH /v1/blocks/{id}/children` to append derived content (for example post a synthesized summary block into a page). The appended block text is ConnectAI-authored derived content, not a customer-comms send, so the action-ledger `bodySnapshot` need not be sentinel-redacted the way a comms send is; it still records only metadata plus a derived reference, never raw provider bodies (database.md section 4).
 - `create_page`: `POST /v1/pages` to create a new page (for example a generated brief) under a shared parent. Same ledger posture: record action metadata and a derived reference.
 
 Either action ships only after explicit privacy-rule review, requires the corresponding capability re-consent, and stays one-tap-approval gated (the owner approves before any mutation).
@@ -288,7 +288,7 @@ Negative privacy-lint fixtures (MUST be rejected by the lint that runs over retu
 
 ## 14. Open dependencies
 
-- **Coverage = only shared pages.** Notion's model means CoBrain sees only what the owner shared with the integration (via the OAuth page-picker or later in Connections). Coverage is owner-controlled and partial by design; the product must communicate "share more pages to widen the brain" and treat empty coverage as a state, not an error (section 11).
+- **Coverage = only shared pages.** Notion's model means ConnectAI sees only what the owner shared with the integration (via the OAuth page-picker or later in Connections). Coverage is owner-controlled and partial by design; the product must communicate "share more pages to widen the brain" and treat empty coverage as a state, not an error (section 11).
 - **Search indexing lag.** `/v1/search` is eventually consistent (section 7.5). Newly shared/created pages can be briefly invisible; sync must tolerate lag, overlap sweeps, and not infer deletion from search omission.
 - **Deep-fetch cost on large pages.** A page's full text requires walking `GET /v1/blocks/{id}/children` recursively (nested toggles, child pages, synced blocks), each call against the ~3 rps budget. Large/deep pages are the dominant rate cost; the connector must page block children and pace within the bucket (section 8).
 - **Bot-token longevity.** Public-integration bot tokens are refreshable via `refresh_token` (section 3.3). The connector must persist the rotated refresh token every cycle and refresh on `401`; a failed refresh is an `ACTION_REQUIRED` re-auth.

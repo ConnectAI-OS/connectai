@@ -7,8 +7,8 @@
 // synthesize-and-discard. Nothing here writes a durable row; the raw text never leaves the connector's
 // read() iteration.
 
-import { err, ok, type AppResult } from "@cobrain/result";
-import type { ReadWindow } from "@cobrain/connectors-core";
+import { err, ok, type AppResult } from "@connectai/result";
+import type { ReadWindow } from "@connectai/connectors-core";
 import type { GranolaClient, GranolaNote } from "../granola-connector.js";
 
 const GRANOLA_API_BASE = "https://public-api.granola.ai/v1";

@@ -4,7 +4,7 @@
 // address even when the model leaks one (defense in depth). No DB, no Ollama.
 
 import { describe, expect, it } from "vitest";
-import { ok, type AppResult } from "@cobrain/result";
+import { ok, type AppResult } from "@connectai/result";
 import {
   makeOllamaCalendarSynthesize,
   precomputeCalendarSynthesisCache,

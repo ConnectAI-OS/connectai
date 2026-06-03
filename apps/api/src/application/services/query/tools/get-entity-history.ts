@@ -5,9 +5,9 @@
 // time. Each version carries valid-time + transaction-time + supersedesId +
 // provenance + citation.
 
-import { ok, err } from "@cobrain/result";
-import { type Prisma } from "@cobrain/database";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
+import { ok, err } from "@connectai/result";
+import { type Prisma } from "@connectai/database";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { loadFreshness } from "../freshness.js";
 import { getQueryPrisma } from "./runtime-deps.js";
 import { getEntityHistorySchema, QUERY_AUDIT, BRAIN_READ } from "./schemas.js";

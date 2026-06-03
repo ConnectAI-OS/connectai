@@ -102,7 +102,7 @@ export default function FeedPage() {
             Nothing needs you right now
           </Typography>
           <Typography variant="body2" sx={{ color: palette.text.secondary }}>
-            CoBrain is watching your connected sources. When something needs your
+            ConnectAI is watching your connected sources. When something needs your
             attention, it will show up here.
           </Typography>
         </Paper>

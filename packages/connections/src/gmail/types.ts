@@ -1,6 +1,6 @@
 // Local live-conversation types for the Gmail mechanics. Reshaped from the Stafr
 // communication/providers/types.ts (the `../types` the lifted search/thread imported). Trimmed to
-// the EMAIL channel surface CoBrain needs.
+// the EMAIL channel surface ConnectAI needs.
 //
 // PRIVACY (database rules section 2): the `transient*` fields are live-render-only. They are
 // synthesized fresh from a live Gmail fetch and MUST NOT be written to Prisma, logs, durable queues,

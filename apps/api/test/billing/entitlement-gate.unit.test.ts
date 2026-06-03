@@ -9,7 +9,7 @@
 //     the 401; the gate has no tenant to evaluate).
 
 import { describe, expect, it, vi } from "vitest";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { createEntitlementHook } from "../../src/middleware/entitlement.js";
 
 function prismaWith(status: string | null): PrismaClient {

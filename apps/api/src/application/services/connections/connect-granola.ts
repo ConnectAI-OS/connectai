@@ -12,16 +12,16 @@
 // active tenant. A workspace can only ever create its own rows (workspaceId is the session-bound
 // tenant, never client input, passed by the controller from req.workspaceId).
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   runWithWorkspace,
   CredentialType,
   ExternalProvider,
   ProviderAccountKind,
   type PrismaClient,
-} from "@cobrain/database";
-import { saveCredential } from "@cobrain/vault";
-import { createGranolaTransport } from "@cobrain/connections";
+} from "@connectai/database";
+import { saveCredential } from "@connectai/vault";
+import { createGranolaTransport } from "@connectai/connections";
 
 const GRANOLA_CONNECTOR_KEY = "granola";
 // One Granola account per workspace for MVP; a stable externalAccountId for the account unique key.

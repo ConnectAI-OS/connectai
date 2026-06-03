@@ -19,13 +19,13 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL \
     VITE_FIREBASE_API_KEY=$VITE_FIREBASE_API_KEY
 
 # Whole-repo copy (minus the .dockerignore exclusions) then a single npm ci.
-# apps/web has no @cobrain/* workspace deps, but npm workspaces still needs every
+# apps/web has no @connectai/* workspace deps, but npm workspaces still needs every
 # workspace manifest present to resolve the lockfile, so the simplest reliable
 # path is a full install. Multi-stage keeps the heavy build tree out of the
 # runtime image.
 COPY . .
 RUN npm ci \
-  && npm run build -w @cobrain/web
+  && npm run build -w @connectai/web
 
 # ---------------------------------------------------------------------------
 # runner: a tiny static file server for the built SPA.

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import { GmailConnector } from "../gmail-connector.js";
 import type { GmailSearchTransport } from "../../gmail/search.js";
 import type { GmailThreadTransport } from "../../gmail/thread.js";

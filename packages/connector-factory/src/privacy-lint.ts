@@ -16,7 +16,7 @@
 // silently skipping. A new durable field is a reviewed privacy-rule change (.claude/rules/database.md
 // section 3), not a connector-local override.
 
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { LakeRecord } from "@connectai/connectors-core";
 
 export interface PrivacyViolation {
   recordIndex: number;

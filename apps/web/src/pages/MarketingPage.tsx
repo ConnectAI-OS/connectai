@@ -4,8 +4,8 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-import darkMark from "@/assets/cobrain-mark-paper.svg";
-import lightMark from "@/assets/cobrain-mark.svg";
+import darkMark from "@/assets/connectai-mark-paper.svg";
+import lightMark from "@/assets/connectai-mark.svg";
 import { MarketingHero } from "@/pages/MarketingHero";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -16,15 +16,15 @@ const tools = ["Email", "Calendar", "Team chat", "Meeting notes", "Documents", "
 const thesisCards = [
   {
     title: "Context becomes memory",
-    text: "Customer notes, promises, policies, and follow-ups already live in your tools. CoBrain turns them into a Brain your business can use.",
+    text: "Customer notes, promises, policies, and follow-ups already live in your tools. ConnectAI turns them into a Brain your business can use.",
   },
   {
     title: "Every action needs proof",
-    text: "CoBrain proposes the next move with sources, rationale, and consequences. You approve, edit, reject, or snooze before anything leaves.",
+    text: "ConnectAI proposes the next move with sources, rationale, and consequences. You approve, edit, reject, or snooze before anything leaves.",
   },
   {
     title: "The business gets sharper",
-    text: "Your edits, approvals, rejections, and outcomes become reviewable Brain diffs. CoBrain improves without taking control away from you.",
+    text: "Your edits, approvals, rejections, and outcomes become reviewable Brain diffs. ConnectAI improves without taking control away from you.",
   },
 ];
 const loopLayers = [
@@ -53,7 +53,7 @@ const loopLayers = [
     title: "Propose",
     text: "Draft the action, rationale, evidence, and consequence.",
     detail:
-      "Each proposal shows what CoBrain would do, why it matters, and what happens if you approve it.",
+      "Each proposal shows what ConnectAI would do, why it matters, and what happens if you approve it.",
     facts: ["Draft", "Evidence", "Consequence"],
   },
   {
@@ -264,11 +264,11 @@ export default function MarketingPage() {
           <div className="marketing-section-head wide">
             <span className="marketing-kicker">Thesis</span>
             <h2>
-              Most businesses still run like a Roman legion. CoBrain turns them into learning loops.
+              Most businesses still run like a Roman legion. ConnectAI turns them into learning loops.
             </h2>
             <p>
               Orders move down, information moves up, and people become the
-              routing layer. CoBrain replaces that old machine with governed loops
+              routing layer. ConnectAI replaces that old machine with governed loops
               that watch the work, propose the next action, earn approval, and learn.
             </p>
           </div>
@@ -289,7 +289,7 @@ export default function MarketingPage() {
             <span className="marketing-kicker">The loop</span>
             <h2>The Brain should notice, propose, wait for approval, and learn.</h2>
             <p>
-              CoBrain watches the routine work, drafts the next step, and shows
+              ConnectAI watches the routine work, drafts the next step, and shows
               the proof before anything leaves your business.
             </p>
           </div>
@@ -360,7 +360,7 @@ export default function MarketingPage() {
               <span className="marketing-kicker">Product surface</span>
               <h2>One surface for the Signal, the decision, and the record.</h2>
               <p>
-                CoBrain does not ask you to babysit a dashboard, a learning queue,
+                ConnectAI does not ask you to babysit a dashboard, a learning queue,
                 and an audit page. One governed loop shows what it noticed, what
                 you decided, what the Brain wants to learn, and where the proof lives.
               </p>
@@ -415,7 +415,7 @@ export default function MarketingPage() {
               <span className="marketing-kicker">Access</span>
               <h2>Priced like a partner in the work, not a per-seat tax.</h2>
               <p>
-                CoBrain is opening a hands-on first cohort for business owners who
+                ConnectAI is opening a hands-on first cohort for business owners who
                 want the Brain running on real work. Packaging should follow the
                 owner-hours removed and the trust earned.
               </p>
@@ -475,7 +475,7 @@ export default function MarketingPage() {
               Co<b>Brain</b>
             </span>
           </a>
-          <p>© 2026 CoBrain. The self-improving company OS for business owners.</p>
+          <p>© 2026 ConnectAI. The self-improving company OS for business owners.</p>
           <div>
             <a href="#thesis">Thesis</a>
             <a href="#loop">Loop</a>

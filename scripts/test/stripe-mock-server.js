@@ -5,7 +5,7 @@
  * Lifted and trimmed from crew-workforce
  * (agent-configuration-service/scripts/test/stripe-mock-server.js): the per-seat
  * topup branch and the entire Stripe Connect surface (accounts / account_links /
- * login_links / mock-stripe-connect) are dropped, because CoBrain bills ONE fixed
+ * login_links / mock-stripe-connect) are dropped, because ConnectAI bills ONE fixed
  * subscription on its own platform account (no Connect, no topups).
  *
  * Routes:
@@ -21,7 +21,7 @@
  *   - DELETE /v1/subscriptions/:id        -> returns { status: "canceled" }.
  *
  * The checkout webhook fires with a workspaceId taken from client_reference_id
- * (CoBrain's checkout sets client_reference_id = workspaceId). A 14-day trial
+ * (ConnectAI's checkout sets client_reference_id = workspaceId). A 14-day trial
  * (subscription_data[trial_period_days] > 0) yields status "trialing".
  *
  * Force-error hooks for tests:

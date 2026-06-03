@@ -1,7 +1,7 @@
 // Register wiring for the 8 REAL apps/api query-tool bodies (M2).
 //
 // The bodies live in apps/api (they need the F1-scoped prisma + the
-// embed/dispatchLLMCall chokepoints, which @cobrain/tool-bus does not depend
+// embed/dispatchLLMCall chokepoints, which @connectai/tool-bus does not depend
 // on), and are registered into the shared tool-bus registry at boot, exactly
 // like the gmail-live `answerQuestionTool` pattern.
 //
@@ -15,7 +15,7 @@
 // keyword-only path is subsumed by `semantic_search` + `query_facts` under the
 // router).
 
-import { registerToolIfAbsent, type ToolMetadata } from "@cobrain/tool-bus";
+import { registerToolIfAbsent, type ToolMetadata } from "@connectai/tool-bus";
 import { semanticSearchToolBody } from "./semantic-search.js";
 import { queryFactsToolBody } from "./query-facts.js";
 import { getEntityToolBody } from "./get-entity.js";

@@ -11,7 +11,7 @@
 // sweep enforces the hard-TTL. No body / subject / address is ever read here.
 
 import type PgBoss from "pg-boss";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { loopEntitled } from "./billing-gate.js";
 import {
   QUEUE_SYNC_TICK,

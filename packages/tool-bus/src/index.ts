@@ -1,6 +1,6 @@
-// @cobrain/tool-bus public barrel.
+// @connectai/tool-bus public barrel.
 //
-// The single legal path for every tool/query call in cobrain. Consumers:
+// The single legal path for every tool/query call in connectai. Consumers:
 //   - the query layer / loop call `dispatchToolCall` directly (single-tool
 //     intent) or hand `compileTools().aiSdkTools` to the model loop
 //     (composite intent);

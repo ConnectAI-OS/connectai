@@ -1,6 +1,6 @@
 # Connector Platform
 
-> How CoBrain connects a business's tools, and how it gets to "connect whatever you have" without a
+> How ConnectAI connects a business's tools, and how it gets to "connect whatever you have" without a
 > human writing each integration by hand. Connecting more tools is the growth engine of the company
 > brain: more connected signal, more derived intelligence, more useful proposals.
 
@@ -16,7 +16,7 @@ This spec set has three nested layers. Read them in order.
 
 ## The model (already shipped, this spec conforms to it)
 
-CoBrain already ships the unifying contract from pivot section 2.4 as `@cobrain/connectors-core`:
+ConnectAI already ships the unifying contract from pivot section 2.4 as `@connectai/connectors-core`:
 
 ```ts
 interface Connector {
@@ -69,7 +69,7 @@ A `LakeRecord` may also carry the optional M4 allowed-durable fields `lastMessag
 
 | Piece | State |
 |---|---|
-| `@cobrain/connectors-core` contract | Shipped (foundation-lift F5). This spec conforms to it; it does not change it. |
+| `@connectai/connectors-core` contract | Shipped (foundation-lift F5). This spec conforms to it; it does not change it. |
 | `packages/connector-factory` (harness + privacy lint + templates) | Built here. Typechecks clean, 11/11 tests green. |
 | `/buildConnector` skill | Defined here (`.claude/skills/buildConnector`). |
 | Slack / Granola / Notion connector code | Specced here; implementation is a factory run, not in this branch. |

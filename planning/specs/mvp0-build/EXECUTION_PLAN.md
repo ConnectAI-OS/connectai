@@ -4,9 +4,9 @@
 
 ## What this epic does
 
-Take cobrain-os from "substrate proven" to a **genuine MVP-0 product**: a founder connects Gmail (and Calendar), CoBrain derives a real company brain (embeddings, resolved entities, bi-temporal facts, summaries), answers grounded natural-language + temporal + policy queries through a typed retrieval-tool vocabulary, proactively surfaces read-only insights, and drafts the 2-action approval slice, all behind a real product UI (not curl/CLI). This is the build-out of MVP-0 as scoped in `planning/specs/company-brain-queryable-mvp/` (product.md REQs, TASKS.md TASK-2..15).
+Take cobrain-os from "substrate proven" to a **genuine MVP-0 product**: a founder connects Gmail (and Calendar), ConnectAI derives a real company brain (embeddings, resolved entities, bi-temporal facts, summaries), answers grounded natural-language + temporal + policy queries through a typed retrieval-tool vocabulary, proactively surfaces read-only insights, and drafts the 2-action approval slice, all behind a real product UI (not curl/CLI). This is the build-out of MVP-0 as scoped in `planning/specs/company-brain-queryable-mvp/` (product.md REQs, TASKS.md TASK-2..15).
 
-This is a **build-forward** epic, not a lift. The hard substrate already exists (foundation-lift F1-F7: auth/tenancy, vault, inference chokepoint, connection model + Gmail/Calendar OAuth, connectors-core, tool/query bus, approval gate + hashed ledger) and a **live gmail-live spike** (branch `stage/gmail-live`) already proved the end-to-end path live (connect -> read -> ingest derived facts -> `/query` with citations -> approve -> real send). Each milestone productionizes and deepens that proven path; we build forward on cobrain's own code, not from reference repos.
+This is a **build-forward** epic, not a lift. The hard substrate already exists (foundation-lift F1-F7: auth/tenancy, vault, inference chokepoint, connection model + Gmail/Calendar OAuth, connectors-core, tool/query bus, approval gate + hashed ledger) and a **live gmail-live spike** (branch `stage/gmail-live`) already proved the end-to-end path live (connect -> read -> ingest derived facts -> `/query` with citations -> approve -> real send). Each milestone productionizes and deepens that proven path; we build forward on connectai's own code, not from reference repos.
 
 ## Baseline and the gmail-live spike
 
@@ -57,11 +57,11 @@ M1 synthesis pipeline ────┼─> M3 ingestion orchestration + schedulin
 - **prism-mcp** is unreachable; skip its session load/save steps.
 - **Docker / ports:** validation may run `dev:stack` and throwaway `pgvector/pgvector:pg16` containers; always tear them down (`docker rm -f`) and free ports (4000/5173/9099/5432/6379/8082). An unrelated `serena-cobrain-os` container is fine.
 - **Ollama:** the embeddings work (M1) and local query (M2) need a running Ollama with the chosen text + embedding models pulled; the implementer brief names them. If Ollama is unreachable the inference chokepoint returns `ERROR_LLM_PROVIDER_UNREACHABLE` (fail-closed) - that is expected, not a bug.
-- **Generated Prisma client** (`packages/database/src/generated/prisma`) is gitignored; run `npm run db:generate -w @cobrain/database` after install before any api/web/loop typecheck.
+- **Generated Prisma client** (`packages/database/src/generated/prisma`) is gitignored; run `npm run db:generate -w @connectai/database` after install before any api/web/loop typecheck.
 - **HNSW migration drift:** `prisma migrate dev` re-emits `DROP INDEX ..._hnsw`; the self-healing `prisma/manual-indexes.sql` reasserted by `db:migrate` is the established fix - any new vector index follows that pattern, not a raw migration.
 
 ## Validation expectations (every milestone)
-`npm install` clean; `npm run db:generate -w @cobrain/database`; `npx turbo run typecheck` + `lint` + `build` green across workspaces; the milestone's own acceptance criteria proven with real command output (migrations on pgvector, real Ollama embed/generate calls, live OAuth/API calls where applicable, the tenancy suite still green, a privacy assertion that no forbidden field reached a durable row); no leftover containers/processes.
+`npm install` clean; `npm run db:generate -w @connectai/database`; `npx turbo run typecheck` + `lint` + `build` green across workspaces; the milestone's own acceptance criteria proven with real command output (migrations on pgvector, real Ollama embed/generate calls, live OAuth/API calls where applicable, the tenancy suite still green, a privacy assertion that no forbidden field reached a durable row); no leftover containers/processes.
 
 ## Reference index (for implementers)
 - **MVP-0 spec (the authority):** `planning/specs/company-brain-queryable-mvp/{product,engineering,TASKS,INGESTION,retrieval-tools-and-eval,insights-and-queries,design-brief,design-review-decisions,security-review}.md`.

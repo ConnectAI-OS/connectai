@@ -1,4 +1,4 @@
-// F6 acceptance tests for @cobrain/tool-bus.
+// F6 acceptance tests for @connectai/tool-bus.
 //
 // Covers:
 //  (a) a zod-typed tool dispatches through the full stage order and returns
@@ -42,7 +42,7 @@ import {
   type MutableRunContext,
   type ToolCallEnvelope,
 } from "../src/index.js";
-import { ok, err } from "@cobrain/result";
+import { ok, err } from "@connectai/result";
 
 const WS = "ws-acme";
 

@@ -2,18 +2,18 @@
 
 ## Source Context
 
-This document captures the canonical CoBrain design direction for `cobrain-os`.
+This document captures the canonical ConnectAI design direction for `cobrain-os`.
 It consolidates:
 
 - The root product and planning docs in this repository.
-- The downloaded CoBrain Design System at `/home/sebastian/Downloads/CoBrain Design System (2)`.
+- The downloaded ConnectAI Design System at `/home/sebastian/Downloads/ConnectAI Design System (2)`.
 - The design interview decisions from June 1, 2026.
 
-Where this document differs from older Stafr or early CoBrain UI kit language, this document wins for future product design.
+Where this document differs from older Stafr or early ConnectAI UI kit language, this document wins for future product design.
 
 ## Design Register
 
-CoBrain has two related registers:
+ConnectAI has two related registers:
 
 1. **Product app:** design serves the work. It should feel precise, calm, dense where useful, and trustworthy under repeated daily use.
 2. **Brand and marketing:** design carries the thesis. It can use more editorial pacing, warmer paper surfaces, and more dramatic dark sections when explaining the company brain and learning layer.
@@ -22,7 +22,7 @@ The product app is the primary register for implementation in `apps/web`.
 
 ## Core Identity
 
-CoBrain is warm editorial paper meets a precise instrument. The product direction now leads with **Atelier Dark** as the default identity and supports **Quiet Instrument Light** as a polished work mode.
+ConnectAI is warm editorial paper meets a precise instrument. The product direction now leads with **Atelier Dark** as the default identity and supports **Quiet Instrument Light** as a polished work mode.
 
 ### Default Product Theme: Atelier Dark
 
@@ -81,7 +81,7 @@ Editorial paper values:
 
 ## Typography
 
-Use the CoBrain font system:
+Use the ConnectAI font system:
 
 - **Newsreader:** editorial display and brand moments.
 - **Geist:** product UI, body copy, labels, buttons, navigation, dense surfaces.
@@ -110,11 +110,11 @@ Rules:
 
 ## Logo and Iconography
 
-Use the CoBrain loop mark from the design system:
+Use the ConnectAI loop mark from the design system:
 
-- `cobrain-mark.svg` on paper and light surfaces.
-- `cobrain-mark-paper.svg` on dark atelier.
-- `cobrain-mark-mono.svg` when the mark must inherit `currentColor`.
+- `connectai-mark.svg` on paper and light surfaces.
+- `connectai-mark-paper.svg` on dark atelier.
+- `connectai-mark-mono.svg` when the mark must inherit `currentColor`.
 
 The loop mark is the brand asset, not a generic icon. Do not replace it with a Lucide brain icon.
 
@@ -145,19 +145,19 @@ Settings and account controls can live at the bottom of the sidebar or in a prof
 
 ### Global Ask
 
-Ask CoBrain is a persistent global input in the shell, not a sidebar destination. It should be available from every surface and can open into a command/search style panel. It answers from the company brain with grounding, citations, freshness, and coverage.
+Ask ConnectAI is a persistent global input in the shell, not a sidebar destination. It should be available from every surface and can open into a command/search style panel. It answers from the company brain with grounding, citations, freshness, and coverage.
 
 ## Surfaces
 
 ### Signals
 
-Signals replaces the older "take-action feed" language. It is the daily decision surface where users accept, edit, reject, snooze, or batch-review CoBrain's proposed external actions.
+Signals replaces the older "take-action feed" language. It is the daily decision surface where users accept, edit, reject, snooze, or batch-review ConnectAI's proposed external actions.
 
 Signals is not an infinite scrolling feed. It is a focused review console:
 
 - One primary signal in focus.
 - Evidence and rationale visible without excessive scrolling.
-- Clear statement of what CoBrain noticed.
+- Clear statement of what ConnectAI noticed.
 - Clear proposed action, drafted in the owner's voice.
 - Confidence and risk state visible.
 - Source breadcrumbs available.
@@ -170,23 +170,23 @@ Signals should not announce every learning event. After an edit and approval, it
 
 ### Brain
 
-Brain is the durable asset surface. It defaults to what CoBrain knows, not a review queue.
+Brain is the durable asset surface. It defaults to what ConnectAI knows, not a review queue.
 
 Brain contains:
 
 - **Voice:** how the owner writes, with examples and provenance.
 - **Policies:** rules the business runs by, editable and owner-approved.
 - **Entities:** people, companies, accounts, deals, and relationships.
-- **Playbooks:** repeatable patterns CoBrain has learned.
+- **Playbooks:** repeatable patterns ConnectAI has learned.
 - **Learning review:** proposed brain/context mutations that the owner accepts or denies.
 
 Every accepted item is versioned, diffable, and revertible. Brain should make the product feel trustworthy because it is legible and controllable.
 
 The core delight pattern in Brain is the **learning diff**:
 
-- What CoBrain previously believed or drafted.
+- What ConnectAI previously believed or drafted.
 - What changed because of the owner's edit, approval, rejection, or outcome.
-- Why CoBrain is proposing the update.
+- Why ConnectAI is proposing the update.
 - What future behavior this affects.
 - Accept and deny controls.
 
@@ -200,7 +200,7 @@ Each connection state needs one clear action:
 
 - Connected, with last synced time.
 - Action required, with the reason and the single reconnection action.
-- Not connected, with why CoBrain suggests connecting it.
+- Not connected, with why ConnectAI suggests connecting it.
 
 Connection-gap signals can originate from the learning loop, but the resolution belongs in Connections.
 
@@ -227,7 +227,7 @@ Key requirements:
 
 - Connect Gmail first.
 - Connect Calendar next when relevant.
-- Show that CoBrain is deriving the company brain from connected sources.
+- Show that ConnectAI is deriving the company brain from connected sources.
 - Do not over-explain internal architecture.
 - Emphasize that nothing sends or changes without approval.
 
@@ -379,7 +379,7 @@ Dark mode must not use low-contrast gray text on charcoal. Muted text still need
 
 ## Implementation Notes
 
-The current `apps/web` substrate uses MUI plus Tailwind and an older early palette with Inter. Future implementation should migrate to the CoBrain token system:
+The current `apps/web` substrate uses MUI plus Tailwind and an older early palette with Inter. Future implementation should migrate to the ConnectAI token system:
 
 - Replace Inter with Geist for UI.
 - Add Newsreader for editorial display moments.

@@ -19,8 +19,8 @@
 // synthesize-and-discard, and participantHandles (cleartext Notion user IDS) for hashing. Nothing here
 // writes a durable row; the raw text never leaves the connector's read() iteration.
 
-import { err, ok, type AppResult } from "@cobrain/result";
-import type { ReadWindow } from "@cobrain/connectors-core";
+import { err, ok, type AppResult } from "@connectai/result";
+import type { ReadWindow } from "@connectai/connectors-core";
 import type { NotionClient, NotionPage } from "../notion-connector.js";
 
 const NOTION_API_BASE = "https://api.notion.com";

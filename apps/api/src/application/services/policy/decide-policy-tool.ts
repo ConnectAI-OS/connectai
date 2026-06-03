@@ -18,7 +18,7 @@
 // No em dashes (CLAUDE.md).
 
 import { z } from "zod";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { getQueryPrisma } from "../query/tools/runtime-deps.js";
 import { decidePolicy, type PolicyDecision } from "./decide-policy.js";
 

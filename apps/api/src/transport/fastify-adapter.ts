@@ -1,4 +1,4 @@
-// Fastify adapter (NEW in cobrain): re-homes the validation + response-mapping logic
+// Fastify adapter (NEW in connectai): re-homes the validation + response-mapping logic
 // from FairShareEstate functions/src/transport/rest/router.ts (lines 156-217) onto
 // Fastify routes. Single source of typing truth = the defineRoute zod schemas, so we
 // deliberately do NOT use fastify-type-provider-zod.

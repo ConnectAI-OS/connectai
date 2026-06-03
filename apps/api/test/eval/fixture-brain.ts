@@ -26,7 +26,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { EMBEDDING_DIM, type PrismaClient } from "@cobrain/database";
+import { EMBEDDING_DIM, type PrismaClient } from "@connectai/database";
 
 export const FIXTURE_EMBED_MODEL = "mxbai-embed-large";
 

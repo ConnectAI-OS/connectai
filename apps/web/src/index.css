@@ -150,7 +150,7 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.cobrain-app {
+.connectai-app {
   display: grid;
   grid-template-columns: 268px minmax(0, 1fr);
   height: 100vh;
@@ -3191,7 +3191,7 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 
-  .cobrain-app {
+  .connectai-app {
     grid-template-columns: 78px minmax(0, 1fr);
   }
 

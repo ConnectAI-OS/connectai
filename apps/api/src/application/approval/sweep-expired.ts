@@ -18,7 +18,7 @@
 import {
   type PrismaClient,
   ProposedActionState,
-} from "@cobrain/database";
+} from "@connectai/database";
 import {
   APPROVAL_TTL_MS,
   SWEEP_EXPIRED_LOCK_KEY,

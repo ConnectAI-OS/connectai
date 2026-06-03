@@ -24,15 +24,15 @@ import { randomUUID } from "node:crypto";
 import { seedBrain, embedQueryForSeed, type SeededBrain } from "../fixtures/brain-seed.js";
 import type { AppContext } from "../../src/application/context.js";
 
-const CONTAINER_NAME = `cobrain-m2router-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m2router-pg-${randomUUID().slice(0, 8)}`;
 // Randomized high port so a lingering `--rm` container from a prior run (whose
 // docker stop has not fully released a fixed port yet) cannot collide in the
 // shared singleFork process.
 const PG_PORT = 56000 + Math.floor(Math.random() * 1500);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let routeAndAnswer: typeof import("../../src/application/services/query/router.js").routeAndAnswer;
 let routerDeps: import("../../src/application/services/query/router.js").RouterDeps;
 let seeded: SeededBrain;
@@ -83,7 +83,7 @@ beforeAll(async () => {
   // Build a FACTORY client bound to THIS throwaway DB (cf-1: never depend on the
   // process-wide singleton's DATABASE_URL, which other test files in the shared
   // singleFork process may have bound elsewhere). Seed via it.
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
   seeded = await seedBrain(prisma);
@@ -95,7 +95,7 @@ beforeAll(async () => {
   deps.__setQueryPrismaForTests(prisma);
   deps.__setQueryEmbedderForTests((_ws, query) => Promise.resolve(embedQueryForSeed(query)));
 
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();

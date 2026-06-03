@@ -1,6 +1,6 @@
 // Minimal, typed model-toolset adapter.
 //
-// cobrain's inference chokepoint (@cobrain/inference) is request/response
+// connectai's inference chokepoint (@connectai/inference) is request/response
 // (generateText through the Vercel AI Gateway), not an AI-SDK `streamText`
 // loop, so the bus does NOT depend on the `ai` package. Instead it defines
 // this minimal `ToolSet` / `CompiledTool` shape: the exact surface a model

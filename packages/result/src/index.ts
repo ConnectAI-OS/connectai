@@ -1,5 +1,5 @@
-// @cobrain/result: the canonical structured-outcome type shared across
-// cobrain apps and packages. AppResult is the application-layer outcome
+// @connectai/result: the canonical structured-outcome type shared across
+// connectai apps and packages. AppResult is the application-layer outcome
 // type; AppError its failure shape. Extracted from the (previously
 // duplicated) apps/api/src/application/result.ts and
 // packages/inference/src/result.ts so there is one definition.

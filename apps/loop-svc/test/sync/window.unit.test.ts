@@ -14,7 +14,7 @@ import {
   listGmailHistoryDelta,
   buildGmailConversationSearchQuery,
   type GmailSearchTransport,
-} from "@cobrain/connections";
+} from "@connectai/connections";
 
 const NOW = new Date("2026-06-02T12:00:00Z");
 

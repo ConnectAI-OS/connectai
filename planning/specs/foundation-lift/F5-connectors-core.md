@@ -6,7 +6,7 @@ Define the single `Connector` contract that the loop calls regardless of mechani
 
 Concretely:
 
-- Create `packages/connectors-core` (`@cobrain/connectors-core`): the `Connector` interface (`capabilities()` / `read()` / `act()` / `healthCheck()`), the supporting types (`CapabilityDescriptor`, `LakeRecord`, `ActionOutcome`, `ConnectionStatus`), and a real runtime registry mapping `connector-id -> Connector instance` (register / get / list). This is the unifying contract from pivot doc §2.4. Stafr has no equivalent; its `CommunicationProviderAdapter` is messaging-shaped (conversations / messages / replies), and its `registry.ts` is only a static capability map. So connectors-core is build-with-pattern, not a lift.
+- Create `packages/connectors-core` (`@connectai/connectors-core`): the `Connector` interface (`capabilities()` / `read()` / `act()` / `healthCheck()`), the supporting types (`CapabilityDescriptor`, `LakeRecord`, `ActionOutcome`, `ConnectionStatus`), and a real runtime registry mapping `connector-id -> Connector instance` (register / get / list). This is the unifying contract from pivot doc §2.4. Stafr has no equivalent; its `CommunicationProviderAdapter` is messaging-shaped (conversations / messages / replies), and its `registry.ts` is only a static capability map. So connectors-core is build-with-pattern, not a lift.
 - In `packages/connections` (the F4 home of Gmail OAuth + pure mechanics), reshape the Stafr Gmail `adapter.ts` into a `GmailConnector` that satisfies `Connector`: `read()` = search + thread with raw bodies stripped (D4); `act()` = send; `healthCheck()` = token-refresh probe that returns `ACTION_REQUIRED` on failure; `capabilities()` = static descriptor derived from the granted scopes. Add a `CalendarConnector` (list events / create event) on the same shape.
 - Keep the Stafr DI shape (repository + transport injected) for testability; `server-adapters.ts` is the reference pattern for assembling a live connector against vault + db + fetch.
 
@@ -36,10 +36,10 @@ All Stafr paths are read-only reference under `/home/thor/repos/crew-workforce/a
 | `src/lib/communication/providers/gmail/scopes.ts` | `GMAIL_OMNICHANNEL_SCOPES`, `hasRequiredGmailOmnichannelScopes`, `normalizeOAuthScopes` | Lift (likely landed in F4). Drive `capabilities()` and `healthCheck()`'s "scopes sufficient?" check from this. |
 | `src/lib/communication/providers/gmail/index.ts` | barrel re-export | Pattern only; rebuild the connections barrel to export `GmailConnector` / `CalendarConnector`. |
 | `src/lib/communication/providers/registry.ts` | `getCommunicationProviderCapability`, static `COMMUNICATION_PROVIDER_CAPABILITIES` | Anti-pattern reference: Stafr's "registry" is a static capability map, **not** an instance registry. Build a real one in connectors-core. |
-| `src/lib/communication/providers/server-adapters.ts` (650+ LOC) | `getServerCommunicationProviderAdapter`, `getGmailAccessToken`, `readEmailSecret`, `resolveProviderAccount`, `gmail*Transport`, `sendGmailViaDispatch`, `refreshGmailAccessToken` use | Reference for live assembly: vault read (`cred_<id>`) -> refresh -> account resolve (status `READY`) -> wire transports -> `send`. Reuse this pattern in the cobrain live-connector factory. |
-| `src/lib/api/result.ts` | `AppResult<T>`, `ok`, `err`, `AppError` | Do **not** lift. cobrain already has the equivalent at `apps/api/src/application/result.ts`. Align (see Target files: connectors-core re-exports / depends on a shared result type). |
+| `src/lib/communication/providers/server-adapters.ts` (650+ LOC) | `getServerCommunicationProviderAdapter`, `getGmailAccessToken`, `readEmailSecret`, `resolveProviderAccount`, `gmail*Transport`, `sendGmailViaDispatch`, `refreshGmailAccessToken` use | Reference for live assembly: vault read (`cred_<id>`) -> refresh -> account resolve (status `READY`) -> wire transports -> `send`. Reuse this pattern in the connectai live-connector factory. |
+| `src/lib/api/result.ts` | `AppResult<T>`, `ok`, `err`, `AppError` | Do **not** lift. connectai already has the equivalent at `apps/api/src/application/result.ts`. Align (see Target files: connectors-core re-exports / depends on a shared result type). |
 
-## Target files in cobrain
+## Target files in connectai
 
 (table)
 
@@ -47,7 +47,7 @@ Paths under `/home/thor/repos/cobrain-os/.worktrees/foundation-lift/`.
 
 | Target path | Contents |
 |---|---|
-| `packages/connectors-core/package.json` | `@cobrain/connectors-core`, `"type": "module"`, `main` / `types` -> `src/index.ts`, `exports`, `typecheck` script. Mirror `packages/database/package.json` conventions. |
+| `packages/connectors-core/package.json` | `@connectai/connectors-core`, `"type": "module"`, `main` / `types` -> `src/index.ts`, `exports`, `typecheck` script. Mirror `packages/database/package.json` conventions. |
 | `packages/connectors-core/tsconfig.json` | Extend the repo base tsconfig (mirror `packages/database/tsconfig.json`). |
 | `packages/connectors-core/src/result.ts` | `AppResult<T>` / `ok` / `err` / `AppError`. Either re-export from a shared location or define the same shape verbatim as `apps/api/src/application/result.ts` so api + connectors agree. Prefer one canonical definition; do not fork the type. |
 | `packages/connectors-core/src/types.ts` | `Connector` interface; `CapabilityDescriptor`; `LakeRecord`; `ActionOutcome`; `ConnectionStatus`; query / action input types. See Implementation steps for shapes. |
@@ -56,7 +56,7 @@ Paths under `/home/thor/repos/cobrain-os/.worktrees/foundation-lift/`.
 | `packages/connections/src/connectors/gmail-connector.ts` | `GmailConnector implements Connector`, DI constructor `{ repository, searchTransport, threadTransport, send }`. `read()`, `act()`, `healthCheck()`, `capabilities()`. |
 | `packages/connections/src/connectors/calendar-connector.ts` | `CalendarConnector implements Connector`. `read()` = list events; `act()` = create event; `healthCheck()` = refresh probe; `capabilities()` = Calendar scope descriptor. Same DI shape. |
 | `packages/connections/src/connectors/calendar/transport.ts` | Google Calendar `events.list` / `events.insert` fetch transport (new; the Calendar analogue of Stafr's `gmail*Transport`). |
-| `packages/connections/src/connectors/server-connectors.ts` | Live factory (cobrain analogue of `server-adapters.ts`): resolve account -> vault read `cred_<id>` -> refresh -> build transports -> return a wired `Connector`; register Gmail + Calendar into the registry by `connector-id`. |
+| `packages/connections/src/connectors/server-connectors.ts` | Live factory (connectai analogue of `server-adapters.ts`): resolve account -> vault read `cred_<id>` -> refresh -> build transports -> return a wired `Connector`; register Gmail + Calendar into the registry by `connector-id`. |
 | `packages/connections/src/index.ts` | Re-export `GmailConnector`, `CalendarConnector`, and the server-connector factory. |
 | `packages/connectors-core/__tests__/registry.test.ts` | Registry register / get / list. |
 | `packages/connections/src/connectors/__tests__/gmail-connector.test.ts` | DI-mocked transport + repository: `read()` drops raw bodies; `act()` sends; `healthCheck()` flips expired-token -> `ACTION_REQUIRED`. |
@@ -107,7 +107,7 @@ Paths under `/home/thor/repos/cobrain-os/.worktrees/foundation-lift/`.
 
 2. **Build the registry (`connectors-core/src/registry.ts`).** A `Map<string, Connector>`: `register(id, connector)`, `get(id)`, `list()`. This is the per-workspace connection registry resolution point from §2.4 (the loop calls `read`/`act` against the registry; adding a tool is a registry entry, not a loop code change). Unlike Stafr's static `COMMUNICATION_PROVIDER_CAPABILITIES`, this holds live instances.
 
-3. **Align the result type.** Reuse cobrain's `AppResult` shape (`apps/api/src/application/result.ts`). Either export it from a shared spot both packages import, or define it once in `connectors-core/src/result.ts` and have `apps/api` import from there. Do not duplicate-and-diverge; the Stafr `lib/api/result.ts` is byte-identical to cobrain's already, so alignment is mechanical.
+3. **Align the result type.** Reuse connectai's `AppResult` shape (`apps/api/src/application/result.ts`). Either export it from a shared spot both packages import, or define it once in `connectors-core/src/result.ts` and have `apps/api` import from there. Do not duplicate-and-diverge; the Stafr `lib/api/result.ts` is byte-identical to connectai's already, so alignment is mechanical.
 
 4. **GmailConnector (`packages/connections/src/connectors/gmail-connector.ts`).** Reshape `adapter.ts`:
    - Constructor keeps DI: `{ repository, searchTransport, threadTransport, send }` plus a not-integrated guard (port `notIntegrated`).
@@ -124,17 +124,17 @@ Paths under `/home/thor/repos/cobrain-os/.worktrees/foundation-lift/`.
 
 6. **Live factory + registration (`server-connectors.ts`).** Port the `server-adapters.ts` assembly pattern: `resolveProviderAccount` (status must be `READY`), `readSecret('cred_' + credentialId)`, `refreshGmailAccessToken`, build the fetch transports (lift `gmailSearchTransport` / `gmailThreadTransport`; add the Calendar transport), wire the `send` fn, instantiate the connector. Register each as `registry.register('gmail', gmailConnector)` / `registry.register('google-calendar', calendarConnector)` keyed by connector-id so the loop resolves by id.
 
-7. **Barrels + package wiring.** Add `packages/connectors-core` to the workspace (it's already globbed by `packages/*`). Export everything from the two barrels. Ensure `@cobrain/connections` depends on `@cobrain/connectors-core`.
+7. **Barrels + package wiring.** Add `packages/connectors-core` to the workspace (it's already globbed by `packages/*`). Export everything from the two barrels. Ensure `@connectai/connections` depends on `@connectai/connectors-core`.
 
 8. **Tests.** connectors-core: registry behavior. connections: DI-mock the transport + repository so no network is needed: assert `read()` output contains no raw body string, `act()` calls `send` and returns `SUBMITTED`, `healthCheck()` maps a refresh failure to `ACTION_REQUIRED`. If a live Google account is available, add an opt-in integration test that does a real search + send + event-create.
 
 ## Adaptation / coupling to sever
 
 - **De-message the contract.** Stafr's adapter is shaped around conversations / messages / replies / mark-read / watch / webhooks. Collapse that to four generic methods. `markRead`, `ensureWatch`, and `handleWebhook` are **not** part of `Connector`; Gmail-watch is a webhook/notification concern handled elsewhere (later stage), not core read/act.
-- **Sever the durable raw-body leak (D4, the load-bearing change).** Stafr's `LiveConversationMessage.transientBody` / `LiveConversationSummary.transientTitle` / `transientParticipantLabels` are "live-render-only" and must never persist; cobrain goes further: `read()` returns **derived records, not transient fields**. `extractBodyFromPayload` output, subjects, snippets, sender/attendee display names and email addresses, and per-message provider ids are forbidden in durable output (binding rule §2). Only `derived` text + `{ provider, externalId, permalink }` breadcrumb + opaque `participantsHash` survive.
+- **Sever the durable raw-body leak (D4, the load-bearing change).** Stafr's `LiveConversationMessage.transientBody` / `LiveConversationSummary.transientTitle` / `transientParticipantLabels` are "live-render-only" and must never persist; connectai goes further: `read()` returns **derived records, not transient fields**. `extractBodyFromPayload` output, subjects, snippets, sender/attendee display names and email addresses, and per-message provider ids are forbidden in durable output (binding rule §2). Only `derived` text + `{ provider, externalId, permalink }` breadcrumb + opaque `participantsHash` survive.
 - **Real registry, not a static map.** Build instance register / get / list; do not lift `COMMUNICATION_PROVIDER_CAPABILITIES` as the registry.
-- **Keep DI, drop Stafr business coupling.** Retain repository + transport injection (it's what makes this testable without network). Drop the Stafr-domain coupling baked into `server-adapters.ts`: lead/contact resolution, `communicationChannelId`, `emailRecord` / `instagramRecord` lookups, `dispatchEmail`, Meta/Instagram. cobrain's `read()` query is workspace + account + filter, not lead-channel-shaped.
-- **Result type: align, don't duplicate.** Use the existing cobrain `AppResult`; do not import from Stafr.
+- **Keep DI, drop Stafr business coupling.** Retain repository + transport injection (it's what makes this testable without network). Drop the Stafr-domain coupling baked into `server-adapters.ts`: lead/contact resolution, `communicationChannelId`, `emailRecord` / `instagramRecord` lookups, `dispatchEmail`, Meta/Instagram. connectai's `read()` query is workspace + account + filter, not lead-channel-shaped.
+- **Result type: align, don't duplicate.** Use the existing connectai `AppResult`; do not import from Stafr.
 - **Vault + db boundaries (rule §5).** Credentials come from the vault by `cred_<id>`; db rows hold only the vault key + non-sensitive metadata. Connectors never read plaintext from the db and never log it.
 
 ## Acceptance criteria
@@ -147,7 +147,7 @@ Paths under `/home/thor/repos/cobrain-os/.worktrees/foundation-lift/`.
 - `CalendarConnector.act({ kind: 'calendar.event.create', ... })` creates an event and returns `ActionOutcome { status: 'SUBMITTED', externalId: eventId }`.
 - `healthCheck()` on a connector whose refresh token is expired/revoked returns `ConnectionStatus { state: 'ACTION_REQUIRED', ... }` (not `HEALTHY`, not a thrown error).
 - The registry resolves a wired connector instance by id: `registry.get('gmail')` and `registry.get('google-calendar')` return the registered instances; `list()` enumerates both.
-- `pnpm -w typecheck` (or the repo's typecheck) passes for `@cobrain/connectors-core` and `@cobrain/connections`; both connectors structurally satisfy `Connector`.
+- `pnpm -w typecheck` (or the repo's typecheck) passes for `@connectai/connectors-core` and `@connectai/connections`; both connectors structurally satisfy `Connector`.
 
 ## Review focus
 
@@ -175,7 +175,7 @@ Paths under `/home/thor/repos/cobrain-os/.worktrees/foundation-lift/`.
 > You are implementing **F5: connectors-core + Gmail/Calendar Connectors** in the cobrain-os foundation-lift worktree (`/home/thor/repos/cobrain-os/.worktrees/foundation-lift`). Read this spec (`planning/specs/foundation-lift/F5-connectors-core.md`) in full first, then read pivot §2.4 (`planning/SELF_IMPROVING_COMPANY_PIVOT.md`) and the binding privacy rule (`.claude/rules/database.md`). The Stafr reference under `/home/thor/repos/crew-workforce/agent-configuration-service/` is **read-only**: read it, never modify it.
 >
 > Build, in order:
-> 1. `packages/connectors-core` (`@cobrain/connectors-core`): `src/types.ts` (`Connector`, `CapabilityDescriptor`, `LakeRecord`, `ActionOutcome`, `ConnectionStatus`, `ReadQuery`, `ConnectorAction`), `src/registry.ts` (instance registry: `register` / `get` / `list`), `src/result.ts` (align with `apps/api/src/application/result.ts`; do not fork or import from Stafr), `src/index.ts`, `package.json` + `tsconfig.json` mirroring `packages/database`.
+> 1. `packages/connectors-core` (`@connectai/connectors-core`): `src/types.ts` (`Connector`, `CapabilityDescriptor`, `LakeRecord`, `ActionOutcome`, `ConnectionStatus`, `ReadQuery`, `ConnectorAction`), `src/registry.ts` (instance registry: `register` / `get` / `list`), `src/result.ts` (align with `apps/api/src/application/result.ts`; do not fork or import from Stafr), `src/index.ts`, `package.json` + `tsconfig.json` mirroring `packages/database`.
 > 2. In `packages/connections`: `GmailConnector` (reshape Stafr `gmail/adapter.ts` + `search.ts` + `thread.ts` + `send.ts` + `scopes.ts`) and `CalendarConnector` (net-new, Google Calendar v3 `events.list` / `events.insert`), both `implements Connector`, both keeping the Stafr DI shape (`{ repository, transports, send }`). Add a `server-connectors.ts` live factory (port the `server-adapters.ts` assembly: resolve account READY -> vault `cred_<id>` -> `refreshGmailAccessToken` -> wire transports) that registers both connectors into the registry by id (`'gmail'`, `'google-calendar'`).
 >
 > **Privacy is the hard constraint (D4 / binding rule §2):** `read()` returns derived text + `{ provider, externalId, permalink }` breadcrumb + opaque `participantsHash` only. Raw bodies, subjects, snippets, display names, email addresses, and per-message provider ids must never appear in a returned `LakeRecord` or any durable sink. The Gmail body from `extractBodyFromPayload` is synthesize-and-discard. Drop Stafr's `transient*` fields entirely.

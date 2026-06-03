@@ -39,14 +39,14 @@ import {
   __CLASSIFIER_SYSTEM_FOR_TESTS,
   type RouterDeps,
 } from "../../src/application/services/query/router.js";
-import { dispatchLLMCall } from "@cobrain/inference";
+import { dispatchLLMCall } from "@connectai/inference";
 
-const CONTAINER_NAME = `cobrain-m6eval-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m6eval-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 57000 + Math.floor(Math.random() * 1500);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let fixture: FixtureBrain;
 let goldenSet: GoldenRow[];
 
@@ -82,7 +82,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
   fixture = await seedFixtureBrain(prisma);
@@ -94,7 +94,7 @@ beforeAll(async () => {
   deps.__setQueryPrismaForTests(prisma);
   deps.__setQueryEmbedderForTests((_ws, query) => Promise.resolve(embedFixtureQuery(query)));
 
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();
@@ -159,7 +159,7 @@ describe("eval harness (the CI quality gate)", () => {
     // ForbiddenSchemaFieldError guard (FIX-3). If a regression added a model-settable
     // workspaceId/as_of to a tool's schema, this leg would catch it even if no golden
     // row referenced that key.
-    const toolbus2 = await import("@cobrain/tool-bus");
+    const toolbus2 = await import("@connectai/tool-bus");
     const toolArgKeys: Record<string, string[]> = {};
     for (const view of toolbus2.listRegisteredTools()) {
       toolArgKeys[view.name] = view.inputSchema ? Object.keys(view.inputSchema) : [];

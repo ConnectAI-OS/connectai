@@ -1,4 +1,4 @@
-// Integration: prove the @cobrain/database $extends tenancy backstop actually FIRES end to end
+// Integration: prove the @connectai/database $extends tenancy backstop actually FIRES end to end
 // (cor-0). The cross-workspace.integration.test only hits the Workspace model, which is exempt
 // (NON_TENANT_MODELS), so the backstop is never exercised there. This test drives a TENANT model
 // (User) under an ambient workspace context and asserts:
@@ -16,13 +16,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
-const CONTAINER_NAME = `cobrain-f1-backstop-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-f1-backstop-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55433; // distinct from the cross-workspace test's 55432
 const PG_PASSWORD = "postgres";
 const DB_URL = `postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let workspaceAId: string;
 let workspaceBId: string;
 
@@ -65,7 +65,7 @@ beforeAll(async () => {
   // singleton would bind whichever file's beforeAll set DATABASE_URL first, leaving the other file
   // pointed at the wrong/disconnected client. The factory client carries the same $extends tenancy
   // guard + runWithWorkspace ALS, so the backstop fires identically.
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 

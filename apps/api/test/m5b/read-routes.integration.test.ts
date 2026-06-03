@@ -23,7 +23,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 
 // Stub Firebase token verification: "token:<authSubjectId>" -> { uid }.
 vi.mock("../../src/lib/firebase-admin.js", () => ({
@@ -37,9 +37,9 @@ vi.mock("../../src/lib/firebase-admin.js", () => ({
   }),
 }));
 
-const CONTAINER_NAME = `cobrain-m5b-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m5b-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55470;
-const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_m5b?schema=public`;
+const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/connectai_m5b?schema=public`;
 const SUBJECT = "dev-owner-subject";
 
 // A forbidden raw subject / name / address that MUST NOT appear in any payload.
@@ -86,7 +86,7 @@ function assertNoRawFields(payload: string): void {
 beforeAll(async () => {
   sh(
     `docker run --rm -d --name ${CONTAINER_NAME} ` +
-      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cobrain_m5b ` +
+      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=connectai_m5b ` +
       `-p ${PG_PORT}:5432 pgvector/pgvector:pg16`,
   );
   await waitForPostgres();
@@ -97,7 +97,7 @@ beforeAll(async () => {
 
   sh(`DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`);
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   // Point the query-tool bodies (get_entity) at this throwaway DB.

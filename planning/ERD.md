@@ -1,4 +1,4 @@
-# CoBrain: Proposed Data Model / ERD
+# ConnectAI: Proposed Data Model / ERD
 
 > **Status: PROPOSED. Pre-code repo. Not yet implemented.**
 > This is a forward-looking data model derived from the target architecture, aligned to `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (especially section 2, the target architecture, and section 5, the data lake) and to the MVP-0 spec under `planning/specs/company-brain-queryable-mvp/`. It is subject to change as the loop runtime, the connector abstraction, and the ingestion pipeline are settled in build. Nothing here is a committed schema. Treat field lists as intent, not as a migration.
@@ -9,7 +9,7 @@
 
 ## 1. Scope and conventions
 
-This document models the durable assets CoBrain owns (pivot section 2): the connection registry and its credential/session references, the two-zone ingestion model (a durable canonical `Episode` plus an ephemeral raw zone), the company brain (resolved entities, versioned facts, chunk/embedding index, summaries, and the authoritative-version procedural store behind `lookup_policy`), the insight/proposal queue and its state machine, the action ledger (which also backs the MVP-0 small action proof, the approval-gated Gmail send and Calendar event), and the learning state. It deliberately does **not** model a normalized per-vendor record mirror. The source systems stay the systems of record (pivot section 2, "Do not own"); CoBrain ingests-and-derives, keeps durable derived knowledge plus breadcrumbs, and re-fetches the original live when needed.
+This document models the durable assets ConnectAI owns (pivot section 2): the connection registry and its credential/session references, the two-zone ingestion model (a durable canonical `Episode` plus an ephemeral raw zone), the company brain (resolved entities, versioned facts, chunk/embedding index, summaries, and the authoritative-version procedural store behind `lookup_policy`), the insight/proposal queue and its state machine, the action ledger (which also backs the MVP-0 small action proof, the approval-gated Gmail send and Calendar event), and the learning state. It deliberately does **not** model a normalized per-vendor record mirror. The source systems stay the systems of record (pivot section 2, "Do not own"); ConnectAI ingests-and-derives, keeps durable derived knowledge plus breadcrumbs, and re-fetches the original live when needed.
 
 Conventions used here, kept ORM-agnostic on purpose:
 
@@ -25,14 +25,14 @@ This is a data model, not an architecture doc. For the why and how of each abstr
 
 ## 2. Privacy constraints (binding on this model)
 
-> **Status: RESOLVED. Posture = DERIVED-DURABLE, RAW-EPHEMERAL (founder decision, 2026-05-29).** This resolves the previously blocking Phase-0 privacy item (engineering.md Q-4, TASK-1). CoBrain durably stores only synthesized intelligence plus breadcrumbs; raw provider bodies are transient during ingest and then dropped, and are re-fetched live when needed. The governed-raw alternative (a durable encrypted raw zone) is **not** adopted and is not modeled here.
+> **Status: RESOLVED. Posture = DERIVED-DURABLE, RAW-EPHEMERAL (founder decision, 2026-05-29).** This resolves the previously blocking Phase-0 privacy item (engineering.md Q-4, TASK-1). ConnectAI durably stores only synthesized intelligence plus breadcrumbs; raw provider bodies are transient during ingest and then dropped, and are re-fetched live when needed. The governed-raw alternative (a durable encrypted raw zone) is **not** adopted and is not modeled here.
 
 The settled posture (pivot section 5, reframe section 3, engineering.md Q-4) is **derived-durable, raw-ephemeral**, and this model encodes it:
 
 - **Never persist raw customer communication content durably.** Provider message bodies, subjects, snippets, sender or participant display names, and provider message ids do not live in any durable table. They may pass through the ephemeral raw zone transiently and must age out.
 - **Two ingestion zones: a durable canonical `Episode` and an ephemeral `EpisodeRaw`.** The `Episode` row is durable but holds only non-sensitive normalized metadata plus a breadcrumb back to the source. The raw zone (`EpisodeRaw`) is the ingestion buffer only: object storage (or in-process synthesize-and-discard) with a TTL lifecycle policy. It is not a system of record and is not queried by the loop after synthesis.
-- **The brain stores derived knowledge plus breadcrumbs.** Every durable `Episode`, `Chunk`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord` keeps a breadcrumb (`provider` + `externalId` + `permalink`) so an agent can re-fetch the original live instead of CoBrain storing it (pivot section 2.2, section 5).
-- **The grounding contract degrades honestly (dead breadcrumb).** The durable citation is the derived statement itself; the breadcrumb re-fetch of the live original is a best-effort enrichment, not a precondition. When a re-fetch 404s, returns changed content, or is throttled, the answer surfaces a "derived; source no longer available" state rather than silently failing or fabricating (engineering.md ADR-7; D-D3). CoBrain never depends on the source still existing to keep an answer grounded.
+- **The brain stores derived knowledge plus breadcrumbs.** Every durable `Episode`, `Chunk`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord` keeps a breadcrumb (`provider` + `externalId` + `permalink`) so an agent can re-fetch the original live instead of ConnectAI storing it (pivot section 2.2, section 5).
+- **The grounding contract degrades honestly (dead breadcrumb).** The durable citation is the derived statement itself; the breadcrumb re-fetch of the live original is a best-effort enrichment, not a precondition. When a re-fetch 404s, returns changed content, or is throttled, the answer surfaces a "derived; source no longer available" state rather than silently failing or fabricating (engineering.md ADR-7; D-D3). ConnectAI never depends on the source still existing to keep an answer grounded.
 - **Chunks and embeddings are derived, not raw.** A `Chunk` holds derived, synthesized text (an extracted statement, a summarized passage), never a verbatim raw provider body. Its `Embedding` is a vector over derived text.
 - **The edit channel sidesteps the privacy wall.** The high-signal learning input is the owner editing their own outbound draft (`LearningSignal.editDiff`), not stored inbound content (reframe section 3, pivot section 7).
 - **Audit body snapshots are redacted for customer comms.** `ActionLedgerEntry` records what was done and its outcome. For customer-communication sends it stores a redacted sentinel, not the real body.
@@ -244,7 +244,7 @@ The dense-retrieval vector for a chunk. One per chunk (split table so the embedd
 
 ### 4.10 DerivedEntity (resolved, durable, supersedable)
 
-A synthesized, resolved entity in the company brain: a customer, a lead, an invoice subject, a project, a person resolved across sources (e.g. a Granola speaker mapped to a Gmail correspondent) (pivot section 2.2, section 5; reframe section 3; INGESTION.md entity resolution). Resolved by deterministic keys first, then cascading resolution. Versioned by append-and-supersede, **bi-temporal** (transaction-time `ingestedAt`/`expiredAt`) so "what CoBrain believed about this entity at time T" is answerable, not just facts (D-B3). Durable derived knowledge, not raw content.
+A synthesized, resolved entity in the company brain: a customer, a lead, an invoice subject, a project, a person resolved across sources (e.g. a Granola speaker mapped to a Gmail correspondent) (pivot section 2.2, section 5; reframe section 3; INGESTION.md entity resolution). Resolved by deterministic keys first, then cascading resolution. Versioned by append-and-supersede, **bi-temporal** (transaction-time `ingestedAt`/`expiredAt`) so "what ConnectAI believed about this entity at time T" is answerable, not just facts (D-B3). Durable derived knowledge, not raw content.
 
 | Field | Type | Notes |
 |-------|------|-------|
@@ -257,7 +257,7 @@ A synthesized, resolved entity in the company brain: a customer, a lead, an invo
 | `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. Defaulted to `APPROVED` for entities (the confirmation gate applies to policy/procedural kinds, not entity resolution; engineering.md ADR-3). |
 | `supersedesId` | fk DerivedEntity? | Prior version this row replaces (supersession by deterministic key-match on `entityKey`). Null for the first version. |
 | `mergedIntoEntityId` | fk DerivedEntity? | Set when resolution merges this identity into another; the survivor's id. References to the absorbed entity re-resolve through this pointer rather than orphaning (D-B5). Null = not merged. |
-| `ingestedAt` | timestamp | Transaction-time start: when CoBrain recorded this version (D-B3). |
+| `ingestedAt` | timestamp | Transaction-time start: when ConnectAI recorded this version (D-B3). |
 | `expiredAt` | timestamp? | Transaction-time end: when this version was closed by a supersession. Null = current row. |
 | `breadcrumb` | json | `{ provider, externalId, permalink }` to re-fetch live (pivot section 2.2). |
 | `createdAt` | timestamp | When this version was written (typically equals `ingestedAt`). |
@@ -280,7 +280,7 @@ The atomic unit of the company brain: a voice cue, a policy ("never discount ove
 | `confidence` | float | Model confidence in the fact (0 to 1). |
 | `validFrom` | timestamp | Valid-time start: when the fact became true in the world (engineering.md ADR-3). |
 | `validTo` | timestamp? | Valid-time end: when it stopped being true. Null = still valid. |
-| `ingestedAt` | timestamp | Transaction-time start: when CoBrain learned it (engineering.md ADR-3). |
+| `ingestedAt` | timestamp | Transaction-time start: when ConnectAI learned it (engineering.md ADR-3). |
 | `expiredAt` | timestamp? | Transaction-time end: when this row was closed by a supersession. Null = current row. |
 | `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. **`kind = POLICY` (and policy-grade preferences) default to `PROPOSED` and require owner confirmation before any query path treats them as authoritative; all other kinds default to `APPROVED`** (engineering.md ADR-3, TR-3, SR-5; D-E1). This is the brain-poisoning control: an injected or mis-synthesized policy cannot be served as authoritative without an explicit owner confirmation, and the confirmation is the MVP-0 learning thread (D-A1). |
 | `derivedEntityId` | fk DerivedEntity? | Entity this fact is about, if entity-scoped (kept alongside `subjectEntityId` for back-compat; typically equal). |
@@ -289,7 +289,7 @@ The atomic unit of the company brain: a voice cue, a policy ("never discount ove
 | `breadcrumb` | json | `{ provider, externalId, permalink }` back to the source (pivot section 2.2; engineering.md TR-2). |
 | `createdAt` | timestamp | When this version was written (typically equals `ingestedAt`). |
 
-> **On `valid_to` vs `expired_at`:** `validFrom` / `validTo` are valid-time (world truth); `ingestedAt` / `expiredAt` are transaction-time (what CoBrain knew, when). The pair makes "what was true 3 months ago" (`as_of`) and "what changed this week" (`whats_changed`) plain SQL (engineering.md ADR-3, TR-3).
+> **On `valid_to` vs `expired_at`:** `validFrom` / `validTo` are valid-time (world truth); `ingestedAt` / `expiredAt` are transaction-time (what ConnectAI knew, when). The pair makes "what was true 3 months ago" (`as_of`) and "what changed this week" (`whats_changed`) plain SQL (engineering.md ADR-3, TR-3).
 
 > **On single-valued facts vs multi-valued edges:** `factKey` deliberately excludes the object, so `BrainFact` predicates are **single-valued (functional)**: one current value per `(subjectEntityId, predicate)`, and a new value supersedes the old (the right semantics for `discount_ceiling`, `has_status`, `last_contacted_at`). Genuinely multi-valued relationships about one subject (a customer's many threads, a person's many meetings, multiple `tagged_with` values) are modeled as separate `EntityRelation` rows, whose `relationKey` includes the object so they coexist (section 4.18). Do not encode a multi-valued predicate as a `BrainFact`, or the one-open-interval-per-`factKey` invariant will retire the prior value instead of keeping both.
 
@@ -308,7 +308,7 @@ The procedural memory behind `lookup_policy` (engineering.md ADR-1, ADR-4, TR-7)
 | `status` | enum | `PROPOSED` / `APPROVED` / `REJECTED`. **Defaulted to `PROPOSED`: a procedure/policy is not authoritative until the owner confirms it.** `lookup_policy` returns only `status = APPROVED AND isCurrent`, so an injected or mis-synthesized policy is never served as authoritative (engineering.md SR-5; D-E1). Owner confirmation is the MVP-0 learning thread (D-A1). |
 | `validFrom` | timestamp | Valid-time start (when the policy took effect). |
 | `validTo` | timestamp? | Valid-time end. Null = still in effect. |
-| `ingestedAt` | timestamp | Transaction-time start: when CoBrain recorded this version (D-B3). |
+| `ingestedAt` | timestamp | Transaction-time start: when ConnectAI recorded this version (D-B3). |
 | `expiredAt` | timestamp? | Transaction-time end: when this version was closed by a supersession. Null = current row. |
 | `supersedesId` | fk ProceduralRecord? | Prior version this row replaces (valid-time interval-splitting on `procedureKey`). Null for the first version. |
 | `breadcrumb` | json | `{ provider, externalId, permalink }` to the source the policy was derived from. |

@@ -28,7 +28,7 @@
 // No em dashes (CLAUDE.md).
 
 import { requireEnv } from "./load-env-local.js";
-import { buildServerConnectors } from "@cobrain/connections";
+import { buildServerConnectors } from "@connectai/connections";
 
 const WORKSPACE_ID = "wsp_seed_default";
 const DEMO_PLACEHOLDER_REFRESH_TOKEN = "demo-refresh-token-not-real";
@@ -36,8 +36,8 @@ const DEMO_PLACEHOLDER_REFRESH_TOKEN = "demo-refresh-token-not-real";
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
 
-  const { prisma } = await import("@cobrain/database");
-  const { readSecret } = await import("@cobrain/vault");
+  const { prisma } = await import("@connectai/database");
+  const { readSecret } = await import("@connectai/vault");
 
   // Resolve the workspace's READY GMAIL ProviderAccount.
   const account = await prisma.providerAccount.findFirst({

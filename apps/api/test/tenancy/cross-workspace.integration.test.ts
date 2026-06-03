@@ -1,12 +1,12 @@
 // Integration: cross-workspace access returns 404 with no existence leak (SR-2). Lifted-adapted
 // in concept from FairShareEstate functions/test/integration/firestore-rules.test.ts (which
-// asserts a cross-tenant denial). Differences: cobrain returns 404 (not 403, no existence leak)
+// asserts a cross-tenant denial). Differences: connectai returns 404 (not 403, no existence leak)
 // and runs against a real Postgres (throwaway pgvector/pgvector:pg16 container) + Prisma, not
 // Firestore rules.
 //
 // Flow:
 //   1. beforeAll: start a throwaway pgvector container, set DATABASE_URL, apply migrations,
-//      dynamically import @cobrain/database (so the Prisma singleton binds the test DB URL),
+//      dynamically import @connectai/database (so the Prisma singleton binds the test DB URL),
 //      seed two workspaces (A, B) each with a User (distinct authSubjectId).
 //   2. Stub getFirebaseAuth().verifyIdToken so a fake "token:<authSubjectId>" maps to that uid
 //      (no live Firebase). The auth hook then resolves { userId, workspaceId } from the seeded
@@ -35,7 +35,7 @@ vi.mock("../../src/lib/firebase-admin.js", () => ({
   }),
 }));
 
-const CONTAINER_NAME = `cobrain-f1-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-f1-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55432;
 const PG_PASSWORD = "postgres";
 const DB_URL = `postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
@@ -45,7 +45,7 @@ const SUBJECT_B = "auth-subject-B";
 
 let app: FastifyInstance;
 // Loaded dynamically after DATABASE_URL is set.
-let prisma: import("@cobrain/database").PrismaClient;
+let prisma: import("@connectai/database").PrismaClient;
 let workspaceAId: string;
 let workspaceBId: string;
 
@@ -95,7 +95,7 @@ beforeAll(async () => {
   //    process-wide singleton. Under vitest singleFork both integration files share one process,
   //    so the singleton would bind whichever beforeAll ran first; the factory client is isolated
   //    to this DB_URL and carries the same $extends tenancy guard + runWithWorkspace ALS.
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   // 4. Seed two workspaces + users. These pre-auth writes run with no ALS context, so the

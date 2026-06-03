@@ -98,7 +98,7 @@ export function MarketingHero({
           <span className="marketing-kicker">The self-improving company OS</span>
           <h1>{heroTitle}</h1>
           <p>
-            CoBrain connects the tools your business already uses, builds a
+            ConnectAI connects the tools your business already uses, builds a
             durable Brain from the work, and surfaces one clear Signal at a time.
             You approve the action and govern what the Brain learns.
           </p>

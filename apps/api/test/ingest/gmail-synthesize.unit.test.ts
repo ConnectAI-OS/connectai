@@ -10,7 +10,7 @@
 //     fact extractor (parseExtractedFacts), proving the pipeline produces facts.
 
 import { describe, expect, it, vi } from "vitest";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   makeOllamaGmailSynthesize,
   stripEmails,

@@ -88,13 +88,13 @@ export default function LoginPage() {
     >
       <Paper sx={{ p: 5, maxWidth: 440, width: "100%" }}>
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-          CoBrain
+          ConnectAI
         </Typography>
         <Typography
           variant="body1"
           sx={{ color: palette.text.secondary, mb: 4 }}
         >
-          Connect your tools and CoBrain derives your company brain. No setup
+          Connect your tools and ConnectAI derives your company brain. No setup
           project, no dashboards to assemble. Just connect, and ask.
         </Typography>
 

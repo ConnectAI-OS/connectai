@@ -138,7 +138,7 @@ function EntitiesTab() {
   if (entities.length === 0) {
     return (
       <Typography variant="body2" sx={{ color: palette.text.tertiary }} data-testid="brain-entities-empty">
-        No entities yet. Connect a source and CoBrain starts resolving people,
+        No entities yet. Connect a source and ConnectAI starts resolving people,
         companies, and projects.
       </Typography>
     );
@@ -217,7 +217,7 @@ export default function BrainPage() {
       </Typography>
       <Typography variant="body1" sx={{ color: palette.text.secondary, mb: 2 }}>
         The derived company brain: entities, facts, and summaries, each traceable
-        to its source. This is what CoBrain knows about your business.
+        to its source. This is what ConnectAI knows about your business.
       </Typography>
 
       <Tabs value={tab} onChange={(_, v) => setTab(v as number)} sx={{ mb: 3 }}>

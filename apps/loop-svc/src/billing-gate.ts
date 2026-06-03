@@ -7,8 +7,8 @@
 // no paused flag). Consults the same isWorkspaceEntitled predicate the API gate
 // uses, so the two never disagree.
 
-import type { PrismaClient } from "@cobrain/database";
-import { isWorkspaceEntitled } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { isWorkspaceEntitled } from "@connectai/database";
 
 /**
  * True if the workspace may ingest/synthesize. When false, logs a SKIP line via

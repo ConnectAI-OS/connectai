@@ -138,7 +138,7 @@ export default function BillingPage() {
       ) : entitled ? (
         <Paper variant="outlined" sx={{ p: 3 }}>
           <Stack spacing={1.5}>
-            <Typography variant="h6">CoBrain subscription</Typography>
+            <Typography variant="h6">ConnectAI subscription</Typography>
             <Typography color="text.secondary">
               Status: <strong>{status}</strong>
             </Typography>
@@ -158,7 +158,7 @@ export default function BillingPage() {
       ) : (
         <Paper variant="outlined" sx={{ p: 3 }}>
           <Stack spacing={1.5}>
-            <Typography variant="h6">Subscribe to CoBrain</Typography>
+            <Typography variant="h6">Subscribe to ConnectAI</Typography>
             <Typography color="text.secondary">
               {PRICE_LABEL}, starting with a {TRIAL_LABEL}. Your card is collected
               up front and is not charged until the trial ends. Cancel anytime.

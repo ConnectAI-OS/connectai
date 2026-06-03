@@ -11,7 +11,7 @@
 //     state token,
 //   - exchangeGoogleCode (oauth/token-exchange.ts) for the code -> tokens +
 //     mailbox-email resolution (from the OIDC id_token),
-//   - saveCredential (@cobrain/vault) for the refresh-token-only vault write.
+//   - saveCredential (@connectai/vault) for the refresh-token-only vault write.
 // The ProviderConnection / ProviderAccount upsert MIRRORS the production
 // callback route (apps/api/src/routes/oauth/[provider]/callback.ts).
 //
@@ -33,7 +33,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-// Load .env.local before importing @cobrain/database (the prisma singleton reads
+// Load .env.local before importing @connectai/database (the prisma singleton reads
 // DATABASE_URL at construction with no fallback). Side-effecting import first.
 import { requireEnv } from "./load-env-local.js";
 
@@ -46,7 +46,7 @@ import {
   createOAuthStatePayload,
   signOAuthState,
   exchangeGoogleCode,
-} from "@cobrain/connections";
+} from "@connectai/connections";
 
 const WORKSPACE_ID = "wsp_seed_default";
 const PROVIDER = "gmail" as const;
@@ -250,11 +250,11 @@ async function main(): Promise<void> {
   const { refreshToken, emailAddress, scopes } = tokens.data;
   console.log(`[connect-gmail] connected mailbox: ${emailAddress}`);
 
-  // Import @cobrain/database + @cobrain/vault AFTER the env is loaded.
-  const { saveCredential } = await import("@cobrain/vault");
-  const { prisma } = await import("@cobrain/database");
+  // Import @connectai/database + @connectai/vault AFTER the env is loaded.
+  const { saveCredential } = await import("@connectai/vault");
+  const { prisma } = await import("@connectai/database");
   const { CredentialType, ExternalProvider, ProviderAccountKind } = await import(
-    "@cobrain/database"
+    "@connectai/database"
   );
 
   // Credential key MIRRORS the callback route: `${provider}:${emailAddress}` so

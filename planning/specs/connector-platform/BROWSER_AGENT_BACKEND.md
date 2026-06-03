@@ -1,8 +1,8 @@
 # Browser-Agent Backend
 
-> The "connect whatever you have" path: how CoBrain reads (and, when approved, acts on) apps that have
+> The "connect whatever you have" path: how ConnectAI reads (and, when approved, acts on) apps that have
 > no usable API. This is what lets a customer connect a long-tail tool we never wrote a native
-> integration for. Conforms to `@cobrain/connectors-core` (a `BrowserConnector` satisfies the same
+> integration for. Conforms to `@connectai/connectors-core` (a `BrowserConnector` satisfies the same
 > `Connector` contract as an `ApiConnector`). No em dashes.
 
 ## 1. The hard rule

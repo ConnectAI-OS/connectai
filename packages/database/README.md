@@ -1,6 +1,6 @@
-# @cobrain/database
+# @connectai/database
 
-CoBrain MVP-0 brain schema: Prisma + pgvector. Schema, migrations, generated client, and seed.
+ConnectAI MVP-0 brain schema: Prisma + pgvector. Schema, migrations, generated client, and seed.
 
 ## Scripts
 

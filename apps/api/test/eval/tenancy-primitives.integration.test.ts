@@ -28,12 +28,12 @@ import {
 } from "../../src/application/services/retrieval/hybrid-search.js";
 import type { AppContext } from "../../src/application/context.js";
 
-const CONTAINER_NAME = `cobrain-m6tenancy-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m6tenancy-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 58500 + Math.floor(Math.random() * 1200);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let fixture: FixtureBrain;
 let dispatchQueryTool: typeof import("../../src/application/services/query/tool-bus-binding.js").dispatchQueryTool;
 
@@ -79,7 +79,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
   fixture = await seedFixtureBrain(prisma);
@@ -88,7 +88,7 @@ beforeAll(async () => {
   deps.__setQueryPrismaForTests(prisma);
   deps.__setQueryEmbedderForTests((_ws, query) => Promise.resolve(embedFixtureQuery(query)));
 
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();

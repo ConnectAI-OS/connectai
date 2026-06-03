@@ -2,8 +2,8 @@
 // fixture's raw transcript / speaker names are listed in knownForbiddenStrings, so the harness proves
 // synthesize-and-discard actually discarded them from the returned LakeRecords.
 
-import { ok } from "@cobrain/result";
-import { runConnectorContractTests } from "@cobrain/connector-factory/harness";
+import { ok } from "@connectai/result";
+import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { GranolaConnector, type GranolaClient } from "../granola-connector.js";
 
 // Raw values the connector consumes transiently. None may appear in any returned LakeRecord.
