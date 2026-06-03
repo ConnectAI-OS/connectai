@@ -1,0 +1,455 @@
+// DB-bound brain persist sinks (M1). Builds the BrainPersistSinks that
+// ingestGmailBrain consumes, wiring the real Prisma client + the raw-SQL
+// embedding writer + the EpisodeRaw buffer + the bi-temporal supersession
+// logic. Shared by the dev ingest script and the integration test so both
+// exercise the SAME durable-write path.
+//
+// TENANCY: every write runs inside runWithWorkspace(workspaceId, ...) so the
+// $extends backstop sees the context. The embedding write is raw SQL, so it
+// hand-scopes workspaceId in insertEmbedding (the $extends does not cover it).
+//
+// PRIVACY (.claude/rules/database.md): only derived text + hashed handles +
+// breadcrumbs are written. EpisodeRaw is written-then-dropped. Embeddings are
+// over Chunk.derivedText only. DerivedEntity.attributes is generic + no-PII.
+
+import type { PrismaClient } from "@cobrain/database";
+import {
+  Prisma,
+  runWithWorkspace,
+  insertEmbedding,
+  BrainFactKind,
+  BrainStatus,
+  DerivedEntityKind,
+  EpisodeDirection,
+  EpisodeKind,
+  SummaryGranularity,
+} from "@cobrain/database";
+import type {
+  BrainPersistSinks,
+  EpisodeToPersist,
+} from "./ingest-gmail.js";
+import { withEpisodeRawBuffer, type EpisodeRawStore } from "./episode-raw.js";
+import { supersedeFact, type SupersedeFactEffects } from "./fact-supersession.js";
+import {
+  supersedeDerivedProcedure,
+  type ProcedureSupersedeEffects,
+  type ProcedureStatus,
+} from "./procedural-supersession.js";
+
+export interface BrainSinksDeps {
+  prisma: PrismaClient;
+  workspaceId: string;
+  /** The brain-side Connection id Episodes FK to. */
+  connectionId: string;
+}
+
+/**
+ * Build the DB-bound BrainPersistSinks. Episode upsert is keyed on the natural
+ * (workspaceId, provider, externalId) so a re-run does not duplicate threads
+ * (it returns the existing episode id and re-derives over it).
+ */
+export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
+  const { prisma, workspaceId, connectionId } = deps;
+
+  // DERIVED thread metadata (M4): the last-message direction + message count carried on the
+  // EpisodeToPersist. A direction enum + an integer (no body / subject / name), allowed durable
+  // (database.md section 3). Mapped to the Prisma EpisodeDirection enum.
+  const directionData = (episode: EpisodeToPersist) => ({
+    ...(episode.lastMessageDirection
+      ? { lastMessageDirection: EpisodeDirection[episode.lastMessageDirection] }
+      : {}),
+    ...(episode.messageCount !== undefined ? { messageCount: episode.messageCount } : {}),
+  });
+
+  // Map the connector read `kind` to the durable Episode.kind enum. ONE pipeline,
+  // two sources: a Gmail record ("email.thread") -> EMAIL_THREAD, a Calendar record
+  // ("calendar.event") -> CALENDAR_EVENT. An unknown / omitted kind defaults to
+  // EMAIL_THREAD (the pre-M6 behavior), so the Gmail path is byte-for-byte unchanged.
+  const episodeKindOf = (recordKind?: string): EpisodeKind => {
+    if (recordKind === "calendar.event") return EpisodeKind.CALENDAR_EVENT;
+    return EpisodeKind.EMAIL_THREAD;
+  };
+
+  const persistEpisode = (episode: EpisodeToPersist): Promise<{ episodeId: string }> =>
+    runWithWorkspace(workspaceId, async () => {
+      const existing = await prisma.episode.findFirst({
+        where: { workspaceId, provider: episode.provider, externalId: episode.externalId },
+        select: { id: true },
+      });
+      if (existing) {
+        // Re-sync of a known thread: refresh the derived direction/timing metadata so a NEW message
+        // advances lastMessageDirection / occurredAt / messageCount (and, in turn, the M4 detector's
+        // day-bucket dedupe key). Still no raw field; only the derived enum + count + timestamp.
+        await prisma.episode.updateMany({
+          where: { id: existing.id, workspaceId },
+          data: {
+            ...(episode.occurredAt ? { occurredAt: episode.occurredAt } : {}),
+            ...directionData(episode),
+            synthesizedAt: new Date(),
+          },
+        });
+        return { episodeId: existing.id };
+      }
+      const created = await prisma.episode.create({
+        data: {
+          workspaceId,
+          connectionId,
+          provider: episode.provider,
+          externalId: episode.externalId,
+          kind: episodeKindOf(episode.recordKind),
+          occurredAt: episode.occurredAt ?? new Date(),
+          breadcrumb: episode.breadcrumb,
+          ...(episode.participantsHash
+            ? { participantsHash: { hash: episode.participantsHash } }
+            : {}),
+          ...directionData(episode),
+          synthesizedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      return { episodeId: created.id };
+    });
+
+  // Narrow adapter (FIX-9): the EpisodeRawStore interface is a deliberate SUBSET
+  // of the Prisma episodeRaw delegate (narrower arg shapes + a {id} create
+  // result). Rather than a `prisma as unknown as EpisodeRawStore` double cast that
+  // hides any future drift, we adapt the three methods we use explicitly: each
+  // forwards to the real delegate, so a signature change on the Prisma side
+  // surfaces here as a type error instead of being masked.
+  const episodeRawStore: EpisodeRawStore = {
+    episodeRaw: {
+      create: (createArgs) => prisma.episodeRaw.create({ ...createArgs, select: { id: true } }),
+      updateMany: (updateArgs) => prisma.episodeRaw.updateMany(updateArgs),
+      deleteMany: (deleteArgs) => prisma.episodeRaw.deleteMany(deleteArgs),
+    },
+  };
+
+  const withRawBuffer = <T>(
+    args: { episodeId: string; objectRef: string },
+    fn: () => Promise<T>,
+  ): Promise<T> =>
+    runWithWorkspace(workspaceId, () =>
+      withEpisodeRawBuffer(
+        {
+          store: episodeRawStore,
+          workspaceId,
+          episodeId: args.episodeId,
+          objectRef: args.objectRef,
+        },
+        fn,
+      ),
+    );
+
+  const clearEpisodeChunks: BrainPersistSinks["clearEpisodeChunks"] = (args) =>
+    runWithWorkspace(workspaceId, async () => {
+      // Embedding.chunkId FK is ON DELETE RESTRICT (see the init migration), so a
+      // bare Chunk delete with an existing Embedding would fail. Delete the
+      // Embedding rows for this episode's chunks FIRST, then the chunks. Both are
+      // workspace-scoped so the $extends tenancy backstop is satisfied. Run inside
+      // a transaction so a re-ingest never half-clears (chunks gone, embeddings
+      // orphaned, or vice versa).
+      await prisma.$transaction(async (tx) => {
+        const priorChunks = await tx.chunk.findMany({
+          where: { workspaceId, episodeId: args.episodeId },
+          select: { id: true },
+        });
+        if (priorChunks.length === 0) return;
+        const chunkIds = priorChunks.map((c) => c.id);
+        await tx.embedding.deleteMany({
+          where: { workspaceId, chunkId: { in: chunkIds } },
+        });
+        await tx.chunk.deleteMany({
+          where: { workspaceId, episodeId: args.episodeId },
+        });
+      });
+    });
+
+  const persistChunk: BrainPersistSinks["persistChunk"] = (chunk) =>
+    runWithWorkspace(workspaceId, async () => {
+      const created = await prisma.chunk.create({
+        data: {
+          workspaceId,
+          episodeId: chunk.episodeId,
+          derivedText: chunk.derivedText,
+          breadcrumb: chunk.breadcrumb,
+          tokenCount: chunk.tokenCount,
+        },
+        select: { id: true },
+      });
+      // Raw-SQL embedding write (hand-scoped workspaceId in insertEmbedding).
+      await insertEmbedding(
+        {
+          workspaceId,
+          chunkId: created.id,
+          vector: chunk.vector,
+          model: chunk.embeddingModel,
+        },
+        prisma,
+      );
+      return { chunkId: created.id };
+    });
+
+  const persistEntity: BrainPersistSinks["persistEntity"] = (entity) =>
+    runWithWorkspace(workspaceId, async () => {
+      const kind = DerivedEntityKind[entity.kind];
+      // Append-and-supersede on entityKey: close the prior current row FIRST, then
+      // create the new one, mirroring supersedeFact's close-first ordering. The
+      // close + create run in a single transaction (FIX-4) so a mid-op crash can
+      // never leave two supersededAt:null rows for one entityKey (the partial
+      // unique index derivedentity_one_current_per_key is the HARD backstop).
+      await prisma.$transaction(async (tx) => {
+        const prior = await tx.derivedEntity.findFirst({
+          where: { workspaceId, entityKey: entity.entityKey, supersededAt: null },
+          orderBy: { createdAt: "desc" },
+          select: { id: true, kind: true, attributes: true },
+        });
+        // No-op re-resolution (same kind + same attributes): nothing changed, so
+        // leave the current row open and write no new row (avoids churn). The
+        // co-occurrence edge already exists from the run that first created it.
+        if (
+          prior &&
+          prior.kind === kind &&
+          JSON.stringify(prior.attributes) === JSON.stringify(entity.attributes)
+        ) {
+          return;
+        }
+        // Close the prior open row FIRST so the partial unique index never sees
+        // two open rows for the key, even momentarily within the transaction.
+        if (prior) {
+          await tx.derivedEntity.updateMany({
+            where: { id: prior.id, workspaceId },
+            data: { supersededAt: new Date() },
+          });
+        }
+        const created = await tx.derivedEntity.create({
+          data: {
+            workspaceId,
+            entityKey: entity.entityKey,
+            kind,
+            attributes: entity.attributes as Prisma.InputJsonValue,
+            status: BrainStatus.APPROVED,
+            breadcrumb: entity.breadcrumb,
+            ...(prior ? { supersedesId: prior.id } : {}),
+          },
+          select: { id: true },
+        });
+        // A self-edge of kind PARTICIPATES marks the entity's co-occurrence in this
+        // episode unit. (The richer subject/predicate/object edge is a TASK-4
+        // fast-follow; M1 ships the simple EntityEdge.) One per (entity, kind).
+        const existingEdge = await tx.entityEdge.findFirst({
+          where: { workspaceId, fromEntityId: created.id, toEntityId: created.id, kind: "PARTICIPATES" },
+          select: { id: true },
+        });
+        if (!existingEdge) {
+          await tx.entityEdge.create({
+            data: {
+              workspaceId,
+              fromEntityId: created.id,
+              toEntityId: created.id,
+              kind: "PARTICIPATES",
+            },
+          });
+        }
+      });
+    });
+
+  const persistFact: BrainPersistSinks["persistFact"] = (fact) =>
+    runWithWorkspace(workspaceId, async () => {
+      // The close + insert (and the backfill next-interval lookup) run in a SINGLE
+      // interactive transaction (FIX-4) so a crash between the close and the
+      // insert cannot leave a factKey with ZERO open intervals, and concurrent
+      // ingests serialize on the row rather than hard-failing the partial unique
+      // index brainfact_one_open_interval_per_key. The tx client carries the same
+      // $extends tenancy backstop, and we stay inside runWithWorkspace.
+      const outcome = await prisma.$transaction(async (tx) => {
+        const effects: SupersedeFactEffects = {
+          findOpenFact: async (ws, factKey) => {
+            const row = await tx.brainFact.findFirst({
+              where: { workspaceId: ws, factKey, validTo: null },
+              orderBy: { validFrom: "desc" },
+              select: { id: true, validFrom: true, statement: true },
+            });
+            return row ? { id: row.id, validFrom: row.validFrom, statement: row.statement } : null;
+          },
+          findNextValidFromAfter: async (ws, factKey, after) => {
+            // Smallest validFrom strictly greater than `after`, across closed AND
+            // open rows: the start of the next interval (bounds a backfill that
+            // lands in a gap so out-of-order backfills never overlap).
+            const row = await tx.brainFact.findFirst({
+              where: { workspaceId: ws, factKey, validFrom: { gt: after } },
+              orderBy: { validFrom: "asc" },
+              select: { validFrom: true },
+            });
+            return row ? row.validFrom : null;
+          },
+          findCoveringClosedInterval: async (ws, factKey, at) => {
+            // The CLOSED interval with validFrom <= at < validTo (a backfill landing
+            // inside it splits it). validTo not null excludes the open row.
+            const row = await tx.brainFact.findFirst({
+              where: {
+                workspaceId: ws,
+                factKey,
+                validFrom: { lte: at },
+                validTo: { gt: at },
+              },
+              orderBy: { validFrom: "desc" },
+              select: { id: true, validFrom: true, validTo: true },
+            });
+            return row && row.validTo
+              ? { id: row.id, validFrom: row.validFrom, validTo: row.validTo }
+              : null;
+          },
+          setFactValidTo: async (factId, validTo) => {
+            // updateMany with (id, workspaceId): id is unique so it targets one row,
+            // and carrying workspaceId satisfies the tenancy $extends backstop.
+            await tx.brainFact.updateMany({
+              where: { id: factId, workspaceId },
+              data: { validTo },
+            });
+          },
+          insertFact: async (insert) => {
+            const created = await tx.brainFact.create({
+              data: {
+                workspaceId: insert.workspaceId,
+                factKey: insert.factKey,
+                kind: BrainFactKind[insert.kind],
+                statement: insert.statement,
+                confidence: insert.confidence,
+                validFrom: insert.validFrom,
+                validTo: insert.validTo,
+                status: BrainStatus.APPROVED,
+                breadcrumb: insert.breadcrumb,
+                ...(insert.episodeId ? { episodeId: insert.episodeId } : {}),
+                ...(insert.supersedesId ? { supersedesId: insert.supersedesId } : {}),
+              },
+              select: { id: true },
+            });
+            return created.id;
+          },
+        };
+        return supersedeFact(
+          {
+            workspaceId,
+            factKey: fact.factKey,
+            statement: fact.statement,
+            kind: fact.kind,
+            confidence: fact.confidence,
+            validFrom: fact.validFrom,
+            breadcrumb: fact.breadcrumb,
+            episodeId: fact.episodeId,
+          },
+          effects,
+        );
+      });
+      return { written: outcome.kind !== "NOOP_DUPLICATE" };
+    });
+
+  const persistSummary: BrainPersistSinks["persistSummary"] = (summary) =>
+    runWithWorkspace(workspaceId, async () => {
+      // One current EPISODE summary per episode: supersede a prior one.
+      const prior = await prisma.summary.findFirst({
+        where: {
+          workspaceId,
+          episodeId: summary.episodeId,
+          granularity: SummaryGranularity.EPISODE,
+          supersededAt: null,
+        },
+        select: { id: true },
+      });
+      if (prior) {
+        await prisma.summary.updateMany({
+          where: { id: prior.id, workspaceId },
+          data: { supersededAt: new Date() },
+        });
+      }
+      await prisma.summary.create({
+        data: {
+          workspaceId,
+          granularity: SummaryGranularity.EPISODE,
+          episodeId: summary.episodeId,
+          summaryText: summary.summaryText,
+          breadcrumbs: summary.breadcrumbs,
+        },
+      });
+    });
+
+  const persistProcedural: NonNullable<BrainPersistSinks["persistProcedural"]> = (
+    procedure,
+  ) =>
+    runWithWorkspace(workspaceId, async () => {
+      // The findCurrent + close + insert run in a SINGLE interactive transaction
+      // (mirrors persistFact / persistEntity close-first discipline) so a crash
+      // between the close and the insert cannot leave a procedureKey with ZERO
+      // current rows, and concurrent ingests serialize on the row. The partial
+      // unique index proceduralrecord_one_current_per_key is the HARD backstop.
+      const outcome = await prisma.$transaction(async (tx) => {
+        const effects: ProcedureSupersedeEffects = {
+          findCurrent: async (ws, procedureKey) => {
+            const row = await tx.proceduralRecord.findFirst({
+              where: { workspaceId: ws, procedureKey, isCurrent: true, validTo: null },
+              orderBy: { validFrom: "desc" },
+              select: { id: true, status: true, title: true, statement: true, validFrom: true },
+            });
+            return row
+              ? {
+                  id: row.id,
+                  status: row.status as ProcedureStatus,
+                  title: row.title,
+                  statement: row.statement,
+                  validFrom: row.validFrom,
+                }
+              : null;
+          },
+          closeCurrent: async (id, supersededAt) => {
+            // updateMany with (id, workspaceId): id is unique so it targets one
+            // row, and carrying workspaceId satisfies the tenancy $extends backstop.
+            await tx.proceduralRecord.updateMany({
+              where: { id, workspaceId },
+              data: { isCurrent: false, supersededAt, validTo: supersededAt },
+            });
+          },
+          insert: async (ins) => {
+            const created = await tx.proceduralRecord.create({
+              data: {
+                workspaceId: ins.workspaceId,
+                procedureKey: ins.procedureKey,
+                title: ins.title,
+                statement: ins.statement,
+                status: BrainStatus[ins.status],
+                isCurrent: ins.isCurrent,
+                validFrom: ins.validFrom,
+                validTo: ins.validTo,
+                breadcrumb: ins.breadcrumb,
+                ...(ins.supersedesId ? { supersedesId: ins.supersedesId } : {}),
+              },
+              select: { id: true },
+            });
+            return created.id;
+          },
+        };
+        return supersedeDerivedProcedure(
+          {
+            workspaceId,
+            procedureKey: procedure.procedureKey,
+            title: procedure.title,
+            statement: procedure.statement,
+            validFrom: procedure.validFrom,
+            breadcrumb: procedure.breadcrumb,
+          },
+          effects,
+        );
+      });
+      return { written: outcome.kind !== "DEFERRED_NOOP" };
+    });
+
+  return {
+    persistEpisode,
+    withRawBuffer,
+    clearEpisodeChunks,
+    persistChunk,
+    persistEntity,
+    persistFact,
+    persistSummary,
+    persistProcedural,
+  };
+}

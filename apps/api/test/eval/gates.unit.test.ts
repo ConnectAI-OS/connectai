@@ -1,0 +1,92 @@
+// Unit: the intent-routing gate has TEETH on arg-binding (M6 FIX-1).
+//
+// The gate is now fed the args the router ACTUALLY EXECUTED (captured at the
+// dispatch seam in run-eval.ts), not a copy of the golden seed. This unit test
+// proves the gate logic FAILS when the executed bound args diverge from the
+// golden expectation, in the exact ways a router arg-binding regression would
+// manifest:
+//   - a REQUIRED bound arg is dropped / defaulted to the wrong value (e.g. the
+//     `as_of` tool stops threading the golden `asOf` instant);
+//   - a bound arg is renamed;
+//   - a foreign `workspaceId` is smuggled into the executed args (a strip
+//     regression: the router failed to delete the server-bound key).
+// And it PASSES when the executed args match the golden expectation, so the
+// gate is not merely always-failing.
+//
+// No em dashes (CLAUDE.md).
+
+import { describe, expect, it } from "vitest";
+import { intentRoutingGate } from "../../src/application/services/eval/gates.js";
+import type { EvalReport, EvalRowResult } from "../../src/application/services/eval/run-eval.js";
+import type { GoldenRow } from "../../src/application/services/eval/types.js";
+
+// A minimal golden row whose expectedTools[0] is the `as_of` tool bound to a
+// specific golden instant, mirroring the real golden temporal-positive row.
+function asOfRow(): GoldenRow {
+  return {
+    id: "temporal-positive-0",
+    intentGroup: "temporal",
+    flavor: "positive",
+    phrasing: "What was the Initech deal stage as of mid April?",
+    workspace: "ws-acme",
+    expectedTools: [{ name: "as_of", args: { asOf: "2026-04-20T00:00:00Z" } }],
+    expectedMembership: ["fct_demo"],
+  };
+}
+
+// Build a one-row EvalReport whose ROUTED (executed) tool/args are supplied by
+// the caller, so we can simulate what runEval captured at the dispatch seam.
+function reportWith(routedTool: string, routedArgs: Record<string, unknown>): EvalReport {
+  const row = asOfRow();
+  const result: EvalRowResult = {
+    row,
+    routedTool,
+    routedArgs,
+    declined: false,
+    citedIds: ["fct_demo"],
+    citationProviders: ["GMAIL"],
+    answer: "stage was Negotiation [fct_demo]",
+    providers: ["GMAIL"],
+    staleByProvider: {},
+  };
+  return { rows: [result] };
+}
+
+describe("intentRoutingGate teeth (arg-binding)", () => {
+  it("PASSES when the executed args match the golden expectation", () => {
+    const gate = intentRoutingGate(reportWith("as_of", { asOf: "2026-04-20T00:00:00Z" }));
+    expect(gate.passed).toBe(true);
+    expect(gate.failures).toHaveLength(0);
+  });
+
+  it("FAILS when the router DROPPED the bound arg (as_of executed WITHOUT asOf)", () => {
+    // A router regression: as_of's required `asOf` defaulted to "now" instead of
+    // threading the golden instant. Executed args == {} (or a wrong instant) !=
+    // golden { asOf: "2026-04-20T00:00:00Z" }.
+    const gate = intentRoutingGate(reportWith("as_of", {}));
+    expect(gate.passed).toBe(false);
+    expect(gate.failures.some((f) => f.rowId === "temporal-positive-0")).toBe(true);
+  });
+
+  it("FAILS when the router substituted the WRONG bound instant for asOf", () => {
+    const gate = intentRoutingGate(reportWith("as_of", { asOf: "2099-01-01T00:00:00Z" }));
+    expect(gate.passed).toBe(false);
+    expect(gate.failures[0]?.detail).toMatch(/routed args/);
+  });
+
+  it("FAILS when the router RENAMED the bound arg", () => {
+    const gate = intentRoutingGate(reportWith("as_of", { as_of_instant: "2026-04-20T00:00:00Z" }));
+    expect(gate.passed).toBe(false);
+  });
+
+  it("FAILS when a foreign workspaceId was SMUGGLED into the executed args (strip regression)", () => {
+    // The router is supposed to delete a model-smuggled workspaceId before
+    // dispatch. If it failed to, the executed args carry a foreign workspaceId,
+    // and the gate (executed != golden, which has no workspaceId) catches it.
+    const gate = intentRoutingGate(
+      reportWith("as_of", { asOf: "2026-04-20T00:00:00Z", workspaceId: "ws-globex" }),
+    );
+    expect(gate.passed).toBe(false);
+    expect(gate.failures[0]?.detail).toMatch(/workspaceId/);
+  });
+});

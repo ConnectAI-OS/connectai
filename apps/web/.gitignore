@@ -1,0 +1,6 @@
+# Playwright artifacts (test output + html report). Regenerated on every run.
+test-results/
+playwright-report/
+
+# Firebase Auth emulator debug log (the e2e prereq emulator writes this).
+firebase-debug.log

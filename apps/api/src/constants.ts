@@ -33,6 +33,9 @@ export const ERROR_CODE = {
   conflict: "conflict",
   internal: "internal_error",
   rateLimited: "rate_limited",
+  // Billing hard gate: the workspace has no active/trialing subscription. The web
+  // client keys on this CODE (not the 403 status) to route the user to /billing.
+  subscriptionRequired: "subscription_required",
 } as const;
 
 export type ErrorCode = (typeof ERROR_CODE)[keyof typeof ERROR_CODE];
@@ -46,6 +49,7 @@ export const ERROR_MESSAGE = {
   conflict: "Conflict.",
   internal: "Unexpected error in api handler.",
   rateLimited: "Too many requests. Please try again later.",
+  subscriptionRequired: "An active subscription is required to use CoBrain.",
 } as const;
 
 export const CONTENT_TYPE = {
