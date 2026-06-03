@@ -72,6 +72,12 @@ The web app (`apps/web`), replacing the CLI/curl surface. Grounded in `design-br
 - **Google OAuth restricted-scope verification** (gmail.modify/gmail.send/Calendar): the long-lead, external CASA path - **start at M1, lands at M7**.
 - **Acceptance:** a non-owner test user completes the verified OAuth flow against the deployed app; the brain, query, insight, and approval paths work against production providers; the security-review checklist passes.
 
+### M8 - Post-live hardening [M]  -- gaps surfaced by the first real end-to-end test (`M8-post-live-hardening.md`)
+The first live local run against a real Gmail proved the loop end to end and surfaced a cluster of real defects the hermetic suite missed: the query router leaks a raw tool-validation error into the answer (M8-1); the health pass is detect-only and cannot self-heal an `ACTION_REQUIRED` connection (M8-2); there is no disconnect/remove affordance in the UI or API, an agent-parity gap (M8-3); `dev:stack` seeds demo fixtures into the real default workspace (M8-4); freshness reads the brain `Connection.status` which can diverge from `ProviderConnection` after a health flip (M8-5); the seeded emulator owner has no password so the dev-owner sign-in fails first try (M8-6). The `ingest-calendar` connector-key bug already landed (PR #41); the Calendar `events.list` 403 is an external GCP-project precondition (M8-7). **Acceptance:** in the M8 doc.
+
+### M9 - Integrate the cofounder's UI [L, inputs-gated]  -- replace/re-skin apps/web with the properly-built UI (`M9-ui-integration.md`)
+A cofounder is building the UI app correctly (scaffolding + styling + design system). M9 pulls that into the epic as `apps/web`, preserving every M5 backend contract and invariant: the auth model (Bearer-on-fetch + cookie-only-for-the-OAuth-navigation, no `workspaceId` from the SPA), the openapi-generated typed-client seam, the derived-only render, UI/agent parity, and the MVP-0 behaviors (citations + freshness always, stale flagged + reconnectable, declined-as-texture, one-tap approve). Recommended mode: RE-SKIN (keep the proven auth/data layer, swap presentation) if the cofounder's stack is Vite/React; else REPLACE and re-implement the seam. **Inputs-gated:** the M9 doc carries an "Inputs required" section (UI source, stack, styling system, screen mapping) that must be filled before execution. **Acceptance:** the founder click-through passes on the new UI with the invariants intact.
+
 ## 2. Cross-cutting decisions (resolve once, applied across milestones)
 
 - **D5 embedding model + dim (M1, blocks M2):** pick the dev embedding model (Ollama) and either match `vector(1536)` or migrate the pinned dim. All HNSW retrieval inherits it. Production embedding provider is named in M1, validated in M7.
@@ -90,6 +96,8 @@ The web app (`apps/web`), replacing the CLI/curl surface. Grounded in `design-br
 - **Privacy regression surface widens (M1/M3/M5):** every new durable writer and every UI read is a place a raw body/subject/name could leak. The durable-write privacy assertion (M1) must be a reusable test gate that M3/M4/M5 also run, and the privacy/security review lens is mandatory on each.
 - **pg-boss vs the existing scheduler assumptions (M3):** D2 is a starting assumption; if pause/resume plumbing gets heavy, Inngest is the documented pivot (carried from foundation-lift).
 
-## 4. MVP-0 done = M1-M6 in the epic; M7 = go-live
+## 4. MVP-0 done = M1-M6 in the epic; M7 = go-live; M8/M9 = post-live
 
-The `epic/mvp0-build -> main` PR is the human gate. M1-M6 deliver the product a founder can use end-to-end on local/dev parity (Ollama + emulator); M7 swaps in production providers and the verified OAuth app for go-live. The north-star activation moment (product.md): connect -> a grounded, cited recent-window answer in minutes, then the full cross-source/temporal/entity brain after backfill.
+The `epic/mvp0-build -> main` PR is the human gate. M1-M6 (all merged) deliver the product a founder can use end-to-end on local/dev parity (Ollama + emulator); M7 swaps in production providers and the verified OAuth app for go-live. The north-star activation moment (product.md): connect -> a grounded, cited recent-window answer in minutes, then the full cross-source/temporal/entity brain after backfill.
+
+M8 and M9 were added after the first real local end-to-end test of the merged epic. M8 hardens the gaps that real use surfaced; M9 integrates the cofounder's properly-built UI. Both are independent of M7 (either order), but M8's connection-lifecycle + router fixes and M9's UI swap should land before a non-owner uses the deployed app.
