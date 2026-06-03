@@ -6,7 +6,7 @@
   "description": "CoBrain ingestion orchestration worker (M3 / D2). Hosts pg-boss as the durable scheduler: the per-connection sync tick, two-phase progressive cold-start, budget-throttled backfill, incremental historyId re-sync, the EpisodeRaw hard-TTL sweep, and the coverage/freshness read tool. A plain Node worker (not the request-path apps/api), with a /healthz, that drives M1's per-episode synthesis. No Fastify routing beyond /healthz; all LLM/embed via @cobrain/inference (the F3 chokepoint).",
   "main": "dist/loop-svc/src/index.js",
   "scripts": {
-    "start": "node dist/loop-svc/src/index.js",
+    "start": "tsx dist/loop-svc/src/index.js",
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
