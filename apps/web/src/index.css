@@ -1365,7 +1365,6 @@ button:disabled {
   margin-left: auto;
 }
 
-.marketing-icon-button,
 .marketing-button {
   display: inline-flex;
   align-items: center;
@@ -1380,14 +1379,6 @@ button:disabled {
     background var(--dur-base) var(--ease-out),
     color var(--dur-base) var(--ease-out),
     box-shadow var(--dur-base) var(--ease-out);
-}
-
-.marketing-icon-button {
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  color: var(--fg-muted);
-  background: color-mix(in srgb, var(--panel) 88%, transparent);
-  font-size: 12px;
 }
 
 .marketing-button {
@@ -1421,13 +1412,11 @@ button:disabled {
   background: var(--gold);
 }
 
-.marketing-button:hover,
-.marketing-icon-button:hover {
+.marketing-button:hover {
   transform: translateY(-1px);
 }
 
-.marketing-button:active,
-.marketing-icon-button:active {
+.marketing-button:active {
   transform: scale(0.97);
 }
 
