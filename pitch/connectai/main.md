@@ -54,7 +54,7 @@ A copilot bolted onto the org chart buys you 20 to 30%: a stronger engine on the
 
 ## 5. Vision
 
-Make the self-improving company a building block any owner can buy.
+Plaid for Agent Knowledge.
 
 ConnectAI becomes the layer every business runs an agent on. It reaches the companies that will never write a line of code: a salon, a three-person agency, a plumber.
 
