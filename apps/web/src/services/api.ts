@@ -161,6 +161,18 @@ export async function apiRequest<T>(
 
   if (isObject(parsed) && parsed.ok === false && isObject(parsed.error)) {
     const { code, message, details } = parsed.error as ApiErrorBody;
+    // Billing hard gate (belt-and-suspenders): if the subscription lapses
+    // mid-session, a core call 403s with this code. Route the user to the paywall
+    // instead of surfacing a raw error. The RequireSubscription guard is the
+    // primary enforcement on navigation; this catches an in-place call. /billing
+    // itself is allowlisted by the API gate, so this never loops.
+    if (
+      code === "subscription_required" &&
+      typeof window !== "undefined" &&
+      window.location.pathname !== "/billing"
+    ) {
+      window.location.assign("/billing");
+    }
     throw new ApiError(
       message || `Request failed with status ${response.status}.`,
       response.status,

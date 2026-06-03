@@ -20,6 +20,7 @@ import {
 } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
+import { createEntitlementHook } from "./middleware/entitlement.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
@@ -35,6 +36,8 @@ import { disconnectSourceToolBody } from "./application/services/connections/dis
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
+import { createBillingRoutes } from "./routes/billing/index.js";
+import { registerBillingWebhook } from "./routes/billing/webhook.js";
 
 // Boot-time fail-fast for the dev-only connector-stub backdoor env var. The
 // dev-stub act port (COBRAIN_DEV_STUB_ACT) is gated fail-closed on isNonProdEnv()
@@ -115,6 +118,14 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
   app.addHook("onRequest", createAuthHook(prisma));
 
+  // Billing hard gate (enforcement point 1 of 2; the loop-svc ingest/synthesis
+  // gate is the other). Registered IMMEDIATELY AFTER the auth hook so it runs
+  // second: request.auth is populated and the request continuation is already
+  // inside runWithWorkspace, so isWorkspaceEntitled reads under the tenant ALS
+  // context. The hook allowlists /health, /auth/*, /billing/*, /oauth/* so an
+  // unpaid or brand-new workspace can still log in and reach checkout.
+  app.addHook("onRequest", createEntitlementHook(prisma));
+
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.
   registerAuthRoutes(app);
@@ -122,6 +133,11 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
   // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
   registerOAuthRoutes(app, prisma);
+
+  // Billing: the Stripe webhook receiver (authRequired:false). Registered directly
+  // in its own encapsulated child plugin so it gets a raw-buffer body parser for
+  // signature verification without disturbing the global JSON parser.
+  registerBillingWebhook(app, prisma);
 
   registerControllers(app, [
     createHealthRoutes(),
@@ -155,6 +171,9 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // version, which is what lookup_policy then answers). Session-scoped; mirrored
     // by the decide_policy tool-bus path (agent parity).
     createPoliciesRoutes(prisma),
+    // Billing: checkout / portal / status. authRequired:true; allowlisted by the
+    // entitlement gate so an unentitled workspace can still reach them to pay.
+    createBillingRoutes(prisma),
   ]);
 
   return app;

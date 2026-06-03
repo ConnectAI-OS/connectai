@@ -1089,6 +1089,105 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Billing (single platform plan: $200/mo, 14-day trial). POST /billing/checkout
+// and POST /billing/portal return a Stripe-hosted URL the SPA redirects to; GET
+// /billing/status drives the Billing page and the RequireSubscription guard.
+// All authRequired:true and session-scoped (SR-1: workspaceId from the session,
+// never the body). The Stripe webhook (POST /billing/webhook) is registered
+// directly on Fastify (raw body + signature verify) and is intentionally NOT in
+// the spec: it is a machine-to-machine endpoint, not part of the client SDK.
+// ---------------------------------------------------------------------------
+
+export const CheckoutUrlDataSchema = registry.register(
+  "CheckoutUrl",
+  z.object({ url: z.string().url() }),
+);
+
+export const PostCheckoutSchema = {
+  response: CheckoutUrlDataSchema,
+} satisfies RouteSchema;
+export type PostCheckoutSchema = typeof PostCheckoutSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/billing/checkout",
+  operationId: "createCheckout",
+  tags: ["billing"],
+  summary: "Start a Stripe Checkout session for the $200/mo subscription (14-day trial)",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "A Stripe Checkout URL to redirect the browser to",
+      content: {
+        "application/json": { schema: okEnvelope(CheckoutUrlDataSchema) },
+      },
+    },
+    409: { description: "The workspace already has an active subscription", ...apiError },
+  },
+});
+
+export const PortalUrlDataSchema = registry.register(
+  "PortalUrl",
+  z.object({ url: z.string().url() }),
+);
+
+export const PostPortalSchema = {
+  response: PortalUrlDataSchema,
+} satisfies RouteSchema;
+export type PostPortalSchema = typeof PostPortalSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/billing/portal",
+  operationId: "createPortal",
+  tags: ["billing"],
+  summary: "Open the Stripe billing portal (update card / cancel) for the workspace",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "A Stripe billing-portal URL to redirect the browser to",
+      content: {
+        "application/json": { schema: okEnvelope(PortalUrlDataSchema) },
+      },
+    },
+    409: { description: "The workspace has no Stripe customer yet (checkout first)", ...apiError },
+  },
+});
+
+export const BillingStatusDataSchema = registry.register(
+  "BillingStatus",
+  z.object({
+    // null when the workspace has never started a checkout.
+    status: z.string().nullable(),
+    entitled: z.boolean(),
+    currentPeriodEnd: z.string().nullable(),
+    cancelAtPeriodEnd: z.boolean(),
+  }),
+);
+
+export const GetBillingStatusSchema = {
+  response: BillingStatusDataSchema,
+} satisfies RouteSchema;
+export type GetBillingStatusSchema = typeof GetBillingStatusSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/billing/status",
+  operationId: "getBillingStatus",
+  tags: ["billing"],
+  summary: "Current subscription status + entitlement for the workspace",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "The workspace billing status",
+      content: {
+        "application/json": { schema: okEnvelope(BillingStatusDataSchema) },
+      },
+    },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);

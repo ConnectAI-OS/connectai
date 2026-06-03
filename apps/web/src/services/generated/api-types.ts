@@ -35,3 +35,9 @@ export type Policies = { "policies": { "id": string; "procedureKey": string; "ti
 
 export type PolicyDecision = { "procedureId": string; "currentId": string; "status": "APPROVED" | "REJECTED"; "procedureKey": string; "title": string; "statement": string; };
 
+export type CheckoutUrl = { "url": string; };
+
+export type PortalUrl = { "url": string; };
+
+export type BillingStatus = { "status": string | null; "entitled": boolean; "currentPeriodEnd": string | null; "cancelAtPeriodEnd": boolean; };
+

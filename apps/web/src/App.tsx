@@ -1,11 +1,13 @@
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 import RequireAuth from "@/components/RequireAuth";
+import RequireSubscription from "@/components/RequireSubscription";
 import LoginPage from "@/features/auth/LoginPage";
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import FeedPage from "@/features/feed/FeedPage";
 import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
+import BillingPage from "@/features/billing/BillingPage";
 
 /**
  * App router (M5b: the placeholders are replaced by the real feature pages).
@@ -29,10 +31,20 @@ export const router = createBrowserRouter([
   {
     element: <RequireAuth />,
     children: [
-      { path: "/", element: <FeedPage /> },
-      { path: "/ask", element: <AskPage /> },
-      { path: "/brain", element: <BrainPage /> },
-      { path: "/connections", element: <ConnectionsPage /> },
+      // /billing sits OUTSIDE RequireSubscription so an unentitled / brand-new
+      // workspace can always reach the paywall to subscribe.
+      { path: "/billing", element: <BillingPage /> },
+      // The core surface is gated: RequireSubscription redirects to /billing
+      // unless the workspace is active/trialing.
+      {
+        element: <RequireSubscription />,
+        children: [
+          { path: "/", element: <FeedPage /> },
+          { path: "/ask", element: <AskPage /> },
+          { path: "/brain", element: <BrainPage /> },
+          { path: "/connections", element: <ConnectionsPage /> },
+        ],
+      },
     ],
   },
   {

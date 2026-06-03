@@ -105,6 +105,19 @@ INFISICAL_DB_NAME=infisical
 API_PID=""
 WEB_PID=""
 
+# Local Stripe billing mock (scripts/test/stripe-mock-server.js). Defaults are
+# safe dummies: any secret key works against the mock, and the webhook secret is
+# the HMAC key the mock signs with AND the api verifies with (they MUST match).
+# STRIPE_API_BASE is filled in by start_stripe_mock once it binds a port; the api
+# (and loop-svc) point the Stripe SDK at the mock through it. .env.local overrides
+# any of these (e.g. a real sandbox key + a `stripe listen` whsec_).
+STRIPE_SECRET_KEY="${STRIPE_SECRET_KEY:-sk_test_local_dev_mock}"
+STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET:-whsec_local}"
+STRIPE_PRICE_ID="${STRIPE_PRICE_ID:-price_local_dev}"
+STRIPE_WEBHOOK_URL="${STRIPE_WEBHOOK_URL:-http://localhost:${API_PORT}/billing/webhook}"
+STRIPE_MOCK_DIR=""
+STRIPE_MOCK_PID=""
+
 # ---------------------------------------------------------------------------
 # load_env_if_present: minimal .env parser. Exports KEY=VALUE lines, ignoring
 # blanks/comments, stripping surrounding quotes. Distilled from crew's
@@ -469,6 +482,44 @@ run_database() {
 # start_api / start_web: launch the dev servers in the background, wait for the
 # health endpoints.
 # ---------------------------------------------------------------------------
+# ---------------------------------------------------------------------------
+# start_stripe_mock: launch the local Stripe API mock (no Docker, pure node) on
+# an ephemeral port, then export STRIPE_API_BASE so the api's Stripe SDK talks to
+# it instead of api.stripe.com. The mock signs checkout webhooks with
+# STRIPE_WEBHOOK_SECRET and POSTs them to STRIPE_WEBHOOK_URL (the api's
+# /billing/webhook), which verifies with the same secret. Must run BEFORE
+# start_api so the api child inherits STRIPE_API_BASE.
+# ---------------------------------------------------------------------------
+start_stripe_mock() {
+  echo "==> Starting Stripe mock (billing)"
+  STRIPE_MOCK_DIR="$(mktemp -d)"
+  local port_file="${STRIPE_MOCK_DIR}/.port"
+  STRIPE_MOCK_DIR="${STRIPE_MOCK_DIR}" \
+    STRIPE_WEBHOOK_URL="${STRIPE_WEBHOOK_URL}" \
+    STRIPE_WEBHOOK_SECRET="${STRIPE_WEBHOOK_SECRET}" \
+    STRIPE_PRICE_ID="${STRIPE_PRICE_ID}" \
+    node "${ROOT_DIR}/scripts/test/stripe-mock-server.js" >"${port_file}" &
+  STRIPE_MOCK_PID="$!"
+  local attempt=0
+  while [[ ${attempt} -lt 40 ]]; do
+    if ! kill -0 "${STRIPE_MOCK_PID}" >/dev/null 2>&1; then
+      echo "ERROR: Stripe mock exited before binding a port." >&2
+      exit 1
+    fi
+    [[ -s "${port_file}" ]] && break
+    sleep 0.1
+    attempt=$((attempt + 1))
+  done
+  local mock_port
+  mock_port="$(head -n1 "${port_file}" | tr -d '[:space:]')"
+  if [[ -z "${mock_port}" ]]; then
+    echo "ERROR: Stripe mock did not report a port in time." >&2
+    exit 1
+  fi
+  export STRIPE_API_BASE="http://127.0.0.1:${mock_port}/v1"
+  echo "    stripe mock: ${STRIPE_API_BASE} (webhook -> ${STRIPE_WEBHOOK_URL})"
+}
+
 start_api() {
   echo "==> Starting apps/api (Fastify :${API_PORT})"
   API_PORT="${API_PORT}" npm run dev -w @cobrain/api &
@@ -536,6 +587,7 @@ cleanup() {
   _kill_tree "${API_PID}"
   _kill_tree "${WEB_PID}"
   _kill_tree "${FIREBASE_EMULATOR_PID}"
+  _kill_tree "${STRIPE_MOCK_PID}"
   # Belt-and-suspenders: free the emulator port too (firebase-tools spawns a
   # Java child that can outlive the npx wrapper PID).
   lsof -tiTCP:"${FIREBASE_AUTH_EMULATOR_PORT}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
@@ -580,6 +632,7 @@ print_summary() {
   echo "    web (Vite):      http://localhost:${WEB_PORT}"
   echo "    postgres:        postgresql://postgres:****@127.0.0.1:${PG_PORT}/${DB_NAME}"
   echo "    redis:           redis://127.0.0.1:${REDIS_PORT}"
+  echo "    stripe mock:     ${STRIPE_API_BASE:-(not started)}"
   echo "    infisical:       ${INFISICAL_SITE_URL:-(soft-failed; ENCRYPTION_SECRET fallback)}"
   if [[ -n "${FIREBASE_AUTH_EMULATOR_HOST:-}" ]]; then
     echo "    firebase-auth:   http://${FIREBASE_AUTH_EMULATOR_HOST}  (emulator; verifyIdToken)"
@@ -620,6 +673,12 @@ main() {
   # Start the auth emulator BEFORE the api so the api boots with FIREBASE_AUTH_EMULATOR_HOST
   # exported and the emulator reachable. Non-fatal when java is absent (warns + continues).
   start_firebase_auth_emulator
+
+  # Billing: start the Stripe mock and export the Stripe env so the api child (and
+  # any loop-svc) inherit the secret key, webhook secret, price id, and the mock
+  # base URL (STRIPE_API_BASE, set by start_stripe_mock).
+  start_stripe_mock
+  export STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET STRIPE_PRICE_ID STRIPE_API_BASE
 
   start_api
   start_web

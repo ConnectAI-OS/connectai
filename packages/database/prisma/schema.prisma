@@ -201,6 +201,8 @@ model Workspace {
   credentials        Credential[]
   providerConnections ProviderConnection[]
   providerAccounts    ProviderAccount[]
+  subscription        Subscription?
+  subscriptionEvents  SubscriptionEvent[]
 }
 
 // ---------------------------------------------------------------------------
@@ -818,4 +820,67 @@ model EntityEdge {
   @@index([workspaceId])
   @@index([fromEntityId])
   @@index([toEntityId])
+}
+
+// ---------------------------------------------------------------------------
+// Billing (single platform plan: $200/mo, 14-day trial). Lifted and flattened
+// from the Stafr per-seat model (per-seat quantity sync, topups, and Connect
+// are deliberately dropped: one fixed price, quantity 1, one subscription per
+// workspace).
+//
+// PRIVACY NOTE: the columns below (stripeId, stripeCustomerId, status, period
+// bounds) are FIRST-PARTY operational billing identifiers, not ingested
+// provider intelligence. The forbidden-fields list in .claude/rules/database.md
+// section 2 governs raw provider bodies / names / addresses / message ids from
+// connected tools; it does not reach billing identifiers, which are safe as
+// plaintext here. The Stripe SECRET stays in env per section 5 (no secrets in
+// the DB): STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET / STRIPE_PRICE_ID.
+// ---------------------------------------------------------------------------
+
+// Webhook processing lifecycle for the idempotency / audit ledger.
+enum SubscriptionEventStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+// One subscription per workspace. Entitlement = status in {active, trialing}
+// (see packages/database/src/entitlement.ts, the single source of truth used by
+// both the API gate and the loop-svc ingest/synthesis gate).
+model Subscription {
+  id                 String              @id @default(cuid())
+  workspaceId        String              @unique
+  workspace          Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stripeId           String              @unique
+  stripeCustomerId   String?
+  status             String
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  events             SubscriptionEvent[]
+
+  @@index([workspaceId])
+}
+
+// Idempotency + audit ledger. The unique stripeEventId makes re-delivered Stripe
+// webhooks a no-op (the second insert hits the unique constraint and is skipped).
+model SubscriptionEvent {
+  id             String                  @id @default(cuid())
+  workspaceId    String
+  workspace      Workspace               @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  subscriptionId String?
+  subscription   Subscription?           @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  stripeEventId  String                  @unique
+  eventType      String
+  status         SubscriptionEventStatus @default(PENDING)
+  failureReason  String?
+  payload        Json
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  @@index([workspaceId])
+  @@index([status])
 }

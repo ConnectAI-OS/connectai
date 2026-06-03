@@ -12,6 +12,7 @@
 
 import type PgBoss from "pg-boss";
 import type { PrismaClient } from "@cobrain/database";
+import { isWorkspaceEntitled } from "@cobrain/database";
 import {
   QUEUE_SYNC_TICK,
   QUEUE_SYNC_CONNECTION,
@@ -106,6 +107,15 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
   // --- sync.connection: run one connection's sync (cold-start / incremental / reconcile) ---
   boss.work<SyncConnectionJob>(QUEUE_SYNC_CONNECTION, async ([job]) => {
     const { workspaceId, connectionId, phase } = job.data;
+    // Billing hard gate (ingest). A workspace with no active/trialing subscription
+    // does NO ingestion: skip before claiming the connection or burning concurrency.
+    // The existing derived brain is retained; the next sync.tick re-enqueues this
+    // job, and the live check passes again the moment a Stripe webhook restores
+    // entitlement (skip + log, no paused flag).
+    if (!(await isWorkspaceEntitled(prisma, workspaceId))) {
+      info(`sync.connection ${connectionId} SKIP: workspace ${workspaceId} not entitled (brain retained)`);
+      return;
+    }
     const begun = replica.concurrency.begin(`sync:${connectionId}`);
     if (!begun) {
       info(`sync.connection ${connectionId} deferred (replica at cap / draining)`);
@@ -175,6 +185,12 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
   // --- sync.backfill: run one budget-gated backfill page; re-enqueue to page / defer ---
   boss.work<BackfillJob>(QUEUE_SYNC_BACKFILL, async ([job]) => {
     const { workspaceId, connectionId } = job.data;
+    // Billing hard gate (ingest): backfill is historical ingestion. Skip + log for
+    // an unentitled workspace; it resumes when entitlement is restored.
+    if (!(await isWorkspaceEntitled(prisma, workspaceId))) {
+      info(`backfill ${connectionId} SKIP: workspace ${workspaceId} not entitled (brain retained)`);
+      return;
+    }
     const effects = await resolveEffects(prisma, workspaceId, connectionId);
     if (!effects) return;
 

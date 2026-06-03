@@ -163,3 +163,27 @@ export async function decidePolicy(params: { id: string }, body: { "decision": "
   });
 }
 
+export async function createCheckout(options: ApiCallOptions = {}): Promise<ApiTypes.CheckoutUrl> {
+  return apiRequest<ApiTypes.CheckoutUrl>(`/billing/checkout`, {
+    method: "POST",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function createPortal(options: ApiCallOptions = {}): Promise<ApiTypes.PortalUrl> {
+  return apiRequest<ApiTypes.PortalUrl>(`/billing/portal`, {
+    method: "POST",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function getBillingStatus(options: ApiCallOptions = {}): Promise<ApiTypes.BillingStatus> {
+  return apiRequest<ApiTypes.BillingStatus>(`/billing/status`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
