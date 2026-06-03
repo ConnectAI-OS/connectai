@@ -11,10 +11,16 @@
 // cross-tenant write is impossible.
 
 import { ok, err, type AppResult } from "@cobrain/result";
-import type { ReadResult, ReadWindow } from "@cobrain/connectors-core";
+import type { Connector, ReadQuery, ReadResult, ReadWindow } from "@cobrain/connectors-core";
 import type { PrismaClient } from "@cobrain/database";
 import { runWithWorkspace, type Prisma } from "@cobrain/database";
-import { buildServerConnectors, type GmailSynthesize } from "@cobrain/connections";
+import {
+  buildServerConnectors,
+  buildGranolaConnector,
+  buildSlackConnector,
+  buildNotionConnector,
+  type GmailSynthesize,
+} from "@cobrain/connections";
 import { dispatchLLMCall, embed as inferenceEmbed } from "@cobrain/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
@@ -119,9 +125,79 @@ async function resolveGmailProviderAccount(
   return ok(account);
 }
 
+// The connector-activation keystone. Brain ConnectorType.key -> the connector-platform connector
+// binding (external provider + read kind + live factory). Gmail / Calendar are intentionally NOT in
+// this map: they keep the existing Google path below unchanged. Adding a connector here makes a READY
+// connection of that type sync through the same generic loop. The factory wraps each build result's
+// per-connector field (granola/slack/notion) into a uniform { connector }.
+const CONNECTOR_BINDINGS: Record<
+  string,
+  {
+    provider: "GRANOLA" | "SLACK" | "NOTION";
+    readKind: ReadQuery["kind"];
+    build: (a: {
+      workspaceId: string;
+      providerAccountId: string;
+    }) => Promise<AppResult<{ connector: Connector }>>;
+  }
+> = {
+  granola: {
+    provider: "GRANOLA",
+    readKind: "meeting.transcript",
+    build: async (a) => {
+      const built = await buildGranolaConnector(a);
+      if (!built.ok) return built;
+      return ok({ connector: built.data.granola });
+    },
+  },
+  slack: {
+    provider: "SLACK",
+    readKind: "chat.thread",
+    build: async (a) => {
+      const built = await buildSlackConnector(a);
+      if (!built.ok) return built;
+      return ok({ connector: built.data.slack });
+    },
+  },
+  notion: {
+    provider: "NOTION",
+    readKind: "document",
+    build: async (a) => {
+      const built = await buildNotionConnector(a);
+      if (!built.ok) return built;
+      return ok({ connector: built.data.notion });
+    },
+  },
+};
+
+// Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
+// 1:1 with the connector here (GRANOLA / SLACK / NOTION), so provider + status is sufficient scope.
+async function resolveProviderAccountId(
+  prisma: PrismaClient,
+  workspaceId: string,
+  provider: "GRANOLA" | "SLACK" | "NOTION",
+): Promise<AppResult<string>> {
+  const account = await runWithWorkspace(workspaceId, () =>
+    prisma.providerAccount.findFirst({
+      where: { workspaceId, provider, status: "READY" },
+      select: { id: true },
+      orderBy: { createdAt: "desc" },
+    }),
+  );
+  if (!account) {
+    return err({
+      code: "SYNC_NO_READY_PROVIDER_ACCOUNT",
+      message: `no READY ${provider} account for workspace ${workspaceId}`,
+      statusHint: 412,
+    });
+  }
+  return ok(account.id);
+}
+
 // Build the live windowed read + M1 sinks for a connection. Returns the effect bundle the core
-// consumes. The synthesizer is the Ollama-backed raw->derived summarizer (synthesize-and-discard);
-// the connector drops the raw bodies, only the derived summary reaches the LakeRecord.
+// consumes. For Gmail the synthesizer is the Ollama-backed raw->derived summarizer; for the
+// connector-platform connectors the connector's own synthesizer runs (synthesize-and-discard either
+// way, so the connector drops the raw bodies and only the derived text reaches the LakeRecord).
 export async function buildLiveSyncEffects(args: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -133,7 +209,39 @@ export async function buildLiveSyncEffects(args: {
   }>
 > {
   const { prisma, workspaceId, connectionId } = args;
+  const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
 
+  // Resolve the connection's connector type to decide which provider + factory to wire.
+  const connection = await runWithWorkspace(workspaceId, () =>
+    prisma.connection.findFirst({
+      where: { id: connectionId, workspaceId },
+      select: { connectorType: { select: { key: true } } },
+    }),
+  );
+  const connectorKey = connection?.connectorType.key;
+
+  // Connector-platform connectors (Granola / Slack / Notion): the generic activation path.
+  const binding = connectorKey ? CONNECTOR_BINDINGS[connectorKey] : undefined;
+  if (binding) {
+    const accountId = await resolveProviderAccountId(prisma, workspaceId, binding.provider);
+    if (!accountId.ok) return accountId;
+    const built = await binding.build({
+      workspaceId,
+      providerAccountId: accountId.data,
+    });
+    if (!built.ok) return built;
+    const connector = built.data.connector;
+    const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
+      connector.read({
+        kind: binding.readKind,
+        workspaceId,
+        providerAccountId: accountId.data,
+        window,
+      } as ReadQuery);
+    return ok({ read, sinks });
+  }
+
+  // Gmail (the existing Google path): UNCHANGED.
   const account = await resolveGmailProviderAccount(prisma, workspaceId);
   if (!account.ok) return account;
 
@@ -164,7 +272,6 @@ export async function buildLiveSyncEffects(args: {
       window,
     });
 
-  const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
   return ok({ read, sinks });
 }
 
