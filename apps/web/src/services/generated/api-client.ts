@@ -67,6 +67,14 @@ export async function listConnections(options: ApiCallOptions = {}): Promise<Api
   });
 }
 
+export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
+  return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
+    method: "DELETE",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function listInsights(params: { status?: "open" | "all" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Insights> {
   const query = new URLSearchParams();
   if (params["status"] !== undefined) {
@@ -128,6 +136,28 @@ export async function getBrainEntity(params: { id: string }, options: ApiCallOpt
 export async function listBrainSummaries(options: ApiCallOptions = {}): Promise<ApiTypes.BrainSummaries> {
   return apiRequest<ApiTypes.BrainSummaries>(`/brain/summaries`, {
     method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listPolicies(params: { status?: "proposed" | "current" | "all" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Policies> {
+  const query = new URLSearchParams();
+  if (params["status"] !== undefined) {
+    query.set("status", String(params["status"]));
+  }
+  const requestPath = query.size > 0 ? `/policies` + "?" + query.toString() : `/policies`;
+  return apiRequest<ApiTypes.Policies>(requestPath, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function decidePolicy(params: { id: string }, body: { "decision": "CONFIRM" | "EDIT" | "REJECT"; "editedStatement"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.PolicyDecision> {
+  return apiRequest<ApiTypes.PolicyDecision>(`/policies/${params.id}/decision`, {
+    method: "POST",
+    body,
     authRequired: true,
     signal: options.signal
   });

@@ -1,0 +1,171 @@
+// Unit (M8-1): the query router never surfaces a dispatched-tool AppError as the
+// answer text. A live model can emit a plan that PASSES vocabulary validation
+// (a known tool name + an object args) but whose args FAIL the tool's schema at
+// the bus (RUNTIME_ERROR_INVALID_TOOL_INPUT, e.g. find_stale with an off-enum
+// staleKind). The router MUST drop that failed result and either re-plan once or
+// cleanly decline with the typed texture, NEVER dumping the raw zod error array
+// into the answer field (the live-run leak this milestone fixes).
+//
+// HERMETIC: the bus dispatch (tool-bus-binding), the freshness reader, and the
+// query prisma getter are mocked so the test needs no DB / no network. The LLM
+// dispatch is injected via RouterDeps. The deterministic faithfulness gate is
+// exercised on the re-plan success path (a cited, grounded answer).
+//
+// No em dashes (CLAUDE.md).
+
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+// --- Mock the bus dispatch seam so we can force an INVALID_TOOL_INPUT error or
+// a grounded result without a DB. The router imports dispatchQueryTool from
+// ./tool-bus-binding.js.
+const dispatchQueryTool = vi.fn();
+vi.mock("../../src/application/services/query/tool-bus-binding.js", () => ({
+  dispatchQueryTool: (...a: unknown[]) => dispatchQueryTool(...a),
+}));
+
+// --- Mock the freshness reader (no DB). A minimal, READY, non-pending stamp.
+vi.mock("../../src/application/services/query/freshness.js", () => ({
+  loadFreshness: async () => ({
+    perSource: [],
+    asOfClock: new Date("2026-06-02T00:00:00Z"),
+    coverage: { earliestCovered: null, backfilling: false },
+    pending: true,
+    label: "as of last sync (pending)",
+  }),
+}));
+
+// --- Mock the prisma getter the router calls (the value is never used once
+// loadFreshness is mocked, but the call must not throw).
+vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
+  getQueryPrisma: () => ({}),
+}));
+
+const { routeAndAnswer } = await import(
+  "../../src/application/services/query/router.js"
+);
+import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+const CTX = {
+  requestId: "req_m8",
+  actor: { userId: "usr_test", workspaceId: "wsp_test" },
+  now: new Date("2026-06-02T00:00:00Z"),
+} as const;
+
+// The raw zod error string the bus's INVALID_TOOL_INPUT carries (the exact
+// shape that leaked in the live run). The router must NEVER let this reach the
+// answer.
+const RAW_ZOD_ERROR =
+  'find_stale: [{"code":"invalid_value","path":["staleKind"],' +
+  '"message":"expected one of COLD_LEAD|OVERDUE|UNANSWERED"}]';
+
+beforeEach(() => {
+  dispatchQueryTool.mockReset();
+});
+
+// A classifier that routes the security question to find_stale with an off-enum
+// staleKind (the live misroute). validatePlan ACCEPTS this (find_stale is in the
+// vocabulary, args is an object); the bus rejects it at schema validation.
+function classifyToInvalidFindStale(): RouterDeps["dispatchLLM"] {
+  return async (input) => {
+    if (input.system.includes("query ROUTER")) {
+      return {
+        ok: true,
+        data: {
+          finalText: JSON.stringify({
+            intent: "trivial",
+            steps: [{ tool: "find_stale", args: { staleKind: "account_security" } }],
+          }),
+          finishReason: "end_turn",
+          contractOk: true,
+          contractRetries: 0,
+        },
+      };
+    }
+    // Compose leg: echo a grounded answer citing the first evidence id.
+    const text = input.messages.map((m) => m.content).join("\n");
+    const m = text.match(/\[([A-Za-z0-9_:.-]+)\]\s+([^\n]+)/);
+    return {
+      ok: true,
+      data: {
+        finalText: m ? `${m[2]} [${m[1]}]` : "INSUFFICIENT_EVIDENCE",
+        finishReason: "end_turn",
+        contractOk: true,
+        contractRetries: 0,
+      },
+    };
+  };
+}
+
+describe("query router error handling (M8-1)", () => {
+  it("a dispatch INVALID_TOOL_INPUT NEVER leaks the raw error; cleanly declines when re-plan also has no grounding", async () => {
+    // First dispatch (find_stale) returns INVALID_TOOL_INPUT; the re-plan
+    // (semantic_search) finds nothing -> a clean no-grounding decline.
+    dispatchQueryTool
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: "INVALID_TOOL_INPUT", message: RAW_ZOD_ERROR, statusHint: 400 },
+      })
+      .mockResolvedValueOnce({ ok: true, data: { citations: [], declined: false } });
+
+    const deps: RouterDeps = { dispatchLLM: classifyToInvalidFindStale() };
+    const result = await routeAndAnswer(CTX, "anything about account security?", deps);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const r = result.data;
+
+    // The answer must be a CLEAN decline, NOT the raw error dump.
+    expect(r.declined).toBe(true);
+    if (!r.declined) return;
+    expect(r.reason).toBe("no-grounding");
+    // The headline assertion: no raw error string anywhere in the answer.
+    expect(r.answer).not.toContain("invalid_value");
+    expect(r.answer).not.toContain("staleKind");
+    expect(r.answer).not.toContain("INVALID_TOOL_INPUT");
+    expect(r.answer).not.toContain(RAW_ZOD_ERROR);
+    // It still carries the freshness stamp (degrade honestly, never blank).
+    expect(r.freshness.label).toContain("as of last sync");
+    // The bus was hit twice: the failed tool, then the bounded re-plan.
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
+  });
+
+  it("re-plans ONCE after a dispatch error and grounds a faithful answer (faithfulness gate stays green)", async () => {
+    // First dispatch fails; the re-plan (semantic_search) returns a citation, so
+    // the router composes a grounded, cited answer (faithfulness passes).
+    dispatchQueryTool
+      .mockResolvedValueOnce({
+        ok: false,
+        error: { code: "INVALID_TOOL_INPUT", message: RAW_ZOD_ERROR, statusHint: 400 },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          citations: [
+            {
+              id: "fct_sec_1",
+              statement: "The team enabled 2FA on all admin accounts on 2026-05-10.",
+              breadcrumb: { provider: "gmail", externalId: "msg_x", permalink: "https://x" },
+            },
+          ],
+          declined: false,
+        },
+      });
+
+    const deps: RouterDeps = { dispatchLLM: classifyToInvalidFindStale() };
+    const result = await routeAndAnswer(CTX, "anything about account security?", deps);
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const r = result.data;
+
+    // A grounded answer, NOT a decline, and NOT the raw error.
+    expect(r.declined).toBe(false);
+    expect(r.answer).not.toContain("invalid_value");
+    expect(r.answer).not.toContain("staleKind");
+    expect(r.answer).not.toContain("INVALID_TOOL_INPUT");
+    // The faithfulness gate kept the answer grounded in the returned citation.
+    expect(r.citations.length).toBeGreaterThanOrEqual(1);
+    expect(r.citations[0]?.statement).toContain("2FA");
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
+  });
+});

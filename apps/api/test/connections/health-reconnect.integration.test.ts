@@ -104,8 +104,13 @@ beforeAll(async () => {
 
   // Seed: workspace + a calendar ConnectorType + brain Connection (READY, last-synced)
   // + the OAuth-side ProviderConnection + ProviderAccount (READY).
+  // M8-5: the brain ConnectorType.key is the UNDERSCORE form "google_calendar"
+  // (what the real ingest path + the lean seed write, and what loadFreshness +
+  // persistHealth now join on). The hyphenated "google-calendar" is the OAuth
+  // connector id, NOT the brain key. Seeding the real underscore key here is what
+  // exercises the M8-5 fix (the join that previously drifted).
   const connectorType = await prisma.connectorType.create({
-    data: { key: "google-calendar", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Google Calendar" },
+    data: { key: "google_calendar", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Google Calendar" },
   });
   const ws = await prisma.workspace.create({ data: { name: "Acme" } });
   workspaceId = ws.id;
@@ -194,7 +199,7 @@ async function calendarFreshness() {
 describe("connection health + reconnection (REQ-S2 / W3)", () => {
   it("a healthy source answers 'as of last completed sync' (REQ-S1), not stale", async () => {
     const f = await calendarFreshness();
-    const cal = f.perSource.find((s) => s.provider === "google-calendar");
+    const cal = f.perSource.find((s) => s.provider === "google_calendar");
     expect(cal).toBeDefined();
     expect(cal?.stale).toBe(false);
     expect(cal?.lastSyncedAt).not.toBeNull();
@@ -247,7 +252,7 @@ describe("connection health + reconnection (REQ-S2 / W3)", () => {
 
   it("a query on the stale source answers from LAST-SYNCED data, flagged stale + a reconnect prompt, never current", async () => {
     const f = await calendarFreshness();
-    const cal = f.perSource.find((s) => s.provider === "google-calendar");
+    const cal = f.perSource.find((s) => s.provider === "google_calendar");
     expect(cal?.status).toBe("ACTION_REQUIRED");
     expect(cal?.stale).toBe(true);
     expect(cal?.reconnectPrompt).toBeTruthy();
@@ -275,7 +280,7 @@ describe("connection health + reconnection (REQ-S2 / W3)", () => {
       });
       // The M6 callback line: flip the brain Connection(s) for this provider to READY.
       await prisma.connection.updateMany({
-        where: { workspaceId, connectorType: { key: "google-calendar" } },
+        where: { workspaceId, connectorType: { key: "google_calendar" } },
         data: { status: "READY" },
       });
     });
@@ -283,7 +288,7 @@ describe("connection health + reconnection (REQ-S2 / W3)", () => {
     const pc = await prisma.providerConnection.findUnique({ where: { id: providerConnectionId }, select: { status: true } });
     expect(pc?.status).toBe("READY");
     const f = await calendarFreshness();
-    const cal = f.perSource.find((s) => s.provider === "google-calendar");
+    const cal = f.perSource.find((s) => s.provider === "google_calendar");
     expect(cal?.status).toBe("READY");
     expect(cal?.stale).toBe(false);
     expect(cal?.reconnectPrompt).toBeUndefined();
