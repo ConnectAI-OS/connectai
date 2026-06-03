@@ -28,6 +28,9 @@ export type { GoogleTokenExchangeResult } from "./token-exchange.js";
 export { refreshGoogleAccessToken } from "./refresh.js";
 export type { GoogleAccessTokenRefresh } from "./refresh.js";
 
+export { revokeGoogleToken } from "./revoke.js";
+export type { RevokeResult } from "./revoke.js";
+
 export { buildRfc822Message, sendGmailMessage } from "./transport.js";
 export type { GmailSendInput, GmailSendResult } from "./transport.js";
 

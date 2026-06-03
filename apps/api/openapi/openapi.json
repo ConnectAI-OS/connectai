@@ -306,6 +306,40 @@
           "connections"
         ]
       },
+      "Disconnect": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "GMAIL",
+              "GOOGLE_CALENDAR"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_CONNECTED"
+            ]
+          },
+          "credentialDropped": {
+            "type": "boolean"
+          },
+          "tokenRevoked": {
+            "type": "boolean"
+          },
+          "brainKept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "credentialDropped",
+          "tokenRevoked",
+          "brainKept"
+        ]
+      },
       "Insights": {
         "type": "object",
         "properties": {
@@ -627,6 +661,100 @@
         },
         "required": [
           "summaries"
+        ]
+      },
+      "Policies": {
+        "type": "object",
+        "properties": {
+          "policies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "procedureKey": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "statement": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "PROPOSED",
+                    "APPROVED",
+                    "REJECTED"
+                  ]
+                },
+                "isCurrent": {
+                  "type": "boolean"
+                },
+                "validFrom": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "breadcrumb": {},
+                "createdAt": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "procedureKey",
+                "title",
+                "statement",
+                "status",
+                "isCurrent",
+                "validFrom",
+                "createdAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "policies"
+        ]
+      },
+      "PolicyDecision": {
+        "type": "object",
+        "properties": {
+          "procedureId": {
+            "type": "string"
+          },
+          "currentId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "procedureKey": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "procedureId",
+          "currentId",
+          "status",
+          "procedureKey",
+          "title",
+          "statement"
         ]
       }
     },
@@ -1058,6 +1186,91 @@
         }
       }
     },
+    "/connections/{provider}": {
+      "delete": {
+        "operationId": "disconnectConnection",
+        "tags": [
+          "connections"
+        ],
+        "summary": "Disconnect a source (drop the credential, revoke the token, keep the derived brain)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "GMAIL",
+                "GOOGLE_CALENDAR"
+              ]
+            },
+            "required": true,
+            "name": "provider",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The source was disconnected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Disconnect"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such connection in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "The credential drop did not complete; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/insights": {
       "get": {
         "operationId": "listInsights",
@@ -1471,6 +1684,181 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/policies": {
+      "get": {
+        "operationId": "listPolicies",
+        "tags": [
+          "policies"
+        ],
+        "summary": "List policy/procedure records (default: PROPOSED drafts needing confirmation)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "proposed",
+                "current",
+                "all"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The policy/procedure records for the session's workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Policies"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/policies/{id}/decision": {
+      "post": {
+        "operationId": "decidePolicy",
+        "tags": [
+          "policies"
+        ],
+        "summary": "Confirm, edit, or reject a derived policy/procedure draft (the learning thread)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "CONFIRM",
+                      "EDIT",
+                      "REJECT"
+                    ]
+                  },
+                  "editedStatement": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "decision"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The policy decision was recorded (authoritative version updated)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/PolicyDecision"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "EDIT requires a non-empty editedStatement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such policy in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The policy is not a current PROPOSED draft",
             "content": {
               "application/json": {
                 "schema": {

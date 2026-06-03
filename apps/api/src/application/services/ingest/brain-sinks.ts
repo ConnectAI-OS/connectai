@@ -30,6 +30,11 @@ import type {
 } from "./ingest-gmail.js";
 import { withEpisodeRawBuffer, type EpisodeRawStore } from "./episode-raw.js";
 import { supersedeFact, type SupersedeFactEffects } from "./fact-supersession.js";
+import {
+  supersedeDerivedProcedure,
+  type ProcedureSupersedeEffects,
+  type ProcedureStatus,
+} from "./procedural-supersession.js";
 
 export interface BrainSinksDeps {
   prisma: PrismaClient;
@@ -368,6 +373,75 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
       });
     });
 
+  const persistProcedural: NonNullable<BrainPersistSinks["persistProcedural"]> = (
+    procedure,
+  ) =>
+    runWithWorkspace(workspaceId, async () => {
+      // The findCurrent + close + insert run in a SINGLE interactive transaction
+      // (mirrors persistFact / persistEntity close-first discipline) so a crash
+      // between the close and the insert cannot leave a procedureKey with ZERO
+      // current rows, and concurrent ingests serialize on the row. The partial
+      // unique index proceduralrecord_one_current_per_key is the HARD backstop.
+      const outcome = await prisma.$transaction(async (tx) => {
+        const effects: ProcedureSupersedeEffects = {
+          findCurrent: async (ws, procedureKey) => {
+            const row = await tx.proceduralRecord.findFirst({
+              where: { workspaceId: ws, procedureKey, isCurrent: true, validTo: null },
+              orderBy: { validFrom: "desc" },
+              select: { id: true, status: true, title: true, statement: true, validFrom: true },
+            });
+            return row
+              ? {
+                  id: row.id,
+                  status: row.status as ProcedureStatus,
+                  title: row.title,
+                  statement: row.statement,
+                  validFrom: row.validFrom,
+                }
+              : null;
+          },
+          closeCurrent: async (id, supersededAt) => {
+            // updateMany with (id, workspaceId): id is unique so it targets one
+            // row, and carrying workspaceId satisfies the tenancy $extends backstop.
+            await tx.proceduralRecord.updateMany({
+              where: { id, workspaceId },
+              data: { isCurrent: false, supersededAt, validTo: supersededAt },
+            });
+          },
+          insert: async (ins) => {
+            const created = await tx.proceduralRecord.create({
+              data: {
+                workspaceId: ins.workspaceId,
+                procedureKey: ins.procedureKey,
+                title: ins.title,
+                statement: ins.statement,
+                status: BrainStatus[ins.status],
+                isCurrent: ins.isCurrent,
+                validFrom: ins.validFrom,
+                validTo: ins.validTo,
+                breadcrumb: ins.breadcrumb,
+                ...(ins.supersedesId ? { supersedesId: ins.supersedesId } : {}),
+              },
+              select: { id: true },
+            });
+            return created.id;
+          },
+        };
+        return supersedeDerivedProcedure(
+          {
+            workspaceId,
+            procedureKey: procedure.procedureKey,
+            title: procedure.title,
+            statement: procedure.statement,
+            validFrom: procedure.validFrom,
+            breadcrumb: procedure.breadcrumb,
+          },
+          effects,
+        );
+      });
+      return { written: outcome.kind !== "DEFERRED_NOOP" };
+    });
+
   return {
     persistEpisode,
     withRawBuffer,
@@ -376,5 +450,6 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
     persistEntity,
     persistFact,
     persistSummary,
+    persistProcedural,
   };
 }

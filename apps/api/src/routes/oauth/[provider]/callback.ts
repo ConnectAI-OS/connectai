@@ -46,6 +46,10 @@ import {
 import { writeSecret } from "@cobrain/vault";
 import { STATUS } from "../../../constants.js";
 import { publicBase, webBase } from "../request-origin.js";
+// M8-5: the single ExternalProvider -> brain ConnectorType.key mapping
+// ("gmail" / "google_calendar"), shared with the health pass so the reconnect
+// and the health flip resolve the SAME brain Connection row freshness reads.
+import { brainConnectorKeyForProvider } from "../../../application/services/connections/health-check.js";
 
 type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string };
@@ -335,10 +339,18 @@ export function registerOAuthCallbackRoute(
       // back to READY here too: a prior failed health pass set them ACTION_REQUIRED,
       // and a successful reconnect means the source is live again, so the next
       // /query is no longer flagged stale (it does not have to wait for the next
-      // scheduled health pass). The connectorType.key is the connector id
-      // ("gmail" / "google-calendar"); a workspace without a brain Connection row yet
-      // (connected but not yet synced) is a no-op updateMany.
-      const connectorKey = provider; // OAuth provider key == ConnectorType.key
+      // scheduled health pass).
+      //
+      // M8-5 / M8-2: resolve the brain Connection by its BRAIN ConnectorType.key
+      // ("gmail" / "google_calendar", UNDERSCORE for calendar), the key the
+      // ingest path + the lean seed write and the key loadFreshness joins on. The
+      // OAuth provider slug is "gmail" / "google-calendar" (HYPHEN), so using it
+      // verbatim left the calendar brain Connection unmatched and a reconnect did
+      // not clear the calendar stale flag (the divergence the health pass also
+      // hit). brainConnectorKeyForProvider is the single mapping point. A
+      // workspace without a brain Connection row yet (connected but not yet
+      // synced) is a no-op updateMany.
+      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
       await prisma.connection.updateMany({
         where: { workspaceId: auth.workspaceId, connectorType: { key: connectorKey } },
         data: { status: "READY" },

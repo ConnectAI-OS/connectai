@@ -237,7 +237,21 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     expect(secret["accessToken"]).toBeUndefined();
   });
 
-  it("is idempotent on reconnect: a second callback re-targets the same rows (no tenancy throw, still READY)", async () => {
+  it("is idempotent on reconnect: a second callback re-targets the same rows (no tenancy throw, still READY) and flips the brain Connection back to READY", async () => {
+    // Seed a brain Connection for the gmail connector in a STALE state
+    // (ACTION_REQUIRED), the exact state a prior failed health pass would leave.
+    // The reconnect callback must flip it back to READY (the brain-Connection
+    // flip line in callback.ts). Asserting it here pins the "all three rows
+    // READY on reconnect" guarantee with a single HTTP-driven test (FIX-3).
+    const gmailConnector = await prisma.connectorType.upsert({
+      where: { key: "gmail" },
+      update: {},
+      create: { key: "gmail", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Gmail" },
+    });
+    const brainConn = await prisma.connection.create({
+      data: { workspaceId, connectorTypeId: gmailConnector.id, status: "ACTION_REQUIRED", config: {} },
+    });
+
     const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
       "@cobrain/connections"
     );
@@ -269,5 +283,13 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     });
     expect(accounts).toHaveLength(1);
     expect(accounts[0]?.status).toBe("READY");
+
+    // FIX-3: the brain Connection row for the gmail connector key is now READY
+    // (the reconnect cleared the stale ACTION_REQUIRED flag in the callback).
+    const brain = await prisma.connection.findUnique({
+      where: { id: brainConn.id },
+      select: { status: true },
+    });
+    expect(brain?.status).toBe("READY");
   });
 });

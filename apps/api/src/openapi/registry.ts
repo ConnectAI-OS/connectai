@@ -505,6 +505,73 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
+// a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
+// DROPS the vault credential (mandatory, no orphaned token), best-effort revokes
+// the Google token, and KEEPS the derived brain by default (a "remove and
+// forget" purge is a separate future action). authRequired:true, session-scoped
+// (a workspace cannot disconnect another's connection). The same capability is
+// exposed as the disconnect_source tool-bus path (agent parity, PLAN.md sec 2).
+//
+// The :provider path segment is the ExternalProvider enum (GMAIL |
+// GOOGLE_CALENDAR), the same identifier GET /connections returns.
+// ---------------------------------------------------------------------------
+
+export const DisconnectParamsSchema = z.object({
+  provider: z
+    .enum(["GMAIL", "GOOGLE_CALENDAR"])
+    .openapi({ param: { name: "provider", in: "path" } }),
+});
+
+export const DisconnectDataSchema = registry.register(
+  "Disconnect",
+  z.object({
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+    // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
+    status: z.literal("NOT_CONNECTED"),
+    // True when a vault credential was dropped (false when there was none).
+    credentialDropped: z.boolean(),
+    // True when Google acknowledged the best-effort token revoke.
+    tokenRevoked: z.boolean(),
+    // True (default): the derived brain was kept (derived-only, breadcrumb-grounded).
+    brainKept: z.boolean(),
+  }),
+);
+
+export const DeleteConnectionSchema = {
+  params: DisconnectParamsSchema,
+  response: DisconnectDataSchema,
+} satisfies RouteSchema;
+export type DeleteConnectionSchema = typeof DeleteConnectionSchema;
+
+registry.registerPath({
+  method: "delete",
+  path: "/connections/{provider}",
+  operationId: "disconnectConnection",
+  tags: ["connections"],
+  summary: "Disconnect a source (drop the credential, revoke the token, keep the derived brain)",
+  security: bearerSecurity,
+  request: { params: DisconnectParamsSchema },
+  responses: {
+    200: {
+      description: "The source was disconnected",
+      content: {
+        "application/json": {
+          schema: okEnvelope(DisconnectDataSchema),
+        },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+    404: { description: "No such connection in this workspace", ...apiError },
+    // CREDENTIAL_DROP_INCOMPLETE: a vault secret drop (or the credential-row
+    // delete / status flip) failed, so the connection was NOT disconnected and
+    // the orphaned state is surfaced for retry rather than reported as success
+    // (privacy-binding, database.md section 5: no silently-orphaned token).
+    502: { description: "The credential drop did not complete; retry", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Insights (M5b read surface over the M4 read-only Insight rows). GET /insights
 // lists the workspace's proffered-insight cards; POST /insights/:id/dismiss is a
 // UI dismissal state (REQ-U8: a UI flag, not brain learning); POST
@@ -869,6 +936,156 @@ registry.registerPath({
       },
     },
     401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Policies (M10, AC-5 / AC-7): the policy/preference LEARNING thread surface.
+// GET /policies?status=proposed|current lists the workspace's ProceduralRecord
+// rows the brain view renders (the "policies needing confirmation" list and the
+// confirmed ones). POST /policies/:id/decision is the owner's confirm/edit/reject
+// of a DERIVED draft: CONFIRM/EDIT promotes it to the authoritative current
+// version (so lookup_policy then answers, SR-5); REJECT discards it. The same
+// capability is exposed as the decide_policy tool-bus path (agent parity).
+// authRequired:true, session-scoped (a workspace cannot decide another's policy).
+//
+// PRIVACY (BINDING, database.md sections 2/3): the payload is DERIVED text only
+// (title + statement are stripEmails-guarded derived/owner wording, no raw body /
+// subject / name / address) plus the breadcrumb (the re-fetch handle).
+// ---------------------------------------------------------------------------
+
+export const PolicyItemSchema = z.object({
+  id: z.string(),
+  procedureKey: z.string(),
+  // DERIVED title + statement (no raw body / subject / name / address).
+  title: z.string(),
+  statement: z.string(),
+  // PROPOSED (a derived draft needing owner confirmation, SR-5) | APPROVED (the
+  // owner-confirmed authoritative current version) | REJECTED.
+  status: z.enum(["PROPOSED", "APPROVED", "REJECTED"]),
+  isCurrent: z.boolean(),
+  validFrom: z.string().nullable(),
+  // The re-fetch handle: { provider, externalId, permalink }. Allowed durable.
+  breadcrumb: z.unknown(),
+  createdAt: z.string(),
+});
+
+export const PoliciesDataSchema = registry.register(
+  "Policies",
+  z.object({
+    policies: z.array(PolicyItemSchema),
+  }),
+);
+
+// GET /policies?status=proposed (default: the confirmation queue) | current | all.
+export const PoliciesQuerySchema = z.object({
+  status: z
+    .enum(["proposed", "current", "all"])
+    .optional()
+    .openapi({ param: { name: "status", in: "query" } }),
+});
+
+export const GetPoliciesSchema = {
+  querystring: PoliciesQuerySchema,
+  response: PoliciesDataSchema,
+} satisfies RouteSchema;
+export type GetPoliciesSchema = typeof GetPoliciesSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/policies",
+  operationId: "listPolicies",
+  tags: ["policies"],
+  summary: "List policy/procedure records (default: PROPOSED drafts needing confirmation)",
+  security: bearerSecurity,
+  request: { query: PoliciesQuerySchema },
+  responses: {
+    200: {
+      description: "The policy/procedure records for the session's workspace",
+      content: {
+        "application/json": { schema: okEnvelope(PoliciesDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+export const PolicyParamsSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const PolicyDecisionBodySchema = z
+  .object({
+    decision: z.enum(["CONFIRM", "EDIT", "REJECT"]),
+    // The owner's authoritative wording, required only when decision === 'EDIT'.
+    editedStatement: z.string().min(1).optional(),
+  })
+  // An EDIT implies a non-empty editedStatement (mirrors the proposal-decision
+  // refine). Reject at the transport boundary (400) so an EDIT never reaches the
+  // service with no statement to make authoritative.
+  .refine(
+    (b) =>
+      b.decision !== "EDIT" ||
+      (typeof b.editedStatement === "string" && b.editedStatement.trim().length > 0),
+    {
+      message: "EDIT requires a non-empty editedStatement",
+      path: ["editedStatement"],
+    },
+  );
+
+export const PolicyDecisionDataSchema = registry.register(
+  "PolicyDecision",
+  z.object({
+    procedureId: z.string(),
+    // The authoritative current row id after the decision (same id on CONFIRM, a
+    // NEW id on EDIT, the draft id on REJECT).
+    currentId: z.string(),
+    status: z.enum(["APPROVED", "REJECTED"]),
+    procedureKey: z.string(),
+    title: z.string(),
+    // The authoritative DERIVED statement (the confirmed or edited wording).
+    statement: z.string(),
+  }),
+);
+
+export const PostPolicyDecisionSchema = {
+  params: PolicyParamsSchema,
+  body: PolicyDecisionBodySchema,
+  response: PolicyDecisionDataSchema,
+} satisfies RouteSchema;
+export type PostPolicyDecisionSchema = typeof PostPolicyDecisionSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/policies/{id}/decision",
+  operationId: "decidePolicy",
+  tags: ["policies"],
+  summary: "Confirm, edit, or reject a derived policy/procedure draft (the learning thread)",
+  security: bearerSecurity,
+  request: {
+    params: PolicyParamsSchema,
+    body: {
+      content: {
+        "application/json": { schema: PolicyDecisionBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "The policy decision was recorded (authoritative version updated)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(PolicyDecisionDataSchema),
+        },
+      },
+    },
+    400: { description: "EDIT requires a non-empty editedStatement", ...apiError },
+    404: { description: "No such policy in this workspace", ...apiError },
+    409: { description: "The policy is not a current PROPOSED draft", ...apiError },
   },
 });
 

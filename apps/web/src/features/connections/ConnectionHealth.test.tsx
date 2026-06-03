@@ -3,7 +3,14 @@
 // stale-never-current rule holds (an ACTION_REQUIRED source shows Reconnect and
 // suppresses the lastSyncedAt stamp). No em dashes (CLAUDE.md).
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+
+// Mock the generated client so the Disconnect control can be asserted without a
+// real API (M8-3). disconnectConnection is the DELETE /connections/:provider op.
+const disconnectConnection = vi.fn();
+vi.mock("@/services/generated/api-client", () => ({
+  disconnectConnection: (...a: unknown[]) => disconnectConnection(...a),
+}));
 
 import ConnectionHealth from "@/features/connections/ConnectionHealth";
 import type { Connections } from "@/services/generated/api-types";
@@ -23,6 +30,14 @@ function row(over: Partial<Row>): Row {
 
 describe("ConnectionHealth", () => {
   beforeEach(() => {
+    disconnectConnection.mockReset();
+    disconnectConnection.mockResolvedValue({
+      provider: "GMAIL",
+      status: "NOT_CONNECTED",
+      credentialDropped: true,
+      tokenRevoked: true,
+      brainKept: true,
+    });
     // jsdom does not implement navigation; stub assign so Reconnect is assertable.
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -60,5 +75,31 @@ describe("ConnectionHealth", () => {
     expect(window.location.assign).toHaveBeenCalledWith(
       expect.stringContaining("/oauth/gmail/authorize?returnTo="),
     );
+  });
+
+  it("a READY source shows a Disconnect control that calls DELETE /connections/:provider and refetches (M8-3)", async () => {
+    const onDisconnected = vi.fn();
+    renderWithProviders(
+      <ConnectionHealth
+        row={row({ status: "READY", freshness: "fresh" })}
+        onDisconnected={onDisconnected}
+      />,
+    );
+    const disconnect = screen.getByTestId("disconnect-gmail");
+    expect(disconnect).toBeInTheDocument();
+
+    fireEvent.click(disconnect);
+    await waitFor(() => {
+      expect(disconnectConnection).toHaveBeenCalledWith({ provider: "GMAIL" });
+    });
+    // After a successful disconnect the page is told to refetch.
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+  });
+
+  it("a NOT_CONNECTED source shows NO Disconnect control", () => {
+    renderWithProviders(
+      <ConnectionHealth row={row({ status: "NOT_CONNECTED", freshness: "pending", lastSyncedAt: null })} />,
+    );
+    expect(screen.queryByTestId("disconnect-gmail")).not.toBeInTheDocument();
   });
 });

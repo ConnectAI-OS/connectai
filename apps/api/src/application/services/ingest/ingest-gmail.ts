@@ -28,6 +28,7 @@ import type { LakeRecord } from "@cobrain/connectors-core";
 import { synthesizeChunks, type ChunkToPersist } from "./chunk-synthesize.js";
 import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
 import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
+import { extractProcedures, type ProcedureToPersist } from "./procedural-synthesize.js";
 
 /** The inference dispatch surface this module depends on (a subset of dispatchLLMCall). */
 export type IngestDispatch = (input: {
@@ -308,6 +309,15 @@ export interface BrainPersistSinks {
   ) => Promise<{ written: boolean }>;
   /** Persist the per-episode summary (granularity EPISODE). */
   persistSummary: (summary: SummaryToPersist & { episodeId: string }) => Promise<void>;
+  /**
+   * Persist (append-and-supersede, AC-7-deference-aware) a DERIVED policy/
+   * procedure draft (status PROPOSED, SR-5). Returns whether a row was written
+   * (false on a defer no-op against an owner-confirmed version). Optional so the
+   * pre-M10 flat-fact path + older callers that build sinks without it still type.
+   */
+  persistProcedural?: (
+    procedure: ProcedureToPersist,
+  ) => Promise<{ written: boolean }>;
 }
 
 export interface BrainIngestSummary {
@@ -319,6 +329,8 @@ export interface BrainIngestSummary {
   readonly factsExtracted: number;
   readonly factsWritten: number;
   readonly summariesWritten: number;
+  /** Policy/procedure drafts (PROPOSED) written by the M10 procedural extractor. */
+  readonly proceduresWritten: number;
   /** Records whose derive stage threw and were skipped (logged via onWarn, no-PII). */
   readonly recordsSkipped: number;
 }
@@ -352,6 +364,7 @@ export async function ingestGmailBrain(args: {
   let factsExtracted = 0;
   let factsWritten = 0;
   let summariesWritten = 0;
+  let proceduresWritten = 0;
   let recordsSkipped = 0;
 
   for (const record of read.data) {
@@ -465,6 +478,25 @@ export async function ingestGmailBrain(args: {
         });
         await args.sinks.persistSummary({ ...summary, episodeId });
         summariesWritten++;
+
+        // --- Procedural extraction (M10, AC-5): derive 0/1 PROPOSED policy
+        // draft from the derived summary, conservatively (the two-gate
+        // classifier). The sink applies the AC-7 deference rule (a derived draft
+        // never clobbers an owner-confirmed APPROVED version). Skipped when no
+        // persistProcedural sink is wired (older callers).
+        if (args.sinks.persistProcedural) {
+          const procedures = await extractProcedures({
+            workspaceId: args.workspaceId,
+            record,
+            dispatch: args.dispatch,
+            validFrom: record.occurredAt ?? validFrom,
+            onWarn,
+          });
+          for (const procedure of procedures) {
+            const result = await args.sinks.persistProcedural(procedure);
+            if (result.written) proceduresWritten++;
+          }
+        }
       });
     } catch (e) {
       // NO-PII: only the breadcrumb provider/externalId + the error message reach
@@ -486,6 +518,7 @@ export async function ingestGmailBrain(args: {
     factsExtracted,
     factsWritten,
     summariesWritten,
+    proceduresWritten,
     recordsSkipped,
   });
 }
