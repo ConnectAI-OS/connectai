@@ -18,11 +18,8 @@ Pre-revenue. This round funds MVP-0: a company that is connected, queryable, and
 Two technical founders who have already built CoBrain's hardest parts, in production.
 
 Joi Thorarensen, CEO / CTO:
-- Principal Engineer at SS&C Intralinks. Owns the platform behind a $20M+ ARR SaaS.
-- Built a production ingestion and RAG pipeline: 12+ integrations, ~1M docs a year, shipped before RAG was mainstream.
-- MCP-native platform architecture (FastMCP) for AI workflows.
-- Founded Stafr. Built its credential vault on Infisical, the vault CoBrain lifts.
-- Northeastern, BS Computer Science.
+
+Hi, I'm Joi. I build the unglamorous machinery that makes AI actually work in production. As a Principal Engineer at SS&C Intralinks I own the platform behind a $20M+ ARR SaaS, and years before RAG was a buzzword I shipped a real ingestion and RAG pipeline: 12+ integrations, ~1M docs a year. I later took it MCP-native (FastMCP), and I founded Stafr, where I built the credential vault on Infisical that CoBrain lifts today. I care about this problem because I keep living it: every company I have worked in rebuilds the same plumbing by hand. CoBrain is me deciding to sell the result instead. (Northeastern, BS Computer Science.)
 
 Sebastian Tommasi, COO / CMO:
 - Secure-systems engineer: firewall engine and networking for LionOS, a secure embedded OS (Trustworthy Systems).
