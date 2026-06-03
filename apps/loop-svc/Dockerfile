@@ -1,7 +1,7 @@
 # Build context: repo ROOT. Build with:  docker build -f apps/loop-svc/Dockerfile .
 # (On Railway, point the loop-svc service's Dockerfile path at apps/loop-svc/Dockerfile.)
 #
-# Builds @cobrain/loop-svc, the pg-boss ingestion worker (per-connection sync
+# Builds @connectai/loop-svc, the pg-boss ingestion worker (per-connection sync
 # tick, progressive cold-start, backfill, EpisodeRaw TTL sweep, insight pass).
 # Mirrors the api image (deps -> builder -> runner) with three differences:
 #
@@ -10,12 +10,12 @@
 #      the builder copies apps/api/src alongside apps/loop-svc.
 #   2. It does NOT run `prisma migrate deploy` on boot. Migrations are owned by
 #      the api/database service; the worker only connects to the migrated DB.
-#   3. It boots via tsx (like the api): the @cobrain/* workspace packages ship
+#   3. It boots via tsx (like the api): the @connectai/* workspace packages ship
 #      TypeScript source (exports "./src/index.ts"), so plain `node` cannot run
 #      them. The package.json `start` script (plain node) is a dev artifact and
 #      is intentionally bypassed here.
 #
-# All @cobrain/* packages loop-svc needs (connections, connectors-core,
+# All @connectai/* packages loop-svc needs (connections, connectors-core,
 # database, inference, result, tool-bus, and the transitive vault) are copied
 # whole, at build time (tsc) and runtime (tsx).
 
@@ -59,7 +59,7 @@ WORKDIR /repo
 COPY --from=deps /repo/node_modules ./node_modules
 COPY package.json package-lock.json turbo.json tsconfig.base.json ./
 
-# All workspace package sources (loop-svc imports @cobrain/{connections,
+# All workspace package sources (loop-svc imports @connectai/{connections,
 # connectors-core,database,inference,result,tool-bus} + transitive vault).
 COPY packages packages
 # loop-svc itself, plus the api ingest source its tsconfig pulls in.
@@ -67,10 +67,10 @@ COPY apps/loop-svc apps/loop-svc
 COPY apps/api/src apps/api/src
 
 # Generate the Prisma client into packages/database/src/generated (gitignored).
-RUN npm run db:generate -w @cobrain/database
+RUN npm run db:generate -w @connectai/database
 
 # Compile loop-svc (tsc -> apps/loop-svc/dist/loop-svc/src + dist/api/src).
-RUN npm run build -w @cobrain/loop-svc
+RUN npm run build -w @connectai/loop-svc
 
 # ---------------------------------------------------------------------------
 # runner: production image
@@ -80,23 +80,23 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV LOOP_SVC_HEALTH_PORT=4100
 
-RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 cobrain
+RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 connectai
 
-# Root node_modules holds pg-boss, zod, tsx, @prisma/client, and the @cobrain/*
+# Root node_modules holds pg-boss, zod, tsx, @prisma/client, and the @connectai/*
 # workspace symlinks that resolve into ./packages below.
-COPY --from=builder --chown=cobrain:nodejs /repo/node_modules ./node_modules
-COPY --from=builder --chown=cobrain:nodejs /repo/package.json ./package.json
-COPY --from=builder --chown=cobrain:nodejs /repo/apps/loop-svc/package.json ./apps/loop-svc/package.json
-COPY --from=builder --chown=cobrain:nodejs /repo/apps/loop-svc/dist ./apps/loop-svc/dist
+COPY --from=builder --chown=connectai:nodejs /repo/node_modules ./node_modules
+COPY --from=builder --chown=connectai:nodejs /repo/package.json ./package.json
+COPY --from=builder --chown=connectai:nodejs /repo/apps/loop-svc/package.json ./apps/loop-svc/package.json
+COPY --from=builder --chown=connectai:nodejs /repo/apps/loop-svc/dist ./apps/loop-svc/dist
 
-# All @cobrain/* workspace packages: their TypeScript source is consumed at
-# runtime via tsx (includes @cobrain/database's generated Prisma client).
-COPY --from=builder --chown=cobrain:nodejs /repo/packages ./packages
+# All @connectai/* workspace packages: their TypeScript source is consumed at
+# runtime via tsx (includes @connectai/database's generated Prisma client).
+COPY --from=builder --chown=connectai:nodejs /repo/packages ./packages
 
-USER cobrain
+USER connectai
 EXPOSE 4100
 
 # Boot the worker through the LOCAL tsx binary (no registry resolution). tsx is
-# required because the emitted dist entry imports @cobrain/* TypeScript source.
+# required because the emitted dist entry imports @connectai/* TypeScript source.
 # No `migrate deploy` here: the worker connects to the already-migrated DB.
 CMD ["sh", "-c", "node_modules/.bin/tsx apps/loop-svc/dist/loop-svc/src/index.js"]

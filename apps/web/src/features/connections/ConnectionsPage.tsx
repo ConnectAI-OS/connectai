@@ -73,7 +73,7 @@ type OauthOutcome =
 const OUTCOME_COPY: Record<OauthOutcome, { severity: "success" | "error"; text: string }> = {
   success: {
     severity: "success",
-    text: "Connected. CoBrain is now deriving your company brain from this source.",
+    text: "Connected. ConnectAI is now deriving your company brain from this source.",
   },
   state_mismatch: {
     severity: "error",
@@ -222,7 +222,7 @@ export default function ConnectionsPage() {
         Connections
       </Typography>
       <Typography variant="body1" sx={{ color: palette.text.secondary, mb: 4 }}>
-        Connect a source and CoBrain starts deriving your company brain from it.
+        Connect a source and ConnectAI starts deriving your company brain from it.
         Connecting, not configuring: the work happens behind the connect action.
       </Typography>
 

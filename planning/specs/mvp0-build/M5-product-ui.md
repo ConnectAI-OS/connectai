@@ -53,7 +53,7 @@ All paths are in the worktree unless noted READ-ONLY. The reference repos and th
 | `stage/gmail-live` `scripts/dev/{connect-gmail,ask,approve}.ts` (READ-ONLY) | The CLI flows M5 productionizes: real OAuth connect, mint-emulator-token-and-POST-`/query`, mint-token-and-approve. | **Reference (the flows to productionize).** `connect-gmail.ts` -> the M5a browser connect (the SPA does NOT start a temp listener; it uses the F4 routes the api owns). `ask.ts` -> the M5b query surface (mint via the Firebase SDK, not `firebase-admin`; POST `/query`). `approve.ts` -> the M5b feed approve. The CLI mints with `firebase-admin createCustomToken` server-side; the SPA mints with the Firebase JS SDK client-side (emulator). Same id token, same Bearer header, same routes. |
 | `stage/gmail-live` `scripts/dev/seed-emulator-user.ts` (READ-ONLY) | Seeds the emulator user + the `wsp_seed_default` workspace + the `dev-owner-subject` `authSubjectId`. | **Reference (the login identity).** The SPA signs in as the same seeded emulator user so its `authSubjectId` resolves to the seeded workspace (F1). Document the seeded credentials the click-through uses. |
 
-## Target files in cobrain
+## Target files in connectai
 
 Worktree root is the M5 stage worktree (the orchestrator creates it off the epic tip). Directories under `apps/web/src/{features,components,context,hooks}` are net-new. The api read routes are net-new beside the existing routes.
 
@@ -149,7 +149,7 @@ Verifiable, with commands, AND user-flow-shaped. Run from the worktree root. The
 ### Build / type / lint (both phases)
 
 - `npm install` completes clean.
-- `npm run db:generate -w @cobrain/database` succeeds (the SPA typecheck needs the generated Prisma client for the api workspace it shares a build graph with).
+- `npm run db:generate -w @connectai/database` succeeds (the SPA typecheck needs the generated Prisma client for the api workspace it shares a build graph with).
 - `npm run openapi` regenerates `apps/web/src/services/generated/{api-client,api-types}.ts` with the new read operations (M5b) and the M2 `QueryAnswer` shape; the generated files are not hand-edited (a `git diff`-free regen, asserted by re-running it).
 - `npx turbo run typecheck` is green across workspaces (the SPA's typed-client calls, the auth context, the answer/feed/health components, and the new api read schemas compile).
 - `npx turbo run lint` is green.
@@ -159,7 +159,7 @@ Verifiable, with commands, AND user-flow-shaped. Run from the worktree root. The
 
 Prerequisites: the Firebase Auth emulator up (:9099), the api up (:4000) against a pgvector container with migrations + `manual-indexes.sql` applied and the seeded owner/workspace + a seeded/ingested brain (an M1/M3 ingest or the M2 seed fixture + an M4 insight pass run), a local Ollama with the chosen models, and the SPA dev server up (`apps/web` on :5173).
 
-- **The SPA dev server comes up:** `npm run dev -w @cobrain/web` serves :5173 and the login page renders against the emulator (the health pill / shell paint from the theme).
+- **The SPA dev server comes up:** `npm run dev -w @connectai/web` serves :5173 and the login page renders against the emulator (the health pill / shell paint from the theme).
 - **Login (emulator):** signing in as the seeded owner routes to the feed; `POST /auth/session` set the `__session` cookie and the Bearer header is attached on subsequent fetches (assert a `GET /connections` returns 200, not 401).
 - **Browser connect (real OAuth round-trip):** clicking "Connect Gmail" navigates to `GET /oauth/gmail/authorize`, completes the Google consent (testing-mode), and the F4 callback redirects back to `/connections?oauth=success`; the connection now shows READY and a refresh-token `Credential` exists in the vault (assert via the api / a vault read, the same row the CLI `connect-gmail.ts` would write). No terminal was used.
 - **Recent-window answer + a proffered insight in the feed:** after the sync/insight pass, the feed renders at least one read-only `Insight` card (no action affordance) and the ask surface can produce a recent-window answer; the founder saw an insight without querying (the M4 "by push" proof).
@@ -263,12 +263,12 @@ You are implementing **milestone M5 (product UI)** of the cobrain-os MVP-0 build
 
 **Validate with these commands (from the worktree root), and paste the real output as proof:**
 - `npm install`
-- `npm run db:generate -w @cobrain/database`
+- `npm run db:generate -w @connectai/database`
 - `npm run openapi` (regenerates the web client; re-run to prove the generated files are unchanged by a second regen, i.e. no hand-edits)
 - `npx turbo run typecheck`
 - `npx turbo run lint`
 - `npx turbo run build`
-- Bring up the stack: the Firebase Auth emulator (:9099), a `pgvector/pgvector:pg16` container with migrations + `manual-indexes.sql` applied + the seeded owner/workspace + a seeded/ingested brain (an M1/M3 ingest or the M2 seed fixture + an M4 insight pass), a local Ollama with the chosen models, the api (`npm run dev -w @cobrain/api`, :4000), and the SPA (`npm run dev -w @cobrain/web`, :5173).
+- Bring up the stack: the Firebase Auth emulator (:9099), a `pgvector/pgvector:pg16` container with migrations + `manual-indexes.sql` applied + the seeded owner/workspace + a seeded/ingested brain (an M1/M3 ingest or the M2 seed fixture + an M4 insight pass), a local Ollama with the chosen models, the api (`npm run dev -w @connectai/api`, :4000), and the SPA (`npm run dev -w @connectai/web`, :5173).
 - The founder click-through (Playwright or a documented manual walk-through with screenshots): `npx playwright test apps/web/e2e/founder-loop.spec.ts` driving login (emulator) -> connect Gmail (real OAuth round-trip, the refresh-token `Credential` in the vault) -> the feed shows a recent-window answer surface + a read-only insight -> ask a question -> a cited answer with a freshness stamp -> approve a drafted action with one tap (real send) -> the success state + a hashed `ActionLedgerEntry` row, ALL without a terminal.
 - `grep -rn "workspaceId" apps/web/src` (proves the SPA never sends a tenant key) and `grep -rni "subject\|rawBody\|emailAddress\|displayName\|senderName" apps/web/src` (proves no raw-field render).
 

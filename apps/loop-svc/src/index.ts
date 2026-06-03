@@ -8,10 +8,10 @@
 //      from the last committed page), boss.stop({ graceful: true }), exit.
 //
 // PRIVACY: the worker reads/writes only derived brain rows (via M1) + orchestration state. No body
-// is ever logged. All LLM/embed routes through @cobrain/inference (the chokepoint).
+// is ever logged. All LLM/embed routes through @connectai/inference (the chokepoint).
 
 import { createServer, type Server } from "node:http";
-import { prisma } from "@cobrain/database";
+import { prisma } from "@connectai/database";
 import { createBoss, registerSchedules, type BossHandle } from "./pgboss.js";
 import { registerHandlers } from "./handlers.js";
 import { registerInsightHandlers } from "./insight-pass.js";

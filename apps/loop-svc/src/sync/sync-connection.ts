@@ -16,9 +16,9 @@
 // coverage flip is unit-testable with a stubbed connector + stubbed inference, no network. The live
 // wiring (syncConnection) composes Prisma + buildServerConnectors around it.
 
-import { ok, err, type AppResult } from "@cobrain/result";
-import type { Prisma } from "@cobrain/database";
-import type { LakeRecord, ReadResult, ReadWindow } from "@cobrain/connectors-core";
+import { ok, err, type AppResult } from "@connectai/result";
+import type { Prisma } from "@connectai/database";
+import type { LakeRecord, ReadResult, ReadWindow } from "@connectai/connectors-core";
 import {
   ingestGmailBrain,
   type BrainIngestSummary,

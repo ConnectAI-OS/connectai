@@ -111,7 +111,7 @@ export default function AppShell() {
             variant="h6"
             sx={{ fontWeight: 700, letterSpacing: "-0.01em", flexShrink: 0 }}
           >
-            CoBrain
+            ConnectAI
           </Typography>
           <Box sx={{ flexGrow: 1 }} />
           <HealthPill />

@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/database",
+  "name": "@connectai/database",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain MVP-0 brain schema. Prisma + pgvector. Schema, migrations, generated client, and seed.",
+  "description": "ConnectAI MVP-0 brain schema. Prisma + pgvector. Schema, migrations, generated client, and seed.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -19,7 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cobrain/result": "*",
+    "@connectai/result": "*",
     "@prisma/client": "^6.3.0",
     "prisma": "^6.3.0"
   },

@@ -2,9 +2,9 @@ import { createTheme } from '@mui/material/styles';
 
 import { palette, shadows } from './tokens';
 
-export type CobrainThemeMode = 'dark' | 'light';
+export type ConnectAIThemeMode = 'dark' | 'light';
 
-export function createCobrainTheme(mode: CobrainThemeMode = 'dark') {
+export function createConnectAITheme(mode: ConnectAIThemeMode = 'dark') {
   const colors = palette[mode];
   const isDark = mode === 'dark';
 
@@ -95,7 +95,7 @@ export function createCobrainTheme(mode: CobrainThemeMode = 'dark') {
   });
 }
 
-const theme = createCobrainTheme();
+const theme = createConnectAITheme();
 
 export { palette, shadows };
 export default theme;

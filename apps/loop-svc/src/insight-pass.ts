@@ -25,7 +25,7 @@
 // can never see workspace A's insights.
 
 import type PgBoss from "pg-boss";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { loopEntitled } from "./billing-gate.js";
 import { runInsightPass } from "../../api/src/application/insights/run-insight-pass.js";
 import { QUEUE_INSIGHT_TICK, QUEUE_INSIGHT_PASS, JOB_RETRY_POLICY } from "./pgboss.js";

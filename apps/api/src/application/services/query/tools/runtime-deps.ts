@@ -9,12 +9,12 @@
 // point the bodies at its throwaway DB (and at a deterministic query embedder)
 // WITHOUT racing the singleton, the bodies read their prisma + embedder from
 // here, which defaults to the production singleton and is overridable via a
-// test-only seam (mirrors @cobrain/inference's __set*ForTests pattern).
+// test-only seam (mirrors @connectai/inference's __set*ForTests pattern).
 //
 // The seam throws outside a non-prod NODE_ENV so it can never arm in production.
 
-import { prisma as defaultPrisma, type PrismaClient } from "@cobrain/database";
-import { embed } from "@cobrain/inference";
+import { prisma as defaultPrisma, type PrismaClient } from "@connectai/database";
+import { embed } from "@connectai/inference";
 import type { QueryEmbedder } from "../../retrieval/hybrid-search.js";
 
 let _client: PrismaClient = defaultPrisma;

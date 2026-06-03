@@ -33,7 +33,7 @@ export default tseslint.config(
   },
 
   // ---- CHOKEPOINT RULE (F3 inference chokepoint) ---------------------------
-  // All model calls route through @cobrain/inference. The Vercel AI Gateway
+  // All model calls route through @connectai/inference. The Vercel AI Gateway
   // SDK (@ai-sdk/gateway) and the AI SDK call helpers (`ai`: generateText /
   // embedMany) may be imported ONLY from the inference chokepoint files
   // (gateway.ts builds the provider; dispatch-llm.ts and embed.ts are the two
@@ -57,19 +57,19 @@ export default tseslint.config(
             {
               name: '@ai-sdk/gateway',
               message:
-                'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @cobrain/inference.',
+                'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @connectai/inference.',
             },
             {
               name: 'ai',
               message:
-                'CHOKEPOINT: the AI SDK call helpers (generateText / embedMany) belong only in the inference runners. Use dispatchLLMCall / embed from @cobrain/inference.',
+                'CHOKEPOINT: the AI SDK call helpers (generateText / embedMany) belong only in the inference runners. Use dispatchLLMCall / embed from @connectai/inference.',
             },
           ],
           patterns: [
             {
               group: ['@ai-sdk/gateway/*'],
               message:
-                'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @cobrain/inference.',
+                'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @connectai/inference.',
             },
           ],
         },
@@ -82,12 +82,12 @@ export default tseslint.config(
         {
           selector: "ImportExpression > Literal[value=/^@ai-sdk\\/gateway(\\/.*)?$/]",
           message:
-            'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @cobrain/inference.',
+            'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @connectai/inference.',
         },
         {
           selector: "ImportExpression > Literal[value='ai']",
           message:
-            'CHOKEPOINT: the AI SDK call helpers belong only in the inference runners. Use dispatchLLMCall / embed from @cobrain/inference.',
+            'CHOKEPOINT: the AI SDK call helpers belong only in the inference runners. Use dispatchLLMCall / embed from @connectai/inference.',
         },
       ],
     },

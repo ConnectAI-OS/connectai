@@ -1,7 +1,7 @@
 // Typed middleware pipeline for tool dispatch.
 //
 // Lifted verbatim from Stafr's dispatch/pipeline.ts composer. The envelope
-// is re-keyed to cobrain: Stafr's run/worker keys (runId / runStepId /
+// is re-keyed to connectai: Stafr's run/worker keys (runId / runStepId /
 // workerId) are dropped in favor of `workspaceId` + `proposedActionId`, and
 // `ToolCallExtras` no longer carries credential Buffer fields (no credential
 // ever enters the envelope; the 2 write actions resolve on demand via the
@@ -24,7 +24,7 @@
 //   - withAudit MUST wrap withToolExecution (the ledger row exists even if
 //     the body throws; finalize-on-throw is part of the audit stage)
 
-import type { AppResult } from "@cobrain/result";
+import type { AppResult } from "@connectai/result";
 import type { RunContext } from "./run-context.js";
 
 export interface ToolCallEnvelope {
@@ -35,14 +35,14 @@ export interface ToolCallEnvelope {
   /** Active run context; recursively frozen before this struct is built. */
   readonly runCtx: RunContext;
   /**
-   * F1 session-derived workspace this call executes under. The cobrain
+   * F1 session-derived workspace this call executes under. The connectai
    * re-key of Stafr's `runId`. Never model-settable; bound out-of-band by
    * the query layer / loop. `withWorkspaceAuth` asserts it equals
    * `runCtx.workspaceId`.
    */
   readonly workspaceId: string;
   /**
-   * The ProposedAction this dispatch belongs to. The cobrain re-key of
+   * The ProposedAction this dispatch belongs to. The connectai re-key of
    * Stafr's `workerId`. `null` for read-side query tools (which have no
    * proposed write); non-null only when an approved write action is being
    * executed (F7/F8 own populating it). See spec R2.

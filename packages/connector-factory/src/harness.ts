@@ -20,7 +20,7 @@ import type {
   ReadQuery,
   ConnectorAction,
   LakeRecord,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { lintLakeRecords, type PrivacyViolation } from "./privacy-lint.js";
 
 export interface ReadCase {

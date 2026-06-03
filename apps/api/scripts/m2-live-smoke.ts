@@ -15,7 +15,7 @@ async function main(): Promise<void> {
   process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
   process.env["NODE_ENV"] = "development";
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   const client = db.createPrismaClient(process.env["DATABASE_URL"]);
 
   // Point the query-tool bodies at this client + the REAL embed() (default

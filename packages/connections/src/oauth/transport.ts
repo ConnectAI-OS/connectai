@@ -15,7 +15,7 @@
 // stripCrLf without updating the header-injection unit test.
 
 import { z } from "zod";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import { getOAuthConfig, getOAuthEnv } from "./platforms.js";
 import { refreshGoogleAccessToken } from "./refresh.js";
 

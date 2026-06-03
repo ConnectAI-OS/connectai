@@ -1,6 +1,6 @@
 // Audit-on-call seam. Stafr hard-wires its `dispatch/audit.ts`
 // (insertPendingAuditRow / finalizeAuditRow against prisma.auditLog).
-// cobrain has no durable AuditLog chokepoint until F6/F7, and hard-wiring
+// connectai has no durable AuditLog chokepoint until F6/F7, and hard-wiring
 // prisma.auditLog here would also collide with a future chokepoint lint
 // rule. So the audit ledger is exposed as INJECTABLE two-phase hooks,
 // default no-op, preserving Stafr's phase-1-PENDING / phase-2-FINALIZED

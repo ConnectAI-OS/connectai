@@ -1,4 +1,4 @@
-# Ingestion Design: CoBrain MVP-0, per-source episode mapping and re-sync
+# Ingestion Design: ConnectAI MVP-0, per-source episode mapping and re-sync
 
 > **Status: PROPOSED. Pre-code. Companion to `engineering.md` (the MVP-0 ADRs and TRs) and `../../ERD.md` (the canonical `Episode` model and the derived brain).** Nothing here is committed. Treat mappings as intent.
 >

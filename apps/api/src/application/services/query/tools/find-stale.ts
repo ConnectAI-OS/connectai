@@ -24,9 +24,9 @@
 //
 // Scope from ctx.workspaceId, under the ALS context.
 
-import { ok, err } from "@cobrain/result";
-import { BrainStatus, DerivedEntityKind } from "@cobrain/database";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
+import { ok, err } from "@connectai/result";
+import { BrainStatus, DerivedEntityKind } from "@connectai/database";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { loadFreshness } from "../freshness.js";
 import { getQueryPrisma } from "./runtime-deps.js";
 import { findStaleSchema, QUERY_AUDIT, BRAIN_READ } from "./schemas.js";

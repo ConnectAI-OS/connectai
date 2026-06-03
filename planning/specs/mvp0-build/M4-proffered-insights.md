@@ -4,7 +4,7 @@
 
 ## Objective
 
-Make CoBrain proactive: a **scheduled insight pass** that, after each sync, evaluates the **1-2 deterministic detectors** (unanswered email, quiet thread) over the M1 derived brain and writes **read-only** `Insight` cards that the founder sees without querying (REQ-E4, TASK-12, `insights-and-queries.md` Insights 1 and 2). This is the "insight by push, not only pull" proof (the staked metric, TASK-12 DoD: at least one useful unprompted insight on real data on a scheduled pass).
+Make ConnectAI proactive: a **scheduled insight pass** that, after each sync, evaluates the **1-2 deterministic detectors** (unanswered email, quiet thread) over the M1 derived brain and writes **read-only** `Insight` cards that the founder sees without querying (REQ-E4, TASK-12, `insights-and-queries.md` Insights 1 and 2). This is the "insight by push, not only pull" proof (the staked metric, TASK-12 DoD: at least one useful unprompted insight on real data on a scheduled pass).
 
 Concretely:
 
@@ -44,7 +44,7 @@ All paths under `crew-workforce/` and `FairShareEstate/` are READ-ONLY reference
 | `planning/ERD.md` section 4.14 (Insight) + `packages/database/prisma/schema.prisma` `model Insight` (line ~626) | The `Insight` model: `observation`, `rationale`, `confidence`, `insightType`, `relatedEntityId?`, `citationSummaryId?`, `workspaceId`. Optional one-to-one `proposedAction` relation (M4 leaves it null). | **Extend.** M4 writes `Insight` rows. It needs a **dedupe key** the current model does not have (see Target files): add a nullable `dedupeKey String?` + `@@unique([workspaceId, dedupeKey])` so the idempotent upsert has a real DB-enforced anchor. |
 | `.claude/rules/database.md` sections 2, 3, 6 | The BINDING forbidden-fields list, the allowed-durable list (derived text + hashed handles + breadcrumbs), and "grounding degrades honestly". | **Authority (binding).** The privacy gate M4's durable-write assertion enforces. Reuse M1's durable-write privacy assertion as a test gate over the `Insight` rows M4 produces. |
 
-## Target files in cobrain
+## Target files in connectai
 
 Worktree root: `/home/thor/repos/cobrain-os/.worktrees/stage-M4-proffered-insights` (the orchestrator creates it off the epic tip). All paths below are relative to that root. New directories must be created.
 
@@ -72,7 +72,7 @@ Worktree root: `/home/thor/repos/cobrain-os/.worktrees/stage-M4-proffered-insigh
 Ordered, concrete. Work only inside the worktree; do NOT run git.
 
 1. **Verify the M1/M3 signal.** Inspect the merged schema (`packages/database/prisma/schema.prisma`) and the M1/M3 ingest path for a durable thread-level **direction** + **last-activity timestamp** + **message count** on `EMAIL_THREAD` Episodes. If present (option 1 already landed, or a derived fact convention exists, option 2), use it and skip the migration in step 2. If absent, proceed to add the minimal additive Episode columns. State the chosen shape at the top of `run-insight-pass.ts`.
-2. **Schema: dedupe key (+ optional Episode direction).** Add `dedupeKey String?` + `@@unique([workspaceId, dedupeKey])` to `model Insight`. If step 1 found no durable direction/timing, add `enum EpisodeDirection { INBOUND OUTBOUND }`, `lastMessageDirection EpisodeDirection?` and `messageCount Int?` to `model Episode`, and set them in the M1/M3 ingest write site (additive, nullable, no raw fields). `npm run db:generate -w @cobrain/database`; create the migration; `npm run db:migrate`. Follow the HNSW drift discipline if any vector index re-emits.
+2. **Schema: dedupe key (+ optional Episode direction).** Add `dedupeKey String?` + `@@unique([workspaceId, dedupeKey])` to `model Insight`. If step 1 found no durable direction/timing, add `enum EpisodeDirection { INBOUND OUTBOUND }`, `lastMessageDirection EpisodeDirection?` and `messageCount Int?` to `model Episode`, and set them in the M1/M3 ingest write site (additive, nullable, no raw fields). `npm run db:generate -w @connectai/database`; create the migration; `npm run db:migrate`. Follow the HNSW drift discipline if any vector index re-emits.
 3. **Thresholds + detector contract.** Create `thresholds.ts` (defaults 24h / 5d, resolved from workspace config else defaults) and `detectors/types.ts` (the `InsightDetector` / `DetectorContext` / `DetectorFinding` contract). Detectors are read-only and return findings; they never write.
 4. **Detectors.** Implement `detectors/unanswered-email.ts` and `detectors/quiet-thread.ts` per the deterministic rules below. Each runs a workspace-scoped Prisma read over `EMAIL_THREAD` Episodes, joins the derived entity classification when resolvable (it is a refinement, not a precondition: if the entity cannot be classified, still surface conservatively per the spec's "lead/customer when resolvable"), and returns findings carrying the thread breadcrumb + a `dedupeKey`. NO raw fields read; only derived direction/timing + breadcrumb + (optional) the derived thread summary id for `citationSummaryId`.
 5. **Observation text (deterministic template; optional LLM polish).** Compose the one-line `observation` and `rationale` from a deterministic template over derived signals only: e.g. observation `"An inbound thread has had no reply for {hours}h."` (NO sender name, NO subject: those are forbidden; the card re-fetches the live original via the breadcrumb when expanded, per database.md section 6). Optionally polish the wording with `dispatchLLMCall` (Ollama), but the template is the floor and ships when Ollama is unreachable. Do NOT feed any raw body/subject/name into the LLM (none is available durably anyway).
@@ -130,12 +130,12 @@ M4 ships exactly two detectors: `unanswered_email` and `quiet_thread`. The detec
 Verifiable, with commands. Run from the worktree root. The implementer pastes the real output as proof.
 
 - `npm install` completes clean.
-- `npm run db:generate -w @cobrain/database` succeeds (client regenerates after the `dedupeKey` add).
+- `npm run db:generate -w @connectai/database` succeeds (client regenerates after the `dedupeKey` add).
 - `npm run db:migrate` applies the additive migration on a `pgvector/pgvector:pg16` Postgres (and the HNSW `manual-indexes.sql` is re-asserted if any vector index re-emits, per `EXECUTION_PLAN.md`).
 - `npx turbo run typecheck` is green across workspaces.
 - `npx turbo run lint` is green.
 - `npx turbo run build` is green.
-- `npm run test -w @cobrain/api` passes, including:
+- `npm run test -w @connectai/api` passes, including:
   - **Detector unit:** the unanswered-email detector fires on a seeded inbound thread older than 24h and does NOT fire on a fresh inbound thread or one where the owner replied last; the quiet-thread detector fires on a previously-active thread (`messageCount > 1`) silent past 5 days and does NOT fire on a single-message thread; the same condition yields the same `dedupeKey` across two detector runs.
   - **Pass integration (produced without a query):** against a throwaway `pgvector/pgvector:pg16` container with migrations applied and a seeded/ingested brain (an unanswered inbound thread + a quiet previously-active thread, both derived, with breadcrumbs), running `runInsightPass` produces exactly one `unanswered_email` and one `quiet_thread` `Insight`, each with `proposedAction === null` (no proposal, no send), surfaced by reading the `Insight` table directly (no query call needed). This is the "surfaced without the user querying" proof.
   - **Idempotent dedupe:** re-running `runInsightPass` on the unchanged brain adds ZERO new `Insight` rows (`insightsCreated === 0`, the count is unchanged); advancing a thread's `lastMessageAt` into a new day bucket (a new message) and re-running DOES add a fresh card (the materially-changed condition re-surfaces).
@@ -196,7 +196,7 @@ You are implementing **milestone M4 (proffered insights / proactivity)** of the 
 
 **Build these targets** (create dirs as needed: `apps/api/src/application/insights/{,detectors}`, `apps/api/src/scheduler` if M3 did not, `apps/api/test/insights`):
 1. **Verify the signal.** Inspect the merged schema + M1/M3 ingest for a durable thread `lastMessageDirection` + `lastMessageAt` (use `Episode.occurredAt` if it is the latest thread state) + `messageCount` on `EMAIL_THREAD` Episodes. If present, use it. If absent, add additive nullable columns: `enum EpisodeDirection { INBOUND OUTBOUND }`, `Episode.lastMessageDirection EpisodeDirection?`, `Episode.messageCount Int?`, and set them in the M1/M3 ingest write site (NO raw subject/body/name added). State your chosen shape at the top of `run-insight-pass.ts`.
-2. **Schema dedupe key.** Add `Insight.dedupeKey String?` + `@@unique([workspaceId, dedupeKey])` (nullable, so the existing dev-self-test insight is unaffected). Keep `proposedAction` optional and write it NULL. `npm run db:generate -w @cobrain/database`; create the migration; `npm run db:migrate`. If a vector index re-emits, re-assert `prisma/manual-indexes.sql` (the established HNSW-drift fix).
+2. **Schema dedupe key.** Add `Insight.dedupeKey String?` + `@@unique([workspaceId, dedupeKey])` (nullable, so the existing dev-self-test insight is unaffected). Keep `proposedAction` optional and write it NULL. `npm run db:generate -w @connectai/database`; create the migration; `npm run db:migrate`. If a vector index re-emits, re-assert `prisma/manual-indexes.sql` (the established HNSW-drift fix).
 3. `apps/api/src/application/insights/thresholds.ts`: `InsightThresholds { unansweredEmailWindowHours, quietThreadWindowDays }`, defaults 24 / 5, resolved from workspace config else defaults (workspace-level, not per-card).
 4. `apps/api/src/application/insights/detectors/types.ts`: `InsightDetector` / `DetectorContext` / `DetectorFinding` contract; detectors READ and RETURN findings, never write.
 5. `apps/api/src/application/insights/detectors/unanswered-email.ts`: fire when `lastMessageDirection === INBOUND` AND `lastMessageAt < now - unansweredEmailWindowHours` (default 24h). `insightType: "unanswered_email"`, confidence ~0.9. Refine (not gate) on a resolved external/customer entity.
@@ -219,12 +219,12 @@ You are implementing **milestone M4 (proffered insights / proactivity)** of the 
 
 **Validate with these commands (from the worktree root), and paste the real output as proof:**
 - `npm install`
-- `npm run db:generate -w @cobrain/database`
+- `npm run db:generate -w @connectai/database`
 - `npm run db:migrate` (on a `pgvector/pgvector:pg16` Postgres; re-assert `manual-indexes.sql` if a vector index re-emits)
 - `npx turbo run typecheck`
 - `npx turbo run lint`
 - `npx turbo run build`
-- `npm run test -w @cobrain/api` (unit + integration; spin up `docker run --rm -d ... pgvector/pgvector:pg16` for the integration tests, apply migrations, seed the brain, tear it down after; the integration test must assert: one `unanswered_email` + one `quiet_thread` produced WITHOUT any query call, each `proposedAction === null`; re-run -> 0 new insights; a new message -> a fresh card; workspace B sees none of A's; 0 forbidden fields in every written observation/rationale)
+- `npm run test -w @connectai/api` (unit + integration; spin up `docker run --rm -d ... pgvector/pgvector:pg16` for the integration tests, apply migrations, seed the brain, tear it down after; the integration test must assert: one `unanswered_email` + one `quiet_thread` produced WITHOUT any query call, each `proposedAction === null`; re-run -> 0 new insights; a new message -> a fresh card; workspace B sees none of A's; 0 forbidden fields in every written observation/rationale)
 - `grep -rn "proposedAction\|ProposedAction\|draftPayload\|actionType" apps/api/src/application/insights` to prove the insights module writes no proposal.
 - `grep -rn "insightType" apps/api/src/application/insights/detectors` to prove only `unanswered_email` and `quiet_thread` exist (the MVP-1 fence).
 

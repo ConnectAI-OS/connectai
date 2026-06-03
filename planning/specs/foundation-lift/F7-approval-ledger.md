@@ -1,7 +1,7 @@
 # F7: Approval Gate + Hashed Ledger
 
 > Stage F7 of the cobrain-os foundation-lift. Ports the hardened approval-gate **mechanism** and the
-> hashed audit-chain **mechanism** from the crew-workforce (Stafr) runtime onto cobrain's
+> hashed audit-chain **mechanism** from the crew-workforce (Stafr) runtime onto connectai's
 > `ProposedAction` + `ActionLedgerEntry` substrate, severing the Run/RunStep coupling. Delivers the
 > MVP-0 "small 2-action approval-gated path": an insight drafts an action, the owner approves (or
 > edits) with one tap, the act path executes EXACTLY once, and a hash-chained `ActionLedgerEntry`
@@ -10,31 +10,31 @@
 
 ## Objective
 
-Stand up CoBrain's approval gate + integrity ledger:
+Stand up ConnectAI's approval gate + integrity ledger:
 
 1. An **approval/proposal service** (`apps/api`) that reimplements Stafr's `withRequiresApprovalGate`
    on `ProposedAction`. The gate is idempotent on the proposal id, status-guarded, fail-closed,
-   cross-tenant-checked, and TTL-bounded with an expiry sweep. Cobrain's `ProposedAction` is a
+   cross-tenant-checked, and TTL-bounded with an expiry sweep. ConnectAI's `ProposedAction` is a
    **better substrate** than Stafr's `ReviewItem` because it already carries `EDITED` and an
    `editedPayload` column: an APPROVED proposal executes `draftPayload`, an EDITED proposal executes
    `editedPayload`. Both terminate at `EXECUTED`.
 
 2. **First-class resume.** Unlike Stafr (whose resume was a follow-up: the LLM re-dispatched the
-   same RunStep and the gate passed through on second sight), cobrain re-drives the **act step**
+   same RunStep and the gate passed through on second sight), connectai re-drives the **act step**
    exactly once on the approve/edit decision, substituting `editedPayload` for `draftPayload` when
    the state is `EDITED`. The decision endpoint is the sole driver; double-clicks and retries are
    idempotent.
 
-3. A `@cobrain/database` **`computeIntegrityHash`** helper (port Stafr's `canonicalize` + the exact
+3. A `@connectai/database` **`computeIntegrityHash`** helper (port Stafr's `canonicalize` + the exact
    `sha256` chain formula), a **chain-verify** routine (port the `cron-audit-integrity` walker), and
    a **per-workspace advisory lock** around ledger appends so concurrent same-workspace writes
-   cannot fork the chain. Cobrain's `ActionLedgerEntry` already has `prevHash`/`integrityHash` and an
+   cannot fork the chain. ConnectAI's `ActionLedgerEntry` already has `prevHash`/`integrityHash` and an
    append-only DB trigger but **NO serialization** yet: that is the critical gap this stage closes.
 
 4. Wire the **audit stage of the F6 tool bus** to write the hashed ledger row on the act path.
 
 **Scope cut for MVP (deliberate):** SKIP Stafr's two-phase outbox (PENDING -> CONFIRMED via
-`audit_finalize`) and the SECURITY DEFINER role split (`audit_writer` / `stafr_app`). In cobrain the
+`audit_finalize`) and the SECURITY DEFINER role split (`audit_writer` / `stafr_app`). In connectai the
 loop is the sole writer of `ActionLedgerEntry`, so a single inline CONFIRMED hashed write under the
 advisory lock + the verifier is sufficient. The two-phase outbox is a post-MVP hardening (see Risks).
 
@@ -46,7 +46,7 @@ advisory lock + the verifier is sufficient. The two-phase outbox is a post-MVP h
 - **F6 (tool/query bus)** - after F6 the tool bus has approval + audit seams. F7 fills them: the
   approval seam routes act-class tool calls through the gate; the audit seam writes the hashed
   `ActionLedgerEntry` row. F7 must not re-invent the bus dispatch; it plugs into the F6 seam points.
-- **F1 (`@cobrain/database`)** - `ProposedAction`, `ActionLedgerEntry`, `ProposedActionState`,
+- **F1 (`@connectai/database`)** - `ProposedAction`, `ActionLedgerEntry`, `ProposedActionState`,
   `ActionOutcome`, `User`, `Workspace`, `Connection` already exist (`schema.prisma:495,528,109,118`).
   The append-only trigger `action_ledger_append_only` already ships in the init migration
   (`migrations/20260601192432_init/migration.sql:609-617`). F7 reconciles/keeps it.
@@ -59,18 +59,18 @@ MECHANISM, not the Run/RunStep coupling.
 | source | what to lift | verdict |
 |--------|--------------|---------|
 | `crew-workforce/agent-runtime-service/apps/api/src/dispatch/approval.ts` | `withRequiresApprovalGate`: idempotent on `ReviewItem.runStepId @unique`; status-guarded run flip via `updateMany` (count==0 rolls back); fail-CLOSED on every read/predicate error (returns AWAITING_APPROVAL, never fail-open); cross-tenant FK quartet check inside the tx (re-read Run, assert `workspaceId`/`workerId` match envelope); TTL via `APPROVAL_TTL_MS` + `expiresAt`; P2002 unique-race re-query. The existing/APPROVED/REJECTED/EXPIRED/PENDING decision branches. | **PORT the mechanism.** Remap `ReviewItem.runStepId @unique` -> `ProposedAction.id` (the natural idempotency key; also `insightId @unique`). Drop the Run flip + RunStep coupling. Keep fail-closed, status-guard, cross-tenant check, TTL. |
-| `crew-workforce/agent-runtime-service/apps/api/src/dispatch/audit.ts` | `canonicalize` (sorted-key JSON `sortReplacer`), `sha256`, the chain formula (see audit_finalize SQL below), the two-phase `insertPendingAuditRow` / `finalizeAuditRow` split, the `withAudit` middleware shape (input hash before, output hash after, finalize on success AND on throw). | **PORT `canonicalize` + `sha256` + the chain formula verbatim** into `computeIntegrityHash`. **DROP the two-phase PENDING/CONFIRMED split** (`insertPendingAuditRow`, `finalizeAuditRow`, `audit_finalize`, ORPHAN sweep, synthetic `chainHash:''` markers) for MVP: cobrain does one inline CONFIRMED write. Keep the `withAudit` "hash input, run, hash output, write on success-or-throw" SHAPE. |
-| `crew-workforce/packages/database/prisma/migrations/20260504220000_repair_audit_finalize_function/migration.sql` | The exact chain formula: `chainHash = SHA256( coalesce(prevChainHash,'') ‖ inputHash ‖ coalesce(outputHash,'') ‖ ts_iso )`; the `pg_advisory_xact_lock(hashtext(workspaceId))` per-workspace serialization (lines 81); the chain-head selector (`ORDER BY confirmedAt DESC NULLS LAST, id DESC LIMIT 1`); the `auditlog_no_post_confirm` append-only trigger (lines 128-148). | **PORT the formula + the advisory-lock serialization.** Cobrain computes the hash in **TypeScript** (`computeIntegrityHash`), not a Postgres SECURITY DEFINER function, but takes the SAME `pg_advisory_xact_lock(hashtext(workspaceId))` around the read-head + append. The append-only trigger already exists in cobrain (reconcile). |
+| `crew-workforce/agent-runtime-service/apps/api/src/dispatch/audit.ts` | `canonicalize` (sorted-key JSON `sortReplacer`), `sha256`, the chain formula (see audit_finalize SQL below), the two-phase `insertPendingAuditRow` / `finalizeAuditRow` split, the `withAudit` middleware shape (input hash before, output hash after, finalize on success AND on throw). | **PORT `canonicalize` + `sha256` + the chain formula verbatim** into `computeIntegrityHash`. **DROP the two-phase PENDING/CONFIRMED split** (`insertPendingAuditRow`, `finalizeAuditRow`, `audit_finalize`, ORPHAN sweep, synthetic `chainHash:''` markers) for MVP: connectai does one inline CONFIRMED write. Keep the `withAudit` "hash input, run, hash output, write on success-or-throw" SHAPE. |
+| `crew-workforce/packages/database/prisma/migrations/20260504220000_repair_audit_finalize_function/migration.sql` | The exact chain formula: `chainHash = SHA256( coalesce(prevChainHash,'') ‖ inputHash ‖ coalesce(outputHash,'') ‖ ts_iso )`; the `pg_advisory_xact_lock(hashtext(workspaceId))` per-workspace serialization (lines 81); the chain-head selector (`ORDER BY confirmedAt DESC NULLS LAST, id DESC LIMIT 1`); the `auditlog_no_post_confirm` append-only trigger (lines 128-148). | **PORT the formula + the advisory-lock serialization.** ConnectAI computes the hash in **TypeScript** (`computeIntegrityHash`), not a Postgres SECURITY DEFINER function, but takes the SAME `pg_advisory_xact_lock(hashtext(workspaceId))` around the read-head + append. The append-only trigger already exists in connectai (reconcile). |
 | `crew-workforce/agent-runtime-service/apps/api/src/dispatcher/cron-audit-integrity.ts` | `computeChainHash` (the byte-for-byte verifier formula: `sha256((prev??'') + inputHash + (output??'') + ts.toISOString())`); `checkWorkspaceChain` walker (walk in chain order, recompute per row, compare to stored hash, MATCH/DIVERGE; collect divergent row ids, do not abort the walk; only advance watermark on zero divergences). | **PORT the verifier.** Walk `ActionLedgerEntry` per workspace in `createdAt ASC, id ASC` order, recompute `integrityHash` per row from `prevHash` + the row's canonical material, compare to stored. Drop the `AuditChainWatermark`, pagination cursor, and ORPHAN concerns for MVP (a simple full-walk verify is enough at MVP volume). |
 | `crew-workforce/agent-runtime-service/apps/api/src/dispatcher/cron-sweep-expired-reviews.ts` | The TTL expiry sweep: outer `prisma.$transaction` + `pg_try_advisory_xact_lock(hashtext('<lock-key>'))` (two-replica safety); `findMany` PENDING rows past `expiresAt`; per-row CAS `updateMany` on `(id, status=PENDING)` so an operator decision between find and flip wins; follow-through terminal on the parent. | **PORT the sweep** onto `ProposedAction`: flip `PENDING` rows past TTL to `REJECTED` (or a terminal expiry state, see Adaptation). CAS on `(id, state=PENDING)`. No Run to terminate; the proposal itself is the terminal unit. |
-| `crew-workforce/agent-runtime-service/apps/api/src/dispatcher/cron-reap.ts` | The advisory-xact-lock + outer-tx replica-safety pattern (lock key, `pg_try_advisory_xact_lock`, auto-release on commit, per-row writes on the lock-holding tx). | **REFERENCE** for the sweep + the append lock idiom. Do not lift wholesale; cobrain has no worker-heartbeat reaper. |
-| `crew-workforce/packages/database/prisma/schema.prisma` (`model ReviewItem` ~L4107, `enum ReviewStatus` ~L4218, `enum ReviewItemKind` ~L4187) | The decision-record shape: `status` default PENDING, `decidedBy`/`decidedAt`/`decisionNote`, `expiresAt`, partial index `(expiresAt) WHERE status='PENDING'`. | **REFERENCE only.** Cobrain already has the equivalent columns on `ProposedAction` (`state`, `approvedByUserId`, `decidedAt`, `executedAt`). Do NOT add a `ReviewItem` model. Optionally add the partial expiry index (see Adaptation). |
+| `crew-workforce/agent-runtime-service/apps/api/src/dispatcher/cron-reap.ts` | The advisory-xact-lock + outer-tx replica-safety pattern (lock key, `pg_try_advisory_xact_lock`, auto-release on commit, per-row writes on the lock-holding tx). | **REFERENCE** for the sweep + the append lock idiom. Do not lift wholesale; connectai has no worker-heartbeat reaper. |
+| `crew-workforce/packages/database/prisma/schema.prisma` (`model ReviewItem` ~L4107, `enum ReviewStatus` ~L4218, `enum ReviewItemKind` ~L4187) | The decision-record shape: `status` default PENDING, `decidedBy`/`decidedAt`/`decisionNote`, `expiresAt`, partial index `(expiresAt) WHERE status='PENDING'`. | **REFERENCE only.** ConnectAI already has the equivalent columns on `ProposedAction` (`state`, `approvedByUserId`, `decidedAt`, `executedAt`). Do NOT add a `ReviewItem` model. Optionally add the partial expiry index (see Adaptation). |
 
-## Target files in cobrain
+## Target files in connectai
 
 Worktree root: `/home/thor/repos/cobrain-os/.worktrees/foundation-lift`. The approval/proposal
 service lives in `apps/api` (existing layout: `src/{routes,controllers,transport,application}`);
-the hash + verify + lock helpers live in `@cobrain/database` (`packages/database/src`).
+the hash + verify + lock helpers live in `@connectai/database` (`packages/database/src`).
 
 | target | from source | notes |
 |--------|-------------|-------|
@@ -78,9 +78,9 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
 | `packages/database/src/ledger/append.ts` | `audit.ts` `withAudit` write half + audit_finalize advisory-lock | **NEW.** `appendLedgerEntry(tx, { workspaceId, connectionId, proposedActionId, approvedByUserId, actor, actionType, inputSummary, bodySnapshot, outcome, outcomeDetail, screenshotRef })`. Inside a `prisma.$transaction`: `SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))`, read chain head (`ORDER BY createdAt DESC, id DESC LIMIT 1` for that workspace), set `prevHash = head?.integrityHash ?? null`, compute `integrityHash` via `computeIntegrityHash`, `create` the row. The lock auto-releases on commit. MUST run on the lock-holding tx connection. |
 | `packages/database/src/ledger/verify.ts` | `cron-audit-integrity.ts` `checkWorkspaceChain` + `computeChainHash` | **NEW.** `verifyWorkspaceChain(workspaceId): { outcome: 'MATCH'\|'DIVERGE'\|'EMPTY'; divergentRowIds: string[] }`. Walk `ActionLedgerEntry` for the workspace in `createdAt ASC, id ASC`, recompute each `integrityHash` from running `prevHash`, compare to stored. Collect divergent ids; do not abort on first divergence. |
 | `packages/database/src/ledger/index.ts` | (new) | Barrel re-exporting the three above. |
-| `packages/database/src/index.ts` | (edit) | Add `export * from './ledger/index.js'` so `@cobrain/database` exposes the helpers. |
+| `packages/database/src/index.ts` | (edit) | Add `export * from './ledger/index.js'` so `@connectai/database` exposes the helpers. |
 | `apps/api/src/application/approval/gate.ts` | `approval.ts` `withRequiresApprovalGate` | **NEW.** `enforceApprovalGate(proposedActionId)` - the fail-closed, status-guarded, cross-tenant-checked gate over `ProposedAction`. Returns AWAITING / APPROVED-proceed / REJECTED / EXPIRED outcomes. |
-| `apps/api/src/application/approval/decide.ts` | (new; resume is cobrain-first-class) | **NEW.** `decideProposal({ proposedActionId, decision: 'APPROVE'\|'EDIT'\|'REJECT', editedPayload?, userId })` - the decision endpoint. On APPROVE/EDIT, CAS `PENDING -> APPROVED\|EDITED`, then drive the act step exactly once (substituting `editedPayload` for `draftPayload` when EDITED), write the ledger row, CAS to `EXECUTED`. Idempotent on re-entry. |
+| `apps/api/src/application/approval/decide.ts` | (new; resume is connectai-first-class) | **NEW.** `decideProposal({ proposedActionId, decision: 'APPROVE'\|'EDIT'\|'REJECT', editedPayload?, userId })` - the decision endpoint. On APPROVE/EDIT, CAS `PENDING -> APPROVED\|EDITED`, then drive the act step exactly once (substituting `editedPayload` for `draftPayload` when EDITED), write the ledger row, CAS to `EXECUTED`. Idempotent on re-entry. |
 | `apps/api/src/application/approval/resume.ts` | (new) | **NEW.** `resumeExecution(proposedAction)` - re-drives the F5 act path exactly once, guarded by a CAS on `state` so a double-decision cannot double-execute. Calls `appendLedgerEntry` inside the same tx as the `EXECUTED` flip. |
 | `apps/api/src/controllers/proposals.controller.ts` (+ route) | (new) | **NEW.** `POST /proposals/:id/decision` -> `decideProposal`. `userId` bound from the verified session (SR-1), never client-supplied. |
 | `apps/api/src/application/approval/sweep-expired.ts` | `cron-sweep-expired-reviews.ts` | **NEW.** `sweepExpiredProposals(now)` - advisory-xact-lock'd batch flip of `PENDING` proposals past TTL to the terminal expiry state. Wire to a scheduler later; the function is the unit. |
@@ -90,20 +90,20 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
 
 ## Implementation steps
 
-1. **Integrity helper (`@cobrain/database`).** Create `src/ledger/integrity.ts`. Port `canonicalize`
+1. **Integrity helper (`@connectai/database`).** Create `src/ledger/integrity.ts`. Port `canonicalize`
    + `sortReplacer` + `sha256` verbatim from `audit.ts`. Write `computeIntegrityHash` so the hashed
    material is the canonical, **redaction-safe** content of the row (`actionType`, `inputSummary`,
    `bodySnapshot` - which is already the redacted sentinel per privacy rule §4 - `outcome`,
    `createdAt` ISO). Concatenation order: `(prevHash ?? '') + canonicalize({ ...material })`. Document
    the exact order; the verifier depends on it.
 
-2. **Append-under-lock (`@cobrain/database`).** Create `src/ledger/append.ts`. `appendLedgerEntry`
+2. **Append-under-lock (`@connectai/database`).** Create `src/ledger/append.ts`. `appendLedgerEntry`
    takes a `Prisma.TransactionClient` (caller owns the tx). First statement:
    `SELECT pg_advisory_xact_lock(hashtext(${workspaceId}))` (raw). Then read the workspace chain head
    (`findFirst` ordered `createdAt DESC, id DESC`), set `prevHash`, compute `integrityHash`, `create`
    the row. The append-only trigger guarantees the row is immutable post-write.
 
-3. **Verifier (`@cobrain/database`).** Create `src/ledger/verify.ts`. Port `checkWorkspaceChain`'s
+3. **Verifier (`@connectai/database`).** Create `src/ledger/verify.ts`. Port `checkWorkspaceChain`'s
    recompute-and-compare loop onto `ActionLedgerEntry`, walking `createdAt ASC, id ASC`, threading
    `prevHash` across rows. Collect divergent row ids; do not abort. Return `MATCH`/`DIVERGE`/`EMPTY`.
 
@@ -147,50 +147,50 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
    the verified session only.
 
 10. **Reconcile the trigger.** Confirm `action_ledger_append_only`
-    (`migrations/20260601192432_init/migration.sql:609-617`) is intact; keep it. It is cobrain's
+    (`migrations/20260601192432_init/migration.sql:609-617`) is intact; keep it. It is connectai's
     append-only guard (the Stafr `auditlog_no_post_confirm` analog). No new trigger needed.
 
 11. **Validate** on a throwaway pgvector DB with the concurrent-write + chain-verify tests (see brief).
 
 ## Adaptation / coupling to sever
 
-- **Substrate swap: `ReviewItem` -> `ProposedAction`.** Do NOT add a `ReviewItem` model. Cobrain's
+- **Substrate swap: `ReviewItem` -> `ProposedAction`.** Do NOT add a `ReviewItem` model. ConnectAI's
   `ProposedAction` already carries the full decision record: `state` (the `ProposedActionState`
   machine), `approvedByUserId`, `decidedAt`, `executedAt`, `draftPayload`/`editedPayload`,
   `actionLedgerEntryId`. The idempotency key is `ProposedAction.id` (and `insightId @unique` is a
   secondary natural key: one proposal per insight in MVP-0).
-- **`EDITED` is a first-class branch.** Stafr's `ReviewStatus` had no EDITED. Cobrain does: an
+- **`EDITED` is a first-class branch.** Stafr's `ReviewStatus` had no EDITED. ConnectAI does: an
   `APPROVED` proposal executes `draftPayload`; an `EDITED` proposal executes `editedPayload`. The
   resume path picks the payload off `state`. This is the better substrate the brief calls out.
 - **First-class resume (vs Stafr's deferred resume).** Stafr's resume was a follow-up: the gate only
-  passed through on the LLM's next dispatch of the same RunStep. Cobrain's decision endpoint **drives
+  passed through on the LLM's next dispatch of the same RunStep. ConnectAI's decision endpoint **drives
   the act step itself**, exactly once, via the EXECUTED CAS. There is no LLM re-dispatch loop to
   re-engage; the owner's tap is the resume trigger.
 - **Sever the Run/RunStep coupling.** Drop everything keyed on `Run`/`RunStep`: the
   `run.updateMany` AWAITING_INPUT flip, the `runStepId @unique`, the FK quartet over Run+RunStep, the
-  empty-`runStepId` DISPATCH_INFRA_FAILURE guard, the `APPROVAL_GATE_BYPASS` env hatch (cobrain has no
+  empty-`runStepId` DISPATCH_INFRA_FAILURE guard, the `APPROVAL_GATE_BYPASS` env hatch (connectai has no
   dispatcher bypass need at MVP). The cross-tenant check survives but simplifies to "proposal
   `workspaceId` == session workspace".
-- **CRITICAL: add per-workspace serialization to the ledger append.** Cobrain's `ActionLedgerEntry`
+- **CRITICAL: add per-workspace serialization to the ledger append.** ConnectAI's `ActionLedgerEntry`
   has `prevHash`/`integrityHash` but **NO serialization** today. Two concurrent appends in the same
   workspace would both read the same chain head and write two rows with the same `prevHash`, forking
   the chain. Port Stafr's `pg_advisory_xact_lock(hashtext(workspaceId))` (audit_finalize SQL line 81):
   take it inside the append tx, before reading the head. This is the load-bearing fix.
 - **Hash in TypeScript, not SECURITY DEFINER.** Stafr computed the chain hash inside the
-  `audit_finalize` Postgres function (a role-split requirement). Cobrain's loop is the sole writer, so
+  `audit_finalize` Postgres function (a role-split requirement). ConnectAI's loop is the sole writer, so
   compute the hash in `computeIntegrityHash` (TS) and write inline. Keep the **formula** identical in
-  spirit (prev ‖ canonical-material), but cobrain's material is the `ActionLedgerEntry` row content,
+  spirit (prev ‖ canonical-material), but connectai's material is the `ActionLedgerEntry` row content,
   not Stafr's `inputHash ‖ outputHash ‖ ts`. Pin the formula once; the verifier mirrors it exactly.
 - **SKIP the two-phase outbox.** No PENDING -> CONFIRMED, no `audit_finalize`, no ORPHAN sweep, no
   synthetic `chainHash:''` markers, no `AuditChainWatermark`. One inline CONFIRMED hashed write under
   the lock + the full-walk verifier. (The two-phase split exists in Stafr to survive a crash between
-  the side-effect and the audit write; for MVP cobrain accepts the simpler single-write and notes the
+  the side-effect and the audit write; for MVP connectai accepts the simpler single-write and notes the
   gap in Risks.)
 - **Append-only trigger already exists.** Keep `cobrain_action_ledger_append_only` /
   `action_ledger_append_only` (init migration). It is the analog of Stafr's `auditlog_no_post_confirm`
-  but simpler: cobrain has no CONFIRMED-vs-PENDING distinction, so it blocks ALL UPDATE/DELETE on
+  but simpler: connectai has no CONFIRMED-vs-PENDING distinction, so it blocks ALL UPDATE/DELETE on
   `ActionLedgerEntry` unconditionally. Do not weaken it.
-- **TTL terminal state.** Cobrain's `ProposedActionState` has no `EXPIRED` member. Two options for the
+- **TTL terminal state.** ConnectAI's `ProposedActionState` has no `EXPIRED` member. Two options for the
   sweep's terminal: (a) reuse `REJECTED` (semantically "owner did not approve in time"; zero schema
   change; recommended for MVP), or (b) add an `EXPIRED` enum member (cleaner forensics; additive enum
   change + migration). Pick (a) for MVP unless the loop needs to distinguish operator-reject from
@@ -233,7 +233,7 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
 - **Append-only enforced.** Any UPDATE/DELETE on `ActionLedgerEntry` raises the trigger exception.
 - **Cross-tenant rejected.** A decision call whose session workspace differs from the proposal's
   `workspaceId` is rejected; no act, no ledger row.
-- **TS + typecheck clean.** `@cobrain/database` and `apps/api` typecheck; ledger helpers are exported
+- **TS + typecheck clean.** `@connectai/database` and `apps/api` typecheck; ledger helpers are exported
   from the package root.
 
 ## Review focus
@@ -254,7 +254,7 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
 - **Data integrity.** `prevHash` chaining is strictly linear per workspace; the verifier formula is
   byte-for-byte identical to the append formula (same `canonicalize`, same concatenation order, same
   ISO timestamp rendering). No `ts`/`createdAt` ambiguity (use the stored `createdAt`, rendered once).
-- **TS.** `import type` discipline, ESM `.js` import extensions matching `@cobrain/database`, no `@/`
+- **TS.** `import type` discipline, ESM `.js` import extensions matching `@connectai/database`, no `@/`
   aliases leaked from Stafr, strict mode clean, `Prisma.TransactionClient` typing on the tx-taking
   helpers.
 
@@ -306,7 +306,7 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
 - `/home/thor/repos/crew-workforce/packages/database/prisma/schema.prisma`
   (`model ReviewItem` ~L4107, `enum ReviewStatus` ~L4218 - REFERENCE only, do NOT add a ReviewItem model)
 
-**Cobrain substrate (READ, then build against):**
+**ConnectAI substrate (READ, then build against):**
 - `packages/database/prisma/schema.prisma`: `model ProposedAction` (L495), `model ActionLedgerEntry`
   (L528), `enum ProposedActionState` (L109), `enum ActionOutcome` (L118).
 - `packages/database/prisma/migrations/20260601192432_init/migration.sql:609-617` - the EXISTING
@@ -342,18 +342,18 @@ the hash + verify + lock helpers live in `@cobrain/database` (`packages/database
 ```bash
 # 1. throwaway pgvector Postgres for migration + concurrency tests (separate port/name; auto-removed)
 docker run -d --rm --name cobrain-f7-pg -e POSTGRES_PASSWORD=postgres \
-  -e POSTGRES_DB=cobrain_f7 -p 55437:5432 pgvector/pgvector:pg16
+  -e POSTGRES_DB=connectai_f7 -p 55437:5432 pgvector/pgvector:pg16
 until docker exec cobrain-f7-pg pg_isready -U postgres >/dev/null 2>&1; do sleep 1; done
-export DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:55437/cobrain_f7'
+export DATABASE_URL='postgresql://postgres:postgres@127.0.0.1:55437/connectai_f7'
 
 # 2. apply schema (init migration carries the append-only trigger); add F7 migration only if expiresAt/EXPIRED adopted
-npm run db:migrate -w @cobrain/database
-npm run db:generate -w @cobrain/database
+npm run db:migrate -w @connectai/database
+npm run db:generate -w @connectai/database
 
 # 3. typecheck both packages
 npm install
-npm run typecheck -w @cobrain/database
-npm run typecheck -w @cobrain/api   # or the apps/api workspace name
+npm run typecheck -w @connectai/database
+npm run typecheck -w @connectai/api   # or the apps/api workspace name
 
 # 4. run the F7 tests (write these as part of the stage):
 #    - chain-verify: append a sequence, verifyWorkspaceChain -> MATCH; mutate a stored hash (raw SQL,
@@ -363,8 +363,8 @@ npm run typecheck -w @cobrain/api   # or the apps/api workspace name
 #      Assert the same test forks WITHOUT the advisory lock (temporarily remove it) to prove the lock load-bears.
 #    - exactly-once: two concurrent decision calls on one PENDING proposal -> one EXECUTED, one ledger row.
 #    - append-only: UPDATE/DELETE on ActionLedgerEntry raises the trigger exception.
-npm run test -w @cobrain/database
-npm run test -w @cobrain/api
+npm run test -w @connectai/database
+npm run test -w @connectai/api
 
 # 5. teardown
 docker rm -f cobrain-f7-pg

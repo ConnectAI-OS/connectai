@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   // 2. EMBED path (openai/* slug through the gateway, dimensions pinned).
   const embed = await embedMany({
     model: gatewayProvider.textEmbeddingModel(PROD_EMBED_MODEL.modelId),
-    values: ["cobrain gateway embedding smoke"],
+    values: ["connectai gateway embedding smoke"],
     providerOptions: { openai: { dimensions: COBRAIN_EMBEDDING_DIM } },
   });
   const dim = embed.embeddings[0]?.length ?? 0;

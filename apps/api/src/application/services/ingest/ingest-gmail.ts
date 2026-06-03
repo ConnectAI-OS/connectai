@@ -23,8 +23,8 @@
 // (ingestGmailForAccount) composes the live connector + prisma around it.
 
 import { z } from "zod";
-import { ok, type AppResult } from "@cobrain/result";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import { ok, type AppResult } from "@connectai/result";
+import type { LakeRecord } from "@connectai/connectors-core";
 import { synthesizeChunks, type ChunkToPersist } from "./chunk-synthesize.js";
 import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
 import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
@@ -39,7 +39,7 @@ export type IngestDispatch = (input: {
   maxTokens: number;
 }) => Promise<AppResult<{ finalText: string }>>;
 
-/** The embedding surface this module depends on (a subset of @cobrain/inference embed()). */
+/** The embedding surface this module depends on (a subset of @connectai/inference embed()). */
 export type IngestEmbed = (input: {
   workspaceId: string;
   texts: readonly string[];

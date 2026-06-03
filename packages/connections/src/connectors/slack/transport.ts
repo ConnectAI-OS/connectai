@@ -17,8 +17,8 @@
 // synthesize-and-discard, and participantHandles (cleartext Slack user ids) for hashing. Nothing here
 // writes a durable row; the raw text never leaves the connector's read() iteration.
 
-import { err, ok, type AppResult } from "@cobrain/result";
-import type { ReadWindow } from "@cobrain/connectors-core";
+import { err, ok, type AppResult } from "@connectai/result";
+import type { ReadWindow } from "@connectai/connectors-core";
 import type { SlackClient, SlackThread } from "../slack-connector.js";
 
 const SLACK_API_BASE = "https://slack.com/api";

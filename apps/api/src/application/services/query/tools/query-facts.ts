@@ -11,9 +11,9 @@
 // Scope is read from ctx.workspaceId; the typed-client read runs under the ALS
 // context so the $extends tenancy backstop covers it.
 
-import { ok, err } from "@cobrain/result";
-import { BrainStatus, type Prisma } from "@cobrain/database";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
+import { ok, err } from "@connectai/result";
+import { BrainStatus, type Prisma } from "@connectai/database";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { loadFreshness } from "../freshness.js";
 import { getQueryPrisma } from "./runtime-deps.js";
 import { mapEntityType, ENTITY_TYPE_MAP_NOTE } from "./entity-type-map.js";

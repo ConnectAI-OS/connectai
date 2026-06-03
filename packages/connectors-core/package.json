@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/connectors-core",
+  "name": "@connectai/connectors-core",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain connector contract. The framework-free Connector interface (capabilities / read / act / healthCheck), its supporting types (CapabilityDescriptor, LakeRecord, ActionOutcome, ConnectionStatus, ReadQuery, ConnectorAction), and a runtime instance registry mapping connector-id to a live Connector. The unifying contract from pivot section 2.4.",
+  "description": "ConnectAI connector contract. The framework-free Connector interface (capabilities / read / act / healthCheck), its supporting types (CapabilityDescriptor, LakeRecord, ActionOutcome, ConnectionStatus, ReadQuery, ConnectorAction), and a runtime instance registry mapping connector-id to a live Connector. The unifying contract from pivot section 2.4.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -15,7 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cobrain/result": "*"
+    "@connectai/result": "*"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

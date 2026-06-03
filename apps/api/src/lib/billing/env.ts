@@ -1,4 +1,4 @@
-// Platform Stripe configuration, read from env. This is ONE CoBrain-owned Stripe
+// Platform Stripe configuration, read from env. This is ONE ConnectAI-owned Stripe
 // account (no Connect, no per-workspace keys), so these are process-global env
 // vars, never DB columns and never the per-workspace Infisical vault (the vault's
 // cred_<id> convention is for per-workspace provider secrets). See

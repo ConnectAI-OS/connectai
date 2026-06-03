@@ -77,7 +77,7 @@ Each item lists: severity, where it was observed, root cause, and the fix. Sever
 
 ## Acceptance criteria
 
-- `npm install` clean; `npm run db:generate -w @cobrain/database`; `npx turbo run typecheck` + `lint` + `build` green across workspaces; `npm run openapi` regenerates the web client for the new disconnect route (idempotent re-run).
+- `npm install` clean; `npm run db:generate -w @connectai/database`; `npx turbo run typecheck` + `lint` + `build` green across workspaces; `npm run openapi` regenerates the web client for the new disconnect route (idempotent re-run).
 - **M8-1:** a router test with an invalid tool plan (or a dispatch returning `INVALID_TOOL_INPUT`) produces an answer with NO raw error string, and a clean decline or a successful re-plan; the deterministic faithfulness gate stays green.
 - **M8-2:** the chosen recovery path is tested: either an `ACTION_REQUIRED` account that probes healthy auto-recovers to READY via the health pass, or a reconnect flips `ProviderConnection` + `ProviderAccount` + brain `Connection` to READY (all three) and clears the query-time stale flag.
 - **M8-3:** `DELETE /connections/:provider` disconnects a source (status flips, vault credential dropped, token revoke attempted), keeps (by default) the derived brain, is session-scoped (a workspace cannot disconnect another's), and is exposed both in the UI and as a tool-bus path. Tested.
@@ -121,4 +121,4 @@ You are implementing **milestone M8 (post-live hardening)** of the cobrain-os MV
 
 **Key rules:** no forbidden field in any durable row; disconnect MUST drop the vault credential; the disconnect route is session-scoped and mirrored as a tool-bus path; no raw error or PII in a query answer; no em dashes in prose/comments. M8-7 (enable the Google Calendar API) is an external owner action, not a code task.
 
-**Validate (paste real output):** `npm install`; `npm run db:generate -w @cobrain/database`; `npm run openapi` (+ idempotent re-run); `npx turbo run typecheck lint build`; `npm run test -w @cobrain/api` and `-w @cobrain/web` (the new router, disconnect, health-recovery, freshness-sync tests); confirm no leftover containers. Report each fix, the validation output, and any product decision you made (health auto-heal vs reconnect-only; disconnect keep-vs-purge).
+**Validate (paste real output):** `npm install`; `npm run db:generate -w @connectai/database`; `npm run openapi` (+ idempotent re-run); `npx turbo run typecheck lint build`; `npm run test -w @connectai/api` and `-w @connectai/web` (the new router, disconnect, health-recovery, freshness-sync tests); confirm no leftover containers. Report each fix, the validation output, and any product decision you made (health auto-heal vs reconnect-only; disconnect keep-vs-purge).

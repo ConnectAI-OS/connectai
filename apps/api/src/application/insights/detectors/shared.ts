@@ -4,8 +4,8 @@
 // only: direction enum, occurredAt (the durable lastMessageAt), messageCount, the breadcrumb. No raw
 // body / subject / name is read.
 
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
 import type { Breadcrumb } from "./types.js";
 
 /** The derived thread row a detector reasons over. All fields are derived / breadcrumb, no PII. */

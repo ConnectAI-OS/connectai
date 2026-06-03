@@ -17,7 +17,7 @@
 import { prisma as defaultPrisma } from "./index.js";
 import type { PrismaClient } from "./generated/prisma/index.js";
 
-/** The pinned embedding dimension. MUST equal COBRAIN_EMBEDDING_DIM in @cobrain/inference. */
+/** The pinned embedding dimension. MUST equal COBRAIN_EMBEDDING_DIM in @connectai/inference. */
 export const EMBEDDING_DIM = 1024;
 
 /**

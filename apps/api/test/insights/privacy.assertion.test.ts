@@ -10,12 +10,12 @@ import { randomUUID } from "node:crypto";
 import { runInsightPass } from "../../src/application/insights/run-insight-pass.js";
 import { assertNoForbiddenInsightFields } from "../privacy/durable-write-assertion.js";
 
-const CONTAINER_NAME = `cobrain-m4priv-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m4priv-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55463;
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let workspaceId: string;
 let connectionId: string;
 
@@ -63,7 +63,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 

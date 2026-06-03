@@ -1,4 +1,4 @@
-# Insights and Queries: CoBrain MVP-0
+# Insights and Queries: ConnectAI MVP-0
 
 _Owner: Product Team. Companion to `product.md`, `design-brief.md`, `engineering.md`, and the sibling `retrieval-tools-and-eval.md`._
 
@@ -14,14 +14,14 @@ Scope reminders that constrain everything below:
 
 ## MVP-0 proffered-insight catalog
 
-The proffered-insight feed is what CoBrain surfaces without being asked. In MVP-0 it is produced by a minimal scheduled pass (REQ-E4, ADR-5): a simple cron pass over the derived brain that runs each scheduled sync cycle, not the durable LoopOrchestrator. Each pass scans the brain for the conditions below, dedupes against already-surfaced cards, and emits read-only cards.
+The proffered-insight feed is what ConnectAI surfaces without being asked. In MVP-0 it is produced by a minimal scheduled pass (REQ-E4, ADR-5): a simple cron pass over the derived brain that runs each scheduled sync cycle, not the durable LoopOrchestrator. Each pass scans the brain for the conditions below, dedupes against already-surfaced cards, and emits read-only cards.
 
 **MVP-0 proactive scope (D-A2, aligned with product.md): the shipped catalog is cut to the 1-2 deterministic cards.** Only Insight 1 (unanswered email) and Insight 2 (quiet thread) ship in the MVP-0 proactive feed. They are deterministic (a thread direction plus a time threshold), and they are the two action-capable types that carry the action proof. The reasoning-heavy insights (Insight 3 open commitment, Insight 5 recurring question, Insight 6 policy drift) are DEFERRED to MVP-1 along with their mining and aggregation logic. Insight 4 (unprepped meeting) is the Calendar half of the action proof and is documented here for completeness; the deterministic 1-2-card promise is the headline, and pull-query is what carries MVP-0. The full six-type catalog below specifies the eventual feed; each type is annotated with its gate (MVP-0 vs MVP-1).
 
 Across the two MVP-0 cards, the two action-capable insight types can additionally offer an approval-gated action (the action proof, ADR-8); the deferred types are observe-and-flag only when they arrive in MVP-1.
 
 Every card carries the same skeleton, which the surface section formalizes:
-- **Observation** in plain English, the thing CoBrain noticed.
+- **Observation** in plain English, the thing ConnectAI noticed.
 - **Why** (grounding): the source signals and citations the observation rests on (TR-2, TR-5).
 - **Freshness**: the "as of" timestamp / last sync the card was computed against, plus a coverage note if the backfill is still filling in (ADR-7).
 - For the two action-capable types only, a **proposed action** drafted from the brain, never executed until the founder approves (ADR-8, SR-4).
@@ -102,7 +102,7 @@ The two action-capable types (1/2 via Gmail send, 4 via Calendar create/update) 
 
 ## Canonical query and reflection intents
 
-This is the catalog of founder queries CoBrain answers, grouped by intent. It is the source for the engineering golden eval set (`engineering.md` Q-2, `retrieval-tools-and-eval.md`): each group maps to one or more typed retrieval tools (ADR-4) and each example phrasing is a candidate eval row. Every group's expected answer shape obeys the same contract: grounded, cited to source, freshness/as-of stamped, and a graceful decline when the brain cannot ground it (REQ-W1, REQ-U3, TR-5).
+This is the catalog of founder queries ConnectAI answers, grouped by intent. It is the source for the engineering golden eval set (`engineering.md` Q-2, `retrieval-tools-and-eval.md`): each group maps to one or more typed retrieval tools (ADR-4) and each example phrasing is a candidate eval row. Every group's expected answer shape obeys the same contract: grounded, cited to source, freshness/as-of stamped, and a graceful decline when the brain cannot ground it (REQ-W1, REQ-U3, TR-5).
 
 For each group: the intent, 3 to 5 founder paraphrases (the phrasings real founders use, not canonical query strings), the typed retrieval tool(s) it routes to, and the expected answer shape.
 
@@ -232,17 +232,17 @@ The format is identical whether the answer was pulled (the founder asked) or pro
 
 - The feed is a read-only stream of insight cards from the scheduled pass (the catalog above), newest and most actionable first. It is not a dashboard the founder maintains (design-brief anti-goal), it populates itself.
 - Each card uses the same observation / why / freshness skeleton as an answer (above). A card the founder taps into can be expanded into its full grounding, the same citations a pulled answer would carry.
-- Cards are dismissable. A dismissed card does not resurface for the same underlying condition unless the condition materially changes (the email gets older, the deal moves), so the feed doesn't nag. Dismissal is a UI state in MVP-0, not a brain-learning signal (learning is MVP-1, REQ-U8); CoBrain does not yet infer "this founder doesn't care about quiet-thread cards" from dismissals.
+- Cards are dismissable. A dismissed card does not resurface for the same underlying condition unless the condition materially changes (the email gets older, the deal moves), so the feed doesn't nag. Dismissal is a UI state in MVP-0, not a brain-learning signal (learning is MVP-1, REQ-U8); ConnectAI does not yet infer "this founder doesn't care about quiet-thread cards" from dismissals.
 - Most card conditions are also pull-discoverable (the catalog marks which), so a founder who prefers asking over scanning gets the same insights through the query surface.
 - The two action-capable card types carry their proposed action inline (below); the four flag-only types carry no action affordance, only the observation and its grounding.
 
 ### The approve / edit / reject interaction (the action proof)
 
-The action proof is the only place in MVP-0 where CoBrain proposes something that leaves the workspace or changes external state. It applies to the two action-capable insight types (Gmail send for unanswered/quiet, Calendar create/update for unprepped) and to action-capable cards reached by pull. The interaction is the same in both entry points (ADR-8, REQ-U6, REQ-E5, REQ-O5, design-brief moment 6).
+The action proof is the only place in MVP-0 where ConnectAI proposes something that leaves the workspace or changes external state. It applies to the two action-capable insight types (Gmail send for unanswered/quiet, Calendar create/update for unprepped) and to action-capable cards reached by pull. The interaction is the same in both entry points (ADR-8, REQ-U6, REQ-E5, REQ-O5, design-brief moment 6).
 
 The founder is presented a fully drafted, reviewable proposed action, never a fait accompli:
-- **Approve.** The founder approves the draft as-is. CoBrain executes it via the connector (Gmail send or Calendar create/update) and writes the result to the action ledger (TR-9, SR-9). The ledger row is append-only and integrity-checkable, with the approval attributed to the founder. The approval gate is enforced server-side, never only in the UI (SR-4): the action boundary is the gate.
-- **Edit.** The founder edits the draft (reword the reply, change the event time, tighten the prep note) before approving. On approve, CoBrain executes the edited version, and the ledger records the edited content that was actually sent/written (with bodies handled per SR-9: action metadata and redacted references, never raw comms bodies in the log). **The edit is captured** as a signal, but acting on it (learning the founder's voice and preferences from edits, updating the brain) is explicitly deferred to MVP-1 (REQ-U8). In MVP-0 the captured edit changes only this one action's output, not the brain.
+- **Approve.** The founder approves the draft as-is. ConnectAI executes it via the connector (Gmail send or Calendar create/update) and writes the result to the action ledger (TR-9, SR-9). The ledger row is append-only and integrity-checkable, with the approval attributed to the founder. The approval gate is enforced server-side, never only in the UI (SR-4): the action boundary is the gate.
+- **Edit.** The founder edits the draft (reword the reply, change the event time, tighten the prep note) before approving. On approve, ConnectAI executes the edited version, and the ledger records the edited content that was actually sent/written (with bodies handled per SR-9: action metadata and redacted references, never raw comms bodies in the log). **The edit is captured** as a signal, but acting on it (learning the founder's voice and preferences from edits, updating the brain) is explicitly deferred to MVP-1 (REQ-U8). In MVP-0 the captured edit changes only this one action's output, not the brain.
 - **Reject.** The founder rejects the proposed action. Nothing executes, nothing leaves the workspace, nothing changes externally. The reject is recorded against the proposal (so the same card doesn't re-propose the identical action unprompted), but, like edits, reject-as-a-learning-signal is deferred to MVP-1. The underlying read-only observation can remain in the feed even after its proposed action is rejected, since the condition (the unanswered email) is still true.
 
 Three guarantees hold across all three paths, drawn straight from the requirements:

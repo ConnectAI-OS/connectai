@@ -31,7 +31,7 @@
 // the derived statement, not a name/address). Every BrainFact carries the thread
 // breadcrumb. This module persists only derived statements.
 
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { LakeRecord } from "@connectai/connectors-core";
 
 export type BrainFactKind =
   | "VOICE"

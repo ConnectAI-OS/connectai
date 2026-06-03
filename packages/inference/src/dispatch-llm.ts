@@ -1,10 +1,10 @@
-// dispatchLLMCall: cobrain's inference chokepoint. The ONE legal entry
-// point for every model call in cobrain. Lifted and adapted from Stafr's
+// dispatchLLMCall: connectai's inference chokepoint. The ONE legal entry
+// point for every model call in connectai. Lifted and adapted from Stafr's
 // agent-runtime-service/apps/api/src/dispatch/llm.ts.
 //
 // ---------------------------------------------------------------------------
 // PROVIDER CHOICE + RATIONALE (F3 decision, revised to the gateway):
-//   cobrain routes through the Vercel AI Gateway (@ai-sdk/gateway + the `ai`
+//   connectai routes through the Vercel AI Gateway (@ai-sdk/gateway + the `ai`
 //   generateText helper), the same path Stafr's agent-runtime uses. ONE
 //   credential (AI_GATEWAY_API_KEY) covers every model across providers
 //   (anthropic/* for text, openai/* for embeddings). The provider is built
@@ -14,7 +14,7 @@
 //
 // STREAMING (Option A vs Option B): this file ships Option A
 //   (request/response) via generateText, NOT streamText. Stafr's streamText /
-//   stepCountIs(50) / heartbeat / tool-loop machinery is STRIPPED: cobrain's
+//   stepCountIs(50) / heartbeat / tool-loop machinery is STRIPPED: connectai's
 //   MVP-0 brain calls are single request/response. The timeout + circuit +
 //   budget + audit + retry envelope is kept around a single generateText call.
 //   TODO (F8): F8's multi-step loop-svc agent will need tool-call streaming.
@@ -500,7 +500,7 @@ function tryHandleOverload(
   if (!isOverloadError(e)) return null;
   const justOpened = openOverloadCircuit();
   // Operator-readable log line on every overload so a downstream alert
-  // failure does not leave the operator blind. (cobrain has no Discord
+  // failure does not leave the operator blind. (connectai has no Discord
   // alert wired at F3; a future stage attaches one on `justOpened`.)
   console.error(
     `[ALERT][inference] provider returned an overload/credit error ` +

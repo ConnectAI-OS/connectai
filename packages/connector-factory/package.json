@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/connector-factory",
+  "name": "@connectai/connector-factory",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "The connector factory: a mechanism-agnostic golden contract-test harness, the load-bearing privacy lint over LakeRecords, and the codegen template + spec template a new connector is generated from. Conforms to @cobrain/connectors-core. This is the scaffold the /buildConnector pipeline drives to take a connector from idea to a green, mergeable PR.",
+  "description": "The connector factory: a mechanism-agnostic golden contract-test harness, the load-bearing privacy lint over LakeRecords, and the codegen template + spec template a new connector is generated from. Conforms to @connectai/connectors-core. This is the scaffold the /buildConnector pipeline drives to take a connector from idea to a green, mergeable PR.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -17,8 +17,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cobrain/connectors-core": "*",
-    "@cobrain/result": "*"
+    "@connectai/connectors-core": "*",
+    "@connectai/result": "*"
   },
   "devDependencies": {
     "@types/node": "^22.9.0",

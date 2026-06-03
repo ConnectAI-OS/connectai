@@ -13,7 +13,7 @@
  * toast and NOT a blank (the design-brief's honest-degradation principle). The
  * decline reason selects the texture:
  *   - no-grounding: "nothing connected about that yet",
- *   - coverage-limit: "outside the window CoBrain has covered so far",
+ *   - coverage-limit: "outside the window ConnectAI has covered so far",
  *   - stale: a contributing source is stale -> a reconnect prompt,
  *   - ambiguous: ask to narrow the question.
  * A thrown ApiError is handled by the caller (AskPage) as a toast; a `declined`
@@ -46,7 +46,7 @@ const DECLINE_TEXT: Record<string, string> = {
   "no-grounding":
     "I do not have anything connected about that yet. Connect a source or ask about something in your connected tools.",
   "coverage-limit":
-    "That falls outside the window CoBrain has covered so far. Coverage is still extending backward.",
+    "That falls outside the window ConnectAI has covered so far. Coverage is still extending backward.",
   stale:
     "A source this would draw on needs reconnecting, so I cannot answer it as current.",
   ambiguous: "That could mean a few things. Could you narrow the question?",

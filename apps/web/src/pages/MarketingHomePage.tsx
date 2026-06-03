@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 
-import darkMark from "@/assets/cobrain-mark-paper.svg";
+import darkMark from "@/assets/connectai-mark-paper.svg";
 import { MarketingHero } from "@/pages/MarketingHero";
 
 export default function MarketingHomePage() {
@@ -57,7 +57,7 @@ export default function MarketingHomePage() {
         <div className="marketing-wrap marketing-launch-grid">
           <div className="marketing-launch-copy">
             <span className="marketing-kicker">Launch queue</span>
-            <h2>Get early access when CoBrain opens the first cohort.</h2>
+            <h2>Get early access when ConnectAI opens the first cohort.</h2>
             <p>
               Join the queue for founders who want company context connected,
               queryable, and ready for governed action without a setup project.

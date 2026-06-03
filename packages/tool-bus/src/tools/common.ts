@@ -7,7 +7,7 @@
 // placeholder so the no-bypass + ledger + redaction invariants are exercised
 // end to end.
 
-import { err } from "@cobrain/result";
+import { err } from "@connectai/result";
 import type { ToolExecuteFn } from "../registry.js";
 
 export const QUERY_NOT_YET_IMPLEMENTED = "QUERY_NOT_YET_IMPLEMENTED";

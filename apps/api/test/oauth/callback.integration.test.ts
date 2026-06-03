@@ -11,7 +11,7 @@
 //     tenant context and is subject to the $extends backstop. Calling the repo directly would run
 //     WITHOUT a context and would not catch the violation.
 //
-// The Google token exchange is MOCKED (no live Google): we vi.mock @cobrain/connections to replace
+// The Google token exchange is MOCKED (no live Google): we vi.mock @connectai/connections to replace
 // exchangeGoogleCode with a stub returning a fixed { refreshToken, emailAddress, scopes }, while
 // keeping every other export (signOAuthState, OAUTH_STATE_COOKIE, oauthStateCookieOptions, ...) real
 // so the state cookie + query are signed/verified by the production code path.
@@ -33,7 +33,7 @@ vi.mock("../../src/lib/firebase-admin.js", () => ({
   }),
 }));
 
-// Mock ONLY exchangeGoogleCode; keep the rest of @cobrain/connections real (state signing, cookie
+// Mock ONLY exchangeGoogleCode; keep the rest of @connectai/connections real (state signing, cookie
 // helpers, safeReturnTo) so the callback's CSRF + state checks run against production code.
 const MOCK_EMAIL = "owner@example.com";
 const MOCK_REFRESH_TOKEN = "refresh-token-mock-123";
@@ -44,8 +44,8 @@ const MOCK_SCOPES = [
   "https://www.googleapis.com/auth/gmail.send",
 ];
 
-vi.mock("@cobrain/connections", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@cobrain/connections")>();
+vi.mock("@connectai/connections", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@connectai/connections")>();
   return {
     ...actual,
     exchangeGoogleCode: vi.fn(async () => ({
@@ -61,7 +61,7 @@ vi.mock("@cobrain/connections", async (importOriginal) => {
   };
 });
 
-const CONTAINER_NAME = `cobrain-f4-callback-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-f4-callback-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55437;
 const PG_PASSWORD = "postgres";
 const DB_URL = `postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
@@ -78,7 +78,7 @@ const PUBLIC_BASE_URL = "https://api.cobrain.test";
 const WEB_ORIGIN = "https://app.cobrain.test";
 
 let app: FastifyInstance;
-let prisma: import("@cobrain/database").PrismaClient;
+let prisma: import("@connectai/database").PrismaClient;
 let workspaceId: string;
 let localSecretStorePath: string;
 
@@ -126,14 +126,14 @@ beforeAll(async () => {
   delete process.env["INFISICAL_CLIENT_ID"];
   delete process.env["INFISICAL_CLIENT_SECRET"];
   delete process.env["INFISICAL_PROJECT_ID"];
-  localSecretStorePath = `/tmp/cobrain-f4-callback-secrets-${randomUUID().slice(0, 8)}.json`;
+  localSecretStorePath = `/tmp/connectai-f4-callback-secrets-${randomUUID().slice(0, 8)}.json`;
   process.env["LOCAL_SECRET_STORE_PATH"] = localSecretStorePath;
 
   sh(
     `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   const ws = await prisma.workspace.create({ data: { name: "F4 Callback Workspace" } });
@@ -169,7 +169,7 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
   it("completes the round-trip under the ALS context WITHOUT a tenancy violation and writes Credential + ProviderConnection(READY) + ProviderAccount(READY) + the refresh-token-only vault secret", async () => {
     // Sign a valid state for THIS workspace, exactly as the authorize route would.
     const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
-      "@cobrain/connections"
+      "@connectai/connections"
     );
     const state = signOAuthState(
       createOAuthStatePayload({
@@ -226,7 +226,7 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     expect(account?.credentialId).toBe(credential?.id);
 
     // (c) The vault holds the refresh-token-only secret keyed cred_<id> (no access token persisted).
-    const { readSecret } = await import("@cobrain/vault");
+    const { readSecret } = await import("@connectai/vault");
     const raw = await readSecret(`cred_${credential!.id}`);
     const secret = JSON.parse(raw) as Record<string, unknown>;
     expect(secret["refreshToken"]).toBe(MOCK_REFRESH_TOKEN);
@@ -253,7 +253,7 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     });
 
     const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
-      "@cobrain/connections"
+      "@connectai/connections"
     );
     const state = signOAuthState(
       createOAuthStatePayload({

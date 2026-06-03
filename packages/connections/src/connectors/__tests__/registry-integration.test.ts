@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ConnectorRegistry } from "@cobrain/connectors-core";
+import { ConnectorRegistry } from "@connectai/connectors-core";
 import { GmailConnector } from "../gmail-connector.js";
 import { CalendarConnector } from "../calendar-connector.js";
 

@@ -12,7 +12,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { BrainStatus, type PrismaClient, type Prisma } from "@cobrain/database";
+import { BrainStatus, type PrismaClient, type Prisma } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { appErr } from "../transport/result.js";
 import {

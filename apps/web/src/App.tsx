@@ -34,7 +34,7 @@ export const router = createBrowserRouter([
   {
     path: "/",
     element: (
-      <Suspense fallback={<main className="route-loading">Loading CoBrain</main>}>
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI</main>}>
         <MarketingHomePage />
       </Suspense>
     ),
@@ -42,7 +42,7 @@ export const router = createBrowserRouter([
   {
     path: "/marketing2",
     element: (
-      <Suspense fallback={<main className="route-loading">Loading CoBrain</main>}>
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI</main>}>
         <MarketingHomePage />
       </Suspense>
     ),
@@ -50,7 +50,7 @@ export const router = createBrowserRouter([
   {
     path: "/marketing",
     element: (
-      <Suspense fallback={<main className="route-loading">Loading CoBrain</main>}>
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI</main>}>
         <MarketingPage />
       </Suspense>
     ),

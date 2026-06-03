@@ -1,13 +1,13 @@
-# CoBrain Platform Deck
+# ConnectAI Platform Deck
 
 Audience: pre-seed VCs (AI-native founders who saw Tom Blomfield's "self-improving company" talk)
-Narrative: CoBrain is the company brain layer over the tools a business already uses, the building block that makes the whole business queryable and actionable by an agent.
+Narrative: ConnectAI is the company brain layer over the tools a business already uses, the building block that makes the whole business queryable and actionable by an agent.
 
 ## 1. Title
 
 The setup-and-agent layer for the self-improving company.
 
-CoBrain sits across the tools a company already uses, ingests them into a durable company brain, and runs a continuous agent loop that proposes the next action for one-tap approval.
+ConnectAI sits across the tools a company already uses, ingests them into a durable company brain, and runs a continuous agent loop that proposes the next action for one-tap approval.
 
 Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable, with a thin proof of action, built on Gmail first.
 
@@ -35,11 +35,11 @@ Systems of record are not systems of improvement.
 
 The missing layer is an ingested company brain plus a governed agent loop.
 
-A self-improving loop has five layers: the sensor layer (emails, tickets, cancellations, code changes, telemetry), the policy layer (what it can do, what needs permission, what is logged), the tool layer (deterministic APIs like "query my database"), the quality gate (evals, safety filters, human review), and the learning mechanism (sees where it fails and loops back to the top). CoBrain knows what happened across every connected tool, what the policy is, what the agent may do, and how each outcome and edit changes the next proposal. That fifth layer, learning, is the one the rest of the market never built.
+A self-improving loop has five layers: the sensor layer (emails, tickets, cancellations, code changes, telemetry), the policy layer (what it can do, what needs permission, what is logged), the tool layer (deterministic APIs like "query my database"), the quality gate (evals, safety filters, human review), and the learning mechanism (sees where it fails and loops back to the top). ConnectAI knows what happened across every connected tool, what the policy is, what the agent may do, and how each outcome and edit changes the next proposal. That fifth layer, learning, is the one the rest of the market never built.
 
 ## 5. Product Architecture
 
-CoBrain is built as connections, a data lake, a continuous loop, and an action ledger.
+ConnectAI is built as connections, a data lake, a continuous loop, and an action ledger.
 
 1. Connections ingest from the tools the business already uses: Granola, Slack, and Gmail as first-class connectors by go-to-market, with document stores like Drive and SharePoint on deck via browser-use for the long tail.
 2. Data lake makes the company legible (if it was recorded, it happened to the AI) and derives a durable Company Brain. Because you cannot pump 100,000 hours into a context window, it diarizes, aggregates, and synthesizes the business into breadcrumbs back to the source.
@@ -55,7 +55,7 @@ Autonomy without an ingested brain and a governor does not survive production.
 - Brain: the agent must reason over derived, durable company knowledge, not a blank prompt.
 - Governance: the brain sits in the middle; humans sit at the edge where intelligence meets reality. Every mutating action passes that approval gate and lands in the action ledger.
 
-This is why CoBrain is a building block, not a prompt wrapper.
+This is why ConnectAI is a building block, not a prompt wrapper.
 
 ## 7. Loop Engine
 
@@ -78,7 +78,7 @@ One brain, many loops.
 
 ## 9. Why Now
 
-Enterprise software is becoming agentic, and the market that generalizes underneath is huge and adopting. Companies now reach demo day with about 5x more revenue per employee than 18 months ago: the constraint is becoming token usage, not headcount. CoBrain is how a company spends tokens to get better, not how it adds people.
+Enterprise software is becoming agentic, and the market that generalizes underneath is huge and adopting. Companies now reach demo day with about 5x more revenue per employee than 18 months ago: the constraint is becoming token usage, not headcount. ConnectAI is how a company spends tokens to get better, not how it adds people.
 
 - Gartner expects 40% of enterprise applications to include task-specific agents by 2026.
 - SBA: 36.2M small businesses in the U.S. alone.
@@ -100,12 +100,12 @@ Land connected and queryable, prove the learning loop, then scale the connection
 
 ## 11. Competition
 
-CoBrain is not trying to replace every system of record.
+ConnectAI is not trying to replace every system of record.
 
-- Automation tools connect apps with rules. CoBrain derives a brain and closes loops with judgment and learning.
-- Copilots help individuals work faster. CoBrain runs a continuous company loop.
+- Automation tools connect apps with rules. ConnectAI derives a brain and closes loops with judgment and learning.
+- Copilots help individuals work faster. ConnectAI runs a continuous company loop.
 - Breadth suites (Motion) cover many functions but have no learning brain.
-- GTM coworkers (Gooseworks) learn within sales; CoBrain learns across the whole company.
+- GTM coworkers (Gooseworks) learn within sales; ConnectAI learns across the whole company.
 
 ## 12. Moat
 
