@@ -2643,27 +2643,13 @@ button:disabled {
   margin-top: 24px;
 }
 
-.marketing-access-path {
-  position: relative;
-  z-index: 2;
+.marketing-supported-tools {
   display: grid;
-  align-content: center;
-  min-height: 340px;
-  padding-block: clamp(4px, 1.5vw, 10px);
-  border-top: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  gap: 12px;
+  margin-top: 28px;
 }
 
-.marketing-access-path-head {
-  display: grid;
-  gap: 10px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
-}
-
-.marketing-access-path-head span,
-.marketing-access-step > span,
-.marketing-access-proof span {
+.marketing-supported-tools span {
   color: var(--accent-ink);
   font-family: var(--font-mono);
   font-size: 10px;
@@ -2672,89 +2658,58 @@ button:disabled {
   text-transform: uppercase;
 }
 
-.marketing-access-path-head strong {
-  max-width: 420px;
-  color: var(--fg-strong);
-  font-family: var(--font-serif);
-  font-size: clamp(1.55rem, 2.8vw, 2.55rem);
-  font-weight: 500;
-  line-height: 0.98;
-}
-
-.marketing-access-steps {
-  display: grid;
+.marketing-supported-tools ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.marketing-access-step {
-  --access-tone: var(--accent);
-  position: relative;
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr);
-  gap: 16px;
-  padding: 16px 0 17px;
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 10%, transparent);
-}
-
-.marketing-access-step::before {
-  position: absolute;
-  top: 17px;
-  bottom: 17px;
-  left: 42px;
-  width: 2px;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--access-tone) 82%, #fff), transparent);
-  content: "";
-}
-
-.marketing-access-step[data-tone="connect"] {
-  --access-tone: var(--gold);
-}
-
-.marketing-access-step[data-tone="signal"] {
-  --access-tone: #b98cff;
-}
-
-.marketing-access-step[data-tone="price"] {
-  --access-tone: var(--slate);
-}
-
-.marketing-access-step > span {
-  color: color-mix(in srgb, var(--access-tone) 82%, #fff);
-}
-
-.marketing-access-step h3 {
-  margin: 0;
-  color: var(--fg-strong);
-  font-size: 17px;
-  line-height: 1.15;
-}
-
-.marketing-access-step p {
-  margin: 7px 0 0;
-  color: var(--fg-muted);
-  font-size: 13px;
-  line-height: 1.48;
-}
-
-.marketing-access-proof {
-  display: grid;
-  grid-template-columns: 108px minmax(0, 1fr);
-  gap: 18px;
-  align-items: start;
-  padding-top: 18px;
-}
-
-.marketing-access-proof span {
-  color: var(--gold);
-}
-
-.marketing-access-proof strong {
+.marketing-supported-tools li {
+  padding: 6px 14px;
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  border-radius: var(--radius-full);
   color: var(--fg);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.45;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.marketing-request-tool {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  gap: 18px;
+  align-content: center;
+  padding: clamp(20px, 2.4vw, 28px);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--bg) 64%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+
+.marketing-request-tool-head {
+  display: grid;
+  gap: 10px;
+}
+
+.marketing-request-tool-head span {
+  color: var(--accent-ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.marketing-request-tool-head h3 {
+  margin: 0;
+  max-width: 420px;
+  color: var(--fg-strong);
+  font-family: var(--font-serif);
+  font-size: clamp(1.4rem, 2.4vw, 2rem);
+  font-weight: 500;
+  line-height: 1;
 }
 
 .marketing-footer {

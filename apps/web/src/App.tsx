@@ -10,15 +10,13 @@ import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
 
-const MarketingHomePage = lazy(() => import("@/pages/MarketingHomePage"));
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
 
 /**
  * App router (M5b: the placeholders are replaced by the real feature pages).
  *
- *   - /             public simple marketing home.
- *   - /marketing2    public alias for the simple marketing home.
- *   - /marketing     public complex brand site surface.
+ *   - /             public marketing landing (pricing + supported tools + request-tool form).
+ *   - /marketing     public alias for the marketing landing.
  *   - /login         public LoginPage (Firebase emulator sign-in locally).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
@@ -35,15 +33,7 @@ export const router = createBrowserRouter([
     path: "/",
     element: (
       <Suspense fallback={<main className="route-loading">Loading ConnectAI</main>}>
-        <MarketingHomePage />
-      </Suspense>
-    ),
-  },
-  {
-    path: "/marketing2",
-    element: (
-      <Suspense fallback={<main className="route-loading">Loading ConnectAI</main>}>
-        <MarketingHomePage />
+        <MarketingPage />
       </Suspense>
     ),
   },

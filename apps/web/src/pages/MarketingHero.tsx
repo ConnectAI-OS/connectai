@@ -87,7 +87,7 @@ function MarketingIcon({ name }: { name: MarketingIconName }) {
 
 export function MarketingHero({
   primaryHref = "#pricing",
-  primaryLabel = "Request access",
+  primaryLabel = "Start free trial",
   secondaryHref = "#loop",
   secondaryLabel = "See the loop",
 }: MarketingHeroProps) {
