@@ -2,8 +2,8 @@
 //
 // The ONLY legal entry point for model calls in cobrain is dispatchLLMCall
 // (re-exported here). The repo-root eslint no-restricted-imports rule
-// blocks importing the model SDK (@anthropic-ai/sdk) anywhere except
-// packages/inference/src/dispatch-llm.ts.
+// confines the gateway SDK (@ai-sdk/gateway) to gateway.ts and the AI SDK
+// call helpers (`ai`) to the dispatch-llm.ts / embed.ts runners.
 //
 // This barrel deliberately does NOT export the test-only seams
 // (__setRunnerForTests, __setLlmHardTimeoutForTests,

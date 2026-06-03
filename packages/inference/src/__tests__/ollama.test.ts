@@ -51,10 +51,10 @@ describe("resolveDefaultModel()", () => {
     expect(resolveDefaultModel().provider).toBe("OLLAMA");
   });
 
-  it("returns the Anthropic DEFAULT_MODEL otherwise", () => {
-    process.env["COBRAIN_INFERENCE_PROVIDER"] = "anthropic";
+  it("returns the gateway DEFAULT_MODEL otherwise", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "gateway";
     expect(resolveDefaultModel()).toBe(DEFAULT_MODEL);
-    expect(resolveDefaultModel().provider).toBe("ANTHROPIC");
+    expect(resolveDefaultModel().provider).toBe("GATEWAY");
     delete process.env["COBRAIN_INFERENCE_PROVIDER"];
     expect(resolveDefaultModel()).toBe(DEFAULT_MODEL);
   });

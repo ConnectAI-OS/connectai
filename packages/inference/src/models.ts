@@ -17,13 +17,15 @@
 // catalog PATTERN (InferenceModelEntry shape, the `as const satisfies
 // Record<...>` table, lookupModel, tier typing). cobrain ships two
 // providers:
-//   - ANTHROPIC: the PRODUCTION path. Strong Sonnet-class model for
-//     derive, synthesize, and intent-query answering (DEFAULT_MODEL),
-//     plus a cheap Haiku-class model for high-volume ingest
-//     (INGEST_MODEL).
+//   - GATEWAY: the PRODUCTION path, routed through the Vercel AI Gateway
+//     (one AI_GATEWAY_API_KEY for every model). A strong Sonnet-class slug
+//     for derive, synthesize, and intent-query answering (DEFAULT_MODEL),
+//     plus a cheap Haiku-class slug for high-volume ingest (INGEST_MODEL),
+//     and an OpenAI embedding slug for the embed path (PROD_EMBED). Model
+//     ids are `provider/model` gateway slugs (e.g. anthropic/claude-...).
 //   - OLLAMA: a LOCAL-DEV alternative (OLLAMA_LOCAL). Mirrors Stafr's
 //     CHAT_MODEL_PROVIDER=ollama path so a developer can run the whole
-//     brain against a local `ollama serve` instance with no Anthropic
+//     brain against a local `ollama serve` instance with no gateway
 //     key. Selected by env (COBRAIN_INFERENCE_PROVIDER=ollama) via
 //     resolveDefaultModel(); see dispatch-llm.ts for the runner routing.
 //
@@ -31,7 +33,7 @@
 // add the matching entries here; the `as const satisfies` floor flags
 // any place that still needs adjustment.
 
-export type InferenceProviderKind = "ANTHROPIC" | "OLLAMA";
+export type InferenceProviderKind = "GATEWAY" | "OLLAMA";
 export type InferenceModelTier = "premium" | "standard" | "fast";
 
 export interface InferenceModelEntry {
@@ -55,18 +57,19 @@ export const COBRAIN_MODEL_CATALOG = {
   // Strong default: derive / synthesize / query-answer.
   CLAUDE_SONNET_4_6: {
     key: "CLAUDE_SONNET_4_6",
-    provider: "ANTHROPIC",
+    provider: "GATEWAY",
     label: "Claude Sonnet 4.6",
     tier: "standard",
-    modelId: "claude-sonnet-4-6",
+    // Gateway model slug (provider/model). Routed through the Vercel AI Gateway.
+    modelId: "anthropic/claude-sonnet-4-6",
   },
   // Cheap, high-volume ingest tier.
   CLAUDE_HAIKU_4_5: {
     key: "CLAUDE_HAIKU_4_5",
-    provider: "ANTHROPIC",
+    provider: "GATEWAY",
     label: "Claude Haiku 4.5",
     tier: "fast",
-    modelId: "claude-haiku-4-5",
+    modelId: "anthropic/claude-haiku-4-5",
   },
   // Local-dev alternative reached through a local Ollama instance. The
   // modelId is env-overridable (OLLAMA_MODEL) so a developer can point it
@@ -162,16 +165,21 @@ export const COBRAIN_EMBEDDING_CATALOG = {
     modelId: process.env["OLLAMA_EMBED_MODEL"] ?? "mxbai-embed-large",
     dimensions: COBRAIN_EMBEDDING_DIM,
   },
-  // Production embedding model. A 1024-dim managed embedding endpoint named
-  // here so M7 is a one-line provider swap. Reached through the ANTHROPIC
-  // provider slot at MVP-0 (the prod embed runner is named but not yet wired
-  // to a live endpoint; M7 validates it). Its dimensions MUST stay 1024 to
-  // match the pinned dim, or the schema + HNSW index drift.
+  // Production embedding model, reached through the Vercel AI Gateway (the
+  // GATEWAY provider slot). Default is OpenAI text-embedding-3-small requested
+  // at 1024 dims (the gateway forwards the dimensions provider-option; see
+  // embed.ts). Anthropic has no embeddings model, so the embed path uses an
+  // OpenAI gateway slug while text uses an anthropic/ slug, all under ONE
+  // AI_GATEWAY_API_KEY. modelId is env-overridable via COBRAIN_PROD_EMBED_MODEL
+  // (any gateway embedding slug). Its emitted dimension MUST equal 1024 (the
+  // pinned dim) or the runEmbedOnce assertion fails closed, protecting the
+  // schema + HNSW index from drift.
   PROD_EMBED: {
     key: "PROD_EMBED",
-    provider: "ANTHROPIC",
-    label: "Managed embeddings (prod, 1024-dim, validated M7)",
-    modelId: process.env["COBRAIN_PROD_EMBED_MODEL"] ?? "voyage-3-lite",
+    provider: "GATEWAY",
+    label: "OpenAI text-embedding-3-small via gateway (1024-dim)",
+    modelId:
+      process.env["COBRAIN_PROD_EMBED_MODEL"] ?? "openai/text-embedding-3-small",
     dimensions: COBRAIN_EMBEDDING_DIM,
   },
 } as const satisfies Record<string, InferenceEmbeddingModelEntry>;

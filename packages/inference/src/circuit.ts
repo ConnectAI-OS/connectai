@@ -1,25 +1,24 @@
-// Overload / credit circuit. Port of Stafr's gateway-funds circuit
-// (openGatewayFundsCircuit + the 402 detector), re-pointed for the
-// Anthropic-direct SDK.
+// Overload / funds circuit. Port of Stafr's gateway-funds circuit
+// (openGatewayFundsCircuit + the 402 detector), routed through the Vercel AI
+// Gateway like Stafr.
 //
-// Provider note: cobrain uses @anthropic-ai/sdk directly (no Vercel AI
-// Gateway), so there is NO literal 402-insufficient-funds error to trip
-// the circuit. Stafr's funds-circuit semantics do not map 1:1. We keep
-// the circuit STRUCTURE (a per-replica time-boxed open state + a
-// one-shot "just opened" signal) and re-point the detector at the
-// Anthropic SDK's overload / credit error shapes:
+// Provider note: cobrain routes model calls through the Vercel AI Gateway
+// (@ai-sdk/gateway). A gateway 402 is the literal insufficient-funds signal;
+// 429 / 529 are transient overload. We keep the circuit STRUCTURE (a
+// per-replica time-boxed open state + a one-shot "just opened" signal) and
+// detect by HTTP statusCode so any gateway error class matches:
 //   - HTTP 429 (rate limit) and HTTP 529 (overloaded): transient pressure.
 //   - HTTP 402 (payment required) / 403 with a credit/billing message:
-//     insufficient credit.
-// Detection unwraps wrapper shapes (a `.errors[]` array as Stafr's
-// RetryError used, and a single-level `.cause` chain) so a wrapped
-// overload error still trips the circuit instead of falling through to a
-// generic LLM_INFERENCE_FAILED.
+//     insufficient funds.
+// Detection unwraps wrapper shapes (a `.errors[]` array as the AI SDK's
+// RetryError uses, and a single-level `.cause` chain) so a wrapped overload
+// error still trips the circuit instead of falling through to a generic
+// LLM_INFERENCE_FAILED.
 //
-// This circuit CAN fire (the Anthropic SDK throws APIError subclasses
-// carrying `status`), so it is not a dead no-op. It is intentionally
-// thin: a single in-process open window, no cross-replica coordination
-// (that is an ops concern a later stage can layer on).
+// This circuit CAN fire (GatewayError subclasses carry a numeric statusCode),
+// so it is not a dead no-op. It is intentionally thin: a single in-process
+// open window, no cross-replica coordination (an ops concern a later stage can
+// layer on).
 
 /** How long the circuit stays open once tripped. */
 export const CIRCUIT_OPEN_MS = 60_000;
@@ -59,8 +58,8 @@ const OVERLOAD_STATUSES = new Set<number>([402, 429, 529]);
 
 function statusOf(e: unknown): number | undefined {
   if (e == null || typeof e !== "object") return undefined;
-  // @anthropic-ai/sdk APIError exposes a numeric `status`. Some shapes
-  // use `statusCode`; accept either.
+  // GatewayError exposes a numeric `statusCode`; some error shapes use
+  // `status`. Accept either.
   const status = (e as { status?: unknown }).status;
   if (typeof status === "number") return status;
   const statusCode = (e as { statusCode?: unknown }).statusCode;
