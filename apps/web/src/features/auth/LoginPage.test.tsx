@@ -35,20 +35,23 @@ beforeEach(() => {
 });
 
 describe("LoginPage Google sign-in", () => {
-  it("renders a Continue with Google button and calls signInWithGoogle, then navigates home", async () => {
+  it("renders a Continue with Google button and calls signInWithGoogle, then navigates to dashboard", async () => {
     signInWithGoogle.mockResolvedValue(undefined);
     renderWithProviders(<LoginPage />);
     await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
     expect(signInWithGoogle).toHaveBeenCalledOnce();
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/", { replace: true }));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith("/dashboard", { replace: true }),
+    );
   });
 
-  it("shows an error Alert when Google sign-in fails", async () => {
+  it("shows an error Alert (via the shared map) when Google sign-in fails", async () => {
     signInWithGoogle.mockRejectedValue(new Error("network blip"));
     renderWithProviders(<LoginPage />);
     await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
-    expect(screen.getByRole("alert")).toHaveTextContent("network blip");
+    // The shared map renders a friendly fallback, not the raw Error message.
+    expect(screen.getByRole("alert")).toHaveTextContent(/something went wrong/i);
   });
 
   it.each(["auth/popup-closed-by-user", "auth/cancelled-popup-request"])(

@@ -4,6 +4,7 @@ import { createBrowserRouter, Navigate } from "react-router-dom";
 import RequireAuth from "@/components/RequireAuth";
 import RequireSubscription from "@/components/RequireSubscription";
 import LoginPage from "@/features/auth/LoginPage";
+import SignupPage from "@/features/auth/SignupPage";
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import FeedPage from "@/features/feed/FeedPage";
 import AskPage from "@/features/ask/AskPage";
@@ -18,6 +19,7 @@ const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
  *   - /             public marketing landing (pricing + supported tools + request-tool form).
  *   - /marketing     public alias for the marketing landing.
  *   - /login         public LoginPage (Firebase emulator sign-in locally).
+ *   - /signup        public SignupPage (create account + provision a workspace).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
  *       - /dashboard   Feed (the take-action feed: insights + proposals).
@@ -48,6 +50,10 @@ export const router = createBrowserRouter([
   {
     path: "/login",
     element: <LoginPage />,
+  },
+  {
+    path: "/signup",
+    element: <SignupPage />,
   },
   {
     element: <RequireAuth />,

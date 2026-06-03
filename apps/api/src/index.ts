@@ -129,7 +129,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.
-  registerAuthRoutes(app);
+  registerAuthRoutes(app, prisma);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);

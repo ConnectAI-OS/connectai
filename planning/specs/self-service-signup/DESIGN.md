@@ -111,6 +111,21 @@ Web (`apps/web`):
 
 Password reset, email verification, terms-acceptance gate (FairShareEstate patterns). Recorded as future extensions, not built in this pass.
 
+## Known limitations and follow-ups (from code review)
+
+These were surfaced by the security and correctness review of the implementation and deliberately deferred, because fixing them either collides with the "core signup only" scope above or needs infrastructure the repo does not have yet. They are recorded here so they are decisions, not accidents.
+
+- No `email_verified` enforcement. The route trusts `decoded.email` from a verified token but does not require `email_verified === true`. For the email/password provider Firebase issues a valid token with `email_verified=false` before verification, so an unverified email can pre-claim an address (a soft account-squatting / billing-email integrity gap). Fully closing this requires the email-verification flow, which is out of scope. Federated Google tokens already carry `email_verified=true`.
+- No rate limiting on the public write path. `POST /auth/signup` is `authRequired:false` and creates rows guarded only by `verifyIdToken`. There is no rate-limit infrastructure in the API yet (the sibling public route `/tool-requests` has the same acknowledged gap). Before GA, gate the unauthenticated write routes (`/auth/signup`, `/auth/session`, `/tool-requests`) with a per-IP throttle. `ERROR_CODE.rateLimited` / `STATUS.tooManyRequests` already exist.
+- Email-existence is observable (enumeration oracle). The 409 "This email is already registered" is a deterministic signal on an unauthenticated route. The friendly message is intentional UX (the client surfaces it too), accepted as a tradeoff; rate limiting (above) makes bulk enumeration expensive.
+- Email-collision guard is best-effort. `User.email` is not unique, so two different uids signing up with the same email concurrently can both insert (the `authSubjectId` unique constraint does not cover this). The same-uid race is handled (P2002 caught, recovered to an idempotent 200 or 409). A durable fix would add a unique constraint on `User.email` plus a migration.
+
+## Implementation notes (resolved during build)
+
+- Provisioning needs the `PrismaClient`, so `registerAuthRoutes(app, prisma)` and `registerSignupRoute(app, prisma)` thread it through (matching the existing `registerToolRequestRoutes(app, prisma)` pattern). `/auth/session` and `/auth/signout` are unchanged.
+- The signup route is also registered in `apps/api/src/openapi/registry.ts` (operationId `createSignup`), which is how the generated web client gains `createSignup`. Regenerate with `npm run openapi`; `npm run openapi:check` gates it.
+- Self-heal: `signIn` and `signInWithGoogle` in `AuthContext` call the idempotent `provision()` before `establishSession()`, so an identity whose signup provision failed mid-flight (Firebase user exists, no DB row) recovers on next sign-in instead of 401-looping. This uses the dedicated `/auth/signup` endpoint idempotently; it is not lazy provisioning folded into `/auth/session`.
+
 ## Affected files
 
 - New: `apps/api/src/routes/auth/signup.ts`, `apps/web/src/features/auth/SignupPage.tsx`, `apps/web/src/features/auth/authErrors.ts`, plus tests.

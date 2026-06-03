@@ -189,6 +189,19 @@ export const PostSignoutSchema = {
 } satisfies RouteSchema;
 export type PostSignoutSchema = typeof PostSignoutSchema;
 
+// Signup provisions a Workspace + OWNER User from a verified Firebase id token. workspaceName
+// is optional (the handler derives a name from the email local-part, then a default fallback).
+export const SignupBodySchema = z.object({
+  idToken: z.string().min(1),
+  workspaceName: z.string().trim().max(120).optional(),
+});
+
+export const PostSignupSchema = {
+  body: SignupBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostSignupSchema = typeof PostSignupSchema;
+
 registry.registerPath({
   method: "post",
   path: "/auth/session",
@@ -213,6 +226,39 @@ registry.registerPath({
     },
     401: {
       description: "Invalid token",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/auth/signup",
+  operationId: "createSignup",
+  tags: ["auth"],
+  summary: "Provision a Workspace + OWNER User for a verified Firebase identity",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: SignupBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Workspace + user provisioned (idempotent)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Invalid token",
+      ...apiError,
+    },
+    409: {
+      description: "Email already registered to a different identity",
       ...apiError,
     },
   },
