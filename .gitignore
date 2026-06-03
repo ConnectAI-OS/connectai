@@ -8,6 +8,13 @@ dist/
 coverage/
 *.tsbuildinfo
 
+# generated test and local workflow artifacts
+playwright-report/
+test-results/
+.superpowers/
+.claude/skills/
+docs/superpowers/
+
 # env (committed: .env.local.example)
 .env
 .env.local

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 import RequireAuth from "@/components/RequireAuth";
@@ -9,6 +10,8 @@ import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
 
+const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
+
 /**
  * App router (M5b: the placeholders are replaced by the real feature pages).
  *
@@ -19,11 +22,20 @@ import BillingPage from "@/features/billing/BillingPage";
  *       - /ask         Ask  (the query/chat surface: cited, freshness-stamped).
  *       - /brain       Brain (entities / facts / summaries over the read paths).
  *       - /connections the connect + status + health + reconnect surface.
+ *   - /marketing     public brand site surface.
  *   - anything else -> redirect to /.
  *
  * No em dashes (CLAUDE.md).
  */
 export const router = createBrowserRouter([
+  {
+    path: "/marketing",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading CoBrain</main>}>
+        <MarketingPage />
+      </Suspense>
+    ),
+  },
   {
     path: "/login",
     element: <LoginPage />,

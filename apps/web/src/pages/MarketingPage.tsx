@@ -1,0 +1,684 @@
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Link } from "react-router-dom";
+import gsap from "gsap";
+import { useGSAP } from "@gsap/react";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
+
+import darkMark from "@/assets/cobrain-mark-paper.svg";
+import lightMark from "@/assets/cobrain-mark.svg";
+
+gsap.registerPlugin(ScrollTrigger, useGSAP);
+
+type MarketingTheme = "dark" | "light";
+
+const tools = ["Email", "Calendar", "Team chat", "Meeting notes", "Documents", "Customer records"];
+const thesisCards = [
+  {
+    title: "Context becomes memory",
+    text: "Customer notes, promises, policies, and follow-ups already live in your tools. CoBrain turns them into a Brain your business can use.",
+  },
+  {
+    title: "Every action needs proof",
+    text: "CoBrain proposes the next move with sources, rationale, and consequences. You approve, edit, reject, or snooze before anything leaves.",
+  },
+  {
+    title: "The business gets sharper",
+    text: "Your edits, approvals, rejections, and outcomes become reviewable Brain diffs. CoBrain improves without taking control away from you.",
+  },
+];
+const loopLayers = [
+  {
+    title: "Connect",
+    text: "Read the tools your business already runs on.",
+    detail:
+      "Approved sources arrive with freshness, coverage, and gaps visible before the Brain relies on them.",
+    facts: ["Sources", "Freshness", "Gaps"],
+  },
+  {
+    title: "Derive",
+    text: "Build durable memory for voice, policies, people, and playbooks.",
+    detail:
+      "Context becomes structured company memory: who matters, how you write, and what rules govern the work.",
+    facts: ["Voice", "Policies", "Entities"],
+  },
+  {
+    title: "Notice",
+    text: "Surface one important Signal instead of another feed to manage.",
+    detail:
+      "The loop prioritizes consequence and evidence, then brings the next decision into focus.",
+    facts: ["Signal", "Priority", "Coverage"],
+  },
+  {
+    title: "Propose",
+    text: "Draft the action, rationale, evidence, and consequence.",
+    detail:
+      "Each proposal shows what CoBrain would do, why it matters, and what happens if you approve it.",
+    facts: ["Draft", "Evidence", "Consequence"],
+  },
+  {
+    title: "Govern",
+    text: "Approve or deny the action and the learning.",
+    detail:
+      "Approvals, edits, denials, and outcomes return to the Ledger and create reviewable Learning diffs.",
+    facts: ["Decision", "Ledger", "Learning diff"],
+  },
+];
+const loopScrollBreakpoints = [0, 0.15, 0.3, 0.45, 0.62];
+const governedStages = [
+  {
+    label: "Signal",
+    tone: "signal",
+    title: "One proposed action arrives with context.",
+    text: "Evidence, rationale, draft, and source freshness stay in one decision moment.",
+    artifact: "Estimate follow-up is stale. Friday has an open slot.",
+    guardrail: "Sources fresh",
+  },
+  {
+    label: "Owner",
+    tone: "owner",
+    title: "You decide before anything leaves.",
+    text: "Approve, edit, reject, or snooze the action without managing another queue.",
+    artifact: "Tone softened. Reply approved.",
+    guardrail: "Human at the edge",
+  },
+  {
+    label: "Brain",
+    tone: "brain",
+    title: "Learning waits as a visible diff.",
+    text: "Edits and outcomes become proposed memory changes the owner can accept or deny.",
+    artifact: "Late customer replies: acknowledge the delay, then offer the next step.",
+    guardrail: "Reversible learning",
+  },
+  {
+    label: "Ledger",
+    tone: "ledger",
+    title: "The record stays readable later.",
+    text: "Proposal, decision, outcome, and accepted learning remain inspectable.",
+    artifact: "Draft approved. Reply sent. Outcome observed.",
+    guardrail: "Action ledger",
+  },
+];
+const governedProofs = [
+  ["Human at the edge", "Nothing touches the outside world without explicit owner approval."],
+  ["Reversible Brain", "Learning changes are versioned, diffable, and rejectable before they become durable."],
+  ["Source freshness", "Every Signal shows what was used and when it was last checked."],
+  ["Action Ledger", "Every proposal, decision, execution, outcome, and brain mutation is readable later."],
+];
+
+function MarketingIcon({
+  name,
+}: {
+  name: "mail" | "calendar" | "slack" | "brain" | "ledger" | "file" | "mic";
+}) {
+  const paths = {
+    mail: (
+      <>
+        <rect x="2" y="4" width="20" height="16" rx="2" />
+        <path d="m22 7-10 6L2 7" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="4" width="18" height="18" rx="2" />
+        <path d="M16 2v4M8 2v4M3 10h18" />
+      </>
+    ),
+    slack: (
+      <>
+        <rect x="13" y="2" width="3" height="8" rx="1.5" />
+        <rect x="8" y="14" width="3" height="8" rx="1.5" />
+        <rect x="14" y="13" width="8" height="3" rx="1.5" />
+        <rect x="2" y="8" width="8" height="3" rx="1.5" />
+      </>
+    ),
+    brain: (
+      <>
+        <path d="M12 5a3 3 0 0 0-5.9-.6A2.7 2.7 0 0 0 4 8.8 2.8 2.8 0 0 0 4.6 14 3.2 3.2 0 0 0 8 18h4V5Z" />
+        <path d="M12 5a3 3 0 0 1 5.9-.6A2.7 2.7 0 0 1 20 8.8a2.8 2.8 0 0 1-.6 5.2A3.2 3.2 0 0 1 16 18h-4" />
+        <path d="M12 8v10" />
+      </>
+    ),
+    ledger: (
+      <>
+        <path d="M6 3h9l3 3v18H6Z" />
+        <path d="M14 3v7h7" />
+        <path d="M9 13h8" />
+        <path d="M9 17h8" />
+      </>
+    ),
+    file: (
+      <>
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
+        <path d="M14 2v6h6" />
+        <path d="M8 13h8" />
+        <path d="M8 17h5" />
+      </>
+    ),
+    mic: (
+      <>
+        <rect x="9" y="2" width="6" height="12" rx="3" />
+        <path d="M5 10a7 7 0 0 0 14 0" />
+        <path d="M12 17v5" />
+      </>
+    ),
+  };
+
+  return (
+    <svg
+      aria-hidden="true"
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="1.8"
+    >
+      {paths[name]}
+    </svg>
+  );
+}
+
+export default function MarketingPage() {
+  const [theme, setTheme] = useState<MarketingTheme>("dark");
+  const [activeLoopIndex, setActiveLoopIndex] = useState(0);
+  const marketingPageRef = useRef<HTMLElement | null>(null);
+  const scrollLoopIndexRef = useRef(0);
+  const mark = theme === "dark" ? darkMark : lightMark;
+
+  const activateLoopIndex = (index: number) => {
+    const nextIndex = Math.max(0, Math.min(loopLayers.length - 1, index));
+    setActiveLoopIndex((currentIndex) => (currentIndex === nextIndex ? currentIndex : nextIndex));
+  };
+
+  useEffect(() => {
+    document.documentElement.dataset.page = "marketing";
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  useGSAP(
+    () => {
+      const marketingPage = marketingPageRef.current;
+      if (!marketingPage) return;
+
+      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      let lastLoopIndex = scrollLoopIndexRef.current;
+      const updateLoopFromProgress = (progress: number) => {
+        let nextIndex = 0;
+        loopScrollBreakpoints.forEach((breakpoint, index) => {
+          if (progress >= breakpoint) nextIndex = index;
+        });
+
+        if (nextIndex !== lastLoopIndex) {
+          lastLoopIndex = nextIndex;
+          scrollLoopIndexRef.current = nextIndex;
+          setActiveLoopIndex((currentIndex) =>
+            currentIndex === nextIndex ? currentIndex : nextIndex,
+          );
+        }
+      };
+
+      ScrollTrigger.create({
+        trigger: ".marketing-loop-section",
+        start: "top 70%",
+        end: "bottom 24%",
+        onRefresh: (self) => updateLoopFromProgress(self.progress),
+        onUpdate: (self) => updateLoopFromProgress(self.progress),
+      });
+
+      if (reduceMotion) return;
+
+      gsap.from(".marketing-hero-copy > *", {
+        y: 18,
+        opacity: 0,
+        duration: 0.75,
+        stagger: 0.08,
+        ease: "power3.out",
+      });
+
+      gsap.to(".marketing-brain-core", {
+        y: -10,
+        ease: "none",
+        scrollTrigger: {
+          trigger: ".marketing-hero",
+          start: "top top",
+          end: "bottom top",
+          scrub: true,
+        },
+      });
+
+      gsap.to(".marketing-progress", {
+        scaleX: 1,
+        ease: "none",
+        scrollTrigger: {
+          trigger: marketingPage,
+          start: "top top",
+          end: "bottom bottom",
+          scrub: true,
+        },
+      });
+
+      gsap.utils.toArray<HTMLElement>(".marketing-motion-card").forEach((card) => {
+        gsap.fromTo(
+          card,
+          { y: 28, opacity: 0.7, scale: 0.985 },
+          {
+            y: 0,
+            opacity: 1,
+            scale: 1,
+            duration: 0.55,
+            ease: "power3.out",
+            scrollTrigger: {
+              trigger: card,
+              start: "top 88%",
+            },
+          },
+        );
+      });
+    },
+    { scope: marketingPageRef },
+  );
+
+  return (
+    <main className="marketing-page" ref={marketingPageRef}>
+      <nav className="marketing-nav" aria-label="Marketing navigation">
+        <div className="marketing-progress" aria-hidden="true" />
+        <a className="marketing-brand" href="#top">
+          <img src={mark} alt="" />
+          <span>
+            Co<b>Brain</b>
+          </span>
+        </a>
+        <div className="marketing-links" aria-label="Page sections">
+          <a href="#thesis">Thesis</a>
+          <a href="#loop">Loop</a>
+          <a href="#product">Product</a>
+          <a href="#pricing">Access</a>
+        </div>
+        <div className="marketing-nav-actions">
+          <button
+            className="marketing-icon-button"
+            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+            type="button"
+          >
+            {theme === "dark" ? "Light" : "Dark"}
+          </button>
+          <Link className="marketing-text-link" to="/">
+            Open app
+          </Link>
+          <a className="marketing-button primary" href="#pricing">
+            Request access
+          </a>
+        </div>
+      </nav>
+
+      <section className="marketing-hero" id="top">
+        <div className="marketing-wrap marketing-hero-grid">
+          <div className="marketing-hero-copy">
+            <span className="marketing-kicker">The self-improving company OS</span>
+            <h1>A business Brain that earns your trust.</h1>
+            <p>
+              CoBrain connects the tools your business already uses, builds a
+              durable Brain from the work, and surfaces one clear Signal at a time.
+              You approve the action and govern what the Brain learns.
+            </p>
+            <div className="marketing-cta-row">
+              <a className="marketing-button primary large" href="#pricing">
+                Request access
+              </a>
+              <a className="marketing-button ghost large" href="#loop">
+                See the loop
+              </a>
+            </div>
+          </div>
+
+          <div
+            className="marketing-brain-visual"
+            aria-label="Company brain deriving source context and proposing governed decisions"
+          >
+            <div className="marketing-ingest-label">Context</div>
+            <svg className="marketing-ingest-lines" viewBox="0 0 560 520" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="contextPath" x1="96" y1="84" x2="280" y2="268" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#7fd0b6" stopOpacity="0.16" />
+                  <stop offset="0.62" stopColor="#7fd0b6" stopOpacity="0.72" />
+                  <stop offset="1" stopColor="#f3f1e8" stopOpacity="0.5" />
+                </linearGradient>
+                <linearGradient id="decisionPath" x1="280" y1="314" x2="280" y2="410" gradientUnits="userSpaceOnUse">
+                  <stop stopColor="#7fd0b6" stopOpacity="0.8" />
+                  <stop offset="1" stopColor="#e0b860" stopOpacity="0.9" />
+                </linearGradient>
+              </defs>
+              <path className="flow-path path-email" d="M96 112 C 146 132, 218 186, 272 238" />
+              <path className="flow-path path-calendar" d="M204 84 C 222 128, 250 190, 276 246" />
+              <path className="flow-path path-slack" d="M310 72 C 304 126, 292 196, 282 252" />
+              <path className="flow-path path-granola" d="M396 84 C 364 128, 316 198, 286 260" />
+              <path className="flow-path path-drive" d="M470 112 C 414 142, 340 204, 292 268" />
+              <path className="flow-path path-signal" d="M284 314 C 282 346, 282 374, 282 408" />
+            </svg>
+            <div className="marketing-source-map" aria-hidden="true">
+              <span className="source-node source-email">
+                <MarketingIcon name="mail" />
+              </span>
+              <span className="source-node source-calendar">
+                <MarketingIcon name="calendar" />
+              </span>
+              <span className="source-node source-slack">
+                <MarketingIcon name="slack" />
+              </span>
+              <span className="source-node source-granola">
+                <MarketingIcon name="mic" />
+              </span>
+              <span className="source-node source-drive">
+                <MarketingIcon name="file" />
+              </span>
+            </div>
+            <div className="marketing-brain-core">
+              <svg
+                className="marketing-brain-organ"
+                viewBox="0 0 360 280"
+                fill="none"
+                aria-hidden="true"
+              >
+                <defs>
+                  <radialGradient id="brainFill" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(134 72) rotate(52) scale(259 230)">
+                    <stop stopColor="#7fd0b6" stopOpacity="0.42" />
+                    <stop offset="0.46" stopColor="#3f9b82" stopOpacity="0.28" />
+                    <stop offset="1" stopColor="#17201b" stopOpacity="0.96" />
+                  </radialGradient>
+                </defs>
+                <path
+                  className="brain-outline"
+                  d="M179 250C141 253 105 235 91 204C57 199 39 169 52 137C34 107 56 69 89 68C96 37 129 24 157 40C174 19 208 20 229 43C260 38 294 59 300 92C330 105 337 144 314 170C323 205 292 233 253 228C235 246 209 254 179 250Z"
+                />
+                <path
+                  className="brain-midline"
+                  d="M181 44C171 72 190 91 178 118C164 148 184 171 175 201C171 216 177 231 191 244"
+                />
+                <path
+                  className="brain-fold"
+                  d="M141 52C115 51 96 66 95 91C73 96 65 118 78 137C65 154 73 181 98 187C105 214 132 226 157 215"
+                />
+                <path
+                  className="brain-fold"
+                  d="M224 57C249 55 272 73 273 101C295 108 303 135 288 153C302 179 284 205 255 205C242 228 211 232 192 211"
+                />
+                <path
+                  className="brain-fold"
+                  d="M128 101C148 94 165 104 168 124C147 129 135 143 139 164C115 161 101 173 102 193"
+                />
+                <path
+                  className="brain-fold"
+                  d="M229 100C207 96 190 109 191 131C215 134 229 148 226 170C249 168 264 181 263 199"
+                />
+                <path
+                  className="brain-fold"
+                  d="M112 75C130 83 139 96 138 115"
+                />
+                <path
+                  className="brain-fold"
+                  d="M254 77C238 86 230 101 232 120"
+                />
+                <circle className="brain-synapse synapse-a" cx="96" cy="68" r="4" />
+                <circle className="brain-synapse synapse-b" cx="300" cy="92" r="4" />
+                <circle className="brain-synapse synapse-c" cx="52" cy="137" r="4" />
+                <circle className="brain-synapse synapse-d" cx="314" cy="170" r="4" />
+                <circle className="brain-synapse synapse-e" cx="179" cy="250" r="4" />
+              </svg>
+              <div className="marketing-brain-caption">
+                <strong>Company Brain</strong>
+                <span>context to action</span>
+              </div>
+            </div>
+            <div className="marketing-decision-card">
+              <MarketingIcon name="brain" />
+              <div className="marketing-decision-copy">
+                <span className="marketing-decision-label">Signal proposed</span>
+                <h2>Send the estimate follow-up</h2>
+                <p>Email is stale; calendar shows Friday availability.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="marketing-tool-strip" aria-label="Connected tools">
+        <div className="marketing-wrap">
+          <span>Learns from the tools your business already runs on</span>
+          <div className="marketing-tool-window">
+            <div className="marketing-tool-track">
+              {[...tools, ...tools].map((tool, index) => (
+                <strong key={`${tool}-${index}`}>{tool}</strong>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="marketing-band" id="thesis">
+        <div className="marketing-wrap">
+          <div className="marketing-section-head wide">
+            <span className="marketing-kicker">Thesis</span>
+            <h2>
+              Most businesses still run like a Roman legion. CoBrain turns them into learning loops.
+            </h2>
+            <p>
+              Orders move down, information moves up, and people become the
+              routing layer. CoBrain replaces that old machine with governed loops
+              that watch the work, propose the next action, earn approval, and learn.
+            </p>
+          </div>
+          <div className="marketing-thesis-grid">
+            {thesisCards.map((card) => (
+              <article className="marketing-thesis-card marketing-motion-card" key={card.title}>
+                <h3>{card.title}</h3>
+                <p>{card.text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="marketing-band ink marketing-loop-section" id="loop">
+        <div className="marketing-wrap marketing-loop-grid">
+          <div className="marketing-section-head">
+            <span className="marketing-kicker">The loop</span>
+            <h2>The Brain should notice, propose, wait for approval, and learn.</h2>
+            <p>
+              CoBrain watches the routine work, drafts the next step, and shows
+              the proof before anything leaves your business.
+            </p>
+          </div>
+          <div
+            className="marketing-loop-list"
+            data-active-index={activeLoopIndex}
+          >
+            {loopLayers.map((layer, index) => {
+              const isActive = activeLoopIndex === index;
+              const distance = index - activeLoopIndex;
+              const direction = distance === 0 ? 0 : distance > 0 ? 1 : -1;
+              const magnitude = Math.max(6, 18 - Math.abs(distance) * 3);
+              const loopStyle = {
+                "--loop-shift-x": isActive ? "0px" : `${direction * magnitude}px`,
+                "--loop-shift-y": isActive ? "0px" : `${distance * 3}px`,
+                "--loop-rotate": isActive ? "0deg" : `${direction * Math.max(0.25, 1 - Math.abs(distance) * 0.18)}deg`,
+                "--loop-z": isActive ? 6 : Math.max(1, 5 - Math.abs(distance)),
+              } as CSSProperties;
+
+              return (
+                <article
+                  aria-controls={`marketing-loop-detail-${index}`}
+                  aria-expanded={isActive}
+                  className={`marketing-loop-row${isActive ? " is-active" : ""}`}
+                  key={layer.title}
+                  onClick={() => activateLoopIndex(index)}
+                  onFocus={() => activateLoopIndex(index)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      activateLoopIndex(index);
+                    }
+                  }}
+                  role="button"
+                  style={loopStyle}
+                  tabIndex={0}
+                >
+                  <span className="marketing-loop-index">{String(index + 1).padStart(2, "0")}</span>
+                  <div className="marketing-loop-copy">
+                    <h3>{layer.title}</h3>
+                    <p>{layer.text}</p>
+                    <div
+                      aria-hidden={!isActive}
+                      className="marketing-loop-more"
+                      id={`marketing-loop-detail-${index}`}
+                    >
+                      <div>
+                        <p>{layer.detail}</p>
+                        <ul>
+                          {layer.facts.map((fact) => (
+                            <li key={fact}>{fact}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="marketing-band ink marketing-governed-section" id="product">
+        <div className="marketing-wrap marketing-governed-grid">
+          <div className="marketing-section-head governed-copy wide">
+            <div>
+              <span className="marketing-kicker">Product surface</span>
+              <h2>One surface for the Signal, the decision, and the record.</h2>
+              <p>
+                CoBrain does not ask you to babysit a dashboard, a learning queue,
+                and an audit page. One governed loop shows what it noticed, what
+                you decided, what the Brain wants to learn, and where the proof lives.
+              </p>
+            </div>
+            <Link className="marketing-button primary large" to="/">
+              View Signals
+            </Link>
+          </div>
+          <div className="marketing-governed-system" aria-label="Governed product flow">
+            <div className="marketing-governed-rail" aria-hidden="true">
+              {governedStages.map((stage) => (
+                <span key={stage.label} />
+              ))}
+            </div>
+            {governedStages.map((stage, index) => (
+              <article
+                className="marketing-governed-stage"
+                data-tone={stage.tone}
+                key={stage.label}
+              >
+                <div className="marketing-governed-stage-top">
+                  <span>{String(index + 1).padStart(2, "0")}</span>
+                  <strong>{stage.guardrail}</strong>
+                </div>
+                <div className="marketing-governed-stage-copy">
+                  <span>{stage.label}</span>
+                  <h3>{stage.title}</h3>
+                  <p>{stage.text}</p>
+                </div>
+                <div className="marketing-governed-artifact">
+                  <span>Review artifact</span>
+                  <p>{stage.artifact}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+          <div className="marketing-governed-proof" aria-label="Trust guarantees">
+            {governedProofs.map(([title, text]) => (
+              <article key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="marketing-pricing" id="pricing">
+        <div className="marketing-wrap">
+          <div className="marketing-price-card">
+            <div className="marketing-price-content">
+              <span className="marketing-kicker">Access</span>
+              <h2>Priced like a partner in the work, not a per-seat tax.</h2>
+              <p>
+                CoBrain is opening a hands-on first cohort for business owners who
+                want the Brain running on real work. Packaging should follow the
+                owner-hours removed and the trust earned.
+              </p>
+              <a className="marketing-button gold large" href="mailto:hello@cobrain.ai">
+                Request early access
+              </a>
+            </div>
+            <div className="marketing-access-path" aria-label="Early access path">
+              <div className="marketing-access-path-head">
+                <span>What happens next</span>
+                <strong>Start with one owner-level loop.</strong>
+              </div>
+              <ol className="marketing-access-steps">
+                <li className="marketing-access-step" data-tone="scope">
+                  <span>01</span>
+                  <div>
+                    <h3>Scope the routine decision</h3>
+                    <p>Pick one follow-up, approval, handoff, or exception that still costs owner attention.</p>
+                  </div>
+                </li>
+                <li className="marketing-access-step" data-tone="connect">
+                  <span>02</span>
+                  <div>
+                    <h3>Connect the working context</h3>
+                    <p>Email, calendar, notes, and documents become the source material for the first Brain pass.</p>
+                  </div>
+                </li>
+                <li className="marketing-access-step" data-tone="signal">
+                  <span>03</span>
+                  <div>
+                    <h3>Approve the first Signal</h3>
+                    <p>You see the action, evidence, consequence, and proposed learning before anything leaves.</p>
+                  </div>
+                </li>
+                <li className="marketing-access-step" data-tone="price">
+                  <span>04</span>
+                  <div>
+                    <h3>Price from hours removed</h3>
+                    <p>The package follows real owner-hours saved, not the number of seats watching a dashboard.</p>
+                  </div>
+                </li>
+              </ol>
+              <div className="marketing-access-proof">
+                <span>First cohort</span>
+                <strong>Hands-on setup, real work, and owner approval before automation.</strong>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <footer className="marketing-footer">
+        <div className="marketing-wrap">
+          <a className="marketing-brand" href="#top">
+            <img src={darkMark} alt="" />
+            <span>
+              Co<b>Brain</b>
+            </span>
+          </a>
+          <p>© 2026 CoBrain. The self-improving company OS for business owners.</p>
+          <div>
+            <a href="#thesis">Thesis</a>
+            <a href="#loop">Loop</a>
+            <a href="#product">Product</a>
+            <a href="#pricing">Access</a>
+          </div>
+        </div>
+      </footer>
+    </main>
+  );
+}

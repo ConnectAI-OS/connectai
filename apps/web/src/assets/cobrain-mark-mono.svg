@@ -1,0 +1,6 @@
+<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="CoBrain mark">
+  
+  <circle cx="32" cy="33" r="16.5" stroke="currentColor" stroke-opacity="0.38" stroke-width="2.4"></circle>
+  <circle cx="32" cy="33" r="4.6" fill="currentColor"></circle>
+  <circle cx="32" cy="16.5" r="5.4" fill="currentColor"></circle>
+</svg>
