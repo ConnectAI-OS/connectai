@@ -4,14 +4,11 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-import darkMark from "@/assets/connectai-mark-paper.svg";
-import lightMark from "@/assets/connectai-mark.svg";
+import connectaiMark from "@/assets/connectai-mark.svg";
 import { MarketingHero } from "@/pages/MarketingHero";
 import RequestToolForm from "@/features/marketing/RequestToolForm";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
-
-type MarketingTheme = "dark" | "light";
 
 const tools = ["Gmail", "Google Calendar", "Slack", "Notion", "Granola"];
 const thesisCards = [
@@ -108,11 +105,9 @@ const governedProofs = [
 ];
 
 export default function MarketingPage() {
-  const [theme, setTheme] = useState<MarketingTheme>("dark");
   const [activeLoopIndex, setActiveLoopIndex] = useState(0);
   const marketingPageRef = useRef<HTMLElement | null>(null);
   const scrollLoopIndexRef = useRef(0);
-  const mark = theme === "dark" ? darkMark : lightMark;
 
   const activateLoopIndex = (index: number) => {
     const nextIndex = Math.max(0, Math.min(loopLayers.length - 1, index));
@@ -121,13 +116,13 @@ export default function MarketingPage() {
 
   useEffect(() => {
     document.documentElement.dataset.page = "marketing";
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.theme = "light";
 
     return () => {
       delete document.documentElement.dataset.page;
       delete document.documentElement.dataset.theme;
     };
-  }, [theme]);
+  }, []);
 
   useGSAP(
     () => {
@@ -217,7 +212,7 @@ export default function MarketingPage() {
       <nav className="marketing-nav" aria-label="Marketing navigation">
         <div className="marketing-progress" aria-hidden="true" />
         <a className="marketing-brand" href="#top">
-          <img src={mark} alt="" />
+          <img src={connectaiMark} alt="" />
           <span>
             Connect<b>AI</b>
           </span>
@@ -229,13 +224,6 @@ export default function MarketingPage() {
           <a href="#pricing">Pricing</a>
         </div>
         <div className="marketing-nav-actions">
-          <button
-            className="marketing-icon-button"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            type="button"
-          >
-            {theme === "dark" ? "Light" : "Dark"}
-          </button>
           <Link className="marketing-text-link" to="/dashboard">
             Open app
           </Link>
@@ -446,7 +434,7 @@ export default function MarketingPage() {
       <footer className="marketing-footer">
         <div className="marketing-wrap">
           <a className="marketing-brand" href="#top">
-            <img src={darkMark} alt="" />
+            <img src={connectaiMark} alt="" />
             <span>
               Connect<b>AI</b>
             </span>
