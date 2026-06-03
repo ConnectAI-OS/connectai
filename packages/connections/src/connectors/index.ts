@@ -26,6 +26,21 @@ export type {
   CalendarTransportResponse,
 } from "./calendar/transport.js";
 
+export { NotionConnector } from "./notion-connector.js";
+export type {
+  NotionConnectorDeps,
+  NotionClient,
+  NotionPage,
+  NotionSynthesize,
+  NotionParticipantsResolver,
+} from "./notion-connector.js";
+
+export { createNotionTransport, DEFAULT_NOTION_VERSION } from "./notion/transport.js";
+export type { NotionTransportOptions } from "./notion/transport.js";
+
+export { buildNotionConnector } from "./notion/server.js";
+export type { BuildNotionConnectorResult } from "./notion/server.js";
+
 export { hashParticipants } from "./privacy.js";
 
 export {
