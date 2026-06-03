@@ -15,7 +15,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "0.100.1",
+    "@ai-sdk/gateway": "^3.0.104",
+    "ai": "^6.0.141",
     "@cobrain/database": "*",
     "@cobrain/result": "*",
     "zod": "^4.1.5"

@@ -20,7 +20,7 @@ export interface AuditCallContext {
   readonly proposedActionId?: string;
   /** Catalog key / modelId actually resolved for this call. */
   readonly model: string;
-  /** Provider label (e.g. ANTHROPIC). */
+  /** Provider label (e.g. GATEWAY). */
   readonly externalSystem: string;
   /** sha256 over the canonicalized inference fingerprint (system + messages + model). */
   readonly inputHash: string;

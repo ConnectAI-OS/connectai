@@ -3,39 +3,34 @@
 // agent-runtime-service/apps/api/src/dispatch/llm.ts.
 //
 // ---------------------------------------------------------------------------
-// PROVIDER CHOICE + RATIONALE (F3 decision):
-//   SDK: @anthropic-ai/sdk, pinned to 0.100.1 in package.json.
-//   Why Anthropic-direct (not Stafr's @ai-sdk/gateway + @ai-sdk/anthropic
-//   + `ai` routed through the Vercel AI Gateway):
-//     1. zod v4: the repo pins zod ^4. @anthropic-ai/sdk@0.100.1 declares
-//        a zod peer of `^3.25.0 || ^4.0.0`, so it is zod-v4-compatible.
-//     2. No gateway dependency: cobrain is Anthropic-only at MVP-0, so the
-//        Vercel gateway (and its funds-402 circuit) buys nothing. The
-//        circuit is re-pointed to the SDK's overload/credit error class
-//        (see circuit.ts), not a Vercel 402.
-//     3. Simplicity: request/response (Option A, below) matches the brain's
-//        derive / synthesize / query-answer calls, none of which are
-//        multi-step agent loops at MVP-0.
+// PROVIDER CHOICE + RATIONALE (F3 decision, revised to the gateway):
+//   cobrain routes through the Vercel AI Gateway (@ai-sdk/gateway + the `ai`
+//   generateText helper), the same path Stafr's agent-runtime uses. ONE
+//   credential (AI_GATEWAY_API_KEY) covers every model across providers
+//   (anthropic/* for text, openai/* for embeddings). The provider is built
+//   once in gateway.ts (the sole @ai-sdk/gateway importer); this file imports
+//   that provider plus generateText only. The funds circuit (circuit.ts)
+//   detects the gateway's 402 (and 429/529 overloads) via statusCode.
 //
 // STREAMING (Option A vs Option B): this file ships Option A
-//   (request/response). Stafr's streamText / stepCountIs(50) / heartbeat /
-//   tool-loop machinery is STRIPPED: cobrain's MVP-0 brain calls are
-//   single request/response. The timeout + circuit + budget + audit +
-//   retry envelope is kept around a single messages.create call.
-//   TODO (F8): F8's multi-step loop-svc agent will need tool-call
-//   streaming. When it lands, re-introduce a streaming code path here
-//   (Option B) behind a flag on LLMDispatchInput; keep this file the only
-//   legal SDK importer so the chokepoint guarantee holds.
+//   (request/response) via generateText, NOT streamText. Stafr's streamText /
+//   stepCountIs(50) / heartbeat / tool-loop machinery is STRIPPED: cobrain's
+//   MVP-0 brain calls are single request/response. The timeout + circuit +
+//   budget + audit + retry envelope is kept around a single generateText call.
+//   TODO (F8): F8's multi-step loop-svc agent will need tool-call streaming.
+//   When it lands, re-introduce a streaming code path here (Option B) behind a
+//   flag on LLMDispatchInput; keep the chokepoint guarantee intact.
 //
-// IMPORTANT: this file is the ONLY legal importer of @anthropic-ai/sdk.
-// The no-restricted-imports rule in the repo-root eslint.config.mjs
-// enforces this at lint time (CI failure, not a code-review finding).
+// IMPORTANT: the `ai` call helpers may be imported ONLY from the inference
+// runners (this file + embed.ts), and @ai-sdk/gateway ONLY from gateway.ts.
+// The no-restricted-imports rule in the repo-root eslint.config.mjs enforces
+// this at lint time (CI failure, not a code-review finding).
 // ---------------------------------------------------------------------------
 
 import { readFileSync } from "node:fs";
 import { resolve as resolvePath, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import Anthropic from "@anthropic-ai/sdk";
+import { generateText, type ModelMessage } from "ai";
 import { z } from "zod";
 
 import { ok, err, type AppResult, type AppError } from "./result.js";
@@ -50,6 +45,7 @@ import {
   openOverloadCircuit,
   isOverloadCircuitOpen,
 } from "./circuit.js";
+import { gatewayProvider } from "./gateway.js";
 import {
   canonicalize,
   sha256,
@@ -166,9 +162,9 @@ export interface LLMDispatchOutput {
 //
 // The runner takes the resolved params and returns { finalText,
 // finishReason }. Production binds it to a dispatcher that routes by the
-// resolved model's provider: ANTHROPIC -> anthropicRunner (a real
-// messages.create call), OLLAMA -> ollamaRunner (a plain fetch to a local
-// `ollama serve`). Tests substitute a stub via __setRunnerForTests so no
+// resolved model's provider: GATEWAY -> gatewayRunner (a generateText call
+// through the Vercel AI Gateway), OLLAMA -> ollamaRunner (a plain fetch to a
+// local `ollama serve`). Tests substitute a stub via __setRunnerForTests so no
 // network is touched; the stub overrides the WHOLE dispatcher, so a test
 // runner replaces both provider paths at once.
 // ---------------------------------------------------------------------------
@@ -190,40 +186,27 @@ interface RunnerResult {
 
 type LLMRunner = (params: RunnerParams) => Promise<RunnerResult>;
 
-let _anthropicClient: Anthropic | null = null;
-
-function getAnthropicClient(): Anthropic {
-  if (_anthropicClient) return _anthropicClient;
-  // The SDK reads ANTHROPIC_API_KEY (and ANTHROPIC_BASE_URL) from the
-  // environment internally. We pass no options so the SDK does its
-  // standard resolution.
-  _anthropicClient = new Anthropic();
-  return _anthropicClient;
-}
-
-/** Anthropic runner: a single messages.create request/response call. */
-const anthropicRunner: LLMRunner = async (params) => {
-  const client = getAnthropicClient();
-  const response = await client.messages.create(
-    {
-      model: params.modelId,
-      max_tokens: params.maxTokens,
-      system: params.system,
-      messages: params.messages.map((m) => ({
-        role: m.role,
-        content: m.content,
-      })),
-    },
-    { signal: params.abortSignal },
-  );
-  // Concatenate the text content blocks; ignore non-text blocks (the
-  // brain's request/response calls do not use tool blocks at MVP-0).
-  const finalText = response.content
-    .map((block) => (block.type === "text" ? block.text : ""))
-    .join("");
+/**
+ * Gateway runner: a single generateText request/response call through the
+ * Vercel AI Gateway provider (built once in gateway.ts). The modelId is a
+ * gateway slug (e.g. `anthropic/claude-sonnet-4-6`). The provider resolves
+ * AI_GATEWAY_API_KEY from the environment internally; no per-call client is
+ * cached because gatewayProvider is itself the reusable singleton.
+ */
+const gatewayRunner: LLMRunner = async (params) => {
+  const result = await generateText({
+    model: gatewayProvider(params.modelId),
+    system: params.system,
+    messages: params.messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    })) as ModelMessage[],
+    maxOutputTokens: params.maxTokens,
+    abortSignal: params.abortSignal,
+  });
   return {
-    finalText,
-    finishReason: response.stop_reason ?? "end_turn",
+    finalText: result.text,
+    finishReason: result.finishReason ?? "stop",
   };
 };
 
@@ -351,8 +334,8 @@ const productionRunner: LLMRunner = async (params) => {
   switch (params.provider) {
     case "OLLAMA":
       return ollamaRunner(params);
-    case "ANTHROPIC":
-      return anthropicRunner(params);
+    case "GATEWAY":
+      return gatewayRunner(params);
     default: {
       // Exhaustiveness floor: a new provider must add a runner branch.
       const _exhaustive: never = params.provider;
@@ -578,7 +561,7 @@ export async function dispatchLLMCall(
   );
   const onCall = input.onCall ?? defaultOnCall;
   const onCallFinalized = input.onCallFinalized ?? defaultOnCallFinalized;
-  const externalSystem = modelEntry.provider; // 'ANTHROPIC' | 'OLLAMA'
+  const externalSystem = modelEntry.provider; // 'GATEWAY' | 'OLLAMA'
 
   try {
     await onCall({
@@ -767,8 +750,8 @@ async function runOnce(
       });
     }
     // Local-dev Ollama down: surface a distinct, actionable error rather
-    // than a generic inference failure. (The overload circuit is an
-    // Anthropic-specific concern and is not tripped by this path.)
+    // than a generic inference failure. (The overload circuit is a
+    // gateway-specific concern and is not tripped by this path.)
     if (e instanceof OllamaUnreachableError) {
       return err({
         code: ERROR_LLM_PROVIDER_UNREACHABLE,
