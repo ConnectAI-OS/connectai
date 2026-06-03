@@ -219,7 +219,7 @@ export default function MarketingPage() {
         <a className="marketing-brand" href="#top">
           <img src={mark} alt="" />
           <span>
-            Co<b>Brain</b>
+            Connect<b>AI</b>
           </span>
         </a>
         <div className="marketing-links" aria-label="Page sections">
@@ -448,7 +448,7 @@ export default function MarketingPage() {
           <a className="marketing-brand" href="#top">
             <img src={darkMark} alt="" />
             <span>
-              Co<b>Brain</b>
+              Connect<b>AI</b>
             </span>
           </a>
           <p>© 2026 ConnectAI. The self-improving company OS for business owners.</p>
