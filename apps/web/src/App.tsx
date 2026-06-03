@@ -10,24 +10,43 @@ import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
 
+const MarketingHomePage = lazy(() => import("@/pages/MarketingHomePage"));
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
 
 /**
  * App router (M5b: the placeholders are replaced by the real feature pages).
  *
+ *   - /             public simple marketing home.
+ *   - /marketing2    public alias for the simple marketing home.
+ *   - /marketing     public complex brand site surface.
  *   - /login         public LoginPage (Firebase emulator sign-in locally).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
- *       - /            Feed (the take-action feed: insights + proposals).
+ *       - /dashboard   Feed (the take-action feed: insights + proposals).
  *       - /ask         Ask  (the query/chat surface: cited, freshness-stamped).
  *       - /brain       Brain (entities / facts / summaries over the read paths).
  *       - /connections the connect + status + health + reconnect surface.
- *   - /marketing     public brand site surface.
  *   - anything else -> redirect to /.
  *
  * No em dashes (CLAUDE.md).
  */
 export const router = createBrowserRouter([
+  {
+    path: "/",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading CoBrain</main>}>
+        <MarketingHomePage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/marketing2",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading CoBrain</main>}>
+        <MarketingHomePage />
+      </Suspense>
+    ),
+  },
   {
     path: "/marketing",
     element: (
@@ -51,7 +70,7 @@ export const router = createBrowserRouter([
       {
         element: <RequireSubscription />,
         children: [
-          { path: "/", element: <FeedPage /> },
+          { path: "/dashboard", element: <FeedPage /> },
           { path: "/ask", element: <AskPage /> },
           { path: "/brain", element: <BrainPage /> },
           { path: "/connections", element: <ConnectionsPage /> },

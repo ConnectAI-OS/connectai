@@ -1,5 +1,5 @@
 /**
- * FeedPage (M5b): the take-action feed (the authed `/` landing).
+ * FeedPage (M5b): the take-action feed (the authed `/dashboard` landing).
  *
  * Fetches GET /insights?status=open + GET /proposals?status=PENDING and renders a
  * single ranked stream of cards: PENDING ProposalCards first (they need a
