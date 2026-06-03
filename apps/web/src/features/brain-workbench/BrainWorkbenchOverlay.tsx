@@ -247,7 +247,7 @@ export default function BrainWorkbenchOverlay({
               onDraftChange={updateDraft}
               onStatusChange={updateActionStatus}
             />
-            <WorkbenchComposer disabled={isThinking} inputRef={composerRef} onSubmitPrompt={submitPrompt} />
+            <WorkbenchComposer ref={composerRef} disabled={isThinking} onSubmitPrompt={submitPrompt} />
           </main>
           <EvidenceRail item={activeCase} notice={notice} onRoute={handleRoute} />
         </div>
