@@ -54,7 +54,7 @@ export default function RequestToolForm() {
 
   if (done) {
     return (
-      <Alert severity="success">
+      <Alert severity="success" role="status">
         Thanks. We will let you know when {tool.trim()} is supported.
       </Alert>
     );
@@ -77,14 +77,14 @@ export default function RequestToolForm() {
           onChange={(e) => setTool(e.target.value)}
           required
           fullWidth
-          inputProps={{ maxLength: 200 }}
+          inputProps={{ maxLength: 200, "aria-label": "Tool name" }}
         />
         <TextField
           label="Tool URL (optional)"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           fullWidth
-          inputProps={{ maxLength: 2048 }}
+          inputProps={{ maxLength: 2048, "aria-label": "Tool URL" }}
         />
         <TextField
           label="Email"
@@ -93,9 +93,9 @@ export default function RequestToolForm() {
           onChange={(e) => setEmail(e.target.value)}
           required
           fullWidth
-          inputProps={{ maxLength: 320 }}
+          inputProps={{ maxLength: 320, "aria-label": "Email" }}
         />
-        <Button type="submit" variant="contained" size="large" disabled={busy}>
+        <Button type="submit" variant="contained" size="large" disabled={busy} fullWidth>
           {busy ? "Sending..." : "Request this tool"}
         </Button>
       </Stack>
