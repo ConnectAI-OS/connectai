@@ -67,6 +67,15 @@ export async function listConnections(options: ApiCallOptions = {}): Promise<Api
   });
 }
 
+export async function connectGranola(body: { "apiKey": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectGranola> {
+  return apiRequest<ApiTypes.ConnectGranola>(`/connections/granola`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",

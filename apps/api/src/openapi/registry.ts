@@ -505,6 +505,71 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Connect Granola (connector-platform activation): POST /connections/granola.
+// Granola is a key-paste connector (no OAuth). The body carries the grn_ API key
+// the user generated in the Granola desktop app; the handler validates it (live
+// ping), writes it to the vault, and creates the READY connection + brain
+// Connection so the generic sync loop ingests the workspace's meetings.
+// authRequired:true; workspaceId is session-bound (SR-1), never from the body.
+// The key is request-only (never echoed back, never logged).
+// ---------------------------------------------------------------------------
+
+export const ConnectGranolaBodySchema = z.object({
+  // The grn_ API key. Request-only: never stored in the DB (vault only), never returned.
+  apiKey: z.string().min(1),
+});
+
+export const ConnectGranolaDataSchema = registry.register(
+  "ConnectGranola",
+  z.object({
+    provider: z.literal("GRANOLA"),
+    status: z.literal("READY"),
+    providerConnectionId: z.string(),
+    brainConnectionId: z.string(),
+  }),
+);
+
+export const PostConnectGranolaSchema = {
+  body: ConnectGranolaBodySchema,
+  response: ConnectGranolaDataSchema,
+} satisfies RouteSchema;
+export type PostConnectGranolaSchema = typeof PostConnectGranolaSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/granola",
+  operationId: "connectGranola",
+  tags: ["connections"],
+  summary: "Connect Granola with a pasted API key (validate, vault the key, create the connection)",
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: ConnectGranolaBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Granola connected (READY)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectGranolaDataSchema),
+        },
+      },
+    },
+    400: {
+      description: "Missing or invalid Granola API key",
+      ...apiError,
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
 // a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
 // DROPS the vault credential (mandatory, no orphaned token), best-effort revokes

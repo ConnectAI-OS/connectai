@@ -163,6 +163,7 @@ enum ProviderAccountKind {
   GOOGLE_CALENDAR
   SLACK_CHANNEL
   NOTION_WORKSPACE
+  GRANOLA_NOTES
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is

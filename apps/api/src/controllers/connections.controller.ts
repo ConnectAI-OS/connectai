@@ -22,8 +22,10 @@ import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import type {
   GetConnectionsSchema,
   DeleteConnectionSchema,
+  PostConnectGranolaSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
+import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
@@ -125,6 +127,30 @@ export function createConnectionsController(prisma: PrismaClient) {
         // generic "vault secret drop failed" message, never the cred_<id> vault
         // key name nor the raw vault cause.message (FIX-2).
         onWarn: (m) => req.logger?.error({ provider: req.params.provider }, m),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/granola: paste-key onboarding for the Granola connector.
+    // Validates the grn_ key (live ping), vaults it, and creates the READY
+    // connection + brain Connection. workspaceId is session-bound (req.workspaceId,
+    // SR-1), never from the body; the key is request-only and never echoed back.
+    async connectGranola(
+      req: ApiRequest<PostConnectGranolaSchema>,
+    ): Promise<ApiResponse<PostConnectGranolaSchema>> {
+      const result = await connectGranolaWithKey(prisma, {
+        workspaceId: req.workspaceId,
+        apiKey: req.body.apiKey,
       });
       if (!result.ok) {
         return {
