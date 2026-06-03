@@ -266,7 +266,10 @@
                   "type": "string",
                   "enum": [
                     "GMAIL",
-                    "GOOGLE_CALENDAR"
+                    "GOOGLE_CALENDAR",
+                    "GRANOLA",
+                    "SLACK",
+                    "NOTION"
                   ]
                 },
                 "status": {
@@ -313,7 +316,10 @@
             "type": "string",
             "enum": [
               "GMAIL",
-              "GOOGLE_CALENDAR"
+              "GOOGLE_CALENDAR",
+              "GRANOLA",
+              "SLACK",
+              "NOTION"
             ]
           },
           "status": {
@@ -1204,7 +1210,10 @@
               "type": "string",
               "enum": [
                 "GMAIL",
-                "GOOGLE_CALENDAR"
+                "GOOGLE_CALENDAR",
+                "GRANOLA",
+                "SLACK",
+                "NOTION"
               ]
             },
             "required": true,
