@@ -625,6 +625,13 @@ a.tag:active {
   gap: 9px;
 }
 
+.founder .bio {
+  margin: 0;
+  color: #46554e;
+  font-size: 15px;
+  line-height: 1.55;
+}
+
 .founder li {
   position: relative;
   padding-left: 18px;
