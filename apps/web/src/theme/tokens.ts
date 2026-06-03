@@ -1,53 +1,72 @@
+/**
+ * CoBrain Design System: JS-side palette.
+ *
+ * Lifted from the crew-workforce Stafr editorial palette (ivory paper /
+ * ink text / forest accent / ochre alt accent), with all values inlined as
+ * concrete hex / rgba strings (the original raw-JSON design-tokens import was
+ * dropped). This module exposes the palette so that:
+ *   - MUI's `createTheme` can derive lighten/darken variants (see ./index.ts)
+ *   - inline styles + emotion-css consumers paint deterministically
+ *
+ * The same values are mirrored as Tailwind v4 `@theme` custom properties in
+ * `src/index.css` so Tailwind utilities and the MUI theme agree. If the
+ * palette changes, mirror it in both places.
+ */
+
+// Palette tokens: concrete editorial values.
 export const palette = {
-  dark: {
-    bg: '#10140F',
-    surface: '#141A16',
-    panel: '#1B231E',
-    panelRaised: '#212B25',
-    panelSunken: '#111611',
-    fg: '#F3F1E8',
-    fgStrong: '#FBFAF4',
-    fgMuted: '#B7C2BA',
-    fgSubtle: '#9CA89F',
-    accent: '#3F9B82',
-    accentHover: '#54B094',
-    accentInk: '#BFE6D9',
-    gold: '#E0B860',
-    clay: '#CF7350',
-    slate: '#6F8FD6',
-    line: 'rgba(243, 241, 232, 0.12)',
-    lineStrong: 'rgba(243, 241, 232, 0.26)',
+  bg: {
+    /** App page background (ivory-100). */
+    page: "#F7F3EC",
+    /** Card / panel surface (ivory-50). */
+    surface: "#FDFBF5",
+    /** Raised / banded surface (ivory-200). */
+    elevated: "#EFE9DE",
+    /** Inverse surface for dark panels (ink-800). */
+    inverse: "#0F2A30",
   },
-  light: {
-    bg: '#F6F4ED',
-    surface: '#FFFFFF',
-    panel: '#FFFFFF',
-    panelRaised: '#F6F4ED',
-    panelSunken: '#EFECE3',
-    fg: '#17201B',
-    fgStrong: '#11150F',
-    fgMuted: '#3A463F',
-    fgSubtle: '#5D6A63',
-    accent: '#256D5A',
-    accentHover: '#2F8A72',
-    accentInk: '#1C5446',
-    gold: '#D7A842',
-    clay: '#B75B38',
-    slate: '#314D86',
-    line: 'rgba(23, 32, 27, 0.12)',
-    lineStrong: 'rgba(23, 32, 27, 0.24)',
+  border: {
+    subtle: "rgba(15, 42, 48, 0.06)",
+    default: "rgba(15, 42, 48, 0.08)",
+    strong: "rgba(15, 42, 48, 0.16)",
+  },
+  text: {
+    /** Primary heading + body ink (ink-800). */
+    primary: "#0F2A30",
+    /** Body / supporting (ink-500). */
+    secondary: "#3F6970",
+    /** Meta / placeholder (ink-400). */
+    tertiary: "#577880",
+    /** Text on dark surfaces (ivory-50). */
+    inverse: "#FDFBF5",
+  },
+  /** Primary accent surface (forest-600). */
+  accent: {
+    main: "#3D5B4A",
+    hover: "#556E5F",
+    glow: "rgba(61, 91, 74, 0.30)",
+    faint: "#E6EDE8",
+  },
+  /** Secondary accent (ochre-600), used sparingly. */
+  accentAlt: {
+    main: "#B8894A",
+    faint: "#F2E7D3",
   },
   status: {
-    ok: '#56C98C',
-    warn: '#E0B860',
-    alert: '#E08363',
-    idle: '#8A988F',
+    active: "#3D6B4F",
+    idle: "#577880",
+    stalled: "#B8894A",
+    alert: "#8C3A2F",
+  },
+  overlay: {
+    /** Modal scrim: ink-800 at 50%. */
+    scrim: "rgba(15, 42, 48, 0.50)",
   },
 } as const;
 
+// Shadow presets: editorial system.
 export const shadows = {
-  darkPanel: '0 10px 28px rgba(0, 0, 0, 0.22)',
-  darkPop: '0 24px 72px rgba(0, 0, 0, 0.36)',
-  lightPanel: '0 1px 0 rgba(255, 255, 255, 0.60) inset, 0 8px 28px rgba(23, 32, 27, 0.08)',
-  lightPop: '0 18px 50px rgba(23, 32, 27, 0.16)',
+  card: "0 1px 2px rgba(14, 28, 51, 0.04), 0 1px 3px rgba(14, 28, 51, 0.03)",
+  elevated: "0 6px 16px rgba(14, 28, 51, 0.06), 0 2px 4px rgba(14, 28, 51, 0.04)",
+  button: "0 1px 2px rgba(14, 28, 51, 0.04), 0 1px 3px rgba(14, 28, 51, 0.03)",
 } as const;

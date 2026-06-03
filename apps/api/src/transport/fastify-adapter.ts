@@ -51,28 +51,36 @@ function buildHandler(entry: RouteEntry): RouteHandlerMethod {
         body = entry.schema.body.parse(request.body ?? {});
       }
 
-      // Build the typed request and call the handler. userId/userEmail are
-      // empty until an auth middleware is added (out of scope for the scaffold).
+      // Build the typed request and call the handler. userId/workspaceId are set by the
+      // onRequest auth hook (request.auth); they are "" on authRequired:false routes where no
+      // auth runs. workspaceId is session-bound here and never read from request input (SR-1).
       const typedReq: ApiRequest = {
         params: params as never,
         query: query as never,
         body: body as never,
-        userId: "",
+        userId: request.auth?.userId ?? "",
+        workspaceId: request.auth?.workspaceId ?? "",
         userEmail: undefined,
         requestId: randomUUID(),
         raw: request.raw,
+        logger: request.log,
       };
 
       const result: ApiResponse<unknown> = await entry.handler(typedReq as never);
 
       if (!result.ok) {
         const status = result.error.statusHint ?? STATUS.internal;
+        // sec-0 defense-in-depth: strip `details` on ANY 5xx so no service can reintroduce a
+        // leak of internal error text (tenancy-backstop messages embed live workspaceIds; Prisma
+        // internals embed schema detail). 4xx details (e.g. zod validation paths) are safe and
+        // kept, since they describe the caller's own input.
+        const details = status >= STATUS.internal ? undefined : result.error.details;
         return reply.code(status).send({
           ok: false,
           error: {
             code: result.error.code,
             message: result.error.message,
-            details: result.error.details,
+            details,
           },
         });
       }
@@ -111,16 +119,13 @@ export function registerControllers(
     for (const entry of def.routes) {
       const url = `${def.basePath}${entry.path}`.replace(/\/+$/, "") || "/";
 
-      // RouteOptions.authRequired / streaming / rateLimit are RESERVED in this scaffold:
-      // there is no auth, streaming, or rate-limit layer yet, so the adapter cannot enforce
-      // them. Rather than silently ignore a route that asks for protection (a false sense of
-      // security), fail LOUDLY at registration time. These become no-ops only once the
-      // corresponding layer lands in a later stage.
-      if (entry.options?.authRequired === true) {
-        throw new Error(
-          `RouteOptions.authRequired is not yet enforced; implemented in a later stage (route ${entry.method} ${url}).`,
-        );
-      }
+      // authRequired is ENFORCED (F1): stash it on the Fastify route `config` so the onRequest
+      // auth hook can read it (request.routeOptions.config.authRequired) and enforce it. Default
+      // true: a route is protected unless it opts out with authRequired:false.
+      //
+      // streaming / rateLimit remain RESERVED: there is no streaming or rate-limit layer yet, so
+      // the adapter cannot honor them. Rather than silently ignore a route that asks for that
+      // protection (a false sense of security), fail LOUDLY at registration time.
       if (entry.options?.streaming === true) {
         throw new Error(
           `RouteOptions.streaming is not yet enforced; implemented in a later stage (route ${entry.method} ${url}).`,
@@ -132,9 +137,12 @@ export function registerControllers(
         );
       }
 
+      const authRequired = entry.options?.authRequired ?? true;
+
       fastify.route({
         method: entry.method,
         url,
+        config: { authRequired },
         handler: buildHandler(entry),
       });
     }

@@ -1,0 +1,243 @@
+// pg-boss work handlers (M3). Bind the four queues to the sync modules. Each handler resolves the
+// live effects (windowed read + M1 sinks + repo) and drives the orchestrator core. The handlers are
+// the ONLY place pg-boss touches the sync logic, so a scheduler pivot (D2 -> Inngest) replaces this
+// file, not the orchestration core.
+//
+// CONCURRENCY: a sync.connection / sync.backfill handler claims the connection (per-connection
+// single-flight CAS) before running; a loser releases nothing and exits CONNECTION_BUSY (the work is
+// already being done). The in-process concurrency registry caps per-replica in-flight syncs.
+//
+// PRIVACY: handlers pass only orchestration ids. The M1 derive owns the durable writes; the raw
+// sweep enforces the hard-TTL. No body / subject / address is ever read here.
+
+import type PgBoss from "pg-boss";
+import type { PrismaClient } from "@cobrain/database";
+import { loopEntitled } from "./billing-gate.js";
+import {
+  QUEUE_SYNC_TICK,
+  QUEUE_SYNC_CONNECTION,
+  QUEUE_SYNC_BACKFILL,
+  QUEUE_RAW_SWEEP,
+  QUEUE_CONNECTION_HEALTH,
+  JOB_RETRY_POLICY,
+} from "./pgboss.js";
+import { runHealthPassForAll } from "../../api/src/application/services/connections/health-pass.job.js";
+import { runSyncTick } from "./sync/tick.js";
+import {
+  syncConnectionCore,
+  type SyncConnectionEffects,
+} from "./sync/sync-connection.js";
+import { coldStart } from "./sync/cold-start.js";
+import { runBackfillPage } from "./sync/backfill.js";
+import { sweepExpiredEpisodeRaw } from "./sync/raw-sweep.js";
+import {
+  claimConnection,
+  releaseConnection,
+  CONNECTION_BUSY,
+} from "./sync/claim.js";
+import { buildSyncStateRepo, liveDispatch, liveEmbed, buildLiveSyncEffects } from "./sync/live.js";
+import { getReplica } from "./sync/registry.js";
+import { enqueueInsightPass } from "./insight-pass.js";
+
+export type SyncPhaseJob = "COLD_START_RECENT" | "INCREMENTAL" | "RECONCILE";
+
+export interface SyncConnectionJob {
+  workspaceId: string;
+  connectionId: string;
+  phase: SyncPhaseJob;
+}
+export interface BackfillJob {
+  workspaceId: string;
+  connectionId: string;
+}
+
+function warn(message: string): void {
+  console.warn(`[loop-svc] WARN ${message}`);
+}
+function info(message: string): void {
+  console.log(`[loop-svc] ${message}`);
+}
+
+// Assemble the full effects bundle (live read + sinks + repo) for a connection sync.
+async function resolveEffects(
+  prisma: PrismaClient,
+  workspaceId: string,
+  connectionId: string,
+): Promise<SyncConnectionEffects | null> {
+  const built = await buildLiveSyncEffects({ prisma, workspaceId, connectionId });
+  if (!built.ok) {
+    warn(
+      `could not build live effects for connection ${connectionId}: ${built.error.code}: ${built.error.message}`,
+    );
+    return null;
+  }
+  return {
+    read: built.data.read,
+    dispatch: liveDispatch,
+    embed: liveEmbed,
+    sinks: built.data.sinks,
+    repo: buildSyncStateRepo(prisma),
+    onWarn: warn,
+  };
+}
+
+// Register all work handlers on a started boss.
+export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
+  const replica = getReplica();
+
+  // --- sync.tick: the due-connection scan; enqueue sync.connection per due connection ---
+  boss.work<unknown>(QUEUE_SYNC_TICK, async () => {
+    const tick = await runSyncTick({ prisma });
+    if (!tick.ranTick) {
+      info(`sync.tick skipped (another replica holds the advisory lock)`);
+      return;
+    }
+    info(`sync.tick due connections: ${tick.due.length}`);
+    // Enqueue OUTSIDE the advisory lock (the tick tx already committed). Each due connection runs an
+    // INCREMENTAL sync. singletonKey = connectionId so pg-boss de-dupes a connection across ticks.
+    for (const due of tick.due) {
+      await boss.send(
+        QUEUE_SYNC_CONNECTION,
+        { workspaceId: due.workspaceId, connectionId: due.connectionId, phase: "INCREMENTAL" },
+        { ...JOB_RETRY_POLICY, singletonKey: `sync:${due.connectionId}` },
+      );
+    }
+  });
+
+  // --- sync.connection: run one connection's sync (cold-start / incremental / reconcile) ---
+  boss.work<SyncConnectionJob>(QUEUE_SYNC_CONNECTION, async ([job]) => {
+    const { workspaceId, connectionId, phase } = job.data;
+    // Billing hard gate (ingest): skip BEFORE claiming the connection or burning
+    // concurrency, so an unentitled workspace consumes no lease and no synthesis.
+    if (!(await loopEntitled(prisma, workspaceId, `sync.connection ${connectionId}`, info))) {
+      return;
+    }
+    const begun = replica.concurrency.begin(`sync:${connectionId}`);
+    if (!begun) {
+      info(`sync.connection ${connectionId} deferred (replica at cap / draining)`);
+      // Re-enqueue with a short delay so the work is not lost when at the in-process cap.
+      await boss.send(QUEUE_SYNC_CONNECTION, job.data, { ...JOB_RETRY_POLICY, startAfter: 15 });
+      return;
+    }
+    try {
+      const claim = await claimConnection({
+        prisma,
+        workspaceId,
+        connectionId,
+        phase,
+        replicaId: replica.replicaId,
+      });
+      if (!claim.ok) {
+        if (claim.error.code === CONNECTION_BUSY) {
+          info(`sync.connection ${connectionId} busy; another sync holds the claim`);
+          return;
+        }
+        throw new Error(`${claim.error.code}: ${claim.error.message}`);
+      }
+      try {
+        const effects = await resolveEffects(prisma, workspaceId, connectionId);
+        if (!effects) return;
+
+        if (phase === "COLD_START_RECENT") {
+          const result = await coldStart({ workspaceId, connectionId }, effects);
+          if (!result.ok) {
+            throw new Error(`${result.error.code}: ${result.error.message}`);
+          }
+          info(
+            `cold-start phase 1 for ${connectionId}: ${result.data.phase1.ingest.episodesWritten} episode(s); enqueueing backfill`,
+          );
+          await boss.send(
+            QUEUE_SYNC_BACKFILL,
+            { workspaceId, connectionId },
+            { ...JOB_RETRY_POLICY, singletonKey: `backfill:${connectionId}` },
+          );
+        } else {
+          const result = await syncConnectionCore({ workspaceId, connectionId, phase }, effects);
+          if (!result.ok) {
+            throw new Error(`${result.error.code}: ${result.error.message}`);
+          }
+          info(
+            `sync.connection ${phase} for ${connectionId}: ${result.data.ingest.episodesWritten} episode(s); cursorReset=${result.data.cursorReset}`,
+          );
+        }
+        // M4: chain the proffered-insight pass for this workspace AFTER a successful sync, so the
+        // read-only detectors run on the JUST-SYNCED derived brain (the freshness-guaranteeing route;
+        // the insight.tick cron is the safety net). Idempotent via the dedupe key, so a chained send
+        // plus a cron tick never duplicates a card. A failed enqueue is logged (NO-PII) but does not
+        // fail the sync (the cron tick will still cover the workspace).
+        try {
+          await enqueueInsightPass(boss, workspaceId);
+        } catch (e) {
+          warn(`could not enqueue insight pass for workspace ${workspaceId}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      } finally {
+        await releaseConnection({ prisma, workspaceId, connectionId, replicaId: replica.replicaId });
+      }
+    } finally {
+      replica.concurrency.end(`sync:${connectionId}`);
+    }
+  });
+
+  // --- sync.backfill: run one budget-gated backfill page; re-enqueue to page / defer ---
+  boss.work<BackfillJob>(QUEUE_SYNC_BACKFILL, async ([job]) => {
+    const { workspaceId, connectionId } = job.data;
+    // Billing hard gate (ingest): backfill is historical ingestion.
+    if (!(await loopEntitled(prisma, workspaceId, `backfill ${connectionId}`, info))) {
+      return;
+    }
+    const effects = await resolveEffects(prisma, workspaceId, connectionId);
+    if (!effects) return;
+
+    const page = await runBackfillPage({ prisma, workspaceId, connectionId, effects, onWarn: warn });
+    if (!page.ok) {
+      throw new Error(`${page.error.code}: ${page.error.message}`);
+    }
+    if (page.data.status === "ADVANCED") {
+      info(`backfill advanced for ${connectionId} (+${page.data.episodesWritten}); next page`);
+      await boss.send(
+        QUEUE_SYNC_BACKFILL,
+        { workspaceId, connectionId },
+        { ...JOB_RETRY_POLICY, singletonKey: `backfill:${connectionId}` },
+      );
+    } else if (page.data.status === "DEFERRED") {
+      info(`backfill deferred for ${connectionId} (budget exhausted); re-enqueue with delay`);
+      // Defer the remaining backlog to the next window rather than overspending. startAfter is the
+      // tunable backfill defer delay (default 1 hour).
+      const deferSeconds = Number(process.env["COBRAIN_BACKFILL_DEFER_SECONDS"] ?? 3600);
+      await boss.send(
+        QUEUE_SYNC_BACKFILL,
+        { workspaceId, connectionId },
+        { ...JOB_RETRY_POLICY, singletonKey: `backfill:${connectionId}`, startAfter: deferSeconds },
+      );
+    } else {
+      info(`backfill complete for ${connectionId}; coverage flipped to BACKFILLED`);
+    }
+  });
+
+  // --- raw.sweep: the EpisodeRaw hard-TTL sweep ---
+  boss.work<unknown>(QUEUE_RAW_SWEEP, async () => {
+    const result = await sweepExpiredEpisodeRaw({
+      prisma,
+      onAlert: (m) => {
+        console.error(`[loop-svc] ALERT ${m}`);
+      },
+    });
+    info(
+      `raw.sweep deleted ${result.deleted} expired EpisodeRaw row(s) across ${result.workspacesSwept} workspace(s)` +
+        (result.alertSynthesizedLingered > 0
+          ? ` (ALERT: ${result.alertSynthesizedLingered} already-synthesized lingered)`
+          : ""),
+    );
+  });
+
+  // --- connection.health: the M6 token-refresh probe pass across all workspaces ---
+  boss.work<unknown>(QUEUE_CONNECTION_HEALTH, async () => {
+    const summary = await runHealthPassForAll({ client: prisma, onWarn: warn });
+    const flips = summary.results
+      .flatMap((r) => r.verdicts)
+      .filter((v) => v.dbStatusWritten === "ACTION_REQUIRED").length;
+    info(
+      `connection.health checked ${summary.workspacesChecked} workspace(s); ${flips} source(s) flagged ACTION_REQUIRED`,
+    );
+  });
+}

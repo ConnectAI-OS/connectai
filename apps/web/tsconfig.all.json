@@ -1,0 +1,12 @@
+{
+  // Solution-style aggregate for `typecheck`: builds the app project (which
+  // emits the declarations the test project consumes) AND the test project (the
+  // component unit tests + the test setup). The app `build` script stays on
+  // tsconfig.json (app only) so the test files never reach the vite production
+  // build. No em dashes (CLAUDE.md).
+  "files": [],
+  "references": [
+    { "path": "./tsconfig.json" },
+    { "path": "./tsconfig.test.json" }
+  ]
+}

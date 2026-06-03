@@ -1,0 +1,122 @@
+// AnswerView component tests (M5b acceptance): citations + freshness render on a
+// grounded answer; the typed `declined` textures render as first-class (never a
+// blank, never a thrown error); a stale source is flagged. No em dashes
+// (CLAUDE.md).
+import { describe, it, expect } from "vitest";
+import { screen } from "@testing-library/react";
+
+import AnswerView from "@/features/ask/AnswerView";
+import type { QueryAnswer } from "@/services/generated/api-types";
+import { renderWithProviders, assertNoForbiddenFieldInDom } from "@/test/render";
+
+function freshness(actionRequired = false): QueryAnswer["freshness"] {
+  return {
+    label: "as of last sync 2026-06-01T12:00:00.000Z",
+    pending: false,
+    asOfClock: "2026-06-02T00:00:00.000Z",
+    perSource: [
+      {
+        provider: "GMAIL",
+        status: actionRequired ? "ACTION_REQUIRED" : "READY",
+        lastSyncedAt: "2026-06-01T12:00:00.000Z",
+        actionRequired,
+        // M6: a source in ACTION_REQUIRED is stale and carries a reconnect prompt.
+        stale: actionRequired,
+        ...(actionRequired
+          ? { reconnectPrompt: "Your Gmail connection needs to be reconnected. This answer draws on the last synced data and may be out of date." }
+          : {}),
+      },
+    ],
+  };
+}
+
+const coverage: QueryAnswer["coverage"] = { earliestCovered: "2026-05-01T00:00:00.000Z", backfilling: false };
+
+describe("AnswerView", () => {
+  it("renders a grounded answer with its citations and a freshness stamp (C-2, C-3)", () => {
+    const answer: QueryAnswer = {
+      answer: "The board meeting is on the 15th. [fct_1]",
+      citations: [
+        {
+          statement: "The board meeting is scheduled for the 15th.",
+          breadcrumb: { provider: "gmail", externalId: "t1", permalink: "https://mail.example/t1" },
+        },
+      ],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+
+    expect(screen.getByTestId("answer-grounded")).toBeInTheDocument();
+    expect(screen.getByText(/board meeting is on the 15th/)).toBeInTheDocument();
+    // Freshness ALWAYS visible (C-3).
+    expect(screen.getByTestId("freshness-stamp")).toHaveTextContent("as of last sync");
+    expect(screen.getByTestId("coverage-indicator")).toBeInTheDocument();
+    // Citations on every answer (C-2): the derived statement + a view-source link.
+    expect(screen.getByTestId("answer-citations")).toBeInTheDocument();
+    expect(screen.getByTestId("citation-source-0")).toHaveAttribute("href", "https://mail.example/t1");
+  });
+
+  it("degrades a dead breadcrumb to the 'derived; source no longer available' state", () => {
+    const answer: QueryAnswer = {
+      answer: "A fact with no live source. [fct_1]",
+      citations: [{ statement: "A derived fact.", breadcrumb: { provider: "gmail", externalId: "t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByText("derived; source no longer available")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["no-grounding", /do not have anything connected/i],
+    ["coverage-limit", /outside the window/i],
+    ["stale", /needs reconnecting/i],
+    ["ambiguous", /narrow the question/i],
+  ] as const)("renders the typed declined texture for reason=%s (not a blank, not an error)", (reason, re) => {
+    const answer: QueryAnswer = {
+      answer: "",
+      citations: [],
+      freshness: freshness(reason === "stale"),
+      coverage,
+      declined: true,
+      reason,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("answer-declined")).toBeInTheDocument();
+    expect(screen.getByTestId(`decline-${reason}`)).toBeInTheDocument();
+    expect(screen.getByText(re)).toBeInTheDocument();
+    // Freshness is stamped even on a decline.
+    expect(screen.getByTestId("freshness-stamp")).toBeInTheDocument();
+  });
+
+  it("flags a contributing stale source inline (REQ-S2: never present stale as current)", () => {
+    const answer: QueryAnswer = {
+      answer: "An answer that draws on a stale source. [fct_1]",
+      citations: [{ statement: "A derived fact.", breadcrumb: { permalink: "https://mail.example/t1" } }],
+      freshness: freshness(true),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("answer-stale-flag")).toHaveTextContent(/Stale: Gmail/);
+  });
+
+  it("renders only derived text + breadcrumb links, never a raw field", () => {
+    const answer: QueryAnswer = {
+      answer: "A derived answer. [fct_1]",
+      citations: [{ statement: "A derived statement.", breadcrumb: { permalink: "https://mail.example/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    const { container } = renderWithProviders(<AnswerView answer={answer} />);
+    assertNoForbiddenFieldInDom(container, {
+      subjects: ["Re: Q3 board deck"],
+      names: ["Jane Doe"],
+      addresses: ["jane@acme.com"],
+    });
+  });
+});
