@@ -4,7 +4,7 @@ import { ThemeProvider } from '@mui/material/styles';
 
 import darkMark from '@/assets/cobrain-mark-paper.svg';
 import lightMark from '@/assets/cobrain-mark.svg';
-import BrainChatModal from '@/features/brain-chat/BrainChatModal';
+import { BrainWorkbenchOverlay } from '@/features/brain-workbench';
 import { getHealth } from '@/services/generated/api-client';
 import { createCobrainTheme } from '@/theme';
 
@@ -448,7 +448,7 @@ function GlobalAsk({ onSubmitPrompt }: { onSubmitPrompt: (prompt: string) => voi
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
-        <button type="submit" aria-label="Open Brain Chat" disabled={!query.trim()}>
+        <button type="submit" aria-label="Open Brain Workbench" disabled={!query.trim()}>
           <Icon name="ask" />
         </button>
       </form>
@@ -804,17 +804,17 @@ export default function HomePage() {
   const [activeView, setActiveView] = useState<ViewId>('signals');
   const [theme, setTheme] = useState<ThemeMode>('dark');
   const [diffs, setDiffs] = useState(learningDiffs);
-  const [brainChatOpen, setBrainChatOpen] = useState(false);
-  const [brainChatPrompt, setBrainChatPrompt] = useState('');
+  const [brainWorkbenchPrompt, setBrainWorkbenchPrompt] = useState('');
+  const [isBrainWorkbenchOpen, setIsBrainWorkbenchOpen] = useState(false);
   const pendingLearning = useMemo(
     () => diffs.filter((diff) => diff.state === 'pending').length,
     [diffs],
   );
   const muiTheme = useMemo(() => createCobrainTheme(theme), [theme]);
 
-  function openBrainChat(prompt: string) {
-    setBrainChatPrompt(prompt);
-    setBrainChatOpen(true);
+  function openBrainWorkbench(prompt: string) {
+    setBrainWorkbenchPrompt(prompt);
+    setIsBrainWorkbenchOpen(true);
   }
 
   useEffect(() => {
@@ -828,14 +828,14 @@ export default function HomePage() {
       <main className="cobrain-app">
         <Sidebar
           activeView={activeView}
-          onAskShortcut={() => openBrainChat('What changed this week?')}
+          onAskShortcut={() => openBrainWorkbench('What changed this week?')}
           pendingLearning={pendingLearning}
           setActiveView={setActiveView}
           setTheme={setTheme}
           theme={theme}
         />
         <section className="workspace">
-          <GlobalAsk onSubmitPrompt={openBrainChat} />
+          <GlobalAsk onSubmitPrompt={openBrainWorkbench} />
           <div className="workspace-scroll">
             {activeView === 'signals' ? <SignalsView /> : null}
             {activeView === 'brain' ? <BrainView diffs={diffs} setDiffs={setDiffs} /> : null}
@@ -843,10 +843,10 @@ export default function HomePage() {
             {activeView === 'ledger' ? <LedgerView /> : null}
           </div>
         </section>
-        <BrainChatModal
-          initialPrompt={brainChatPrompt}
-          isOpen={brainChatOpen}
-          onClose={() => setBrainChatOpen(false)}
+        <BrainWorkbenchOverlay
+          initialPrompt={brainWorkbenchPrompt}
+          isOpen={isBrainWorkbenchOpen}
+          onClose={() => setIsBrainWorkbenchOpen(false)}
         />
       </main>
     </ThemeProvider>
