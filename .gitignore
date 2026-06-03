@@ -12,7 +12,7 @@ coverage/
 playwright-report/
 test-results/
 .superpowers/
-.claude/skills/**/reference/
+.claude/skills/
 docs/superpowers/
 
 # env (committed: .env.local.example)
