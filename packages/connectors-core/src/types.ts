@@ -130,6 +130,16 @@ export type ReadQuery =
       // The M3 read window. Granola maps window.after -> the `created_after` filter and
       // window.sinceCursor -> the persisted created-at watermark. Omit for an unbounded read.
       window?: ReadWindow;
+    }
+  | {
+      // Slack chat threads. One Slack thread (a thread_ts reply chain) or one time-bucket of a
+      // busy channel is one episode unit. window.sinceCursor carries the serialized per-channel ts
+      // watermark map; window.after is the cold-start lower bound. The connector returns the
+      // advanced per-channel ts map as ReadResult.nextCursor (SLACK_CONNECTOR.md sections 5, 7).
+      kind: "chat.thread";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
     };
 
 // The read() return shape. Carries the in-window records AND the advanced cursor watermark so the

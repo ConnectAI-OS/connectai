@@ -149,6 +149,8 @@ enum ExternalProvider {
   // Granola meeting notes (connector-platform): an API connector authenticated by a static grn_ key.
   // An additive, non-breaking enum extension, per the note above.
   GRANOLA
+  // Slack (connector-platform): an OAuth API connector (bot/user token).
+  SLACK
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -157,6 +159,7 @@ enum ExternalProvider {
 enum ProviderAccountKind {
   GMAIL_MAILBOX
   GOOGLE_CALENDAR
+  SLACK_CHANNEL
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is

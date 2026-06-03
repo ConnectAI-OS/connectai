@@ -36,6 +36,21 @@ export type {
 
 export { createGranolaTransport } from "./granola/transport.js";
 
+export { SlackConnector } from "./slack-connector.js";
+export type {
+  SlackConnectorDeps,
+  SlackClient,
+  SlackThread,
+  SlackSynthesize,
+  SlackParticipantsResolver,
+} from "./slack-connector.js";
+
+export { createSlackTransport } from "./slack/transport.js";
+export type { SlackTransportOptions } from "./slack/transport.js";
+
+export { buildSlackConnector } from "./slack/server.js";
+export type { BuildSlackConnectorResult } from "./slack/server.js";
+
 export { hashParticipants } from "./privacy.js";
 
 export {
