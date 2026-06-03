@@ -22,10 +22,8 @@ Joi Thorarensen, CEO / CTO:
 Hi, I'm Joi. I build the unglamorous machinery that makes AI actually work in production. As a Principal Engineer at SS&C Intralinks I own the platform behind a $20M+ ARR SaaS, and years before RAG was a buzzword I shipped a real ingestion and RAG pipeline: 12+ integrations, ~1M docs a year. I later took it MCP-native (FastMCP), and I founded Stafr, where I built the credential vault on Infisical that ConnectAI lifts today. I care about this problem because I keep living it: every company I have worked in rebuilds the same plumbing by hand. ConnectAI is me deciding to sell the result instead. (Northeastern, BS Computer Science.)
 
 Sebastian Tommasi, COO / CMO:
-- Secure-systems engineer: firewall engine and networking for LionOS, a secure embedded OS (Trustworthy Systems).
-- Ran regulated operations as a cGMP chemist, 100% audit record. The backbone of our privacy posture.
-- Full-stack builder: Bike2Beans, Chem Tools, a MERN LMS.
-- Chemistry to CS: master's at Northeastern, 3.9 GPA. BS Chemistry, High Distinction, WPI.
+
+Hi, I'm Sebastian. I build from the operator side. Before ConnectAI, I kept having to become the connective tissue myself: learning the workflow, wiring the tools, writing the copy, handling the operations, and then building the software around it. I built Bike2Beans, Chem Tools, and a MERN learning platform from scratch because there was no system to turn messy domain work into something useful. I also ran cGMP chemical production at Cambridge Isotope with a 100% audit record, and contributed firewall-rule and networking components to LionOS. I care about this problem because I know what it feels like to manually learn and run the work a business should be able to hand to its own brain. ConnectAI is the system I wanted when I was building alone. (Northeastern MSCS, 3.9 GPA. WPI BS Chemistry, High Distinction.)
 
 Every hard part of ConnectAI is something we have already shipped:
 - Company Brain: an ingestion and RAG pipeline at ~1M docs a year, in production.
