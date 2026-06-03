@@ -28,7 +28,7 @@ import { useFreshness } from "@/hooks/useFreshness";
 import { palette } from "@/theme";
 
 const NAV = [
-  { to: "/", label: "Feed", end: true },
+  { to: "/dashboard", label: "Feed", end: true },
   { to: "/ask", label: "Ask", end: false },
   { to: "/brain", label: "Brain", end: false },
   { to: "/connections", label: "Connections", end: false },
