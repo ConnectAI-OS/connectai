@@ -26,6 +26,20 @@ set -euo pipefail
 # There are no START_* opt-out flags: every component always starts. Press
 # Ctrl+C (or SIGTERM) and the EXIT trap removes the three containers and kills
 # the api/web dev servers.
+#
+# DEMO SEED (M8-4, opt-in, DEFAULT OFF): the lean seed (workspace + owner +
+# connector catalog + emulator user) ALWAYS runs. The DEMO seed (a placeholder
+# GMAIL connection + demo BrainFacts + a pending ProposedAction in
+# wsp_seed_default) is OPT-IN behind COBRAIN_SEED_DEMO=1. It is off by default so
+# a real in-browser connect on the default workspace starts PRISTINE: a real
+# Gmail connect is not shadowed by a placeholder connection, and a real /query is
+# not polluted by demo facts. Enable it only for the demo / the M5b founder-loop
+# e2e:
+#
+#   COBRAIN_SEED_DEMO=1 npm run dev:stack
+#
+# (The founder-loop + functional e2e scripts run `db:seed:demo` explicitly, so
+# they get their fixtures regardless of this toggle.)
 # ===========================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -43,6 +57,42 @@ REDIS_PORT=6379
 INFISICAL_PORT=8082
 API_PORT="${API_PORT:-4000}"
 WEB_PORT="${WEB_PORT:-5173}"
+
+# Local inference (F3 chokepoint). Defaults mirror .env.local.example so the
+# brain runs against a local Ollama instance with no Anthropic key. The
+# .env.local values (loaded below) override these if present.
+COBRAIN_INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
+OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
+OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:latest}"
+
+# NODE_ENV MUST be an explicit dev value for the dev backdoors below to arm.
+# The app code is FAIL-CLOSED (default-deny): isNonProdEnv() is true ONLY when
+# NODE_ENV is exactly 'development' or 'test'. An unset/unknown NODE_ENV is
+# treated as production, which (a) disarms the dev auth/act shims AND (b) makes
+# buildServer THROW at boot because the backdoor env vars below are set. So we
+# pin NODE_ENV=development for the whole local stack.
+NODE_ENV="${NODE_ENV:-development}"
+
+# stage/queryable-demo: local-dev connector-stub knob so the approve -> ledger
+# e2e is reachable WITHOUT a real Google account. It is HARD-GATED (fail-closed)
+# in the app code; it arms ONLY when NODE_ENV is exactly 'development'/'test'
+# (set above):
+#   - COBRAIN_DEV_STUB_ACT=1: the connector act is a dry-run stub returning
+#     SUCCESS (no real send), so approve -> EXECUTED -> ledger completes.
+# Auth has NO dev knob: identity is ALWAYS verified through Firebase, against
+# the local Auth emulator started below.
+COBRAIN_DEV_STUB_ACT="${COBRAIN_DEV_STUB_ACT:-1}"
+
+# Firebase Auth emulator (the genuine verifyIdToken path in local dev). The API
+# verifies emulator-signed tokens; there is no auth bypass. The emulator binary
+# needs a JRE to RUN (firebase-tools installs without one); start_firebase_auth_emulator
+# below degrades gracefully (warns, non-fatal) when java is absent.
+FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID:-demo-cobrain}"
+FIREBASE_AUTH_EMULATOR_PORT="${FIREBASE_AUTH_EMULATOR_PORT:-9099}"
+FIREBASE_AUTH_EMULATOR_HOST_VALUE="127.0.0.1:${FIREBASE_AUTH_EMULATOR_PORT}"
+# Log file + PID for the background emulator (cleaned up by the trap).
+FIREBASE_EMULATOR_LOG="${ROOT_DIR}/.firebase-emulator.log"
+FIREBASE_EMULATOR_PID=""
 
 DB_NAME=cobrain_dev
 DB_PASSWORD=postgres
@@ -330,6 +380,70 @@ start_infisical() {
 }
 
 # ---------------------------------------------------------------------------
+# start_firebase_auth_emulator: start the Firebase Auth emulator (the genuine
+# verifyIdToken path) so authed routes work in local dev without a real Firebase
+# project. DEGRADES GRACEFULLY: the emulator binary needs a JRE to run, which is
+# not always present. If `java` is missing we WARN clearly and continue WITHOUT
+# exporting FIREBASE_AUTH_EMULATOR_HOST, so the api does not try to verify tokens
+# against a dead emulator (authed routes cleanly 401 until a JRE is installed).
+# When java IS present: start the emulator in the background (logging to a file),
+# wait for :PORT, export FIREBASE_AUTH_EMULATOR_HOST, then seed the emulator user.
+# ---------------------------------------------------------------------------
+start_firebase_auth_emulator() {
+  echo "==> Starting Firebase Auth emulator (:${FIREBASE_AUTH_EMULATOR_PORT})"
+  if ! command -v java >/dev/null 2>&1; then
+    echo "    WARNING: the Firebase Auth emulator needs a JRE: run"
+    echo "             \`sudo apt-get install -y default-jre\`, then re-run \`npm run dev:stack\`."
+    echo "             Authed routes (/query, /workspaces, /proposals) will 401 until then."
+    echo "             The rest of the stack will start normally."
+    # Do NOT leave FIREBASE_AUTH_EMULATOR_HOST set: with no emulator the api must
+    # not point its verifyIdToken at a dead host. .env.local may have exported it
+    # (the load step runs first), so actively UNSET it here. Authed routes then
+    # fail clearly (verifyIdToken cannot reach a missing prod cert either, so the
+    # cleanest local state is "no emulator host" -> swallowed 401).
+    unset FIREBASE_AUTH_EMULATOR_HOST
+    return 0
+  fi
+
+  export FIREBASE_PROJECT_ID
+  : >"${FIREBASE_EMULATOR_LOG}"
+  npx --yes firebase-tools emulators:start --only auth --project "${FIREBASE_PROJECT_ID}" \
+    >"${FIREBASE_EMULATOR_LOG}" 2>&1 &
+  FIREBASE_EMULATOR_PID="$!"
+
+  local attempt=0
+  until curl -sf "http://${FIREBASE_AUTH_EMULATOR_HOST_VALUE}/" >/dev/null 2>&1; do
+    if ! kill -0 "${FIREBASE_EMULATOR_PID}" >/dev/null 2>&1; then
+      echo "    WARNING: the Firebase Auth emulator exited before becoming ready."
+      echo "             (see ${FIREBASE_EMULATOR_LOG}); authed routes will 401."
+      FIREBASE_EMULATOR_PID=""
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 60 ]]; then
+      echo "    WARNING: the Firebase Auth emulator did not become ready in time."
+      echo "             (see ${FIREBASE_EMULATOR_LOG}); authed routes will 401."
+      return 0
+    fi
+    sleep 1
+  done
+
+  export FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}"
+  echo "    firebase-auth: http://${FIREBASE_AUTH_EMULATOR_HOST_VALUE} ready"
+
+  # Bootstrap the emulator with the seeded owner (uid must match the seeded DB
+  # User.authSubjectId) so verifyIdToken resolves to the seeded workspace owner.
+  echo "==> Seeding Firebase Auth emulator user (uid=dev-owner-subject)"
+  if FIREBASE_AUTH_EMULATOR_HOST="${FIREBASE_AUTH_EMULATOR_HOST_VALUE}" \
+     FIREBASE_PROJECT_ID="${FIREBASE_PROJECT_ID}" \
+     npx tsx "${SCRIPT_DIR}/seed-emulator-user.ts"; then
+    echo "    firebase-auth: emulator user ready"
+  else
+    echo "    WARNING: seeding the emulator user failed; authed routes may 401."
+  fi
+}
+
+# ---------------------------------------------------------------------------
 # run_database: generate the (gitignored) Prisma client, then migrate + seed.
 # Generate runs FIRST because apps/api imports @cobrain/database, whose client
 # lives in src/generated (not committed) and must exist locally.
@@ -339,8 +453,16 @@ run_database() {
   npm run db:generate -w @cobrain/database
   echo "==> Applying migrations (prisma migrate deploy)"
   npm run db:migrate -w @cobrain/database
-  echo "==> Seeding database"
+  echo "==> Seeding database (lean seed)"
   npm run db:seed -w @cobrain/database
+  # M8-4: the demo seed is OPT-IN (default off) so the default workspace starts
+  # pristine for a real connect. Enable with COBRAIN_SEED_DEMO=1.
+  if [[ "${COBRAIN_SEED_DEMO:-0}" == "1" ]]; then
+    echo "==> Seeding database (demo seed: brain facts + connected account + pending proposal) [COBRAIN_SEED_DEMO=1]"
+    npm run db:seed:demo -w @cobrain/database
+  else
+    echo "==> Skipping demo seed (default; set COBRAIN_SEED_DEMO=1 to enable). Default workspace starts pristine."
+  fi
 }
 
 # ---------------------------------------------------------------------------
@@ -413,6 +535,10 @@ cleanup() {
   echo "==> Cleaning up dev stack"
   _kill_tree "${API_PID}"
   _kill_tree "${WEB_PID}"
+  _kill_tree "${FIREBASE_EMULATOR_PID}"
+  # Belt-and-suspenders: free the emulator port too (firebase-tools spawns a
+  # Java child that can outlive the npx wrapper PID).
+  lsof -tiTCP:"${FIREBASE_AUTH_EMULATOR_PORT}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
   # Belt-and-suspenders: free the dev-server ports directly in case anything
   # was reparented away from the captured PIDs (same sweep as kill_stale_stack).
   for port in "${API_PORT}" "${WEB_PORT:-5173}"; do
@@ -420,6 +546,29 @@ cleanup() {
   done
   docker rm -f "${PG_CONTAINER}" "${REDIS_CONTAINER}" "${INFISICAL_CONTAINER}" >/dev/null 2>&1 || true
   echo "    stopped containers + dev servers"
+}
+
+# ---------------------------------------------------------------------------
+# check_ollama: NON-FATAL local-inference health probe. When the provider is
+# `ollama`, curl the instance's /api/tags. If it is down, WARN loudly (local
+# inference will fail until `ollama serve` is running) but DO NOT abort the
+# stack: the rest of the dev environment is still useful, and the developer
+# may start Ollama after the stack is up.
+# ---------------------------------------------------------------------------
+check_ollama() {
+  if [[ "${COBRAIN_INFERENCE_PROVIDER}" != "ollama" ]]; then
+    echo "==> Inference provider: ${COBRAIN_INFERENCE_PROVIDER} (skipping Ollama check)"
+    return 0
+  fi
+  echo "==> Checking local Ollama (${OLLAMA_BASE_URL})"
+  if curl -sf "${OLLAMA_BASE_URL}/api/tags" >/dev/null 2>&1; then
+    echo "    ollama: reachable (model ${OLLAMA_MODEL})"
+  else
+    echo "    WARNING: Ollama is NOT reachable at ${OLLAMA_BASE_URL}."
+    echo "             COBRAIN_INFERENCE_PROVIDER=ollama, so LOCAL INFERENCE WILL FAIL"
+    echo "             until you start it (\`ollama serve\` and \`ollama pull ${OLLAMA_MODEL}\`)."
+    echo "             The rest of the stack will start normally."
+  fi
 }
 
 print_summary() {
@@ -432,6 +581,16 @@ print_summary() {
   echo "    postgres:        postgresql://postgres:****@127.0.0.1:${PG_PORT}/${DB_NAME}"
   echo "    redis:           redis://127.0.0.1:${REDIS_PORT}"
   echo "    infisical:       ${INFISICAL_SITE_URL:-(soft-failed; ENCRYPTION_SECRET fallback)}"
+  if [[ -n "${FIREBASE_AUTH_EMULATOR_HOST:-}" ]]; then
+    echo "    firebase-auth:   http://${FIREBASE_AUTH_EMULATOR_HOST}  (emulator; verifyIdToken)"
+  else
+    echo "    firebase-auth:   (not running; needs a JRE: \`sudo apt-get install -y default-jre\`. authed routes 401)"
+  fi
+  if [[ "${COBRAIN_INFERENCE_PROVIDER}" == "ollama" ]]; then
+    echo "    inference:       ollama @ ${OLLAMA_BASE_URL} (${OLLAMA_MODEL})"
+  else
+    echo "    inference:       ${COBRAIN_INFERENCE_PROVIDER} (Anthropic-direct; needs ANTHROPIC_API_KEY)"
+  fi
   echo ""
   echo "  Press Ctrl+C to stop (containers + dev servers are torn down)."
   echo ""
@@ -447,8 +606,20 @@ main() {
   start_redis
   start_infisical
 
+  # Export the inference env so apps/api (and any child it spawns) inherit the
+  # provider selection. The api's @cobrain/inference chokepoint reads these.
+  # Also export the hard-gated local-dev act knob + the Firebase project id (the
+  # auth emulator branch in firebase-admin reads FIREBASE_PROJECT_ID).
+  export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
+  export NODE_ENV COBRAIN_DEV_STUB_ACT FIREBASE_PROJECT_ID
+  check_ollama
+
   export DATABASE_URL="postgresql://postgres:${DB_PASSWORD}@127.0.0.1:${PG_PORT}/${DB_NAME}"
   run_database
+
+  # Start the auth emulator BEFORE the api so the api boots with FIREBASE_AUTH_EMULATOR_HOST
+  # exported and the emulator reachable. Non-fatal when java is absent (warns + continues).
+  start_firebase_auth_emulator
 
   start_api
   start_web

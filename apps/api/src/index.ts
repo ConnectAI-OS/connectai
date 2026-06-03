@@ -7,22 +7,154 @@
 import Fastify from "fastify";
 import type { FastifyInstance } from "fastify";
 import cors from "@fastify/cors";
-import { prisma } from "@cobrain/database";
+import cookie from "@fastify/cookie";
+import {
+  prisma as defaultPrisma,
+  createDatabaseLedgerPort,
+} from "@cobrain/database";
+import type { PrismaClient } from "@cobrain/database";
+import {
+  registerActionTools,
+  registerToolIfAbsent,
+  setLedgerPort,
+} from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
+import { createAuthHook } from "./middleware/auth.js";
+import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
+import { createQueryRoutes } from "./routes/query.js";
+import { createProposalsRoutes } from "./routes/proposals.js";
+import { createConnectionsRoutes } from "./routes/connections.js";
+import { createInsightsRoutes } from "./routes/insights.js";
+import { createBrainRoutes } from "./routes/brain.js";
+import { createPoliciesRoutes } from "./routes/policies.js";
+import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
+import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
+import { disconnectSourceToolBody } from "./application/services/connections/disconnect-tool.js";
+import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
+import { registerAuthRoutes } from "./routes/auth/index.js";
+import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
-export function buildServer(): FastifyInstance {
+// Boot-time fail-fast for the dev-only connector-stub backdoor env var. The
+// dev-stub act port (COBRAIN_DEV_STUB_ACT) is gated fail-closed on isNonProdEnv()
+// at the use site, but we additionally REFUSE TO BOOT if it is set while this is
+// NOT a recognized development environment. This guarantees the backdoor env can
+// never silently ship to (or run in) production: a misconfigured prod deploy
+// crashes loudly at boot instead of running with the gate merely off. (Auth has
+// no dev backdoor: identity is ALWAYS resolved via Firebase, against the local
+// Auth emulator in dev and real tokens in prod.)
+function assertNoBackdoorEnvInProd(): void {
+  if (isNonProdEnv()) return;
+  const armed: string[] = [];
+  if (process.env["COBRAIN_DEV_STUB_ACT"]) armed.push("COBRAIN_DEV_STUB_ACT");
+  if (armed.length === 0) return;
+  throw new Error(
+    `refusing to start: the dev-only act backdoor env is set but this is not a ` +
+      `development environment (NODE_ENV=${JSON.stringify(process.env["NODE_ENV"])}, ` +
+      `set: ${armed.join(", ")}). Unset these vars or set NODE_ENV=development/test.`,
+  );
+}
+
+// Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
+// pass a factory-built client bound to their throwaway DB (cf-1) so they never depend on, or
+// race to bind, the shared singleton's DATABASE_URL.
+export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstance {
+  // SECURITY: fail-fast before constructing anything. A backdoor env set outside
+  // a dev environment is a misconfiguration we refuse to run with.
+  assertNoBackdoorEnvInProd();
+
   const app = Fastify({ logger: true });
 
+  // M2 register wiring (doc option (a), documented in
+  // application/services/query/tools/index.ts): register the 2 write ACTIONS
+  // (F5/F7's surface) plus the 8 REAL apps/api query-tool bodies. We do NOT call
+  // registerAllTools() (which would also register the queries.ts
+  // `stubQueryExecute` query tools); the real bodies own the
+  // `semantic_search`/`query_facts`/... names instead. The gmail-live
+  // `answer_question` tool is RETIRED from the boot path (its keyword-only path
+  // is subsumed by semantic_search + query_facts under the router). Idempotent,
+  // so a second buildServer (tests) does not crash. Every model-visible tool
+  // call routes through @cobrain/tool-bus's dispatchToolCall after this.
+  registerActionTools();
+  registerQueryToolBodies();
+  // M8-3 (agent parity): the disconnect_source tool body, the tool-bus path that
+  // mirrors DELETE /connections/:provider (both call the same disconnectProvider
+  // service). Idempotent (registerToolIfAbsent) so a second buildServer is a no-op.
+  registerToolIfAbsent(disconnectSourceToolBody);
+  // M10 (AC-7, agent parity): the decide_policy tool body, the tool-bus path that
+  // mirrors POST /policies/:id/decision (both call the same decidePolicy service).
+  // Idempotent (registerToolIfAbsent) so a second buildServer is a no-op.
+  registerToolIfAbsent(decidePolicyToolBody);
+
+  // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
+  // model-driven act path writes through the per-workspace advisory-locked
+  // chain (not F6's in-memory default). BOOT-ONLY: this mutates the tool-bus's
+  // process-global ledger port once; never per-request (see setLedgerPort docs).
+  setLedgerPort(createDatabaseLedgerPort(prisma));
+
   // rel-4 / api-2: scope CORS to the web origin instead of the permissive default.
+  // credentials:true is REQUIRED because the SPA sends fetches with
+  // `credentials: 'include'` (so the httpOnly __session cookie rides along for
+  // the one OAuth navigation path). Without it the browser blocks the response
+  // on the preflight (Access-Control-Allow-Credentials must be 'true' when the
+  // request's credentials mode is 'include'). The origin stays scoped to the web
+  // origin (NOT '*'), which is mandatory: a wildcard origin is incompatible with
+  // credentialed requests.
   app.register(cors, {
     origin: process.env["WEB_ORIGIN"] ?? "http://localhost:5173",
+    credentials: true,
   });
+
+  // F1: @fastify/cookie powers the __session cookie set/clear in the auth routes.
+  app.register(cookie);
+
+  // F1: the onRequest auth hook enforces authRequired per route (default true). It runs BEFORE
+  // any route handler, resolves { userId, workspaceId } from the verified Firebase token, and
+  // wraps the request continuation in the tenant ALS context. authRequired:false routes
+  // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
+  app.addHook("onRequest", createAuthHook(prisma));
+
+  // Session establish/clear routes (authRequired:false). Registered directly (they need raw
+  // reply access for cookies), not via the typed defineRoute adapter.
+  registerAuthRoutes(app);
+
+  // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
+  // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
+  registerOAuthRoutes(app, prisma);
 
   registerControllers(app, [
     createHealthRoutes(),
     createWorkspaceRoutes(prisma),
+    // stage/queryable-demo: the authed /query endpoint. Binds workspaceId from
+    // request.auth (SR-1, never the body) and dispatches answer_question through
+    // the tool-bus binding under the ALS context.
+    createQueryRoutes(),
+    // F7: the approval-gate decision endpoint, driving the F5 act path once.
+    // The act port routes PER ACT (gmail-live): a workspace with a REAL connected
+    // Gmail (a non-placeholder refresh token in the vault) drives a REAL send;
+    // a workspace with only the demo placeholder credential uses the dry-run stub
+    // when COBRAIN_DEV_STUB_ACT=1. In production the stub never arms, so this is
+    // always the live connector act port.
+    createProposalsRoutes(prisma, resolveRealOrStubActPort(prisma)),
+    // M5a: the read-only connection-status surface (provider + status only,
+    // no mailbox / display name). M5b deepens it with lastSyncedAt + freshness.
+    // Session-scoped via the ALS tenant context.
+    createConnectionsRoutes(prisma),
+    // M5b: the take-action feed read surface over the M4 read-only Insight rows
+    // (GET /insights), the UI dismissal flag (POST /insights/:id/dismiss), and
+    // the founder-triggered draft-from-insight affordance (POST
+    // /insights/:id/draft) that creates a PENDING proposal the founder approves.
+    createInsightsRoutes(prisma),
+    // M5b: the brain-view read surface (entities / entity detail via the M2
+    // get_entity tool body / summaries). Derived-only, session-scoped.
+    createBrainRoutes(prisma),
+    // M10 (AC-5 / AC-7): the policy/preference learning thread surface. GET
+    // /policies (the confirmation queue + confirmed list) + POST
+    // /policies/:id/decision (confirm/edit/reject a derived draft -> authoritative
+    // version, which is what lookup_policy then answers). Session-scoped; mirrored
+    // by the decide_policy tool-bus path (agent parity).
+    createPoliciesRoutes(prisma),
   ]);
 
   return app;
@@ -38,7 +170,7 @@ function registerShutdown(app: FastifyInstance): void {
     app.log.info(`Received ${signal}, shutting down gracefully...`);
     try {
       await app.close();
-      await prisma.$disconnect();
+      await defaultPrisma.$disconnect();
       app.log.info("Shutdown complete (Fastify closed, Prisma disconnected).");
       process.exit(0);
     } catch (err) {
@@ -63,7 +195,7 @@ async function start(): Promise<void> {
   // misconfigured DB into a clear boot-time error + non-zero exit, instead of a late opaque
   // 500 on the first query. /health stays DB-free, so it remains a pure liveness check.
   try {
-    await prisma.$connect();
+    await defaultPrisma.$connect();
   } catch (err) {
     app.log.error(
       err,
@@ -76,18 +208,33 @@ async function start(): Promise<void> {
   await app.listen({ port, host: "0.0.0.0" });
 }
 
-// rel-1: crash loudly and non-zero on programmer errors rather than limping along.
-process.on("unhandledRejection", (reason) => {
-  console.error("Unhandled promise rejection:", reason);
-  process.exit(1);
-});
-process.on("uncaughtException", (err) => {
-  console.error("Uncaught exception:", err);
-  process.exit(1);
-});
+// Only bootstrap (install global crash handlers + listen) when this module is the process
+// entrypoint. Importing buildServer for tests (e.g. the cross-workspace integration suite)
+// must NOT auto-start a listener or install process-exit handlers.
+function isMainModule(): boolean {
+  const entry = process.argv[1];
+  if (!entry) return false;
+  try {
+    return import.meta.url === new URL(`file://${entry}`).href;
+  } catch {
+    return false;
+  }
+}
 
-// rel-1: guard the whole bootstrap so any thrown error is logged and exits non-zero.
-start().catch((err) => {
-  console.error("Failed to start CoBrain API:", err);
-  process.exit(1);
-});
+if (isMainModule()) {
+  // rel-1: crash loudly and non-zero on programmer errors rather than limping along.
+  process.on("unhandledRejection", (reason) => {
+    console.error("Unhandled promise rejection:", reason);
+    process.exit(1);
+  });
+  process.on("uncaughtException", (err) => {
+    console.error("Uncaught exception:", err);
+    process.exit(1);
+  });
+
+  // rel-1: guard the whole bootstrap so any thrown error is logged and exits non-zero.
+  start().catch((err) => {
+    console.error("Failed to start CoBrain API:", err);
+    process.exit(1);
+  });
+}

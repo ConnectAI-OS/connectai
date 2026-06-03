@@ -1,0 +1,362 @@
+// Idempotent DEMO seed for the CoBrain queryable demo (stage/queryable-demo).
+//
+// SEPARATE from the lean seed.ts (which stays minimal: workspace + owner +
+// connector catalog). This seed adds REAL grounding so the /query path has
+// facts to answer over, plus a connected-looking provider account and a PENDING
+// proposal so the approve -> ledger e2e has a target.
+//
+// What it creates for the seeded workspace `wsp_seed_default`:
+//   - 7 BrainFact rows (APPROVED, bi-temporal, derived `statement` + a
+//     `{provider, externalId, permalink}` breadcrumb) telling a small coherent
+//     company story. Statements are DERIVED text (allowed, database.md sec 3);
+//     no raw bodies, no participant emails (first-name / opaque handle only).
+//   - A brain Connection (google_calendar) the proposal targets.
+//   - A READY ProviderConnection + ProviderAccount (GMAIL) + a Credential whose
+//     plaintext is best-effort written to the vault under `cred_<id>` so the
+//     account "looks" connected (refresh-token-only shape).
+//   - One Insight + one PENDING ProposedAction (actionType
+//     `create_or_update_calendar_event`) drafting a calendar event, so the
+//     approval -> EXECUTED -> ledger e2e has a concrete proposal id.
+//
+// Idempotent: stable ids + upserts everywhere. Re-runnable after the lean seed.
+//
+// No em dashes (CLAUDE.md).
+
+import {
+  PrismaClient,
+  BrainFactKind,
+  BrainStatus,
+  ConnectionStatus,
+  ConnectorMechanism,
+  CredentialType,
+  ExternalProvider,
+  ProviderAccountKind,
+  ProposedActionState,
+  TosRisk,
+} from '../src/generated/prisma/index.js'
+
+const prisma = new PrismaClient()
+
+const WORKSPACE_ID = 'wsp_seed_default'
+
+// Stable demo ids so every re-run upserts the same rows.
+const CALENDAR_CONNECTOR_KEY = 'google_calendar'
+const BRAIN_CONNECTION_ID = 'con_demo_calendar'
+const PROVIDER_CONNECTION_ID = 'pcn_demo_gmail'
+const PROVIDER_ACCOUNT_ID = 'pac_demo_gmail'
+const CREDENTIAL_LABEL = 'gmail_oauth'
+const INSIGHT_ID = 'ins_demo_board_prep'
+const PROPOSAL_ID = 'pra_demo_board_prep'
+
+// A fixed transaction-time floor for the bi-temporal columns so re-runs are stable.
+const VALID_FROM = new Date('2026-05-01T00:00:00.000Z')
+
+// The little company story. Each fact is a DERIVED statement (never a raw body)
+// plus a plausible gmail/calendar breadcrumb.
+const DEMO_FACTS: ReadonlyArray<{
+  id: string
+  factKey: string
+  kind: BrainFactKind
+  statement: string
+  confidence: number
+  breadcrumb: { provider: string; externalId: string; permalink: string }
+}> = [
+  {
+    id: 'fct_demo_board_meeting',
+    factKey: 'q3_board_meeting',
+    kind: BrainFactKind.DECISION,
+    statement: 'The Q3 board meeting is scheduled for 2026-07-15 at 10:00am.',
+    confidence: 0.96,
+    breadcrumb: {
+      provider: 'google_calendar',
+      externalId: 'evt_q3board_0715',
+      permalink: 'https://calendar.google.com/event?eid=evt_q3board_0715',
+    },
+  },
+  {
+    id: 'fct_demo_acme_contract',
+    factKey: 'acme_contract',
+    kind: BrainFactKind.CONTEXT,
+    statement: 'Acme Corp signed a $42,000 annual contract on 2026-05-20.',
+    confidence: 0.94,
+    breadcrumb: {
+      provider: 'gmail',
+      externalId: 'msg_acme_contract_0520',
+      permalink: 'https://mail.google.com/mail/u/0/#all/msg_acme_contract_0520',
+    },
+  },
+  {
+    id: 'fct_demo_refund_policy',
+    factKey: 'refund_policy',
+    kind: BrainFactKind.POLICY,
+    statement: 'The refund policy allows returns within 30 days of purchase.',
+    confidence: 0.98,
+    breadcrumb: {
+      provider: 'gmail',
+      externalId: 'msg_refund_policy_def',
+      permalink: 'https://mail.google.com/mail/u/0/#all/msg_refund_policy_def',
+    },
+  },
+  {
+    id: 'fct_demo_acme_contact',
+    factKey: 'acme_primary_contact',
+    kind: BrainFactKind.CONTEXT,
+    statement: 'Maria is the primary contact at Acme Corp.',
+    confidence: 0.9,
+    breadcrumb: {
+      provider: 'gmail',
+      externalId: 'msg_acme_intro_0418',
+      permalink: 'https://mail.google.com/mail/u/0/#all/msg_acme_intro_0418',
+    },
+  },
+  {
+    id: 'fct_demo_renewal',
+    factKey: 'acme_renewal_window',
+    kind: BrainFactKind.CONTEXT,
+    statement: 'The Acme Corp contract is up for renewal on 2027-05-20.',
+    confidence: 0.88,
+    breadcrumb: {
+      provider: 'google_calendar',
+      externalId: 'evt_acme_renewal_2027',
+      permalink: 'https://calendar.google.com/event?eid=evt_acme_renewal_2027',
+    },
+  },
+  {
+    id: 'fct_demo_support_sla',
+    factKey: 'support_sla',
+    kind: BrainFactKind.POLICY,
+    statement: 'Support requests are answered within one business day.',
+    confidence: 0.93,
+    breadcrumb: {
+      provider: 'gmail',
+      externalId: 'msg_support_sla_def',
+      permalink: 'https://mail.google.com/mail/u/0/#all/msg_support_sla_def',
+    },
+  },
+  {
+    id: 'fct_demo_pricing_pref',
+    factKey: 'pricing_preference',
+    kind: BrainFactKind.PREFERENCE,
+    statement: 'The team prefers annual contracts over monthly billing for new deals.',
+    confidence: 0.85,
+    breadcrumb: {
+      provider: 'gmail',
+      externalId: 'msg_pricing_pref_def',
+      permalink: 'https://mail.google.com/mail/u/0/#all/msg_pricing_pref_def',
+    },
+  },
+]
+
+async function seedFacts(): Promise<number> {
+  for (const fact of DEMO_FACTS) {
+    await prisma.brainFact.upsert({
+      where: { id: fact.id },
+      update: {
+        statement: fact.statement,
+        confidence: fact.confidence,
+        status: BrainStatus.APPROVED,
+        breadcrumb: fact.breadcrumb,
+      },
+      create: {
+        id: fact.id,
+        workspaceId: WORKSPACE_ID,
+        factKey: fact.factKey,
+        kind: fact.kind,
+        statement: fact.statement,
+        confidence: fact.confidence,
+        validFrom: VALID_FROM,
+        validTo: null,
+        status: BrainStatus.APPROVED,
+        breadcrumb: fact.breadcrumb,
+      },
+    })
+  }
+  return DEMO_FACTS.length
+}
+
+async function seedConnectedAccount(): Promise<void> {
+  // A Credential metadata row + best-effort vault write so the account "looks"
+  // connected. The plaintext is a refresh-token-only shape. The vault write is
+  // best-effort: when Infisical soft-failed in dev:stack, the metadata row alone
+  // is enough for the demo (no act actually dials Google; the act is dev-stubbed).
+  const credential = await prisma.credential.upsert({
+    where: { workspaceId_label: { workspaceId: WORKSPACE_ID, label: CREDENTIAL_LABEL } },
+    update: { type: CredentialType.GMAIL_OAUTH },
+    create: { workspaceId: WORKSPACE_ID, label: CREDENTIAL_LABEL, type: CredentialType.GMAIL_OAUTH },
+    select: { id: true },
+  })
+
+  try {
+    // Lazy import so a missing/soft-failed vault never blocks fact + proposal seeding.
+    const { saveCredential } = await import('@cobrain/vault')
+    await saveCredential(WORKSPACE_ID, CREDENTIAL_LABEL, CredentialType.GMAIL_OAUTH, {
+      provider: 'GMAIL',
+      refreshToken: 'demo-refresh-token-not-real',
+      emailAddress: 'owner@cobrain.local',
+      scopes: ['https://www.googleapis.com/auth/gmail.send'],
+    })
+    console.log('    vault: wrote cred_' + credential.id + ' (refresh-token-only demo shape)')
+  } catch (e) {
+    console.log(
+      '    vault: skipped live write (metadata row cred_' +
+        credential.id +
+        ' is sufficient for the demo): ' +
+        (e instanceof Error ? e.message : String(e)),
+    )
+  }
+
+  const providerConnection = await prisma.providerConnection.upsert({
+    where: { workspaceId_provider: { workspaceId: WORKSPACE_ID, provider: ExternalProvider.GMAIL } },
+    update: { status: ConnectionStatus.READY, credentialId: credential.id },
+    create: {
+      id: PROVIDER_CONNECTION_ID,
+      workspaceId: WORKSPACE_ID,
+      provider: ExternalProvider.GMAIL,
+      status: ConnectionStatus.READY,
+      accountLabel: 'Gmail (demo)',
+      credentialId: credential.id,
+    },
+    select: { id: true },
+  })
+
+  await prisma.providerAccount.upsert({
+    where: {
+      connectionId_kind_externalAccountId: {
+        connectionId: providerConnection.id,
+        kind: ProviderAccountKind.GMAIL_MAILBOX,
+        externalAccountId: 'owner@cobrain.local',
+      },
+    },
+    update: { status: ConnectionStatus.READY, credentialId: credential.id },
+    create: {
+      id: PROVIDER_ACCOUNT_ID,
+      workspaceId: WORKSPACE_ID,
+      connectionId: providerConnection.id,
+      credentialId: credential.id,
+      provider: ExternalProvider.GMAIL,
+      kind: ProviderAccountKind.GMAIL_MAILBOX,
+      status: ConnectionStatus.READY,
+      externalAccountId: 'owner@cobrain.local',
+      displayName: 'Gmail - owner@cobrain.local',
+    },
+  })
+}
+
+async function seedProposal(): Promise<void> {
+  // A brain-side Connection (google_calendar) the proposal targets. The
+  // connector-act-port resolves this connection's connector type, then a READY
+  // provider account. In dev the act is stubbed (see the dev-stub act port), so
+  // no real Calendar API call is made.
+  const calendarConnector = await prisma.connectorType.findUnique({
+    where: { key: CALENDAR_CONNECTOR_KEY },
+    select: { id: true },
+  })
+  if (!calendarConnector) {
+    throw new Error(
+      'Missing connectorType ' +
+        CALENDAR_CONNECTOR_KEY +
+        '. Run the lean seed (npm run db:seed) before the demo seed.',
+    )
+  }
+
+  await prisma.connection.upsert({
+    where: { id: BRAIN_CONNECTION_ID },
+    update: { status: ConnectionStatus.READY },
+    create: {
+      id: BRAIN_CONNECTION_ID,
+      workspaceId: WORKSPACE_ID,
+      connectorTypeId: calendarConnector.id,
+      status: ConnectionStatus.READY,
+      config: {},
+    },
+  })
+
+  await prisma.insight.upsert({
+    where: { id: INSIGHT_ID },
+    update: {},
+    create: {
+      id: INSIGHT_ID,
+      workspaceId: WORKSPACE_ID,
+      observation: 'The Q3 board meeting on 2026-07-15 has no prep block scheduled.',
+      rationale: 'Board meetings benefit from a dedicated prep session the day before.',
+      confidence: 0.82,
+      insightType: 'SCHEDULING_GAP',
+    },
+  })
+
+  // The PENDING proposal. actionType MUST be a registered tool name with a
+  // persistence redactor (create_or_update_calendar_event) so resume.ts can
+  // redact the payload fail-closed before the ledger write. draftPayload matches
+  // that tool's input schema.
+  await prisma.proposedAction.upsert({
+    where: { id: PROPOSAL_ID },
+    // Reset to PENDING on re-run so the approve e2e is repeatable.
+    update: {
+      state: ProposedActionState.PENDING,
+      approvedByUserId: null,
+      decidedAt: null,
+      executedAt: null,
+      actionLedgerEntryId: null,
+    },
+    create: {
+      id: PROPOSAL_ID,
+      insightId: INSIGHT_ID,
+      workspaceId: WORKSPACE_ID,
+      connectionId: BRAIN_CONNECTION_ID,
+      actionType: 'create_or_update_calendar_event',
+      state: ProposedActionState.PENDING,
+      draftPayload: {
+        operation: 'CREATE',
+        title: 'Q3 board meeting prep',
+        startTime: '2026-07-14T15:00:00.000Z',
+        endTime: '2026-07-14T16:00:00.000Z',
+        description: 'Prep block ahead of the Q3 board meeting.',
+      },
+    },
+  })
+}
+
+async function main(): Promise<void> {
+  // Ensure the launch connector catalog + workspace exist (lean seed). The demo
+  // seed assumes the lean seed has run; we re-assert the workspace defensively.
+  await prisma.workspace.upsert({
+    where: { id: WORKSPACE_ID },
+    update: {},
+    create: { id: WORKSPACE_ID, name: 'CoBrain Dev Workspace' },
+  })
+
+  // Defensively ensure the calendar connector exists (the lean seed creates it).
+  await prisma.connectorType.upsert({
+    where: { key: CALENDAR_CONNECTOR_KEY },
+    update: {},
+    create: {
+      key: CALENDAR_CONNECTOR_KEY,
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['calendar_event'], act: ['create_calendar_event', 'update_calendar_event'] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Google Calendar',
+    },
+  })
+
+  const factCount = await seedFacts()
+  await seedConnectedAccount()
+  await seedProposal()
+
+  console.log('Demo seed complete:', {
+    workspace: WORKSPACE_ID,
+    facts: factCount,
+    proposalId: PROPOSAL_ID,
+    providerAccount: PROVIDER_ACCOUNT_ID,
+    brainConnection: BRAIN_CONNECTION_ID,
+  })
+}
+
+main()
+  .then(async () => {
+    await prisma.$disconnect()
+  })
+  .catch(async (err) => {
+    console.error(err)
+    await prisma.$disconnect()
+    process.exit(1)
+  })

@@ -600,7 +600,19 @@ ALTER TABLE "EntityEdge" ADD CONSTRAINT "EntityEdge_toEntityId_fkey" FOREIGN KEY
 -- index scans.)
 -- ============================================================================
 
--- Dense-retrieval HNSW index over the 1536-dim embedding (cosine distance).
+-- Dense-retrieval HNSW index over the embedding (cosine distance). The column dim is later
+-- migrated 1536 -> 1024 by migrations/20260602120000_embedding_dim_1024 (D5, M1), which drops
+-- this index before the ALTER; the live re-assertion at the new dim is in
+-- prisma/manual-indexes.sql.
+--
+-- NOTE (FIX-11): the partial UNIQUE indexes that enforce the bi-temporal "one open
+-- row per key" invariant (brainfact_one_open_interval_per_key, and
+-- derivedentity_one_current_per_key) live ONLY in prisma/manual-indexes.sql (the
+-- runtime source of truth reasserted by db:migrate), NOT here and NOT in any Prisma
+-- migration. Prisma cannot model a partial index, and baking one into a generated
+-- migration re-introduces the spurious-DROP churn (migrate dev re-emits a DROP). Do
+-- NOT add those partial unique indexes to a Prisma migration: add/maintain them in
+-- manual-indexes.sql.
 CREATE INDEX "embedding_vector_hnsw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops);
 
 -- Keyword / BM25-style full-text GIN index over derived chunk text (hybrid retrieval, ADR-6).

@@ -24,6 +24,15 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 
 The repo is a Turborepo + npm-workspaces monorepo: `apps/api` (Fastify REST API), `apps/web` (Vite + React SPA), and `packages/database` (Prisma + pgvector brain schema). One command boots the whole local stack in Docker.
 
+**Local inference uses Ollama by default.** The F3 inference chokepoint (`@cobrain/inference`) routes every model call. In local dev the env default `COBRAIN_INFERENCE_PROVIDER=ollama` points it at a local `ollama serve` (`OLLAMA_BASE_URL=http://localhost:11434`, `OLLAMA_MODEL=qwen3.5:latest`) so the brain runs with **no Anthropic key**. Start Ollama separately (`ollama serve` + `ollama pull qwen3.5:latest`); `dev:stack` runs a non-fatal reachability check and warns (without aborting) if it is down. The production path is `COBRAIN_INFERENCE_PROVIDER=anthropic`, which is Anthropic-direct and requires `ANTHROPIC_API_KEY`.
+
+Smoke-test the chokepoint against the local model end to end:
+
+```bash
+COBRAIN_INFERENCE_PROVIDER=ollama OLLAMA_BASE_URL=http://localhost:11434 OLLAMA_MODEL=qwen3.5:latest \
+  npm run dev:inference-smoke
+```
+
 ### Prerequisites
 
 - **Docker** (29+). The `dev:stack` runs Postgres, Redis, and Infisical as containers.

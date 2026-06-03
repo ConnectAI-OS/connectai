@@ -1,0 +1,47 @@
+// Query controller (M2). POST /query -> routeAndAnswer.
+//
+// workspaceId is bound from the verified session (the auth hook stashed it on
+// the ApiRequest, SR-1), NEVER from the request body. The body carries only
+// { question }. The controller builds the AppContext from the request and calls
+// the query ROUTER (routeAndAnswer), which classifies intent, dispatches the
+// chosen tool(s) through the tool-bus binding under the ALS context, composes a
+// grounded answer (or a typed decline), and stamps freshness + coverage. The
+// controller maps the routed result (answer or decline) to the extended
+// QueryDataSchema.
+
+import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import { toAppContext } from "../transport/context.js";
+import { appErr } from "../transport/result.js";
+import { routeAndAnswer } from "../application/services/query/router.js";
+import type { PostQuerySchema } from "../openapi/registry.js";
+
+export function createQueryController() {
+  return {
+    async answerQuestion(
+      req: ApiRequest<PostQuerySchema>,
+    ): Promise<ApiResponse<PostQuerySchema>> {
+      const ctx = toAppContext(req);
+
+      const result = await routeAndAnswer(ctx, req.body.question);
+      if (!result.ok) {
+        return appErr(result.error);
+      }
+
+      const r = result.data;
+      return {
+        ok: true,
+        data: {
+          answer: r.answer,
+          citations: r.citations.map((c) => ({
+            statement: c.statement,
+            breadcrumb: c.breadcrumb,
+          })),
+          freshness: r.freshness,
+          coverage: r.coverage,
+          declined: r.declined,
+          ...(r.declined ? { reason: r.reason } : {}),
+        },
+      };
+    },
+  };
+}
