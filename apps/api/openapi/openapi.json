@@ -306,6 +306,40 @@
           "connections"
         ]
       },
+      "Disconnect": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "GMAIL",
+              "GOOGLE_CALENDAR"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "NOT_CONNECTED"
+            ]
+          },
+          "credentialDropped": {
+            "type": "boolean"
+          },
+          "tokenRevoked": {
+            "type": "boolean"
+          },
+          "brainKept": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "credentialDropped",
+          "tokenRevoked",
+          "brainKept"
+        ]
+      },
       "Insights": {
         "type": "object",
         "properties": {
@@ -1047,6 +1081,81 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/{provider}": {
+      "delete": {
+        "operationId": "disconnectConnection",
+        "tags": [
+          "connections"
+        ],
+        "summary": "Disconnect a source (drop the credential, revoke the token, keep the derived brain)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "GMAIL",
+                "GOOGLE_CALENDAR"
+              ]
+            },
+            "required": true,
+            "name": "provider",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The source was disconnected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/Disconnect"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such connection in this workspace",
             "content": {
               "application/json": {
                 "schema": {

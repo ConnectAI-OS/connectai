@@ -15,6 +15,7 @@ import {
 import type { PrismaClient } from "@cobrain/database";
 import {
   registerActionTools,
+  registerToolIfAbsent,
   setLedgerPort,
 } from "@cobrain/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
@@ -29,6 +30,7 @@ import { createInsightsRoutes } from "./routes/insights.js";
 import { createBrainRoutes } from "./routes/brain.js";
 import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
 import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
+import { disconnectSourceToolBody } from "./application/services/connections/disconnect-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
@@ -74,6 +76,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // call routes through @cobrain/tool-bus's dispatchToolCall after this.
   registerActionTools();
   registerQueryToolBodies();
+  // M8-3 (agent parity): the disconnect_source tool body, the tool-bus path that
+  // mirrors DELETE /connections/:provider (both call the same disconnectProvider
+  // service). Idempotent (registerToolIfAbsent) so a second buildServer is a no-op.
+  registerToolIfAbsent(disconnectSourceToolBody);
 
   // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
   // model-driven act path writes through the per-workspace advisory-locked

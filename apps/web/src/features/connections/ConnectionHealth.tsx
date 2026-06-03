@@ -17,6 +17,7 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useState } from "react";
 import Stack from "@mui/material/Stack";
 import Box from "@mui/material/Box";
 import Chip from "@mui/material/Chip";
@@ -24,6 +25,7 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 
 import { apiBaseUrl } from "@/services/api";
+import { disconnectConnection } from "@/services/generated/api-client";
 import { freshnessLabel, type ConnectionRow } from "@/hooks/useFreshness";
 import { palette } from "@/theme";
 
@@ -59,16 +61,41 @@ export function healthPill(row: ConnectionRow): PillSpec {
   return { label: "Not connected", color: palette.text.tertiary, bg: palette.bg.elevated };
 }
 
-export default function ConnectionHealth({ row }: { row: ConnectionRow }) {
+export default function ConnectionHealth({
+  row,
+  onDisconnected,
+}: {
+  row: ConnectionRow;
+  // Called after a successful disconnect so the page can refetch the status.
+  onDisconnected?: () => void;
+}) {
   const pill = healthPill(row);
   const slug = SLUG_BY_PROVIDER[row.provider] ?? row.provider.toLowerCase();
   const needsReconnect = row.status === "ACTION_REQUIRED" || row.freshness === "stale";
   const isReady = row.status === "READY" && !needsReconnect;
+  // Disconnect is offered for any source that is not already NOT_CONNECTED
+  // (connected, connecting, or stale): the owner can always clear a source.
+  const canDisconnect = row.status !== "NOT_CONNECTED";
+
+  const [disconnecting, setDisconnecting] = useState(false);
 
   const reconnect = () => {
     // The same top-level GET navigation the connect uses (carries the __session
     // cookie). UI/agent parity: this is the F4 authorize route the loop drives.
     window.location.assign(authorizeUrl(slug));
+  };
+
+  const disconnect = async () => {
+    // UI/agent parity: DELETE /connections/:provider, the same capability the
+    // disconnect_source tool-bus path drives. Drops the credential + revokes the
+    // token server-side; the derived brain is kept by default.
+    setDisconnecting(true);
+    try {
+      await disconnectConnection({ provider: row.provider });
+      onDisconnected?.();
+    } finally {
+      setDisconnecting(false);
+    }
   };
 
   return (
@@ -110,6 +137,18 @@ export default function ConnectionHealth({ row }: { row: ConnectionRow }) {
           data-testid={`reconnect-${slug}`}
         >
           Reconnect
+        </Button>
+      ) : null}
+      {canDisconnect ? (
+        <Button
+          variant="text"
+          size="small"
+          color="error"
+          onClick={disconnect}
+          disabled={disconnecting}
+          data-testid={`disconnect-${slug}`}
+        >
+          {disconnecting ? "Disconnecting..." : "Disconnect"}
         </Button>
       ) : null}
     </Stack>

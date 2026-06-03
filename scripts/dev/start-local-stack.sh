@@ -26,6 +26,20 @@ set -euo pipefail
 # There are no START_* opt-out flags: every component always starts. Press
 # Ctrl+C (or SIGTERM) and the EXIT trap removes the three containers and kills
 # the api/web dev servers.
+#
+# DEMO SEED (M8-4, opt-in, DEFAULT OFF): the lean seed (workspace + owner +
+# connector catalog + emulator user) ALWAYS runs. The DEMO seed (a placeholder
+# GMAIL connection + demo BrainFacts + a pending ProposedAction in
+# wsp_seed_default) is OPT-IN behind COBRAIN_SEED_DEMO=1. It is off by default so
+# a real in-browser connect on the default workspace starts PRISTINE: a real
+# Gmail connect is not shadowed by a placeholder connection, and a real /query is
+# not polluted by demo facts. Enable it only for the demo / the M5b founder-loop
+# e2e:
+#
+#   COBRAIN_SEED_DEMO=1 npm run dev:stack
+#
+# (The founder-loop + functional e2e scripts run `db:seed:demo` explicitly, so
+# they get their fixtures regardless of this toggle.)
 # ===========================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -441,8 +455,14 @@ run_database() {
   npm run db:migrate -w @cobrain/database
   echo "==> Seeding database (lean seed)"
   npm run db:seed -w @cobrain/database
-  echo "==> Seeding database (demo seed: brain facts + connected account + pending proposal)"
-  npm run db:seed:demo -w @cobrain/database
+  # M8-4: the demo seed is OPT-IN (default off) so the default workspace starts
+  # pristine for a real connect. Enable with COBRAIN_SEED_DEMO=1.
+  if [[ "${COBRAIN_SEED_DEMO:-0}" == "1" ]]; then
+    echo "==> Seeding database (demo seed: brain facts + connected account + pending proposal) [COBRAIN_SEED_DEMO=1]"
+    npm run db:seed:demo -w @cobrain/database
+  else
+    echo "==> Skipping demo seed (default; set COBRAIN_SEED_DEMO=1 to enable). Default workspace starts pristine."
+  fi
 }
 
 # ---------------------------------------------------------------------------
