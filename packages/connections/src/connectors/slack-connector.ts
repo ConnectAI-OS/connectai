@@ -69,7 +69,7 @@ export interface SlackClient {
 // raw -> derived. The ONLY code that sees raw message text; its output is the only thing that reaches
 // a LakeRecord. The default never echoes raw text, so even before a real synthesizer is wired the
 // boundary stays body-free. The live ingest path injects the local-model synthesizer.
-export type SlackSynthesize = (input: { text: string }) => string;
+export type SlackSynthesize = (input: { text: string }) => string | Promise<string>;
 const defaultSynthesize: SlackSynthesize = () =>
   "Slack chat thread (derived summary pending; synthesizer not wired).";
 
@@ -134,7 +134,7 @@ export class SlackConnector implements Connector {
     for (const thread of listed.data.items) {
       // SYNTHESIZE-AND-DISCARD: rawText (the joined message bodies) lives only inside this iteration;
       // it is passed to the synthesizer and goes out of scope. It is NEVER placed on the LakeRecord.
-      const derived = synthesize({ text: thread.rawText });
+      const derived = await synthesize({ text: thread.rawText });
       // The Slack user ids feed the one-way hash here, then are dropped. When a resolver is wired it
       // maps ids to stable handles first; either way only the single sha256 digest survives.
       const handles = resolveParticipants

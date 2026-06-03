@@ -24,6 +24,7 @@ import {
 import { dispatchLLMCall, embed as inferenceEmbed } from "@cobrain/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
+import { makeOllamaTextSynthesize } from "../../../api/src/application/services/ingest/text-synthesize.js";
 import type {
   IngestDispatch,
   IngestEmbed,
@@ -130,15 +131,20 @@ async function resolveGmailProviderAccount(
 // this map: they keep the existing Google path below unchanged. Adding a connector here makes a READY
 // connection of that type sync through the same generic loop. The factory wraps each build result's
 // per-connector field (granola/slack/notion) into a uniform { connector }.
+type ConnectorBuildArgs = {
+  workspaceId: string;
+  providerAccountId: string;
+  // The injected raw->derived synthesizer (the local-model summarizer). The connector runs it inside
+  // read() then discards the raw, so only derived text reaches the LakeRecord.
+  synthesize: (input: { text: string }) => Promise<string>;
+};
+
 const CONNECTOR_BINDINGS: Record<
   string,
   {
     provider: "GRANOLA" | "SLACK" | "NOTION";
     readKind: ReadQuery["kind"];
-    build: (a: {
-      workspaceId: string;
-      providerAccountId: string;
-    }) => Promise<AppResult<{ connector: Connector }>>;
+    build: (a: ConnectorBuildArgs) => Promise<AppResult<{ connector: Connector }>>;
   }
 > = {
   granola: {
@@ -225,9 +231,13 @@ export async function buildLiveSyncEffects(args: {
   if (binding) {
     const accountId = await resolveProviderAccountId(prisma, workspaceId, binding.provider);
     if (!accountId.ok) return accountId;
+    // The local-model raw->derived summarizer (same chokepoint as Gmail), injected into the connector
+    // so read() returns real derived CONTENT, not the body-free default placeholder.
+    const synthesize = makeOllamaTextSynthesize({ workspaceId, dispatch: liveDispatch });
     const built = await binding.build({
       workspaceId,
       providerAccountId: accountId.data,
+      synthesize,
     });
     if (!built.ok) return built;
     const connector = built.data.connector;

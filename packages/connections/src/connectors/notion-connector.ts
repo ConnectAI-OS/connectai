@@ -71,7 +71,7 @@ export interface NotionClient {
 // raw -> derived. The ONLY code that sees raw page text; its output is the only thing that reaches a
 // LakeRecord. The default never echoes raw text, so even before a real synthesizer is wired the
 // boundary stays body-free. The live ingest path injects the local-model synthesizer.
-export type NotionSynthesize = (input: { text: string }) => string;
+export type NotionSynthesize = (input: { text: string }) => string | Promise<string>;
 const defaultSynthesize: NotionSynthesize = () =>
   "Notion page (derived summary pending; synthesizer not wired).";
 
@@ -139,7 +139,7 @@ export class NotionConnector implements Connector {
       // SYNTHESIZE-AND-DISCARD: rawText (block tree + title + property text) lives only inside this
       // iteration; it is passed to the synthesizer and goes out of scope. It is NEVER placed on the
       // LakeRecord.
-      const derived = synthesize({ text: page.rawText });
+      const derived = await synthesize({ text: page.rawText });
       // The actor user ids feed the one-way hash here, then are dropped. When a resolver is wired it
       // maps ids to stable handles first; either way only the SINGLE sha256 digest survives. Ids only,
       // never names, never emails (NOTION_CONNECTOR.md section 5).

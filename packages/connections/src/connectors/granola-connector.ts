@@ -56,7 +56,7 @@ export interface GranolaClient {
 // raw -> derived. The ONLY code that sees raw transcript / summary text; its output is the only thing
 // that reaches a LakeRecord. The default never echoes raw text, so even before a real synthesizer is
 // wired the boundary stays body-free. The live ingest path injects the local-model synthesizer.
-export type GranolaSynthesize = (input: { text: string }) => string;
+export type GranolaSynthesize = (input: { text: string }) => string | Promise<string>;
 const defaultSynthesize: GranolaSynthesize = () =>
   "Granola meeting transcript (derived summary pending; synthesizer not wired).";
 
@@ -107,7 +107,7 @@ export class GranolaConnector implements Connector {
     for (const note of listed.data.items) {
       // SYNTHESIZE-AND-DISCARD: rawText (transcript + summary) lives only inside this iteration; it is
       // passed to the synthesizer and goes out of scope. It is NEVER placed on the LakeRecord.
-      const derived = synthesize({ text: note.rawText });
+      const derived = await synthesize({ text: note.rawText });
       // The speaker handles feed the one-way hash here, then are dropped. Granola's own diarization is
       // consumed, never re-derived (engineering ED-4).
       const participantsHash = hashParticipants(note.participantHandles);
