@@ -19,7 +19,7 @@
  */
 
 import { useState, type FormEvent } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Link as RouterLink, Navigate, useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
@@ -27,11 +27,13 @@ import TextField from "@mui/material/TextField";
 import Button from "@mui/material/Button";
 import Alert from "@mui/material/Alert";
 import Stack from "@mui/material/Stack";
+import Link from "@mui/material/Link";
 
 import Divider from "@mui/material/Divider";
 import { GoogleIcon } from "@/components/icons/GoogleIcon";
 
 import { useAuth } from "@/context/AuthContext";
+import { firebaseAuthMessage } from "@/features/auth/authErrors";
 import { palette } from "@/theme";
 
 const DEV_OWNER_EMAIL =
@@ -63,11 +65,9 @@ export default function LoginPage() {
       await signIn(e, p);
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Sign-in failed. Check the emulator is running and try again.",
-      );
+      // null means stay silent (the shared map swallows e.g. dismissed popups).
+      const message = firebaseAuthMessage(err);
+      if (message) setError(message);
     } finally {
       setBusy(false);
     }
@@ -78,19 +78,11 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signInWithGoogle();
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (err) {
-      // The user dismissing the popup is not an error worth showing.
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code: unknown }).code)
-          : "";
-      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-        return;
-      }
-      setError(
-        err instanceof Error ? err.message : "Google sign-in failed. Please try again.",
-      );
+      // null means stay silent (the shared map swallows e.g. dismissed popups).
+      const message = firebaseAuthMessage(err);
+      if (message) setError(message);
     } finally {
       setBusy(false);
     }
@@ -176,6 +168,16 @@ export default function LoginPage() {
             </Button>
           </Stack>
         </form>
+
+        <Typography
+          variant="body2"
+          sx={{ color: palette.text.tertiary, mt: 3, textAlign: "center" }}
+        >
+          Need an account?{" "}
+          <Link component={RouterLink} to="/signup">
+            Sign up
+          </Link>
+        </Typography>
 
         {IS_EMULATOR ? (
           <>
