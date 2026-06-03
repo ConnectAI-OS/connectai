@@ -28,9 +28,11 @@ import { createProposalsRoutes } from "./routes/proposals.js";
 import { createConnectionsRoutes } from "./routes/connections.js";
 import { createInsightsRoutes } from "./routes/insights.js";
 import { createBrainRoutes } from "./routes/brain.js";
+import { createPoliciesRoutes } from "./routes/policies.js";
 import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
 import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
 import { disconnectSourceToolBody } from "./application/services/connections/disconnect-tool.js";
+import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 
@@ -80,6 +82,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // mirrors DELETE /connections/:provider (both call the same disconnectProvider
   // service). Idempotent (registerToolIfAbsent) so a second buildServer is a no-op.
   registerToolIfAbsent(disconnectSourceToolBody);
+  // M10 (AC-7, agent parity): the decide_policy tool body, the tool-bus path that
+  // mirrors POST /policies/:id/decision (both call the same decidePolicy service).
+  // Idempotent (registerToolIfAbsent) so a second buildServer is a no-op.
+  registerToolIfAbsent(decidePolicyToolBody);
 
   // F7: bind the real hashed ActionLedgerEntry writer into the tool bus so the
   // model-driven act path writes through the per-workspace advisory-locked
@@ -143,6 +149,12 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // M5b: the brain-view read surface (entities / entity detail via the M2
     // get_entity tool body / summaries). Derived-only, session-scoped.
     createBrainRoutes(prisma),
+    // M10 (AC-5 / AC-7): the policy/preference learning thread surface. GET
+    // /policies (the confirmation queue + confirmed list) + POST
+    // /policies/:id/decision (confirm/edit/reject a derived draft -> authoritative
+    // version, which is what lookup_policy then answers). Session-scoped; mirrored
+    // by the decide_policy tool-bus path (agent parity).
+    createPoliciesRoutes(prisma),
   ]);
 
   return app;

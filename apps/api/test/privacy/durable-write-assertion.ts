@@ -212,6 +212,40 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
   //    are scanned for an email too (the dedupeKey folds the breadcrumb externalId, which is allowed,
   //    but never an address).
   await assertNoForbiddenInsightFields(args);
+
+  // 10. ProceduralRecord.title / statement (M10 durable derived text). The policy
+  //     store is DERIVED-only: the title + statement are derived/owner wording,
+  //     stripEmails-guarded; no raw policy body / subject / name / address may
+  //     appear. procedureKey is a hash of the derived title (an email there is a
+  //     violation too). The breadcrumb's re-fetch handle keys are exempt.
+  await assertNoForbiddenProceduralFields(args);
+}
+
+/**
+ * Scan every ProceduralRecord row the workspace owns and throw on any forbidden field (M10;
+ * database.md sections 2/3). Covers title / statement (derived/owner wording), procedureKey
+ * (a hash of the derived title), and the breadcrumb (exempting the re-fetch handle keys).
+ * Exported separately so the M10 privacy test can target just the procedural surface, and reused
+ * inside assertNoForbiddenDurableFields above so the gate now also covers M10's rows.
+ */
+export async function assertNoForbiddenProceduralFields(args: AssertArgs): Promise<void> {
+  const { prisma, workspaceId } = args;
+  const raw = args.raw ?? {};
+  const procedures = await prisma.proceduralRecord.findMany({
+    where: { workspaceId },
+    select: { id: true, title: true, statement: true, procedureKey: true, breadcrumb: true },
+  });
+  for (const p of procedures) {
+    scanDerivedText(`ProceduralRecord.title (${p.id})`, p.title, raw);
+    scanDerivedText(`ProceduralRecord.statement (${p.id})`, p.statement, raw);
+    // procedureKey is a hash of derived title text; an email there is a violation too.
+    if (EMAIL_RE.test(p.procedureKey)) {
+      fail(`ProceduralRecord.procedureKey (${p.id})`, "contains an email address", p.procedureKey);
+    }
+    const bc: string[] = [];
+    collectNonBreadcrumbStrings(p.breadcrumb, bc);
+    for (const s of bc) scanDerivedText(`ProceduralRecord.breadcrumb (${p.id})`, s, raw);
+  }
 }
 
 /**

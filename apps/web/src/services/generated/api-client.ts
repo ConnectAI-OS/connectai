@@ -141,3 +141,25 @@ export async function listBrainSummaries(options: ApiCallOptions = {}): Promise<
   });
 }
 
+export async function listPolicies(params: { status?: "proposed" | "current" | "all" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Policies> {
+  const query = new URLSearchParams();
+  if (params["status"] !== undefined) {
+    query.set("status", String(params["status"]));
+  }
+  const requestPath = query.size > 0 ? `/policies` + "?" + query.toString() : `/policies`;
+  return apiRequest<ApiTypes.Policies>(requestPath, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function decidePolicy(params: { id: string }, body: { "decision": "CONFIRM" | "EDIT" | "REJECT"; "editedStatement"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.PolicyDecision> {
+  return apiRequest<ApiTypes.PolicyDecision>(`/policies/${params.id}/decision`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
