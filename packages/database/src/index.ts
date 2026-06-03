@@ -60,6 +60,7 @@ const NON_TENANT_MODELS = new Set<Prisma.ModelName>([
   "Workspace", // tenant root: its own id is the workspaceId
   "ConnectorType", // global connector catalog
   "ConnectionSession", // scoped via parent connectionId, no workspaceId column
+  "ToolRequest", // public marketing lead-capture; no workspaceId (not tenant-owned)
 ]);
 
 // Operations that accept a `where` filter and read/write existing rows. `create` and
