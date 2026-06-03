@@ -17,11 +17,11 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { type AppResult } from "@cobrain/result";
+import { type AppResult } from "@connectai/result";
 import type {
   LLMDispatchInput,
   LLMDispatchOutput,
-} from "@cobrain/inference";
+} from "@connectai/inference";
 import type { AppContext } from "../../context.js";
 import { routeAndAnswer, type RouterDeps } from "../query/router.js";
 import type { GoldenRow } from "./types.js";
@@ -151,7 +151,7 @@ function providerOfBreadcrumb(breadcrumb: unknown): string | null {
  * retrieval primitives against the fixture brain). Each row binds its workspace,
  * runs routeAndAnswer under that workspace, and records the result.
  *
- * `runWithWorkspace` is injected so the runner stays free of a direct @cobrain/
+ * `runWithWorkspace` is injected so the runner stays free of a direct @connectai/
  * database import in this layer (the test wires it).
  */
 export async function runEval(args: {

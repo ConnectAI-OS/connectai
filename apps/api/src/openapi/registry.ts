@@ -1259,9 +1259,9 @@ export function buildOpenApiDocument() {
   return generator.generateDocument({
     openapi: "3.1.0",
     info: {
-      title: "CoBrain API",
+      title: "ConnectAI API",
       version: "0.1.0",
-      description: "HTTP API for the CoBrain company brain (MVP-0 scaffold).",
+      description: "HTTP API for the ConnectAI company brain (MVP-0 scaffold).",
     },
     servers: [{ url: "/", description: "API root" }],
   });

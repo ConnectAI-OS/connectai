@@ -14,7 +14,7 @@
 // cold-starts on the next tick (it just runs INCREMENTAL, which with no cursor reconciles the recent
 // window). The dedicated COLD_START_RECENT phase is the fast path the connect hook uses.
 
-import { type AppResult } from "@cobrain/result";
+import { type AppResult } from "@connectai/result";
 import {
   syncConnectionCore,
   type SyncConnectionEffects,

@@ -32,7 +32,7 @@ import type {
   PrismaClient,
   ExternalProvider,
   ProviderAccountKind,
-} from "@cobrain/database";
+} from "@connectai/database";
 import {
   exchangeGoogleCode,
   exchangeSlackCode,
@@ -44,9 +44,9 @@ import {
   safeReturnTo,
   verifyOAuthState,
   type OAuthProvider,
-} from "@cobrain/connections";
-import { ok, type AppResult } from "@cobrain/result";
-import { writeSecret } from "@cobrain/vault";
+} from "@connectai/connections";
+import { ok, type AppResult } from "@connectai/result";
+import { writeSecret } from "@connectai/vault";
 import { STATUS } from "../../../constants.js";
 import { publicBase, webBase } from "../request-origin.js";
 // M8-5: the single ExternalProvider -> brain ConnectorType.key mapping

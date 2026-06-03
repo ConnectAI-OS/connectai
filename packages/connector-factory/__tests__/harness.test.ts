@@ -2,7 +2,7 @@
 // reference shape the codegen template emits: a DI-injected class implementing the four Connector
 // methods, returning AppResult, rejecting unsupported kinds, and emitting derived-only LakeRecords.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -12,7 +12,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { runConnectorContractTests } from "../src/harness.js";
 
 class FakeConnector implements Connector {

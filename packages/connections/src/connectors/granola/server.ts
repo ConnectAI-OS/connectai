@@ -7,10 +7,10 @@
 // is never logged. The db row holds only the vault credential reference + non-sensitive metadata.
 
 import { z } from "zod";
-import { err, ok, type AppResult } from "@cobrain/result";
-import { prisma } from "@cobrain/database";
-import { readSecret } from "@cobrain/vault";
-import { ConnectorRegistry, type Connector } from "@cobrain/connectors-core";
+import { err, ok, type AppResult } from "@connectai/result";
+import { prisma } from "@connectai/database";
+import { readSecret } from "@connectai/vault";
+import { ConnectorRegistry, type Connector } from "@connectai/connectors-core";
 import { GranolaConnector, type GranolaSynthesize } from "../granola-connector.js";
 import { createGranolaTransport } from "./transport.js";
 
@@ -35,7 +35,7 @@ export async function buildGranolaConnector(args: {
   fetcher?: typeof fetch;
   // Optional override for the raw->derived synthesizer. When omitted, GranolaConnector uses its
   // body-free default. The live ingest path injects the local-model synthesizer so read() returns
-  // derived CONTENT. The connector package stays free of @cobrain/inference: it is injected from the host.
+  // derived CONTENT. The connector package stays free of @connectai/inference: it is injected from the host.
   synthesize?: GranolaSynthesize;
 }): Promise<AppResult<BuildGranolaConnectorResult>> {
   const account = await prisma.providerAccount.findFirst({

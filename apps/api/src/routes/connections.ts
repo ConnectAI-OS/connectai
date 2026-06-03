@@ -5,7 +5,7 @@
 // is the minimal { provider, status } list (privacy: no mailbox / display name,
 // see the controller + database.md section 2).
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import {

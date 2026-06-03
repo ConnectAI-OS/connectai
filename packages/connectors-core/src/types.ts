@@ -8,7 +8,7 @@
 // and email addresses, and per-message provider ids MUST NEVER appear in a LakeRecord. The raw body
 // extracted during read() is synthesize-and-discard: used transiently, never returned or persisted.
 
-import type { AppResult } from "@cobrain/result";
+import type { AppResult } from "@connectai/result";
 
 // A connector-level health verdict. ACTION_REQUIRED is the re-auth / scope / refresh-failure state
 // the owner must resolve; ERROR is a transient / upstream fault; HEALTHY is a clean refresh probe.

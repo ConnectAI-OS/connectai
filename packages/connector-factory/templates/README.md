@@ -1,7 +1,7 @@
 # Connector codegen templates
 
 These templates are read by `/buildConnector`, not imported as code. They produce a new connector that
-conforms to `@cobrain/connectors-core` and passes the golden harness in `../src/harness.ts`.
+conforms to `@connectai/connectors-core` and passes the golden harness in `../src/harness.ts`.
 
 ## Files
 

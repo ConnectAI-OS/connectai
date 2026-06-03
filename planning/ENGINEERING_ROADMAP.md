@@ -1,4 +1,4 @@
-# CoBrain Engineering Roadmap
+# ConnectAI Engineering Roadmap
 
 > Engineering decision log for the build. Date: 2026-05-29.
 > Reads on top of `SELF_IMPROVING_COMPANY_PIVOT.md` (architecture, §2 in particular) and `PRODUCT_ROADMAP.md` (the v0.1 to v1.0 release sequence). Those say *what* to build and *in what order*. This doc makes the *granular engineering decisions*, especially the hard one: how to diarize and synthesize heterogeneous data into a brain that supports semantic and intent-based queries.
@@ -56,16 +56,16 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 
 ### ED-3: Canonical metadata
 **Decision.** Every episode records provenance (source, source_ref, permalink breadcrumb), participants (sender/recipients/speaker as resolvable references), temporal (`event_at` distinct from `ingested_at`, the bi-temporal seed), conversation/thread id (the segmentation key), and structural hints (headings/turns).
-**Why.** `event_at` vs `ingested_at` is what later enables "what changed this week" vs "what was true then" (see ED-13, ED-23). The permalink is the breadcrumb that lets an agent re-fetch the raw original live instead of CoBrain storing it (honors the privacy posture).
+**Why.** `event_at` vs `ingested_at` is what later enables "what changed this week" vs "what was true then" (see ED-13, ED-23). The permalink is the breadcrumb that lets an agent re-fetch the raw original live instead of ConnectAI storing it (honors the privacy posture).
 
 ---
 
 ## 3. Diarization and segmentation
 
 ### ED-4: Consume the provider's diarization; do not re-run it
-**Decision.** For meeting transcripts (Granola and similar), map the provider's speaker labels onto resolved person entities. Only build a self-hosted diarization path (WhisperX + pyannote, or NVIDIA Sortformer) if CoBrain ever ingests raw audio it captured itself.
+**Decision.** For meeting transcripts (Granola and similar), map the provider's speaker labels onto resolved person entities. Only build a self-hosted diarization path (WhisperX + pyannote, or NVIDIA Sortformer) if ConnectAI ever ingests raw audio it captured itself.
 **Why.** Granola-style tools already emit speaker-attributed transcripts. Re-running diarization is wasted cost and worse accuracy than the source. (Flag: Granola's specific engine is undocumented publicly; that it provides diarization is confirmed.)
-**Revisit.** Only if CoBrain starts capturing raw audio directly.
+**Revisit.** Only if ConnectAI starts capturing raw audio directly.
 
 ### ED-5: Segment messages and threads by native keys; a message is a turn
 **Decision.** Group by native thread keys (Gmail `threadId`, Slack channel + `thread_ts`, meeting id, deal id). Treat each message as a turn, analogous to a diarized utterance. For extraction, pass the current message plus a small rolling window (n is about 4 prior messages) for context.
@@ -75,7 +75,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 **Options.** Fixed/recursive splitting; semantic chunking; propositional/atomic; late chunking.
 **Recommendation.** Recursive 400-512 token chunks with 10-20% overlap as the universal default; for conversational data chunk on turn/message boundaries first and only sub-split long turns. Reserve atomic/propositional extraction for the *fact* layer (ED-9), not the embedding layer. Do not adopt semantic or late chunking at MVP.
 **Why.** 2025-2026 benchmarks repeatedly show recursive/fixed chunking matches or beats semantic chunking; semantic buys about 2-3% recall at high cost. Late chunking helps only when cross-chunk references are dense (long legal/research docs).
-**Revisit.** Escalate to semantic or late chunking only after a measured retrieval gap on real CoBrain data. Consider ColPali-style page-image handling only if visually-structured PDFs become a major source (see ED-17).
+**Revisit.** Escalate to semantic or late chunking only after a measured retrieval gap on real ConnectAI data. Consider ColPali-style page-image handling only if visually-structured PDFs become a major source (see ED-17).
 
 ---
 
@@ -98,7 +98,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 
 ### ED-10: Preference and policy mining is claim extraction plus owner approval
 **Decision.** Mine durable preferences and policies ("owner never discounts over 10%", "refunds within 14 days", "anything over $500 needs the owner") as high-confidence facts extracted from the owner's own communications, written with a `status` of `proposed` until the owner approves, after which agents may rely on them.
-**Why.** There is no off-the-shelf "policy mining" primitive; this is CoBrain's application of claim extraction plus the approval gate. Routing policy facts through owner approval is exactly the human-at-the-edge governor from `REFRAME` §3 Piece 3, and it makes the brain's most consequential facts trustworthy and reversible.
+**Why.** There is no off-the-shelf "policy mining" primitive; this is ConnectAI's application of claim extraction plus the approval gate. Routing policy facts through owner approval is exactly the human-at-the-edge governor from `REFRAME` §3 Piece 3, and it makes the brain's most consequential facts trustworthy and reversible.
 
 ### ED-11: Multi-granularity summaries, recomputed on a schedule
 **Decision.** Maintain summaries at three granularities: per-episode, per-entity, and per-cluster (per-customer, per-deal). Recompute touched summaries incrementally; recompute cluster/community summaries on a nightly or weekly batch. **The cluster/community summaries are an MVP-0 deliverable** (the founder kept them in scope): the nightly/weekly batch ships in v0.5, not v1.0 (see the §10 v0.5 row).
@@ -114,7 +114,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 **Revisit.** See the scale-up triggers in §9.
 
 ### ED-13: Bi-temporal facts, invalidate-don't-delete
-**Decision.** Every fact row carries two timelines: valid time (`valid_from`, `valid_to`, when it was true in the world) and transaction time (`ingested_at`, `expired_at`, when CoBrain recorded/retracted it), plus a `supersedes_id` pointer and a `status` enum (`proposed`/`approved`/`rejected`) and `episode_id` provenance. The `status` column **ships now, defaulted** (new facts default to a sensible status rather than blocking the schema on the approval workflow). Updates **close the old row (set `valid_to`/`expired_at`) and insert a new one**, never mutate in place. Supersession is **deterministic key-match by default** on the canonical key `(workspaceId, subjectEntityId, predicate)` (per ERD): a new fact on the same key supersedes the prior value for that key. **Supersession is by valid-time INTERVAL-SPLITTING, not a blind close** of the current row: the incoming fact is inserted at its own valid-time position and the surrounding interval(s) are split around it, so a backfilled *older* fact slots *between* existing intervals rather than closing the current (newest) row. This makes out-of-order backfill correct (the async full-history backfill arrives after the recent-window slice, ED-22 / cold-start). **Invariant: at most one open interval per `(workspaceId, subjectEntityId, predicate)` key** (constraint + test). LLM contradiction detection for non-key-aligned conflicts is a fast-follow, layered on once the deterministic interval-splitting path is solid.
+**Decision.** Every fact row carries two timelines: valid time (`valid_from`, `valid_to`, when it was true in the world) and transaction time (`ingested_at`, `expired_at`, when ConnectAI recorded/retracted it), plus a `supersedes_id` pointer and a `status` enum (`proposed`/`approved`/`rejected`) and `episode_id` provenance. The `status` column **ships now, defaulted** (new facts default to a sensible status rather than blocking the schema on the approval workflow). Updates **close the old row (set `valid_to`/`expired_at`) and insert a new one**, never mutate in place. Supersession is **deterministic key-match by default** on the canonical key `(workspaceId, subjectEntityId, predicate)` (per ERD): a new fact on the same key supersedes the prior value for that key. **Supersession is by valid-time INTERVAL-SPLITTING, not a blind close** of the current row: the incoming fact is inserted at its own valid-time position and the surrounding interval(s) are split around it, so a backfilled *older* fact slots *between* existing intervals rather than closing the current (newest) row. This makes out-of-order backfill correct (the async full-history backfill arrives after the recent-window slice, ED-22 / cold-start). **Invariant: at most one open interval per `(workspaceId, subjectEntityId, predicate)` key** (constraint + test). LLM contradiction detection for non-key-aligned conflicts is a fast-follow, layered on once the deterministic interval-splitting path is solid.
 **Why.** This is the Zep/Graphiti bi-temporal model, implemented as plain Postgres columns. It makes "what's true now", "what was true at time T", corrections, and full audit all answerable, and reversibility is free (clear `expired_at`). No graph DB required.
 **Options not taken.** Single valid-time only (loses audit); naive `updated_at` only (loses world-time and history, cannot answer "what was true then").
 
@@ -124,7 +124,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 
 ### ED-15: pgvector configuration
 **Decision.** Require **pgvector >= 0.8** (for iterative index scans). Use **HNSW** (not IVFFlat) for the vector index. Set `hnsw.iterative_scan = strict_order` so filtered semantic search ("semantic search within this customer's records") returns enough post-filter rows. **Pin the embedding dimension at 1536 and use the `vector` type** (1536 fits `vector` directly and is well under its 2000-dim ceiling; `halfvec` reaches 4000 if a larger model is ever pinned). Tune `maintenance_work_mem` (1GB+ for builds), `effective_cache_size` (about 75% RAM), and watch `work_mem` under concurrency. Note index builds block writes on the table.
-**Why.** HNSW gives 95%+ recall out of the box, absorbs inserts without rebuilds, and a small business brain is far below the scale where IVFFlat's memory/build-time advantages matter. Pre-0.8 filtered HNSW could return fewer than `LIMIT` rows under a selective `WHERE`; iterative scan fixes that, and filtered semantic search is a core CoBrain pattern.
+**Why.** HNSW gives 95%+ recall out of the box, absorbs inserts without rebuilds, and a small business brain is far below the scale where IVFFlat's memory/build-time advantages matter. Pre-0.8 filtered HNSW could return fewer than `LIMIT` rows under a selective `WHERE`; iterative scan fixes that, and filtered semantic search is a core ConnectAI pattern.
 
 ---
 
@@ -136,7 +136,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 
 ### ED-17: Cross-encoder reranker, managed first, as a fast-follow
 **Decision.** Ship **RRF fusion first** (ED-16) as the retrieval baseline; add the cross-encoder reranker as a **fast-follow** once the typed-tool retrieval is grounded and queryable. When it lands, rerank the top 50-100 fused candidates and keep the top about 10. Start with a managed reranker (Cohere or Voyage); self-host an open reranker (BGE-class) later if cost demands. Do not adopt ColBERT/ColPali late-interaction at MVP.
-**Why.** Reranking gains rise sharply at about 50 candidates and plateau by 100; returning more than top-10 after rerank adds little. Late interaction (per-token embeddings) is an order of magnitude more storage and is justified for high-accuracy or visually-rich-document domains, not a text-first brain. (Flag: the "best" reranker shifts monthly; pick on CoBrain's own eval set.)
+**Why.** Reranking gains rise sharply at about 50 candidates and plateau by 100; returning more than top-10 after rerank adds little. Late interaction (per-token embeddings) is an order of magnitude more storage and is justified for high-accuracy or visually-rich-document domains, not a text-first brain. (Flag: the "best" reranker shifts monthly; pick on ConnectAI's own eval set.)
 
 ---
 
@@ -146,7 +146,7 @@ This is the load-bearing subsystem: an agent has a reasoning intent and the syst
 
 ### ED-18: Typed function-calling retrieval tools, never free-form text-to-SQL
 **Decision.** The query layer is a small library of **named, typed, validated retrieval tools**, each wrapping a hand-written, tested query with the `workspaceId` scope baked in. Examples: `semantic_search(text, filters)`, `get_entity(entity_id)`, `get_entity_history(entity_id)`, `query_facts(filters)`, `lookup_policy(topic)`, `whats_changed(since, entity_type)`, `as_of(date, query)`, `find_stale(staleKind)` (`staleKind` ∈ `COLD_LEAD` | `OVERDUE` | `UNANSWERED`). The agent's only job is intent to (tool + args). **No free-form text-to-SQL or text-to-Cypher at MVP.**
-**Why (this is a security decision, not just quality).** LLM-generated SQL fails on faulty joins, aggregation mistakes, syntax errors, and **missing filters**. In a multi-tenant brain a missing filter is a cross-workspace data leak, not merely a wrong answer. Typed tools eliminate that class entirely: the query is fixed and tested, the workspace scope is enforced inside the tool, and intent-to-tool-and-args is exactly what function-calling models are trained for. This drops straight onto Stafr's existing `dispatchToolCall` pipeline; CoBrain retrieval tools are just more typed tools on that bus.
+**Why (this is a security decision, not just quality).** LLM-generated SQL fails on faulty joins, aggregation mistakes, syntax errors, and **missing filters**. In a multi-tenant brain a missing filter is a cross-workspace data leak, not merely a wrong answer. Typed tools eliminate that class entirely: the query is fixed and tested, the workspace scope is enforced inside the tool, and intent-to-tool-and-args is exactly what function-calling models are trained for. This drops straight onto Stafr's existing `dispatchToolCall` pipeline; ConnectAI retrieval tools are just more typed tools on that bus.
 **Revisit.** Introduce scoped, read-only text-to-SQL (with generate-then-validate and abstention, over views not base tables) only when a genuine long tail of unanticipated structured questions appears that typed tools cannot cover (see §9).
 
 ### ED-19: Routing by LLM-as-router plus complexity routing
@@ -223,14 +223,14 @@ Each is gated by a measured signal, not a guess:
 3. **Introduce scoped, read-only text-to-SQL** (generate-validate-abstain, over views) only when a real long tail of unanticipated structured questions appears that typed tools cannot cover.
 4. **Move to a dedicated vector DB** only when measured pgvector p95 latency or recall degrades, not on a row-count guess.
 5. **Adopt ColBERT/ColPali** only when ingesting visually-rich documents (scanned forms, visually-structured PDFs).
-6. **Adopt a memory framework (Graphiti, Mem0, etc.)** only if entity extraction/dedup/temporal maintenance becomes a real burden, and prefer borrowing the pattern over taking the dependency. CoBrain already owns its runtime; full-runtime frameworks (Letta) and framework-locked memory (LangMem) constrain more than they help.
+6. **Adopt a memory framework (Graphiti, Mem0, etc.)** only if entity extraction/dedup/temporal maintenance becomes a real burden, and prefer borrowing the pattern over taking the dependency. ConnectAI already owns its runtime; full-runtime frameworks (Letta) and framework-locked memory (LangMem) constrain more than they help.
 
 ---
 
 ## 12. Open engineering decisions still needed
 
 - **Privacy posture (Phase 0). RESOLVED** (founder 2026-05-29; see engineering.md Q-4): **derived-durable, raw-ephemeral.** The episode log holds derived/diarized content plus breadcrumbs durably; raw bodies are transient or governed. The §1 gating note already assumes this default. No longer open.
-- **Embedding model.** The **dimension is pinned at 1536** (`vector` type, ED-15). The specific model is still open: a strong general-purpose embedding model at 1536 dims, chosen on a CoBrain eval set (domain is business comms), not a leaderboard; decide self-hosted vs API by cost and data-residency. To be benchmarked in v0.1.
+- **Embedding model.** The **dimension is pinned at 1536** (`vector` type, ED-15). The specific model is still open: a strong general-purpose embedding model at 1536 dims, chosen on a ConnectAI eval set (domain is business comms), not a leaderboard; decide self-hosted vs API by cost and data-residency. To be benchmarked in v0.1.
 - **Reranker vendor.** Cohere vs Voyage vs self-host. The reranker is a **fast-follow after RRF** (ED-17); decide the vendor on the §9 eval set when it lands.
 - **BM25 in Postgres.** Native `tsvector`/`ts_rank` vs a dedicated extension (ParadeDB) for proper BM25. Start with `tsvector`, measure, escalate if keyword quality is the gap.
 - **Contradiction-detection model.** Which model runs the bi-temporal supersession check (ED-13); cost vs accuracy. Decide in v0.5.
@@ -241,4 +241,4 @@ Each is gated by a measured signal, not a guess:
 
 Strongly supported by current best practice: the two-layer episode/derived split, recursive chunking as default, cascading entity resolution, hybrid + RRF + rerank, bi-temporal modeling on Postgres, typed-tools-over-text-to-SQL for safety, the episodic/semantic/procedural taxonomy, and RAGAS plus a deterministic intent-routing suite for eval.
 
-Flagged as directional (vendor-reported or fast-moving, and the recommendations do not depend on the exact numbers): all agentic-memory benchmark scores (Zep, Mem0, and others, mutually inconsistent and self-favoring), the "20-30% agentic-path" routing figure, GraphRAG accuracy claims, and any "best reranker / best embedding model" ranking. Decide those on CoBrain's own eval set.
+Flagged as directional (vendor-reported or fast-moving, and the recommendations do not depend on the exact numbers): all agentic-memory benchmark scores (Zep, Mem0, and others, mutually inconsistent and self-favoring), the "20-30% agentic-path" routing figure, GraphRAG accuracy claims, and any "best reranker / best embedding model" ranking. Decide those on ConnectAI's own eval set.

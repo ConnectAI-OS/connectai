@@ -7,7 +7,7 @@
 // No em dashes (CLAUDE.md).
 
 import { describe, expect, it, vi } from "vitest";
-import { ok, type AppResult } from "@cobrain/result";
+import { ok, type AppResult } from "@connectai/result";
 import {
   isProcedurePassage,
   parseExtractedProcedures,

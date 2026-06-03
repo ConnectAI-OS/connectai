@@ -29,7 +29,7 @@ shipped connector. No em dashes.
 ## Provider provisioning (HUMAN, blocks ACTIVATION not merge)
 - One-time platform app registration: **N/A** (no OAuth app; key-paste).
 - Per-user onboarding: the user creates a `grn_` key in the Granola desktop app (Settings -> Connectors
-  -> API keys) and pastes it into CoBrain.
+  -> API keys) and pastes it into ConnectAI.
 - Preconditions / gating: self-service key creation requires the **Business plan**; Enterprise needs
   admin approval (may route through a separate Enterprise API). Tier is not machine-detectable pre-key;
   the first healthCheck confirms the pasted key works.

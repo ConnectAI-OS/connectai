@@ -7,8 +7,8 @@
 // `query` is the owner's text; the tool-bus persistence redactor (mirrored in
 // index.ts registration) replaces it with a sentinel before any ledger hash.
 
-import { ok, err } from "@cobrain/result";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
+import { ok, err } from "@connectai/result";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { hybridSearch } from "../../retrieval/hybrid-search.js";
 import { loadFreshness } from "../freshness.js";
 import { getQueryPrisma, getQueryEmbedder } from "./runtime-deps.js";

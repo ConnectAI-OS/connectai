@@ -1,4 +1,4 @@
-// CoBrain API bootstrap. Builds Fastify, registers CORS (scoped to WEB_ORIGIN), mounts the
+// ConnectAI API bootstrap. Builds Fastify, registers CORS (scoped to WEB_ORIGIN), mounts the
 // controllers via the typed-router adapter, connects Prisma (fail-fast on bad DATABASE_URL),
 // and listens on API_PORT (default 4000) on 0.0.0.0. Handles graceful shutdown on
 // SIGTERM/SIGINT (close Fastify -> disconnect Prisma) and crashes loudly+non-zero on
@@ -11,13 +11,13 @@ import cookie from "@fastify/cookie";
 import {
   prisma as defaultPrisma,
   createDatabaseLedgerPort,
-} from "@cobrain/database";
-import type { PrismaClient } from "@cobrain/database";
+} from "@connectai/database";
+import type { PrismaClient } from "@connectai/database";
 import {
   registerActionTools,
   registerToolIfAbsent,
   setLedgerPort,
-} from "@cobrain/tool-bus";
+} from "@connectai/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createEntitlementHook } from "./middleware/entitlement.js";
@@ -79,7 +79,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // `answer_question` tool is RETIRED from the boot path (its keyword-only path
   // is subsumed by semantic_search + query_facts under the router). Idempotent,
   // so a second buildServer (tests) does not crash. Every model-visible tool
-  // call routes through @cobrain/tool-bus's dispatchToolCall after this.
+  // call routes through @connectai/tool-bus's dispatchToolCall after this.
   registerActionTools();
   registerQueryToolBodies();
   // M8-3 (agent parity): the disconnect_source tool body, the tool-bus path that
@@ -257,7 +257,7 @@ if (isMainModule()) {
 
   // rel-1: guard the whole bootstrap so any thrown error is logged and exits non-zero.
   start().catch((err) => {
-    console.error("Failed to start CoBrain API:", err);
+    console.error("Failed to start ConnectAI API:", err);
     process.exit(1);
   });
 }

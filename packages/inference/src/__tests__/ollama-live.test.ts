@@ -4,13 +4,13 @@
 // configured OLLAMA_MODEL (default qwen3.5:latest) and asserts a non-empty
 // completion comes back.
 //
-// @cobrain/database is mocked so the budget gate reads a no-limit workspace
+// @connectai/database is mocked so the budget gate reads a no-limit workspace
 // (no Postgres). No em dashes (CLAUDE.md).
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 const findFirstMock = vi.fn();
-vi.mock("@cobrain/database", () => ({
+vi.mock("@connectai/database", () => ({
   prisma: {
     workspace: {
       findFirst: (...args: unknown[]) => findFirstMock(...args),

@@ -1,5 +1,5 @@
-// @cobrain/inference model catalog. The canonical source of truth for
-// every model the cobrain brain may invoke through dispatchLLMCall.
+// @connectai/inference model catalog. The canonical source of truth for
+// every model the connectai brain may invoke through dispatchLLMCall.
 //
 // ---------------------------------------------------------------------------
 // D5 DECISION (M1, orchestrator-resolved): the pinned embedding dimension is
@@ -15,7 +15,7 @@
 //
 // This is a deliberate adaptation of Stafr's @stafr/inference-models
 // catalog PATTERN (InferenceModelEntry shape, the `as const satisfies
-// Record<...>` table, lookupModel, tier typing). cobrain ships two
+// Record<...>` table, lookupModel, tier typing). connectai ships two
 // providers:
 //   - GATEWAY: the PRODUCTION path, routed through the Vercel AI Gateway
 //     (one AI_GATEWAY_API_KEY for every model). A strong Sonnet-class slug
@@ -29,7 +29,7 @@
 //     key. Selected by env (COBRAIN_INFERENCE_PROVIDER=ollama) via
 //     resolveDefaultModel(); see dispatch-llm.ts for the runner routing.
 //
-// When cobrain adds another provider, extend InferenceProviderKind and
+// When connectai adds another provider, extend InferenceProviderKind and
 // add the matching entries here; the `as const satisfies` floor flags
 // any place that still needs adjustment.
 
@@ -50,7 +50,7 @@ export interface InferenceModelEntry {
 }
 
 /**
- * Canonical catalog, keyed by catalog key. cobrain's own short list, not
+ * Canonical catalog, keyed by catalog key. connectai's own short list, not
  * Stafr's provider matrix.
  */
 export const COBRAIN_MODEL_CATALOG = {

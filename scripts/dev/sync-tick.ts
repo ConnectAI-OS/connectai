@@ -33,7 +33,7 @@ function arg(name: string): string | undefined {
 }
 
 async function syncOne(
-  prisma: import("@cobrain/database").PrismaClient,
+  prisma: import("@connectai/database").PrismaClient,
   workspaceId: string,
   connectionId: string,
   phase: SyncPhase,
@@ -64,7 +64,7 @@ async function syncOne(
 
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
-  const { prisma } = await import("@cobrain/database");
+  const { prisma } = await import("@connectai/database");
 
   const phase = ((arg("--phase") ?? "INCREMENTAL").toUpperCase() as SyncPhase) ?? "INCREMENTAL";
   const connectionId = arg("--connection");

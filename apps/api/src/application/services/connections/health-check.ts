@@ -24,9 +24,9 @@
 // divergent status (the M8-5 drift). The two mappings are kept distinct + named.
 //
 // THE TWO ConnectionStatus ENUMS (the footgun the milestone calls out):
-//   - connector-level (@cobrain/connectors-core): HEALTHY | ACTION_REQUIRED | ERROR
+//   - connector-level (@connectai/connectors-core): HEALTHY | ACTION_REQUIRED | ERROR
 //     (the live health verdict a connector.healthCheck() returns).
-//   - durable DB (@cobrain/database): NOT_CONNECTED | PENDING | READY | ACTION_REQUIRED
+//   - durable DB (@connectai/database): NOT_CONNECTED | PENDING | READY | ACTION_REQUIRED
 //     (the lifecycle state on ProviderConnection / ProviderAccount / Connection).
 // They share ONLY the `ACTION_REQUIRED` name; the others do not line up. This module
 // MAPS one onto the other in ONE place (mapConnectorVerdictToDb, an exhaustive
@@ -52,18 +52,18 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   ConnectionStatus as DbConnectionStatus,
   type ExternalProvider,
   type PrismaClient,
   runWithWorkspace,
-} from "@cobrain/database";
-import { resolveLiveConnector } from "@cobrain/connections";
+} from "@connectai/database";
+import { resolveLiveConnector } from "@connectai/connections";
 import type {
   Connector,
   ConnectionStatus as ConnectorConnectionStatus,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 
 // The result of mapping a connector verdict to a durable action. `dbStatus` is null
 // for the ERROR case (keep the prior status, only record lastError).

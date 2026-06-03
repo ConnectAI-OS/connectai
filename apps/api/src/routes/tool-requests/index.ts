@@ -4,7 +4,7 @@
 // never echoes back stored PII. No rate-limiting yet (no rate-limit layer exists in the
 // adapter); flagged as a follow-up. No em dashes (CLAUDE.md).
 import type { FastifyInstance } from "fastify";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { z } from "zod";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../constants.js";
 

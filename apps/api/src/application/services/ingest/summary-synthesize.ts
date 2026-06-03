@@ -10,7 +10,7 @@
 // breadcrumb so an agent can re-fetch the live original.
 
 import { stripEmails } from "./gmail-synthesize.js";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { LakeRecord } from "@connectai/connectors-core";
 import type { IngestDispatch } from "./ingest-gmail.js";
 
 /** A per-episode summary ready to persist (granularity EPISODE). summaryText is no-PII. */

@@ -1,7 +1,7 @@
 # Connector Factory
 
 > The repeatable, agent-driven path from "we should connect X" to a merged connector PR, with little
-> to no human intervention for the easy cases. Conforms to `@cobrain/connectors-core`. No em dashes.
+> to no human intervention for the easy cases. Conforms to `@connectai/connectors-core`. No em dashes.
 
 ## 1. The thesis
 
@@ -14,7 +14,7 @@ is correct and privacy-clean before it can merge.
 
 ## 2. What is already shipped (the contract, do not reinvent)
 
-`@cobrain/connectors-core` (foundation-lift F5) is the source of truth:
+`@connectai/connectors-core` (foundation-lift F5) is the source of truth:
 
 ```ts
 export interface Connector {
@@ -74,8 +74,8 @@ Plus, when the connector advertises a brand new read or action kind, a one-line 
 **contract change owned by the contract owner**, so it is a human-gated coordination point (see gates).
 
 Two mechanical prerequisites the agent must handle or the gates go red for non-obvious reasons:
-- The host package (`packages/connections`) must list `@cobrain/connector-factory` in its
-  `devDependencies`, or the generated test's `import "@cobrain/connector-factory/harness"` will not
+- The host package (`packages/connections`) must list `@connectai/connector-factory` in its
+  `devDependencies`, or the generated test's `import "@connectai/connector-factory/harness"` will not
   resolve and `turbo run typecheck` fails.
 - If the connector's read kind is not already in the `ReadQuery` union, the generated `connector.ts`
   and test will not typecheck until the union arm is added, which is a Gate B stop (see stage 2b).
@@ -91,7 +91,7 @@ Ordered stages an agent runs. The skill lives at `.claude/skills/buildConnector`
 | 2. Mechanism decision (HARD RULE) | If a sanctioned API exists, `mechanism = API` and browser is forbidden. Only a genuine no-API tool becomes `BROWSER` (`tosRisk` >= MEDIUM). | mechanism + tosRisk |
 | 2b. Contract-kind check (STOP EARLY) | Is the read kind already in the `ReadQuery` union in `connectors-core`? If NOT, this is a contract edit: STOP for human review NOW, before codegen, rather than discovering it as a red typecheck at stage 6. Propose the literal union arm in the escalation. | proceed or stop |
 | 3. Fill the spec | Fill `SPEC_TEMPLATE.md` from research. Anything unanswerable goes under "open dependencies", not guessed. | `SPEC.md` |
-| 4. Generate code | Add `@cobrain/connector-factory` to the host package devDependencies. Instantiate `connector.ts.hbs`, then implement the four methods against the provider's real shapes. | `<id>-connector.ts` |
+| 4. Generate code | Add `@connectai/connector-factory` to the host package devDependencies. Instantiate `connector.ts.hbs`, then implement the four methods against the provider's real shapes. | `<id>-connector.ts` |
 | 5. Fixtures + tests | Record provider responses (API docs/sandbox, or a sidecar dry-run for browser) into fixtures, wire `runConnectorContractTests`, supply non-empty `knownForbiddenStrings`, add the negative privacy fixture. | tests |
 | 6. Gates | Run, capturing evidence: `turbo run typecheck`, the golden harness, the privacy lint, the mechanical secrets/scope/egress diff (see section 6), and `/cso` (security: SSRF, no secrets, vault custody). | gate evidence |
 | 7. Self-review | Run `/review` on the diff, address findings inline. | review pass |

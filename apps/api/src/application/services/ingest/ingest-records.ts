@@ -16,8 +16,8 @@
 //
 // No em dashes (CLAUDE.md).
 
-import type { AppResult } from "@cobrain/result";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { AppResult } from "@connectai/result";
+import type { LakeRecord } from "@connectai/connectors-core";
 import {
   ingestGmailBrain,
   type BrainIngestSummary,

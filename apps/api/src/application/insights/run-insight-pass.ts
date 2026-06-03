@@ -28,8 +28,8 @@
 // PRIVACY: persists only the deterministic template observation/rationale + confidence + insightType
 // + breadcrumb provenance (via relatedEntity/citationSummary refs); NO raw body / subject / name.
 
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
 import { resolveThresholds, type WorkspaceThresholdOverride } from "./thresholds.js";
 import type { DetectorFinding } from "./detectors/types.js";
 import { unansweredEmailDetector } from "./detectors/unanswered-email.js";

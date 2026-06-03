@@ -6,7 +6,7 @@
 //   - Signed with a dedicated OAUTH_STATE_SECRET (NOT INTERNAL_API_SECRET), so the OAuth state
 //     signing key rotates independently of any internal-API auth secret.
 //
-// The state payload carries workspaceId (NOT Stafr's workerId; CoBrain has no worker entity). The
+// The state payload carries workspaceId (NOT Stafr's workerId; ConnectAI has no worker entity). The
 // connection attaches at the workspace level. The wire format is `<base64url(json)>.<base64url(
 // hmac)>` so the callback splits + verifies in a single string op. The callback MUST treat a null
 // return as "reject this round-trip" rather than re-deriving a workspaceId from anything else.

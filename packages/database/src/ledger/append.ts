@@ -3,14 +3,14 @@
 // Ported from the Stafr repair_audit_finalize migration's write half: take a
 // per-workspace `pg_advisory_xact_lock(hashtext(workspaceId))` FIRST, read the
 // workspace chain head, set prevHash, compute integrityHash, then create the
-// row. The advisory lock is the load-bearing fix: cobrain's ActionLedgerEntry
+// row. The advisory lock is the load-bearing fix: connectai's ActionLedgerEntry
 // has prevHash/integrityHash but NO serialization, so two concurrent appends in
 // one workspace would both read the same head and fork the chain. The xact lock
 // serializes read-head + append and auto-releases on commit.
 //
 // The CALLER owns the transaction (the lock is xact-scoped, so the read-head +
 // create MUST run on the same lock-holding tx connection). `createDatabaseLedgerPort`
-// is the @cobrain/tool-bus LedgerPort adapter: it opens its own tx and calls
+// is the @connectai/tool-bus LedgerPort adapter: it opens its own tx and calls
 // appendLedgerEntry, so the bus's audit stage writes through the real hashed
 // ledger.
 //
@@ -22,7 +22,7 @@
 
 import { Prisma, ActionOutcome } from "../generated/prisma/index.js";
 import type { PrismaClient } from "../generated/prisma/index.js";
-import { type AppResult } from "@cobrain/result";
+import { type AppResult } from "@connectai/result";
 import { computeIntegrityHash } from "./integrity.js";
 
 /** The redacted material + metadata for one ledger append. */

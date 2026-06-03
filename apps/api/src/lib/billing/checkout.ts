@@ -6,7 +6,7 @@
 // payment_method_collection='always', so a card is collected up front and Stripe
 // auto-charges $200 when the trial ends.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { getStripeClient } from "./stripe-client.js";
 import { getStripePriceId, getAppUrl, TRIAL_PERIOD_DAYS } from "./env.js";
 import { alreadySubscribed } from "./errors.js";

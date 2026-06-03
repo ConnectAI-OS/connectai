@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 
 const CONTAINER_NAME = `cobrain-toolreq-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55473;
@@ -44,7 +44,7 @@ beforeAll(async () => {
 
   sh(`DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`);
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   const { buildServer } = await import("../../src/index.js");

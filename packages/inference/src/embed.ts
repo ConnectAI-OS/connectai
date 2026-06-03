@@ -1,4 +1,4 @@
-// embed: cobrain's EMBEDDING chokepoint. The ONE legal entry point for every
+// embed: connectai's EMBEDDING chokepoint. The ONE legal entry point for every
 // embedding call in the brain. A sibling of dispatchLLMCall (the text
 // chokepoint): it shares MOST of dispatchLLMCall's envelope (provider-routing +
 // budget gate + audit + hard timeout + fail-closed) over a DISTINCT provider

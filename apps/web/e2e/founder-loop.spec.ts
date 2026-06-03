@@ -21,7 +21,7 @@
 //
 // ONE-SHOT PROPOSAL: the proposal state machine is one-shot (approve flips it to
 // EXECUTED, terminal). So this acceptance test runs against a FRESHLY seeded
-// proposal: run `npm run db:seed:demo -w @cobrain/database` (which upserts
+// proposal: run `npm run db:seed:demo -w @connectai/database` (which upserts
 // pra_demo_board_prep back to PENDING) before this spec. The companion
 // connect.spec.ts does NOT consume the proposal, so the canonical CI order is:
 // (re-seed) -> founder-loop.spec.ts.
@@ -35,7 +35,7 @@ const WEB_BASE = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173";
 test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ page }) => {
   // 1. Login (emulator) as the seeded dev owner; routed to the feed.
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "CoBrain" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "ConnectAI" })).toBeVisible();
   await page.getByTestId("dev-owner-signin").click();
   await expect(page).toHaveURL(`${WEB_BASE}/`);
 

@@ -42,7 +42,7 @@ shipped connector. No em dashes.
 ## Provider provisioning (HUMAN, blocks ACTIVATION not merge)
 - One-time platform app registration: register a Slack app at https://api.slack.com/apps, configure
   OAuth v2 with the read scopes above, set the redirect URL, and obtain the client id + client secret
-  (the CoBrain Slack app credentials).
+  (the ConnectAI Slack app credentials).
 - Per-user onboarding: the owner runs the Slack OAuth v2 install (`oauth.v2.access`); the granted
   `xoxb` / `xoxp` token is stored in the vault and a SLACK `ProviderAccount` is created.
 - Rate-limit / Marketplace note: non-Marketplace apps are throttled to **1 request/min, limit capped

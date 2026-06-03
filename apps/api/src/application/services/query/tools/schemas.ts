@@ -3,7 +3,7 @@
 //
 // WHY RE-DECLARE (not import): the real tool BODIES live in apps/api (they need
 // the F1-scoped prisma + the embed/dispatchLLMCall chokepoints, which tool-bus
-// deliberately does not depend on). @cobrain/tool-bus exports only its barrel
+// deliberately does not depend on). @connectai/tool-bus exports only its barrel
 // (`.`); `queries.ts` is not deep-importable across the package boundary. So the
 // schemas are re-declared here, byte-identical to the tool-bus copy, and these
 // apps/api `defineTool`s are registered at boot INSTEAD of the tool-bus stubs.

@@ -5,7 +5,7 @@
 // fresh access token + expiry only. The Microsoft rotation path is dropped.
 
 import { z } from "zod";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   getOAuthConfig,
   getOAuthEnv,

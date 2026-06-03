@@ -1,12 +1,12 @@
 # Connector Spec: Slack
 
-> Filled connector spec for the Slack source. A connector implements the `Connector` contract from `@cobrain/connectors-core`: its `read()` fetches from the provider, synthesizes derived text from the raw bodies, discards the raw, and returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared downstream pipeline persists those records; **this connector never writes durable rows.** It honors the BINDING privacy posture (DERIVED-DURABLE, RAW-EPHEMERAL) in `.claude/rules/database.md`. No em dashes (CLAUDE.md); commas, colons, periods, parentheses only.
+> Filled connector spec for the Slack source. A connector implements the `Connector` contract from `@connectai/connectors-core`: its `read()` fetches from the provider, synthesizes derived text from the raw bodies, discards the raw, and returns a `ReadResult` (`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus a `{ provider, externalId, permalink }` breadcrumb plus a single opaque `participantsHash`) via `AppResult`. The one shared downstream pipeline persists those records; **this connector never writes durable rows.** It honors the BINDING privacy posture (DERIVED-DURABLE, RAW-EPHEMERAL) in `.claude/rules/database.md`. No em dashes (CLAUDE.md); commas, colons, periods, parentheses only.
 >
 > Grounding: `planning/specs/company-brain-queryable-mvp/INGESTION.md` section 3.3. Build order: Gmail and Calendar first, then Slack (INGESTION.md line 15, TASKS.md TASK-19). Schema: `packages/database/prisma/schema.prisma`.
 
 ## 0. Contract conformance
 
-Conforms to @cobrain/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a ReadResult ({ records, nextCursor }) carrying the derived LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. read() honors the optional query.window (sinceCursor/after/before/limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists. Persistence maps the dotted read kind to the EpisodeKind enum.
+Conforms to @connectai/connectors-core (Connector / LakeRecord / AppResult). read() is synthesize-and-discard: returns a ReadResult ({ records, nextCursor }) carrying the derived LakeRecord[] (derived + breadcrumb + single participantsHash), never raw bodies. read() honors the optional query.window (sinceCursor/after/before/limit) and returns the advanced nextCursor in the ReadResult, which the orchestrator persists. Persistence maps the dotted read kind to the EpisodeKind enum.
 
 **BUILD PREREQUISITE (Gate B human-gated):** the read kind `chat.thread` is NOT yet in the shipped ReadQuery union in `packages/connectors-core/src/types.ts` (which today has only `email.thread` and `calendar.event`). Building this connector requires first adding the union arm, which is a contract change owned by the contract owner and a /buildConnector Gate B STOP condition. Therefore this connector CANNOT self-merge; it lands as a human-reviewed first-of-its-kind connector.
 
@@ -63,7 +63,7 @@ Post-MVP act scope (NOT requested in MVP, section 12):
 
 - `chat:write` : only if and when the `post_message` act ships. Held off in MVP to keep Slack read-only.
 
-**New scopes / secrets beyond standard OAuth:** none. Standard Slack OAuth v2 client id plus client secret (the CoBrain Slack app credentials) plus per-install bot/user token. No bespoke auth, no custom header scheme.
+**New scopes / secrets beyond standard OAuth:** none. Standard Slack OAuth v2 client id plus client secret (the ConnectAI Slack app credentials) plus per-install bot/user token. No bespoke auth, no custom header scheme.
 
 **Vault custody.** The granted token (`xoxb-...` bot token, or `xoxp-...` user token where DMs require user context) is a secret and lives ONLY in the Infisical vault under the `cred_<id>` convention. The DB stores `ConnectionSession.vaultKey` (the `cred_<id>` reference) plus non-sensitive metadata (`kind`, `scopes`). Token plaintext never lands in any DB column and never in logs (database.md section 5; ERD.md section 4.5; engineering.md SR-6).
 
@@ -113,7 +113,7 @@ This connector conforms to DERIVED-DURABLE, RAW-EPHEMERAL (`.claude/rules/databa
 
 - Derived atomic statements over the thread: `BrainFact.statement` (for example a decision reached, a stated policy, an owner assignment "who owns what"), `ProceduralRecord.statement` (a documented how-we-do-X surfaced in a channel), `EntityRelation` claims, and `Summary.summaryText` for the thread. All are derived text, never verbatim message bodies. Embeddings are vectors over derived text only.
 - Resolved `DerivedEntity` rows (PERSON for members, plus org/project entities), joined across sources via entity resolution (INGESTION.md section 4). The join key for a Slack member is the hashed handle, not a name.
-- Breadcrumb `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, etc., so an agent can re-fetch the live Slack message instead of CoBrain storing it (database.md section 3). Re-fetch is best-effort; a dead breadcrumb degrades honestly to "derived; source no longer available" (database.md section 6).
+- Breadcrumb `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, etc., so an agent can re-fetch the live Slack message instead of ConnectAI storing it (database.md section 3). Re-fetch is best-effort; a dead breadcrumb degrades honestly to "derived; source no longer available" (database.md section 6).
 
 **Dropped inside read() (synthesize-and-discard, NEVER durable):**
 

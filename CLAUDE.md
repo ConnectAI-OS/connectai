@@ -1,14 +1,14 @@
-# CLAUDE.md: CoBrain
+# CLAUDE.md: ConnectAI
 
 > The self-improving company OS. Connect a business's tools, derive a company brain, propose actions the owner approves with one tap, learn from every edit.
 
 This repo is in the founding-strategy phase. No product code yet. The source of truth for direction lives in `planning/`.
 
-## What CoBrain is
+## What ConnectAI is
 
 A continuous agent loop per business: sense (ingest connected tools) → derive (synthesize a company brain) → reason → propose (insight + drafted action) → act (on one-tap approval) → learn (from the owner's edits). The owner is the human at the edge; nothing mutating happens without approval.
 
-It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow builder. The durable assets are the connection sessions, the derived company brain, the action ledger, and the learning state. CoBrain deliberately does not own a normalized per-vendor record mirror: the source systems stay the systems of record.
+It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow builder. The durable assets are the connection sessions, the derived company brain, the action ledger, and the learning state. ConnectAI deliberately does not own a normalized per-vendor record mirror: the source systems stay the systems of record.
 
 ## Required reading (in order)
 

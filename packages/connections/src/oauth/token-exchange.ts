@@ -14,7 +14,7 @@
 // round-trip required.
 
 import { z } from "zod";
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 import {
   getOAuthConfig,

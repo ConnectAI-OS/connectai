@@ -11,14 +11,14 @@
 //     The LLM-assist is explicitly forbidden from emitting them, and every
 //     attribute value is stripEmails-guarded as defense in depth.
 //   - Each DerivedEntity / EntityEdge carries the thread breadcrumb so an agent
-//     can re-fetch the live original; CoBrain never stores it.
+//     can re-fetch the live original; ConnectAI never stores it.
 //
 // SUPERSESSION: append-and-supersede on entityKey. A re-resolution of the same
 // entityKey closes the prior open row (supersededAt) and links the new row via
 // supersedesId, so there is at most one current (non-superseded) entity per key.
 
 import { stripEmails } from "./gmail-synthesize.js";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { LakeRecord } from "@connectai/connectors-core";
 import type { IngestDispatch } from "./ingest-gmail.js";
 
 export type DerivedEntityKind =

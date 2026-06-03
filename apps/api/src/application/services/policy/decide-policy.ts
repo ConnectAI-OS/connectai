@@ -38,12 +38,12 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   BrainStatus,
   type PrismaClient,
   runWithWorkspace,
-} from "@cobrain/database";
+} from "@connectai/database";
 import { stripEmails } from "../ingest/gmail-synthesize.js";
 
 export type PolicyDecision = "CONFIRM" | "EDIT" | "REJECT";

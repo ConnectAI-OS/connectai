@@ -1,5 +1,5 @@
 /**
- * Typed fetch wrapper for the CoBrain API.
+ * Typed fetch wrapper for the ConnectAI API.
  *
  * Implements the §2.3 contract: every response is the `{ ok, data } | { ok, error }`
  * envelope emitted by `apps/api`. On `ok: true` the unwrapped `data` is returned; on

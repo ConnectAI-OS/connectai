@@ -6,7 +6,7 @@
  * fastpuma21@gmail.com). The "Sign in as dev owner" button prefills + mints via
  * the Firebase JS SDK; an email/password form is also available. On success the
  * AuthContext establishes the api session cookie (POST /auth/session) and routes
- * to the feed (/).
+ * to the feed (/dashboard).
  *
  * Voice: "connecting, not configuring" (design-brief UX principle). No setup
  * project, no config wizard: the founder signs in and the work happens behind
@@ -53,7 +53,7 @@ export default function LoginPage() {
 
   // Already authed (e.g. a refresh after sign-in): go straight to the feed.
   if (status === "authenticated") {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   const doSignIn = async (e: string, p: string) => {
@@ -61,7 +61,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signIn(e, p);
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
     } catch (err) {
       setError(
         err instanceof Error
@@ -114,13 +114,13 @@ export default function LoginPage() {
     >
       <Paper sx={{ p: 5, maxWidth: 440, width: "100%" }}>
         <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-          CoBrain
+          ConnectAI
         </Typography>
         <Typography
           variant="body1"
           sx={{ color: palette.text.secondary, mb: 4 }}
         >
-          Connect your tools and CoBrain derives your company brain. No setup
+          Connect your tools and ConnectAI derives your company brain. No setup
           project, no dashboards to assemble. Just connect, and ask.
         </Typography>
 

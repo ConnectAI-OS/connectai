@@ -12,7 +12,7 @@
 // so a caller can `await assertNoForbiddenDurableFields(...)` and let the test
 // fail with a precise message. It returns void on a clean scan.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 
 /** An email address anywhere in derived text is a hard violation (the strip backstop failed). */
 const EMAIL_RE = /\b[\w.+-]+@[\w-]+\.[\w.-]+\b/;

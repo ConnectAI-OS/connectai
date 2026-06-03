@@ -1,10 +1,10 @@
 // Vercel AI Gateway provider: the ONE provider-construction site for the
-// cobrain inference chokepoints. Both runners route their production calls
+// connectai inference chokepoints. Both runners route their production calls
 // through this single configured provider:
 //   - dispatch-llm.ts (text) -> gatewayProvider(modelSlug) + generateText
 //   - embed.ts (embeddings)  -> gatewayProvider.textEmbeddingModel(slug) + embedMany
 //
-// PROVIDER CHOICE (F3 decision, revised): cobrain routes through the Vercel
+// PROVIDER CHOICE (F3 decision, revised): connectai routes through the Vercel
 // AI Gateway (the same path Stafr's agent-runtime uses), NOT direct provider
 // SDKs. Rationale: ONE credential (AI_GATEWAY_API_KEY) covers every model the
 // brain needs across providers (Anthropic for text, OpenAI for embeddings),

@@ -13,7 +13,7 @@
 // addresses, and per-message provider ids never appear in the returned record. Stafr's transient*
 // fields are dropped entirely.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
@@ -23,7 +23,7 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import {
   GMAIL_OMNICHANNEL_SCOPES,
   hasRequiredGmailOmnichannelScopes,

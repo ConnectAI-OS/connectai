@@ -7,7 +7,7 @@
 // field entitlement keys on, so it must reflect Stripe's truth.
 
 import Stripe from "stripe";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { getStripeClient } from "./stripe-client.js";
 import { getStripePriceId } from "./env.js";
 
