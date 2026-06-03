@@ -259,7 +259,19 @@ function connectorIdForProvider(provider: ExternalProvider): string {
 // brain Connection by this key is what keeps the OAuth-side status and the
 // freshness-read brain status in sync per provider.
 export function brainConnectorKeyForProvider(provider: ExternalProvider): string {
-  return provider === "GOOGLE_CALENDAR" ? "google_calendar" : "gmail";
+  switch (provider) {
+    case "GOOGLE_CALENDAR":
+      return "google_calendar";
+    case "GRANOLA":
+      return "granola";
+    case "SLACK":
+      return "slack";
+    case "NOTION":
+      return "notion";
+    case "GMAIL":
+    default:
+      return "gmail";
+  }
 }
 
 // Persist the mapped verdict. Updates the OAuth-side ProviderConnection +

@@ -35,6 +35,8 @@ import type {
 } from "@cobrain/database";
 import {
   exchangeGoogleCode,
+  exchangeSlackCode,
+  exchangeNotionCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -43,6 +45,7 @@ import {
   verifyOAuthState,
   type OAuthProvider,
 } from "@cobrain/connections";
+import { ok, type AppResult } from "@cobrain/result";
 import { writeSecret } from "@cobrain/vault";
 import { STATUS } from "../../../constants.js";
 import { publicBase, webBase } from "../request-origin.js";
@@ -80,6 +83,89 @@ function providerShape(
     accountUrl: "https://mail.google.com",
     displayName: `Gmail - ${emailAddress}`,
   };
+}
+
+// A normalized OAuth grant: the per-provider token exchange reduced to what the shared credential +
+// vault + row creation needs. Google / Slack / Notion each plug their token-exchange in here; the
+// rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
+// path is testable with a mocked fetcher (the same code runs in prod and test).
+type OAuthGrant = {
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
+  // the DB, never logged.
+  vaultPayload: Record<string, unknown>;
+  externalProvider: ExternalProvider;
+  kind: ProviderAccountKind;
+  // The stable account identity for the (connectionId, kind, externalAccountId) key: the mailbox
+  // email (Google), the Slack team id, or the Notion workspace id.
+  externalAccountId: string;
+  accountUrl: string;
+  displayName: string;
+  scopes: string[];
+};
+
+async function resolveGrant(
+  provider: OAuthProvider,
+  code: string,
+  redirectUri: string,
+): Promise<AppResult<OAuthGrant>> {
+  if (provider === "slack") {
+    const t = await exchangeSlackCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "SLACK_OAUTH",
+      vaultPayload: {
+        provider: "slack",
+        botToken: t.data.botToken,
+        ...(t.data.userToken ? { userToken: t.data.userToken } : {}),
+        scopes: t.data.scopes,
+      },
+      externalProvider: "SLACK",
+      kind: "SLACK_CHANNEL",
+      externalAccountId: t.data.teamId,
+      accountUrl: "https://app.slack.com",
+      displayName: `Slack - ${t.data.teamName}`,
+      scopes: t.data.scopes,
+    });
+  }
+  if (provider === "notion") {
+    const t = await exchangeNotionCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "NOTION_OAUTH",
+      vaultPayload: {
+        provider: "notion",
+        accessToken: t.data.accessToken,
+        ...(t.data.botId ? { botId: t.data.botId } : {}),
+        scopes: [],
+      },
+      externalProvider: "NOTION",
+      kind: "NOTION_WORKSPACE",
+      externalAccountId: t.data.workspaceId,
+      accountUrl: "https://www.notion.so",
+      displayName: `Notion - ${t.data.workspaceName}`,
+      scopes: [],
+    });
+  }
+  // Google (gmail / google-calendar): the existing id_token-email path.
+  const t = await exchangeGoogleCode({ provider, code, redirectUri });
+  if (!t.ok) return t;
+  const shape = providerShape(provider, t.data.emailAddress);
+  return ok({
+    credentialType: "GMAIL_OAUTH",
+    vaultPayload: {
+      provider,
+      refreshToken: t.data.refreshToken,
+      emailAddress: t.data.emailAddress,
+      scopes: t.data.scopes,
+    },
+    externalProvider: shape.externalProvider,
+    kind: shape.kind,
+    externalAccountId: t.data.emailAddress,
+    accountUrl: shape.accountUrl,
+    displayName: shape.displayName,
+    scopes: t.data.scopes,
+  });
 }
 
 export function registerOAuthCallbackRoute(
@@ -171,23 +257,29 @@ export function registerOAuthCallbackRoute(
       const returnTo = safeReturnTo(decoded.returnTo);
       const redirectUri = `${apiBase}/oauth/${provider}/callback`;
 
-      const tokens = await exchangeGoogleCode({
-        provider,
-        code,
-        redirectUri,
-      });
-      if (!tokens.ok) {
+      const grantResult = await resolveGrant(provider, code, redirectUri);
+      if (!grantResult.ok) {
         // Log the error code/message, never the token.
         request.log.error(
-          { provider, code: tokens.error.code, message: tokens.error.message },
+          { provider, code: grantResult.error.code, message: grantResult.error.message },
           "oauth.callback token exchange failed",
         );
         clearStateCookie(reply);
-        return redirectWithStatus(reply, redirectBase, returnTo, "error", tokens.error.code);
+        return redirectWithStatus(reply, redirectBase, returnTo, "error", grantResult.error.code);
       }
 
-      const { refreshToken, emailAddress, scopes } = tokens.data;
-      const shape = providerShape(provider, emailAddress);
+      const grant = grantResult.data;
+      // Aliases so the credential + row creation below stays provider-neutral. externalAccountId is
+      // the mailbox email (Google), the Slack team id, or the Notion workspace id; scopes + shape are
+      // the per-provider account shape resolved in resolveGrant.
+      const emailAddress = grant.externalAccountId;
+      const scopes = grant.scopes;
+      const shape = {
+        externalProvider: grant.externalProvider,
+        kind: grant.kind,
+        accountUrl: grant.accountUrl,
+        displayName: grant.displayName,
+      };
 
       // Stable credential key (NOT a label): workspace + provider + mailbox. Reconnect re-targets the
       // same row (no UNIQUE collision, no extractEmailFromLabel coupling).
@@ -204,10 +296,10 @@ export function registerOAuthCallbackRoute(
           },
           create: {
             workspaceId: auth.workspaceId,
-            type: "GMAIL_OAUTH",
+            type: grant.credentialType,
             label: credentialLabel,
           },
-          update: { type: "GMAIL_OAUTH" },
+          update: { type: grant.credentialType },
           select: { id: true },
         });
         credentialId = cred.id;
@@ -234,7 +326,7 @@ export function registerOAuthCallbackRoute(
       try {
         await writeSecret(
           `cred_${credentialId}`,
-          JSON.stringify({ provider, refreshToken, emailAddress, scopes }),
+          JSON.stringify(grant.vaultPayload),
         );
       } catch (cause) {
         request.log.error(

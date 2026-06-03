@@ -180,6 +180,10 @@ enum CredentialType {
   // Plaintext payload in the vault: `{ provider, refreshToken, emailAddress, scopes }`. The
   // DB row holds metadata only.
   GMAIL_OAUTH
+  // Slack OAuth bot/user token (connector-platform). Vault payload: `{ provider, botToken, userToken?, scopes }`.
+  SLACK_OAUTH
+  // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
+  NOTION_OAUTH
 }
 
 // ---------------------------------------------------------------------------

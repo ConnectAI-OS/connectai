@@ -67,6 +67,8 @@ export function createConnectionsController(prisma: PrismaClient) {
         GMAIL: "gmail",
         GOOGLE_CALENDAR: "calendar",
         GRANOLA: "granola",
+        SLACK: "slack",
+        NOTION: "notion",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];

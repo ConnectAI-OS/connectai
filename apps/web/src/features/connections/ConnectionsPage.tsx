@@ -59,6 +59,8 @@ const PROVIDERS = [
     mechanism: "oauth",
   },
   { slug: "granola", provider: "GRANOLA", label: "Granola", mechanism: "key" },
+  { slug: "slack", provider: "SLACK", label: "Slack", mechanism: "oauth" },
+  { slug: "notion", provider: "NOTION", label: "Notion", mechanism: "oauth" },
 ] as const;
 
 type OauthOutcome =

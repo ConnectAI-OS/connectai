@@ -34,6 +34,8 @@ import { palette } from "@/theme";
 const SLUG_BY_PROVIDER: Record<string, string> = {
   GMAIL: "gmail",
   GOOGLE_CALENDAR: "google-calendar",
+  SLACK: "slack",
+  NOTION: "notion",
 };
 
 const RETURN_TO_PATH = "/connections";
