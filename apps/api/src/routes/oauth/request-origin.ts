@@ -55,22 +55,42 @@ export function publicBase(request: FastifyRequest): string {
   return `${proto}://${host}`;
 }
 
-// webBase: the configured WEB ORIGIN (the SPA's origin), used as the base the OAuth callback
+// The localhost dev default for the SPA origin. Outside dev/test an unset WEB_ORIGIN means the
+// deploy is misconfigured; this default is harmless (it is same-origin to nothing in prod) and
+// surfaces the misconfiguration as a CORS block / visibly-wrong redirect rather than a forged-header
+// trust.
+const DEFAULT_WEB_ORIGIN = "http://localhost:5173";
+
+// webOrigins: the configured SPA origin allowlist, parsed from WEB_ORIGIN as a COMMA-SEPARATED list.
+// This is the single source of truth both the CORS registration (apps/api/src/index.ts) and webBase
+// read, so they never disagree on what the SPA origin is.
+//
+// A list (not a single value) is required because the deployed SPA can be reachable at more than one
+// origin (apex + www, a custom domain alongside the platform-generated URL). @fastify/cors reflects
+// whichever request Origin matches an entry and blocks every other (the prod-only posture: localhost
+// is NOT listed in prod, so a local dev SPA hitting the prod api stays blocked by design).
+//
+// Each entry is trimmed and stripped of trailing slashes (an Origin header never carries a path or
+// trailing slash, so a configured "https://app/" would otherwise byte-mismatch and silently block).
+// Empty entries (trailing/doubled commas) are dropped; an all-empty value falls back to the dev
+// default.
+export function webOrigins(): string[] {
+  const configured = process.env["WEB_ORIGIN"];
+  const parsed = (configured ?? "")
+    .split(",")
+    .map((entry) => entry.trim().replace(/\/+$/, ""))
+    .filter((entry) => entry.length > 0);
+  return parsed.length > 0 ? parsed : [DEFAULT_WEB_ORIGIN];
+}
+
+// webBase: the CANONICAL SPA origin (the FIRST webOrigins entry), used as the base the OAuth callback
 // resolves the validated safe returnTo PATH against for the FINAL browser redirect. The api and the
 // SPA live on different origins (api :4000, SPA :5173), so the post-round-trip Location MUST point
 // at the web origin, NOT publicBase (the api origin), or the founder lands on a 404 at the api.
 //
-// This reuses the SAME WEB_ORIGIN env M5a's CORS config already scopes against (apps/api/src/index.ts),
-// with the same localhost dev default, so CORS and the post-connect redirect agree on the SPA origin.
-// safeReturnTo still validates the value is a same-origin PATH (no open redirect); only the base it
-// resolves against changes from publicBase to this web origin.
+// A single value (not the full list) because a redirect can target only one origin; the first
+// configured origin is the canonical one. safeReturnTo still validates the value is a same-origin
+// PATH (no open redirect); only the base it resolves against changes from publicBase to this origin.
 export function webBase(): string {
-  const configured = process.env["WEB_ORIGIN"];
-  if (configured && configured.length > 0) {
-    return configured.replace(/\/+$/, "");
-  }
-  // Mirror the CORS default. Outside dev/test, an unset WEB_ORIGIN means the deploy is
-  // misconfigured; the localhost default is harmless (it is same-origin to nothing in prod) and
-  // surfaces the misconfiguration as a visible wrong redirect rather than a forged-header trust.
-  return "http://localhost:5173";
+  return webOrigins()[0] ?? DEFAULT_WEB_ORIGIN;
 }

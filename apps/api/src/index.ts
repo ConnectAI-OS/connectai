@@ -36,6 +36,7 @@ import { disconnectSourceToolBody } from "./application/services/connections/dis
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
+import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
 import { registerBillingWebhook } from "./routes/billing/webhook.js";
@@ -103,10 +104,16 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // the one OAuth navigation path). Without it the browser blocks the response
   // on the preflight (Access-Control-Allow-Credentials must be 'true' when the
   // request's credentials mode is 'include'). The origin stays scoped to the web
-  // origin (NOT '*'), which is mandatory: a wildcard origin is incompatible with
+  // origin(s) (NOT '*'), which is mandatory: a wildcard origin is incompatible with
   // credentialed requests.
+  //
+  // webOrigins() parses WEB_ORIGIN as a COMMA-SEPARATED allowlist (apex + www, a custom
+  // domain alongside the platform URL), the SAME source webBase() reads for the OAuth
+  // post-connect redirect, so CORS and the redirect can never disagree on the SPA origin.
+  // Given an array, @fastify/cors reflects whichever request Origin matches and blocks the
+  // rest; a non-listed origin (e.g. a local dev SPA against the prod api) stays blocked.
   app.register(cors, {
-    origin: process.env["WEB_ORIGIN"] ?? "http://localhost:5173",
+    origin: webOrigins(),
     credentials: true,
   });
 
