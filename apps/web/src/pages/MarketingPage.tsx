@@ -630,7 +630,7 @@ export default function MarketingPage() {
             <div className="marketing-request-tool" id="request-tools" aria-label="Request a tool">
               <div className="marketing-request-tool-head">
                 <span>Request a tool</span>
-                <strong>Do not see the tool you use?</strong>
+                <h3>Do not see the tool you use?</h3>
               </div>
               <RequestToolForm />
             </div>
