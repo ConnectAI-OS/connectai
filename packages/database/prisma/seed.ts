@@ -55,10 +55,22 @@ async function main(): Promise<void> {
     },
   })
 
+  const slack = await prisma.connectorType.upsert({
+    where: { key: 'slack' },
+    update: { displayName: 'Slack', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'slack',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['chat_thread'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Slack',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key],
+    connectorTypes: [gmail.key, calendar.key, slack.key],
   })
 }
 
