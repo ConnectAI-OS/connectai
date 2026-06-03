@@ -2252,22 +2252,22 @@ button:disabled {
 }
 
 .marketing-loop-more {
-  display: grid;
-  grid-template-rows: 0fr;
+  max-height: 0;
+  overflow: hidden;
   opacity: 0;
   transform: translateY(-4px);
   transition:
-    grid-template-rows var(--dur-slow) var(--ease-out),
     opacity var(--dur-base) var(--ease-out),
     transform var(--dur-slow) var(--ease-out);
 }
 
 .marketing-loop-more > div {
-  overflow: hidden;
+  display: flow-root;
+  min-height: 0;
 }
 
 .marketing-loop-row.is-active .marketing-loop-more {
-  grid-template-rows: 1fr;
+  max-height: 260px;
   opacity: 1;
   transform: translateY(0);
 }
