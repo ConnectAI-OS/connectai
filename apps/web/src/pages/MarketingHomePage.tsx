@@ -28,13 +28,10 @@ export default function MarketingHomePage() {
       <nav className="marketing-nav" aria-label="Marketing navigation">
         <a className="marketing-brand" href="#top">
           <img src={darkMark} alt="" />
-          <span>
-            Co<b>Brain</b>
-          </span>
+          <span>ConnectAI</span>
         </a>
         <div className="marketing-links" aria-label="Page sections">
           <a href="#launch-queue">Launch queue</a>
-          <Link to="/marketing">Full page</Link>
         </div>
         <div className="marketing-nav-actions">
           <Link className="marketing-text-link" to="/login">
@@ -49,8 +46,6 @@ export default function MarketingHomePage() {
       <MarketingHero
         primaryHref="#launch-queue"
         primaryLabel="Join launch queue"
-        secondaryHref="/marketing"
-        secondaryLabel="View full page"
       />
 
       <section className="marketing-launch" id="launch-queue">

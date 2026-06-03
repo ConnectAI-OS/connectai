@@ -217,9 +217,7 @@ export default function MarketingPage() {
         <div className="marketing-progress" aria-hidden="true" />
         <a className="marketing-brand" href="#top">
           <img src={mark} alt="" />
-          <span>
-            Co<b>Brain</b>
-          </span>
+          <span>ConnectAI</span>
         </a>
         <div className="marketing-links" aria-label="Page sections">
           <a href="#thesis">Thesis</a>
@@ -244,7 +242,7 @@ export default function MarketingPage() {
         </div>
       </nav>
 
-      <MarketingHero />
+      <MarketingHero secondaryHref="#loop" secondaryLabel="See the loop" />
 
       <section className="marketing-tool-strip" aria-label="Connected tools">
         <div className="marketing-wrap">
@@ -419,7 +417,7 @@ export default function MarketingPage() {
                 want the Brain running on real work. Packaging should follow the
                 owner-hours removed and the trust earned.
               </p>
-              <a className="marketing-button gold large" href="mailto:hello@cobrain.ai">
+              <a className="marketing-button gold large" href="mailto:hello@connectai.ai">
                 Request early access
               </a>
             </div>
@@ -471,9 +469,7 @@ export default function MarketingPage() {
         <div className="marketing-wrap">
           <a className="marketing-brand" href="#top">
             <img src={darkMark} alt="" />
-            <span>
-              Co<b>Brain</b>
-            </span>
+            <span>ConnectAI</span>
           </a>
           <p>© 2026 ConnectAI. The self-improving company OS for business owners.</p>
           <div>

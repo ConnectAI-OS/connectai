@@ -88,9 +88,11 @@ function MarketingIcon({ name }: { name: MarketingIconName }) {
 export function MarketingHero({
   primaryHref = "#pricing",
   primaryLabel = "Request access",
-  secondaryHref = "#loop",
-  secondaryLabel = "See the loop",
+  secondaryHref,
+  secondaryLabel,
 }: MarketingHeroProps) {
+  const hasSecondaryCta = Boolean(secondaryHref && secondaryLabel);
+
   return (
     <section className="marketing-hero" id="top">
       <div className="marketing-wrap marketing-hero-grid">
@@ -106,9 +108,11 @@ export function MarketingHero({
             <a className="marketing-button primary large" href={primaryHref}>
               {primaryLabel}
             </a>
-            <a className="marketing-button ghost large" href={secondaryHref}>
-              {secondaryLabel}
-            </a>
+            {hasSecondaryCta ? (
+              <a className="marketing-button ghost large" href={secondaryHref}>
+                {secondaryLabel}
+              </a>
+            ) : null}
           </div>
         </div>
 
