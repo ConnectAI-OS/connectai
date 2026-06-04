@@ -156,20 +156,21 @@ iterate to threshold -> typecheck/lint/test/build green -> PR.
 - **Phase 7 - Cleanup.** Remove obsolete CSS (`.connectai-app`, `.signal-card`,
   old layout blocks), drop now-unused MUI, prune dead palette usages.
 
-## 5. Open decisions to confirm before Phase 1
+## 5. Decisions (confirmed 2026-06-04)
 
-1. **Bespoke rebuild (recommended) vs MUI re-skin.** This plan assumes bespoke
-   rebuild for fidelity. Confirm we accept dropping MUI from the core surfaces.
-2. **Naming.** The kit says "CoBrain" throughout; the product is ConnectAI
-   (rebrand #58). Keep ConnectAI naming + the kit's visual/structure. Confirm.
-3. **Seed-to-match-design.** Confirm we want the demo seed to mirror the kit's
-   sample content (needed for meaningful pixel diffs and a realistic demo).
-4. **Scope of "content".** The kit's copy (eyebrows, headings, insight voice) is
-   the target. Confirm we adopt the kit copy verbatim where it is product copy
-   (not just sample data).
-5. **Brain IA change.** The kit merges Ask into the Brain tab as a segmented
-   `Query`. Confirm we move `/ask` into `/brain` (Query) and keep or drop the
-   standalone `/ask` route.
+1. **Bespoke rebuild.** Port the kit; drop MUI from the core surfaces (shell,
+   feed, insight, brain, connections). Pixel-faithful to the handoff.
+2. **Naming.** Keep ConnectAI naming (rebrand #58); adopt the kit's visual
+   language, structure, and product copy.
+3. **Seed-to-match-design.** The demo seed mirrors the kit's sample content
+   (Northwind Studio / Jordan Diaz, the exact insights/facts/connections/query),
+   so the running app reproduces the references with real rows through the real
+   pipeline.
+4. **Content.** Adopt the kit copy verbatim where it is product copy (eyebrows,
+   headings, the insight voice, empty states).
+5. **Brain IA.** Merge Ask into the Brain tab as a segmented `Query`; that is the
+   canonical ask surface. Reconcile/retire the standalone `/ask` route and the
+   Brain Workbench overlay in Phase 6.
 
 ## 6. Risks
 
