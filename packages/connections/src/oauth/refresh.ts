@@ -12,6 +12,8 @@ import {
   type OAuthProvider,
 } from "./platforms.js";
 
+type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
+
 const GoogleRefreshResponseSchema = z
   .object({
     access_token: z.string().min(1),
@@ -32,7 +34,7 @@ export async function refreshGoogleAccessToken({
   refreshToken,
   fetcher = fetch,
 }: {
-  provider?: OAuthProvider;
+  provider?: GoogleOAuthProvider;
   refreshToken: string;
   fetcher?: typeof fetch;
 }): Promise<AppResult<GoogleAccessTokenRefresh>> {

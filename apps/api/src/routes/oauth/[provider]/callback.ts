@@ -1,15 +1,12 @@
-// GET /oauth/:provider/callback. Completes the Google OAuth round-trip. ONE generic Fastify handler
-// replacing the Stafr 365-line Next.js callback. Flow (spec step 5):
+// GET /oauth/:provider/callback. Completes the provider OAuth round-trip. ONE generic Fastify
+// handler replacing the Stafr 365-line Next.js callback. Flow (spec step 5):
 //   1. workspaceId from request.auth ONLY (F1), cross-checked against the signed state payload.
 //   2. Verify state: cookie present + signature valid + query present + cookie/query byte-equality +
 //      decoded.provider === provider + decoded.workspaceId === workspaceId. Any miss -> clear cookie,
 //      redirect safeReturnTo with state_mismatch, write nothing.
-//   3. exchangeGoogleCode -> { refreshToken, emailAddress, scopes } (no access token persisted).
-//   4. Upsert Credential keyed on the composite-unique `workspaceId_label`, where
-//      label = `${provider}:${emailAddress}` (e.g. "gmail:owner@example.com"). The label embeds the
-//      mailbox so reconnect re-targets the same row; the key always carries workspaceId so the F1
-//      tenancy backstop passes.
-//   5. writeSecret(cred_<id>, { provider, refreshToken, emailAddress, scopes }). Refresh token only.
+//   3. Resolve provider-specific grant metadata and vault payload.
+//   4. Upsert Credential keyed on the composite-unique `workspaceId_label`.
+//   5. writeSecret(cred_<id>, grant.vaultPayload). Tokens live only in the vault.
 //   6. Upsert ProviderConnection(READY) + ProviderAccount(READY).
 //   7. Clear cookie, redirect safeReturnTo with success.
 // Dropped vs Stafr: workerId, label-as-key fragility, and the Gmail Pub/Sub watch (deferred).
@@ -20,12 +17,12 @@
 // (see os-0: the ProviderAccount write is a scoped findFirst + update-by-id / create, NOT an upsert
 // on the workspaceId-less `connectionId_kind_externalAccountId` key).
 //
-// sc-0 (cardinality, MVP): the intended model is ONE mailbox per (workspace, provider). The
-// ProviderConnection is keyed on (workspaceId, provider) and the Credential label is
-// `${provider}:${emailAddress}`, so connecting a SECOND mailbox for the same provider re-points the
-// single ProviderConnection at the new credential and leaves the previous ProviderAccount /
+// sc-0 (cardinality, MVP): the intended model is ONE connected account per (workspace, provider).
+// The ProviderConnection is keyed on (workspaceId, provider) and the Credential label is
+// `${provider}:${externalAccountId}`, so connecting a SECOND account for the same provider re-points
+// the single ProviderConnection at the new credential and leaves the previous ProviderAccount /
 // Credential row (and its `cred_<id>` vault secret) stale. A follow-up should reap orphaned
-// ProviderAccount/Credential rows on mailbox switch (multi-mailbox-per-provider is out of MVP scope).
+// ProviderAccount/Credential rows on account switch (multi-account-per-provider is out of MVP scope).
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type {
@@ -37,6 +34,7 @@ import {
   exchangeGoogleCode,
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeCalendlyCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -86,18 +84,16 @@ function providerShape(
 }
 
 // A normalized OAuth grant: the per-provider token exchange reduced to what the shared credential +
-// vault + row creation needs. Google / Slack / Notion each plug their token-exchange in here; the
-// rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
-// path is testable with a mocked fetcher (the same code runs in prod and test).
+// vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
+// testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
   externalProvider: ExternalProvider;
   kind: ProviderAccountKind;
-  // The stable account identity for the (connectionId, kind, externalAccountId) key: the mailbox
-  // email (Google), the Slack team id, or the Notion workspace id.
+  // The stable account identity for the (connectionId, kind, externalAccountId) key.
   externalAccountId: string;
   accountUrl: string;
   displayName: string;
@@ -145,6 +141,28 @@ async function resolveGrant(
       accountUrl: "https://www.notion.so",
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
+    });
+  }
+  if (provider === "calendly") {
+    const t = await exchangeCalendlyCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "CALENDLY_OAUTH",
+      vaultPayload: {
+        provider: "calendly",
+        accessToken: t.data.accessToken,
+        ...(t.data.refreshToken ? { refreshToken: t.data.refreshToken } : {}),
+        expiresAt: t.data.expiresAt,
+        userUri: t.data.userUri,
+        ...(t.data.organizationUri ? { organizationUri: t.data.organizationUri } : {}),
+        scopes: t.data.scopes,
+      },
+      externalProvider: "CALENDLY",
+      kind: "CALENDLY_USER",
+      externalAccountId: t.data.userUri,
+      accountUrl: "https://calendly.com",
+      displayName: "Calendly",
+      scopes: t.data.scopes,
     });
   }
   // Google (gmail / google-calendar): the existing id_token-email path.
@@ -269,10 +287,9 @@ export function registerOAuthCallbackRoute(
       }
 
       const grant = grantResult.data;
-      // Aliases so the credential + row creation below stays provider-neutral. externalAccountId is
-      // the mailbox email (Google), the Slack team id, or the Notion workspace id; scopes + shape are
-      // the per-provider account shape resolved in resolveGrant.
-      const emailAddress = grant.externalAccountId;
+      // Aliases so the credential + row creation below stays provider-neutral. scopes + shape are the
+      // per-provider account shape resolved in resolveGrant.
+      const externalAccountId = grant.externalAccountId;
       const scopes = grant.scopes;
       const shape = {
         externalProvider: grant.externalProvider,
@@ -281,9 +298,9 @@ export function registerOAuthCallbackRoute(
         displayName: grant.displayName,
       };
 
-      // Stable credential key (NOT a label): workspace + provider + mailbox. Reconnect re-targets the
-      // same row (no UNIQUE collision, no extractEmailFromLabel coupling).
-      const credentialLabel = `${provider}:${emailAddress}`;
+      // Stable credential key (NOT a display label): workspace + provider + account id. Reconnect
+      // re-targets the same row (no UNIQUE collision, no extractEmailFromLabel coupling).
+      const credentialLabel = `${provider}:${externalAccountId}`;
 
       let credentialId: string;
       try {
@@ -320,9 +337,8 @@ export function registerOAuthCallbackRoute(
         );
       }
 
-      // Vault write: refresh token + metadata ONLY. No access token. On failure, log loudly and
-      // redirect with an error so no half-written READY connection is left pointing at a missing
-      // secret.
+      // Vault write: provider token payload + metadata ONLY. On failure, log loudly and redirect with
+      // an error so no half-written READY connection is left pointing at a missing secret.
       try {
         await writeSecret(
           `cred_${credentialId}`,
@@ -388,7 +404,7 @@ export function registerOAuthCallbackRoute(
           workspaceId: auth.workspaceId,
           connectionId: connection.id,
           kind: shape.kind,
-          externalAccountId: emailAddress,
+          externalAccountId,
         },
         select: { id: true },
       });
@@ -414,7 +430,7 @@ export function registerOAuthCallbackRoute(
             provider: shape.externalProvider,
             kind: shape.kind,
             status: "READY",
-            externalAccountId: emailAddress,
+            externalAccountId,
             displayName: shape.displayName,
             accountUrl: shape.accountUrl,
             metadata: { source: "oauth", scopes },

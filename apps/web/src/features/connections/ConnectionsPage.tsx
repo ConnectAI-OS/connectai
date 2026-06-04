@@ -1,7 +1,7 @@
 /**
  * ConnectionsPage (M5a): the connect + status surface.
  *
- * Lists the connectable providers (Gmail, Calendar) each with a Connect button.
+ * Lists the connectable providers each with a Connect button.
  *
  * THE CONNECT FLOW (the productionized replacement for scripts/dev/connect-gmail.ts):
  * the button does a TOP-LEVEL BROWSER NAVIGATION (window.location.assign) to the
@@ -61,6 +61,7 @@ const PROVIDERS = [
   { slug: "granola", provider: "GRANOLA", label: "Granola", mechanism: "key" },
   { slug: "slack", provider: "SLACK", label: "Slack", mechanism: "oauth" },
   { slug: "notion", provider: "NOTION", label: "Notion", mechanism: "oauth" },
+  { slug: "calendly", provider: "CALENDLY", label: "Calendly", mechanism: "oauth" },
 ] as const;
 
 type OauthOutcome =
