@@ -66,6 +66,27 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export {
+  HubSpotConnector,
+  HUBSPOT_CONNECTOR_ID,
+  HUBSPOT_PROVIDER,
+  HUBSPOT_CRM_RECORD_KIND,
+  HUBSPOT_CRM_READ_SCOPES,
+} from "./hubspot-connector.js";
+export type {
+  HubSpotConnectorDeps,
+  HubSpotClient,
+  HubSpotDeal,
+  HubSpotDealSignal,
+  HubSpotSynthesize,
+} from "./hubspot-connector.js";
+
+export { createHubSpotTransport } from "./hubspot/transport.js";
+export type { HubSpotTransportOptions } from "./hubspot/transport.js";
+
+export { buildHubSpotConnector } from "./hubspot/server.js";
+export type { BuildHubSpotConnectorResult } from "./hubspot/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

@@ -157,6 +157,8 @@ enum ExternalProvider {
   SLACK
   // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
   NOTION
+  // HubSpot (connector-platform): an OAuth public-app API connector for read-only CRM deal records.
+  HUBSPOT
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -168,6 +170,7 @@ enum ProviderAccountKind {
   SLACK_CHANNEL
   NOTION_WORKSPACE
   GRANOLA_NOTES
+  HUBSPOT_CRM
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -188,6 +191,8 @@ enum CredentialType {
   SLACK_OAUTH
   // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
   NOTION_OAUTH
+  // HubSpot OAuth refresh token (connector-platform). Vault payload: `{ provider, refreshToken, hubId?, scopes }`.
+  HUBSPOT_OAUTH
 }
 
 // ---------------------------------------------------------------------------

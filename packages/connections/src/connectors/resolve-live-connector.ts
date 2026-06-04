@@ -17,8 +17,10 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildHubSpotConnector } from "./hubspot/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
+import type { HubSpotDealSignal } from "./hubspot-connector.js";
 
 // raw -> derived text synthesizer shared by the connector-platform connectors (Granola / Slack /
 // Notion). Assignable to each connector's `{ text } => string | Promise<string>` Synthesize type.
@@ -31,12 +33,36 @@ export type LiveConnectorSynthesizers = {
 };
 
 export type ResolvedLiveConnector = {
-  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion').
+  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion' | 'hubspot').
   connectorId: string;
   // The dotted read kind this provider's read() expects.
   readKind: ReadQuery["kind"];
   connector: Connector;
 };
+
+function hubSpotSynthesisText(signal: HubSpotDealSignal): string {
+  const lines: string[] = [];
+  const add = (label: string, value: string | number | boolean | null | undefined): void => {
+    if (value === null || value === undefined || value === "") return;
+    lines.push(`${label}: ${String(value)}`);
+  };
+
+  add("CRM record type", "deal");
+  add("Deal stage id", signal.stage);
+  add("Pipeline id", signal.pipeline);
+  add("Amount class", signal.amountClass);
+  add("Close timing", signal.closeTiming);
+  add("Owner assigned", signal.ownerAssigned);
+  add("Associated company count", signal.companyAssociationCount);
+  add("Associated contact count", signal.contactAssociationCount);
+  add("Engagement signal", signal.recentEngagementSignal);
+  add("Sales activity count", signal.salesActivityCount);
+  add("Contacted count", signal.contactedCount);
+  add("Stalled", signal.stalled);
+  add("Updated at", signal.updatedAt?.toISOString());
+
+  return lines.join("\n");
+}
 
 export async function resolveLiveConnector(args: {
   workspaceId: string;
@@ -91,6 +117,21 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "HUBSPOT": {
+      const built = await buildHubSpotConnector({
+        ...base,
+        ...(synth.textSynthesize
+          ? {
+              synthesize: async ({ deal }) =>
+                synth.textSynthesize!({
+                  text: hubSpotSynthesisText(deal),
+                }),
+            }
+          : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "hubspot", readKind: "crm.record", connector: built.data.hubspot });
     }
     default:
       return err({

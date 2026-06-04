@@ -125,22 +125,23 @@ async function resolveGmailProviderAccount(
 }
 
 // The connector-activation keystone. Brain ConnectorType.key -> the external provider for the
-// connector-platform connectors (Granola / Slack / Notion). Gmail / Calendar are intentionally NOT
+// connector-platform connectors (Granola / Slack / Notion / HubSpot). Gmail / Calendar are intentionally NOT
 // here: they keep the existing Google path below unchanged. The provider -> wired-connector dispatch
 // itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
 // brain-key -> provider lookup.
-const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTION"> = {
+const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTION" | "HUBSPOT"> = {
   granola: "GRANOLA",
   slack: "SLACK",
   notion: "NOTION",
+  hubspot: "HUBSPOT",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
-// 1:1 with the connector here (GRANOLA / SLACK / NOTION), so provider + status is sufficient scope.
+// 1:1 with the connector here (GRANOLA / SLACK / NOTION / HUBSPOT), so provider + status is sufficient scope.
 async function resolveProviderAccountId(
   prisma: PrismaClient,
   workspaceId: string,
-  provider: "GRANOLA" | "SLACK" | "NOTION",
+  provider: "GRANOLA" | "SLACK" | "NOTION" | "HUBSPOT",
 ): Promise<AppResult<string>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
@@ -185,7 +186,7 @@ export async function buildLiveSyncEffects(args: {
   );
   const connectorKey = connection?.connectorType.key;
 
-  // Connector-platform connectors (Granola / Slack / Notion): the generic activation path. The
+  // Connector-platform connectors (Granola / Slack / Notion / HubSpot): the generic activation path. The
   // provider -> wired-connector dispatch is shared with the health pass via resolveLiveConnector.
   const newProvider = connectorKey ? NEW_CONNECTOR_PROVIDER_BY_KEY[connectorKey] : undefined;
   if (newProvider) {
