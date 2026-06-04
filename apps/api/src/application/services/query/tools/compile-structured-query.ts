@@ -94,7 +94,10 @@ export interface CompileError {
 // into SQL as an identifier is a value FROM these constants, never the model's.
 // ---------------------------------------------------------------------------
 
-const SOURCE_VIEW: Readonly<Record<SqSource, string>> = {
+// Exported for the structural JOINS-invariant unit test (so a future JOINS edit
+// referencing a renamed / typo'd / forbidden column fails CI). These are our own
+// trusted literals; exporting them does not widen the security surface.
+export const SOURCE_VIEW: Readonly<Record<SqSource, string>> = {
   episodes: "q_episodes",
   participants: "q_participants",
   facts: "q_facts",
@@ -111,8 +114,10 @@ const SOURCE_VIEW: Readonly<Record<SqSource, string>> = {
 // never from model text. Both sides are GUC-fail-closed + RLS-covered views, so
 // any join here is workspace-scoped by construction (ED-18). The leftCol /
 // rightCol must each be members of COLUMNS[left] / COLUMNS[right] respectively
-// (asserted by a unit test); they are our own literals regardless.
-const JOINS: Readonly<
+// (mechanically asserted by the "structural JOINS invariant" unit test in
+// __tests__/compile-structured-query.test.ts); they are our own literals
+// regardless.
+export const JOINS: Readonly<
   Record<
     SqJoinKey,
     { left: SqSource; right: SqSource; leftCol: string; rightCol: string }
@@ -143,7 +148,7 @@ const JOINS: Readonly<
 
 // Ordered column lists per source (order is the projection order for the
 // non-aggregate SELECT). These map exactly to the q_* view columns.
-const COLUMNS: Readonly<Record<SqSource, readonly string[]>> = {
+export const COLUMNS: Readonly<Record<SqSource, readonly string[]>> = {
   episodes: [
     "workspaceId",
     "id",
