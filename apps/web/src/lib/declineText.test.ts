@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { declineText, hasConnectedSources } from "@/features/ask/declineText";
+import { declineText, hasConnectedSources } from "@/lib/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
 
 function answerWith(perSourceLen: number): QueryAnswer {
@@ -47,5 +47,13 @@ describe("declineText", () => {
     expect(declineText("coverage-limit", true)).toMatch(/outside the window/i);
     expect(declineText("stale", false)).toMatch(/reconnecting/i);
     expect(declineText("ambiguous", true)).toMatch(/narrow the question/i);
+  });
+  it("falls back to the no-grounding copy for an unknown reason (future union widening)", () => {
+    // The generated reason union could widen; the default branch must not render
+    // blank. Pass an out-of-union value to document the runtime fallback.
+    // @ts-expect-error intentionally out-of-union to exercise the default branch
+    expect(declineText("totally-new-reason", true)).toMatch(/connected data/i);
+    // @ts-expect-error intentionally out-of-union to exercise the default branch
+    expect(declineText("totally-new-reason", false)).toMatch(/connect a source/i);
   });
 });

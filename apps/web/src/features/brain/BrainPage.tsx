@@ -25,7 +25,7 @@ import {
   listPolicies,
 } from "@/services/generated/api-client";
 import type { Policies, QueryAnswer } from "@/services/generated/api-types";
-import { declineText, hasConnectedSources } from "@/features/ask/declineText";
+import { declineText, hasConnectedSources } from "@/lib/declineText";
 
 type PolicyRow = Policies["policies"][number];
 type Item = { txt: string; meta: string };

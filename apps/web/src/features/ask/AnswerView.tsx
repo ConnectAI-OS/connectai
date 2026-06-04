@@ -39,7 +39,7 @@ import Divider from "@mui/material/Divider";
 
 import ViewSourceLink from "@/components/ViewSourceLink";
 import { providerLabel } from "@/hooks/useFreshness";
-import { declineText, hasConnectedSources } from "@/features/ask/declineText";
+import { declineText, hasConnectedSources } from "@/lib/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
 import { palette } from "@/theme";
 
