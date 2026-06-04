@@ -943,6 +943,9 @@ export const BrainEntityItemSchema = z.object({
   // raw display name or email address.
   label: z.string(),
   kind: z.string(),
+  // B4: a derived one-line descriptor (the entity's top current fact statement),
+  // or null when it has no current fact. Derived text, never a raw body.
+  descriptor: z.string().nullable(),
   // The re-fetch handle.
   breadcrumb: z.unknown(),
 });
@@ -971,6 +974,40 @@ registry.registerPath({
       description: "The currently-valid derived entities for the workspace",
       content: {
         "application/json": { schema: okEnvelope(BrainEntitiesDataSchema) },
+      },
+    },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+// B6: suggested questions for the Query surface, derived from the brain (top
+// entities + a couple of evergreen prompts), so the chips are not a static
+// sample. Derived labels only (no raw fields). Always returns at least the
+// evergreen suggestions so the UI has something to show on an empty brain.
+export const BrainSuggestionsDataSchema = registry.register(
+  "BrainSuggestions",
+  z.object({
+    suggestions: z.array(z.string()),
+  }),
+);
+
+export const GetBrainSuggestionsSchema = {
+  response: BrainSuggestionsDataSchema,
+} satisfies RouteSchema;
+export type GetBrainSuggestionsSchema = typeof GetBrainSuggestionsSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/brain/suggestions",
+  operationId: "listBrainSuggestions",
+  tags: ["brain"],
+  summary: "Suggested questions for the Query surface, derived from the brain",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "Up to four suggested questions",
+      content: {
+        "application/json": { schema: okEnvelope(BrainSuggestionsDataSchema) },
       },
     },
     401: { description: "Unauthorized", ...apiError },
@@ -1157,7 +1194,9 @@ export const PolicyParamsSchema = z.object({
 
 export const PolicyDecisionBodySchema = z
   .object({
-    decision: z.enum(["CONFIRM", "EDIT", "REJECT"]),
+    // CONFIRM/EDIT/REJECT decide a PROPOSED draft; REVERT (B5) undoes a confirmed
+    // (APPROVED current) learning, restoring the prior version if one exists.
+    decision: z.enum(["CONFIRM", "EDIT", "REJECT", "REVERT"]),
     // The owner's authoritative wording, required only when decision === 'EDIT'.
     editedStatement: z.string().min(1).optional(),
   })
@@ -1181,7 +1220,7 @@ export const PolicyDecisionDataSchema = registry.register(
     // The authoritative current row id after the decision (same id on CONFIRM, a
     // NEW id on EDIT, the draft id on REJECT).
     currentId: z.string(),
-    status: z.enum(["APPROVED", "REJECTED"]),
+    status: z.enum(["APPROVED", "REJECTED", "REVERTED"]),
     procedureKey: z.string(),
     title: z.string(),
     // The authoritative DERIVED statement (the confirmed or edited wording).

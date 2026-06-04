@@ -143,6 +143,14 @@ export async function listBrainEntities(options: ApiCallOptions = {}): Promise<A
   });
 }
 
+export async function listBrainSuggestions(options: ApiCallOptions = {}): Promise<ApiTypes.BrainSuggestions> {
+  return apiRequest<ApiTypes.BrainSuggestions>(`/brain/suggestions`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function getBrainEntity(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.BrainEntityDetail> {
   return apiRequest<ApiTypes.BrainEntityDetail>(`/brain/entities/${params.id}`, {
     method: "GET",
@@ -172,7 +180,7 @@ export async function listPolicies(params: { status?: "proposed" | "current" | "
   });
 }
 
-export async function decidePolicy(params: { id: string }, body: { "decision": "CONFIRM" | "EDIT" | "REJECT"; "editedStatement"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.PolicyDecision> {
+export async function decidePolicy(params: { id: string }, body: { "decision": "CONFIRM" | "EDIT" | "REJECT" | "REVERT"; "editedStatement"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.PolicyDecision> {
   return apiRequest<ApiTypes.PolicyDecision>(`/policies/${params.id}/decision`, {
     method: "POST",
     body,

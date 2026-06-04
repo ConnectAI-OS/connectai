@@ -27,15 +27,17 @@ export type InsightDraft = { "proposedActionId": string; "insightId": string; "s
 
 export type Proposals = { "proposals": { "id": string; "actionType": string; "insightId": string | null; "draftSummary": string; "editableDraft"?: unknown; "editableSchema": { "key": string; "label": string; "control": "text" | "textarea" | "datetime" | "enum"; "enumOptions"?: string[]; "multiline"?: boolean; }[] | null; "createdAt": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; }[]; };
 
-export type BrainEntities = { "entities": { "id": string; "label": string; "kind": string; "breadcrumb"?: unknown; }[]; };
+export type BrainEntities = { "entities": { "id": string; "label": string; "kind": string; "descriptor": string | null; "breadcrumb"?: unknown; }[]; };
 
-export type BrainEntityDetail = { "entity": { "id": string; "label": string; "kind": string; "breadcrumb"?: unknown; }; "facts": { "id": string; "factKey": string; "statement": string; "validFrom": string | null; "breadcrumb"?: unknown; }[]; "links": { "direction": "in" | "out"; "kind": string; "entityId": string; }[]; "notFound": boolean; };
+export type BrainSuggestions = { "suggestions": string[]; };
+
+export type BrainEntityDetail = { "entity": { "id": string; "label": string; "kind": string; "descriptor": string | null; "breadcrumb"?: unknown; }; "facts": { "id": string; "factKey": string; "statement": string; "validFrom": string | null; "breadcrumb"?: unknown; }[]; "links": { "direction": "in" | "out"; "kind": string; "entityId": string; }[]; "notFound": boolean; };
 
 export type BrainSummaries = { "summaries": { "id": string; "granularity": string; "summaryText": string; "breadcrumbs"?: unknown; "createdAt": string; }[]; };
 
 export type Policies = { "policies": { "id": string; "procedureKey": string; "title": string; "statement": string; "category": "VOICE" | "POLICY" | "PLAYBOOK"; "status": "PROPOSED" | "APPROVED" | "REJECTED"; "isCurrent": boolean; "validFrom": string | null; "breadcrumb"?: unknown; "createdAt": string; }[]; };
 
-export type PolicyDecision = { "procedureId": string; "currentId": string; "status": "APPROVED" | "REJECTED"; "procedureKey": string; "title": string; "statement": string; };
+export type PolicyDecision = { "procedureId": string; "currentId": string; "status": "APPROVED" | "REJECTED" | "REVERTED"; "procedureKey": string; "title": string; "statement": string; };
 
 export type CheckoutUrl = { "url": string; };
 

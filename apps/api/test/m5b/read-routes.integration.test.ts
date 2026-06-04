@@ -331,7 +331,21 @@ describe("M5b read routes (integration)", () => {
     const res = await authed("GET", "/brain/entities");
     expect(res.statusCode).toBe(200);
     const entities = res.json().data.entities as Array<Record<string, unknown>>;
-    expect(entities.some((e) => e["id"] === entityId && e["label"] === "acme")).toBe(true);
+    const acme = entities.find((e) => e["id"] === entityId);
+    expect(acme?.["label"]).toBe("acme");
+    // B4: the derived descriptor is the entity's top current fact statement.
+    expect(acme?.["descriptor"]).toBe("Acme renews in Q4.");
+    assertNoRawFields(res.payload);
+  });
+
+  it("GET /brain/suggestions returns derived + evergreen questions (B6)", async () => {
+    const res = await authed("GET", "/brain/suggestions");
+    expect(res.statusCode).toBe(200);
+    const suggestions = res.json().data.suggestions as string[];
+    expect(suggestions.length).toBeGreaterThan(0);
+    expect(suggestions.length).toBeLessThanOrEqual(4);
+    // The top entity (acme) seeds a derived suggestion.
+    expect(suggestions.some((s) => s.includes("acme"))).toBe(true);
     assertNoRawFields(res.payload);
   });
 

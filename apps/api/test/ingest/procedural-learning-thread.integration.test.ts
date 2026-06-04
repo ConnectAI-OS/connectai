@@ -365,6 +365,58 @@ describe("M10 procedural learning thread (AC-5 + AC-7, integration)", () => {
     expect(all.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("B5 REVERT: undoes a confirmed learning and restores the prior APPROVED version", async () => {
+    // Construct a two-version state directly: v1 APPROVED (closed prior), v2
+    // APPROVED+current superseding v1.
+    const revertKey = "policy.revert_demo";
+    const now = new Date("2026-05-30T10:00:00Z");
+    const v1 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: revertKey,
+        title: "Turnaround",
+        statement: "Turnaround is two business days.",
+        status: "APPROVED",
+        isCurrent: false,
+        validFrom: new Date("2026-05-01T00:00:00Z"),
+        validTo: now,
+        supersededAt: now,
+        breadcrumb: { provider: "gmail", externalId: "t-revert", permalink: "https://m/x" },
+      },
+    });
+    const v2 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: revertKey,
+        title: "Turnaround",
+        statement: "Turnaround is one business day.",
+        status: "APPROVED",
+        isCurrent: true,
+        validFrom: now,
+        supersedesId: v1.id,
+        breadcrumb: { provider: "gmail", externalId: "t-revert", permalink: "https://m/x" },
+      },
+    });
+
+    const reverted = await decidePolicy(prisma, { procedureId: v2.id, decision: "REVERT", workspaceId });
+    expect(reverted.ok).toBe(true);
+    if (!reverted.ok) return;
+    expect(reverted.data.status).toBe("REVERTED");
+    expect(reverted.data.currentId).toBe(v1.id);
+
+    // Exactly one current row for the key, and it is the restored v1.
+    const current = await prisma.proceduralRecord.findMany({
+      where: { workspaceId, procedureKey: revertKey, isCurrent: true },
+    });
+    expect(current).toHaveLength(1);
+    expect(current[0]?.id).toBe(v1.id);
+    expect(current[0]?.statement).toContain("two business days");
+
+    // A second REVERT of the (now non-current) v2 is rejected (not current/approved-current).
+    const again = await decidePolicy(prisma, { procedureId: v2.id, decision: "REVERT", workspaceId });
+    expect(again.ok).toBe(false);
+  });
+
   it("PRIVACY: 0 forbidden durable fields in any ProceduralRecord written", async () => {
     await expect(
       assertNoForbiddenDurableFields({
