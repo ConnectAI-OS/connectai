@@ -1,9 +1,9 @@
 // The REAL `answer_question` query tool body (stage/queryable-demo).
 //
 // DESIGN CHOICE (documented): the real retrieval + grounding body lives HERE in
-// apps/api, NOT in @cobrain/tool-bus. The tool-bus stays framework-light: it
+// apps/api, NOT in @connectai/tool-bus. The tool-bus stays framework-light: it
 // owns the typed pipeline (auth, approval, audit, execute) and the registry, but
-// it does NOT depend on @cobrain/database or @cobrain/inference. apps/api already
+// it does NOT depend on @connectai/database or @connectai/inference. apps/api already
 // depends on both, so the body that needs the F1-scoped prisma + the F3
 // inference chokepoint is defined here and registered into the shared tool-bus
 // registry at boot (buildServer). The tool is dispatched through the bus the
@@ -28,10 +28,10 @@
 // facts are DERIVED statements (no raw bodies). See .claude/rules/database.md.
 
 import { z } from 'zod'
-import { ok, err } from '@cobrain/result'
-import { prisma, BrainStatus } from '@cobrain/database'
-import { dispatchLLMCall } from '@cobrain/inference'
-import { defineTool, type ToolMetadata } from '@cobrain/tool-bus'
+import { ok, err } from '@connectai/result'
+import { prisma, BrainStatus } from '@connectai/database'
+import { dispatchLLMCall } from '@connectai/inference'
+import { defineTool, type ToolMetadata } from '@connectai/tool-bus'
 
 export const ANSWER_QUESTION_TOOL_NAME = 'answer_question'
 
@@ -115,7 +115,7 @@ async function loadGroundingFacts(
 }
 
 const SYSTEM_PROMPT =
-  'You are CoBrain. Answer ONLY from the provided company facts. ' +
+  'You are ConnectAI. Answer ONLY from the provided company facts. ' +
   'Cite the fact you used by quoting it. If the facts do not contain the ' +
   'answer, say you do not have that information. Be concise.'
 

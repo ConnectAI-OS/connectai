@@ -17,11 +17,11 @@
 // PRIVACY: coverage reads only Connection metadata + an Episode coverageState aggregate. No bodies.
 // TENANCY: getCoverage runs inside runWithWorkspace; the tool binds workspaceId out-of-band (SR-1).
 
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
 import { z } from "zod";
-import { ok, err } from "@cobrain/result";
-import { defineTool, registerToolIfAbsent, type ToolMetadata } from "@cobrain/tool-bus";
+import { ok, err } from "@connectai/result";
+import { defineTool, registerToolIfAbsent, type ToolMetadata } from "@connectai/tool-bus";
 
 export interface Coverage {
   lastSyncAt: Date | null;

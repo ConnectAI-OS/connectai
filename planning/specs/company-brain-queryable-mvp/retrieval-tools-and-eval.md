@@ -1,4 +1,4 @@
-# Retrieval Tools and Eval: CoBrain MVP-0 Query Layer and Tenancy Regression
+# Retrieval Tools and Eval: ConnectAI MVP-0 Query Layer and Tenancy Regression
 
 _Engineering artifact for the MVP-0 query layer. Owner: Engineering Team. Reviewed: 2026-05-29_
 

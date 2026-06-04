@@ -17,7 +17,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 
 const GOOGLE_REVOKE_URL =
   process.env["GOOGLE_OAUTH_REVOKE_URL"] ?? "https://oauth2.googleapis.com/revoke";

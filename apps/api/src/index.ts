@@ -1,4 +1,4 @@
-// CoBrain API bootstrap. Builds Fastify, registers CORS (scoped to WEB_ORIGIN), mounts the
+// ConnectAI API bootstrap. Builds Fastify, registers CORS (scoped to WEB_ORIGIN), mounts the
 // controllers via the typed-router adapter, connects Prisma (fail-fast on bad DATABASE_URL),
 // and listens on API_PORT (default 4000) on 0.0.0.0. Handles graceful shutdown on
 // SIGTERM/SIGINT (close Fastify -> disconnect Prisma) and crashes loudly+non-zero on
@@ -11,13 +11,13 @@ import cookie from "@fastify/cookie";
 import {
   prisma as defaultPrisma,
   createDatabaseLedgerPort,
-} from "@cobrain/database";
-import type { PrismaClient } from "@cobrain/database";
+} from "@connectai/database";
+import type { PrismaClient } from "@connectai/database";
 import {
   registerActionTools,
   registerToolIfAbsent,
   setLedgerPort,
-} from "@cobrain/tool-bus";
+} from "@connectai/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createEntitlementHook } from "./middleware/entitlement.js";
@@ -36,6 +36,8 @@ import { disconnectSourceToolBody } from "./application/services/connections/dis
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
+import { webOrigins } from "./routes/oauth/request-origin.js";
+import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
 import { registerBillingWebhook } from "./routes/billing/webhook.js";
 
@@ -78,7 +80,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // `answer_question` tool is RETIRED from the boot path (its keyword-only path
   // is subsumed by semantic_search + query_facts under the router). Idempotent,
   // so a second buildServer (tests) does not crash. Every model-visible tool
-  // call routes through @cobrain/tool-bus's dispatchToolCall after this.
+  // call routes through @connectai/tool-bus's dispatchToolCall after this.
   registerActionTools();
   registerQueryToolBodies();
   // M8-3 (agent parity): the disconnect_source tool body, the tool-bus path that
@@ -102,10 +104,16 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // the one OAuth navigation path). Without it the browser blocks the response
   // on the preflight (Access-Control-Allow-Credentials must be 'true' when the
   // request's credentials mode is 'include'). The origin stays scoped to the web
-  // origin (NOT '*'), which is mandatory: a wildcard origin is incompatible with
+  // origin(s) (NOT '*'), which is mandatory: a wildcard origin is incompatible with
   // credentialed requests.
+  //
+  // webOrigins() parses WEB_ORIGIN as a COMMA-SEPARATED allowlist (apex + www, a custom
+  // domain alongside the platform URL), the SAME source webBase() reads for the OAuth
+  // post-connect redirect, so CORS and the redirect can never disagree on the SPA origin.
+  // Given an array, @fastify/cors reflects whichever request Origin matches and blocks the
+  // rest; a non-listed origin (e.g. a local dev SPA against the prod api) stays blocked.
   app.register(cors, {
-    origin: process.env["WEB_ORIGIN"] ?? "http://localhost:5173",
+    origin: webOrigins(),
     credentials: true,
   });
 
@@ -128,7 +136,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.
-  registerAuthRoutes(app);
+  registerAuthRoutes(app, prisma);
+
+  // Public lead-capture route. authRequired:false; no workspace context needed.
+  registerToolRequestRoutes(app, prisma);
 
   // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
   // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
@@ -253,7 +264,7 @@ if (isMainModule()) {
 
   // rel-1: guard the whole bootstrap so any thrown error is logged and exits non-zero.
   start().catch((err) => {
-    console.error("Failed to start CoBrain API:", err);
+    console.error("Failed to start ConnectAI API:", err);
     process.exit(1);
   });
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { ok } from "@cobrain/result";
+import { ok } from "@connectai/result";
 import {
   ConnectorRegistry,
   createConnectorRegistry,

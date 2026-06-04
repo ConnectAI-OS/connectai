@@ -12,7 +12,7 @@ import { join } from 'node:path'
 // Isolate this suite's local store to a throwaway temp file and force the AES dev fallback.
 // LOCAL_STORE_PATH is captured at infisical-client module-load time, so the env MUST be set
 // BEFORE the dynamic import in beforeAll (a static import would bind the default /tmp path).
-const STORE_PATH = join(mkdtempSync(join(tmpdir(), 'cobrain-vault-test-')), 'local-secrets.json')
+const STORE_PATH = join(mkdtempSync(join(tmpdir(), 'connectai-vault-test-')), 'local-secrets.json')
 
 const ORIGINAL_ENV = { ...process.env }
 

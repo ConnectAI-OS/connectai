@@ -1,7 +1,7 @@
 // Integration: hybridSearch is workspace-scoped across the DENSE (raw $queryRaw
 // vector), LEXICAL (FTS), AND fused sets (TASK-7 / T1a).
 //
-// The load-bearing raw-vector-path tenancy proof: the @cobrain/database $extends
+// The load-bearing raw-vector-path tenancy proof: the @connectai/database $extends
 // backstop does NOT intercept $queryRaw, so the dense leg hand-scopes
 // workspaceId in the SQL. This test seeds a CROSS-TENANT NEAR-MATCH chunk (same
 // theme vector + overlapping keywords) in ws-globex and asserts a hybridSearch
@@ -23,14 +23,14 @@ import {
 } from "../../src/application/services/retrieval/hybrid-search.js";
 import { seedBrain, embedQueryForSeed, type SeededBrain } from "../fixtures/brain-seed.js";
 
-const CONTAINER_NAME = `cobrain-m2hybrid-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m2hybrid-pg-${randomUUID().slice(0, 8)}`;
 // Randomized high port (see router test note) to avoid a fixed-port collision
 // with a lingering --rm container in the shared singleFork process.
 const PG_PORT = 59000 + Math.floor(Math.random() * 900);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let seeded: SeededBrain;
 
 // Deterministic theme-keyed embedder: maps the query to its theme vector so the
@@ -72,7 +72,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
   seeded = await seedBrain(prisma);

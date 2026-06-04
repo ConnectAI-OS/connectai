@@ -1,5 +1,5 @@
 // enforceApprovalGate (F7). Ported from Stafr's withRequiresApprovalGate
-// decision-branch ladder, remapped onto cobrain's ProposedAction state machine
+// decision-branch ladder, remapped onto connectai's ProposedAction state machine
 // and stripped of the Run/RunStep coupling.
 //
 // The gate is:
@@ -14,11 +14,11 @@
 // Stafr dropped: the Run flip, the FK quartet over Run+RunStep, the
 // APPROVAL_GATE_BYPASS env hatch, the empty-runStepId DISPATCH_INFRA guard.
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   type PrismaClient,
   ProposedActionState,
-} from "@cobrain/database";
+} from "@connectai/database";
 import {
   RUNTIME_ERROR_AWAITING_APPROVAL,
   RUNTIME_ERROR_APPROVAL_REJECTED,

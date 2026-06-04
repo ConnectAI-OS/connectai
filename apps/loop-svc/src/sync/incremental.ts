@@ -14,7 +14,7 @@
 // PRIVACY: a window carries only an opaque cursor + dates + a page cap. Never a body / subject /
 // address. It never reaches a durable row.
 
-import type { ReadWindow } from "@cobrain/connectors-core";
+import type { ReadWindow } from "@connectai/connectors-core";
 import {
   type SyncCursor,
   type SyncPhase,

@@ -5,7 +5,7 @@
 // query carries no fields. The handler reads the workspace's ProviderConnection
 // rows and maps them to the minimal, privacy-safe { provider, status } shape.
 //
-// TENANCY (SR-2 default-deny): the @cobrain/database $extends backstop REJECTS a
+// TENANCY (SR-2 default-deny): the @connectai/database $extends backstop REJECTS a
 // bare findMany even inside the ALS workspace context; every query must carry an
 // explicit where that scopes every matched row to the active workspace. So this
 // passes `where: { workspaceId: req.workspaceId }` (req.workspaceId is the
@@ -17,13 +17,15 @@
 // x@y.com"), so it is DELIBERATELY excluded from the select and the payload. No
 // mailbox address, no display name, ever crosses to the SPA.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import type {
   GetConnectionsSchema,
   DeleteConnectionSchema,
+  PostConnectGranolaSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
+import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
@@ -64,6 +66,9 @@ export function createConnectionsController(prisma: PrismaClient) {
       const KEY_SUBSTRING_BY_PROVIDER: Record<string, string> = {
         GMAIL: "gmail",
         GOOGLE_CALENDAR: "calendar",
+        GRANOLA: "granola",
+        SLACK: "slack",
+        NOTION: "notion",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -125,6 +130,30 @@ export function createConnectionsController(prisma: PrismaClient) {
         // generic "vault secret drop failed" message, never the cred_<id> vault
         // key name nor the raw vault cause.message (FIX-2).
         onWarn: (m) => req.logger?.error({ provider: req.params.provider }, m),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/granola: paste-key onboarding for the Granola connector.
+    // Validates the grn_ key (live ping), vaults it, and creates the READY
+    // connection + brain Connection. workspaceId is session-bound (req.workspaceId,
+    // SR-1), never from the body; the key is request-only and never echoed back.
+    async connectGranola(
+      req: ApiRequest<PostConnectGranolaSchema>,
+    ): Promise<ApiResponse<PostConnectGranolaSchema>> {
+      const result = await connectGranolaWithKey(prisma, {
+        workspaceId: req.workspaceId,
+        apiKey: req.body.apiKey,
       });
       if (!result.ok) {
         return {

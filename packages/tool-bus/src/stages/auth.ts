@@ -11,7 +11,7 @@
 //      requirement exceeds the caller's permissions returns
 //      INSUFFICIENT_PERMISSIONS (403) before any state is touched.
 
-import { err, type AppResult } from "@cobrain/result";
+import { err, type AppResult } from "@connectai/result";
 import {
   AccessLevel,
   CrossWorkspaceError,

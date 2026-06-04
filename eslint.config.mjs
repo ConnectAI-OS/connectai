@@ -33,45 +33,61 @@ export default tseslint.config(
   },
 
   // ---- CHOKEPOINT RULE (F3 inference chokepoint) ---------------------------
-  // The model SDK (@anthropic-ai/sdk) may be imported ONLY from
-  // packages/inference/src/dispatch-llm.ts. Every other model call in
-  // cobrain must route through @cobrain/inference's dispatchLLMCall, so a
-  // future change cannot bypass the budget gate, the audit hook, the
-  // retry/timeout envelope, or the overload circuit by direct-importing the
-  // SDK. CI failure, not a code-review finding (Stafr's posture, rev6 /
-  // arch-3 + sec-8). The single legal importer is in `ignores`.
+  // All model calls route through @connectai/inference. The Vercel AI Gateway
+  // SDK (@ai-sdk/gateway) and the AI SDK call helpers (`ai`: generateText /
+  // embedMany) may be imported ONLY from the inference chokepoint files
+  // (gateway.ts builds the provider; dispatch-llm.ts and embed.ts are the two
+  // runners). Every other model call must go through dispatchLLMCall / embed,
+  // so a future change cannot bypass the budget gate, the audit hook, the
+  // retry/timeout envelope, or the funds circuit by direct-importing the SDK.
+  // CI failure, not a code-review finding (Stafr's posture). The three legal
+  // importers are in `ignores`.
   {
     files: ['**/*.ts'],
-    ignores: ['packages/inference/src/dispatch-llm.ts'],
+    ignores: [
+      'packages/inference/src/gateway.ts',
+      'packages/inference/src/dispatch-llm.ts',
+      'packages/inference/src/embed.ts',
+    ],
     rules: {
       'no-restricted-imports': [
         'error',
         {
           paths: [
             {
-              name: '@anthropic-ai/sdk',
+              name: '@ai-sdk/gateway',
               message:
-                'CHOKEPOINT: import the model SDK only from packages/inference/src/dispatch-llm.ts. Use dispatchLLMCall from @cobrain/inference.',
+                'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @connectai/inference.',
+            },
+            {
+              name: 'ai',
+              message:
+                'CHOKEPOINT: the AI SDK call helpers (generateText / embedMany) belong only in the inference runners. Use dispatchLLMCall / embed from @connectai/inference.',
             },
           ],
           patterns: [
             {
-              group: ['@anthropic-ai/sdk/*'],
+              group: ['@ai-sdk/gateway/*'],
               message:
-                'CHOKEPOINT: import the model SDK only from packages/inference/src/dispatch-llm.ts. Use dispatchLLMCall from @cobrain/inference.',
+                'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @connectai/inference.',
             },
           ],
         },
       ],
       // no-restricted-imports only inspects static import/export...from, so a
-      // dynamic import('@anthropic-ai/sdk') would slip past the chokepoint.
-      // Close that hole with an AST rule on the dynamic-import expression.
+      // dynamic import() would slip past the chokepoint. Close that hole with
+      // AST rules on the dynamic-import expressions.
       'no-restricted-syntax': [
         'error',
         {
-          selector: "ImportExpression > Literal[value=/^@anthropic-ai\\/sdk(\\/.*)?$/]",
+          selector: "ImportExpression > Literal[value=/^@ai-sdk\\/gateway(\\/.*)?$/]",
           message:
-            'CHOKEPOINT: import the model SDK only from packages/inference/src/dispatch-llm.ts. Use dispatchLLMCall from @cobrain/inference.',
+            'CHOKEPOINT: import the gateway SDK only from packages/inference/src/gateway.ts. Use dispatchLLMCall / embed from @connectai/inference.',
+        },
+        {
+          selector: "ImportExpression > Literal[value='ai']",
+          message:
+            'CHOKEPOINT: the AI SDK call helpers belong only in the inference runners. Use dispatchLLMCall / embed from @connectai/inference.',
         },
       ],
     },

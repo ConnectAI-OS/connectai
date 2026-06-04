@@ -4,7 +4,7 @@
 // its HTTP status; anything else rethrows to the adapter's generic 500.
 
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type {
   PostCheckoutSchema,
   PostPortalSchema,

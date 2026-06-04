@@ -3,7 +3,7 @@
 // Ported from the Stafr runtime's dispatch/audit.ts (`canonicalize` +
 // `sortReplacer` + `sha256`) and the repair_audit_finalize migration's chain
 // formula. The Stafr version computed the chain hash inside a Postgres
-// SECURITY DEFINER function over `inputHash || outputHash || ts`; cobrain
+// SECURITY DEFINER function over `inputHash || outputHash || ts`; connectai
 // computes it in TypeScript here over the REDACTED ActionLedgerEntry row
 // content. The loop is the sole writer, so a role-split DB function is not
 // needed (see F7 spec, "Hash in TypeScript, not SECURITY DEFINER").

@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/connections",
+  "name": "@connectai/connections",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain connection + OAuth domain. Framework-free Google OAuth state codec, token exchange/refresh, RFC 822 transport, and pure Gmail read/send mechanics lifted from the Stafr codebase. No Fastify / Next imports.",
+  "description": "ConnectAI connection + OAuth domain. Framework-free Google OAuth state codec, token exchange/refresh, RFC 822 transport, and pure Gmail read/send mechanics lifted from the Stafr codebase. No Fastify / Next imports.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {
@@ -15,13 +15,14 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@cobrain/connectors-core": "*",
-    "@cobrain/database": "*",
-    "@cobrain/result": "*",
-    "@cobrain/vault": "*",
+    "@connectai/connectors-core": "*",
+    "@connectai/database": "*",
+    "@connectai/result": "*",
+    "@connectai/vault": "*",
     "zod": "^4.1.5"
   },
   "devDependencies": {
+    "@connectai/connector-factory": "*",
     "@fastify/cookie": "^11.0.1",
     "@types/node": "^22.9.0",
     "typescript": "^5.6.3",

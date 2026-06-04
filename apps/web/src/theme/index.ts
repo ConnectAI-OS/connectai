@@ -1,95 +1,101 @@
-import { createTheme } from "@mui/material/styles";
-import { palette, shadows } from "./tokens";
+import { createTheme } from '@mui/material/styles';
 
-/**
- * CoBrain MUI theme.
- *
- * Editorial light palette: ivory paper (background), ink (text), forest
- * (accent), ochre (alt accent). Tokens live in ./tokens.ts; this file derives
- * the MUI theme from them and re-exports the tokens for component convenience.
- */
-const theme = createTheme({
-  cssVariables: true,
-  palette: {
-    mode: "light",
-    primary: {
-      main: palette.accent.main,
-      light: palette.accent.hover,
+import { palette, shadows } from './tokens';
+
+export type ConnectAIThemeMode = 'dark' | 'light';
+
+export function createConnectAITheme(mode: ConnectAIThemeMode = 'dark') {
+  const colors = palette[mode];
+  const isDark = mode === 'dark';
+
+  return createTheme({
+    cssVariables: true,
+    palette: {
+      mode,
+      primary: {
+        main: colors.accent,
+        light: colors.accentHover,
+        dark: colors.accentInk,
+        contrastText: colors.bg,
+      },
+      secondary: {
+        main: colors.gold,
+        contrastText: isDark ? colors.bg : colors.fg,
+      },
+      background: {
+        default: colors.bg,
+        paper: colors.panel,
+      },
+      text: {
+        primary: colors.fg,
+        secondary: colors.fgMuted,
+        disabled: colors.fgSubtle,
+      },
+      divider: colors.line,
+      error: {
+        main: palette.status.alert,
+      },
+      warning: {
+        main: palette.status.warn,
+      },
+      success: {
+        main: palette.status.ok,
+      },
     },
-    secondary: {
-      main: palette.accentAlt.main,
+    typography: {
+      fontFamily: ['Geist', 'system-ui', '-apple-system', 'sans-serif'].join(', '),
+      h1: {
+        fontSize: '32px',
+        fontWeight: 600,
+        lineHeight: 1.08,
+        letterSpacing: '0',
+      },
+      h2: {
+        fontSize: '24px',
+        fontWeight: 600,
+        lineHeight: 1.16,
+        letterSpacing: '0',
+      },
+      body1: {
+        fontSize: '15px',
+        fontWeight: 400,
+        lineHeight: 1.55,
+      },
+      button: {
+        textTransform: 'none',
+        fontWeight: 600,
+      },
     },
-    background: {
-      default: palette.bg.page,
-      paper: palette.bg.surface,
+    shape: {
+      borderRadius: 8,
     },
-    text: {
-      primary: palette.text.primary,
-      secondary: palette.text.secondary,
-      disabled: palette.text.tertiary,
-    },
-    error: {
-      main: palette.status.alert,
-    },
-    warning: {
-      main: palette.status.stalled,
-    },
-    success: {
-      main: palette.status.active,
-    },
-    divider: palette.border.subtle,
-  },
-  typography: {
-    fontFamily: ["Inter", "system-ui", "-apple-system", "sans-serif"].join(", "),
-    h1: {
-      fontSize: "clamp(42px, 5.5vw, 64px)",
-      fontWeight: 700,
-      lineHeight: 1.08,
-      letterSpacing: "-0.02em",
-    },
-    h2: {
-      fontSize: "clamp(28px, 3vw, 40px)",
-      fontWeight: 700,
-      lineHeight: 1.12,
-      letterSpacing: "-0.015em",
-    },
-    body1: {
-      fontSize: "15px",
-      fontWeight: 400,
-      lineHeight: 1.55,
-    },
-    button: {
-      textTransform: "none",
-      fontWeight: 500,
-    },
-  },
-  shape: {
-    borderRadius: 6,
-  },
-  components: {
-    MuiCssBaseline: {
-      styleOverrides: {
-        body: {
-          backgroundColor: palette.bg.page,
-          color: palette.text.primary,
-          WebkitFontSmoothing: "antialiased",
+    components: {
+      MuiCssBaseline: {
+        styleOverrides: {
+          body: {
+            backgroundColor: colors.bg,
+            color: colors.fg,
+            WebkitFontSmoothing: 'antialiased',
+            textRendering: 'optimizeLegibility',
+          },
+        },
+      },
+      MuiPaper: {
+        defaultProps: { elevation: 0 },
+        styleOverrides: {
+          root: {
+            backgroundImage: 'none',
+            backgroundColor: colors.panel,
+            border: `1px solid ${colors.line}`,
+            boxShadow: isDark ? shadows.darkPanel : shadows.lightPanel,
+          },
         },
       },
     },
-    MuiPaper: {
-      defaultProps: { elevation: 0 },
-      styleOverrides: {
-        root: {
-          backgroundImage: "none",
-          backgroundColor: palette.bg.surface,
-          border: `1px solid ${palette.border.subtle}`,
-          boxShadow: shadows.card,
-        },
-      },
-    },
-  },
-});
+  });
+}
 
-// Re-export tokens for component convenience (import from "@/theme").
+const theme = createConnectAITheme();
+
 export { palette, shadows };
 export default theme;

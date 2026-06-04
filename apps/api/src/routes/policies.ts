@@ -5,7 +5,7 @@
 // workspaceId input (SR-1); the decision body carries only { decision,
 // editedStatement? }. The decide_policy tool-bus path mirrors this route (parity).
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import {

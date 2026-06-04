@@ -2,7 +2,7 @@
 // detail (routed through the M2 get_entity tool body for UI/agent parity), and
 // recent summaries. All authRequired:true, session-scoped (SR-1), derived-only.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import {

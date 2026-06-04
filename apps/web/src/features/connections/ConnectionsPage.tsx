@@ -37,23 +37,30 @@ import Box from "@mui/material/Box";
 import Stack from "@mui/material/Stack";
 import Alert from "@mui/material/Alert";
 import CircularProgress from "@mui/material/CircularProgress";
+import TextField from "@mui/material/TextField";
 
 import { useAsync } from "@/hooks/useAsync";
-import { listConnections } from "@/services/generated/api-client";
+import { listConnections, connectGranola } from "@/services/generated/api-client";
 import type { Connections } from "@/services/generated/api-types";
 import { apiBaseUrl } from "@/services/api";
 import { palette } from "@/theme";
 import ConnectionHealth from "@/features/connections/ConnectionHealth";
 
 // The provider catalog. The slug is the F4 :provider path segment; provider is
-// the ExternalProvider enum GET /connections returns.
+// the ExternalProvider enum GET /connections returns. mechanism distinguishes the
+// connect affordance: "oauth" providers redirect to the F4 authorize route;
+// "key" providers (Granola) take a pasted API key submitted to a POST route.
 const PROVIDERS = [
-  { slug: "gmail", provider: "GMAIL", label: "Gmail" },
+  { slug: "gmail", provider: "GMAIL", label: "Gmail", mechanism: "oauth" },
   {
     slug: "google-calendar",
     provider: "GOOGLE_CALENDAR",
     label: "Google Calendar",
+    mechanism: "oauth",
   },
+  { slug: "granola", provider: "GRANOLA", label: "Granola", mechanism: "key" },
+  { slug: "slack", provider: "SLACK", label: "Slack", mechanism: "oauth" },
+  { slug: "notion", provider: "NOTION", label: "Notion", mechanism: "oauth" },
 ] as const;
 
 type OauthOutcome =
@@ -66,7 +73,7 @@ type OauthOutcome =
 const OUTCOME_COPY: Record<OauthOutcome, { severity: "success" | "error"; text: string }> = {
   success: {
     severity: "success",
-    text: "Connected. CoBrain is now deriving your company brain from this source.",
+    text: "Connected. ConnectAI is now deriving your company brain from this source.",
   },
   state_mismatch: {
     severity: "error",
@@ -98,6 +105,71 @@ function authorizeUrl(slug: string): string {
 }
 
 type ConnectionRow = Connections["connections"][number];
+
+// Granola connect is a pasted grn_ key (no OAuth redirect). The key is submitted to
+// POST /connections/granola; on success the page refetches the status. The key is
+// request-only: never stored client-side, never echoed back by the server.
+function GranolaKeyConnect({ onConnected }: { onConnected: () => void }) {
+  const [apiKey, setApiKey] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const key = apiKey.trim();
+    if (key.length === 0) {
+      setError("Paste your Granola API key first.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await connectGranola({ apiKey: key });
+      setApiKey("");
+      onConnected();
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Could not connect Granola. Check the key and try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <Stack direction="row" alignItems="flex-start" gap={1} sx={{ maxWidth: 480 }}>
+      <TextField
+        type="password"
+        size="small"
+        label="Granola API key"
+        placeholder="grn_..."
+        value={apiKey}
+        onChange={(ev) => setApiKey(ev.target.value)}
+        disabled={submitting}
+        error={Boolean(error)}
+        helperText={
+          error ??
+          "Generate a key in the Granola desktop app: Settings, Connectors, API keys."
+        }
+        sx={{ flexGrow: 1 }}
+        data-testid="granola-key-input"
+        onKeyDown={(ev) => {
+          if (ev.key === "Enter") void submit();
+        }}
+      />
+      <Button
+        variant="contained"
+        onClick={() => void submit()}
+        disabled={submitting}
+        data-testid="connect-granola"
+        sx={{ mt: 0.5 }}
+      >
+        {submitting ? "Connecting..." : "Connect"}
+      </Button>
+    </Stack>
+  );
+}
 
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync(
@@ -150,7 +222,7 @@ export default function ConnectionsPage() {
         Connections
       </Typography>
       <Typography variant="body1" sx={{ color: palette.text.secondary, mb: 4 }}>
-        Connect a source and CoBrain starts deriving your company brain from it.
+        Connect a source and ConnectAI starts deriving your company brain from it.
         Connecting, not configuring: the work happens behind the connect action.
       </Typography>
 
@@ -177,21 +249,25 @@ export default function ConnectionsPage() {
                     {p.label}
                   </Typography>
                 </Box>
-                {!connected && row?.status !== "ACTION_REQUIRED" ? (
-                  <Button
-                    variant="contained"
-                    data-testid={`connect-${p.slug}`}
-                    href={authorizeUrl(p.slug)}
-                    // A real anchor href does a top-level GET navigation, carrying
-                    // the __session cookie. We also assign explicitly for clarity
-                    // and to keep the target programmatically assertable in tests.
-                    onClick={(ev) => {
-                      ev.preventDefault();
-                      window.location.assign(authorizeUrl(p.slug));
-                    }}
-                  >
-                    Connect
-                  </Button>
+                {!connected ? (
+                  p.mechanism === "key" ? (
+                    <GranolaKeyConnect onConnected={reload} />
+                  ) : row?.status !== "ACTION_REQUIRED" ? (
+                    <Button
+                      variant="contained"
+                      data-testid={`connect-${p.slug}`}
+                      href={authorizeUrl(p.slug)}
+                      // A real anchor href does a top-level GET navigation, carrying
+                      // the __session cookie. We also assign explicitly for clarity
+                      // and to keep the target programmatically assertable in tests.
+                      onClick={(ev) => {
+                        ev.preventDefault();
+                        window.location.assign(authorizeUrl(p.slug));
+                      }}
+                    >
+                      Connect
+                    </Button>
+                  ) : null
                 ) : null}
               </Stack>
               {loading ? (
@@ -205,7 +281,11 @@ export default function ConnectionsPage() {
                 // Full per-provider health: the status-token pill + lastSyncedAt +
                 // the Reconnect button on ACTION_REQUIRED (never stale-as-current).
                 <Box sx={{ mt: 1.5 }}>
-                  <ConnectionHealth row={row} onDisconnected={reload} />
+                  <ConnectionHealth
+                    row={row}
+                    onDisconnected={reload}
+                    suppressReconnect={p.mechanism === "key"}
+                  />
                 </Box>
               ) : (
                 <Typography variant="body2" sx={{ color: palette.text.tertiary, mt: 1.5 }}>

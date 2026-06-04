@@ -16,13 +16,13 @@
 // No em dashes (CLAUDE.md).
 
 import { z } from "zod";
-import { defineTool, type ToolMetadata } from "@cobrain/tool-bus";
-import type { ExternalProvider } from "@cobrain/database";
+import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
+import type { ExternalProvider } from "@connectai/database";
 import { getQueryPrisma } from "../query/tools/runtime-deps.js";
 import { disconnectProvider } from "./disconnect.js";
 
 export const disconnectSourceSchema = {
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
 } as const;
 
 export const disconnectSourceToolBody: ToolMetadata = defineTool({

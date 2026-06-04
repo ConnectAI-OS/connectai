@@ -16,9 +16,9 @@
 // PRIVACY: the claim row holds only orchestration state (phase, lease times, an opaque cursor, an
 // opaque replicaId). No body / subject / address, ever.
 
-import { ok, err, type AppResult } from "@cobrain/result";
-import type { PrismaClient, Prisma } from "@cobrain/database";
-import { runWithWorkspace } from "@cobrain/database";
+import { ok, err, type AppResult } from "@connectai/result";
+import type { PrismaClient, Prisma } from "@connectai/database";
+import { runWithWorkspace } from "@connectai/database";
 
 // The raw-UPDATE writers below run their $executeRaw on either the base client or a `$transaction`
 // interactive-tx client (so the watermark write can be atomic with the coverage write, FIX-7). Both

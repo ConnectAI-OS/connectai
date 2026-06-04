@@ -12,7 +12,7 @@
 // table (id !== workspaceId, e.g. User/Connection) the filter is the canonical
 // { id, workspaceId }; writes use count-checked updateMany/deleteMany.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type {
   CreateWorkspaceInput,
   WorkspaceRepository,

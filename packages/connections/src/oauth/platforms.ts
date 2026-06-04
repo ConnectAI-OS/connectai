@@ -12,7 +12,16 @@
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar";
+export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+
+// Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
+// users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
+const SLACK_SCOPES = [
+  "channels:history",
+  "channels:read",
+  "groups:history",
+  "users:read",
+] as const;
 
 export type OAuthProviderConfig = {
   provider: OAuthProvider;
@@ -31,6 +40,9 @@ export type OAuthProviderConfig = {
   profileUrlEnv?: string;
   sendUrlEnv?: string;
   authorizationParams?: Record<string, string>;
+  // The separator used to join scopes into the authorize URL `scope` param. Google uses a space;
+  // Slack OAuth v2 uses a comma. Defaults to a space when omitted.
+  scopeSeparator?: string;
 };
 
 // Calendar (read-only) plus the OIDC `openid email` scopes so the same id_token email-claim
@@ -86,6 +98,38 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
       prompt: "consent",
       include_granted_scopes: "true",
     },
+  },
+  slack: {
+    provider: "slack",
+    authorizationUrl: "https://slack.com/oauth/v2/authorize",
+    tokenUrl: "https://slack.com/api/oauth.v2.access",
+    // Reference only: Slack onboarding resolves the team from the oauth.v2.access response, not a
+    // profile lookup; the connector is read-only so there is no send endpoint (chat:write deferred).
+    profileUrl: "https://slack.com/api/auth.test",
+    sendUrl: "https://slack.com/api/chat.postMessage",
+    scopes: [...SLACK_SCOPES],
+    clientIdEnv: "SLACK_CLIENT_ID",
+    clientSecretEnv: "SLACK_CLIENT_SECRET",
+    authorizationUrlEnv: "SLACK_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "SLACK_OAUTH_TOKEN_URL",
+    // Slack OAuth v2 expects comma-separated bot scopes in the `scope` param.
+    scopeSeparator: ",",
+  },
+  notion: {
+    provider: "notion",
+    authorizationUrl: "https://api.notion.com/v1/oauth/authorize",
+    tokenUrl: "https://api.notion.com/v1/oauth/token",
+    // Reference only: Notion resolves the workspace from the token response; read-only, no send.
+    profileUrl: "https://api.notion.com/v1/users/me",
+    sendUrl: "https://api.notion.com/v1/pages",
+    // Notion has NO granular OAuth scopes; access is the integration capabilities + shared pages.
+    scopes: [],
+    clientIdEnv: "NOTION_CLIENT_ID",
+    clientSecretEnv: "NOTION_CLIENT_SECRET",
+    authorizationUrlEnv: "NOTION_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
+    // Notion authorize requires response_type=code and owner=user.
+    authorizationParams: { response_type: "code", owner: "user" },
   },
 };
 

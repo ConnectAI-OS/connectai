@@ -4,7 +4,7 @@
 // re-auth signal (keeps prior status, only records lastError).
 
 import { describe, expect, it } from "vitest";
-import { ConnectionStatus as DbConnectionStatus } from "@cobrain/database";
+import { ConnectionStatus as DbConnectionStatus } from "@connectai/database";
 import { mapConnectorVerdictToDb } from "../../src/application/services/connections/health-check.js";
 
 describe("connector verdict -> DB ConnectionStatus mapping (the footgun)", () => {

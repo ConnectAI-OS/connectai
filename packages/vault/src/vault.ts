@@ -1,7 +1,7 @@
-import { prisma } from '@cobrain/database'
+import { prisma } from '@connectai/database'
 import { z } from 'zod'
 import { writeSecret, readSecret, deleteSecret } from './infisical-client'
-import type { CredentialType } from '@cobrain/database'
+import type { CredentialType } from '@connectai/database'
 
 /** Validates the shape returned by parsing a stored credential secret. */
 const CredentialPayloadSchema = z.record(z.string(), z.unknown())

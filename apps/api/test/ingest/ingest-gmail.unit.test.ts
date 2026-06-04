@@ -13,8 +13,8 @@
 // No DB and no network: every effect is injected.
 
 import { describe, expect, it, vi } from "vitest";
-import { ok, err, type AppResult } from "@cobrain/result";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import { ok, err, type AppResult } from "@connectai/result";
+import type { LakeRecord } from "@connectai/connectors-core";
 import {
   ingestGmailRecords,
   parseExtractedFacts,

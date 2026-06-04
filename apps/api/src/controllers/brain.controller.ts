@@ -12,7 +12,7 @@
 // the opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
 // breadcrumbs only. NO raw body / subject / name / address.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { toAppContext } from "../transport/context.js";
 import { dispatchQueryTool } from "../application/services/query/tool-bus-binding.js";

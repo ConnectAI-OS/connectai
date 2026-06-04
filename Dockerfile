@@ -4,20 +4,28 @@
 # .dockerignore. Three stages:
 #
 #   deps    -> `npm ci` at the repo root with every workspace package.json,
-#              so the lockfile-deterministic symlink tree (incl. @cobrain/*)
+#              so the lockfile-deterministic symlink tree (incl. @connectai/*)
 #              is built up front.
-#   builder -> copy packages/database + apps/api source, `prisma generate`
-#              the @cobrain/database client (its src/generated dir is
-#              gitignored), then `npm run build -w @cobrain/api` (tsc -> dist).
-#   runner  -> copy the built dist + the @cobrain/database package (its source
-#              re-exports the generated client) + an isolated prisma CLI; on
-#              boot run `prisma migrate deploy` then start the api.
+#   builder -> copy ALL workspace package sources + apps/api source, `prisma
+#              generate` the @connectai/database client (its src/generated dir is
+#              gitignored), then `npm run build -w @connectai/api` (tsc -> dist).
+#   runner  -> copy the built dist + ALL @connectai/* workspace packages (their
+#              TS source is consumed at runtime via tsx) + an isolated prisma
+#              CLI; on boot run `prisma migrate deploy` then start the api.
+#
+# apps/api transitively depends on every package under packages/ except the
+# connector-factory / connector-sdk scaffolds: connections, connectors-core,
+# database, inference, result, tool-bus, vault. Each ships TypeScript source via
+# its "./src/index.ts" export, so all of them must be present at BUILD time (tsc
+# resolution) AND at RUN time (the api boots through tsx, which transpiles that
+# TS source on the fly). Copying the whole packages/ tree keeps this robust as
+# the dependency graph grows.
 #
 # Note: apps/api IS tsc-built to apps/api/dist, but the entry is NOT executed by
-# plain `node`. apps/api imports @cobrain/database, which ships TypeScript
+# plain `node`. apps/api imports @connectai/database, which ships TypeScript
 # source (package exports "./src/index.ts") rather than compiled JS. Node cannot
 # resolve/execute that .ts dependency, so the api boots through tsx (the api's
-# own dependency), which transpiles the @cobrain/database TS on the fly. This is
+# own dependency), which transpiles the @connectai/database TS on the fly. This is
 # an MVP local-dev scaffold: tsx + typescript are intentionally in the runtime
 # image. See the POST-MVP FOLLOW-UPS block above the CMD for how to drop them.
 #
@@ -38,7 +46,16 @@ FROM base AS deps
 WORKDIR /repo
 
 COPY package.json package-lock.json turbo.json ./
+# Every workspace package the api transitively depends on needs its package.json
+# present so `npm ci` materialises the lockfile @connectai/* symlink tree. (Copying
+# only the manifests here, not the source, keeps this npm ci layer cache-stable.)
+COPY packages/connections/package.json packages/connections/
+COPY packages/connectors-core/package.json packages/connectors-core/
 COPY packages/database/package.json packages/database/
+COPY packages/inference/package.json packages/inference/
+COPY packages/result/package.json packages/result/
+COPY packages/tool-bus/package.json packages/tool-bus/
+COPY packages/vault/package.json packages/vault/
 COPY apps/api/package.json apps/api/
 
 RUN npm ci
@@ -56,17 +73,21 @@ COPY --from=deps /repo/node_modules ./node_modules
 COPY --from=deps /repo/apps/api/node_modules ./apps/api/node_modules
 COPY package.json package-lock.json turbo.json tsconfig.base.json ./
 
-COPY packages/database packages/database
+# All workspace package sources. The api imports @connectai/{connections,
+# connectors-core,database,inference,result,tool-bus,vault}; tsc must resolve
+# every one. (.dockerignore strips **/node_modules and **/dist from the context,
+# so this brings source only.)
+COPY packages packages
 COPY apps/api/package.json apps/api/package.json
 COPY apps/api/tsconfig.json apps/api/tsconfig.json
 COPY apps/api/src apps/api/src
 COPY apps/api/openapi apps/api/openapi
 
 # Generate the Prisma client into packages/database/src/generated (gitignored).
-RUN npm run db:generate -w @cobrain/database
+RUN npm run db:generate -w @connectai/database
 
 # Compile apps/api (tsc -> apps/api/dist).
-RUN npm run build -w @cobrain/api
+RUN npm run build -w @connectai/api
 
 # ---------------------------------------------------------------------------
 # runner: production image
@@ -76,27 +97,28 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV API_PORT=4000
 
-RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 cobrain
+RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 connectai
 
 # Root manifest + node_modules (fastify, tsx, prisma CLI, @prisma/client, and
-# the @cobrain/database workspace symlink all live here). zod +
+# the @connectai/database workspace symlink all live here). zod +
 # @asteasolutions/zod-to-openapi are NOT hoisted, so apps/api/node_modules
 # comes too. apps/api/dist holds the api's own tsc output, but it is booted
-# through tsx (see header) because its @cobrain/database import is TS source.
-COPY --from=builder --chown=cobrain:nodejs /repo/node_modules ./node_modules
-COPY --from=builder --chown=cobrain:nodejs /repo/apps/api/node_modules ./apps/api/node_modules
-COPY --from=builder --chown=cobrain:nodejs /repo/package.json ./package.json
-COPY --from=builder --chown=cobrain:nodejs /repo/apps/api/package.json ./apps/api/package.json
-COPY --from=builder --chown=cobrain:nodejs /repo/apps/api/dist ./apps/api/dist
+# through tsx (see header) because its @connectai/database import is TS source.
+COPY --from=builder --chown=connectai:nodejs /repo/node_modules ./node_modules
+COPY --from=builder --chown=connectai:nodejs /repo/apps/api/node_modules ./apps/api/node_modules
+COPY --from=builder --chown=connectai:nodejs /repo/package.json ./package.json
+COPY --from=builder --chown=connectai:nodejs /repo/apps/api/package.json ./apps/api/package.json
+COPY --from=builder --chown=connectai:nodejs /repo/apps/api/dist ./apps/api/dist
 
-# @cobrain/database: the package source (re-exports the generated client) +
-# the prisma schema/migrations/config for boot-time `migrate deploy`.
-COPY --from=builder --chown=cobrain:nodejs /repo/packages/database/package.json ./packages/database/package.json
-COPY --from=builder --chown=cobrain:nodejs /repo/packages/database/src ./packages/database/src
-COPY --from=builder --chown=cobrain:nodejs /repo/packages/database/prisma ./packages/database/prisma
-COPY --from=builder --chown=cobrain:nodejs /repo/packages/database/prisma.config.ts ./packages/database/prisma.config.ts
+# All @connectai/* workspace packages: each ships TypeScript source the api
+# imports at runtime (booted via tsx). This carries @connectai/database's
+# generated Prisma client (emitted into packages/database/src/generated by the
+# builder) plus its prisma schema/migrations/config for boot-time
+# `migrate deploy`. The root node_modules copied above holds the @connectai/*
+# symlinks that resolve into this tree.
+COPY --from=builder --chown=connectai:nodejs /repo/packages ./packages
 
-USER cobrain
+USER connectai
 EXPOSE 4000
 
 # ---------------------------------------------------------------------------
@@ -105,7 +127,7 @@ EXPOSE 4000
 # This image is an MVP local-dev scaffold. The following are intentionally
 # left for later; document-only, do not action in this PR:
 #
-#   dk-0 (full): give @cobrain/database a real build step (emit JS + .d.ts to
+#   dk-0 (full): give @connectai/database a real build step (emit JS + .d.ts to
 #     packages/database/dist and point its package.json exports/main/types at
 #     dist). Then apps/api imports compiled JS, the api can boot as
 #     `node apps/api/dist/index.js`, and tsx + typescript can be dropped from
@@ -118,9 +140,9 @@ EXPOSE 4000
 #     intentionally present because boot goes through tsx.
 # ---------------------------------------------------------------------------
 
-# Boot: apply migrations from the @cobrain/database workspace, then start the
+# Boot: apply migrations from the @connectai/database workspace, then start the
 # api. We invoke the LOCAL tsx binary (node_modules/.bin/tsx), not `npx tsx`, so
 # the boot step performs NO network/registry resolution. The api is booted via
-# tsx (not plain node) because its @cobrain/database import is TypeScript source
+# tsx (not plain node) because its @connectai/database import is TypeScript source
 # (see header); apps/api/dist/index.js is the api's own tsc output.
-CMD ["sh", "-c", "npm run db:migrate -w @cobrain/database && node_modules/.bin/tsx apps/api/dist/index.js"]
+CMD ["sh", "-c", "npm run db:migrate -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]

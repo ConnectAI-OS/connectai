@@ -1,24 +1,24 @@
-// embed: cobrain's EMBEDDING chokepoint. The ONE legal entry point for every
+// embed: connectai's EMBEDDING chokepoint. The ONE legal entry point for every
 // embedding call in the brain. A sibling of dispatchLLMCall (the text
 // chokepoint): it shares MOST of dispatchLLMCall's envelope (provider-routing +
 // budget gate + audit + hard timeout + fail-closed) over a DISTINCT provider
 // endpoint (Ollama /api/embeddings, NOT /api/chat; a managed embeddings endpoint
 // in prod, NOT messages.create).
 //
-// NOT FULL ENVELOPE PARITY at MVP-0: the overload / circuit-breaker that
-// dispatch-llm.ts wires is deliberately NOT part of the embed envelope yet,
-// because only the local Ollama embed path is wired at M1 (the prod embed runner
-// is not live until M7). When the prod embed runner lands, wire the overload
-// circuit into the ANTHROPIC arm below (see the TODO(M7) there) so embed reaches
-// the same resilience parity as the text chokepoint.
+// NOT FULL ENVELOPE PARITY: the overload / funds circuit that dispatch-llm.ts
+// wires is deliberately NOT part of the embed envelope yet. Both the local
+// Ollama path and the prod GATEWAY path are wired; when embed needs the same
+// resilience as text, wire the circuit into the GATEWAY arm below (see the TODO
+// there). The budget gate, audit, hard timeout, and dim assertion already wrap
+// every embed call.
 //
 // ---------------------------------------------------------------------------
-// NO SDK IMPORT HERE (chokepoint cleanliness). The Ollama embed path uses
-// plain `fetch` exactly like dispatch-llm.ts's ollamaRunner, so the
-// @anthropic-ai/sdk single-importer lint rule is UNTOUCHED: dispatch-llm.ts
-// stays the only legal importer of that SDK. A future prod embed provider
-// that needs its own SDK would add THIS file to the eslint chokepoint
-// `ignores` and stay the only legal importer of THAT SDK.
+// GATEWAY EMBED + chokepoint. The prod embed path calls the `ai` embedMany
+// helper against the shared gatewayProvider (built in gateway.ts). The Ollama
+// dev path still uses plain `fetch` to /api/embeddings. This file is one of the
+// two legal `ai`-helper importers (with dispatch-llm.ts); @ai-sdk/gateway stays
+// confined to gateway.ts. The eslint chokepoint `ignores` lists this file for
+// the `ai` restriction.
 //
 // PRIVACY (.claude/rules/database.md, load-bearing): embeddings are computed
 // over DERIVED text ONLY (the caller passes Chunk.derivedText, post-synthesis
@@ -28,6 +28,8 @@
 // empty input and (in non-prod) asserts no email address survives in any input
 // text, so a future caller cannot accidentally pass an un-stripped body.
 // ---------------------------------------------------------------------------
+
+import { embedMany } from "ai";
 
 import { ok, err, type AppResult } from "./result.js";
 import {
@@ -54,6 +56,7 @@ import {
   ERROR_LLM_HARD_TIMEOUT,
   OLLAMA_BASE_URL_DEFAULT,
 } from "./dispatch-llm.js";
+import { gatewayProvider } from "./gateway.js";
 
 /** Embedding-specific inference failure (mirrors ERROR_LLM_INFERENCE for the text path). */
 export const ERROR_EMBEDDING_INFERENCE = "EMBEDDING_INFERENCE_FAILED";
@@ -186,28 +189,34 @@ const ollamaEmbedRunner: EmbedRunner = async (params) => {
 };
 
 /**
- * Production prod-embed runner: named but not yet wired to a live managed
- * endpoint at MVP-0 (M7 validates the prod embedding provider). It fails
- * closed with a clear message so a misconfigured prod boot does not silently
- * produce garbage vectors. The Ollama path covers all of M1's dev validation.
+ * Gateway embed runner: a single embedMany call against the shared Vercel AI
+ * Gateway provider. The modelId is a gateway embedding slug (default
+ * `openai/text-embedding-3-small`). The dimensions provider-option requests a
+ * 1024-dim vector (the pinned dim); the gateway forwards it to the underlying
+ * provider. runEmbedOnce asserts every returned vector is exactly
+ * entry.dimensions, so a provider that ignores the option (returning its native
+ * width, e.g. 1536) fails closed rather than corrupting the index.
  */
-const prodEmbedRunner: EmbedRunner = async () => {
-  throw new Error(
-    "prod embedding runner is not wired at MVP-0 (validated in M7). " +
-      "For dev, set COBRAIN_INFERENCE_PROVIDER=ollama to use the local mxbai-embed-large path.",
-  );
+const gatewayEmbedRunner: EmbedRunner = async (params) => {
+  const result = await embedMany({
+    model: gatewayProvider.textEmbeddingModel(params.entry.modelId),
+    values: [...params.texts],
+    providerOptions: { openai: { dimensions: params.entry.dimensions } },
+    abortSignal: params.abortSignal,
+  });
+  return result.embeddings;
 };
 
 const productionEmbedRunner: EmbedRunner = async (params) => {
   switch (params.entry.provider) {
     case "OLLAMA":
       return ollamaEmbedRunner(params);
-    case "ANTHROPIC":
-      // TODO(M7): when the prod embed runner is wired to a live managed endpoint,
-      // wire the overload / circuit-breaker (the dispatch-llm.ts resilience
+    case "GATEWAY":
+      // TODO: wire the overload / funds circuit (the dispatch-llm.ts resilience
       // envelope) into this arm so embed reaches full parity with the text
-      // chokepoint. At MVP-0 only the Ollama path is live, so this fails closed.
-      return prodEmbedRunner(params);
+      // chokepoint. The budget gate, audit, hard timeout, and dim assertion
+      // already wrap this call (see embed() / runEmbedOnce).
+      return gatewayEmbedRunner(params);
     default: {
       const _exhaustive: never = params.entry.provider;
       throw new Error(`no embed runner for provider ${String(_exhaustive)}`);

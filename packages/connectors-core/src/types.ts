@@ -8,7 +8,7 @@
 // and email addresses, and per-message provider ids MUST NEVER appear in a LakeRecord. The raw body
 // extracted during read() is synthesize-and-discard: used transiently, never returned or persisted.
 
-import type { AppResult } from "@cobrain/result";
+import type { AppResult } from "@connectai/result";
 
 // A connector-level health verdict. ACTION_REQUIRED is the re-auth / scope / refresh-failure state
 // the owner must resolve; ERROR is a transient / upstream fault; HEALTHY is a clean refresh probe.
@@ -118,6 +118,36 @@ export type ReadQuery =
       calendarId?: string;
       // The M3 read window (the source-agnostic phase/cursor model also covers Calendar's sync
       // token; Calendar's live two-source path is finalized in M6). Omit for an unbounded read.
+      window?: ReadWindow;
+    }
+  | {
+      // Granola meeting notes (read-only). One note (a meeting with a generated summary + transcript)
+      // becomes one MEETING_TRANSCRIPT episode at persistence. Added by the connector-platform Granola
+      // connector (the first connector of this kind).
+      kind: "meeting.transcript";
+      workspaceId: string;
+      providerAccountId: string;
+      // The M3 read window. Granola maps window.after -> the `created_after` filter and
+      // window.sinceCursor -> the persisted created-at watermark. Omit for an unbounded read.
+      window?: ReadWindow;
+    }
+  | {
+      // Slack chat threads. One Slack thread (a thread_ts reply chain) or one time-bucket of a
+      // busy channel is one episode unit. window.sinceCursor carries the serialized per-channel ts
+      // watermark map; window.after is the cold-start lower bound. The connector returns the
+      // advanced per-channel ts map as ReadResult.nextCursor (SLACK_CONNECTOR.md sections 5, 7).
+      kind: "chat.thread";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
+    }
+  | {
+      // A document source (Notion pages, including database rows which are themselves pages). Maps to
+      // EpisodeKind.DOCUMENT at the persistence boundary. window.sinceCursor / window.after carry the
+      // last_edited_time lower bound; the connector returns the max last_edited_time seen as nextCursor.
+      kind: "document";
+      workspaceId: string;
+      providerAccountId: string;
       window?: ReadWindow;
     };
 

@@ -1,5 +1,5 @@
 // Google-only OAuth surface barrel. Importers consume from this path so the domain stays swappable
-// behind a single import. sendGmailMessage is exported here (CoBrain has no dispatch-lockdown eslint
+// behind a single import. sendGmailMessage is exported here (ConnectAI has no dispatch-lockdown eslint
 // rule yet); all sends should still funnel through the gmail/send.ts orchestration so a future
 // action ledger has one call site.
 
@@ -22,8 +22,12 @@ export {
 } from "./state.js";
 export type { OAuthStatePayload } from "./state.js";
 
-export { exchangeGoogleCode } from "./token-exchange.js";
-export type { GoogleTokenExchangeResult } from "./token-exchange.js";
+export { exchangeGoogleCode, exchangeSlackCode, exchangeNotionCode } from "./token-exchange.js";
+export type {
+  GoogleTokenExchangeResult,
+  SlackTokenExchangeResult,
+  NotionTokenExchangeResult,
+} from "./token-exchange.js";
 
 export { refreshGoogleAccessToken } from "./refresh.js";
 export type { GoogleAccessTokenRefresh } from "./refresh.js";

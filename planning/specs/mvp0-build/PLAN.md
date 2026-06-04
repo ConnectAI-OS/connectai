@@ -29,7 +29,7 @@ Dependency-ordered. Each milestone is one worktree/PR (or a small PR series) int
 
 ### M1 - Synthesis pipeline (brain depth) [XL]  -- TASK-6, embeddings; REQ-U2/U4
 Turn the gmail-live spike's count/fact synthesis into the real derive step:
-- **Embeddings:** add an embeddings path to `@cobrain/inference` (Ollama for dev, e.g. `nomic-embed-text`/`mxbai-embed-large`; provider-swappable). Resolve the dim-vs-schema reconciliation (D5): match `vector(1536)` or migrate the pinned dim. Write `Chunk.derivedText` + `Embedding.vector` over derived text only (never raw).
+- **Embeddings:** add an embeddings path to `@connectai/inference` (Ollama for dev, e.g. `nomic-embed-text`/`mxbai-embed-large`; provider-swappable). Resolve the dim-vs-schema reconciliation (D5): match `vector(1536)` or migrate the pinned dim. Write `Chunk.derivedText` + `Embedding.vector` over derived text only (never raw).
 - **Bi-temporal facts:** `BrainFact` with `validFrom`/`validTo` + a deterministic `factKey`; supersession (a new fact closes the prior on the same key) so "what changed / as-of" is answerable.
 - **Entity resolution:** `DerivedEntity` + `EntityEdge`/`EntityRelation` from hashed handles (`participantsHash`), deterministic-first with optional LLM assist; never display names/addresses.
 - **Summaries:** `Summary.summaryText` per episode/thread.
@@ -38,7 +38,7 @@ Turn the gmail-live spike's count/fact synthesis into the real derive step:
 
 ### M2 - Retrieval + typed tool vocabulary + router [L]  -- TASK-7/8/9; REQ-U3/U4/U5, REQ-S4
 - **Hybrid retrieval:** dense pgvector HNSW (over M1 embeddings) + keyword/BM25, fused with RRF; workspace-scoped (REQ-S3).
-- **The 8 typed retrieval tools** as real `@cobrain/tool-bus` tools with real bodies: `semantic_search`, `query_facts`, `get_entity`, `get_entity_history`, `whats_changed`, `as_of`, `find_stale`, `lookup_policy`.
+- **The 8 typed retrieval tools** as real `@connectai/tool-bus` tools with real bodies: `semantic_search`, `query_facts`, `get_entity`, `get_entity_history`, `whats_changed`, `as_of`, `find_stale`, `lookup_policy`.
 - **Query router:** LLM intent -> tool sequence -> grounded answer; grounding/decline (no fabrication), citations to breadcrumbs, freshness ("as of last sync") on every answer.
 - **Acceptance:** `/query` answers a semantic question (not just keyword), a temporal question ("what changed since X" / "as of Y"), and a policy question, each grounded with citations + a freshness stamp, and declines honestly when the brain lacks the answer. Replaces the spike's single `answer_question` tool.
 

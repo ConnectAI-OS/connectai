@@ -20,8 +20,8 @@
 // but outcomeDetail carries a synthetic externalEntityId prefixed `dev-stub-` so
 // it is obvious the send was a dry run.
 
-import { ok, type AppResult } from "@cobrain/result";
-import type { PrismaClient } from "@cobrain/database";
+import { ok, type AppResult } from "@connectai/result";
+import type { PrismaClient } from "@connectai/database";
 import { createConnectorActPort } from "./connector-act-port.js";
 import { isNonProdEnv } from "../../lib/env-mode.js";
 import type { ActResult, ConnectorActPort } from "./resume.js";

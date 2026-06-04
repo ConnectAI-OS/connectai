@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "CoBrain API",
+    "title": "ConnectAI API",
     "version": "0.1.0",
-    "description": "HTTP API for the CoBrain company brain (MVP-0 scaffold)."
+    "description": "HTTP API for the ConnectAI company brain (MVP-0 scaffold)."
   },
   "servers": [
     {
@@ -266,7 +266,10 @@
                   "type": "string",
                   "enum": [
                     "GMAIL",
-                    "GOOGLE_CALENDAR"
+                    "GOOGLE_CALENDAR",
+                    "GRANOLA",
+                    "SLACK",
+                    "NOTION"
                   ]
                 },
                 "status": {
@@ -306,6 +309,35 @@
           "connections"
         ]
       },
+      "ConnectGranola": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "GRANOLA"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY"
+            ]
+          },
+          "providerConnectionId": {
+            "type": "string"
+          },
+          "brainConnectionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "providerConnectionId",
+          "brainConnectionId"
+        ]
+      },
       "Disconnect": {
         "type": "object",
         "properties": {
@@ -313,7 +345,10 @@
             "type": "string",
             "enum": [
               "GMAIL",
-              "GOOGLE_CALENDAR"
+              "GOOGLE_CALENDAR",
+              "GRANOLA",
+              "SLACK",
+              "NOTION"
             ]
           },
           "status": {
@@ -977,6 +1012,84 @@
         }
       }
     },
+    "/auth/signup": {
+      "post": {
+        "operationId": "createSignup",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Provision a Workspace + OWNER User for a verified Firebase identity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "idToken": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "workspaceName": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "idToken"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Workspace + user provisioned (idempotent)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthOk"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email already registered to a different identity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/signout": {
       "post": {
         "operationId": "signout",
@@ -1239,6 +1352,85 @@
         }
       }
     },
+    "/connections/granola": {
+      "post": {
+        "operationId": "connectGranola",
+        "tags": [
+          "connections"
+        ],
+        "summary": "Connect Granola with a pasted API key (validate, vault the key, create the connection)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "apiKey": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "apiKey"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Granola connected (READY)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ConnectGranola"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid Granola API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/connections/{provider}": {
       "delete": {
         "operationId": "disconnectConnection",
@@ -1257,7 +1449,10 @@
               "type": "string",
               "enum": [
                 "GMAIL",
-                "GOOGLE_CALENDAR"
+                "GOOGLE_CALENDAR",
+                "GRANOLA",
+                "SLACK",
+                "NOTION"
               ]
             },
             "required": true,

@@ -9,7 +9,7 @@
 // so a leak would be caught; the derived text fed to the pipeline is already no-PII (the connector
 // would have synthesize-and-discarded the raw bodies).
 
-// Bind DATABASE_URL at MODULE TOP, before any import that touches @cobrain/database, so the process-
+// Bind DATABASE_URL at MODULE TOP, before any import that touches @connectai/database, so the process-
 // wide prisma singleton (used by checkWorkspaceBudget, F3) resolves env("DATABASE_URL") to THIS test
 // container. A fixed high host port avoids the parallel-run collision (M2 uses 5432/4000; the M3
 // worktree's m3-pg uses 5434; this suite uses 55590). The container in startTestDb maps to it.
@@ -20,8 +20,8 @@ process.env["NODE_ENV"] = "test";
 
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { ok, type AppResult } from "@cobrain/result";
-import type { LakeRecord, ReadResult, ReadWindow } from "@cobrain/connectors-core";
+import { ok, type AppResult } from "@connectai/result";
+import type { LakeRecord, ReadResult, ReadWindow } from "@connectai/connectors-core";
 import {
   INGEST_SYSTEM_PROMPT,
   type IngestDispatch,
@@ -32,8 +32,8 @@ import { ENTITY_RESOLVE_SYSTEM_PROMPT } from "../../../api/src/application/servi
 export const EMBED_DIM = 1024;
 
 export interface TestDb {
-  prisma: import("@cobrain/database").PrismaClient;
-  runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+  prisma: import("@connectai/database").PrismaClient;
+  runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
   containerName: string;
   dbUrl: string;
   stop: () => void;
@@ -60,7 +60,7 @@ async function waitForPostgres(containerName: string): Promise<void> {
 // files in the single fork never collide, and so the M3 worktree's named m3-pg (host 5434) is never
 // touched by the suite.
 export async function startTestDb(): Promise<TestDb> {
-  const containerName = `cobrain-m3-pg-${randomUUID().slice(0, 8)}`;
+  const containerName = `connectai-m3-pg-${randomUUID().slice(0, 8)}`;
   const port = TEST_PG_PORT;
   const dbUrl = TEST_DB_URL;
 
@@ -81,7 +81,7 @@ export async function startTestDb(): Promise<TestDb> {
     `DATABASE_URL='${dbUrl}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   const prisma = db.createPrismaClient(dbUrl);
 
   return {

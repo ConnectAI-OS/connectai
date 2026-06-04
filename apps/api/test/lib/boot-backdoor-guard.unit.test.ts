@@ -4,7 +4,7 @@
 // ship to / run in production. (Auth has no dev backdoor: identity is always
 // resolved via Firebase, so there is no COBRAIN_DEV_AUTH_SUBJECT to guard.)
 //
-// Hermetic: @cobrain/database and @cobrain/tool-bus are mocked so buildServer
+// Hermetic: @connectai/database and @connectai/tool-bus are mocked so buildServer
 // can be imported without a real DB or live tool registry. The guard runs as
 // the very first statement in buildServer (before any prisma/tool-bus use), so
 // the throw path never reaches the mocked internals.
@@ -13,10 +13,10 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// Mock @cobrain/database: buildServer's import tree pulls the prisma singleton,
+// Mock @connectai/database: buildServer's import tree pulls the prisma singleton,
 // the ledger port factory, several enums, and helpers at module load. Provide
 // inert stubs so no DB is constructed and module evaluation succeeds.
-vi.mock("@cobrain/database", () => ({
+vi.mock("@connectai/database", () => ({
   prisma: {},
   createDatabaseLedgerPort: () => ({}),
   appendLedgerEntry: async () => ({}),
@@ -47,12 +47,12 @@ vi.mock("@cobrain/database", () => ({
   ProviderAccountKind: { GMAIL: "GMAIL", CALENDAR: "CALENDAR" },
 }));
 
-// Partially mock @cobrain/tool-bus: keep the real defineTool (used at module
+// Partially mock @connectai/tool-bus: keep the real defineTool (used at module
 // load by answer-question-tool) but make the boot-time registry mutations
 // (registerAllTools / registerToolIfAbsent / setLedgerPort) no-ops so a repeated
 // buildServer in this test does not touch a real ledger/registry.
-vi.mock("@cobrain/tool-bus", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@cobrain/tool-bus")>();
+vi.mock("@connectai/tool-bus", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@connectai/tool-bus")>();
   return {
     ...actual,
     registerAllTools: () => undefined,

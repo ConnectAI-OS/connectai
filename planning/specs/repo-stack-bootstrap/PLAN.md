@@ -1,4 +1,4 @@
-# CoBrain Monorepo Bootstrap: Delegation-Ready Implementation Plan
+# ConnectAI Monorepo Bootstrap: Delegation-Ready Implementation Plan
 
 > Single source of truth for the orchestrator. Each Work Package (WP) section is self-contained and copy-pasteable into a subagent prompt. No em dashes in prose (CLAUDE.md convention). All paths are absolute from the repo root `/home/thor/repos/cobrain-os`.
 >
@@ -74,7 +74,7 @@ We bootstrap a Turborepo + npm-workspaces monorepo (`packageManager: npm@11`, No
 │       └── generate-web-client.mjs     # WP5: spec -> web client generator
 ├── packages/
 │   └── database/                       # WP2 (TASK-4: the brain schema)
-│       ├── package.json                # name @cobrain/database; db:migrate/seed/generate scripts
+│       ├── package.json                # name @connectai/database; db:migrate/seed/generate scripts
 │       ├── prisma.config.ts            # schema + migrations path + datasource url
 │       ├── tsconfig.json               # extends ../../tsconfig.base.json
 │       ├── prisma/
@@ -87,7 +87,7 @@ We bootstrap a Turborepo + npm-workspaces monorepo (`packageManager: npm@11`, No
 │           └── index.ts                # re-exports PrismaClient + generated types
 ├── apps/
 │   ├── api/                            # WP3 (Fastify typed router)
-│   │   ├── package.json                # name @cobrain/api; dev/build/openapi:generate
+│   │   ├── package.json                # name @connectai/api; dev/build/openapi:generate
 │   │   ├── tsconfig.json
 │   │   ├── src/
 │   │   │   ├── index.ts                # Fastify bootstrap, register controllers, listen :4000
@@ -111,7 +111,7 @@ We bootstrap a Turborepo + npm-workspaces monorepo (`packageManager: npm@11`, No
 │   │   └── openapi/
 │   │       └── openapi.json            # emitted artifact (WP3 produces, WP5 consumes)
 │   └── web/                            # WP4 (Vite + React SPA)
-│       ├── package.json                # name @cobrain/web; dev (vite :5173)/build/preview
+│       ├── package.json                # name @connectai/web; dev (vite :5173)/build/preview
 │       ├── tsconfig.json
 │       ├── tsconfig.node.json          # for vite.config typecheck
 │       ├── vite.config.ts              # @vitejs/plugin-react, @tailwindcss/vite, @/ alias
@@ -155,7 +155,7 @@ type ApiResponse<T> =
 
 ### 2.2 Error codes (shared vocabulary)
 
-`apps/api/src/constants.ts` ports FairShareEstate's `STATUS`, `HTTP_METHOD`, `ERROR_CODE`, `ERROR_MESSAGE` trimmed to the cobrain MVP surface. Minimum keys:
+`apps/api/src/constants.ts` ports FairShareEstate's `STATUS`, `HTTP_METHOD`, `ERROR_CODE`, `ERROR_MESSAGE` trimmed to the connectai MVP surface. Minimum keys:
 - `ERROR_CODE`: `unauthorized`, `forbidden`, `bad_request`, `validation_failed`, `not_found`, `conflict`, `internal_error`, `rate_limited`.
 - `STATUS`: `ok:200, created:201, noContent:204, badRequest:400, unauthorized:401, forbidden:403, notFound:404, conflict:409, tooManyRequests:429, internal:500`.
 
@@ -233,13 +233,13 @@ The web placeholder page imports `getHealth()` to prove the generated client com
     4. `start_redis` (`cobrain-redis`, `-p 6379:6379`)
     5. `start_infisical` (`cobrain-infisical`, `-p 8082:8080`, `--add-host`), wait `/api/status`, then `provision_infisical_identity` writing `INFISICAL_*` back to `.env.local`
     6. `export DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/cobrain_dev`
-    7. `npm run db:migrate -w @cobrain/database && npm run db:seed -w @cobrain/database`
-    8. `npm run dev -w @cobrain/api &` (PORT 4000), wait on `curl :4000/health`
-    9. `npm run dev -w @cobrain/web &` (Vite :5173), wait on `curl :5173`
+    7. `npm run db:migrate -w @connectai/database && npm run db:seed -w @connectai/database`
+    8. `npm run dev -w @connectai/api &` (PORT 4000), wait on `curl :4000/health`
+    9. `npm run dev -w @connectai/web &` (Vite :5173), wait on `curl :5173`
     10. print summary; trap cleanup; `wait`
   - `pgvector/pgvector:pg16` is mandatory (vanilla postgres lacks `vector`; WP2 migration will fail). State loudly in the script header.
   - `.env.local.example` keys: `DATABASE_URL`, `REDIS_URL=redis://127.0.0.1:6379`, `INFISICAL_SITE_URL=http://localhost:8082`, `INFISICAL_CLIENT_ID=`, `INFISICAL_CLIENT_SECRET=`, `INFISICAL_PROJECT_ID=`, `INFISICAL_ENVIRONMENT=dev`, `ENCRYPTION_SECRET=0000...0001` (64-hex AES-256-GCM dev fallback, mirroring crew line 43), `API_PORT=4000`, `WEB_PORT=5173`, `VITE_API_BASE_URL=http://localhost:4000`.
-  - Dockerfile builds ONLY `apps/api`. 3 stages: `deps` (`npm ci` at root with workspace package.jsons), `builder` (copy `packages/database` + `apps/api`, `npx prisma generate`, `npm run build -w @cobrain/api`), `runner` (copy dist + prisma schema/migrations + isolated prisma CLI, CMD runs `prisma migrate deploy` then `node dist/index.js`). Web Dockerfile optional (note only).
+  - Dockerfile builds ONLY `apps/api`. 3 stages: `deps` (`npm ci` at root with workspace package.jsons), `builder` (copy `packages/database` + `apps/api`, `npx prisma generate`, `npm run build -w @connectai/api`), `runner` (copy dist + prisma schema/migrations + isolated prisma CLI, CMD runs `prisma migrate deploy` then `node dist/index.js`). Web Dockerfile optional (note only).
   - `.dockerignore`: `node_modules`, `**/node_modules`, `**/dist`, `.git`, `.env.local`, `apps/web`, `planning`, `pitch`, `.turbo`.
 - **Acceptance:** `npm run dev:stack` boots all three containers healthy; `pg_isready` ok; Infisical provisioning writes creds + is idempotent on re-run; after WP2-4, migrates + serves `:4000/health` + `:5173`; Ctrl+C trap cleans up; `docker build -f Dockerfile -t cobrain-api .` succeeds.
 - **Parallelizability:** Authoring parallel with WP2-4; end-to-end smoke after.
@@ -258,7 +258,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
 - **Reference:**
   - `/home/thor/repos/crew-workforce/packages/database/package.json` (schema-only package shape, `db:*` scripts).
   - `/home/thor/repos/crew-workforce/packages/database/prisma.config.ts` (`defineConfig` with `schema`, `migrations.path`, `datasource.url`).
-  - `/home/thor/repos/crew-workforce/packages/database/prisma/schema.prisma` lines 1-9 (generator+datasource block). cobrain pins generated client output to `../src/generated/prisma` and re-exports from `src/index.ts`.
+  - `/home/thor/repos/crew-workforce/packages/database/prisma/schema.prisma` lines 1-9 (generator+datasource block). connectai pins generated client output to `../src/generated/prisma` and re-exports from `src/index.ts`.
   - **Authoritative model:** `/home/thor/repos/cobrain-os/planning/ERD.md` §4.1-4.17 + §2 (privacy posture). `/home/thor/repos/cobrain-os/planning/specs/company-brain-queryable-mvp/engineering.md` ADR-1..ADR-8, TR-1..TR-9, SR-9.
 - **Key notes:**
   - **Tables (all carry `workspaceId`):** `Workspace`(4.1), `User`(4.2), `ConnectorType`(4.3), `Connection`(4.4), `ConnectionSession`(4.5), `Episode`(4.6), `EpisodeRaw`(4.7, TTL `ttlExpiresAt`/`synthesizedAt`), `Chunk`(4.8), `Embedding`(4.9, the vector), `DerivedEntity`(4.10), `BrainFact`(4.11), `ProceduralRecord`(4.12), `Summary`(4.13), `Insight`(4.14), `ProposedAction`(4.15), `ActionLedgerEntry`(4.16, `prevHash`/`integrityHash`), `LearningSignal`(4.17), plus a minimal `EntityEdge` (workspaceId, fromEntityId, toEntityId, kind, createdAt) for multi-hop traversal (ADR-2).
@@ -267,7 +267,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
   - **Action ledger (SR-9):** append-only at app layer (no `updatedAt`), `prevHash String?`, `integrityHash String`. No DB trigger at MVP.
   - **Privacy (§2):** do NOT model raw provider bodies as durable columns; `EpisodeRaw` is TTL-bounded ephemeral.
   - `prisma.config.ts`: schema `prisma/schema.prisma`, migrations `prisma/migrations`, datasource url `process.env['DATABASE_URL']`, seed via tsx.
-  - `package.json` name `@cobrain/database`; scripts `db:generate`/`db:migrate` (`prisma migrate deploy`)/`db:migrate:dev`/`db:seed` (`tsx prisma/seed.ts`). Deps: `prisma`, `@prisma/client`, `tsx`, `typescript`, `@types/node`.
+  - `package.json` name `@connectai/database`; scripts `db:generate`/`db:migrate` (`prisma migrate deploy`)/`db:migrate:dev`/`db:seed` (`tsx prisma/seed.ts`). Deps: `prisma`, `@prisma/client`, `tsx`, `typescript`, `@types/node`.
   - `seed.ts`: one `Workspace`, one `User`(OWNER), launch `ConnectorType` rows (`gmail` API, `google_calendar` API). Idempotent upserts.
   - `src/index.ts`: `export * from './generated/prisma'` + a singleton `prisma`.
 - **Acceptance:** `prisma migrate deploy` clean on `pgvector/pgvector:pg16`; `vector` extension present; `Embedding.vector` is `vector(1536)` + hnsw index; `prisma validate` passes; `db:generate` + `db:seed` succeed; all ERD §4.1-4.17 tables present with bi-temporal columns.
@@ -278,7 +278,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
 ### WP3: apps/api Fastify typed router
 
 - **Owner:** Delegable subagent.
-- **Dependencies:** WP0; WP2 (imports `@cobrain/database` for the `getWorkspace` route). §2 contract frozen.
+- **Dependencies:** WP0; WP2 (imports `@connectai/database` for the `getWorkspace` route). §2 contract frozen.
 - **Files to create:** all under `apps/api/` per the tree.
 - **Reference (port the pattern, swap the runtime):**
   - `/home/thor/repos/FairShareEstate/functions/src/transport/rest/types.ts` -> port VERBATIM to `apps/api/src/transport/types.ts`. Trim `RouteOptions` (drop `termsRequired/requirePro/mfaRequired`; keep `authRequired`, `streaming`, `rateLimit`).
@@ -286,7 +286,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
   - `.../rest/context.ts` -> `apps/api/src/transport/context.ts` (trim to `requestId`, `actor`, `now`).
   - `/home/thor/repos/FairShareEstate/functions/src/application/result.ts` -> `apps/api/src/application/result.ts` (`AppResult/ok/err/AppError`).
   - `/home/thor/repos/FairShareEstate/functions/src/constants.ts` lines 1-100 -> `apps/api/src/constants.ts` (trimmed).
-  - `/home/thor/repos/FairShareEstate/functions/src/routes/me.ts` + `.../rest/me-controller.ts` -> the `createXRoutes(service): ControllerDefinition` + `createXController(service)` shape; cobrain's `routes/workspaces.ts` + `controllers/workspace-controller.ts` mirror this for one GET resource.
+  - `/home/thor/repos/FairShareEstate/functions/src/routes/me.ts` + `.../rest/me-controller.ts` -> the `createXRoutes(service): ControllerDefinition` + `createXController(service)` shape; connectai's `routes/workspaces.ts` + `controllers/workspace-controller.ts` mirror this for one GET resource.
   - `.../rest/router.ts` -> REPLACED by `apps/api/src/transport/fastify-adapter.ts`.
   - `/home/thor/repos/FairShareEstate/functions/src/openapi/spec.ts` (registry setup + `okEnvelope` + `registerPath`) + `functions/src/openapi/generate.ts` -> `apps/api/src/openapi/{registry,generate}.ts`.
 - **Key decisions:**
@@ -294,7 +294,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
   - **OpenAPI emit: `@asteasolutions/zod-to-openapi` `OpenApiGeneratorV31`** (same zod objects drive validation + spec; stable `operationId`s; `okEnvelope` wrapper). NOT `@fastify/swagger`.
   - Author each route's zod schemas ONCE (shared module imported by both routes and registry) to avoid spec drift.
   - `src/index.ts`: build Fastify, register `@fastify/cors`, `registerControllers(app, [createHealthRoutes(), createWorkspaceRoutes(db)])`, listen `process.env.API_PORT ?? 4000` host `0.0.0.0`.
-  - `package.json` name `@cobrain/api`, `type: module`; deps `fastify`, `@fastify/cors`, `zod`, `@asteasolutions/zod-to-openapi`, `@cobrain/database: "*"`; devDeps `tsx`, `typescript`, `@types/node`; scripts `dev` (`tsx watch src/index.ts`), `build` (`tsc`), `openapi:generate` (`tsx src/openapi/generate.ts`), `typecheck`.
+  - `package.json` name `@connectai/api`, `type: module`; deps `fastify`, `@fastify/cors`, `zod`, `@asteasolutions/zod-to-openapi`, `@connectai/database: "*"`; devDeps `tsx`, `typescript`, `@types/node`; scripts `dev` (`tsx watch src/index.ts`), `build` (`tsc`), `openapi:generate` (`tsx src/openapi/generate.ts`), `typecheck`.
 - **Acceptance:** `/health` -> `{ok:true,data:{service:"cobrain-api",status:"ok"}}`; `/workspaces/<seeded-id>` returns the workspace; unknown id -> 404 `not_found`; malformed -> 400 `validation_failed`+details; `openapi:generate` writes valid 3.1 spec with `getHealth`/`getWorkspace` + `okEnvelope`; typecheck passes.
 - **Parallelizability:** Parallel with WP4 once WP2 done. Hand-off = `openapi.json`.
 
@@ -319,7 +319,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
   - To keep WP4 buildable BEFORE WP5: ship stub `services/generated/{api-client,api-types}.ts` (export `{}` / empty types, commented "regenerated by WP5"). WP5 overwrites.
   - `components/ui/` holds only `.gitkeep`.
   - `services/api.ts`: implements `apiRequest<T>` per §2.3 (fetch `${VITE_API_BASE_URL}${path}`, parse envelope, throw `ApiError` on `ok:false`, return `data`).
-  - `package.json` name `@cobrain/web`; scripts `dev` (`vite --port 5173`), `build` (`tsc -b && vite build`), `preview`, `typecheck`.
+  - `package.json` name `@connectai/web`; scripts `dev` (`vite --port 5173`), `build` (`tsc -b && vite build`), `preview`, `typecheck`.
 - **Acceptance:** `build` produces `dist` with no type errors; dev `:5173` renders placeholder with lifted MUI palette + a Tailwind utility; `@/` alias + `@/services/generated/api-client` import typecheck; typecheck passes.
 - **Parallelizability:** Parallel with WP3. Hand-off TO WP5 = `services/api.ts` + `generated/` target.
 
@@ -331,7 +331,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
 - **Dependencies:** WP3 (`openapi.json`) AND WP4 (`services/api.ts` + `generated/` target). After both.
 - **Files to create:**
   - `scripts/openapi/generate-web-client.mjs`
-  - Root scripts: `"openapi:client": "node scripts/openapi/generate-web-client.mjs"` and `"openapi": "npm run openapi:generate -w @cobrain/api && npm run openapi:client"`.
+  - Root scripts: `"openapi:client": "node scripts/openapi/generate-web-client.mjs"` and `"openapi": "npm run openapi:generate -w @connectai/api && npm run openapi:client"`.
   - Overwrites: `apps/web/src/services/generated/{api-types,api-client}.ts`.
 - **Reference:** `/home/thor/repos/FairShareEstate/scripts/openapi/generate-web-client.mjs` -> port nearly verbatim. Re-path: spec `apps/api/openapi/openapi.json`, types `apps/web/src/services/generated/api-types.ts`, client `apps/web/src/services/generated/api-client.ts`. Keep `schemaToTs`, the `okEnvelope` `data` unwrap, `operationId`-named functions, the `import { apiRequest } from "@/services/api"` header.
 - **Key decision:** port FairShareEstate's bespoke `.mjs` generator (emits the typed-fetch-wrapper shape pairing with the envelope + `apiRequest`; unwraps `data`; names by `operationId`), NOT `openapi-typescript`. Boundary is the committed `openapi.json` so a later swap is isolated.
@@ -344,7 +344,7 @@ The web placeholder page imports `getHealth()` to prove the generated client com
 
 - **Owner:** Orchestrator (or a review subagent).
 - **Dependencies:** WP0-WP5 complete.
-- **Notes:** run the whole-repo acceptance suite (§6); verify `@cobrain/*` naming, ERD §2 privacy compliance in `schema.prisma` (no durable raw bodies), `defineRoute` vs `registerPath` schema agreement, and no em dashes in prose.
+- **Notes:** run the whole-repo acceptance suite (§6); verify `@connectai/*` naming, ERD §2 privacy compliance in `schema.prisma` (no durable raw bodies), `defineRoute` vs `registerPath` schema agreement, and no em dashes in prose.
 - **Acceptance:** §6 checks pass; lint/typecheck green across all workspaces.
 
 ## 4. Orchestration sequence
@@ -365,7 +365,7 @@ Stage 4 (serial, integration):       dev:stack end-to-end smoke (WP1 finalized) 
 
 Hand-off artifacts:
 - WP0 -> all: root `package.json`, `tsconfig.base.json`, `package-lock.json`.
-- WP2 -> WP3 + dev:stack: `@cobrain/database` client + applied migration (vector ext + 1536 + HNSW).
+- WP2 -> WP3 + dev:stack: `@connectai/database` client + applied migration (vector ext + 1536 + HNSW).
 - WP3 -> WP5: `apps/api/openapi/openapi.json`.
 - WP4 -> WP5: `apps/web/src/services/api.ts` + the `generated/` target dir.
 - WP5 -> WP4 build: real `generated/{api-client,api-types}.ts`.
@@ -387,17 +387,17 @@ Hand-off artifacts:
 - Infisical provisioning flakiness (depends on the `latest` image API shape): keep crew's soft-fail (warn, continue); the `ENCRYPTION_SECRET` dev fallback means the app still boots without Infisical for the smoke.
 - Tailwind v4 + MUI cascade order: import `index.css` (Tailwind) before `ThemeProvider`.
 - `apps/web` build before WP5: WP4 ships stub `generated/` files or its build breaks (sequencing handled in §4).
-- npm workspace protocol: use `"*"` for intra-repo deps (`@cobrain/database: "*"`).
+- npm workspace protocol: use `"*"` for intra-repo deps (`@connectai/database: "*"`).
 
 ## 6. Acceptance criteria (whole repo)
 
 Run from `/home/thor/repos/cobrain-os` after all WPs:
-1. `rm -rf node_modules **/node_modules && npm install` clean, regenerates lockfile, links `@cobrain/*`.
+1. `rm -rf node_modules **/node_modules && npm install` clean, regenerates lockfile, links `@connectai/*`.
 2. `npm run dev:stack` boots Postgres(`:5432`, pgvector) + Redis(`:6379`) + Infisical(`:8082`), provisions Infisical creds into `.env.local`, runs `prisma migrate deploy` + `db:seed`, serves api `:4000` + web `:5173`; prints all endpoints; Ctrl+C cleans up.
 3. Migration: `SELECT extname FROM pg_extension WHERE extname='vector';` -> `vector`; `\d "Embedding"` shows `vector(1536)` + hnsw index; all ERD §4.1-4.17 tables present; `BrainFact` has the bi-temporal columns + defaulted `status`.
 4. API: `curl :4000/health` -> `{"ok":true,"data":{"service":"cobrain-api","status":"ok"}}`; `openapi:generate` writes valid 3.1 `openapi.json` with `getHealth`/`getWorkspace`.
 5. Client: `npm run openapi` regenerates `api-types.ts` + `api-client.ts`; web imports them; types are unwrapped `data` shapes.
-6. Web: `npm run build -w @cobrain/web` succeeds; dev renders placeholder with lifted MUI palette + a Tailwind utility; generated client import resolves.
+6. Web: `npm run build -w @connectai/web` succeeds; dev renders placeholder with lifted MUI palette + a Tailwind utility; generated client import resolves.
 7. `npx turbo run typecheck` and `npx turbo run lint` pass across all workspaces.
 8. `docker build -f Dockerfile -t cobrain-api .` builds the api image.
 9. Convention: no em dashes in README/comments; no raw provider bodies modeled durably in `schema.prisma`.

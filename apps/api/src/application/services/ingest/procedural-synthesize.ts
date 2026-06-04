@@ -34,8 +34,8 @@
 // No em dashes (CLAUDE.md).
 
 import { z } from "zod";
-import type { AppResult } from "@cobrain/result";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import type { AppResult } from "@connectai/result";
+import type { LakeRecord } from "@connectai/connectors-core";
 import { stripEmails } from "./gmail-synthesize.js";
 import type { IngestDispatch } from "./ingest-gmail.js";
 

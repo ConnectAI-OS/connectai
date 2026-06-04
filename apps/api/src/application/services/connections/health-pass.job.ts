@@ -10,7 +10,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import {
   runConnectionHealthPass,
   type HealthConnectorsBuilder,

@@ -13,11 +13,11 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { assertNoForbiddenDurableFields } from "./durable-write-assertion.js";
 
-const CONTAINER_NAME = `cobrain-m1priv-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m1priv-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55444;
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
+let prisma: import("@connectai/database").PrismaClient;
 let connectorTypeId: string;
 
 function sh(cmd: string): string {
@@ -55,7 +55,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   const ct = await prisma.connectorType.create({

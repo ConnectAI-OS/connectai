@@ -59,8 +59,8 @@ async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
   const phase = resolvePhase();
 
-  const { prisma, runWithWorkspace } = await import("@cobrain/database");
-  const { readSecret } = await import("@cobrain/vault");
+  const { prisma, runWithWorkspace } = await import("@connectai/database");
+  const { readSecret } = await import("@connectai/vault");
 
   const account = await prisma.providerAccount.findFirst({
     where: {
@@ -113,7 +113,7 @@ async function main(): Promise<void> {
   if (!connectorType) {
     console.error(
       "[ingest-gmail] missing connectorType 'gmail'. Run the lean seed first:\n" +
-        "  npm run db:seed -w @cobrain/database",
+        "  npm run db:seed -w @connectai/database",
     );
     await prisma.$disconnect();
     process.exit(1);

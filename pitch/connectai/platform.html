@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ConnectAI - Platform Investor Deck</title>
+    <link rel="stylesheet" href="./deck.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand"><span class="mark">C</span> ConnectAI / Platform</div>
+      <nav class="nav" aria-label="Deck controls">
+        <a href="./index.html">Index</a>
+        <a href="./platform.md">Source</a>
+        <button type="button" data-prev>Prev</button>
+        <span class="counter"><span data-current>1</span>/<span data-total>15</span></span>
+        <button type="button" data-next>Next</button>
+      </nav>
+    </header>
+
+    <main class="deck">
+      <section class="slide cover">
+        <p class="version">Pre-seed investor deck</p>
+        <div class="title-lockup">
+          <p class="kicker">The company brain layer</p>
+          <h1>The setup-and-agent layer for the self-improving company.</h1>
+          <p class="lead">ConnectAI sits across the tools a company already uses, ingests them into a durable company brain, and runs a continuous agent loop that proposes the next action for one-tap approval.</p>
+        </div>
+        <p class="small">Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable, with a thin proof of action, built on Gmail first.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Fragmentation</p>
+        <h2>Every company has a brain. It is just scattered, and no agent can act on it.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Connections</h3><p>The inboxes, schedulers, CRMs, and accounting tools the owner lives in.</p></div>
+          <div class="card"><h3>Records and transcripts</h3><p>Customers, deals, meeting notes, decisions.</p></div>
+          <div class="card"><h3>Emails and DMs</h3><p>Promises, objections, support, buying signals.</p></div>
+          <div class="card"><h3>Playbooks and docs</h3><p>Rates, policies, voice, the rules in the owner's head.</p></div>
+        </div>
+        <p class="footnote">Today these systems store fragments. Nothing unifies them into a brain an agent can query and act on.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Category gap</p>
+        <h2>Systems of record are not systems of improvement.</h2>
+        <div class="matrix">
+          <div class="head">Layer</div><div class="head">Old category</div><div class="head">What it stores</div><div class="head">What it lacks</div>
+          <div>CRM</div><div>Sales system</div><div>Customers and deals</div><div>Judgment and follow-through</div>
+          <div>Inbox</div><div>Communication tool</div><div>Messages</div><div>A derived brain and proposed action</div>
+          <div>BI</div><div>Analytics system</div><div>Dashboards</div><div>Autonomous response</div>
+          <div>Automation</div><div>Workflow tool</div><div>Rules and triggers</div><div>Memory and learning</div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Thesis</p>
+        <h2>The missing layer is an ingested company brain plus a governed agent loop.</h2>
+        <div class="split">
+          <div>
+            <p class="lead">A self-improving loop has five layers: a sensor layer (emails, tickets, cancellations, code changes, telemetry), a policy layer (what it can do, what needs permission, what is logged), a tool layer (deterministic APIs like "query my database"), a quality gate (evals, safety filters, human review), and a learning mechanism (sees where it fails, loops back to the top). ConnectAI knows what happened across every connected tool, what the policy is, what the agent may do, and how each outcome and edit changes the next proposal. That fifth layer, learning, is the one the rest of the market never built.</p>
+          </div>
+          <div class="grid">
+            <div class="card dark"><h3>Connect</h3><p>Ingest the tools the business already uses.</p></div>
+            <div class="card dark"><h3>Brain</h3><p>Derive durable, queryable company knowledge.</p></div>
+            <div class="card dark"><h3>Learning</h3><p>Outcomes and edits update the next proposal.</p></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Product architecture</p>
+        <h2>ConnectAI is connections, a data lake, a continuous loop, and an action ledger.</h2>
+        <div class="flow">
+          <div class="step"><span class="num">1</span><h3>Connections</h3><p>Granola, Slack, and Gmail first-class by GTM; Drive and SharePoint on deck via browser-use for the long tail.</p></div>
+          <div class="step"><span class="num">2</span><h3>Data lake</h3><p>Make the company legible, then diarize and synthesize a durable Company Brain with breadcrumbs to the source.</p></div>
+          <div class="step"><span class="num">3</span><h3>Loop</h3><p>Sense new data, reason over the brain and history, propose action.</p></div>
+          <div class="step"><span class="num">4</span><h3>Approval gate</h3><p>Every mutating action through one tap, logged in the ledger.</p></div>
+          <div class="step"><span class="num">5</span><h3>Learning</h3><p>Approvals, edits, and outcomes improve the next loop.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why agents need this layer</p>
+        <h2>Autonomy without an ingested brain and a governor does not survive production.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Connections</h3><p>The agent can only act on a business it can actually see across the owner's tools.</p></div>
+          <div class="card"><h3>Brain</h3><p>The agent must reason over derived, durable company knowledge, not a blank prompt.</p></div>
+          <div class="card"><h3>Governance</h3><p>The brain sits in the middle; humans sit at the edge where intelligence meets reality. Every mutating action passes that approval gate and lands in the action ledger.</p></div>
+        </div>
+        <p class="footnote">This is why ConnectAI is a building block, not a prompt wrapper.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Loop engine</p>
+        <h2>Every business function uses the same primitive.</h2>
+        <div class="diagram">
+          <div class="loop">
+            <div class="loop-center">ConnectAI<br />Loop</div>
+            <div class="node n1">Sense new data</div>
+            <div class="node n2">Reason over the brain</div>
+            <div class="node n3">Propose the action</div>
+            <div class="node n4">One-tap approval</div>
+            <div class="node n5">Learn from the edit</div>
+          </div>
+        </div>
+        <p class="footnote">The learning edge runs deeper than one proposal: a monitoring agent watches every loop, sees where one fails, asks what would have fixed it (a new tool, a skills file, a database view), and improves the system overnight so the same task succeeds next morning. The company improves while you sleep.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Use cases</p>
+        <h2>One brain, many loops.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Communication</h3><p>Unanswered customer emails become drafted replies in the owner's voice.</p></div>
+          <div class="card"><h3>Sales</h3><p>Cold leads become re-engagement drafts using the brain's rules.</p></div>
+          <div class="card"><h3>Support</h3><p>Repeat unanswered questions become proposed answers.</p></div>
+          <div class="card"><h3>Finance</h3><p>Overdue invoices become gentle nudges in the owner's voice.</p></div>
+          <div class="card"><h3>Operations</h3><p>Recurring manual work becomes proposed actions.</p></div>
+          <div class="card"><h3>Long tail</h3><p>Niche web tools become connected through browser-use.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Why now</p>
+        <h2>Enterprise software is becoming agentic, and the market underneath is huge and adopting.</h2>
+        <div class="grid cols-3">
+          <div class="metric"><strong>40%</strong><span>Enterprise applications Gartner expects to include task-specific agents by 2026.</span></div>
+          <div class="metric"><strong>36.2M</strong><span>Small businesses in the U.S. alone, the broad market this generalizes to.</span></div>
+          <div class="metric"><strong>58%</strong><span>Small businesses already using generative AI.</span></div>
+        </div>
+        <p class="footnote">Companies now reach demo day with about 5x more revenue per employee than 18 months ago. The constraint is becoming token usage, not headcount. ConnectAI is how a company spends tokens to get better, not how it adds people.</p>
+        <p class="sources">Sources: <a href="https://www.gartner.com/en/newsroom/press-releases/2025-08-26-gartner-predicts-40-percent-of-enterprise-apps-will-feature-task-specific-ai-agents-by-2026-up-from-less-than-5-percent-in-2025">Gartner, 2025</a>; <a href="https://advocacy.sba.gov/2025/06/30/new-advocacy-report-shows-the-number-of-small-businesses-in-the-u-s-exceeds-36-million/">SBA Office of Advocacy, 2025</a>; <a href="https://www.uschamber.com/technology/artificial-intelligence/u-s-chambers-latest-empowering-small-business-report-shows-majority-of-businesses-in-all-50-states-are-embracing-ai">U.S. Chamber of Commerce, 2025</a>.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Wedge</p>
+        <h2>Land connected and queryable, prove the learning loop, then scale the connection model.</h2>
+        <div class="timeline">
+          <div class="timeline-row"><strong>MVP-0</strong><span>Connect Granola, Slack, and Gmail; derive the brain; answer semantic, cross-source, temporal, and policy queries; surface proffered insights; and prove a small approved action (a Gmail send or a Calendar event). Build starts on Gmail first.</span></div>
+          <div class="timeline-row"><strong>MVP-1</strong><span>The full take-action plus edit-driven learning loop, where approvals, edits, and outcomes improve the next proposal.</span></div>
+          <div class="timeline-row"><strong>MVP-2</strong><span>Scale connections with browser-use, covering Drive and SharePoint with no custom API integration.</span></div>
+          <div class="timeline-row"><strong>Platform</strong><span>Become the brain layer that coordinates work across the owner's existing tools.</span></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Competition</p>
+        <h2>ConnectAI is not trying to replace every system of record.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Automation tools</h3><p>Connect apps with rules. ConnectAI derives a brain and closes loops with judgment and learning.</p></div>
+          <div class="card"><h3>Copilots</h3><p>Help individuals work faster. ConnectAI runs a continuous company loop.</p></div>
+          <div class="card"><h3>Breadth suites (Motion)</h3><p>Cover many functions but have no learning brain.</p></div>
+          <div class="card"><h3>GTM coworkers (Gooseworks)</h3><p>Learn within sales. ConnectAI learns across the whole company.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Moat</p>
+        <h2>The platform compounds where the brain lives.</h2>
+        <div class="grid cols-4">
+          <div class="card"><h3>Per-business brain</h3><p>Voice, policies, customers, workflows, and edge cases accrue over time. Leaving means abandoning it.</p></div>
+          <div class="card"><h3>Cross-business structural learning</h3><p>Privacy-first baselines from the shape of what works, never from stored customer content.</p></div>
+          <div class="card"><h3>Governed execution history</h3><p>Approvals, edits, rejections, and outcomes a fork cannot take.</p></div>
+          <div class="card"><h3>Ephemeral software, durable brain</h3><p>Store the brain and the data preciously. The dashboards on top are regenerable as models improve. The durable asset is the comprehension, not the UI.</p></div>
+        </div>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Business model</p>
+        <h2>Sell the self-improving service, not seats.</h2>
+        <div class="grid cols-3">
+          <div class="card"><h3>Managed setup</h3><p>Concierge onboarding, source connections, and Company Brain seeding.</p></div>
+          <div class="card"><h3>Monthly platform</h3><p>The brain, the feed, the approval system, the connectors, and the action ledger.</p></div>
+          <div class="card"><h3>Usage upside</h3><p>Rewarded as more of the business runs through the loop.</p></div>
+        </div>
+        <p class="footnote">Specific pricing is deliberately deferred. The principle: price as a partner aligned with value, not a per-seat tax.</p>
+      </section>
+
+      <section class="slide">
+        <p class="kicker">Status</p>
+        <h2>What is real today, and what must be proven next.</h2>
+        <div class="grid cols-2">
+          <div class="card"><h3>Real</h3><p>Founding strategy and architecture, the keep-vs-rebuild line (lift the vault and Gmail connector from Stafr, rebuild the loop), the connection model, and the derived-durable lake design.</p></div>
+          <div class="card"><h3>Not real yet</h3><p>No users, no revenue, no design-partner proof, no measured improvement curves.</p></div>
+          <div class="card"><h3>Proof target (MVP-0)</h3><p>A brain derived from Granola, Slack, and Gmail answers real queries, and a small approved action (Gmail send or Calendar event) executes and logs.</p></div>
+          <div class="card"><h3>Next milestones</h3><p>MVP-1 adds the edit-driven learning loop; MVP-2 scales connections via browser-use to Drive and SharePoint.</p></div>
+        </div>
+      </section>
+
+      <section class="slide cover">
+        <p class="version">The ask</p>
+        <div class="title-lockup">
+          <p class="kicker">Pre-seed</p>
+          <h1>Build the brain layer for the self-improving company.</h1>
+          <p class="lead">Use of funds: ship MVP-0 (connect Granola, Slack, and Gmail, derive the queryable brain, prove a small approved action), then the MVP-1 learning loop, then MVP-2 browser-use scale, and grow from there to the company OS.</p>
+        </div>
+      </section>
+    </main>
+
+    <script src="./deck.js"></script>
+  </body>
+</html>

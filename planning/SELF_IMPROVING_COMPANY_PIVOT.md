@@ -1,4 +1,4 @@
-# Pivot to CoBrain: The Connected, Self-Improving Company OS
+# Pivot to ConnectAI: The Connected, Self-Improving Company OS
 
 > Build doc for the pivot. Date: 2026-05-28.
 > Companion to `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the why). This doc is the what and the how: target architecture, what we keep from the current monorepo, what we rebuild, the browser-use connection model, and the work to be done in sequenced workstreams.
@@ -277,7 +277,7 @@ Source-agnostic, schema-on-read. Connectors land data; the agents structure it a
 **The open decision.** A lake of comms collides head-on with `.claude/rules/database.md`, which forbids persisting provider message bodies, subjects, sender names, and message IDs. This vision and that rule cannot both be literally true. Recommended posture, to be confirmed before building the lake:
 
 - **Default: derived-durable, raw-ephemeral.** Durably store only synthesized intelligence + breadcrumbs. Preserves the trust posture, relaxes the rule minimally, still feeds learning.
-- **Option: governed raw retention,** per-tenant, encrypted, retention-bounded, opt-in for businesses that want total recall and accept that CoBrain becomes a PII custodian with the security obligations that follow.
+- **Option: governed raw retention,** per-tenant, encrypted, retention-bounded, opt-in for businesses that want total recall and accept that ConnectAI becomes a PII custodian with the security obligations that follow.
 
 This decision gates the lake schema and the privacy-rule rewrite. It is the single most important thing to settle in week one.
 
@@ -308,7 +308,7 @@ This replaces the `Run` / skill-spec engine. It is not triggered-task dispatch; 
 
 ## 7. The insight + take-action surface (Piece 3)
 
-The daily product. The owner opens CoBrain to a feed of cards: a plain-English observation, a proposed action drafted in their voice, and one tap to approve. Edit before approving, or reject.
+The daily product. The owner opens ConnectAI to a feed of cards: a plain-English observation, a proposed action drafted in their voice, and one tap to approve. Edit before approving, or reject.
 
 This surface does double duty:
 
@@ -402,5 +402,5 @@ Independent enough to parallelize after the foundation lands.
 - **Browser-use brittleness and cost.** Vision-based agents, smoke checks that flip to `ACTION_REQUIRED`, periodic (not high-frequency) cadence.
 - **Drift in a self-improving system on someone's livelihood.** Every brain and context mutation is owner-approved, versioned, reversible.
 - **Volume per business.** Mitigated by ingesting *all* their tools (rich signal even for a solo operator), the high-signal edit channel, and privacy-first cross-business structural meta-learning that lifts the baseline.
-- **Over-automation of relationships.** For most SMBs the relationship is the business. CoBrain augments the owner's relationships; it does not impersonate the owner's face. This is positioning as much as design.
+- **Over-automation of relationships.** For most SMBs the relationship is the business. ConnectAI augments the owner's relationships; it does not impersonate the owner's face. This is positioning as much as design.
 - **Greenfield drift from the existing monorepo.** Lift code deliberately and minimally; do not maintain two copies of everything. Decide early what stays in the old services (billing, existing dashboards) versus what the new repo owns.

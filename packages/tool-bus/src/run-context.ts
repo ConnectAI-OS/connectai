@@ -1,12 +1,12 @@
 // RunContext + tenancy primitives for the tool bus (lifted from Stafr's
-// dispatch/run-context.ts, re-pointed to cobrain).
+// dispatch/run-context.ts, re-pointed to connectai).
 //
 // Every dispatch carries an immutable RunContext: the F1 session-derived
 // workspace, the initiator, and the caller's permission snapshot. The
 // context is recursively deep-frozen before the envelope is built so a
 // middleware cannot mutate a downstream stage's view of the caller.
 //
-// cobrain has no Stafr `Pillar` / `ModuleKind` / per-worker scoping. The
+// connectai has no Stafr `Pillar` / `ModuleKind` / per-worker scoping. The
 // permission surface here is a flat, capability-style access map keyed by a
 // string capability name (for example "brain.read", "action.write"); a tool
 // declares the capability + minimum level it needs in its `requirements`.

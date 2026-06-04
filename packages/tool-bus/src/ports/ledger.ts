@@ -2,14 +2,14 @@
 //
 // F7 (planning/specs/foundation-lift/F7-approval-ledger.md) does a SINGLE
 // inline append over the REDACTED payload (NOT a two-phase PENDING/CONFIRMED
-// outbox). The real @cobrain/database writer computes prevHash/integrityHash
+// outbox). The real @connectai/database writer computes prevHash/integrityHash
 // ITSELF, under a per-workspace `pg_advisory_xact_lock(hashtext(workspaceId))`,
 // from the canonical redacted row material (the chain is the port's concern,
 // not the bus's). So the port's contract is a single `append(entry)` that
 // takes the redacted material + metadata and returns the new row id.
 //
 // This file owns the TYPED CONTRACT plus F6's in-memory default. F7 binds the
-// real `@cobrain/database` hashed-ledger writer (`appendLedgerEntry`), which
+// real `@connectai/database` hashed-ledger writer (`appendLedgerEntry`), which
 // owns the canonical chain material: it derives prevHash from the workspace
 // chain head and computes integrityHash from `(prevHash ?? '') +
 // canonicalize(material)` under the advisory lock. F6's InMemoryLedgerPort
@@ -21,12 +21,12 @@
 // never sees a raw comms body.
 
 import { createHash } from "node:crypto";
-import type { AppResult } from "@cobrain/result";
+import type { AppResult } from "@connectai/result";
 
 /**
- * The ledger outcome of an act. Mirrors the @cobrain/database `ActionOutcome`
+ * The ledger outcome of an act. Mirrors the @connectai/database `ActionOutcome`
  * enum (SUCCESS / FAILED / PARTIAL); kept as a string-literal union here so
- * the bus does not depend on @cobrain/database. F7's writer maps it to the
+ * the bus does not depend on @connectai/database. F7's writer maps it to the
  * Prisma enum.
  */
 export type LedgerOutcome = "SUCCESS" | "FAILED" | "PARTIAL";
@@ -73,7 +73,7 @@ export interface LedgerAppendEntry {
 
 /**
  * The injectable ledger writer. F6 default is in-memory (simple chain hash for
- * tests); F7 binds the real `@cobrain/database` hashed `ActionLedgerEntry`
+ * tests); F7 binds the real `@connectai/database` hashed `ActionLedgerEntry`
  * writer, which computes prevHash/integrityHash under the per-workspace
  * advisory lock and owns the canonical chain material.
  *
@@ -98,7 +98,7 @@ export interface InMemoryLedgerRow extends LedgerAppendEntry {
  * The F6 default LedgerPort: an in-memory, inspectable store that computes a
  * SIMPLE per-workspace chain hash so tests can assert the append carried the
  * redacted payload and that the chain links. NOT durable, NOT the real F7
- * hashed ledger. F7 replaces it with the @cobrain/database writer. Exposes
+ * hashed ledger. F7 replaces it with the @connectai/database writer. Exposes
  * `rows()` so tests can assert `append` was called with the redacted material.
  */
 export class InMemoryLedgerPort implements LedgerPort {
@@ -129,7 +129,7 @@ export class InMemoryLedgerPort implements LedgerPort {
 
 /**
  * A simple, deterministic chain hash for the in-memory port ONLY. F7's real
- * writer uses the pinned @cobrain/database `computeIntegrityHash`; this is a
+ * writer uses the pinned @connectai/database `computeIntegrityHash`; this is a
  * stand-in so tests can observe a linked chain without pulling in the DB.
  */
 function simpleChainHash(

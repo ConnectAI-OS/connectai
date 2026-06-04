@@ -21,12 +21,12 @@
 // injection cannot change scope (it is not a model arg, and dispatchToolCall
 // asserts workspace equivalence).
 
-import { ok, type AppResult } from "@cobrain/result";
+import { ok, type AppResult } from "@connectai/result";
 import {
   dispatchLLMCall,
   type LLMDispatchInput,
   type LLMDispatchOutput,
-} from "@cobrain/inference";
+} from "@connectai/inference";
 import type { AppContext } from "../../context.js";
 import { dispatchQueryTool } from "./tool-bus-binding.js";
 import { QUERY_TOOL_NAMES } from "./tools/index.js";
@@ -144,7 +144,7 @@ interface ToolPlan {
 }
 
 const CLASSIFIER_SYSTEM =
-  "You are CoBrain's query ROUTER. Classify the owner's question into a tool PLAN over a FIXED " +
+  "You are ConnectAI's query ROUTER. Classify the owner's question into a tool PLAN over a FIXED " +
   "tool vocabulary, and return ONLY JSON (no prose, no code fence). The vocabulary is: " +
   QUERY_TOOL_NAMES.join(", ") +
   ". Tool intents: " +
@@ -315,7 +315,7 @@ function inspectResult(data: unknown): InspectedResult {
 // ---------------------------------------------------------------------------
 
 const COMPOSE_SYSTEM =
-  "You are CoBrain. Answer the owner's question using ONLY the numbered EVIDENCE provided " +
+  "You are ConnectAI. Answer the owner's question using ONLY the numbered EVIDENCE provided " +
   "(each line is a derived company fact with an id in square brackets). Do NOT use any outside " +
   "knowledge. After each sentence that relies on evidence, cite the id(s) you used in square " +
   "brackets, e.g. [fct_123]. If the evidence does not contain the answer, reply EXACTLY: " +

@@ -1,7 +1,7 @@
 // Minimal, typed model-toolset adapter.
 //
-// cobrain's inference chokepoint (@cobrain/inference) is Anthropic-direct
-// (request/response over @anthropic-ai/sdk), not an AI-SDK `streamText`
+// connectai's inference chokepoint (@connectai/inference) is request/response
+// (generateText through the Vercel AI Gateway), not an AI-SDK `streamText`
 // loop, so the bus does NOT depend on the `ai` package. Instead it defines
 // this minimal `ToolSet` / `CompiledTool` shape: the exact surface a model
 // loop needs to expose a tool to the model and execute a tool call. F3's

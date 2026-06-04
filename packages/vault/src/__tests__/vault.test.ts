@@ -1,7 +1,7 @@
 // Integration: the vault public API round-trip over the AES dev fallback + a real Postgres.
-// Ported from the Stafr vault test, adapted to cobrain: re-pointed imports, the AES dev fallback
+// Ported from the Stafr vault test, adapted to connectai: re-pointed imports, the AES dev fallback
 // drives the secret backend (Infisical env cleared, ENCRYPTION_SECRET set), and the metadata row
-// lives in @cobrain/database. Runs WITHOUT an ALS context (no runWithWorkspace), so the F1
+// lives in @connectai/database. Runs WITHOUT an ALS context (no runWithWorkspace), so the F1
 // tenancy backstop does not assert here; the queries still pass workspaceId for real-world use.
 //
 // Requires DATABASE_URL pointed at a migrated Postgres (the F2 validation script stands up a
@@ -14,13 +14,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 const HAS_DB = !!process.env.DATABASE_URL
-const STORE_PATH = join(mkdtempSync(join(tmpdir(), 'cobrain-vault-rt-')), 'local-secrets.json')
+const STORE_PATH = join(mkdtempSync(join(tmpdir(), 'connectai-vault-rt-')), 'local-secrets.json')
 
 let saveCredential: typeof import('../vault')['saveCredential']
 let getCredential: typeof import('../vault')['getCredential']
 let deleteCredential: typeof import('../vault')['deleteCredential']
 let listCredentials: typeof import('../vault')['listCredentials']
-let prisma: import('@cobrain/database').PrismaClient
+let prisma: import('@connectai/database').PrismaClient
 let workspaceId: string
 
 const suite = HAS_DB ? describe : describe.skip
@@ -36,7 +36,7 @@ beforeAll(async () => {
   delete process.env.INFISICAL_PROJECT_ID
   delete process.env.NODE_ENV
 
-  const db = await import('@cobrain/database')
+  const db = await import('@connectai/database')
   prisma = db.prisma
   const vault = await import('../vault')
   saveCredential = vault.saveCredential

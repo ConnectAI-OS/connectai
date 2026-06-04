@@ -4,7 +4,7 @@
 // Google account; see the F4 spec live-vs-mocked note).
 //
 // Flow mirrors the F1 cross-workspace integration test: throwaway pgvector container, migrate,
-// dynamically import @cobrain/database bound to the test DB, seed a workspace + user, stub Firebase
+// dynamically import @connectai/database bound to the test DB, seed a workspace + user, stub Firebase
 // verifyIdToken so "token:<authSubjectId>" maps to that uid, then app.inject the authorize route.
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -14,7 +14,7 @@ import type { FastifyInstance } from "fastify";
 import {
   verifyOAuthState,
   OAUTH_STATE_COOKIE,
-} from "@cobrain/connections";
+} from "@connectai/connections";
 
 vi.mock("../../src/lib/firebase-admin.js", () => ({
   getFirebaseAuth: () => ({
@@ -27,7 +27,7 @@ vi.mock("../../src/lib/firebase-admin.js", () => ({
   }),
 }));
 
-const CONTAINER_NAME = `cobrain-f4-authz-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-f4-authz-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55436;
 const PG_PASSWORD = "postgres";
 const DB_URL = `postgresql://postgres:${PG_PASSWORD}@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
@@ -36,7 +36,7 @@ const SUBJECT = "auth-subject-f4-authz";
 const OAUTH_STATE_SECRET = "f4-test-oauth-state-secret";
 
 let app: FastifyInstance;
-let prisma: import("@cobrain/database").PrismaClient;
+let prisma: import("@connectai/database").PrismaClient;
 let workspaceId: string;
 
 function sh(cmd: string): string {
@@ -78,7 +78,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
 
   const ws = await prisma.workspace.create({ data: { name: "F4 Workspace" } });

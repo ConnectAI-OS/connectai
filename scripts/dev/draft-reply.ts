@@ -36,9 +36,9 @@ async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
 
   const { prisma, ProposedActionState } = await import(
-    "@cobrain/database"
+    "@connectai/database"
   );
-  const { readSecret } = await import("@cobrain/vault");
+  const { readSecret } = await import("@connectai/vault");
 
   // Resolve the READY Gmail ProviderAccount + the owner's own address.
   const account = await prisma.providerAccount.findFirst({
@@ -100,7 +100,7 @@ async function main(): Promise<void> {
   if (!connectorType) {
     console.error(
       "[draft-reply] missing connectorType 'gmail'. Run the lean seed:\n" +
-        "  npm run db:seed -w @cobrain/database",
+        "  npm run db:seed -w @connectai/database",
     );
     await prisma.$disconnect();
     process.exit(1);
@@ -154,9 +154,9 @@ async function main(): Promise<void> {
         actionLedgerEntryId: null,
         draftPayload: {
           to: [ownAddress],
-          subject: "CoBrain live self-test",
+          subject: "ConnectAI live self-test",
           body:
-            "This is a CoBrain gmail-live self-test send. " +
+            "This is a ConnectAI gmail-live self-test send. " +
             "If you received this, the real approve -> send path works.",
         },
       },
@@ -169,9 +169,9 @@ async function main(): Promise<void> {
         state: ProposedActionState.PENDING,
         draftPayload: {
           to: [ownAddress],
-          subject: "CoBrain live self-test",
+          subject: "ConnectAI live self-test",
           body:
-            "This is a CoBrain gmail-live self-test send. " +
+            "This is a ConnectAI gmail-live self-test send. " +
             "If you received this, the real approve -> send path works.",
         },
       },

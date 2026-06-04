@@ -1,10 +1,10 @@
 // Side-effecting env loader for the dev scripts. IMPORT THIS FIRST, before any
-// module that reads process.env at import time (notably @cobrain/database, whose
+// module that reads process.env at import time (notably @connectai/database, whose
 // prisma singleton resolves datasource env("DATABASE_URL") with no fallback).
 //
 // ESM evaluates imports top-to-bottom, so a script that does:
 //   import "./load-env-local.js";
-//   import { prisma } from "@cobrain/database";
+//   import { prisma } from "@connectai/database";
 // is guaranteed to have these env vars populated before prisma is constructed.
 //
 // Parsing mirrors start-local-stack.sh's load_env_if_present: KEY=VALUE lines,

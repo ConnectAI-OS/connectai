@@ -1,7 +1,7 @@
 // GET /oauth/:provider/authorize. Kicks off the Google OAuth round-trip. Rebuilt as a generic
 // Fastify handler from the Stafr Next.js authorize route. Mints a signed state token (HMAC over
 // { workspaceId, returnTo, provider, ts, nonce } keyed off OAUTH_STATE_SECRET) so the callback can
-// verify the round-trip without trusting client-supplied data. Stafr's workerId is dropped: CoBrain
+// verify the round-trip without trusting client-supplied data. Stafr's workerId is dropped: ConnectAI
 // has no worker entity; the connection attaches at the workspace level.
 //
 // authRequired:true: the F1 onRequest auth hook resolves { userId, workspaceId } from the verified
@@ -16,7 +16,7 @@ import {
   OAUTH_STATE_COOKIE,
   safeReturnTo,
   signOAuthState,
-} from "@cobrain/connections";
+} from "@connectai/connections";
 import { STATUS } from "../../../constants.js";
 import { publicBase, webBase } from "../request-origin.js";
 
@@ -89,7 +89,11 @@ export function registerOAuthAuthorizeRoute(app: FastifyInstance): void {
       authUrl.searchParams.set("response_type", "code");
       authUrl.searchParams.set("client_id", env.clientId);
       authUrl.searchParams.set("redirect_uri", redirectUri);
-      authUrl.searchParams.set("scope", config.scopes.join(" "));
+      // Join scopes with the provider's separator (space for Google, comma for Slack). Omit the
+      // param entirely when there are no scopes (Notion has no granular OAuth scopes).
+      if (config.scopes.length > 0) {
+        authUrl.searchParams.set("scope", config.scopes.join(config.scopeSeparator ?? " "));
+      }
       authUrl.searchParams.set("state", stateToken);
       for (const [key, value] of Object.entries(config.authorizationParams ?? {})) {
         authUrl.searchParams.set(key, value);

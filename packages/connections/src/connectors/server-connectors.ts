@@ -1,12 +1,12 @@
-// Live connector factory: the cobrain analogue of the Stafr server-adapters.ts assembly. Resolves a
+// Live connector factory: the connectai analogue of the Stafr server-adapters.ts assembly. Resolves a
 // READY ProviderAccount, reads its credential from the vault by `cred_<id>`, refreshes the Google
 // access token, wires the transports + send fn, and registers both connectors into a registry keyed
 // by connector-id ('gmail', 'google-calendar'). The loop then resolves a Connector by id and never
 // learns which mechanism backs it.
 //
-// This is the only node-only module in the connectors surface: it imports @cobrain/vault +
-// @cobrain/database. It stays framework-free (no Fastify / Next). The Stafr lead/contact/Instagram /
-// dispatchEmail couplings are dropped: a cobrain read query is workspace + account + filter, not
+// This is the only node-only module in the connectors surface: it imports @connectai/vault +
+// @connectai/database. It stays framework-free (no Fastify / Next). The Stafr lead/contact/Instagram /
+// dispatchEmail couplings are dropped: a connectai read query is workspace + account + filter, not
 // lead-channel-shaped.
 //
 // PRIVACY (database rules section 5): the refresh token is read from the vault only, never from the
@@ -14,13 +14,13 @@
 // metadata.
 
 import { z } from "zod";
-import { err, ok, type AppResult } from "@cobrain/result";
-import { prisma, type ExternalProvider } from "@cobrain/database";
-import { readSecret } from "@cobrain/vault";
+import { err, ok, type AppResult } from "@connectai/result";
+import { prisma, type ExternalProvider } from "@connectai/database";
+import { readSecret } from "@connectai/vault";
 import {
   ConnectorRegistry,
   type Connector,
-} from "@cobrain/connectors-core";
+} from "@connectai/connectors-core";
 import { refreshGoogleAccessToken } from "../oauth/refresh.js";
 import { OAUTH_CONFIG } from "../oauth/platforms.js";
 import { sendGmailMessage } from "../oauth/transport.js";
@@ -320,7 +320,7 @@ export async function buildServerConnectors(args: {
   // Optional override for the Gmail raw->derived synthesizer. When omitted, GmailConnector uses its
   // body-free default (a count summary). A caller (e.g. the ingest pipeline) passes a real
   // local-model synthesizer here so read() returns derived CONTENT, not just a count. The connector
-  // package stays free of @cobrain/inference: the synthesizer is injected from the host.
+  // package stays free of @connectai/inference: the synthesizer is injected from the host.
   gmailSynthesize?: GmailSynthesize;
   // Optional cap on how many of the newest Gmail threads read() fetches + synthesizes (forwarded to
   // GmailConnector.limit). Useful to keep a local-model demo run bounded. Omit for no limit.
@@ -328,7 +328,7 @@ export async function buildServerConnectors(args: {
   // Optional override for the Calendar raw->derived synthesizer (M6). When omitted, CalendarConnector
   // uses its body-free default (a count summary). The live ingest path passes the M1-style no-PII
   // synthesizer here (a cache-backed sync reader over pre-computed derived lines) so read() returns
-  // derived CONTENT, not just a count. The connector package stays free of @cobrain/inference: the
+  // derived CONTENT, not just a count. The connector package stays free of @connectai/inference: the
   // synthesizer is injected from the host (apps/api), exactly like gmailSynthesize.
   calendarSynthesize?: CalendarSynthesize;
 }): Promise<AppResult<ServerConnectorsResult>> {

@@ -1,4 +1,4 @@
-// resumeExecution (F7). Cobrain-first-class resume: the owner's decision drives
+// resumeExecution (F7). ConnectAI-first-class resume: the owner's decision drives
 // the F5 act step EXACTLY once, then writes the hash-chained ActionLedgerEntry
 // row and flips the proposal to EXECUTED.
 //
@@ -38,18 +38,18 @@
 // guarantee is unit-testable without the live vault / Gmail. The live boot
 // wires the real F5 connector act.
 
-import { ok, err, type AppResult } from "@cobrain/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import {
   type PrismaClient,
   type Prisma,
   ProposedActionState,
   ActionOutcome,
   appendLedgerEntry,
-} from "@cobrain/database";
+} from "@connectai/database";
 import {
   redactToolInputForPersistence,
   REDACTION_UNAVAILABLE,
-} from "@cobrain/tool-bus";
+} from "@connectai/tool-bus";
 import {
   RUNTIME_ERROR_ACT_FAILED,
   RUNTIME_ERROR_REDACTION_UNAVAILABLE,

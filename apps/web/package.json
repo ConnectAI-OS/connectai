@@ -1,9 +1,9 @@
 {
-  "name": "@cobrain/web",
+  "name": "@connectai/web",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "CoBrain web SPA. Vite + React + React Router substrate; MUI + Tailwind v4 + lifted @/theme palette; consumes the generated OpenAPI client.",
+  "description": "ConnectAI web SPA. Vite + React + React Router substrate; MUI + Tailwind v4 + lifted @/theme palette; consumes the generated OpenAPI client.",
   "scripts": {
     "dev": "vite --port 5173",
     "build": "tsc -b && vite build",

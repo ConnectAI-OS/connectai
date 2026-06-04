@@ -10,14 +10,19 @@
 // markEpisodesBackfilled all hand-carry { connectionId, workspaceId } so the backstop passes and a
 // cross-tenant write is impossible.
 
-import { ok, err, type AppResult } from "@cobrain/result";
-import type { ReadResult, ReadWindow } from "@cobrain/connectors-core";
-import type { PrismaClient } from "@cobrain/database";
-import { runWithWorkspace, type Prisma } from "@cobrain/database";
-import { buildServerConnectors, type GmailSynthesize } from "@cobrain/connections";
-import { dispatchLLMCall, embed as inferenceEmbed } from "@cobrain/inference";
+import { ok, err, type AppResult } from "@connectai/result";
+import type { ReadQuery, ReadResult, ReadWindow } from "@connectai/connectors-core";
+import type { PrismaClient } from "@connectai/database";
+import { runWithWorkspace, type Prisma } from "@connectai/database";
+import {
+  buildServerConnectors,
+  resolveLiveConnector,
+  type GmailSynthesize,
+} from "@connectai/connections";
+import { dispatchLLMCall, embed as inferenceEmbed } from "@connectai/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
+import { makeOllamaTextSynthesize } from "../../../api/src/application/services/ingest/text-synthesize.js";
 import type {
   IngestDispatch,
   IngestEmbed,
@@ -29,7 +34,7 @@ import {
 import { parseSyncCursor, type SyncCursor } from "./phases.js";
 
 // The F3 chokepoint dispatch + embed, adapted to the M1 ingest surface. No direct SDK import: all
-// LLM/embed routes through @cobrain/inference (the chokepoint).
+// LLM/embed routes through @connectai/inference (the chokepoint).
 export const liveDispatch: IngestDispatch = (input) =>
   dispatchLLMCall({
     workspaceId: input.workspaceId,
@@ -119,9 +124,45 @@ async function resolveGmailProviderAccount(
   return ok(account);
 }
 
+// The connector-activation keystone. Brain ConnectorType.key -> the external provider for the
+// connector-platform connectors (Granola / Slack / Notion). Gmail / Calendar are intentionally NOT
+// here: they keep the existing Google path below unchanged. The provider -> wired-connector dispatch
+// itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
+// brain-key -> provider lookup.
+const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTION"> = {
+  granola: "GRANOLA",
+  slack: "SLACK",
+  notion: "NOTION",
+};
+
+// Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
+// 1:1 with the connector here (GRANOLA / SLACK / NOTION), so provider + status is sufficient scope.
+async function resolveProviderAccountId(
+  prisma: PrismaClient,
+  workspaceId: string,
+  provider: "GRANOLA" | "SLACK" | "NOTION",
+): Promise<AppResult<string>> {
+  const account = await runWithWorkspace(workspaceId, () =>
+    prisma.providerAccount.findFirst({
+      where: { workspaceId, provider, status: "READY" },
+      select: { id: true },
+      orderBy: { createdAt: "desc" },
+    }),
+  );
+  if (!account) {
+    return err({
+      code: "SYNC_NO_READY_PROVIDER_ACCOUNT",
+      message: `no READY ${provider} account for workspace ${workspaceId}`,
+      statusHint: 412,
+    });
+  }
+  return ok(account.id);
+}
+
 // Build the live windowed read + M1 sinks for a connection. Returns the effect bundle the core
-// consumes. The synthesizer is the Ollama-backed raw->derived summarizer (synthesize-and-discard);
-// the connector drops the raw bodies, only the derived summary reaches the LakeRecord.
+// consumes. For Gmail the synthesizer is the Ollama-backed raw->derived summarizer; for the
+// connector-platform connectors the connector's own synthesizer runs (synthesize-and-discard either
+// way, so the connector drops the raw bodies and only the derived text reaches the LakeRecord).
 export async function buildLiveSyncEffects(args: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -133,7 +174,45 @@ export async function buildLiveSyncEffects(args: {
   }>
 > {
   const { prisma, workspaceId, connectionId } = args;
+  const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
 
+  // Resolve the connection's connector type to decide which provider + factory to wire.
+  const connection = await runWithWorkspace(workspaceId, () =>
+    prisma.connection.findFirst({
+      where: { id: connectionId, workspaceId },
+      select: { connectorType: { select: { key: true } } },
+    }),
+  );
+  const connectorKey = connection?.connectorType.key;
+
+  // Connector-platform connectors (Granola / Slack / Notion): the generic activation path. The
+  // provider -> wired-connector dispatch is shared with the health pass via resolveLiveConnector.
+  const newProvider = connectorKey ? NEW_CONNECTOR_PROVIDER_BY_KEY[connectorKey] : undefined;
+  if (newProvider) {
+    const accountId = await resolveProviderAccountId(prisma, workspaceId, newProvider);
+    if (!accountId.ok) return accountId;
+    // The local-model raw->derived summarizer (same chokepoint as Gmail), injected into the connector
+    // so read() returns real derived CONTENT, not the body-free default placeholder.
+    const textSynthesize = makeOllamaTextSynthesize({ workspaceId, dispatch: liveDispatch });
+    const resolved = await resolveLiveConnector({
+      workspaceId,
+      providerAccountId: accountId.data,
+      provider: newProvider,
+      synthesizers: { textSynthesize },
+    });
+    if (!resolved.ok) return resolved;
+    const { connector, readKind } = resolved.data;
+    const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
+      connector.read({
+        kind: readKind,
+        workspaceId,
+        providerAccountId: accountId.data,
+        window,
+      } as ReadQuery);
+    return ok({ read, sinks });
+  }
+
+  // Gmail (the existing Google path): UNCHANGED.
   const account = await resolveGmailProviderAccount(prisma, workspaceId);
   if (!account.ok) return account;
 
@@ -164,7 +243,6 @@ export async function buildLiveSyncEffects(args: {
       window,
     });
 
-  const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
   return ok({ read, sinks });
 }
 

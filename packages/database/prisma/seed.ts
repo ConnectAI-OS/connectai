@@ -1,4 +1,4 @@
-// Idempotent seed for CoBrain MVP-0.
+// Idempotent seed for ConnectAI MVP-0.
 // Seeds one Workspace, one privileged OWNER User, and the launch ConnectorType rows
 // (gmail + google_calendar, both API). Re-runnable: all writes are upserts.
 
@@ -12,10 +12,10 @@ const USER_ID = 'usr_seed_owner'
 async function main(): Promise<void> {
   const workspace = await prisma.workspace.upsert({
     where: { id: WORKSPACE_ID },
-    update: { name: 'CoBrain Dev Workspace' },
+    update: { name: 'ConnectAI Dev Workspace' },
     create: {
       id: WORKSPACE_ID,
-      name: 'CoBrain Dev Workspace',
+      name: 'ConnectAI Dev Workspace',
     },
   })
 
@@ -55,10 +55,49 @@ async function main(): Promise<void> {
     },
   })
 
+  // Granola (connector-platform): read-only meeting-notes source, API mechanism, key-paste (grn_).
+  const granola = await prisma.connectorType.upsert({
+    where: { key: 'granola' },
+    update: { displayName: 'Granola', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'granola',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['meeting_transcript'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Granola',
+    },
+  })
+
+  // Slack (connector-platform): read-only chat threads, OAuth API mechanism.
+  const slack = await prisma.connectorType.upsert({
+    where: { key: 'slack' },
+    update: { displayName: 'Slack', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'slack',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['chat_thread'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Slack',
+    },
+  })
+
+  // Notion (connector-platform): read-only documents, OAuth public-integration API mechanism.
+  const notion = await prisma.connectorType.upsert({
+    where: { key: 'notion' },
+    update: { displayName: 'Notion', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'notion',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['document'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Notion',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key],
   })
 }
 

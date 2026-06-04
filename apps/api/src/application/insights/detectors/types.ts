@@ -9,7 +9,7 @@
 // permalink, the allowed re-fetch handle), an optional resolved entity id + summary id, and the
 // dedupe key. No raw field is read or returned.
 
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import type { InsightThresholds } from "../thresholds.js";
 
 /** The breadcrumb every durable brain row carries (database.md section 3). */

@@ -23,9 +23,9 @@
 // The "real credential" probe is injected (hasRealGmailCredential) so the
 // routing logic is unit-testable without the live vault.
 
-import type { AppResult } from "@cobrain/result";
-import type { PrismaClient } from "@cobrain/database";
-import { readSecret } from "@cobrain/vault";
+import type { AppResult } from "@connectai/result";
+import type { PrismaClient } from "@connectai/database";
+import { readSecret } from "@connectai/vault";
 import { createConnectorActPort } from "./connector-act-port.js";
 import {
   createDevStubActPort,

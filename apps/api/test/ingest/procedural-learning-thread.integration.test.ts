@@ -22,8 +22,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { ok, type AppResult } from "@cobrain/result";
-import type { LakeRecord } from "@cobrain/connectors-core";
+import { ok, type AppResult } from "@connectai/result";
+import type { LakeRecord } from "@connectai/connectors-core";
 import type { AppContext } from "../../src/application/context.js";
 import {
   ingestGmailBrain,
@@ -41,12 +41,12 @@ import { decidePolicy } from "../../src/application/services/policy/decide-polic
 import { assertNoForbiddenDurableFields } from "../privacy/durable-write-assertion.js";
 
 const EMBED_DIM = 1024;
-const CONTAINER_NAME = `cobrain-m10-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m10-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55491;
-const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_m10?schema=public`;
+const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/connectai_m10?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let dispatchQueryTool: typeof import("../../src/application/services/query/tool-bus-binding.js").dispatchQueryTool;
 let workspaceId: string;
 let otherWorkspaceId: string;
@@ -148,7 +148,7 @@ async function lookupPolicy(ws: string, topic: string): Promise<Record<string, u
 beforeAll(async () => {
   sh(
     `docker run --rm -d --name ${CONTAINER_NAME} ` +
-      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cobrain_m10 ` +
+      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=connectai_m10 ` +
       `-p ${PG_PORT}:5432 pgvector/pgvector:pg16`,
   );
   await waitForPostgres();
@@ -161,7 +161,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 
@@ -182,7 +182,7 @@ beforeAll(async () => {
 
   const deps = await import("../../src/application/services/query/tools/runtime-deps.js");
   deps.__setQueryPrismaForTests(prisma);
-  const toolbus = await import("@cobrain/tool-bus");
+  const toolbus = await import("@connectai/tool-bus");
   const tools = await import("../../src/application/services/query/tools/index.js");
   toolbus.__resetRegistryForTests();
   tools.registerQueryToolBodies();

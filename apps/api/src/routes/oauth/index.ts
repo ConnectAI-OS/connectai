@@ -4,7 +4,7 @@
 // in index.ts (F1) and reused here for the oauth_state cookie set/clear.
 
 import type { FastifyInstance } from "fastify";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { registerOAuthAuthorizeRoute } from "./[provider]/authorize.js";
 import { registerOAuthCallbackRoute } from "./[provider]/callback.js";
 

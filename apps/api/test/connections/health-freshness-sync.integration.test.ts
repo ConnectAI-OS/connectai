@@ -15,9 +15,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { ok, err, type AppResult } from "@cobrain/result";
-import { CalendarConnector, GmailConnector } from "@cobrain/connections";
-import { ConnectorRegistry } from "@cobrain/connectors-core";
+import { ok, err, type AppResult } from "@connectai/result";
+import { CalendarConnector, GmailConnector } from "@connectai/connections";
 import {
   runConnectionHealthPass,
   brainConnectorKeyForProvider,
@@ -25,12 +24,12 @@ import {
 } from "../../src/application/services/connections/health-check.js";
 import { loadFreshness } from "../../src/application/services/query/freshness.js";
 
-const CONTAINER_NAME = `cobrain-m8fresh-pg-${randomUUID().slice(0, 8)}`;
+const CONTAINER_NAME = `connectai-m8fresh-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 56900 + Math.floor(Math.random() * 200);
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test?schema=public`;
 
-let prisma: import("@cobrain/database").PrismaClient;
-let runWithWorkspace: typeof import("@cobrain/database").runWithWorkspace;
+let prisma: import("@connectai/database").PrismaClient;
+let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let workspaceId: string;
 
 function sh(cmd: string): string {
@@ -51,15 +50,15 @@ async function waitForPostgres(): Promise<void> {
 
 // Both connectors share a refreshProbe that FAILS (invalid_grant) -> both flip
 // to ACTION_REQUIRED.
-const failingBuilder: HealthConnectorsBuilder = async () => {
+const failingBuilder: HealthConnectorsBuilder = async (args) => {
   const refreshProbe = async (): Promise<AppResult<string>> =>
     err({ code: "invalid_grant", message: "token revoked", statusHint: 401 });
   const calendar = new CalendarConnector({ refreshProbe });
   const gmail = new GmailConnector({ refreshProbe });
-  const registry = new ConnectorRegistry();
-  registry.register("google-calendar", calendar);
-  registry.register("gmail", gmail);
-  return ok({ registry, gmail, calendar });
+  // The new builder seam returns the wired Connector + its registry id for the requested provider.
+  return args.provider === "GOOGLE_CALENDAR"
+    ? ok({ connectorId: "google-calendar", connector: calendar })
+    : ok({ connectorId: "gmail", connector: gmail });
 };
 
 beforeAll(async () => {
@@ -78,7 +77,7 @@ beforeAll(async () => {
     `DATABASE_URL='${DB_URL}' npx prisma db execute --file ../../packages/database/prisma/manual-indexes.sql --schema ../../packages/database/prisma/schema.prisma`,
   );
 
-  const db = await import("@cobrain/database");
+  const db = await import("@connectai/database");
   prisma = db.createPrismaClient(DB_URL);
   runWithWorkspace = db.runWithWorkspace;
 

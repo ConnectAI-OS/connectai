@@ -1,4 +1,4 @@
-// cobrain tool registry (lifted from Stafr's tools/registry.ts, re-pointed).
+// connectai tool registry (lifted from Stafr's tools/registry.ts, re-pointed).
 //
 // A Map-backed, in-process registry keyed by tool name. Each internal
 // `ToolMetadata` carries everything the dispatch pipeline needs to drive a
@@ -16,18 +16,18 @@
 //
 // Adaptations from Stafr:
 //   - `pillar` / `pillarsAllowed` -> a flat `kind: 'QUERY' | 'ACTION'`
-//     discriminator (cobrain has no pillar concept).
+//     discriminator (connectai has no pillar concept).
 //   - The hot-path `credentials: ToolCredentialRequirement` is dropped. No
 //     credential enters the dispatch path; an action that needs one declares
 //     an optional `vault` hint and resolves on demand in its body via the
 //     CredentialPort.
 //   - Prisma enum imports (ModuleKind / AuditVerb / Pillar) are replaced by
-//     cobrain-native string-literal unions. cobrain's ActionLedgerEntry
+//     connectai-native string-literal unions. connectai's ActionLedgerEntry
 //     (F7) does not define an AuditVerb DB enum, so `AuditVerb` is a string
 //     literal union here per spec R5; tighten when F7 lands the vocabulary.
 
 import { z } from "zod";
-import type { AppResult } from "@cobrain/result";
+import type { AppResult } from "@connectai/result";
 import type { AccessLevel, RunContext } from "./run-context.js";
 import type { ToolCallEnvelope } from "./pipeline.js";
 
@@ -36,7 +36,7 @@ export type ToolKind = "QUERY" | "ACTION";
 
 /**
  * The ledger verb a tool call records. String-literal union (not a Prisma
- * enum) per spec R5: cobrain's ActionLedgerEntry does not define an
+ * enum) per spec R5: connectai's ActionLedgerEntry does not define an
  * AuditVerb DB enum, so the bus carries its own vocabulary and F7 tightens.
  */
 export type AuditVerb =
@@ -65,7 +65,7 @@ export interface ToolAuditClassifier {
 
 /**
  * Context passed to a tool's `execute` body by the dispatch pipeline. The
- * cobrain re-key of Stafr's ToolExecuteContext: `runId`/`workerId` dropped,
+ * connectai re-key of Stafr's ToolExecuteContext: `runId`/`workerId` dropped,
  * `workspaceId`/`proposedActionId` added. A body that needs a credential
  * resolves it on demand via the CredentialPort using this `workspaceId` and
  * the tool's `vault` hint; the context never carries credentials.
@@ -114,7 +114,7 @@ export interface ToolView {
    * Optional vault hint for an ACTION that needs a credential. The action
    * body resolves it on demand via the CredentialPort; it never enters the
    * envelope or extras. `connectionRef` is the credential label (the
-   * `cred_<id>` convention is applied inside @cobrain/vault).
+   * `cred_<id>` convention is applied inside @connectai/vault).
    */
   readonly vault?: { readonly connectionRef: string };
   readonly audit: ToolAuditClassifier;

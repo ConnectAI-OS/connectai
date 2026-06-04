@@ -16,10 +16,10 @@
 // with no code change here.
 //
 // TENANCY: every read carries `workspaceId` and runs under the ALS context, so
-// the @cobrain/database $extends backstop covers it (these are typed-client
+// the @connectai/database $extends backstop covers it (these are typed-client
 // reads, not raw SQL).
 
-import { prisma, ConnectionStatus, type PrismaClient } from "@cobrain/database";
+import { prisma, ConnectionStatus, type PrismaClient } from "@connectai/database";
 
 export interface PerSourceFreshness {
   readonly provider: string;

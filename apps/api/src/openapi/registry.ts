@@ -189,6 +189,19 @@ export const PostSignoutSchema = {
 } satisfies RouteSchema;
 export type PostSignoutSchema = typeof PostSignoutSchema;
 
+// Signup provisions a Workspace + OWNER User from a verified Firebase id token. workspaceName
+// is optional (the handler derives a name from the email local-part, then a default fallback).
+export const SignupBodySchema = z.object({
+  idToken: z.string().min(1),
+  workspaceName: z.string().trim().max(120).optional(),
+});
+
+export const PostSignupSchema = {
+  body: SignupBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostSignupSchema = typeof PostSignupSchema;
+
 registry.registerPath({
   method: "post",
   path: "/auth/session",
@@ -213,6 +226,39 @@ registry.registerPath({
     },
     401: {
       description: "Invalid token",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/auth/signup",
+  operationId: "createSignup",
+  tags: ["auth"],
+  summary: "Provision a Workspace + OWNER User for a verified Firebase identity",
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: SignupBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Workspace + user provisioned (idempotent)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Invalid token",
+      ...apiError,
+    },
+    409: {
+      description: "Email already registered to a different identity",
       ...apiError,
     },
   },
@@ -452,7 +498,7 @@ registry.registerPath({
 
 export const ConnectionItemSchema = z.object({
   // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
   // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
   // ACTION_REQUIRED). Non-PII metadata only.
   status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
@@ -505,6 +551,71 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Connect Granola (connector-platform activation): POST /connections/granola.
+// Granola is a key-paste connector (no OAuth). The body carries the grn_ API key
+// the user generated in the Granola desktop app; the handler validates it (live
+// ping), writes it to the vault, and creates the READY connection + brain
+// Connection so the generic sync loop ingests the workspace's meetings.
+// authRequired:true; workspaceId is session-bound (SR-1), never from the body.
+// The key is request-only (never echoed back, never logged).
+// ---------------------------------------------------------------------------
+
+export const ConnectGranolaBodySchema = z.object({
+  // The grn_ API key. Request-only: never stored in the DB (vault only), never returned.
+  apiKey: z.string().min(1),
+});
+
+export const ConnectGranolaDataSchema = registry.register(
+  "ConnectGranola",
+  z.object({
+    provider: z.literal("GRANOLA"),
+    status: z.literal("READY"),
+    providerConnectionId: z.string(),
+    brainConnectionId: z.string(),
+  }),
+);
+
+export const PostConnectGranolaSchema = {
+  body: ConnectGranolaBodySchema,
+  response: ConnectGranolaDataSchema,
+} satisfies RouteSchema;
+export type PostConnectGranolaSchema = typeof PostConnectGranolaSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/granola",
+  operationId: "connectGranola",
+  tags: ["connections"],
+  summary: "Connect Granola with a pasted API key (validate, vault the key, create the connection)",
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: ConnectGranolaBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Granola connected (READY)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectGranolaDataSchema),
+        },
+      },
+    },
+    400: {
+      description: "Missing or invalid Granola API key",
+      ...apiError,
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
 // a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
 // DROPS the vault credential (mandatory, no orphaned token), best-effort revokes
@@ -519,14 +630,14 @@ registry.registerPath({
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR"])
+    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"])
     .openapi({ param: { name: "provider", in: "path" } }),
 });
 
 export const DisconnectDataSchema = registry.register(
   "Disconnect",
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR"]),
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
     status: z.literal("NOT_CONNECTED"),
     // True when a vault credential was dropped (false when there was none).
@@ -1194,9 +1305,9 @@ export function buildOpenApiDocument() {
   return generator.generateDocument({
     openapi: "3.1.0",
     info: {
-      title: "CoBrain API",
+      title: "ConnectAI API",
       version: "0.1.0",
-      description: "HTTP API for the CoBrain company brain (MVP-0 scaffold).",
+      description: "HTTP API for the ConnectAI company brain (MVP-0 scaffold).",
     },
     servers: [{ url: "/", description: "API root" }],
   });

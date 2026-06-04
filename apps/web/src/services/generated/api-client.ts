@@ -33,6 +33,15 @@ export async function createSession(body: { "idToken": string; }, options: ApiCa
   });
 }
 
+export async function createSignup(body: { "idToken": string; "workspaceName"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/signup`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
 export async function signout(options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
   return apiRequest<ApiTypes.AuthOk>(`/auth/signout`, {
     method: "POST",
@@ -67,7 +76,16 @@ export async function listConnections(options: ApiCallOptions = {}): Promise<Api
   });
 }
 
-export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
+export async function connectGranola(body: { "apiKey": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectGranola> {
+  return apiRequest<ApiTypes.ConnectGranola>(`/connections/granola`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",
     authRequired: true,

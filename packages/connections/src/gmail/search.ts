@@ -2,12 +2,12 @@
 // communication/providers/gmail/search.ts. The dependency-injected transport + repository ports are
 // kept (that is what makes these functions pure and unit-testable). Adaptations:
 //   - The `../types` import is localized to ./types.js.
-//   - The repository port is reshaped to CoBrain's (workspaceId, providerAccountId) access: a
+//   - The repository port is reshaped to ConnectAI's (workspaceId, providerAccountId) access: a
 //     single ProviderAccount carries both its access token (via the vault-backed credential) and
 //     its own mailbox address, so the Stafr `getEmailAddressForChannel(communicationChannelId)`
 //     split is collapsed into `getAccountEmailAddress(workspaceId, providerAccountId)`.
 
-import { err, ok, type AppResult } from "@cobrain/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type { LiveConversationSummary } from "./types.js";
 
 export type GmailSearchTransport = {
@@ -78,7 +78,7 @@ export function buildGmailConversationSearchQuery(
 }
 
 // The result of an incremental history-delta listing (M3; Gmail users.history.list mechanics, lifted
-// from the Stafr historyId discipline, WITHOUT the Pub/Sub watch/webhook path: cobrain polls,
+// from the Stafr historyId discipline, WITHOUT the Pub/Sub watch/webhook path: connectai polls,
 // ADR-5). `expired` is true when Gmail 404s the startHistoryId (history pruned), which the
 // orchestrator treats as "fall back to a bounded date-window reconcile and reset the cursor".
 export interface GmailHistoryDelta {

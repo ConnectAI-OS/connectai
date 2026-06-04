@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from "vitest";
 import Fastify from "fastify";
 import crypto from "node:crypto";
-import type { PrismaClient } from "@cobrain/database";
+import type { PrismaClient } from "@connectai/database";
 import { registerBillingWebhook } from "../../src/routes/billing/webhook.js";
 
 process.env["STRIPE_SECRET_KEY"] = "sk_test_unit";

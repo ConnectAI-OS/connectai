@@ -1,17 +1,17 @@
-# CoBrain Product Specification
+# ConnectAI Product Specification
 
-> Product details for CoBrain: the self-improving company OS. The first-cohort buyer is the AI-native founder; the larger market it generalizes to is the SMB owner-operator.
+> Product details for ConnectAI: the self-improving company OS. The first-cohort buyer is the AI-native founder; the larger market it generalizes to is the SMB owner-operator.
 > Date: 2026-05-29.
 > This is the **product** doc: who it is for, the principles that govern it, the screens the owner actually touches, and what ships when. It deliberately does not restate architecture or strategy. For those, read the companions:
 > - Architecture, connection model, the loop, MVP sequencing: `planning/SELF_IMPROVING_COMPANY_PIVOT.md`
 > - Thesis, human-at-the-edge, edits-as-training-signal: `planning/SELF_IMPROVING_COMPANY_REFRAME.md`
-> - The white space CoBrain occupies and the competitors to watch: `planning/COMPETITIVE_LANDSCAPE.md`
+> - The white space ConnectAI occupies and the competitors to watch: `planning/COMPETITIVE_LANDSCAPE.md`
 
 ---
 
-## 1. What CoBrain is, in one sentence
+## 1. What ConnectAI is, in one sentence
 
-CoBrain ingests the tools a business already uses, derives a durable company brain, runs continuous agents that propose actions, and lets the owner approve each one with a single tap, learning from every edit the owner makes.
+ConnectAI ingests the tools a business already uses, derives a durable company brain, runs continuous agents that propose actions, and lets the owner approve each one with a single tap, learning from every edit the owner makes.
 
 The loop, stated as the owner experiences it: connect your tools once, get a daily feed of "here is what I noticed, here is what I would do," tap to approve, and the system gets better at your business every time you correct it.
 
@@ -28,19 +28,19 @@ The defining traits of the first-cohort buyer:
 - Their scarcest resource is their own hours and their own attention; context is scattered across tools and nothing remembers it for them.
 - They will happily connect tools, query the brain, and approve a small action, and they will give sharp feedback because they care about the direction.
 
-**The expansion market CoBrain generalizes to is the non-technical SMB owner-operator.** A plumber, a salon owner, a three-person agency, a freelance consultant, a small e-commerce shop. This is the much larger, later market the product grows into once the brain and the loop are proven with the AI-native founder. The defining traits of the expansion buyer:
+**The expansion market ConnectAI generalizes to is the non-technical SMB owner-operator.** A plumber, a salon owner, a three-person agency, a freelance consultant, a small e-commerce shop. This is the much larger, later market the product grows into once the brain and the loop are proven with the AI-native founder. The defining traits of the expansion buyer:
 
 - They run the whole business themselves or with a tiny team. They *are* Sales, Finance, Marketing, and Operations.
 - They will never write a skill file, configure a workflow, or read an API doc. They have no engineer and never will.
-- Their scarcest resource is their own hours. The headcount CoBrain replaces is the owner's own unpaid overtime (see "burn tokens, not headcount" in the reframe memo).
+- Their scarcest resource is their own hours. The headcount ConnectAI replaces is the owner's own unpaid overtime (see "burn tokens, not headcount" in the reframe memo).
 - For most of them, the relationship *is* the business. They cannot afford a bad autonomous message going out under their name.
 
-### Core jobs they hire CoBrain for
+### Core jobs they hire ConnectAI for
 
 These jobs hold for both cohorts; the AI-native founder leans on the query and reflection jobs first, the owner-operator on the cracks and the drafts.
 
-1. **"Make my company queryable."** Context is scattered across Gmail, Calendar, and the rest of the stack. CoBrain ingests it into a durable brain the founder can ask across sources and across time ("what did we agree at the April review", "what changed this week").
-2. **"Stop things from falling through the cracks."** Unanswered customer emails, overdue invoices, leads that went cold, a follow-up they meant to send three days ago. CoBrain watches the tools they already work in and surfaces the thing that needs doing before it costs them money.
+1. **"Make my company queryable."** Context is scattered across Gmail, Calendar, and the rest of the stack. ConnectAI ingests it into a durable brain the founder can ask across sources and across time ("what did we agree at the April review", "what changed this week").
+2. **"Stop things from falling through the cracks."** Unanswered customer emails, overdue invoices, leads that went cold, a follow-up they meant to send three days ago. ConnectAI watches the tools they already work in and surfaces the thing that needs doing before it costs them money.
 3. **"Draft the boring reply for me, in my voice."** The user does not want a blank box. They want a ready-to-send draft that already sounds like them, so the job is reduced to read, maybe tweak, tap send.
 4. **"Tell me what I am missing."** Plain-English observations about the state of the business that the user would not have spotted on their own ("reply rate dropped, three leads cooled this week").
 5. **"Get better at running *my* business specifically over time."** The longer they use it, the less they have to correct it. That improvement is the retention mechanism and the moat (see reframe memo § 4).
@@ -59,7 +59,7 @@ These are load-bearing. Every screen and interaction in this spec derives from t
 | **One-tap approval** | The default, happy-path interaction is a single tap to approve a fully-formed proposed action. The draft is already written in the owner's voice. Approval is the common case, not editing. |
 | **Max three interactions to approve** | From seeing a card to a completed action, a correct proposal must cost the owner at most three interactions (read, optional edit, approve). This is the SideBySide discipline carried forward. If approving a routine action ever takes more than three touches, the surface has failed. |
 | **Derived knowledge, not raw customer content** | The durable company brain holds synthesized intelligence (voice, policies, entities, playbooks) plus breadcrumbs back to the source. It does not durably store raw inbound customer messages. Learning happens from the owner's edits to their own outbound drafts, which sidesteps the privacy wall entirely (see pivot doc § 5). |
-| **Ingest where they already work** | CoBrain meets the business in Gmail, the CRM, the scheduler, the accounting tool. It never asks the owner to adopt a new destination, re-enter data, or change how they work. "If it was not recorded, it did not happen to the AI" is satisfied by connecting their tools, not by data entry. |
+| **Ingest where they already work** | ConnectAI meets the business in Gmail, the CRM, the scheduler, the accounting tool. It never asks the owner to adopt a new destination, re-enter data, or change how they work. "If it was not recorded, it did not happen to the AI" is satisfied by connecting their tools, not by data entry. |
 | **Ephemeral software, durable brain** | The brain is the asset and is preserved preciously. Prompts, drafts, dashboards, and the agent code on top are regenerable. When a better model ships, the owner's workers get smarter by re-deriving from the brain, with no migration and no action from the owner. |
 
 ---
@@ -74,11 +74,11 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 **What is on it.**
 
-- A short welcome that frames CoBrain in the owner's terms: "Connect the tools you already use. CoBrain learns your business and starts surfacing what needs doing. You approve everything."
+- A short welcome that frames ConnectAI in the owner's terms: "Connect the tools you already use. ConnectAI learns your business and starts surfacing what needs doing. You approve everything."
 - A **connect-your-tools** step presenting two connection mechanisms behind one consistent surface (the owner does not need to understand the difference, but the flow differs):
   - **Gmail (API connector, OAuth).** A "Connect Gmail" button launches the standard Google OAuth consent screen. The owner authorizes, tokens land in the vault, the connection flips to connected. This connector already exists and is lifted (see pivot doc § 3).
-  - **A long-tail tool (browser connector, one-time login).** For a tool with no usable API (a niche CRM, an industry scheduler), the owner picks it from a list, and CoBrain streams an interactive remote browser to them. The owner logs in *once*, in that controlled session, clearing their own 2FA. CoBrain snapshots the authenticated session (cookies and local storage) and encrypts it into the vault. No password is ever stored or typed by an agent. (See pivot doc § 4b.)
-- A "first brain seed" moment: after the first connection, CoBrain shows it is deriving the company brain ("Reading your last 90 days of email to learn your voice and customers"). The hire wizard's existing business-context collection seeds the rest.
+  - **A long-tail tool (browser connector, one-time login).** For a tool with no usable API (a niche CRM, an industry scheduler), the owner picks it from a list, and ConnectAI streams an interactive remote browser to them. The owner logs in *once*, in that controlled session, clearing their own 2FA. ConnectAI snapshots the authenticated session (cookies and local storage) and encrypts it into the vault. No password is ever stored or typed by an agent. (See pivot doc § 4b.)
+- A "first brain seed" moment: after the first connection, ConnectAI shows it is deriving the company brain ("Reading your last 90 days of email to learn your voice and customers"). The hire wizard's existing business-context collection seeds the rest.
 
 **Key interactions.**
 
@@ -90,7 +90,7 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 ```
 +-----------------------------------------------------------+
-|  Welcome to CoBrain                                       |
+|  Welcome to ConnectAI                                       |
 |  Connect the tools you already use. You approve every     |
 |  action. Nothing sends without your tap.                  |
 |                                                           |
@@ -101,7 +101,7 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 |  +-----------------------------+  | capture the session|   |
 |                                   +--------------------+   |
 |                                                           |
-|  Once connected, CoBrain reads recent history to learn    |
+|  Once connected, ConnectAI reads recent history to learn    |
 |  your voice and customers. This takes a minute.           |
 +-----------------------------------------------------------+
 ```
@@ -127,14 +127,14 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 ### 4.3 The take-action feed (the daily surface)
 
-**Purpose.** The home screen and the entire daily product. The user opens CoBrain to a stream of insight cards, each a thing CoBrain noticed paired with a ready-to-approve action. This is where owner-hours get removed. In MVP-0 this surface ships in **thin form**: read-only proffered insights from a minimal scheduled pass, plus two approval-gated action types (send a Gmail, create or update a Calendar event). The full propose-approve-send-learn loop with drafted replies and edit-driven learning lands in MVP-1.
+**Purpose.** The home screen and the entire daily product. The user opens ConnectAI to a stream of insight cards, each a thing ConnectAI noticed paired with a ready-to-approve action. This is where owner-hours get removed. In MVP-0 this surface ships in **thin form**: read-only proffered insights from a minimal scheduled pass, plus two approval-gated action types (send a Gmail, create or update a Calendar event). The full propose-approve-send-learn loop with drafted replies and edit-driven learning lands in MVP-1.
 
 **What is on it.**
 
 - A reverse-chronological / priority-ranked stream of **insight cards** (anatomy in § 4.4).
-- Light grouping or filtering by pillar (Sales, Finance, Marketing, Operations) so the owner can triage, but the default is a single unified feed. CoBrain decides priority; the owner does not manage a backlog.
-- An empty state that is reassuring, not alarming: "All clear. CoBrain is watching your tools and will surface anything that needs you."
-- A subtle indicator of what CoBrain is currently sensing or deriving, so the feed never feels dead.
+- Light grouping or filtering by pillar (Sales, Finance, Marketing, Operations) so the owner can triage, but the default is a single unified feed. ConnectAI decides priority; the owner does not manage a backlog.
+- An empty state that is reassuring, not alarming: "All clear. ConnectAI is watching your tools and will surface anything that needs you."
+- A subtle indicator of what ConnectAI is currently sensing or deriving, so the feed never feels dead.
 
 **Key interactions.**
 
@@ -149,10 +149,10 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 **What is on a card.**
 
-1. **Plain-English observation.** What CoBrain noticed, in the founder's terms, no jargon. "An investor at Sequoia emailed about the data room twice and hasn't gotten a reply in 4 days."
+1. **Plain-English observation.** What ConnectAI noticed, in the founder's terms, no jargon. "An investor at Sequoia emailed about the data room twice and hasn't gotten a reply in 4 days."
 2. **Proposed action, drafted in the founder's voice.** Not a suggestion to write something. The actual draft, ready to send, derived from the brain's model of how the founder writes. The editable output pane.
-3. **Rationale.** Why CoBrain is proposing this, briefly. "Investor diligence threads left unanswered stall the round, and your standard turnaround is same-day during a raise."
-4. **Confidence.** A simple, honest signal of how sure CoBrain is. Low-confidence or novel situations are visibly flagged and bias toward "review carefully," not "tap fast."
+3. **Rationale.** Why ConnectAI is proposing this, briefly. "Investor diligence threads left unanswered stall the round, and your standard turnaround is same-day during a raise."
+4. **Confidence.** A simple, honest signal of how sure ConnectAI is. Low-confidence or novel situations are visibly flagged and bias toward "review carefully," not "tap fast."
 5. **The controls: Approve / Edit / Reject.**
    - **Approve** executes the action via the connector (API or browser) through the approval gate. One tap, happy path.
    - **Edit** opens the draft for inline correction. The owner fixes the tone, a fact, a name. Then approves. The edit is the highest-value training signal in the product.
@@ -185,20 +185,20 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 ### 4.5 The company brain view
 
-**Purpose.** Make the durable asset legible and controllable. The owner can see, at any time, what CoBrain has learned about their business, and can correct or revert any of it. This is the trust surface: the brain is not a black box.
+**Purpose.** Make the durable asset legible and controllable. The owner can see, at any time, what ConnectAI has learned about their business, and can correct or revert any of it. This is the trust surface: the brain is not a black box.
 
 **What is on it.** The derived knowledge, organized into the categories the owner can reason about:
 
 - **Voice.** How the owner writes: tone, greetings, sign-offs, formality, phrases they use and avoid. Shown as a short readable summary plus example snippets, derived from approved and edited drafts.
 - **Policies.** The rules the business runs by, stated plainly. "Never offer more than a 20% annual discount without my sign-off." "Standard customer turnaround we promise is two business days." "Investor updates go out the first Monday of the month." Each policy is editable and can be added by hand.
-- **Entities.** The people, customers, accounts, and things the business deals with, and what CoBrain knows about each (with breadcrumbs back to the source, never a durable copy of raw content).
-- **Playbooks.** The repeatable plays CoBrain has learned ("when an investor thread goes quiet for 5 days mid-raise, send a light nudge with a fresh metric").
+- **Entities.** The people, customers, accounts, and things the business deals with, and what ConnectAI knows about each (with breadcrumbs back to the source, never a durable copy of raw content).
+- **Playbooks.** The repeatable plays ConnectAI has learned ("when an investor thread goes quiet for 5 days mid-raise, send a light nudge with a fresh metric").
 
 **Every brain item is owner-approved and reversible.** Each fact, policy, or playbook shows when and why it was learned, and offers a one-tap revert to the previous version. Brain changes are versioned (append-and-supersede, never destructive), so the history is always diffable. (See pivot doc § 2.2.)
 
 **Key interactions.**
 
-- Browse what CoBrain knows, by category.
+- Browse what ConnectAI knows, by category.
 - Edit or delete any learned item.
 - Add a policy or fact by hand.
 - Revert any item to a prior version.
@@ -213,8 +213,8 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 - **Connected.** Working, ingesting on its cadence. Shows last-synced time.
 - **Action required.** Something needs the owner. The two main causes, in plain English:
   - A **session expired** (a browser-connected tool logged the owner out). Resolution: "Log in again to reconnect," reopening the one-time login flow.
-  - A **layout drifted** (a browser-connected tool changed its UI enough that CoBrain's smoke check no longer recognizes the page). CoBrain flips the connection to action-required rather than acting blindly, and tells the owner plainly. (See pivot doc § 2.5 and § 4b.)
-- **Not connected.** Tools CoBrain suggests connecting, often surfaced because the loop hit a gap (see § 5.5).
+  - A **layout drifted** (a browser-connected tool changed its UI enough that ConnectAI's smoke check no longer recognizes the page). ConnectAI flips the connection to action-required rather than acting blindly, and tells the owner plainly. (See pivot doc § 2.5 and § 4b.)
+- **Not connected.** Tools ConnectAI suggests connecting, often surfaced because the loop hit a gap (see § 5.5).
 
 **Key interactions.**
 
@@ -228,14 +228,14 @@ Six surfaces define the product. Each is described by purpose, what is on it, an
 
 ## 5. The training-signal interaction (approve / edit / reject)
 
-This is the mechanism that makes CoBrain *self-improving* rather than just *helpful*, and it is the moat (see reframe memo § 3 and § 4). It is worth specifying as its own thing because the whole product bends around it.
+This is the mechanism that makes ConnectAI *self-improving* rather than just *helpful*, and it is the moat (see reframe memo § 3 and § 4). It is worth specifying as its own thing because the whole product bends around it.
 
 ### 5.1 What gets captured
 
 Every owner decision on a card is supervision:
 
 - **Approve as-is.** A positive signal: the proposal was right. The draft, the timing, and the policy applied were all correct.
-- **Edit then approve.** The richest signal. The diff between what CoBrain drafted and what the owner actually sent teaches the brain the owner's voice, a missing fact, or a policy nuance. This works at *any* volume, even for a single founder, because a single edit is high-signal.
+- **Edit then approve.** The richest signal. The diff between what ConnectAI drafted and what the owner actually sent teaches the brain the owner's voice, a missing fact, or a policy nuance. This works at *any* volume, even for a single founder, because a single edit is high-signal.
 - **Reject.** A negative signal. The proposal was wrong: wrong action, wrong moment, or something the owner wants to keep for themselves.
 
 The action's downstream **outcome** (did the investor reply, did the customer thread close) is also captured in the action ledger and fed back.
@@ -245,7 +245,7 @@ The action's downstream **outcome** (did the investor reply, did the customer th
 The flow, owner-facing:
 
 1. The owner edits a draft and approves. The action sends via the connector.
-2. CoBrain's learning pass consumes the edit diff, the decision, and (later) the outcome.
+2. ConnectAI's learning pass consumes the edit diff, the decision, and (later) the outcome.
 3. The learning pass **proposes** a brain mutation: a refined voice trait, a new policy inferred from a repeated edit, an updated entity fact.
 4. The proposed mutation is **not** applied silently. It surfaces for the owner to approve (in the company brain view, § 4.5) or is auto-applied only for low-stakes, high-confidence voice refinements, with the change visible and revertible.
 5. On approval, the mutation is written to the brain, versioned and reversible.
@@ -258,11 +258,11 @@ A single founder does not generate enough volume for statistical learning. The e
 
 ### 5.4 The governor and the training signal are the same surface
 
-The take-action card does double duty. It is the human-at-the-edge governor (nothing sends without a tap) and the training signal (the edit teaches the brain). The owner does not do two jobs. They do the one job they were always going to do, approve their own outbound work, and CoBrain learns from it for free.
+The take-action card does double duty. It is the human-at-the-edge governor (nothing sends without a tap) and the training signal (the edit teaches the brain). The owner does not do two jobs. They do the one job they were always going to do, approve their own outbound work, and ConnectAI learns from it for free.
 
 ### 5.5 The connection-gap signal
 
-When the loop repeatedly cannot act because a needed tool is not connected ("replies about deal terms keep failing because no connected tool can see the deal docs"), CoBrain surfaces a **connect-your-doc-tool** prompt in the feed and in connection management. Breadth growth is pulled by real need, not pushed by a setup checklist. Filling the gap is a one-time login, not an engineering project. (See pivot doc § 8.)
+When the loop repeatedly cannot act because a needed tool is not connected ("replies about deal terms keep failing because no connected tool can see the deal docs"), ConnectAI surfaces a **connect-your-doc-tool** prompt in the feed and in connection management. Breadth growth is pulled by real need, not pushed by a setup checklist. Filling the gap is a one-time login, not an engineering project. (See pivot doc § 8.)
 
 ---
 
@@ -305,7 +305,7 @@ What ships:
 - **One long-tail, web-based, owner-operated tool** onboarded as a working source and action target, with zero hand-written API code. Chosen for a web UI (not native-only), owner-operates-their-own-account, and low anti-bot risk.
 - **Connection management** (§ 4.6) with connected / action-required / re-auth, including session-expiry and layout-drift detection that flips to action-required.
 
-Success test (from pivot doc § 9): a tool CoBrain wrote zero API code for becomes a working source and action target, onboarded by a one-time login.
+Success test (from pivot doc § 9): a tool ConnectAI wrote zero API code for becomes a working source and action target, onboarded by a one-time login.
 
 ### Later: breadth and depth (Phase 5)
 
@@ -320,11 +320,11 @@ Success test (from pivot doc § 9): a tool CoBrain wrote zero API code for becom
 
 ## 7. Edge cases and guardrails
 
-These are non-negotiable. CoBrain runs on a founder's company, so the failure modes are designed around, not patched later.
+These are non-negotiable. ConnectAI runs on a founder's company, so the failure modes are designed around, not patched later.
 
 ### 7.1 High-stakes, novel, or emotional situations stay with the owner
 
-CoBrain detects when a situation is high-stakes (a term-sheet or pricing commitment above the auto-approve threshold, a legal-adjacent question), novel (a pattern it has not seen for this business), or emotional (an upset investor or a churning customer). In these cases it does **not** draft a confident one-tap action. It surfaces the situation, flags it clearly, and hands it to the owner with low or no proposed action. The product is opinionated that a human stays in the relationship-defining moments. (See reframe memo § 5.)
+ConnectAI detects when a situation is high-stakes (a term-sheet or pricing commitment above the auto-approve threshold, a legal-adjacent question), novel (a pattern it has not seen for this business), or emotional (an upset investor or a churning customer). In these cases it does **not** draft a confident one-tap action. It surfaces the situation, flags it clearly, and hands it to the owner with low or no proposed action. The product is opinionated that a human stays in the relationship-defining moments. (See reframe memo § 5.)
 
 ### 7.2 Nothing mutating happens without a tap
 
@@ -336,7 +336,7 @@ Every change to the company brain is owner-approved, versioned (append-and-super
 
 ### 7.4 Never impersonate, always augment
 
-CoBrain removes the busywork and keeps the founder in their relationships. It does not present itself as the founder to the founder's investors and customers in a way that replaces the human bond. Drafts are the founder's to approve and own. For a founder, the investor and customer relationships are the company, so the product augments those relationships rather than impersonating the founder's face. (In the expansion owner-operator cohort the same logic holds even harder, since the relationship is the entire business.) This is positioning as much as design. (See reframe memo § 5 and § 6.)
+ConnectAI removes the busywork and keeps the founder in their relationships. It does not present itself as the founder to the founder's investors and customers in a way that replaces the human bond. Drafts are the founder's to approve and own. For a founder, the investor and customer relationships are the company, so the product augments those relationships rather than impersonating the founder's face. (In the expansion owner-operator cohort the same logic holds even harder, since the relationship is the entire business.) This is positioning as much as design. (See reframe memo § 5 and § 6.)
 
 ### 7.5 Connection drift fails safe
 
@@ -344,10 +344,10 @@ A browser connector that no longer recognizes the page does not guess and act. I
 
 ### 7.6 Privacy as a marketed feature
 
-The brain stores derived intelligence and breadcrumbs, not raw customer content. The learning loop learns from the owner's edits to their own outbound drafts and from outcomes, never from stored inbound messages. This is a trust feature CoBrain leads with, not a constraint it apologizes for. (See reframe memo § 6 and pivot doc § 5.)
+The brain stores derived intelligence and breadcrumbs, not raw customer content. The learning loop learns from the owner's edits to their own outbound drafts and from outcomes, never from stored inbound messages. This is a trust feature ConnectAI leads with, not a constraint it apologizes for. (See reframe memo § 6 and pivot doc § 5.)
 
 ---
 
-## 8. How CoBrain differs from the field (product framing)
+## 8. How ConnectAI differs from the field (product framing)
 
-For the full analysis see `COMPETITIVE_LANDSCAPE.md`. In product terms, the thing no competitor combines is this whole sentence: a **non-technical owner-operator** runs their **whole company**, CoBrain **ingests the tools they already use** to **derive a durable brain**, runs continuous agents that **propose actions they approve with one tap**, and **learns from their edits**. Breadth players (Motion) have no learning brain. Learning claimants (Gooseworks, Ema) are GTM-only or enterprise. Open-source players (Paperclip) are developer substrate with no memory. The defensible product is the intersection, and specifically the edit-driven learning loop on top of an ingested company brain.
+For the full analysis see `COMPETITIVE_LANDSCAPE.md`. In product terms, the thing no competitor combines is this whole sentence: a **non-technical owner-operator** runs their **whole company**, ConnectAI **ingests the tools they already use** to **derive a durable brain**, runs continuous agents that **propose actions they approve with one tap**, and **learns from their edits**. Breadth players (Motion) have no learning brain. Learning claimants (Gooseworks, Ema) are GTM-only or enterprise. Open-source players (Paperclip) are developer substrate with no memory. The defensible product is the intersection, and specifically the edit-driven learning loop on top of an ingested company brain.

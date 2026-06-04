@@ -10,7 +10,7 @@ import {
   registerTool,
   defineTool,
   ForbiddenSchemaFieldError,
-} from "@cobrain/tool-bus";
+} from "@connectai/tool-bus";
 import { z } from "zod";
 import {
   QUERY_TOOL_BODIES,

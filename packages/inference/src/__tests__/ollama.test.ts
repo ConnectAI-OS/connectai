@@ -6,13 +6,13 @@
 //      the production runner-dispatch (route-by-provider) is exercised end
 //      to end with no network.
 //
-// @cobrain/database is mocked so the budget gate reads a fake no-limit
+// @connectai/database is mocked so the budget gate reads a fake no-limit
 // workspace row (no Postgres). No em dashes (CLAUDE.md).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const findFirstMock = vi.fn();
-vi.mock("@cobrain/database", () => ({
+vi.mock("@connectai/database", () => ({
   prisma: {
     workspace: {
       findFirst: (...args: unknown[]) => findFirstMock(...args),
@@ -51,10 +51,10 @@ describe("resolveDefaultModel()", () => {
     expect(resolveDefaultModel().provider).toBe("OLLAMA");
   });
 
-  it("returns the Anthropic DEFAULT_MODEL otherwise", () => {
-    process.env["COBRAIN_INFERENCE_PROVIDER"] = "anthropic";
+  it("returns the gateway DEFAULT_MODEL otherwise", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "gateway";
     expect(resolveDefaultModel()).toBe(DEFAULT_MODEL);
-    expect(resolveDefaultModel().provider).toBe("ANTHROPIC");
+    expect(resolveDefaultModel().provider).toBe("GATEWAY");
     delete process.env["COBRAIN_INFERENCE_PROVIDER"];
     expect(resolveDefaultModel()).toBe(DEFAULT_MODEL);
   });
