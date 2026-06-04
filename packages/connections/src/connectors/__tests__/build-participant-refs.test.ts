@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildParticipantRefs } from "../connector-helpers.js";
+import { hashParticipant } from "../privacy.js";
 
 // Raw identities that MUST NOT survive onto a ParticipantRef (only opaque handles + role do).
 const OWNER = "me@co.com";
@@ -50,20 +51,60 @@ describe("buildParticipantRefs", () => {
     expect(serialized).not.toContain("me@");
   });
 
-  it("dedupes by handle keeping the highest-precedence role (ORIGINATOR > RECIPIENT)", () => {
-    // jane is From in one message and To in another: must keep ORIGINATOR.
+  it("keeps the highest-precedence role per handle when precedence and message-order diverge", () => {
+    // Precedence must win over message order, in BOTH directions. We map each known
+    // address to its handle via hashParticipant so we can assert per-person, not just
+    // the multiset of roles.
+    //
+    //   personA (JANE): RECIPIENT in msg1's To, then ORIGINATOR as msg2's From.
+    //                   later message is HIGHER precedence -> ORIGINATOR overrides.
+    //   personB (BOB) : ORIGINATOR as msg1's From, then RECIPIENT in msg2's To.
+    //                   later message is LOWER precedence -> must NOT clobber ORIGINATOR.
     const messages: MsgLike[] = [
-      { transientFrom: JANE, transientTo: [BOB], transientCc: [] },
       { transientFrom: BOB, transientTo: [JANE], transientCc: [] },
+      { transientFrom: JANE, transientTo: [BOB], transientCc: [] },
     ];
     const refs = buildParticipantRefs(messages, undefined);
     expect(refs).toHaveLength(2);
 
-    // Resolve which handle is jane by hashing path-independently: both appear, each once.
-    // jane was ORIGINATOR in msg1 + RECIPIENT in msg2 -> ORIGINATOR wins.
-    // bob was RECIPIENT in msg1 + ORIGINATOR in msg2 -> ORIGINATOR wins.
-    const roles = refs.map((r) => r.role).sort();
-    expect(roles).toEqual(["ORIGINATOR", "ORIGINATOR"]);
+    const janeHandle = hashParticipant(JANE)!;
+    const bobHandle = hashParticipant(BOB)!;
+    const jane = refs.find((r) => r.handle === janeHandle)!;
+    const bob = refs.find((r) => r.handle === bobHandle)!;
+
+    // personA: later higher precedence overrides earlier lower.
+    expect(jane.role).toBe("ORIGINATOR");
+    // personB: later lower precedence does NOT clobber earlier higher.
+    expect(bob.role).toBe("ORIGINATOR");
+  });
+
+  it("breaks a same-precedence tie by first-seen order (plain To beats a later cc)", () => {
+    // The SAME person is a plain To in msg1 and a cc in msg2. Both map to RECIPIENT
+    // (a precedence tie). The `>=` tie rule keeps the FIRST-seen ref, so the plain To
+    // wins and rawRoleTag stays undefined (NOT "cc"). This pins the order-dependent
+    // tie contract: a later equal-precedence sighting never overwrites the first.
+    const messages: MsgLike[] = [
+      { transientFrom: BOB, transientTo: [JANE], transientCc: [] },
+      { transientFrom: BOB, transientTo: [], transientCc: [JANE] },
+    ];
+    const refs = buildParticipantRefs(messages, undefined);
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.role).toBe("RECIPIENT");
+    expect(jane.rawRoleTag).toBeUndefined();
+  });
+
+  it("only ever yields ORIGINATOR or RECIPIENT for gmail-style input (producer contract)", () => {
+    // Gmail's From/To/Cc decomposition never emits MENTIONED or REACTOR; those roles are
+    // reserved for other connectors (Slack / Notion). This documents the current producer
+    // contract for the Gmail path.
+    const messages: MsgLike[] = [
+      { transientFrom: OWNER, transientTo: [JANE], transientCc: [BOB] },
+      { transientFrom: JANE, transientTo: [OWNER, BOB], transientCc: [] },
+    ];
+    const refs = buildParticipantRefs(messages, OWNER);
+    for (const ref of refs) {
+      expect(["ORIGINATOR", "RECIPIENT"]).toContain(ref.role);
+    }
   });
 
   it("keeps ORIGINATOR over a cc RECIPIENT and drops the cc rawRoleTag in that case", () => {

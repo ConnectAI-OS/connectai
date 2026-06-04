@@ -50,6 +50,7 @@ export type ParticipantSourceMessage = {
 // Role precedence for de-duplication: a person seen in several roles across the thread's messages is
 // kept at the highest-precedence role. ORIGINATOR (sender) outranks RECIPIENT, which outranks the
 // generic PARTICIPANT.
+// MENTIONED / REACTOR are reserved for other connectors (Slack / Notion); Gmail never emits them.
 const ROLE_PRECEDENCE: Record<ParticipantRole, number> = {
   ORIGINATOR: 3,
   RECIPIENT: 2,

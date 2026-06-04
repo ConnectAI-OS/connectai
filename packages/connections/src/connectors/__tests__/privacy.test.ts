@@ -75,4 +75,17 @@ describe("matchesIdentity (owner-side compare)", () => {
     expect(matchesIdentity("other@co.com", "me@co.com")).toBe(false);
     expect(matchesIdentity("", "me@co.com")).toBe(false);
   });
+  it("normalizes a display-name-only identifier (no email) by trim + lowercase", () => {
+    // No email substring is present, so the whole label is trim + lowercased as-is.
+    expect(matchesIdentity("Jane Doe", "jane doe")).toBe(true);
+    expect(matchesIdentity("Jane Doe", "John Doe")).toBe(false);
+  });
+});
+
+describe("hashParticipant (display-name-only, no email)", () => {
+  it("is a defined 64-hex digest and is case / space stable", () => {
+    const h = hashParticipant("Jane Doe");
+    expect(h).toMatch(/^[a-f0-9]{64}$/);
+    expect(h).toBe(hashParticipant("  jane doe "));
+  });
 });
