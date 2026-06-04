@@ -115,9 +115,10 @@ the ingestion orchestrator, not by the connector.
   is forbidden and not implemented.
 
 ## 11. Error / ACTION_REQUIRED conditions
-- `GITHUB_INSTALLATION_NOT_FOUND`, `GITHUB_UNAUTHORIZED`, `GITHUB_FORBIDDEN`, or
-  `GITHUB_INSTALLATION_TOKEN_FAILED` in health checks -> `{ state: 'ACTION_REQUIRED' }`.
-- `GITHUB_RATE_LIMITED`, `GITHUB_PROVIDER_ERROR`, malformed provider responses, or network failure
+- `GITHUB_INSTALLATION_NOT_FOUND`, `GITHUB_UNAUTHORIZED`, or `GITHUB_FORBIDDEN` in health checks
+  -> `{ state: 'ACTION_REQUIRED' }`.
+- `GITHUB_INSTALLATION_TOKEN_FAILED`, `GITHUB_RATE_LIMITED`, `GITHUB_PROVIDER_ERROR`, malformed
+  provider responses, or network failure
   -> transient `{ state: 'ERROR' }`.
 
 ## 12. Act semantics (if any actions)

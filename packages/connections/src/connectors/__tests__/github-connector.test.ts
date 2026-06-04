@@ -210,3 +210,26 @@ it("keeps transient GitHub installation token failures as ERROR health verdicts"
   if (!result.ok) return;
   expect(result.data.state).toBe("ERROR");
 });
+
+it("keeps GitHub App token rate limits as ERROR health verdicts", async () => {
+  const connector = new GitHubConnector({
+    client: {
+      async listItems() {
+        return ok({ items: [] });
+      },
+      async probe() {
+        return err({
+          code: "GITHUB_RATE_LIMITED",
+          message: "GitHub installation token endpoint returned 403.",
+          statusHint: 403,
+        });
+      },
+    },
+  });
+
+  const result = await connector.healthCheck();
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.data.state).toBe("ERROR");
+});

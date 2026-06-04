@@ -78,6 +78,27 @@ describe("GitHub App auth", () => {
     });
     expect(String(calls[0]?.init?.body)).toContain('"pull_requests":"read"');
   });
+
+  it("classifies GitHub App token endpoint rate limits as transient", async () => {
+    const token = await createGitHubInstallationAccessToken({
+      installationId: "98765",
+      credentials: {
+        appId: "12345",
+        privateKey: privateKeyPem(),
+        apiBase: "https://api.github.test",
+        apiVersion: "2026-03-10",
+      },
+      fetcher: async () =>
+        jsonResponse(
+          { message: "rate limited" },
+          { status: 403, headers: { "x-ratelimit-remaining": "0" } },
+        ),
+    });
+
+    expect(token.ok).toBe(false);
+    if (token.ok) return;
+    expect(token.error.code).toBe("GITHUB_RATE_LIMITED");
+  });
 });
 
 describe("GitHub transport", () => {
