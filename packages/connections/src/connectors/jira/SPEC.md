@@ -113,6 +113,13 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it
 - knownForbiddenStrings: raw issue summary, description, comment text, display names, emails, and
   account ids.
 - negative privacy fixture: a derived field leaking an email is rejected by privacy lint.
+- API eval mock data: `apps/api/test/eval/fixture-brain.ts` seeds a Jira connector type, READY Jira
+  connections, two derived `ISSUE_TRACKER_ITEM` episodes, Jira chunks with deterministic fixture
+  embeddings, and an approved Jira blocker fact.
+- local query proof: `OLLAMA_MODEL=qwen2.5:latest npx tsx scripts/dev/prove-jira-ollama.ts` proves a
+  local Ollama agent can answer from Jira-only mock data and from Jira plus preexisting mocked Gmail
+  and Google Calendar data. Proof is stored at
+  `~/.agentic-workflow/joi-fairshare-cobrain-os/query-proofs/85-jira-ollama.json`.
 
 ## 14. Open dependencies
 - Provider provisioning is `NOT_STARTED`.
