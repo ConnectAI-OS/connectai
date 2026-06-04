@@ -83,6 +83,45 @@ describe("calendar synthesize (durable-boundary enforcer)", () => {
     expect(line).not.toContain(RAW_ATTENDEE_EMAIL);
   });
 
+  it("connector.read resolves the precomputed line (cache key aligns with the connector's attendee count)", async () => {
+    // REGRESSION: precompute keys events on the attendee OBJECT count; the connector
+    // must look up with the SAME count. The fixture attendee carries BOTH an email
+    // and a displayName: that is TWO identifiers but ONE attendee. If read() keyed on
+    // the identifier count, the cache would MISS and emit the body-free count fallback
+    // (0 durable facts) instead of the real derived line. Drive it THROUGH the real
+    // connector (not sync() directly) so the connector's own key computation is tested.
+    const { CalendarConnector } = await import("@connectai/connections");
+    const goodDispatch = async (): Promise<AppResult<{ finalText: string }>> =>
+      ok({ finalText: "A vendor pricing call is scheduled to align on renewal terms." });
+    const cal = makeOllamaCalendarSynthesize({ workspaceId: "ws", dispatch: goodDispatch });
+    const transport = transportWithOneEvent();
+    const cache = await precomputeCalendarSynthesisCache({
+      transport,
+      accessToken: "tok",
+      synthesizeAsync: cal.synthesizeAsync,
+    });
+    const connector = new CalendarConnector({
+      repository: { getAccountAccessToken: async () => ok("tok") },
+      transport: {
+        listEvents: transport.listEvents.bind(transport),
+        insertEvent: async () => ({ ok: true, status: 200, data: { id: "x" } }),
+      },
+      synthesize: cal.toSync(cache),
+    });
+    const read = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws",
+      providerAccountId: "acc",
+    });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    expect(read.data.records).toHaveLength(1);
+    // Cache HIT: the real derived line, NOT the "(no durable summary derived)" fallback.
+    expect(read.data.records[0]?.derived).toBe(
+      "A vendor pricing call is scheduled to align on renewal terms.",
+    );
+  });
+
   it("a cache MISS falls back to a no-PII count summary (never raw)", () => {
     const cal = makeOllamaCalendarSynthesize({
       workspaceId: "ws",
