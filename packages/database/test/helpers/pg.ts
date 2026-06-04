@@ -63,6 +63,12 @@ export async function startThrowawayPg(): Promise<PgHarness> {
   sh(
     `DATABASE_URL='${databaseUrl}' npx prisma db execute --file prisma/manual-views.sql --schema prisma/schema.prisma`,
   );
+  // Defense-in-depth RLS + least-privilege read-only role (agent-data-access
+  // Stage 1b'), applied right after the views so any harness using this helper
+  // also gets base-table RLS and the connectai_query role.
+  sh(
+    `DATABASE_URL='${databaseUrl}' npx prisma db execute --file prisma/manual-rls.sql --schema prisma/schema.prisma`,
+  );
 
   return { databaseUrl, containerName, port };
 }
