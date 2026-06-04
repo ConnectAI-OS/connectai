@@ -12,6 +12,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@connectai/database";
 import { createEntitlementHook } from "../../src/middleware/entitlement.js";
 
+// This suite asserts the gate BLOCKS unentitled workspaces, which only happens
+// when billing is ON. With the kill-switch off (default), the gate opens for all.
+process.env["BILLING_ENABLED"] = "true";
+
 function prismaWith(status: string | null): PrismaClient {
   return {
     subscription: {
