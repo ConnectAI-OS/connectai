@@ -458,4 +458,196 @@ describe("compileStructuredQuery", () => {
       expect(sql).toContain('GROUP BY "provider", bucket');
     });
   });
+
+  // -------------------------------------------------------------------------
+  // Pre-modeled cross-source JOINs (ED-18). When spec.join is PRESENT the
+  // source view is aliased `l`, the right view `r`; left columns emit `l."col"`,
+  // right-filter columns `r."col"`. The join keys are NEVER model text: the
+  // compiler picks the right view + join columns from the JOINS constant by the
+  // relationship NAME the model supplies. When spec.join is ABSENT behavior is
+  // unchanged (no alias), which every existing test above asserts.
+  // -------------------------------------------------------------------------
+  describe("pre-modeled cross-source joins", () => {
+    it("compiles a participants_also_in distinct-count join (cross-source)", () => {
+      // "people who are GMAIL originators (not me) AND also appear in calendar"
+      const spec: SqSpec = {
+        source: "participants",
+        filters: [
+          { field: "provider", op: "eq", value: "GMAIL" },
+          { field: "role", op: "eq", value: "ORIGINATOR" },
+          { field: "isOwnerSide", op: "eq", value: false },
+        ],
+        join: {
+          on: "participants_also_in",
+          filters: [{ field: "provider", op: "eq", value: "GOOGLE_CALENDAR" }],
+        },
+        aggregate: { fn: "count", distinct: true, field: "participantHandle" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(DISTINCT l."participantHandle") as "agg" ' +
+          "FROM q_participants l " +
+          'JOIN q_participants r ON l."participantHandle" = r."participantHandle" ' +
+          'WHERE l."provider" = $1 AND l."role" = $2 AND l."isOwnerSide" = $3 ' +
+          'AND r."provider" = $4 LIMIT 100',
+      );
+      // Left filters bound first ($1..$3), then the right filter ($4).
+      expect(params).toEqual(["GMAIL", "ORIGINATOR", false, "GOOGLE_CALENDAR"]);
+    });
+
+    it("compiles a participant_episode join with a right filter on episodes.kind", () => {
+      const spec: SqSpec = {
+        source: "participants",
+        filters: [{ field: "role", op: "eq", value: "ORIGINATOR" }],
+        join: {
+          on: "participant_episode",
+          filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }],
+        },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(*) as "agg" ' +
+          "FROM q_participants l " +
+          'JOIN q_episodes r ON l."episodeId" = r."id" ' +
+          'WHERE l."role" = $1 AND r."kind" = $2 LIMIT 100',
+      );
+      expect(params).toEqual(["ORIGINATOR", "EMAIL_THREAD"]);
+    });
+
+    it("qualifies groupBy + orderBy + timeRange on the left (l.) under a join", () => {
+      const spec: SqSpec = {
+        source: "participants",
+        filters: [{ field: "role", op: "eq", value: "ORIGINATOR" }],
+        timeRange: { field: "occurredAt", from: "2026-01-01" },
+        groupBy: ["participantEntityId"],
+        join: { on: "participants_also_in" },
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "agg", dir: "desc" }],
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT l."participantEntityId", count(*) as "agg" ' +
+          "FROM q_participants l " +
+          'JOIN q_participants r ON l."participantHandle" = r."participantHandle" ' +
+          'WHERE l."role" = $1 AND l."occurredAt" >= $2::timestamptz ' +
+          'GROUP BY l."participantEntityId" ORDER BY "agg" DESC LIMIT 100',
+      );
+      expect(params).toEqual(["ORIGINATOR", "2026-01-01"]);
+    });
+
+    it("casts a right-side DATE filter via isDateColumn on the RIGHT source", () => {
+      const spec: SqSpec = {
+        source: "participants",
+        join: {
+          on: "participant_episode",
+          filters: [{ field: "occurredAt", op: "gte", value: "2026-01-01" }],
+        },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('r."occurredAt" >= $1::timestamptz');
+      expect(params).toEqual(["2026-01-01"]);
+    });
+
+    describe("join REJECTION: security", () => {
+      it("rejects a join.on that is not in the JOINS constant", () => {
+        const spec = {
+          source: "participants",
+          join: { on: "evil_join" },
+          aggregate: { fn: "count" },
+        } as unknown as SqSpec;
+        const result = compileStructuredQuery(spec);
+        const err = rejected(result);
+        expect(err.length).toBeGreaterThan(0);
+        expect(JSON.stringify(result)).not.toContain("evil_join");
+      });
+
+      it("rejects a join whose left side != spec.source", () => {
+        // participants_also_in has left=participants; using it from `facts` is a mismatch.
+        const spec: SqSpec = {
+          source: "facts",
+          join: { on: "participants_also_in" },
+          aggregate: { fn: "count" },
+        };
+        const err = rejected(compileStructuredQuery(spec));
+        expect(err.toLowerCase()).toContain("join");
+      });
+
+      it("rejects a right-filter field not in the RIGHT source allowlist", () => {
+        // participant_episode's right source is episodes; `participantHandle` is
+        // a participants column, NOT an episodes column.
+        const spec: SqSpec = {
+          source: "participants",
+          join: {
+            on: "participant_episode",
+            filters: [{ field: "participantHandle", op: "eq", value: "x" }],
+          },
+          aggregate: { fn: "count" },
+        };
+        const result = compileStructuredQuery(spec);
+        const err = rejected(result);
+        expect(err.length).toBeGreaterThan(0);
+      });
+
+      it("rejects an injection-shaped right-filter field; no string reaches sql", () => {
+        const evil = "id; drop table";
+        const spec: SqSpec = {
+          source: "participants",
+          join: {
+            on: "participant_episode",
+            filters: [{ field: evil, op: "eq", value: "x" }],
+          },
+          aggregate: { fn: "count" },
+        };
+        const result = compileStructuredQuery(spec);
+        rejected(result);
+        expect(JSON.stringify(result)).not.toContain("drop table");
+      });
+
+      it("rejects a distinct count WITHOUT an aggregate.field", () => {
+        const spec = {
+          source: "participants",
+          join: { on: "participants_also_in" },
+          aggregate: { fn: "count", distinct: true },
+        } as unknown as SqSpec;
+        const err = rejected(compileStructuredQuery(spec));
+        expect(err.length).toBeGreaterThan(0);
+      });
+
+      it("rejects distinct on a NON-count aggregate", () => {
+        const spec = {
+          source: "episodes",
+          aggregate: { fn: "sum", field: "messageCount", distinct: true },
+        } as unknown as SqSpec;
+        const err = rejected(compileStructuredQuery(spec));
+        expect(err.length).toBeGreaterThan(0);
+      });
+
+      it("rejects a distinct count whose field is not in the LEFT allowlist", () => {
+        const spec = {
+          source: "participants",
+          join: { on: "participants_also_in" },
+          aggregate: { fn: "count", distinct: true, field: "not_a_real_column" },
+        } as unknown as SqSpec;
+        const result = compileStructuredQuery(spec);
+        const err = rejected(result);
+        expect(err.length).toBeGreaterThan(0);
+        expect(JSON.stringify(result)).not.toContain("not_a_real_column");
+      });
+    });
+
+    it("distinct count WITHOUT a join still qualifies nothing (single-source, unchanged shape)", () => {
+      // distinct is independent of join; a single-source distinct count emits an
+      // UNqualified count(DISTINCT "col") (no l/r alias), preserving the no-join shape.
+      const spec: SqSpec = {
+        source: "participants",
+        aggregate: { fn: "count", distinct: true, field: "participantHandle" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(DISTINCT "participantHandle") as "agg" FROM q_participants LIMIT 100',
+      );
+    });
+  });
 });
