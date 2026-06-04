@@ -187,15 +187,18 @@ function aggCount(data: unknown): number {
   return Number(m![1]);
 }
 
-// LEFT = GMAIL non-owner participants; RIGHT (joined) = GOOGLE_CALENDAR
-// participants; count DISTINCT handles in both. (We filter on the TEXT columns
-// provider + isOwnerSide, not the enum `role`: the seeded GMAIL participants are
-// exactly X and Y, so the set is unchanged, and the cross-source join semantics
-// are what this test proves.)
+// LEFT = GMAIL non-owner ORIGINATOR participants; RIGHT (joined) =
+// GOOGLE_CALENDAR participants; count DISTINCT handles in both. The `role`
+// filter (enum EpisodeParticipantRole) is RESTORED here: it now compiles to
+// `l."role" = $n::"EpisodeParticipantRole"`, so enum-column filtering works
+// end-to-end against the real DB. The seeded GMAIL participants X and Y are both
+// ORIGINATORs, so the distinct overlap is unchanged (1: only X is also in
+// calendar), proving the enum cast does not change the set, just lets it run.
 const JOIN_SPEC = {
   source: "participants" as const,
   filters: [
     { field: "provider", op: "eq" as const, value: "GMAIL" },
+    { field: "role", op: "eq" as const, value: "ORIGINATOR" },
     { field: "isOwnerSide", op: "eq" as const, value: false },
   ],
   join: {
@@ -217,7 +220,12 @@ describe("structured_query pre-modeled cross-source join (integration)", () => {
     // Independent cross-check: the set of GMAIL (non-owner) handles in wsA that
     // ALSO appear as a GOOGLE_CALENDAR participant in wsA.
     const gmailOriginators = await prisma.episodeParticipant.findMany({
-      where: { workspaceId: wsA, provider: "GMAIL", isOwnerSide: false },
+      where: {
+        workspaceId: wsA,
+        provider: "GMAIL",
+        role: "ORIGINATOR",
+        isOwnerSide: false,
+      },
       select: { participantHandle: true },
     });
     const calendarHandles = new Set(

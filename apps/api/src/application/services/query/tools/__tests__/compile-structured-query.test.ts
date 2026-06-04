@@ -83,7 +83,7 @@ describe("compileStructuredQuery", () => {
       const { sql, params } = ok(compileStructuredQuery(spec));
       expect(sql).toBe(
         'SELECT "participantEntityId", count(*) as "agg" FROM q_participants ' +
-          'WHERE "role" = $1 AND "isOwnerSide" = $2 ' +
+          'WHERE "role" = $1::"EpisodeParticipantRole" AND "isOwnerSide" = $2 ' +
           'GROUP BY "participantEntityId" ORDER BY "agg" DESC LIMIT 10',
       );
       expect(params).toEqual(["ORIGINATOR", false]);
@@ -279,7 +279,7 @@ describe("compileStructuredQuery", () => {
       const { sql, params } = ok(compileStructuredQuery(spec));
       expect(sql).toBe(
         'SELECT "workspaceId", "id", "entityKey", "kind", "status", "createdAt" ' +
-          'FROM q_entities WHERE "kind" = $1 LIMIT 5',
+          'FROM q_entities WHERE "kind" = $1::"DerivedEntityKind" LIMIT 5',
       );
       expect(sql).not.toContain("*");
       expect(params).toEqual(["PERSON"]);
@@ -334,6 +334,94 @@ describe("compileStructuredQuery", () => {
       );
       expect(sql).not.toContain("::timestamptz");
       expect(params).toEqual(["2026-01-01"]);
+    });
+  });
+
+  describe("enum-column casting", () => {
+    it("casts an eq on participants.role to ::\"EpisodeParticipantRole\"", () => {
+      // Regression: a Postgres ENUM column needs `$n::\"EnumType\"`, else the
+      // text bind param throws `operator does not exist: <enum> = text` and the
+      // real query (role=ORIGINATOR, \"who emails me most\") silently declines.
+      const spec: SqSpec = {
+        source: "participants",
+        filters: [{ field: "role", op: "eq", value: "ORIGINATOR" }],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"role" = $1::"EpisodeParticipantRole"');
+      // The param is pushed unchanged (a string); the cast lives in SQL.
+      expect(params).toEqual(["ORIGINATOR"]);
+    });
+
+    it("qualifies the enum cast l. when joined", () => {
+      const spec: SqSpec = {
+        source: "participants",
+        filters: [{ field: "role", op: "eq", value: "ORIGINATOR" }],
+        join: { on: "participants_also_in" },
+        aggregate: { fn: "count" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('l."role" = $1::"EpisodeParticipantRole"');
+    });
+
+    it("casts an in filter on episodes.kind to = ANY($n::\"EpisodeKind\"[])", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [
+          { field: "kind", op: "in", value: ["EMAIL_THREAD", "CALENDAR_EVENT"] },
+        ],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"kind" = ANY($1::"EpisodeKind"[])');
+      expect(params).toEqual([["EMAIL_THREAD", "CALENDAR_EVENT"]]);
+    });
+
+    it("casts a RIGHT-side enum filter on episodes.kind (r. qualified)", () => {
+      const spec: SqSpec = {
+        source: "participants",
+        join: {
+          on: "participant_episode",
+          filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }],
+        },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('r."kind" = $1::"EpisodeKind"');
+      expect(params).toEqual(["EMAIL_THREAD"]);
+    });
+
+    it("does NOT cast a TEXT column (provider) even though kind is an enum", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+        aggregate: { fn: "count" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"provider" = $1');
+      expect(sql).not.toContain('::"');
+    });
+
+    it("does NOT cast a TEXT column (insights.insightType is String, not an enum)", () => {
+      const spec: SqSpec = {
+        source: "insights",
+        filters: [{ field: "insightType", op: "eq", value: "RELATIONSHIP" }],
+        limit: 5,
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"insightType" = $1');
+      expect(sql).not.toContain('::"');
+    });
+
+    it("keeps the date cast (a date col is never treated as an enum col)", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "occurredAt", op: "gte", value: "2026-01-01" }],
+        aggregate: { fn: "count" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"occurredAt" >= $1::timestamptz');
+      expect(sql).not.toContain('::"');
     });
   });
 
@@ -488,7 +576,7 @@ describe("compileStructuredQuery", () => {
         'SELECT count(DISTINCT l."participantHandle") as "agg" ' +
           "FROM q_participants l " +
           'JOIN q_participants r ON l."participantHandle" = r."participantHandle" ' +
-          'WHERE l."provider" = $1 AND l."role" = $2 AND l."isOwnerSide" = $3 ' +
+          'WHERE l."provider" = $1 AND l."role" = $2::"EpisodeParticipantRole" AND l."isOwnerSide" = $3 ' +
           'AND r."provider" = $4 LIMIT 100',
       );
       // Left filters bound first ($1..$3), then the right filter ($4).
@@ -510,7 +598,7 @@ describe("compileStructuredQuery", () => {
         'SELECT count(*) as "agg" ' +
           "FROM q_participants l " +
           'JOIN q_episodes r ON l."episodeId" = r."id" ' +
-          'WHERE l."role" = $1 AND r."kind" = $2 LIMIT 100',
+          'WHERE l."role" = $1::"EpisodeParticipantRole" AND r."kind" = $2::"EpisodeKind" LIMIT 100',
       );
       expect(params).toEqual(["ORIGINATOR", "EMAIL_THREAD"]);
     });
@@ -530,7 +618,7 @@ describe("compileStructuredQuery", () => {
         'SELECT l."participantEntityId", count(*) as "agg" ' +
           "FROM q_participants l " +
           'JOIN q_participants r ON l."participantHandle" = r."participantHandle" ' +
-          'WHERE l."role" = $1 AND l."occurredAt" >= $2::timestamptz ' +
+          'WHERE l."role" = $1::"EpisodeParticipantRole" AND l."occurredAt" >= $2::timestamptz ' +
           'GROUP BY l."participantEntityId" ORDER BY "agg" DESC LIMIT 100',
       );
       expect(params).toEqual(["ORIGINATOR", "2026-01-01"]);

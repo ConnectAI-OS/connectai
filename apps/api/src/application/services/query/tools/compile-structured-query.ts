@@ -233,6 +233,30 @@ const NUMERIC_COLUMNS: ReadonlySet<string> = new Set([
   "insights.confidence",
 ]);
 
+// Postgres ENUM columns, keyed "source.col" -> the Postgres enum TYPE NAME
+// (the name Prisma creates for the model's enum, quoted "EpisodeKind" etc.).
+// A bound $n param is text, and Postgres will NOT implicitly cast text to an
+// enum in `"role" = $n`, so it throws `operator does not exist: <enum> = text`.
+// Enum-column comparisons therefore MUST emit an explicit `$n::"<EnumType>"`
+// cast (the analogue of the date `::timestamptz` cast). The TYPE NAME here is a
+// hardcoded CONSTANT, never model text, so the security invariant holds: the
+// only thing that reaches SQL as an identifier is one of our own literals.
+//
+// NOTE: insights.insightType and entity_edges.kind are String/text (NOT enums),
+// so they are deliberately absent here and stay bare `$n`.
+const ENUM_COLUMNS: Readonly<Record<string, string>> = {
+  "participants.role": "EpisodeParticipantRole",
+  "episodes.kind": "EpisodeKind",
+  "episodes.coverageState": "CoverageState",
+  "episodes.lastMessageDirection": "EpisodeDirection",
+  "facts.kind": "BrainFactKind",
+  "facts.status": "BrainStatus",
+  "entities.kind": "DerivedEntityKind",
+  "entities.status": "BrainStatus",
+  "summaries.granularity": "SummaryGranularity",
+  "policies.status": "BrainStatus",
+};
+
 // Columns that may serve as a timeRange / timeBucket field, intersected per
 // source with that source's COLUMNS below.
 const DATE_COLUMN_NAMES: ReadonlySet<string> = new Set([
@@ -316,12 +340,27 @@ function isDateColumn(source: SqSource, col: string): boolean {
 }
 
 /**
+ * The Postgres enum TYPE NAME for an (already-resolved, allowlisted) column, or
+ * undefined when the column is not an enum. The returned type name is a CONSTANT
+ * from ENUM_COLUMNS, never model text. A column is either a date col or an enum
+ * col or neither (the maps are disjoint by construction).
+ */
+function enumTypeFor(source: SqSource, col: string): string | undefined {
+  return ENUM_COLUMNS[`${source}.${col}`];
+}
+
+/**
  * Build the bound-placeholder text for a comparison. For a DATE column it is
- * `$n::timestamptz` (so a date-shaped string binds as a timestamp); otherwise a
- * bare `$n`. The cast lives in SQL only; the param is pushed unchanged.
+ * `$n::timestamptz` (so a date-shaped string binds as a timestamp); for an ENUM
+ * column it is `$n::"<EnumType>"` (so a text param binds as the enum, else
+ * Postgres throws `operator does not exist: <enum> = text`); otherwise a bare
+ * `$n`. The cast lives in SQL only; the param is pushed unchanged as a string.
  */
 function placeholder(source: SqSource, col: string, n: number): string {
-  return isDateColumn(source, col) ? `$${n}::timestamptz` : `$${n}`;
+  if (isDateColumn(source, col)) return `$${n}::timestamptz`;
+  const enumType = enumTypeFor(source, col);
+  if (enumType !== undefined) return `$${n}::"${enumType}"`;
+  return `$${n}`;
 }
 
 /**
@@ -358,9 +397,12 @@ function emitFilters(
         return err(`'in' filter elements must be strings or numbers`);
       }
       params.push(f.value);
+      const enumType = enumTypeFor(source, col);
       const arrayPlaceholder = isDateColumn(source, col)
         ? `$${params.length}::timestamptz[]`
-        : `$${params.length}`;
+        : enumType !== undefined
+          ? `$${params.length}::"${enumType}"[]`
+          : `$${params.length}`;
       parts.push(`${ident} = ANY(${arrayPlaceholder})`);
       continue;
     }
