@@ -269,7 +269,8 @@
                     "GOOGLE_CALENDAR",
                     "GRANOLA",
                     "SLACK",
-                    "NOTION"
+                    "NOTION",
+                    "GITHUB"
                   ]
                 },
                 "status": {
@@ -338,6 +339,35 @@
           "brainConnectionId"
         ]
       },
+      "ConnectGitHub": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "GITHUB"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY"
+            ]
+          },
+          "providerConnectionId": {
+            "type": "string"
+          },
+          "brainConnectionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "providerConnectionId",
+          "brainConnectionId"
+        ]
+      },
       "Disconnect": {
         "type": "object",
         "properties": {
@@ -348,7 +378,8 @@
               "GOOGLE_CALENDAR",
               "GRANOLA",
               "SLACK",
-              "NOTION"
+              "NOTION",
+              "GITHUB"
             ]
           },
           "status": {
@@ -1431,6 +1462,95 @@
         }
       }
     },
+    "/connections/github": {
+      "post": {
+        "operationId": "connectGitHub",
+        "tags": [
+          "connections"
+        ],
+        "summary": "Connect GitHub with a GitHub App installation id",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "installationId": {
+                    "type": "string",
+                    "pattern": "^\\d+$"
+                  }
+                },
+                "required": [
+                  "installationId"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "GitHub connected (READY)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ConnectGitHub"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid GitHub installation id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "GitHub platform App credentials are not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/connections/{provider}": {
       "delete": {
         "operationId": "disconnectConnection",
@@ -1452,7 +1572,8 @@
                 "GOOGLE_CALENDAR",
                 "GRANOLA",
                 "SLACK",
-                "NOTION"
+                "NOTION",
+                "GITHUB"
               ]
             },
             "required": true,

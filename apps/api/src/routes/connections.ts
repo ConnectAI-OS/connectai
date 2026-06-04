@@ -12,6 +12,7 @@ import {
   GetConnectionsSchema,
   DeleteConnectionSchema,
   PostConnectGranolaSchema,
+  PostConnectGitHubSchema,
 } from "../openapi/registry.js";
 import { createConnectionsController } from "../controllers/connections.controller.js";
 
@@ -41,6 +42,18 @@ export function createConnectionsRoutes(
         tags: ["connections"],
         schema: PostConnectGranolaSchema,
         handler: handlers.connectGranola,
+        options: { authRequired: true },
+      }),
+      // Connector-platform activation: POST /connections/github GitHub App
+      // installation onboarding. Validates the installation id and vaults only
+      // derived operational metadata for the workspace.
+      defineRoute({
+        method: "POST",
+        path: "/github",
+        summary: "Connect GitHub with a GitHub App installation id",
+        tags: ["connections"],
+        schema: PostConnectGitHubSchema,
+        handler: handlers.connectGitHub,
         options: { authRequired: true },
       }),
       // M8-3: DELETE /connections/:provider disconnects a source (mutating,

@@ -497,8 +497,8 @@ registry.registerPath({
 // ---------------------------------------------------------------------------
 
 export const ConnectionItemSchema = z.object({
-  // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+  // The external provider enum. A non-PII identifier.
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "GITHUB"]),
   // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
   // ACTION_REQUIRED). Non-PII metadata only.
   status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
@@ -616,6 +616,73 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Connect GitHub (connector-platform activation): POST /connections/github.
+// GitHub uses a GitHub App installation. The body carries only the numeric
+// installation id. The handler validates it by minting an installation token,
+// writes only derived operational metadata to the vault, and creates the READY
+// connection + brain Connection. authRequired:true; workspaceId is
+// session-bound (SR-1), never from the body.
+// ---------------------------------------------------------------------------
+
+export const ConnectGitHubBodySchema = z.object({
+  installationId: z.string().regex(/^\d+$/),
+});
+
+export const ConnectGitHubDataSchema = registry.register(
+  "ConnectGitHub",
+  z.object({
+    provider: z.literal("GITHUB"),
+    status: z.literal("READY"),
+    providerConnectionId: z.string(),
+    brainConnectionId: z.string(),
+  }),
+);
+
+export const PostConnectGitHubSchema = {
+  body: ConnectGitHubBodySchema,
+  response: ConnectGitHubDataSchema,
+} satisfies RouteSchema;
+export type PostConnectGitHubSchema = typeof PostConnectGitHubSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/github",
+  operationId: "connectGitHub",
+  tags: ["connections"],
+  summary: "Connect GitHub with a GitHub App installation id",
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: ConnectGitHubBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "GitHub connected (READY)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectGitHubDataSchema),
+        },
+      },
+    },
+    400: {
+      description: "Missing or invalid GitHub installation id",
+      ...apiError,
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+    500: {
+      description: "GitHub platform App credentials are not configured",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
 // a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
 // DROPS the vault credential (mandatory, no orphaned token), best-effort revokes
@@ -624,20 +691,20 @@ registry.registerPath({
 // (a workspace cannot disconnect another's connection). The same capability is
 // exposed as the disconnect_source tool-bus path (agent parity, PLAN.md sec 2).
 //
-// The :provider path segment is the ExternalProvider enum (GMAIL |
-// GOOGLE_CALENDAR), the same identifier GET /connections returns.
+// The :provider path segment is the ExternalProvider enum, the same identifier
+// GET /connections returns.
 // ---------------------------------------------------------------------------
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"])
+    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "GITHUB"])
     .openapi({ param: { name: "provider", in: "path" } }),
 });
 
 export const DisconnectDataSchema = registry.register(
   "Disconnect",
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "GITHUB"]),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
     status: z.literal("NOT_CONNECTED"),
     // True when a vault credential was dropped (false when there was none).

@@ -66,6 +66,26 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export { GitHubConnector, GITHUB_REQUIRED_PERMISSIONS } from "./github-connector.js";
+export type {
+  GitHubClient,
+  GitHubConnectorDeps,
+  GitHubIssueItem,
+  GitHubIssueItemSignals,
+  GitHubIssueItemType,
+  GitHubSynthesize,
+} from "./github-connector.js";
+
+export { createGitHubTransport } from "./github/transport.js";
+export type { GitHubTransportOptions } from "./github/transport.js";
+
+export {
+  buildGitHubConnector,
+  githubPlatformSecretName,
+  validateGitHubInstallation,
+} from "./github/server.js";
+export type { BuildGitHubConnectorResult } from "./github/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

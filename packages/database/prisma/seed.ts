@@ -94,10 +94,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // GitHub (connector-platform): read-only issue and pull-request signal via GitHub App API.
+  const github = await prisma.connectorType.upsert({
+    where: { key: 'github' },
+    update: { displayName: 'GitHub', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'github',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['issue_item'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'GitHub',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, github.key],
   })
 }
 

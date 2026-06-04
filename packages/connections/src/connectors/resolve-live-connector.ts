@@ -17,6 +17,7 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildGitHubConnector } from "./github/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 
@@ -91,6 +92,13 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "GITHUB": {
+      const built = await buildGitHubConnector({
+        ...base,
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "github", readKind: "issue.item", connector: built.data.github });
     }
     default:
       return err({

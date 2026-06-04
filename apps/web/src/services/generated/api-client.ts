@@ -85,7 +85,16 @@ export async function connectGranola(body: { "apiKey": string; }, options: ApiCa
   });
 }
 
-export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
+export async function connectGitHub(body: { "installationId": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectGitHub> {
+  return apiRequest<ApiTypes.ConnectGitHub>(`/connections/github`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "GITHUB" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",
     authRequired: true,

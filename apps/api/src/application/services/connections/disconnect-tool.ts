@@ -22,7 +22,7 @@ import { getQueryPrisma } from "../query/tools/runtime-deps.js";
 import { disconnectProvider } from "./disconnect.js";
 
 export const disconnectSourceSchema = {
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "GITHUB"]),
 } as const;
 
 export const disconnectSourceToolBody: ToolMetadata = defineTool({
@@ -30,7 +30,7 @@ export const disconnectSourceToolBody: ToolMetadata = defineTool({
   kind: "ACTION",
   requirements: { capability: "action.write", access: "WRITE" },
   description:
-    "Disconnect a connected source (Gmail or Google Calendar): drop the stored credential, revoke the token, and stop syncing. The derived company brain is KEPT by default (a separate action would remove it).",
+    "Disconnect a connected source: drop the stored credential, revoke when supported, and stop syncing. The derived company brain is KEPT by default (a separate action would remove it).",
   inputSchema: disconnectSourceSchema,
   audit: {
     externalSystem: "google",
