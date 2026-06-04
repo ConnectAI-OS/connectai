@@ -48,7 +48,7 @@ import {
   type OAuthProvider,
 } from "@connectai/connections";
 import { err, ok, type AppResult } from "@connectai/result";
-import { writeSecret } from "@connectai/vault";
+import { deleteSecret, writeSecret } from "@connectai/vault";
 import { STATUS } from "../../../constants.js";
 import { publicBase, webBase } from "../request-origin.js";
 // M8-5: the single ExternalProvider -> brain ConnectorType.key mapping
@@ -383,7 +383,17 @@ export function registerOAuthCallbackRoute(
       const credentialLabel = `${provider}:${emailAddress}`;
 
       let credentialId: string;
+      let credentialWasCreated = false;
       try {
+        const existingCredential = await prisma.credential.findUnique({
+          where: {
+            workspaceId_label: {
+              workspaceId: auth.workspaceId,
+              label: credentialLabel,
+            },
+          },
+          select: { id: true },
+        });
         const cred = await prisma.credential.upsert({
           where: {
             workspaceId_label: {
@@ -400,6 +410,7 @@ export function registerOAuthCallbackRoute(
           select: { id: true },
         });
         credentialId = cred.id;
+        credentialWasCreated = !existingCredential;
       } catch (cause) {
         request.log.error(
           {
@@ -545,10 +556,40 @@ export function registerOAuthCallbackRoute(
           {
             provider,
             connectorKey,
-            message: cause instanceof Error ? cause.message : String(cause),
+            errorName: cause instanceof Error ? cause.name : typeof cause,
           },
           "oauth.callback connection row write failed",
         );
+        if (credentialWasCreated) {
+          let secretDeleted = false;
+          try {
+            await deleteSecret(`cred_${credentialId}`);
+            secretDeleted = true;
+          } catch (cleanupCause) {
+            request.log.error(
+              {
+                credentialId,
+                errorName: cleanupCause instanceof Error ? cleanupCause.name : typeof cleanupCause,
+              },
+              "oauth.callback vault cleanup failed after connection write failure",
+            );
+          }
+          if (secretDeleted) {
+            try {
+              await prisma.credential.deleteMany({
+                where: { id: credentialId, workspaceId: auth.workspaceId },
+              });
+            } catch (cleanupCause) {
+              request.log.error(
+                {
+                  credentialId,
+                  errorName: cleanupCause instanceof Error ? cleanupCause.name : typeof cleanupCause,
+                },
+                "oauth.callback credential cleanup failed after connection write failure",
+              );
+            }
+          }
+        }
         clearStateCookie(reply);
         return redirectWithStatus(
           reply,

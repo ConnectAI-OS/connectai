@@ -10,7 +10,8 @@
 //
 // SCHEDULABILITY: only READY connections are scanned. An ACTION_REQUIRED connection (expired/failed
 // auth) is NOT re-synced (its data is flagged stale via coverage/freshness; reconnection is M6). A
-// connection is "due" when lastSyncAt is null (never synced) or older than the cadence.
+// connection is "due" when lastSyncAt is null (never synced) or older than the cadence. Connections
+// with no coverageWindowStart run COLD_START_RECENT so the handler chains historical backfill.
 //
 // PRIVACY: the scan reads only Connection metadata (id, workspaceId, lastSyncAt, status). No bodies.
 
@@ -21,6 +22,7 @@ export const SYNC_TICK_LOCK_KEY = "sync-tick";
 // Default re-sync cadence: a connection is due when it has not synced within this window. Tunable;
 // matches the pg-boss sync.tick cron default (every 15 minutes).
 export const SYNC_CADENCE_MS_DEFAULT = 15 * 60 * 1000;
+export type DueSyncPhase = "COLD_START_RECENT" | "INCREMENTAL";
 
 export function syncCadenceMs(): number {
   const raw = process.env["COBRAIN_SYNC_CADENCE_MS"];
@@ -31,17 +33,18 @@ export function syncCadenceMs(): number {
 export interface DueConnection {
   connectionId: string;
   workspaceId: string;
+  phase: DueSyncPhase;
 }
 
 export interface SyncTickResult {
   // False when another replica held the advisory lock (this replica did not run the scan).
   ranTick: boolean;
-  // The connections due for an INCREMENTAL re-sync this tick (enqueued OUTSIDE the lock by the caller).
+  // The connections due for sync this tick (enqueued OUTSIDE the lock by the caller).
   due: DueConnection[];
 }
 
 // Run one due-connection scan under the advisory lock. Returns the due connections; the caller
-// enqueues a sync.connection { phase: 'INCREMENTAL' } per connection OUTSIDE the lock. The lock is
+// enqueues a sync.connection job per connection OUTSIDE the lock. The lock is
 // taken + released by the transaction (commit auto-releases the xact-scoped advisory lock).
 export async function runSyncTick(args: {
   prisma: PrismaClient;
@@ -70,13 +73,17 @@ export async function runSyncTick(args: {
         status: "READY",
         OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: dueBefore } }],
       },
-      select: { id: true, workspaceId: true },
+      select: { id: true, workspaceId: true, coverageWindowStart: true },
       orderBy: { lastSyncAt: { sort: "asc", nulls: "first" } },
     });
 
     return {
       ranTick: true,
-      due: connections.map((c) => ({ connectionId: c.id, workspaceId: c.workspaceId })),
+      due: connections.map((c) => ({
+        connectionId: c.id,
+        workspaceId: c.workspaceId,
+        phase: c.coverageWindowStart ? "INCREMENTAL" : "COLD_START_RECENT",
+      })),
     };
   });
 }

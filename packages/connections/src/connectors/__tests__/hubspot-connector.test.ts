@@ -248,4 +248,66 @@ describe("createHubSpotTransport", () => {
       value: String(before.getTime()),
     });
   });
+
+  it("drains same-timestamp HubSpot deals at the backfill page boundary", async () => {
+    const searchBodies: Array<Record<string, any>> = [];
+    const updatedById: Record<string, string> = {
+      newer: "2026-05-19T13:00:00.000Z",
+      "boundary-a": "2026-05-19T12:00:00.000Z",
+      "boundary-b": "2026-05-19T12:00:00.000Z",
+      older: "2026-05-18T12:00:00.000Z",
+    };
+    const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const href = String(url);
+      if (init?.method === "POST" && href.endsWith("/crm/objects/2026-03/deals/search")) {
+        const body = JSON.parse(String(init.body)) as Record<string, any>;
+        searchBodies.push(body);
+        if (body["after"] === "page-2") {
+          return Response.json({
+            results: [{ id: "boundary-b" }, { id: "older" }],
+          });
+        }
+        return Response.json({
+          results: [{ id: "newer" }, { id: "boundary-a" }],
+          paging: { next: { after: "page-2" } },
+        });
+      }
+      if (init?.method === "GET" && href.includes("/crm/objects/2026-03/deals/")) {
+        const id = decodeURIComponent(href.split("/deals/")[1]!.split("?")[0]!);
+        return Response.json({
+          id,
+          updatedAt: updatedById[id],
+          properties: {
+            dealstage: "appointmentscheduled",
+            pipeline: "default",
+            amount: "9000",
+            closedate: "2026-07-15",
+            hs_lastmodifieddate: updatedById[id],
+          },
+          associations: {},
+        });
+      }
+      return Response.json({ message: "unexpected request" }, { status: 500 });
+    };
+
+    const client = createHubSpotTransport({
+      accessToken: "hs-access",
+      fetcher,
+      options: { hubId: "555" },
+    });
+    const result = await client.listDeals({
+      window: { before: new Date("2026-05-20T12:00:00.000Z"), limit: 2 },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.data.items.map((deal) => deal.externalId)).toEqual([
+      "newer",
+      "boundary-a",
+      "boundary-b",
+    ]);
+    expect(result.data.nextCursor).toBeUndefined();
+    expect(searchBodies).toHaveLength(2);
+    expect(searchBodies[1]?.["after"]).toBe("page-2");
+  });
 });

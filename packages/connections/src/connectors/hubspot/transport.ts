@@ -288,6 +288,8 @@ export function createHubSpotTransport(args: {
 
       const items: HubSpotDeal[] = [];
       let pagingCursor: string | undefined;
+      let backfillTieBoundaryMs: number | undefined;
+      let stopBackfillTieDrain = false;
       let watermark: Date | undefined =
         !isBackfillWindow && lowerBound && !Number.isNaN(lowerBound.getTime())
           ? lowerBound
@@ -295,9 +297,14 @@ export function createHubSpotTransport(args: {
 
       for (;;) {
         const remaining = cap ? Math.max(cap - items.length, 0) : PAGE_SIZE;
-        if (cap && remaining <= 0) break;
+        if (cap && remaining <= 0 && !isBackfillWindow) break;
         const body: Record<string, unknown> = {
-          limit: Math.min(PAGE_SIZE, remaining || PAGE_SIZE),
+          limit: Math.min(
+            PAGE_SIZE,
+            isBackfillWindow && backfillTieBoundaryMs !== undefined
+              ? PAGE_SIZE
+              : remaining || PAGE_SIZE,
+          ),
           properties: [...DEAL_PROPERTIES],
           sorts: [
             {
@@ -325,15 +332,34 @@ export function createHubSpotTransport(args: {
           const fetched = await getDeal(dealId);
           if (!fetched.ok) return fetched;
           if (!fetched.data) continue;
-          items.push(fetched.data);
           const updated = fetched.data.signal.updatedAt;
+          const updatedMs = updated?.getTime();
+          if (
+            isBackfillWindow &&
+            cap &&
+            backfillTieBoundaryMs !== undefined &&
+            (updatedMs === undefined || updatedMs < backfillTieBoundaryMs)
+          ) {
+            stopBackfillTieDrain = true;
+            break;
+          }
+          items.push(fetched.data);
           if (!isBackfillWindow && updated && (!watermark || updated.getTime() > watermark.getTime())) {
             watermark = updated;
           }
-          if (cap && items.length >= cap) break;
+          if (
+            isBackfillWindow &&
+            cap &&
+            items.length === cap &&
+            updatedMs !== undefined
+          ) {
+            backfillTieBoundaryMs = updatedMs;
+          }
+          if (!isBackfillWindow && cap && items.length >= cap) break;
         }
 
-        if (cap && items.length >= cap) break;
+        if (stopBackfillTieDrain) break;
+        if (!isBackfillWindow && cap && items.length >= cap) break;
         const next = typeof res.data?.paging?.next?.after === "string"
           ? res.data.paging.next.after
           : undefined;

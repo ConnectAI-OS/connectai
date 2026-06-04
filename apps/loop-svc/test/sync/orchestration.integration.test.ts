@@ -527,23 +527,31 @@ describe("M3 ingestion orchestration (integration)", () => {
   });
 
   // FIX-3 (AC-2): runSyncTick's due-scan selects ONLY READY-and-due connections; a READY-but-recently-
-  // synced connection is NOT due, and an ACTION_REQUIRED (dead) connection is NEVER scheduled.
-  it("FIX-3: runSyncTick enqueues only the READY-and-due connection (not recently-synced, not ACTION_REQUIRED)", async () => {
+  // synced connection is NOT due, and an ACTION_REQUIRED (dead) connection is NEVER scheduled. Missing
+  // coverage means COLD_START_RECENT so the handler chains backfill.
+  it("FIX-3: runSyncTick enqueues only READY-and-due connections with the correct phase", async () => {
     const ws = await freshWorkspace("M3 WS due-scan");
     const cadenceMs = 15 * 60 * 1000;
     const now = new Date("2026-06-02T12:00:00Z");
 
-    const due = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: new Date(now.getTime() - cadenceMs * 2) }); // synced 30m ago -> DUE
+    const coldDue = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: null }); // never synced -> cold start
+    const incrementalDue = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: new Date(now.getTime() - cadenceMs * 2) }); // synced 30m ago -> DUE
+    await db.prisma.connection.update({
+      where: { id: incrementalDue },
+      data: { coverageWindowStart: new Date("2026-05-19T12:00:00Z") },
+    });
     const fresh = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: new Date(now.getTime() - 60_000) }); // synced 1m ago -> NOT due
     const dead = await freshConnection({ workspaceId: ws, status: "ACTION_REQUIRED", lastSyncAt: new Date(now.getTime() - cadenceMs * 10) }); // dead -> never scheduled
 
     const tick = await runSyncTick({ prisma: db.prisma, now, cadenceMs });
     expect(tick.ranTick).toBe(true);
-    const dueIdsForWs = tick.due.filter((d) => d.workspaceId === ws).map((d) => d.connectionId);
-    expect(dueIdsForWs).toContain(due);
+    const dueForWs = tick.due.filter((d) => d.workspaceId === ws);
+    const dueIdsForWs = dueForWs.map((d) => d.connectionId);
+    expect(dueForWs).toContainEqual({ workspaceId: ws, connectionId: coldDue, phase: "COLD_START_RECENT" });
+    expect(dueForWs).toContainEqual({ workspaceId: ws, connectionId: incrementalDue, phase: "INCREMENTAL" });
     expect(dueIdsForWs).not.toContain(fresh); // recently synced -> not due
     expect(dueIdsForWs).not.toContain(dead); // ACTION_REQUIRED -> not scheduled
-    expect(dueIdsForWs).toHaveLength(1);
+    expect(dueIdsForWs).toHaveLength(2);
   });
 
   // FIX-4 (AC-5): the RECENT_WINDOW -> BACKFILLED transition end to end. A first backfill page over an

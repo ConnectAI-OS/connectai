@@ -66,6 +66,46 @@ describe("exchangeHubSpotCode", () => {
     expect(result.data.hubId).toBe("123456");
     expect(result.data.scopes).toContain("crm.objects.deals.read");
   });
+
+  it("rejects token responses that omit granted scopes", async () => {
+    const fetcher = (async () =>
+      jsonResponse({
+        access_token: "hs-access",
+        refresh_token: "hs-refresh",
+        hub_id: 123456,
+        expires_in: 1800,
+      })) as unknown as typeof fetch;
+
+    const result = await exchangeHubSpotCode({
+      code: "code-1",
+      redirectUri: "https://api.test/oauth/hubspot/callback",
+      fetcher,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("OAUTH_SCOPE_INSUFFICIENT");
+  });
+
+  it("rejects token responses missing required CRM read scopes", async () => {
+    const fetcher = (async () =>
+      jsonResponse({
+        access_token: "hs-access",
+        refresh_token: "hs-refresh",
+        hub_id: 123456,
+        scopes: ["oauth"],
+        expires_in: 1800,
+      })) as unknown as typeof fetch;
+
+    const result = await exchangeHubSpotCode({
+      code: "code-1",
+      redirectUri: "https://api.test/oauth/hubspot/callback",
+      fetcher,
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("OAUTH_SCOPE_INSUFFICIENT");
+    expect(result.error.message).toContain("crm.objects.deals.read");
+  });
 });
 
 describe("refreshHubSpotAccessToken", () => {

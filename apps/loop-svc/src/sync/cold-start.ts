@@ -10,9 +10,8 @@
 // CONNECT-TIME TRIGGER SEAM: phase 1 should fire on connect (the F4 OAuth-callback completion). For
 // MVP-0 the dev CLI fires it explicitly (scripts/dev/ingest-gmail.ts --phase COLD_START_RECENT); the
 // in-product connect hook is finalized with M5 (browser connect). The scheduled tick also picks up a
-// newly-READY connection with a null lastSyncAt, so a connection that missed the connect hook still
-// cold-starts on the next tick (it just runs INCREMENTAL, which with no cursor reconciles the recent
-// window). The dedicated COLD_START_RECENT phase is the fast path the connect hook uses.
+// newly-READY connection with missing coverage, so a connection that missed the connect hook still
+// runs COLD_START_RECENT on the next tick and chains backfill.
 
 import { type AppResult } from "@connectai/result";
 import {

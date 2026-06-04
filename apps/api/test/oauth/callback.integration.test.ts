@@ -19,6 +19,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 
 // Stub Firebase token verification: "token:<authSubjectId>" -> { uid: authSubjectId }.
@@ -97,6 +98,11 @@ let localSecretStorePath: string;
 
 function sh(cmd: string): string {
   return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
+}
+
+function localSecretStoreKeys(): string[] {
+  if (!existsSync(localSecretStorePath)) return [];
+  return Object.keys(JSON.parse(readFileSync(localSecretStorePath, "utf8")) as Record<string, string>).sort();
 }
 
 async function waitForPostgres(): Promise<void> {
@@ -361,6 +367,85 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
         where: { workspaceId, label: `hubspot:${MOCK_HUBSPOT_HUB_ID}` },
       }),
     ).resolves.toBeNull();
+  });
+
+  it("cleans up a new HubSpot vault secret if connection materialization fails after token exchange", async () => {
+    const hubspotConnector = await prisma.connectorType.upsert({
+      where: { key: "hubspot" },
+      update: {},
+      create: {
+        key: "hubspot",
+        mechanism: "API",
+        capabilities: { read: ["crm_record"], act: [] },
+        tosRisk: "LOW",
+        displayName: "HubSpot",
+      },
+    });
+    const connectionsModule = await import("@connectai/connections");
+    const exchangeHubSpotCode = vi.mocked(connectionsModule.exchangeHubSpotCode);
+    exchangeHubSpotCode.mockClear();
+
+    await prisma.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION fail_hubspot_connection_insert()
+      RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected connection materialization failure';
+      END;
+      $$ LANGUAGE plpgsql;
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TRIGGER fail_hubspot_connection_insert
+      BEFORE INSERT ON "Connection"
+      FOR EACH ROW
+      WHEN (NEW."connectorTypeId" = '${hubspotConnector.id}')
+      EXECUTE FUNCTION fail_hubspot_connection_insert();
+    `);
+
+    const beforeKeys = localSecretStoreKeys();
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = connectionsModule;
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections/hubspot",
+        provider: "hubspot",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    let res: Awaited<ReturnType<typeof app.inject>>;
+    try {
+      res = await app.inject({
+        method: "GET",
+        url: `/oauth/hubspot/callback?code=hubspot-auth-code-mock&state=${encodeURIComponent(state)}`,
+        headers: {
+          authorization: `Bearer token:${SUBJECT}`,
+          cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+        },
+      });
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS fail_hubspot_connection_insert ON "Connection";');
+      await prisma.$executeRawUnsafe("DROP FUNCTION IF EXISTS fail_hubspot_connection_insert();");
+    }
+
+    expect(res!.statusCode).toBe(302);
+    const redirectUrl = new URL(res!.headers["location"] as string);
+    expect(redirectUrl.pathname).toBe("/connections/hubspot");
+    expect(redirectUrl.searchParams.get("oauth")).toBe("error");
+    expect(redirectUrl.searchParams.get("reason")).toBe("connection_write_failed");
+    expect(exchangeHubSpotCode).toHaveBeenCalledTimes(1);
+
+    await expect(
+      prisma.providerConnection.findFirst({ where: { workspaceId, provider: "HUBSPOT" } }),
+    ).resolves.toBeNull();
+    await expect(
+      prisma.providerAccount.findFirst({ where: { workspaceId, provider: "HUBSPOT" } }),
+    ).resolves.toBeNull();
+    await expect(
+      prisma.credential.findFirst({
+        where: { workspaceId, label: `hubspot:${MOCK_HUBSPOT_HUB_ID}` },
+      }),
+    ).resolves.toBeNull();
+    expect(localSecretStoreKeys()).toEqual(beforeKeys);
   });
 
   it("creates a syncable brain Connection for a fresh HubSpot OAuth connect", async () => {

@@ -384,15 +384,17 @@ export type HubSpotTokenExchangeResult = {
   scopes: string[];
 };
 
-function parseHubSpotScopes(
-  parsed: { scopes?: string[]; scope?: string },
-  fallback: readonly string[],
-): string[] {
+function parseHubSpotScopes(parsed: { scopes?: string[]; scope?: string }): string[] | null {
   if (Array.isArray(parsed.scopes) && parsed.scopes.length > 0) return [...parsed.scopes];
   if (typeof parsed.scope === "string" && parsed.scope.length > 0) {
     return parsed.scope.split(/\s+/).filter(Boolean);
   }
-  return [...fallback];
+  return null;
+}
+
+function missingHubSpotScopes(granted: readonly string[], required: readonly string[]): string[] {
+  const set = new Set(granted);
+  return required.filter((scope) => !set.has(scope));
 }
 
 export async function exchangeHubSpotCode({
@@ -442,11 +444,28 @@ export async function exchangeHubSpotCode({
     return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
   }
 
+  const scopes = parseHubSpotScopes(parsed);
+  if (!scopes) {
+    return err({
+      code: "OAUTH_SCOPE_INSUFFICIENT",
+      message: "HubSpot token response did not include granted scopes.",
+      statusHint: 403,
+    });
+  }
+  const missing = missingHubSpotScopes(scopes, config.scopes);
+  if (missing.length > 0) {
+    return err({
+      code: "OAUTH_SCOPE_INSUFFICIENT",
+      message: `HubSpot token response is missing required scopes: ${missing.join(", ")}`,
+      statusHint: 403,
+    });
+  }
+
   return ok({
     refreshToken: parsed.refresh_token,
     accessToken: parsed.access_token,
     hubId: String(parsed.hub_id),
     expiresAt: new Date(Date.now() + (parsed.expires_in ?? 1800) * 1_000).toISOString(),
-    scopes: parseHubSpotScopes(parsed, config.scopes),
+    scopes,
   });
 }
