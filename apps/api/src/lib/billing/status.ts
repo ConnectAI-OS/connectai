@@ -3,7 +3,7 @@
 // enforcement never disagree.
 
 import type { PrismaClient } from "@connectai/database";
-import { ENTITLED_STATUSES } from "@connectai/database";
+import { ENTITLED_STATUSES, isBillingEnabled } from "@connectai/database";
 
 export interface BillingStatus {
   // null when the workspace has never started a checkout.
@@ -23,7 +23,9 @@ export async function getBillingStatus(
   });
   return {
     status: sub?.status ?? null,
-    entitled: sub !== null && ENTITLED_STATUSES.has(sub.status),
+    // When billing is off (kill-switch), the workspace is entitled regardless of
+    // any Subscription row, so the web guard opens just like the API/loop gates.
+    entitled: !isBillingEnabled() || (sub !== null && ENTITLED_STATUSES.has(sub.status)),
     currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
     cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
   };

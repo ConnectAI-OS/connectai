@@ -85,6 +85,10 @@ beforeAll(async () => {
   process.env["DATABASE_URL"] = DB_URL;
   process.env["NODE_ENV"] = "test";
   process.env["STRIPE_PRICE_ID"] = PRICE_ID;
+  // This suite asserts isWorkspaceEntitled flips with subscription status, which
+  // only holds when billing is ON. With the kill-switch off (default) it is
+  // always true.
+  process.env["BILLING_ENABLED"] = "true";
 
   sh(`DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`);
 

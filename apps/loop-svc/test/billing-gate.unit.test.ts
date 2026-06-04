@@ -8,6 +8,10 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@connectai/database";
 import { loopEntitled } from "../src/billing-gate.js";
 
+// This suite asserts the loop SKIPS unentitled workspaces, which only happens
+// when billing is ON. With the kill-switch off (default), the loop runs for all.
+process.env["BILLING_ENABLED"] = "true";
+
 function prismaWith(status: string | null): PrismaClient {
   return {
     subscription: {
