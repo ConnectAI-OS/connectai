@@ -59,6 +59,46 @@ const ROLE_PRECEDENCE: Record<ParticipantRole, number> = {
   REACTOR: 0,
 };
 
+// Deterministic, total order over ParticipantRefs by their opaque handle (ascending). Shared by both
+// builders so callers (and tests) see a stable order and the two paths cannot drift on sort key.
+function sortByHandle(a: ParticipantRef, b: ParticipantRef): number {
+  return a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0;
+}
+
+// The shared dedupe/precedence kernel for both builders. Hashes `raw` to an opaque handle (skips when
+// it hashes to undefined: blank / whitespace), computes isOwnerSide via matchesIdentity when an owner
+// identity is supplied (else false), builds the ParticipantRef, and on a handle collision keeps the
+// higher-precedence role (ROLE_PRECEDENCE; a `>=` tie keeps the FIRST-seen ref).
+//
+// The Gmail cc concern flows through `opts.rawRoleTag`: when set (the cc path), the kept ref carries
+// `rawRoleTag` and the entry remembers `fromCc` so the tag survives ONLY when the kept role itself
+// came from a cc. The calendar path passes no opts, so no rawRoleTag is ever attached. byHandle's
+// `fromCc` bookkeeping is internal and never reaches the ParticipantRef beyond the rawRoleTag itself.
+function upsertByPrecedence(
+  byHandle: Map<string, { ref: ParticipantRef; fromCc: boolean }>,
+  raw: string | null | undefined,
+  role: ParticipantRole,
+  ownerIdentity: string | undefined,
+  opts?: { rawRoleTag?: "cc" },
+): void {
+  const handle = hashParticipant(raw);
+  if (handle === undefined) return; // blank / whitespace-only: skip.
+  const isOwnerSide = ownerIdentity ? matchesIdentity(raw, ownerIdentity) : false;
+  const existing = byHandle.get(handle);
+  if (existing && ROLE_PRECEDENCE[existing.ref.role] >= ROLE_PRECEDENCE[role]) {
+    // The already-kept role wins (or ties to the first seen); keep it.
+    return;
+  }
+  const fromCc = opts?.rawRoleTag === "cc";
+  const ref: ParticipantRef = {
+    handle,
+    role,
+    isOwnerSide,
+    ...(fromCc ? { rawRoleTag: "cc" } : {}),
+  };
+  byHandle.set(handle, { ref, fromCc });
+}
+
 // Decompose a thread's per-message From / To / Cc headers into per-person activity-graph edges.
 // Pure, transport-free, and privacy-preserving: each raw identifier is hashed to an opaque handle
 // (hashParticipant) and the raw value is dropped. From -> ORIGINATOR, each To -> RECIPIENT, each Cc ->
@@ -73,40 +113,17 @@ export function buildParticipantRefs(
   // handle -> the kept ref + whether the kept role came from a cc (so we know to preserve the tag).
   const byHandle = new Map<string, { ref: ParticipantRef; fromCc: boolean }>();
 
-  const consider = (
-    raw: string | null | undefined,
-    role: ParticipantRole,
-    fromCc: boolean,
-  ): void => {
-    const handle = hashParticipant(raw);
-    if (handle === undefined) return; // blank / whitespace-only: skip.
-    const isOwnerSide = ownerIdentity ? matchesIdentity(raw, ownerIdentity) : false;
-    const existing = byHandle.get(handle);
-    if (
-      existing &&
-      ROLE_PRECEDENCE[existing.ref.role] >= ROLE_PRECEDENCE[role]
-    ) {
-      // The already-kept role wins (or ties to the first seen); keep it.
-      return;
-    }
-    const ref: ParticipantRef = {
-      handle,
-      role,
-      isOwnerSide,
-      ...(fromCc ? { rawRoleTag: "cc" } : {}),
-    };
-    byHandle.set(handle, { ref, fromCc });
-  };
-
   for (const message of messages) {
-    consider(message.transientFrom, "ORIGINATOR", false);
-    for (const to of message.transientTo ?? []) consider(to, "RECIPIENT", false);
-    for (const cc of message.transientCc ?? []) consider(cc, "RECIPIENT", true);
+    upsertByPrecedence(byHandle, message.transientFrom, "ORIGINATOR", ownerIdentity);
+    for (const to of message.transientTo ?? [])
+      upsertByPrecedence(byHandle, to, "RECIPIENT", ownerIdentity);
+    for (const cc of message.transientCc ?? [])
+      upsertByPrecedence(byHandle, cc, "RECIPIENT", ownerIdentity, { rawRoleTag: "cc" });
   }
 
   return Array.from(byHandle.values())
     .map((entry) => entry.ref)
-    .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
+    .sort(sortByHandle);
 }
 
 // Decompose a calendar event's organizer + attendees into per-person activity-graph edges. Pure,
@@ -121,27 +138,15 @@ export function buildCalendarParticipantRefs(
   attendees: ReadonlyArray<string | null | undefined>,
   ownerIdentity?: string,
 ): ParticipantRef[] {
-  const byHandle = new Map<string, ParticipantRef>();
+  // Same kernel + bookkeeping shape as buildParticipantRefs; the calendar path never passes a cc opt,
+  // so fromCc stays false and no rawRoleTag is ever attached.
+  const byHandle = new Map<string, { ref: ParticipantRef; fromCc: boolean }>();
 
-  const consider = (
-    raw: string | null | undefined,
-    role: ParticipantRole,
-  ): void => {
-    const handle = hashParticipant(raw);
-    if (handle === undefined) return; // blank / whitespace-only: skip.
-    const isOwnerSide = ownerIdentity ? matchesIdentity(raw, ownerIdentity) : false;
-    const existing = byHandle.get(handle);
-    if (existing && ROLE_PRECEDENCE[existing.role] >= ROLE_PRECEDENCE[role]) {
-      // The already-kept role wins (or ties to the first seen); keep it.
-      return;
-    }
-    byHandle.set(handle, { handle, role, isOwnerSide });
-  };
+  upsertByPrecedence(byHandle, organizer, "ORIGINATOR", ownerIdentity);
+  for (const attendee of attendees)
+    upsertByPrecedence(byHandle, attendee, "PARTICIPANT", ownerIdentity);
 
-  consider(organizer, "ORIGINATOR");
-  for (const attendee of attendees) consider(attendee, "PARTICIPANT");
-
-  return Array.from(byHandle.values()).sort((a, b) =>
-    a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0,
-  );
+  return Array.from(byHandle.values())
+    .map((entry) => entry.ref)
+    .sort(sortByHandle);
 }
