@@ -21,6 +21,7 @@ import { useAsync } from "@/hooks/useAsync";
 import { ApiError } from "@/services/api";
 import {
   answerQuestion,
+  decidePolicy,
   listBrainEntities,
   listPolicies,
 } from "@/services/generated/api-client";
@@ -28,18 +29,99 @@ import type { Policies, QueryAnswer } from "@/services/generated/api-types";
 import { declineText, hasConnectedSources } from "@/lib/declineText";
 
 type PolicyRow = Policies["policies"][number];
-type Item = { txt: string; meta: string };
+// A knowledge-bank row. PROPOSED procedural records carry their id so the
+// owner can approve/edit/reject the learning inline (C2); entities have none.
+type Item = { txt: string; meta: string; policyId?: string; proposed?: boolean };
 
 function policyItem(p: PolicyRow): Item {
   return {
     txt: p.statement,
     meta: p.status === "APPROVED" ? `approved${p.validFrom ? ` ${p.validFrom.slice(0, 10)}` : ""}` : "proposed",
+    policyId: p.id,
+    proposed: p.status === "PROPOSED",
   };
+}
+
+// The inline Approve / Edit / Reject controls for a PROPOSED learning change,
+// wired to decidePolicy (CONFIRM / EDIT / REJECT) over the same path the agent
+// uses (M9). Approving an edited statement sends EDIT with editedStatement.
+function LearningActions({ item, onChanged, onError }: { item: Item; onChanged: () => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(item.txt);
+  const edited = editing && text.trim() !== item.txt.trim() && text.trim().length > 0;
+
+  async function decide(decision: "CONFIRM" | "EDIT" | "REJECT") {
+    if (!item.policyId) return;
+    setBusy(true);
+    try {
+      await decidePolicy(
+        { id: item.policyId },
+        decision === "EDIT" ? { decision, editedStatement: text.trim() } : { decision },
+      );
+      onChanged();
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Could not record that decision. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="bi-actions" data-testid={`learning-${item.policyId}`}>
+      {editing ? (
+        <textarea
+          className="bi-edit"
+          value={text}
+          rows={2}
+          aria-label="Edit the learned statement"
+          data-testid={`learning-edit-${item.policyId}`}
+          onChange={(e) => setText(e.target.value)}
+        />
+      ) : null}
+      <div className="bi-btns">
+        <button
+          className="btn btn-ghost"
+          disabled={busy}
+          data-testid={`learning-reject-${item.policyId}`}
+          onClick={() => void decide("REJECT")}
+          type="button"
+        >
+          Reject
+        </button>
+        <button
+          className="btn btn-secondary"
+          disabled={busy}
+          data-testid={`learning-edit-toggle-${item.policyId}`}
+          onClick={() => setEditing((v) => !v)}
+          type="button"
+        >
+          <Icon name="edit" size={13} />
+          {editing ? "Done" : "Edit"}
+        </button>
+        <button
+          className="btn btn-primary"
+          disabled={busy}
+          data-testid={`learning-approve-${item.policyId}`}
+          onClick={() => void decide(edited ? "EDIT" : "CONFIRM")}
+          type="button"
+        >
+          {edited ? "Save and approve" : "Approve"}
+        </button>
+      </div>
+    </div>
+  );
 }
 
 function KnowledgeBank() {
   const entities = useAsync((signal) => listBrainEntities({ signal }), []);
   const policies = useAsync((signal) => listPolicies({ status: "all" }, { signal }), []);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = () => {
+    policies.reload();
+    setError(null);
+  };
 
   const policyRows = policies.data?.policies ?? [];
   const voice = policyRows.filter((p) => p.procedureKey.startsWith("voice")).map(policyItem);
@@ -66,12 +148,21 @@ function KnowledgeBank() {
         </p>
       </div>
 
+      {error ? (
+        <div className="pending" role="alert" data-testid="learning-error" style={{ marginBottom: 14 }}>
+          <span className="txt">{error}</span>
+          <button className="btn btn-ghost" onClick={() => setError(null)} type="button">
+            Dismiss
+          </button>
+        </div>
+      ) : null}
+
       {pending.length > 0 ? (
-        <div className="pending">
+        <div className="pending" data-testid="learning-pending-banner">
           <Icon name="spark" size={18} style={{ color: "#a8780f", flex: "none" }} />
           <div className="txt">
             <b>Pending:</b> {pending.length} learning {pending.length === 1 ? "change is" : "changes are"} waiting
-            for your approval.
+            for your approval. Review and approve them below.
           </div>
         </div>
       ) : null}
@@ -96,10 +187,13 @@ function KnowledgeBank() {
                 </div>
               ) : (
                 c.items.map((it, k) => (
-                  <div className="brain-item" key={k}>
+                  <div className={`brain-item${it.proposed ? " proposed" : ""}`} key={it.policyId ?? k}>
                     <div className="txt">
                       {it.txt}
                       <small>{it.meta}</small>
+                      {it.proposed && it.policyId ? (
+                        <LearningActions item={it} onChanged={reload} onError={setError} />
+                      ) : null}
                     </div>
                   </div>
                 ))
