@@ -420,8 +420,8 @@ export async function exchangeIntercomCode({
     return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
   }
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Intercom token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    await response.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Intercom token endpoint returned HTTP ${response.status}`, statusHint: 502 });
   }
 
   let parsed: z.infer<typeof IntercomTokenResponseSchema>;
@@ -454,8 +454,8 @@ export async function exchangeIntercomCode({
     return err({ code: "OAUTH_PROFILE_FAILED", message: cause instanceof Error ? cause.message : "Intercom /me fetch failed", statusHint: 502 });
   }
   if (!meResponse.ok) {
-    const text = await meResponse.text().catch(() => "");
-    return err({ code: "OAUTH_PROFILE_FAILED", message: `Intercom /me returned ${meResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    await meResponse.text().catch(() => "");
+    return err({ code: "OAUTH_PROFILE_FAILED", message: `Intercom /me returned HTTP ${meResponse.status}`, statusHint: 502 });
   }
 
   let me: z.infer<typeof IntercomMeResponseSchema>;

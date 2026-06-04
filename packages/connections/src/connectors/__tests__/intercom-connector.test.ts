@@ -3,8 +3,10 @@
 // harness proves synthesize-and-discard actually discarded them from returned LakeRecords.
 
 import { ok } from "@connectai/result";
+import { describe, expect, it } from "vitest";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { IntercomConnector, type IntercomClient } from "../intercom-connector.js";
+import { createIntercomTransport } from "../intercom/transport.js";
 
 const CONVERSATION_ID = "503";
 const UPDATED_AT = "2026-06-03T17:30:00.000Z";
@@ -85,4 +87,67 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+function intercomJson(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+describe("createIntercomTransport", () => {
+  it("resumes a capped page without skipping conversations with the same updated_at second", async () => {
+    const updatedAt = 1_780_000_000;
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      if (url.includes("/conversations/search")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as {
+          pagination?: { starting_after?: string };
+        };
+        if (body.pagination?.starting_after === "cursor-after-first") {
+          return intercomJson({
+            conversations: [{ id: "conversation-second" }],
+            pages: { next: null },
+          });
+        }
+        return intercomJson({
+          conversations: [{ id: "conversation-first" }],
+          pages: { next: { starting_after: "cursor-after-first" } },
+        });
+      }
+      if (url.includes("/conversations/conversation-first")) {
+        return intercomJson({
+          id: "conversation-first",
+          updated_at: updatedAt,
+          state: "open",
+          source: { body: "First body", author: { id: "contact-1" } },
+          conversation_parts: { conversation_parts: [] },
+        });
+      }
+      if (url.includes("/conversations/conversation-second")) {
+        return intercomJson({
+          id: "conversation-second",
+          updated_at: updatedAt,
+          state: "open",
+          source: { body: "Second body", author: { id: "contact-2" } },
+          conversation_parts: { conversation_parts: [] },
+        });
+      }
+      return intercomJson({ app: { id_code: "app" } });
+    }) as unknown as typeof fetch;
+
+    const client = createIntercomTransport({ token: "token", fetcher });
+    const first = await client.listConversations({ window: { limit: 1 } });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.data.items.map((item) => item.externalId)).toEqual(["conversation-first"]);
+    expect(first.data.nextCursor).toContain("cursor-after-first");
+
+    const second = await client.listConversations({
+      window: { sinceCursor: first.data.nextCursor, limit: 1 },
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.data.items.map((item) => item.externalId)).toEqual(["conversation-second"]);
+  });
 });

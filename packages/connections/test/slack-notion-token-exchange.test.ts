@@ -161,4 +161,48 @@ describe("exchangeIntercomCode", () => {
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe("OAUTH_PROFILE_RESPONSE_MALFORMED");
   });
+
+  it("redacts token endpoint error bodies", async () => {
+    const fetcher = (async () =>
+      jsonResponse(
+        {
+          error: "invalid_grant",
+          email: "dana@acme.example",
+          token: "intercom-secret-token",
+        },
+        400,
+      )) as unknown as typeof fetch;
+
+    const r = await exchangeIntercomCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Intercom token endpoint returned HTTP 400");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("intercom-secret-token");
+    }
+  });
+
+  it("redacts profile endpoint error bodies", async () => {
+    const fetcher = (async (url: string) => {
+      if (url.endsWith("/auth/eagle/token")) {
+        return jsonResponse({ access_token: "intercom-token" });
+      }
+      return jsonResponse(
+        {
+          error: "profile_failed",
+          email: "admin@acme.example",
+          token: "intercom-profile-token",
+        },
+        500,
+      );
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeIntercomCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Intercom /me returned HTTP 500");
+      expect(r.error.message).not.toContain("admin@acme.example");
+      expect(r.error.message).not.toContain("intercom-profile-token");
+    }
+  });
 });

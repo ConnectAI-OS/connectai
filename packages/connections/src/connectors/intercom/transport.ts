@@ -31,11 +31,17 @@ export interface IntercomTransportOptions {
   intercomVersion?: string;
 }
 
+type IntercomCursor = {
+  lowerBound?: string;
+  pageCursor?: string;
+  watermark?: string;
+};
+
 function toUnixSeconds(value: Date): number {
   return Math.floor(value.getTime() / 1000);
 }
 
-function parseCursor(value: string | undefined): Date | undefined {
+function parseDateCursor(value: string | undefined): Date | undefined {
   if (!value) return undefined;
   const asNumber = Number(value);
   if (Number.isFinite(asNumber) && asNumber > 0) {
@@ -43,6 +49,44 @@ function parseCursor(value: string | undefined): Date | undefined {
   }
   const asDate = new Date(value);
   return Number.isNaN(asDate.getTime()) ? undefined : asDate;
+}
+
+function parseCursor(value: string | undefined): {
+  lowerBound?: Date;
+  pageCursor?: string;
+  watermark?: Date;
+} {
+  if (!value) return {};
+  try {
+    const parsed = JSON.parse(value) as IntercomCursor;
+    const lowerBound = parseDateCursor(parsed.lowerBound);
+    const watermark = parseDateCursor(parsed.watermark);
+    return {
+      ...(lowerBound ? { lowerBound } : {}),
+      ...(typeof parsed.pageCursor === "string" && parsed.pageCursor
+        ? { pageCursor: parsed.pageCursor }
+        : {}),
+      ...(watermark ? { watermark } : {}),
+    };
+  } catch {
+    const legacy = parseDateCursor(value);
+    return legacy ? { lowerBound: legacy, watermark: legacy } : {};
+  }
+}
+
+function serializeCursor(args: {
+  lowerBound?: Date;
+  pageCursor?: string;
+  watermark?: Date;
+}): string | undefined {
+  if (args.pageCursor) {
+    return JSON.stringify({
+      ...(args.lowerBound ? { lowerBound: args.lowerBound.toISOString() } : {}),
+      pageCursor: args.pageCursor,
+      ...(args.watermark ? { watermark: args.watermark.toISOString() } : {}),
+    });
+  }
+  return args.watermark?.toISOString();
 }
 
 function unixToDate(value: unknown): Date | null {
@@ -263,13 +307,14 @@ export function createIntercomTransport(args: {
     }: {
       window?: ReadWindow;
     }): Promise<AppResult<{ items: IntercomConversation[]; nextCursor?: string }>> {
-      const lowerBound = parseCursor(window?.sinceCursor) ?? window?.after;
+      const parsedCursor = parseCursor(window?.sinceCursor);
+      const lowerBound = parsedCursor.lowerBound ?? window?.after;
       const upperBound = window?.before;
       const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
       const perPage = cap ? Math.min(PAGE_SIZE, cap) : PAGE_SIZE;
       const items: IntercomConversation[] = [];
-      let pageCursor: string | undefined;
-      let watermark = lowerBound;
+      let pageCursor = parsedCursor.pageCursor;
+      let watermark = parsedCursor.watermark ?? lowerBound;
 
       for (;;) {
         const res = await call(
@@ -287,6 +332,12 @@ export function createIntercomTransport(args: {
 
         const body = asObject(res.data);
         const conversations = asArray(body["conversations"]);
+        const nextObject = asObject(asObject(body["pages"])["next"]);
+        const next =
+          typeof nextObject["starting_after"] === "string"
+            ? nextObject["starting_after"]
+            : undefined;
+
         for (const summaryValue of conversations) {
           const summary = asObject(summaryValue);
           const id = typeof summary["id"] === "string" ? summary["id"] : "";
@@ -301,25 +352,28 @@ export function createIntercomTransport(args: {
             watermark = full.data.occurredAt;
           }
           if (cap && items.length >= cap) {
+            const nextCursor = serializeCursor({
+              ...(lowerBound ? { lowerBound } : {}),
+              ...(next ? { pageCursor: next } : {}),
+              ...(watermark ? { watermark } : {}),
+            });
             return ok({
               items,
-              ...(watermark ? { nextCursor: watermark.toISOString() } : {}),
+              ...(nextCursor ? { nextCursor } : {}),
             });
           }
         }
 
-        const nextObject = asObject(asObject(body["pages"])["next"]);
-        const next =
-          typeof nextObject["starting_after"] === "string"
-            ? nextObject["starting_after"]
-            : undefined;
         if (!next) break;
         pageCursor = next;
       }
 
+      const nextCursor = serializeCursor({
+        ...(watermark ? { watermark } : {}),
+      });
       return ok({
         items,
-        ...(watermark ? { nextCursor: watermark.toISOString() } : {}),
+        ...(nextCursor ? { nextCursor } : {}),
       });
     },
   };
