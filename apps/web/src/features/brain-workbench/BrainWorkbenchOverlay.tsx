@@ -18,6 +18,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ApiError } from "@/services/api";
+import { providerLabel } from "@/hooks/useFreshness";
 import { answerQuestion } from "@/services/generated/api-client";
 import type { QueryAnswer } from "@/services/generated/api-types";
 
@@ -52,6 +53,10 @@ export default function BrainWorkbenchOverlay({
   // Monotonic request id: a newer ask supersedes an in-flight one so a stale
   // resolution never clobbers the current answer.
   const reqIdRef = useRef(0);
+  // The prompt currently in flight: dedupes a same-prompt double-fire (e.g. two
+  // Enter presses before `isThinking` disables the composer) without blocking a
+  // different prompt from superseding.
+  const inFlightPromptRef = useRef("");
 
   const [query, setQuery] = useState("");
   const [isThinking, setIsThinking] = useState(false);
@@ -61,8 +66,12 @@ export default function BrainWorkbenchOverlay({
   async function submitPrompt(prompt: string) {
     const trimmedPrompt = prompt.trim();
     if (!trimmedPrompt) return;
+    // Drop a duplicate fire of the prompt already in flight; a different prompt
+    // still proceeds and supersedes via the reqId below.
+    if (inFlightPromptRef.current === trimmedPrompt) return;
 
     const reqId = ++reqIdRef.current;
+    inFlightPromptRef.current = trimmedPrompt;
     setQuery(trimmedPrompt);
     setError(null);
     setAnswer(null);
@@ -81,7 +90,10 @@ export default function BrainWorkbenchOverlay({
           : "Something went wrong answering that. Please try again.",
       );
     } finally {
-      if (reqIdRef.current === reqId) setIsThinking(false);
+      if (reqIdRef.current === reqId) {
+        setIsThinking(false);
+        inFlightPromptRef.current = "";
+      }
     }
   }
 
@@ -112,6 +124,7 @@ export default function BrainWorkbenchOverlay({
     if (!isOpen) {
       // Supersede any in-flight ask and reset transient state on close.
       reqIdRef.current += 1;
+      inFlightPromptRef.current = "";
       handledPromptRef.current = "";
       setIsThinking(false);
       setAnswer(null);
@@ -178,6 +191,13 @@ export default function BrainWorkbenchOverlay({
   if (!isOpen) return null;
 
   const showAnswer = answer !== null && !isThinking;
+  // REQ-S2: a contributing stale source is flagged in the header (never present
+  // stale as current), whether the answer grounded or declined, mirroring
+  // AnswerView's stale chip.
+  const staleSources = answer
+    ? answer.freshness.perSource.filter((source) => source.stale || source.actionRequired)
+    : [];
+  const hasStale = staleSources.length > 0;
 
   return (
     <div className="brain-workbench-overlay" role="presentation">
@@ -208,7 +228,9 @@ export default function BrainWorkbenchOverlay({
         <div className="brain-workbench-body">
           <main className="brain-workbench-main">
             <div className="brain-workbench-status-row">
-              <span className={`brain-workbench-pill${showAnswer && !answer?.declined ? " is-good" : ""}`}>
+              <span
+                className={`brain-workbench-pill${showAnswer && !answer?.declined && !hasStale ? " is-good" : ""}`}
+              >
                 {isThinking
                   ? "Checking sources"
                   : answer?.declined
@@ -221,6 +243,11 @@ export default function BrainWorkbenchOverlay({
                 <>
                   <span className="brain-workbench-pill">Freshness: {answer.freshness.label}</span>
                   <span className="brain-workbench-pill">{coverageLabel(answer)}</span>
+                  {hasStale ? (
+                    <span className="brain-workbench-pill is-stale" data-testid="wb-stale-flag">
+                      Stale: {staleSources.map((source) => providerLabel(source.provider)).join(", ")}
+                    </span>
+                  ) : null}
                 </>
               ) : null}
             </div>

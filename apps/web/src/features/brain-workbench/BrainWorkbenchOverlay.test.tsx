@@ -135,6 +135,59 @@ describe("BrainWorkbenchOverlay", () => {
     expect(screen.getByTestId("wb-reconnect")).toHaveAttribute("href", "/connections");
   });
 
+  it("flags a contributing stale source in the header on a grounded answer (REQ-S2)", async () => {
+    const stale: QueryAnswer = { ...grounded(), freshness: freshness(true) };
+    mockedAnswer.mockResolvedValue(stale);
+    renderWithProviders(
+      <BrainWorkbenchOverlay initialPrompt="draws on a stale source" isOpen onClose={() => {}} />,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("answer-grounded")).toBeInTheDocument());
+    // The stale signal is in the header, not buried in the rail.
+    expect(screen.getByTestId("wb-stale-flag")).toHaveTextContent(/Stale: Gmail/);
+  });
+
+  it("supersedes an in-flight ask so a stale resolution never clobbers the newer answer", async () => {
+    // Two overlapping requests with controlled resolution order: the FIRST
+    // resolves AFTER the second. The reqId guard must keep the second result.
+    let resolveFirst: (a: QueryAnswer) => void = () => {};
+    let resolveSecond: (a: QueryAnswer) => void = () => {};
+    const first = new Promise<QueryAnswer>((r) => {
+      resolveFirst = r;
+    });
+    const second = new Promise<QueryAnswer>((r) => {
+      resolveSecond = r;
+    });
+    mockedAnswer.mockReturnValueOnce(first).mockReturnValueOnce(second);
+
+    const { rerender } = render(
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <BrainWorkbenchOverlay initialPrompt="first prompt" isOpen onClose={() => {}} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    // Second ask supersedes the first (different prompt, same mounted overlay).
+    rerender(
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <BrainWorkbenchOverlay initialPrompt="second prompt" isOpen onClose={() => {}} />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    expect(mockedAnswer).toHaveBeenCalledTimes(2);
+
+    const firstAnswer: QueryAnswer = { ...grounded(), answer: "STALE first answer." };
+    const secondAnswer: QueryAnswer = { ...grounded(), answer: "Current second answer." };
+    // Resolve out of order: the superseded first lands last.
+    resolveSecond(secondAnswer);
+    await waitFor(() => expect(screen.getByText("Current second answer.")).toBeInTheDocument());
+    resolveFirst(firstAnswer);
+    // The stale first resolution must NOT overwrite the second.
+    await waitFor(() => expect(screen.getByText("Current second answer.")).toBeInTheDocument());
+    expect(screen.queryByText("STALE first answer.")).not.toBeInTheDocument();
+  });
+
   it("does not re-ask when re-rendered with the same initial prompt", async () => {
     mockedAnswer.mockResolvedValue(grounded());
     // Rerender within the SAME provider wrapper so the overlay stays mounted
