@@ -37,6 +37,7 @@ import {
   exchangeGoogleCode,
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeQuickBooksOnlineCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -55,7 +56,7 @@ import { publicBase, webBase } from "../request-origin.js";
 import { brainConnectorKeyForProvider } from "../../../application/services/connections/health-check.js";
 
 type ProviderParams = { provider: string };
-type CallbackQuery = { code?: string; state?: string };
+type CallbackQuery = { code?: string; state?: string; realmId?: string };
 
 type CallbackStatus = "success" | "error" | "state_mismatch" | "unsupported";
 
@@ -90,7 +91,11 @@ function providerShape(
 // rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
 // path is testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  credentialType:
+    | "GMAIL_OAUTH"
+    | "SLACK_OAUTH"
+    | "NOTION_OAUTH"
+    | "QUICKBOOKS_ONLINE_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -108,6 +113,7 @@ async function resolveGrant(
   provider: OAuthProvider,
   code: string,
   redirectUri: string,
+  realmId?: string,
 ): Promise<AppResult<OAuthGrant>> {
   if (provider === "slack") {
     const t = await exchangeSlackCode({ code, redirectUri });
@@ -145,6 +151,28 @@ async function resolveGrant(
       accountUrl: "https://www.notion.so",
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
+    });
+  }
+  if (provider === "quickbooks-online") {
+    const t = await exchangeQuickBooksOnlineCode({ code, redirectUri, realmId });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "QUICKBOOKS_ONLINE_OAUTH",
+      vaultPayload: {
+        provider: "quickbooks-online",
+        refreshToken: t.data.refreshToken,
+        realmId: t.data.realmId,
+        scopes: t.data.scopes,
+        ...(t.data.xRefreshTokenExpiresAt
+          ? { xRefreshTokenExpiresAt: t.data.xRefreshTokenExpiresAt }
+          : {}),
+      },
+      externalProvider: "QUICKBOOKS_ONLINE",
+      kind: "QUICKBOOKS_ONLINE_COMPANY",
+      externalAccountId: t.data.realmId,
+      accountUrl: "https://app.qbo.intuit.com",
+      displayName: `QuickBooks Online - ${t.data.realmId}`,
+      scopes: t.data.scopes,
     });
   }
   // Google (gmail / google-calendar): the existing id_token-email path.
@@ -257,7 +285,7 @@ export function registerOAuthCallbackRoute(
       const returnTo = safeReturnTo(decoded.returnTo);
       const redirectUri = `${apiBase}/oauth/${provider}/callback`;
 
-      const grantResult = await resolveGrant(provider, code, redirectUri);
+      const grantResult = await resolveGrant(provider, code, redirectUri, request.query.realmId);
       if (!grantResult.ok) {
         // Log the error code/message, never the token.
         request.log.error(

@@ -12,7 +12,12 @@
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider =
+  | "gmail"
+  | "google-calendar"
+  | "slack"
+  | "notion"
+  | "quickbooks-online";
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
@@ -130,6 +135,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
     // Notion authorize requires response_type=code and owner=user.
     authorizationParams: { response_type: "code", owner: "user" },
+  },
+  "quickbooks-online": {
+    provider: "quickbooks-online",
+    authorizationUrl: "https://appcenter.intuit.com/connect/oauth2",
+    tokenUrl: "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
+    profileUrl: "https://quickbooks.api.intuit.com/v3/company",
+    sendUrl: "https://quickbooks.api.intuit.com/v3/company",
+    scopes: ["com.intuit.quickbooks.accounting"],
+    clientIdEnv: "INTUIT_CLIENT_ID",
+    clientSecretEnv: "INTUIT_CLIENT_SECRET",
+    authorizationUrlEnv: "QUICKBOOKS_ONLINE_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "QUICKBOOKS_ONLINE_OAUTH_TOKEN_URL",
+    profileUrlEnv: "QUICKBOOKS_ONLINE_API_URL",
+    authorizationParams: { response_type: "code" },
   },
 };
 

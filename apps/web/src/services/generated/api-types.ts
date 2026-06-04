@@ -13,11 +13,11 @@ export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" 
 
 export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous"; };
 
-export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale"; }[]; };
+export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "QUICKBOOKS_ONLINE"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale"; }[]; };
 
 export type ConnectGranola = { "provider": "GRANOLA"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 
-export type Disconnect = { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION"; "status": "NOT_CONNECTED"; "credentialDropped": boolean; "tokenRevoked": boolean; "brainKept": boolean; };
+export type Disconnect = { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "QUICKBOOKS_ONLINE"; "status": "NOT_CONNECTED"; "credentialDropped": boolean; "tokenRevoked": boolean; "brainKept": boolean; };
 
 export type Insights = { "insights": { "id": string; "insightType": string; "observation": string; "rationale": string; "confidence": number; "breadcrumb"?: unknown; "relatedEntityId": string | null; "createdAt": string; "dismissedAt": string | null; "actionable": boolean; "hasPendingProposal": boolean; }[]; };
 

@@ -17,6 +17,7 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 
@@ -91,6 +92,15 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "QUICKBOOKS_ONLINE": {
+      const built = await buildQuickBooksOnlineConnector(base);
+      if (!built.ok) return built;
+      return ok({
+        connectorId: "quickbooks-online",
+        readKind: "payment",
+        connector: built.data.quickbooksOnline,
+      });
     }
     default:
       return err({

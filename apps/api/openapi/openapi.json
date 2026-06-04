@@ -269,7 +269,8 @@
                     "GOOGLE_CALENDAR",
                     "GRANOLA",
                     "SLACK",
-                    "NOTION"
+                    "NOTION",
+                    "QUICKBOOKS_ONLINE"
                   ]
                 },
                 "status": {
@@ -348,7 +349,8 @@
               "GOOGLE_CALENDAR",
               "GRANOLA",
               "SLACK",
-              "NOTION"
+              "NOTION",
+              "QUICKBOOKS_ONLINE"
             ]
           },
           "status": {
@@ -1452,7 +1454,8 @@
                 "GOOGLE_CALENDAR",
                 "GRANOLA",
                 "SLACK",
-                "NOTION"
+                "NOTION",
+                "QUICKBOOKS_ONLINE"
               ]
             },
             "required": true,

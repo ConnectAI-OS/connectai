@@ -43,6 +43,7 @@ export interface FreshnessState {
 export function providerLabel(provider: string): string {
   if (provider === "GMAIL") return "Gmail";
   if (provider === "GOOGLE_CALENDAR") return "Google Calendar";
+  if (provider === "QUICKBOOKS_ONLINE") return "QuickBooks Online";
   return provider;
 }
 

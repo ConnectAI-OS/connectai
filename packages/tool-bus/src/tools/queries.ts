@@ -18,7 +18,13 @@ import { z } from "zod";
 import { defineTool, type ToolMetadata, type ToolView } from "../registry.js";
 import { stubQueryExecute } from "./common.js";
 
-const SOURCE_TYPE = z.enum(["GMAIL", "CALENDAR", "SLACK", "GRANOLA"]);
+const SOURCE_TYPE = z.enum([
+  "GMAIL",
+  "CALENDAR",
+  "SLACK",
+  "GRANOLA",
+  "QUICKBOOKS_ONLINE",
+]);
 const ENTITY_TYPE = z.enum(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
 
 /** Every read tool records a QUERY verb with no external mutation. */
