@@ -153,11 +153,11 @@ function KnowledgeBank() {
   };
 
   const policyRows = policies.data?.policies ?? [];
-  const voice = policyRows.filter((p) => p.procedureKey.startsWith("voice")).map(policyItem);
-  const playbooks = policyRows.filter((p) => p.procedureKey.startsWith("playbook")).map(policyItem);
-  const rules = policyRows
-    .filter((p) => !p.procedureKey.startsWith("voice") && !p.procedureKey.startsWith("playbook"))
-    .map(policyItem);
+  // B3: group by the first-class category (the API derives it from the key for
+  // pre-B3 rows, so it is always present) instead of parsing procedureKey prefixes.
+  const voice = policyRows.filter((p) => p.category === "VOICE").map(policyItem);
+  const playbooks = policyRows.filter((p) => p.category === "PLAYBOOK").map(policyItem);
+  const rules = policyRows.filter((p) => p.category === "POLICY").map(policyItem);
   const entityItems: Item[] = (entities.data?.entities ?? []).map((e) => ({ txt: e.label, meta: e.kind }));
   const pending = policyRows.filter((p) => p.status === "PROPOSED");
 

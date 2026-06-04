@@ -9,7 +9,7 @@
 // permalink, the allowed re-fetch handle), an optional resolved entity id + summary id, and the
 // dedupe key. No raw field is read or returned.
 
-import type { PrismaClient } from "@connectai/database";
+import type { InsightPillar, PrismaClient } from "@connectai/database";
 import type { InsightThresholds } from "../thresholds.js";
 
 /** The breadcrumb every durable brain row carries (database.md section 3). */
@@ -56,5 +56,12 @@ export interface DetectorFinding {
 /** A detector: a stable insightType + a workspace-scoped read that returns 0..N findings. */
 export interface InsightDetector {
   readonly insightType: string;
+  /**
+   * B1: the business pillar every finding from this detector belongs to. The
+   * detector is the authority on what kind of signal it surfaces, so the pillar
+   * is a per-detector constant (deterministic, no LLM); the pass stamps it on the
+   * Insight row.
+   */
+  readonly pillar: InsightPillar;
   detect(ctx: DetectorContext): Promise<DetectorFinding[]>;
 }

@@ -29,6 +29,7 @@ import type {
   BrainPersistSinks,
   EpisodeToPersist,
 } from "./ingest-gmail.js";
+import { categoryFromKey } from "../../brain/procedure-category.js";
 import { withEpisodeRawBuffer, type EpisodeRawStore } from "./episode-raw.js";
 import { supersedeFact, type SupersedeFactEffects } from "./fact-supersession.js";
 import {
@@ -427,6 +428,8 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
                 procedureKey: ins.procedureKey,
                 title: ins.title,
                 statement: ins.statement,
+                // B3: stamp the knowledge-bank category, derived from the key.
+                category: categoryFromKey(ins.procedureKey),
                 status: BrainStatus[ins.status],
                 isCurrent: ins.isCurrent,
                 validFrom: ins.validFrom,

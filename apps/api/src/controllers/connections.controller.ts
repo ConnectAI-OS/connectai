@@ -52,10 +52,24 @@ export function createConnectionsController(prisma: PrismaClient) {
       const brainConnections = await prisma.connection.findMany({
         where: { workspaceId: req.workspaceId },
         select: {
+          id: true,
           lastSyncAt: true,
           connectorType: { select: { key: true } },
         },
       });
+
+      // B2: the episodes-ingested ("threads scanned") count per connection,
+      // derived (no new column). Episode.connectionId references the brain
+      // Connection; we group by it, then fold into the per-provider total below.
+      // A count of synthesized episode units, never raw content (privacy-safe).
+      const episodeCounts = await prisma.episode.groupBy({
+        by: ["connectionId"],
+        where: { workspaceId: req.workspaceId },
+        _count: { _all: true },
+      });
+      const countByConnectionId = new Map(
+        episodeCounts.map((g) => [g.connectionId, g._count._all]),
+      );
 
       // Map an OAuth provider enum to the brain connector key substring. FIX-5:
       // an EXPLICIT map keyed by the ExternalProvider enum (mirrors the SPA's
@@ -96,6 +110,20 @@ export function createConnectionsController(prisma: PrismaClient) {
         return lastSyncedAt ? "fresh" : "pending";
       };
 
+      // B2: sum the per-connection episode counts into a per-provider total,
+      // mapping the OAuth provider to its brain connector key (same substring map).
+      const episodeCountForProvider = (provider: string): number => {
+        const want = KEY_SUBSTRING_BY_PROVIDER[provider];
+        if (!want) return 0;
+        let total = 0;
+        for (const c of brainConnections) {
+          if (c.connectorType.key.toLowerCase().includes(want)) {
+            total += countByConnectionId.get(c.id) ?? 0;
+          }
+        }
+        return total;
+      };
+
       return {
         ok: true,
         data: {
@@ -106,6 +134,8 @@ export function createConnectionsController(prisma: PrismaClient) {
               status: r.status,
               lastSyncedAt: lastSyncedAt ? lastSyncedAt.toISOString() : null,
               freshness: freshnessOf(r.status, lastSyncedAt),
+              // B2: episodes ingested for this source (the "threads scanned" count).
+              episodeCount: episodeCountForProvider(r.provider),
             };
           }),
         },

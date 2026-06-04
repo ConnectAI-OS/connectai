@@ -22,6 +22,8 @@ const UNANSWERED_EMAIL_CONFIDENCE = 0.9;
 
 export const unansweredEmailDetector: InsightDetector = {
   insightType: UNANSWERED_EMAIL_INSIGHT_TYPE,
+  // B1: an unanswered inbound thread is a reply/relationship signal -> Sales.
+  pillar: "SALES",
 
   async detect(ctx: DetectorContext): Promise<DetectorFinding[]> {
     const { workspaceId, now, config, deps } = ctx;

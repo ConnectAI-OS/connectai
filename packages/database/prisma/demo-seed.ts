@@ -274,7 +274,7 @@ async function seedProposal(): Promise<void> {
 
   await prisma.insight.upsert({
     where: { id: INSIGHT_ID },
-    update: {},
+    update: { pillar: 'OPS' },
     create: {
       id: INSIGHT_ID,
       workspaceId: WORKSPACE_ID,
@@ -282,6 +282,7 @@ async function seedProposal(): Promise<void> {
       rationale: 'Board meetings benefit from a dedicated prep session the day before.',
       confidence: 0.82,
       insightType: 'SCHEDULING_GAP',
+      pillar: 'OPS',
     },
   })
 
@@ -363,16 +364,20 @@ async function seedBrain(): Promise<void> {
     { id: 'prc_policy_apology_pending', procedureKey: 'policy.apology_clause', title: 'Apology length', statement: 'Keep apologies to one clause (learned from a recent edit).', status: BrainStatus.PROPOSED },
     { id: 'prc_playbook_nudge', procedureKey: 'playbook.investor_nudge', title: 'Investor nudge', statement: 'When an investor thread goes quiet for 5 days mid-raise, send a light nudge with one fresh metric.', status: BrainStatus.APPROVED },
   ]
+  // B3: the first-class category, derived from the demo key prefix.
+  const catOf = (key: string): 'VOICE' | 'POLICY' | 'PLAYBOOK' =>
+    key.startsWith('voice') ? 'VOICE' : key.startsWith('playbook') ? 'PLAYBOOK' : 'POLICY'
   for (const p of procedures) {
     await prisma.proceduralRecord.upsert({
       where: { id: p.id },
-      update: { title: p.title, statement: p.statement, status: p.status, isCurrent: true },
+      update: { title: p.title, statement: p.statement, status: p.status, isCurrent: true, category: catOf(p.procedureKey) },
       create: {
         id: p.id,
         workspaceId: WORKSPACE_ID,
         procedureKey: p.procedureKey,
         title: p.title,
         statement: p.statement,
+        category: catOf(p.procedureKey),
         isCurrent: true,
         status: p.status,
         validFrom: VALID_FROM,
@@ -391,6 +396,9 @@ async function seedExtraInsights(): Promise<void> {
     rationale: string
     confidence: number
     insightType: string
+    // B1: the business pillar (real column), so the demo feed shows the badge
+    // variety the handoff does instead of the FE keyword heuristic.
+    pillar: 'SALES' | 'OPS' | 'FINANCE' | 'MARKETING'
     relatedEntityId?: string
   }> = [
     {
@@ -399,6 +407,7 @@ async function seedExtraInsights(): Promise<void> {
       rationale: 'Stalled investor diligence threads slow the round; your standard turnaround is same day during a raise.',
       confidence: 0.86,
       insightType: 'STALLED_THREAD',
+      pillar: 'FINANCE',
       relatedEntityId: 'den_demo_dana',
     },
     {
@@ -407,6 +416,7 @@ async function seedExtraInsights(): Promise<void> {
       rationale: 'Recurring 1:1s that fall off the calendar tend to lapse for weeks.',
       confidence: 0.78,
       insightType: 'SCHEDULING_GAP',
+      pillar: 'OPS',
       relatedEntityId: 'den_demo_maya',
     },
     {
@@ -415,12 +425,13 @@ async function seedExtraInsights(): Promise<void> {
       rationale: 'Low confidence: two of the three are warm intros, where tone matters, worth a glance.',
       confidence: 0.52,
       insightType: 'COLD_LEADS',
+      pillar: 'MARKETING',
     },
   ]
   for (const r of rows) {
     await prisma.insight.upsert({
       where: { id: r.id },
-      update: { dismissedAt: null },
+      update: { dismissedAt: null, pillar: r.pillar },
       create: {
         id: r.id,
         workspaceId: WORKSPACE_ID,
@@ -428,6 +439,7 @@ async function seedExtraInsights(): Promise<void> {
         rationale: r.rationale,
         confidence: r.confidence,
         insightType: r.insightType,
+        pillar: r.pillar,
         relatedEntityId: r.relatedEntityId ?? null,
       },
     })

@@ -34,6 +34,7 @@ const PROPOSED = {
   procedureKey: "voice.apology",
   title: "Apology length",
   statement: "Keep apologies to one clause.",
+  category: "VOICE" as const,
   status: "PROPOSED" as const,
   isCurrent: false,
   validFrom: null,

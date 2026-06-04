@@ -24,6 +24,7 @@ function row(over: Partial<Row>): Row {
     status: "READY",
     lastSyncedAt: "2026-06-01T12:00:00.000Z",
     freshness: "fresh",
+    episodeCount: 0,
     ...over,
   };
 }
