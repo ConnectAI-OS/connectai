@@ -2,7 +2,7 @@
 // declineText output (the same helper AnswerView uses), so a no-grounding decline
 // never falsely says "nothing connected" when a source is connected. No em dashes.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, act } from "@testing-library/react";
 
 import BrainPage from "@/features/brain/BrainPage";
 import type { QueryAnswer } from "@/services/generated/api-types";
@@ -35,10 +35,17 @@ function declinedAnswer(connected: boolean): QueryAnswer {
 }
 
 async function askOnBrain(): Promise<void> {
-  renderWithProviders(<BrainPage />);
+  // act-wrap the initial render (flushes KnowledgeBank's mount fetches) and the
+  // submit (flushes the awaited answerQuestion state update), so no state
+  // transition lands outside act() and the test emits no act() warning.
+  await act(async () => {
+    renderWithProviders(<BrainPage />);
+  });
   fireEvent.click(screen.getByTestId("brain-seg-query"));
   fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "how many emails this year" } });
-  fireEvent.click(screen.getByTestId("brain-ask-submit"));
+  await act(async () => {
+    fireEvent.click(screen.getByTestId("brain-ask-submit"));
+  });
 }
 
 describe("BrainPage decline copy", () => {
