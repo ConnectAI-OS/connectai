@@ -39,6 +39,25 @@ export interface RequestAuth {
   workspaceId: string;
 }
 
+// Why a request was rejected. Logged server-side ONLY (never in the response: the 401 body stays
+// the generic ERROR_MESSAGE.unauthorized so we never leak why a token failed). This is the
+// instrumentation that turns an opaque prod 401 into a diagnosable one:
+//   - no-credential : neither a Bearer header nor an accepted cookie was present.
+//   - verify-failed : the credential did not verify to a uid (bad/expired/wrong-project token, OR
+//                     firebase-admin init threw, e.g. a malformed FIREBASE_SERVICE_ACCOUNT_JSON).
+//                     `detail` carries the underlying error message for the server log.
+//   - uid-invalid   : verification returned a uid that failed UID_PATTERN.
+//   - user-not-found: the uid verified but no User row maps to it (e.g. never provisioned).
+export type AuthFailure =
+  | { reason: "no-credential" }
+  | { reason: "verify-failed"; source: "bearer" | "cookie"; detail: string }
+  | { reason: "uid-invalid" }
+  | { reason: "user-not-found"; uid: string };
+
+type AuthResult =
+  | { ok: true; auth: RequestAuth }
+  | { ok: false; failure: AuthFailure };
+
 declare module "fastify" {
   interface FastifyRequest {
     auth?: RequestAuth;
@@ -77,18 +96,21 @@ function sendUnauthorized(reply: FastifyReply): void {
 async function verifyToUid(
   credential: string,
   source: "bearer" | "cookie",
-): Promise<string | null> {
+): Promise<{ uid: string } | { error: string }> {
   try {
     const auth = getFirebaseAuth();
     const usingEmulator = Boolean(process.env["FIREBASE_AUTH_EMULATOR_HOST"]);
     if (source === "cookie" && !usingEmulator) {
       const decoded = await auth.verifySessionCookie(credential, true);
-      return decoded.uid;
+      return { uid: decoded.uid };
     }
     const decoded = await auth.verifyIdToken(credential);
-    return decoded.uid;
-  } catch {
-    return null; // swallow: never leak why verification failed
+    return { uid: decoded.uid };
+  } catch (cause) {
+    // Swallow the reason out of the RESPONSE (never leak why a token was rejected), but RETURN it
+    // so the hook can log it server-side. This is the line that distinguishes a wrong-project /
+    // expired token from a misconfigured firebase-admin (the init throw lands here too).
+    return { error: cause instanceof Error ? cause.message : String(cause) };
   }
 }
 
@@ -109,28 +131,36 @@ async function verifyToUid(
  * one cookie-only path (the GET /oauth/:provider/authorize navigation) is a GET and stays
  * cookie-allowed. `isMutating` is passed in from the hook (the request method).
  */
-async function resolveAuth(
+export async function resolveAuth(
   prisma: PrismaClient,
   authorization: string | undefined,
   sessionCookie: string | undefined,
   isMutating: boolean,
-): Promise<RequestAuth | null> {
+): Promise<AuthResult> {
   const bearer = extractBearerToken(authorization);
   // sec-2: on a mutating method the cookie is NOT an accepted credential; only a
   // Bearer token authenticates. A cookie-only mutating request is rejected (401).
   const credential = bearer ?? (isMutating ? null : sessionCookie || null);
-  if (!credential) return null;
+  if (!credential) return { ok: false, failure: { reason: "no-credential" } };
 
-  const uid = await verifyToUid(credential, bearer ? "bearer" : "cookie");
-  if (!uid || !UID_PATTERN.test(uid)) return null;
+  const source = bearer ? "bearer" : "cookie";
+  const verified = await verifyToUid(credential, source);
+  if ("error" in verified) {
+    return { ok: false, failure: { reason: "verify-failed", source, detail: verified.error } };
+  }
+  if (!UID_PATTERN.test(verified.uid)) {
+    return { ok: false, failure: { reason: "uid-invalid" } };
+  }
 
   const user = await prisma.user.findUnique({
-    where: { authSubjectId: uid },
+    where: { authSubjectId: verified.uid },
     select: { id: true, workspaceId: true },
   });
-  if (!user) return null;
+  if (!user) {
+    return { ok: false, failure: { reason: "user-not-found", uid: verified.uid } };
+  }
 
-  return { userId: user.id, workspaceId: user.workspaceId };
+  return { ok: true, auth: { userId: user.id, workspaceId: user.workspaceId } };
 }
 
 /**
@@ -165,21 +195,34 @@ export function createAuthHook(prisma: PrismaClient) {
       request.cookies?.["__session"],
       isMutating,
     )
-      .then((auth) => {
-        if (!auth) {
+      .then((result) => {
+        if (!result.ok) {
+          // Server-side ONLY: log WHY so an opaque prod 401 becomes diagnosable (a wrong-project /
+          // expired token vs a misconfigured firebase-admin vs an unprovisioned user all read the
+          // same to the client). The response stays the generic 401; the reason never leaves the
+          // server log. warn (not error): a rejected request is an expected, non-paging event.
+          request.log.warn(
+            { authFailure: result.failure, method: request.method, url: request.url },
+            "auth rejected",
+          );
           sendUnauthorized(reply);
           // Do not call done(): the reply is sent, the request short-circuits.
           return;
         }
-        request.auth = auth;
+        request.auth = result.auth;
         // Wrap the rest of the request lifecycle in the tenant context so every downstream
         // Prisma call sees the active workspace (ALS propagates across the awaited handler).
-        runWithWorkspace(auth.workspaceId, () => {
+        runWithWorkspace(result.auth.workspaceId, () => {
           done();
         });
       })
-      .catch(() => {
-        // Defensive: any unexpected error in resolution is a generic 401, never a leak.
+      .catch((cause) => {
+        // Defensive: any unexpected error in resolution is a generic 401, never a leak. Log the
+        // cause server-side so an unexpected throw is not silently invisible.
+        request.log.error(
+          { err: cause, method: request.method, url: request.url },
+          "auth resolution threw",
+        );
         sendUnauthorized(reply);
       });
   };
