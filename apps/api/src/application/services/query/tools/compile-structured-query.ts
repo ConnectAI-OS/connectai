@@ -389,7 +389,15 @@ export function compileStructuredQuery(
           return err(`'in' filter elements must be strings or numbers`);
         }
         params.push(f.value);
-        whereParts.push(`${quoteIdent(col)} = ANY($${params.length})`);
+        // A DATE column needs the array bound as timestamptz[] (else Postgres
+        // gets a text[] param and throws `operator does not exist: timestamptz
+        // = text`). Non-date columns stay `= ANY($n)` (text[] = text). The cast
+        // lives in SQL only; the string-array param is pushed unchanged, exactly
+        // like the scalar path's `placeholder` cast.
+        const arrayPlaceholder = isDateColumn(source, col)
+          ? `$${params.length}::timestamptz[]`
+          : `$${params.length}`;
+        whereParts.push(`${quoteIdent(col)} = ANY(${arrayPlaceholder})`);
         continue;
       }
       if (!Object.prototype.hasOwnProperty.call(SCALAR_OP_SQL, f.op)) {

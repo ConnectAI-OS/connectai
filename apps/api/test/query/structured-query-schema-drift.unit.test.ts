@@ -72,4 +72,58 @@ describe("structured_query schema drift (apps/api <-> tool-bus stub)", () => {
     };
     expect(apiObject.safeParse(spec).success).toBe(false);
   });
+
+  // Body-drift guards: these would FAIL if a cap / enum / default silently
+  // drifted from the tool-bus stub contract, beyond the top-level key-set check.
+  // (Byte-identity of the stub schema is convention-held: the tool-bus barrel
+  // does not export its stub, so we assert the apps/api schema directly.)
+
+  it("a filters array of length 10 parses but length 11 fails (.max(10) cap)", () => {
+    const oneFilter = { field: "provider", op: "eq", value: "GMAIL" };
+    const ten = {
+      source: "episodes",
+      aggregate: { fn: "count" },
+      filters: Array.from({ length: 10 }, () => ({ ...oneFilter })),
+    };
+    const eleven = {
+      source: "episodes",
+      aggregate: { fn: "count" },
+      filters: Array.from({ length: 11 }, () => ({ ...oneFilter })),
+    };
+    expect(apiObject.safeParse(ten).success).toBe(true);
+    expect(apiObject.safeParse(eleven).success).toBe(false);
+  });
+
+  it("an invalid op enum value fails to parse", () => {
+    const spec = {
+      source: "episodes",
+      aggregate: { fn: "count" },
+      filters: [{ field: "provider", op: "like", value: "GMAIL" }],
+    };
+    expect(apiObject.safeParse(spec).success).toBe(false);
+  });
+
+  it("an omitted limit yields the default 100", () => {
+    const parsed = apiObject.safeParse({
+      source: "episodes",
+      aggregate: { fn: "count" },
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.limit).toBe(100);
+    }
+  });
+
+  it("an orderBy with no dir yields the default 'desc'", () => {
+    const parsed = apiObject.safeParse({
+      source: "participants",
+      groupBy: ["participantEntityId"],
+      aggregate: { fn: "count" },
+      orderBy: [{ key: "agg" }],
+    });
+    expect(parsed.success).toBe(true);
+    if (parsed.success) {
+      expect(parsed.data.orderBy?.[0]?.dir).toBe("desc");
+    }
+  });
 });
