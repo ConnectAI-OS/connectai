@@ -108,3 +108,40 @@ export function buildParticipantRefs(
     .map((entry) => entry.ref)
     .sort((a, b) => (a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0));
 }
+
+// Decompose a calendar event's organizer + attendees into per-person activity-graph edges. Pure,
+// transport-free, and privacy-preserving (mirrors buildParticipantRefs): each raw identifier is
+// hashed to an opaque handle (hashParticipant) and the raw value is dropped. organizer ->
+// ORIGINATOR, each attendee -> PARTICIPANT. A person who is BOTH the organizer and an attendee is
+// deduped by handle, keeping the highest-precedence role (ORIGINATOR > PARTICIPANT). isOwnerSide is
+// matchesIdentity(raw, ownerIdentity) when an owner identity is supplied, else false. Output is
+// sorted by handle so callers (and tests) see a deterministic order (database rules section 2/3).
+export function buildCalendarParticipantRefs(
+  organizer: string | null,
+  attendees: ReadonlyArray<string | null | undefined>,
+  ownerIdentity?: string,
+): ParticipantRef[] {
+  const byHandle = new Map<string, ParticipantRef>();
+
+  const consider = (
+    raw: string | null | undefined,
+    role: ParticipantRole,
+  ): void => {
+    const handle = hashParticipant(raw);
+    if (handle === undefined) return; // blank / whitespace-only: skip.
+    const isOwnerSide = ownerIdentity ? matchesIdentity(raw, ownerIdentity) : false;
+    const existing = byHandle.get(handle);
+    if (existing && ROLE_PRECEDENCE[existing.role] >= ROLE_PRECEDENCE[role]) {
+      // The already-kept role wins (or ties to the first seen); keep it.
+      return;
+    }
+    byHandle.set(handle, { handle, role, isOwnerSide });
+  };
+
+  consider(organizer, "ORIGINATOR");
+  for (const attendee of attendees) consider(attendee, "PARTICIPANT");
+
+  return Array.from(byHandle.values()).sort((a, b) =>
+    a.handle < b.handle ? -1 : a.handle > b.handle ? 1 : 0,
+  );
+}
