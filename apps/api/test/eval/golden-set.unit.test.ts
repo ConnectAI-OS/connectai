@@ -14,6 +14,10 @@ function syntheticFixture(): FixtureBrain {
       shippingChunkId: "ACME_SHIP", offsiteGmailChunkId: "ACME_OFF_G", offsiteCalendarChunkId: "ACME_OFF_C",
       dealEntityId: "ACME_DEAL_E", dealClosedFactId: "ACME_DEAL_CLOSED", dealOpenFactId: "ACME_DEAL_OPEN",
       personEntityId: "ACME_PERSON", refundPolicyId: "ACME_POLICY", offsiteCalendarFactId: "ACME_OFF_FACT",
+      quickBooksConnectionId: "qbo",
+      quickBooksInvoiceChunkId: "ACME_QBO_INVOICE",
+      quickBooksBillChunkId: "ACME_QBO_BILL",
+      quickBooksCashFactId: "ACME_QBO_CASH_FACT",
     },
     globex: {
       workspaceId: "ws-globex", gmailConnectionId: "g2", calendarConnectionId: "c2",
@@ -49,6 +53,14 @@ describe("golden set shape (frozen corpus)", () => {
   it("includes Calendar-source rows and cross-source (Gmail + Calendar) rows", () => {
     expect(comp.calendarRows).toBeGreaterThan(0);
     expect(comp.crossSourceRows).toBeGreaterThan(0);
+  });
+
+  it("includes QuickBooks mock fixture ids for query proof rows", () => {
+    expect(fx.acme.quickBooksConnectionId).toBe("qbo");
+    expect(fx.acme.quickBooksInvoiceChunkId).toBe("ACME_QBO_INVOICE");
+    expect(fx.acme.quickBooksBillChunkId).toBe("ACME_QBO_BILL");
+    expect(fx.acme.quickBooksCashFactId).toBe("ACME_QBO_CASH_FACT");
+    expect(comp.quickBooksRows).toBeGreaterThan(0);
   });
 
   it("asserts against fixture ids only (every membership id is a known fixture id)", () => {

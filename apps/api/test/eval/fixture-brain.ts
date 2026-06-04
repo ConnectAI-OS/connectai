@@ -37,6 +37,7 @@ export type FixtureTheme =
   | "board_offsite"
   | "vendor_contract"
   | "lead_followup"
+  | "cashflow_signal"
   | "unrelated";
 
 const THEME_INDEX: Record<FixtureTheme, number> = {
@@ -46,7 +47,8 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   board_offsite: 3,
   vendor_contract: 4,
   lead_followup: 5,
-  unrelated: 6,
+  cashflow_signal: 6,
+  unrelated: 7,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -79,6 +81,9 @@ export function embedFixtureQuery(query: string): number[] {
   }
   if (/lead|follow.?up|cold|prospect/.test(q)) {
     return fixtureThemeVector("lead_followup");
+  }
+  if (/quickbooks|invoice|bill|payment|cash|cashflow|cash flow|accounts receivable|accounts payable|\bar\b|\bap\b|runway/.test(q)) {
+    return fixtureThemeVector("cashflow_signal");
   }
   return fixtureThemeVector("unrelated");
 }
@@ -121,10 +126,15 @@ export interface FixtureWorkspace {
 
 export interface FixtureBrain {
   acme: FixtureWorkspace & {
+    quickBooksConnectionId: string;
     // Hybrid (shipping) chunk + the cross-source offsite chunks (gmail + calendar).
     shippingChunkId: string;
     offsiteGmailChunkId: string;
     offsiteCalendarChunkId: string;
+    // QuickBooks Online mock accounting records for local query proof.
+    quickBooksInvoiceChunkId: string;
+    quickBooksBillChunkId: string;
+    quickBooksCashFactId: string;
     // Bi-temporal deal chain.
     dealEntityId: string;
     dealClosedFactId: string;
@@ -188,17 +198,23 @@ async function seedEpisode(
   client: PrismaClient,
   workspaceId: string,
   connectionId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "QUICKBOOKS_ONLINE",
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
+  const kind =
+    provider === "GOOGLE_CALENDAR"
+      ? "CALENDAR_EVENT"
+      : provider === "QUICKBOOKS_ONLINE"
+        ? "PAYMENT"
+        : "EMAIL_THREAD";
   const ep = await client.episode.create({
     data: {
       workspaceId,
       connectionId,
       provider,
       externalId,
-      kind: provider === "GOOGLE_CALENDAR" ? "CALENDAR_EVENT" : "EMAIL_THREAD",
+      kind,
       occurredAt,
       breadcrumb: breadcrumb(provider, externalId),
       coverageState: "RECENT_WINDOW",
@@ -215,7 +231,7 @@ async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "QUICKBOOKS_ONLINE",
   externalId: string,
   text: string,
   theme: FixtureTheme,
@@ -255,9 +271,27 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       displayName: "Google Calendar",
     },
   });
+  const quickBooksType = await client.connectorType.create({
+    data: {
+      key: "quickbooks_online",
+      mechanism: "API",
+      capabilities: { read: ["payment"], act: [] },
+      tosRisk: "LOW",
+      displayName: "QuickBooks Online",
+    },
+  });
 
   const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id);
   const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id);
+  const acmeQuickBooks = await client.connection.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      connectorTypeId: quickBooksType.id,
+      status: "READY",
+      lastSyncAt: new Date("2026-05-22T00:00:00Z"),
+      config: {},
+    },
+  });
 
   const beforeTransition = new Date("2026-04-15T00:00:00Z");
   const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
@@ -315,6 +349,74 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       derivedEntityId: acmeOffsiteEntity.id,
       episodeId: acmeOffsiteCalEp.id,
       breadcrumb: breadcrumb("GOOGLE_CALENDAR", "acme-event-offsite"),
+    },
+  });
+
+  // --- QuickBooks Online mock accounting signal. These rows are derived-only
+  // financial facts and deliberately omit customer/vendor names, emails,
+  // addresses, memo text, line descriptions, tax ids, and payment instruments.
+  const acmeQuickBooksInvoiceEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acmeQuickBooks.id,
+    "QUICKBOOKS_ONLINE",
+    "Invoice:9001",
+    new Date("2026-05-15T00:00:00Z"),
+  );
+  const acmeQuickBooksInvoiceChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeQuickBooksInvoiceEp,
+    "QUICKBOOKS_ONLINE",
+    "Invoice:9001",
+    "QuickBooks Online invoice signal: open accounts receivable is 1200.50 USD with 450.25 USD outstanding on 2026-05-15.",
+    "cashflow_signal",
+    1,
+  );
+  const acmeQuickBooksBillEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acmeQuickBooks.id,
+    "QUICKBOOKS_ONLINE",
+    "BillPayment:9002",
+    new Date("2026-05-18T00:00:00Z"),
+  );
+  const acmeQuickBooksBillChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeQuickBooksBillEp,
+    "QUICKBOOKS_ONLINE",
+    "BillPayment:9002",
+    "QuickBooks Online bill payment signal: accounts payable cash outflow of 300.00 USD is marked paid on 2026-05-18.",
+    "cashflow_signal",
+    2,
+  );
+  const acmeQuickBooksEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      entityKey: "quickbooks-cash-signals",
+      kind: "INVOICE",
+      attributes: { topic: "derived cash signals" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("QUICKBOOKS_ONLINE", "Invoice:9001"),
+    },
+  });
+  const acmeQuickBooksCashFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "quickbooks:cash:may-signal",
+      kind: "CONTEXT",
+      statement:
+        "QuickBooks Online shows 450.25 USD open accounts receivable and 300.00 USD paid cash outflow in May.",
+      confidence: 0.92,
+      validFrom: new Date("2026-05-22T00:00:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2026-05-22T00:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: acmeQuickBooksEntity.id,
+      episodeId: acmeQuickBooksInvoiceEp.id,
+      breadcrumb: breadcrumb("QUICKBOOKS_ONLINE", "Invoice:9001"),
     },
   });
 
@@ -549,9 +651,13 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   return {
     acme: {
       ...acme,
+      quickBooksConnectionId: acmeQuickBooks.id,
       shippingChunkId: acmeShippingChunkId,
       offsiteGmailChunkId: acmeOffsiteGmailChunkId,
       offsiteCalendarChunkId: acmeOffsiteCalChunkId,
+      quickBooksInvoiceChunkId: acmeQuickBooksInvoiceChunkId,
+      quickBooksBillChunkId: acmeQuickBooksBillChunkId,
+      quickBooksCashFactId: acmeQuickBooksCashFact.id,
       dealEntityId: acmeDealEntity.id,
       dealClosedFactId: acmeClosedFact.id,
       dealOpenFactId: acmeOpenFact.id,
