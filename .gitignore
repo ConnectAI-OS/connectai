@@ -33,3 +33,7 @@ firebase-debug.log
 
 # OS
 .DS_Store
+
+# UI redesign verification artifacts (regenerated)
+apps/web/e2e/.screens/
+scripts/dev/.redesign-diffs/

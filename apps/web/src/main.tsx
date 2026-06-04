@@ -1,7 +1,9 @@
 // Import Tailwind (index.css) FIRST so its preflight layer lands before MUI's
 // CssBaseline mounts. This keeps the cascade order deterministic and avoids
-// Tailwind preflight fighting MUI's baseline resets.
+// Tailwind preflight fighting MUI's baseline resets. The app-kit design-system
+// layer loads after so it can read index.css tokens and own the authed surfaces.
 import "./index.css";
+import "./styles/app-kit.css";
 
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";

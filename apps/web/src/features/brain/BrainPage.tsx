@@ -1,231 +1,275 @@
 /**
- * BrainPage (M5b): the "it already gets my business" proof surface (design-brief
- * 11). Tabs for Entities and Summaries over the M5b brain read routes.
+ * BrainPage: the durable-asset surface, rebuilt to the Claude Design handoff.
  *
- *   - Entities: the derived entities (derived labels + kind + breadcrumb). Click
- *     an entity to open its detail: its currently-valid facts + one-hop links +
- *     breadcrumbs (routed server-side through the M2 get_entity tool body, so the
- *     brain view reads the same typed tool body the loop reads).
- *   - Summaries: recent Summary.summaryText + breadcrumbs.
+ * A segmented control toggles two sections (the kit IA):
+ *   - Knowledge bank: the four categories (Voice / Policies / Entities /
+ *     Playbooks) as kit `.brain-cat` cards. Voice/Policies/Playbooks are
+ *     procedural records (listPolicies) split by procedureKey prefix; Entities
+ *     come from listBrainEntities. A pending banner surfaces PROPOSED learning.
+ *   - Query: the ask surface (the canonical place to ask the brain), wired to
+ *     the live answerQuestion. This is where Ask now lives.
  *
- * PRIVACY: every value is a derived label, a derived statement, a derived
- * summary, or a breadcrumb link. NO raw body / subject / name / address.
- *
+ * PRIVACY: only derived statements + breadcrumb labels render, never raw bodies.
  * No em dashes (CLAUDE.md).
  */
 
 import { useState } from "react";
-import Typography from "@mui/material/Typography";
-import Box from "@mui/material/Box";
-import Stack from "@mui/material/Stack";
-import Paper from "@mui/material/Paper";
-import Tabs from "@mui/material/Tabs";
-import Tab from "@mui/material/Tab";
-import Chip from "@mui/material/Chip";
-import Button from "@mui/material/Button";
-import Skeleton from "@mui/material/Skeleton";
-import Divider from "@mui/material/Divider";
 
-import { useAsync } from "@/hooks/useAsync";
+import { Icon, type IconName } from "@/components/icons";
 import ViewSourceLink from "@/components/ViewSourceLink";
+import { useAsync } from "@/hooks/useAsync";
+import { ApiError } from "@/services/api";
 import {
+  answerQuestion,
   listBrainEntities,
-  listBrainSummaries,
-  getBrainEntity,
+  listPolicies,
 } from "@/services/generated/api-client";
-import { palette } from "@/theme";
+import type { Policies, QueryAnswer } from "@/services/generated/api-types";
 
-function EntityDetail({ id, onBack }: { id: string; onBack: () => void }) {
-  const { data, loading } = useAsync((signal) => getBrainEntity({ id }, { signal }), [id]);
+type PolicyRow = Policies["policies"][number];
+type Item = { txt: string; meta: string };
 
-  if (loading) {
-    return (
-      <Paper sx={{ p: 3 }}>
-        <Skeleton variant="text" width="40%" />
-        <Skeleton variant="text" width="80%" />
-      </Paper>
-    );
-  }
+const DECLINE_TEXT: Record<string, string> = {
+  "no-grounding":
+    "I do not have anything connected about that yet. Connect a source or ask about something in your connected tools.",
+  "coverage-limit":
+    "That falls outside the window ConnectAI has covered so far. Coverage is still extending backward.",
+  stale: "A source this would draw on needs reconnecting, so I cannot answer it as current.",
+  ambiguous: "That could mean a few things. Could you narrow the question?",
+};
 
-  if (!data || data.notFound) {
-    return (
-      <Paper sx={{ p: 3 }} data-testid="entity-not-found">
-        <Button size="small" onClick={onBack} sx={{ mb: 1 }}>
-          Back
-        </Button>
-        <Typography variant="body2" sx={{ color: palette.text.tertiary }}>
-          That entity is no longer on record.
-        </Typography>
-      </Paper>
-    );
-  }
+function policyItem(p: PolicyRow): Item {
+  return {
+    txt: p.statement,
+    meta: p.status === "APPROVED" ? `approved${p.validFrom ? ` ${p.validFrom.slice(0, 10)}` : ""}` : "proposed",
+  };
+}
+
+function KnowledgeBank() {
+  const entities = useAsync((signal) => listBrainEntities({ signal }), []);
+  const policies = useAsync((signal) => listPolicies({ status: "all" }, { signal }), []);
+
+  const policyRows = policies.data?.policies ?? [];
+  const voice = policyRows.filter((p) => p.procedureKey.startsWith("voice")).map(policyItem);
+  const playbooks = policyRows.filter((p) => p.procedureKey.startsWith("playbook")).map(policyItem);
+  const rules = policyRows
+    .filter((p) => !p.procedureKey.startsWith("voice") && !p.procedureKey.startsWith("playbook"))
+    .map(policyItem);
+  const entityItems: Item[] = (entities.data?.entities ?? []).map((e) => ({ txt: e.label, meta: e.kind }));
+  const pending = policyRows.filter((p) => p.status === "PROPOSED");
+
+  const cats: ReadonlyArray<{ key: string; title: string; desc: string; icon: IconName; color: string; wash: string; items: Item[] }> = [
+    { key: "voice", title: "Voice", desc: "How you write", icon: "spark", color: "var(--accent)", wash: "var(--accent-wash)", items: voice },
+    { key: "policies", title: "Policies", desc: "The rules your business runs by", icon: "shield", color: "var(--slate)", wash: "var(--slate-wash)", items: rules },
+    { key: "entities", title: "Entities", desc: "People, customers, accounts", icon: "user", color: "var(--clay)", wash: "var(--clay-wash)", items: entityItems },
+    { key: "playbooks", title: "Playbooks", desc: "Repeatable plays ConnectAI learned", icon: "brain", color: "#a8780f", wash: "var(--gold-wash)", items: playbooks },
+  ];
 
   return (
-    <Paper sx={{ p: 3 }} data-testid={`entity-detail-${data.entity.id}`}>
-      <Button size="small" onClick={onBack} sx={{ mb: 1 }} data-testid="entity-back">
-        Back
-      </Button>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-        <Typography variant="h6" sx={{ fontWeight: 600 }}>
-          {data.entity.label}
-        </Typography>
-        <Chip size="small" label={data.entity.kind} sx={{ borderRadius: 1 }} />
-        <Box sx={{ flexGrow: 1 }} />
-        <ViewSourceLink breadcrumb={data.entity.breadcrumb} />
-      </Stack>
+    <div>
+      <div style={{ marginBottom: 18 }}>
+        <p className="muted" style={{ margin: 0, fontSize: 14 }}>
+          Everything ConnectAI has learned about your business, owner-approved, versioned, and one-tap
+          revertible. Not a black box.
+        </p>
+      </div>
 
-      <Typography variant="overline" sx={{ color: palette.text.tertiary, fontWeight: 700 }}>
-        Currently-valid facts
-      </Typography>
-      {data.facts.length === 0 ? (
-        <Typography variant="body2" sx={{ color: palette.text.tertiary, mb: 2 }}>
-          No current facts on record.
-        </Typography>
-      ) : (
-        <Stack spacing={1} sx={{ mt: 1, mb: 2 }}>
-          {data.facts.map((f) => (
-            <Box key={f.id}>
-              <Typography variant="body2" sx={{ color: palette.text.secondary }}>
-                {f.statement}
-              </Typography>
-              <ViewSourceLink breadcrumb={f.breadcrumb} />
-            </Box>
-          ))}
-        </Stack>
-      )}
-
-      {data.links.length > 0 ? (
-        <>
-          <Divider sx={{ my: 2 }} />
-          <Typography variant="overline" sx={{ color: palette.text.tertiary, fontWeight: 700 }}>
-            Related
-          </Typography>
-          <Stack direction="row" spacing={1} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>
-            {data.links.map((l, i) => (
-              <Chip
-                key={i}
-                size="small"
-                label={`${l.direction === "out" ? "->" : "<-"} ${l.kind}`}
-                sx={{ borderRadius: 1 }}
-              />
-            ))}
-          </Stack>
-        </>
+      {pending.length > 0 ? (
+        <div className="pending">
+          <Icon name="spark" size={18} style={{ color: "#a8780f", flex: "none" }} />
+          <div className="txt">
+            <b>Pending:</b> {pending.length} learning {pending.length === 1 ? "change is" : "changes are"} waiting
+            for your approval.
+          </div>
+        </div>
       ) : null}
-    </Paper>
+
+      <div className="brain-grid">
+        {cats.map((c) => (
+          <div className="brain-cat" key={c.key}>
+            <div className="bc-head">
+              <div className="ic" style={{ background: c.wash, color: c.color }}>
+                <Icon name={c.icon} size={17} stroke={1.9} />
+              </div>
+              <div>
+                <h3>{c.title}</h3>
+                <p>{c.desc}</p>
+              </div>
+              <span className="n">{c.items.length}</span>
+            </div>
+            <div className="bc-body">
+              {c.items.length === 0 ? (
+                <div className="brain-item">
+                  <div className="txt muted">ConnectAI is still learning this from your tools.</div>
+                </div>
+              ) : (
+                c.items.map((it, k) => (
+                  <div className="brain-item" key={k}>
+                    <div className="txt">
+                      {it.txt}
+                      <small>{it.meta}</small>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
   );
 }
 
-function EntitiesTab() {
-  const { data, loading } = useAsync((signal) => listBrainEntities({ signal }), []);
-  const [selected, setSelected] = useState<string | null>(null);
+const SUGGESTIONS = [
+  "What changed this week?",
+  "What is our refund policy?",
+  "What do we know about the board prep?",
+];
 
-  if (selected) {
-    return <EntityDetail id={selected} onBack={() => setSelected(null)} />;
+function QuerySection() {
+  const [q, setQ] = useState("");
+  const [asked, setAsked] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [answer, setAnswer] = useState<QueryAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function ask(text?: string) {
+    const query = (text ?? q).trim();
+    if (!query) return;
+    setQ(query);
+    setAsked(true);
+    setLoading(true);
+    setError(null);
+    setAnswer(null);
+    try {
+      setAnswer(await answerQuestion({ question: query }));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Something went wrong answering that.");
+    } finally {
+      setLoading(false);
+    }
   }
 
-  if (loading) {
-    return (
-      <Stack spacing={1}>
-        {[0, 1, 2].map((i) => (
-          <Skeleton key={i} variant="rounded" height={48} />
-        ))}
-      </Stack>
-    );
-  }
-
-  const entities = data?.entities ?? [];
-  if (entities.length === 0) {
-    return (
-      <Typography variant="body2" sx={{ color: palette.text.tertiary }} data-testid="brain-entities-empty">
-        No entities yet. Connect a source and ConnectAI starts resolving people,
-        companies, and projects.
-      </Typography>
-    );
-  }
+  const declined = answer?.declined ? (answer.reason ?? "no-grounding") : null;
 
   return (
-    <Stack spacing={1} data-testid="brain-entities">
-      {entities.map((e) => (
-        <Paper
-          key={e.id}
-          sx={{ p: 2, display: "flex", alignItems: "center", gap: 1, cursor: "pointer" }}
-          onClick={() => setSelected(e.id)}
-          data-testid={`entity-${e.id}`}
-        >
-          <Typography variant="body1" sx={{ fontWeight: 600 }}>
-            {e.label}
-          </Typography>
-          <Chip size="small" label={e.kind} sx={{ borderRadius: 1 }} />
-          <Box sx={{ flexGrow: 1 }} />
-          <Typography variant="caption" sx={{ color: palette.accent.main, fontWeight: 600 }}>
-            View
-          </Typography>
-        </Paper>
-      ))}
-    </Stack>
-  );
-}
+    <div>
+      <div className="ask-hero">
+        <div className="eyebrow">Query and reflection</div>
+        <h2>
+          Ask your company <em>anything.</em>
+        </h2>
+      </div>
+      <div className="ask-bar">
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void ask();
+          }}
+          placeholder="What changed this week?"
+          aria-label="Ask your company anything"
+          data-testid="brain-ask-input"
+        />
+        <button className="go" onClick={() => void ask()} aria-label="Ask" data-testid="brain-ask-submit" type="button">
+          <Icon name="arrow" size={18} stroke={2.2} />
+        </button>
+      </div>
 
-function SummariesTab() {
-  const { data, loading } = useAsync((signal) => listBrainSummaries({ signal }), []);
-
-  if (loading) {
-    return (
-      <Stack spacing={1}>
-        {[0, 1].map((i) => (
-          <Skeleton key={i} variant="rounded" height={64} />
-        ))}
-      </Stack>
-    );
-  }
-
-  const summaries = data?.summaries ?? [];
-  if (summaries.length === 0) {
-    return (
-      <Typography variant="body2" sx={{ color: palette.text.tertiary }} data-testid="brain-summaries-empty">
-        No summaries yet.
-      </Typography>
-    );
-  }
-
-  return (
-    <Stack spacing={1} data-testid="brain-summaries">
-      {summaries.map((s) => (
-        <Paper key={s.id} sx={{ p: 2 }}>
-          <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
-            <Chip size="small" label={s.granularity} sx={{ borderRadius: 1 }} />
-            <Box sx={{ flexGrow: 1 }} />
-            <ViewSourceLink breadcrumb={s.breadcrumbs} />
-          </Stack>
-          <Typography variant="body2" sx={{ color: palette.text.secondary }}>
-            {s.summaryText}
-          </Typography>
-        </Paper>
-      ))}
-    </Stack>
+      {!asked ? (
+        <div className="suggest">
+          {SUGGESTIONS.map((s) => (
+            <button key={s} className="chip" onClick={() => void ask(s)} type="button">
+              {s}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <div className="answer">
+          {loading ? (
+            <span className="typing" aria-label="thinking">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : error ? (
+            <div className="ask-error" role="alert" data-testid="brain-ask-error">
+              {error}
+            </div>
+          ) : answer ? (
+            <>
+              <div className="a-meta">
+                <span className="fresh">
+                  <span className="dot" />
+                  {declined ? "declined" : "grounded"}
+                </span>
+                <span>{answer.freshness.label}</span>
+              </div>
+              {declined ? (
+                <p data-testid={`decline-${declined}`}>{DECLINE_TEXT[declined] ?? DECLINE_TEXT["no-grounding"]}</p>
+              ) : (
+                <p data-testid="answer-grounded">{answer.answer}</p>
+              )}
+              {answer.citations.length > 0 ? (
+                <div className="cites">
+                  {answer.citations.map((c, i) => (
+                    <span className="cite" key={i}>
+                      <Icon name="file" size={11} stroke={1.8} />
+                      <ViewSourceLink breadcrumb={c.breadcrumb} testId={`brain-cite-${i}`} />
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      )}
+    </div>
   );
 }
 
 export default function BrainPage() {
-  const [tab, setTab] = useState(0);
+  const [section, setSection] = useState<"knowledge" | "query">("knowledge");
 
   return (
-    <Box>
-      <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-        Brain
-      </Typography>
-      <Typography variant="body1" sx={{ color: palette.text.secondary, mb: 2 }}>
-        The derived company brain: entities, facts, and summaries, each traceable
-        to its source. This is what ConnectAI knows about your business.
-      </Typography>
+    <div className="page wide">
+      <div style={{ marginBottom: 18 }}>
+        <div className="eyebrow">The durable asset</div>
+        <h2
+          style={{
+            fontFamily: "var(--font-serif)",
+            fontWeight: 500,
+            fontSize: 30,
+            letterSpacing: "-0.02em",
+            color: "var(--fg-strong)",
+            margin: "8px 0 16px",
+          }}
+        >
+          The brain
+        </h2>
+        <div className="seg">
+          <button
+            className={`seg-btn${section === "knowledge" ? " active" : ""}`}
+            onClick={() => setSection("knowledge")}
+            data-testid="brain-seg-knowledge"
+            type="button"
+          >
+            <Icon name="brain" size={15} stroke={1.9} />
+            Knowledge bank
+          </button>
+          <button
+            className={`seg-btn${section === "query" ? " active" : ""}`}
+            onClick={() => setSection("query")}
+            data-testid="brain-seg-query"
+            type="button"
+          >
+            <Icon name="spark" size={15} stroke={1.9} />
+            Query
+          </button>
+        </div>
+      </div>
 
-      <Tabs value={tab} onChange={(_, v) => setTab(v as number)} sx={{ mb: 3 }}>
-        <Tab label="Entities" data-testid="brain-tab-entities" />
-        <Tab label="Summaries" data-testid="brain-tab-summaries" />
-      </Tabs>
-
-      {tab === 0 ? <EntitiesTab /> : <SummariesTab />}
-    </Box>
+      {section === "knowledge" ? <KnowledgeBank /> : <QuerySection />}
+    </div>
   );
 }
