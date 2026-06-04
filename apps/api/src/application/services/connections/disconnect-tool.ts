@@ -33,13 +33,22 @@ export const disconnectSourceToolBody: ToolMetadata = defineTool({
     "Disconnect a connected source: drop the stored credential, revoke when supported, and stop syncing. The derived company brain is KEPT by default (a separate action would remove it).",
   inputSchema: disconnectSourceSchema,
   audit: {
-    externalSystem: "google",
+    // Static by tool metadata contract. The input redactor and entity id carry
+    // the concrete provider without mislabeling a multi-provider disconnect.
+    externalSystem: null,
     verbInferrer: () => "DELETE",
     // The provider is the external entity the action targets (no token, no PII).
     entityIdInferrer: (output) => {
       const o = (output ?? {}) as Record<string, unknown>;
       const p = o["provider"];
       return typeof p === "string" ? p : null;
+    },
+  },
+  persistence: {
+    input: (input) => {
+      const i = (input ?? {}) as Record<string, unknown>;
+      const provider = i["provider"];
+      return { provider: typeof provider === "string" ? provider : null };
     },
   },
   requiresApproval: false,

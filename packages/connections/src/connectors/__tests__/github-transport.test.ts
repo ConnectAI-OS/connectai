@@ -162,12 +162,94 @@ describe("GitHub transport", () => {
     expect(listed.data.items).toHaveLength(1);
     expect(listed.data.items[0]?.externalId).toBe("PR_node");
     expect(listed.data.items[0]?.signals.itemType).toBe("pull_request");
-    expect(listed.data.nextCursor).toBe("2026-06-03T10:00:00.000Z");
+    const cursor = JSON.parse(listed.data.nextCursor ?? "{}") as {
+      highWatermark?: string;
+      seenIds?: string[];
+    };
+    expect(cursor.highWatermark).toBe("2026-06-03T10:00:00.000Z");
+    expect(cursor.seenIds).toEqual(["PR_node"]);
     expect(seenPaths).toContain("".concat(
       "/repos/octo/repo/issues?state=all&sort=updated&direction=desc&per_page=1&page=1",
     ));
     expect(seenPaths).toContain("".concat(
       "/repos/octo/repo/pulls?state=all&sort=updated&direction=desc&per_page=1&page=1",
     ));
+  });
+
+  it("drains capped reads before advancing the high watermark", async () => {
+    const fetcher: typeof fetch = async (url) => {
+      const parsed = new URL(String(url));
+
+      if (parsed.pathname === "/installation/repositories") {
+        return jsonResponse({
+          repositories: [
+            {
+              id: 1,
+              node_id: "R_repo_node",
+              full_name: "octo/repo",
+              archived: false,
+              disabled: false,
+            },
+          ],
+        });
+      }
+      if (parsed.pathname === "/repos/octo/repo/issues") {
+        return jsonResponse([
+          {
+            id: 42,
+            node_id: "I_newer",
+            number: 42,
+            state: "open",
+            title: "newer raw issue title",
+            body: "newer raw issue body",
+            html_url: "https://github.com/octo/repo/issues/42",
+            created_at: "2026-06-03T10:00:00.000Z",
+            updated_at: "2026-06-03T10:00:00.000Z",
+            comments: 0,
+            labels: [],
+            user: { node_id: "U_issue_author" },
+          },
+          {
+            id: 43,
+            node_id: "I_older",
+            number: 43,
+            state: "open",
+            title: "older raw issue title",
+            body: "older raw issue body",
+            html_url: "https://github.com/octo/repo/issues/43",
+            created_at: "2026-06-02T10:00:00.000Z",
+            updated_at: "2026-06-02T10:00:00.000Z",
+            comments: 0,
+            labels: [],
+            user: { node_id: "U_issue_author" },
+          },
+        ]);
+      }
+      if (parsed.pathname === "/repos/octo/repo/pulls") {
+        return jsonResponse([]);
+      }
+      return jsonResponse({ message: "not found" }, { status: 404 });
+    };
+
+    const client = createGitHubTransport({
+      getInstallationToken: async () => ok("installation-token"),
+      fetcher,
+      options: { apiBase: "https://api.github.test", pageLimit: 100, maxRepositories: 1 },
+    });
+
+    const first = await client.listItems({
+      window: { after: new Date("2026-06-01T00:00:00.000Z"), limit: 1 },
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.data.items.map((item) => item.externalId)).toEqual(["I_newer"]);
+
+    const second = await client.listItems({
+      window: { sinceCursor: first.data.nextCursor, limit: 1 },
+    });
+    expect(second.ok).toBe(true);
+    if (!second.ok) return;
+    expect(second.data.items.map((item) => item.externalId)).toEqual(["I_older"]);
+    expect(second.data.nextCursor).toBe("2026-06-03T10:00:00.000Z");
   });
 });

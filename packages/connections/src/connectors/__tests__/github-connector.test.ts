@@ -3,7 +3,8 @@
 // review text, code diff, commit message, names, emails, and participant handles
 // are listed in knownForbiddenStrings, so the harness proves reduce-and-discard.
 
-import { ok } from "@connectai/result";
+import { err, ok } from "@connectai/result";
+import { expect, it } from "vitest";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import {
   GitHubConnector,
@@ -168,4 +169,44 @@ runConnectorContractTests({
       knownForbiddenStrings: [RAW_ISSUE_TITLE],
     },
   ],
+});
+
+it("omits GitHub permalinks from durable breadcrumbs", async () => {
+  const connector = new GitHubConnector({ client: fixtureClient(), synthesize });
+  const result = await connector.read({
+    kind: "issue.item",
+    workspaceId: "w1",
+    providerAccountId: "a1",
+    window: { limit: 10 },
+  });
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.data.records).toHaveLength(2);
+  for (const record of result.data.records) {
+    expect(record.breadcrumb.permalink).toBeUndefined();
+  }
+});
+
+it("keeps transient GitHub installation token failures as ERROR health verdicts", async () => {
+  const connector = new GitHubConnector({
+    client: {
+      async listItems() {
+        return ok({ items: [] });
+      },
+      async probe() {
+        return err({
+          code: "GITHUB_INSTALLATION_TOKEN_FAILED",
+          message: "GitHub installation token request failed.",
+          statusHint: 502,
+        });
+      },
+    },
+  });
+
+  const result = await connector.healthCheck();
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.data.state).toBe("ERROR");
 });

@@ -122,6 +122,20 @@ export async function connectGitHubInstallation(
       },
       select: { id: true },
     });
+    await prisma.providerAccount.updateMany({
+      where: {
+        workspaceId,
+        connectionId: connection.id,
+        provider: ExternalProvider.GITHUB,
+        kind: ProviderAccountKind.GITHUB_INSTALLATION,
+        externalAccountId: { not: installationId },
+      },
+      data: {
+        credentialId: null,
+        status: "NOT_CONNECTED",
+        lastError: null,
+      },
+    });
     if (existing) {
       await prisma.providerAccount.update({
         where: { id_workspaceId: { id: existing.id, workspaceId } },
@@ -170,8 +184,8 @@ export async function connectGitHubInstallation(
     });
     let brainConnectionId: string;
     if (existingConn) {
-      await prisma.connection.update({
-        where: { id: existingConn.id },
+      await prisma.connection.updateMany({
+        where: { id: existingConn.id, workspaceId },
         data: { status: "READY" },
       });
       brainConnectionId = existingConn.id;

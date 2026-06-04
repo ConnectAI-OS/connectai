@@ -5,8 +5,8 @@
 // PRIVACY (database rules section 2): read() fetches GitHub issues and pull
 // requests, reduces them to API metadata signals, then discards the raw. The
 // returned LakeRecord carries ONLY the
-// synthesized text plus a { provider: 'GITHUB', externalId, permalink }
-// breadcrumb plus a single opaque participantsHash over GitHub node ids. Raw
+// synthesized text plus a { provider: 'GITHUB', externalId } breadcrumb plus a
+// single opaque participantsHash over GitHub node ids. Raw
 // issue titles, PR titles, descriptions, comments, review text, code snippets,
 // commit messages, author logins, display names and emails never appear on a
 // LakeRecord.
@@ -150,7 +150,6 @@ export class GitHubConnector implements Connector {
         breadcrumb: {
           provider: GITHUB_PROVIDER,
           externalId: item.externalId,
-          ...(item.permalink ? { permalink: item.permalink } : {}),
         },
         occurredAt: item.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
@@ -175,7 +174,6 @@ export class GitHubConnector implements Connector {
     if (probe.ok) return ok({ state: "HEALTHY" });
     const code = probe.error.code;
     const isReauth =
-      code === "GITHUB_INSTALLATION_TOKEN_FAILED" ||
       code === "GITHUB_UNAUTHORIZED" ||
       code === "GITHUB_FORBIDDEN" ||
       code === "GITHUB_INSTALLATION_NOT_FOUND";

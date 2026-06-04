@@ -118,8 +118,63 @@ function dateFromCursor(value: string | undefined): Date | undefined {
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 
-function lowerBound(window: ReadWindow | undefined): Date | undefined {
-  return dateFromCursor(window?.sinceCursor) ?? window?.after;
+interface ParsedCursor {
+  since: Date | undefined;
+  highWatermark: Date | undefined;
+  seenIds: Set<string>;
+}
+
+function parseCursor(window: ReadWindow | undefined): ParsedCursor {
+  const raw = window?.sinceCursor;
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as {
+        v?: unknown;
+        since?: unknown;
+        highWatermark?: unknown;
+        seenIds?: unknown;
+      };
+      if (parsed && parsed.v === 1) {
+        const since =
+          typeof parsed.since === "string"
+            ? dateFromCursor(parsed.since)
+            : undefined;
+        const highWatermark =
+          typeof parsed.highWatermark === "string"
+            ? dateFromCursor(parsed.highWatermark)
+            : undefined;
+        const seenIds = Array.isArray(parsed.seenIds)
+          ? new Set(parsed.seenIds.filter((id): id is string => typeof id === "string"))
+          : new Set<string>();
+        return { since, highWatermark, seenIds };
+      }
+    } catch {
+      // Fall through to the legacy ISO cursor shape.
+    }
+    return {
+      since: dateFromCursor(raw),
+      highWatermark: dateFromCursor(raw),
+      seenIds: new Set<string>(),
+    };
+  }
+  return {
+    since: window?.after,
+    highWatermark: undefined,
+    seenIds: new Set<string>(),
+  };
+}
+
+function serializeCursor(args: {
+  since: Date | undefined;
+  highWatermark: Date | undefined;
+  seenIds: Set<string>;
+}): string {
+  return JSON.stringify({
+    v: 1,
+    since: args.since ? args.since.toISOString() : null,
+    highWatermark: args.highWatermark ? args.highWatermark.toISOString() : null,
+    seenIds: [...args.seenIds].sort(),
+  });
 }
 
 function isAfterLower(updatedAt: Date | null, lower: Date | undefined): boolean {
@@ -130,6 +185,26 @@ function isAfterLower(updatedAt: Date | null, lower: Date | undefined): boolean 
 function isBeforeUpper(updatedAt: Date | null, upper: Date | undefined): boolean {
   if (!upper || !updatedAt) return true;
   return updatedAt.getTime() <= upper.getTime();
+}
+
+function includeInWindow(
+  item: GitHubIssueItem,
+  cursor: ParsedCursor,
+  upper: Date | undefined,
+): boolean {
+  if (!isAfterLower(item.updatedAt, cursor.since)) return false;
+  if (!isBeforeUpper(item.updatedAt, upper)) return false;
+  if (cursor.seenIds.has(item.externalId)) return false;
+  return true;
+}
+
+function maxDate(...dates: Array<Date | null | undefined>): Date | undefined {
+  let max: Date | undefined;
+  for (const date of dates) {
+    if (!date) continue;
+    if (!max || date.getTime() > max.getTime()) max = date;
+  }
+  return max;
 }
 
 function hasNext(linkHeader: string | null): boolean {
@@ -353,11 +428,11 @@ export function createGitHubTransport(args: {
     token: string,
     repo: GitHubRepo,
     window: ReadWindow | undefined,
+    cursorState: ParsedCursor,
     remaining: number | undefined,
   ): Promise<AppResult<{ items: GitHubIssueItem[]; exhausted: boolean }>> {
     const path = repoPath(repo);
     if (!path) return ok({ items: [], exhausted: false });
-    const lower = lowerBound(window);
     const upper = window?.before;
     const items: GitHubIssueItem[] = [];
     let page = 1;
@@ -369,14 +444,14 @@ export function createGitHubTransport(args: {
         per_page: String(pageLimit),
         page: String(page),
       };
-      if (lower) params["since"] = lower.toISOString();
+      if (cursorState.since) params["since"] = cursorState.since.toISOString();
       const res = await call(token, `/repos/${repoApiPath(path)}/issues`, params);
       if (!res.ok) return res;
       const batch = Array.isArray(res.data.data) ? res.data.data as GitHubIssueResponse[] : [];
       for (const issue of batch) {
         if (issue.pull_request) continue;
         const item = issueToItem(repo, issue);
-        if (!isAfterLower(item.updatedAt, lower) || !isBeforeUpper(item.updatedAt, upper)) continue;
+        if (!includeInWindow(item, cursorState, upper)) continue;
         items.push(item);
         if (remaining !== undefined && items.length >= remaining) {
           return ok({ items, exhausted: true });
@@ -392,11 +467,11 @@ export function createGitHubTransport(args: {
     token: string,
     repo: GitHubRepo,
     window: ReadWindow | undefined,
+    cursorState: ParsedCursor,
     remaining: number | undefined,
   ): Promise<AppResult<{ items: GitHubIssueItem[]; exhausted: boolean }>> {
     const path = repoPath(repo);
     if (!path) return ok({ items: [], exhausted: false });
-    const lower = lowerBound(window);
     const upper = window?.before;
     const items: GitHubIssueItem[] = [];
     let page = 1;
@@ -413,11 +488,11 @@ export function createGitHubTransport(args: {
       let sawOlderThanLower = false;
       for (const pull of batch) {
         const item = pullToItem(repo, pull);
-        if (!isAfterLower(item.updatedAt, lower)) {
+        if (!isAfterLower(item.updatedAt, cursorState.since)) {
           sawOlderThanLower = true;
           continue;
         }
-        if (!isBeforeUpper(item.updatedAt, upper)) continue;
+        if (!includeInWindow(item, cursorState, upper)) continue;
         items.push(item);
         if (remaining !== undefined && items.length >= remaining) {
           return ok({ items, exhausted: true });
@@ -450,18 +525,20 @@ export function createGitHubTransport(args: {
         const repos = await listRepositories(token);
         if (!repos.ok) return repos;
         const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
+        const cursorState = parseCursor(window);
         // Each endpoint may produce newer items than the other. Fetch up to the
-        // requested cap from issues and from pull requests, then rank globally,
-        // so a repo with many issues does not hide newer pull-request signals.
-        const endpointCap = cap;
+        // requested cap plus one from issues and from pull requests, then rank
+        // globally. The extra item tells us whether a capped read was truncated
+        // and needs a compound drain cursor.
+        const endpointCap = cap === undefined ? undefined : cap + 1;
         const items: GitHubIssueItem[] = [];
 
         for (const repo of repos.data) {
-          const issues = await listIssues(token, repo, window, endpointCap);
+          const issues = await listIssues(token, repo, window, cursorState, endpointCap);
           if (!issues.ok) return issues;
           items.push(...issues.data.items);
 
-          const pulls = await listPulls(token, repo, window, endpointCap);
+          const pulls = await listPulls(token, repo, window, cursorState, endpointCap);
           if (!pulls.ok) return pulls;
           items.push(...pulls.data.items);
         }
@@ -472,15 +549,25 @@ export function createGitHubTransport(args: {
           return bt - at;
         });
         const limited = cap !== undefined ? ordered.slice(0, cap) : ordered;
-        const watermark = limited.reduce<Date | undefined>((max, item) => {
-          if (!item.updatedAt) return max;
-          if (!max || item.updatedAt.getTime() > max.getTime()) return item.updatedAt;
-          return max;
-        }, lowerBound(window));
+        const highWatermark = maxDate(
+          cursorState.highWatermark,
+          cursorState.since,
+          ...ordered.map((item) => item.updatedAt),
+        );
+        const nextSeenIds = new Set(cursorState.seenIds);
+        for (const item of limited) nextSeenIds.add(item.externalId);
+        const truncated = cap !== undefined && ordered.length > limited.length;
+        const nextCursor = truncated
+          ? serializeCursor({
+              since: cursorState.since,
+              highWatermark,
+              seenIds: nextSeenIds,
+            })
+          : highWatermark?.toISOString();
 
         return ok({
           items: limited,
-          ...(watermark ? { nextCursor: watermark.toISOString() } : {}),
+          ...(nextCursor ? { nextCursor } : {}),
         });
       });
     },

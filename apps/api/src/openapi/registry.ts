@@ -675,6 +675,18 @@ registry.registerPath({
       description: "Unauthorized",
       ...apiError,
     },
+    403: {
+      description: "GitHub installation validation was forbidden",
+      ...apiError,
+    },
+    404: {
+      description: "GitHub installation was not found or is not accessible",
+      ...apiError,
+    },
+    502: {
+      description: "GitHub provider validation failed transiently",
+      ...apiError,
+    },
     500: {
       description: "GitHub platform App credentials are not configured",
       ...apiError,

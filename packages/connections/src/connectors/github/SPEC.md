@@ -66,7 +66,8 @@ the ingestion orchestrator, not by the connector.
 - occurredAt: item `updated_at`, or `merged_at` / `closed_at` / `created_at` when more specific.
 - participantsHash basis: GitHub user node ids for author, assignees, and requested reviewers. Logins
   are used only as a last-resort transient hash input and are never durable.
-- breadcrumb: `{ provider: 'GITHUB', externalId: <opaque item id>, permalink: <html_url> }`
+- breadcrumb: `{ provider: 'GITHUB', externalId: <opaque item id> }`. GitHub `html_url` values are
+  transient only because owner and repository names are raw provider names.
 - derived text: constrained issue or pull-request signal, including item type, state, priority enum,
   blocker enum, stale enum, label count, comment count, review signal counts, and PR size counts when
   available. It never includes title text, body text, comments, review text, code snippets, commit
@@ -87,8 +88,10 @@ the ingestion orchestrator, not by the connector.
 - cold-start window: use the orchestrator supplied `window.after` and `window.limit`.
 - backfill: the orchestrator walks older windows under budget. The transport drains provider pages
   within each bounded window.
-- cursor: maximum `updated_at` among returned items, serialized as ISO. This is returned as
-  `ReadResult.nextCursor` and passed back as `window.sinceCursor`.
+- cursor: maximum drained `updated_at`, serialized as ISO. If a capped read has not drained all
+  records above the prior lower bound, the transport returns a compound JSON cursor with the original
+  lower bound, the high watermark, and already returned opaque item ids. After the window is drained,
+  `ReadResult.nextCursor` advances to the high watermark ISO string.
 - cadence: same generic connector-platform cadence as other API connectors.
 
 ## 8. Rate limits & pagination
