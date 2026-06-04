@@ -29,6 +29,7 @@ import {
   ConnectionStatus,
   ConnectorMechanism,
   CredentialType,
+  DerivedEntityKind,
   ExternalProvider,
   ProviderAccountKind,
   ProposedActionState,
@@ -316,6 +317,144 @@ async function seedProposal(): Promise<void> {
   })
 }
 
+// A demo breadcrumb (the durable provenance shape: provider + externalId +
+// permalink). Demo-only derived provenance, never raw provider content.
+function crumb(provider: string, externalId: string): { provider: string; externalId: string; permalink: string } {
+  return { provider, externalId, permalink: `https://example.test/${provider}/${externalId}` }
+}
+
+// Brain content for the knowledge bank: DerivedEntity rows (Entities) +
+// ProceduralRecord rows keyed by prefix (voice. / policy. / playbook.). All
+// derived/demo statements, never raw provider bodies (database.md section 3).
+async function seedBrain(): Promise<void> {
+  const entities: ReadonlyArray<{ id: string; entityKey: string; kind: DerivedEntityKind }> = [
+    { id: 'den_demo_acme', entityKey: 'Acme Corp', kind: DerivedEntityKind.CUSTOMER },
+    { id: 'den_demo_dana', entityKey: 'Dana at Sequoia', kind: DerivedEntityKind.PERSON },
+    { id: 'den_demo_maya', entityKey: 'Maya (recurring 1:1)', kind: DerivedEntityKind.PERSON },
+  ]
+  for (const e of entities) {
+    await prisma.derivedEntity.upsert({
+      where: { id: e.id },
+      update: { entityKey: e.entityKey, kind: e.kind },
+      create: {
+        id: e.id,
+        workspaceId: WORKSPACE_ID,
+        entityKey: e.entityKey,
+        kind: e.kind,
+        attributes: {},
+        status: BrainStatus.APPROVED,
+        breadcrumb: crumb('gmail', e.id),
+      },
+    })
+  }
+
+  const procedures: ReadonlyArray<{
+    id: string
+    procedureKey: string
+    title: string
+    statement: string
+    status: BrainStatus
+  }> = [
+    { id: 'prc_voice_open', procedureKey: 'voice.opening', title: 'Greeting', statement: 'Opens warm and direct, "Hi [first name]," with an em dash, never "Dear".', status: BrainStatus.APPROVED },
+    { id: 'prc_voice_apology', procedureKey: 'voice.apology', title: 'Apologies', statement: 'Apologizes briefly for delays, never over-explains. Keeps it to one clause.', status: BrainStatus.APPROVED },
+    { id: 'prc_voice_signoff', procedureKey: 'voice.signoff', title: 'Sign off', statement: 'Signs off "Talk soon," for warm threads, "Best," for new contacts.', status: BrainStatus.APPROVED },
+    { id: 'prc_policy_discount', procedureKey: 'policy.discount', title: 'Discounts', statement: 'Never offer more than a 20% annual discount without my sign off.', status: BrainStatus.APPROVED },
+    { id: 'prc_policy_turnaround', procedureKey: 'policy.turnaround', title: 'Turnaround', statement: 'Standard customer turnaround we promise is two business days.', status: BrainStatus.APPROVED },
+    { id: 'prc_policy_apology_pending', procedureKey: 'policy.apology_clause', title: 'Apology length', statement: 'Keep apologies to one clause (learned from a recent edit).', status: BrainStatus.PROPOSED },
+    { id: 'prc_playbook_nudge', procedureKey: 'playbook.investor_nudge', title: 'Investor nudge', statement: 'When an investor thread goes quiet for 5 days mid-raise, send a light nudge with one fresh metric.', status: BrainStatus.APPROVED },
+  ]
+  for (const p of procedures) {
+    await prisma.proceduralRecord.upsert({
+      where: { id: p.id },
+      update: { title: p.title, statement: p.statement, status: p.status, isCurrent: true },
+      create: {
+        id: p.id,
+        workspaceId: WORKSPACE_ID,
+        procedureKey: p.procedureKey,
+        title: p.title,
+        statement: p.statement,
+        isCurrent: true,
+        status: p.status,
+        validFrom: VALID_FROM,
+        breadcrumb: crumb('gmail', p.id),
+      },
+    })
+  }
+}
+
+// Extra read-only insights (no proposal) so the feed shows a richer stream like
+// the handoff. Each is a derived observation + rationale + a breadcrumb.
+async function seedExtraInsights(): Promise<void> {
+  const rows: ReadonlyArray<{
+    id: string
+    observation: string
+    rationale: string
+    confidence: number
+    insightType: string
+    relatedEntityId?: string
+  }> = [
+    {
+      id: 'ins_demo_sequoia',
+      observation: 'A Sequoia partner asked about the data room twice and has not heard back in 2 days.',
+      rationale: 'Stalled investor diligence threads slow the round; your standard turnaround is same day during a raise.',
+      confidence: 0.86,
+      insightType: 'STALLED_THREAD',
+      relatedEntityId: 'den_demo_dana',
+    },
+    {
+      id: 'ins_demo_maya',
+      observation: 'Your 1:1 with Maya moved twice this week and is not on the calendar for Friday.',
+      rationale: 'Recurring 1:1s that fall off the calendar tend to lapse for weeks.',
+      confidence: 0.78,
+      insightType: 'SCHEDULING_GAP',
+      relatedEntityId: 'den_demo_maya',
+    },
+    {
+      id: 'ins_demo_leads',
+      observation: 'Three leads from last week launch went cold, no reply after the first touch.',
+      rationale: 'Low confidence: two of the three are warm intros, where tone matters, worth a glance.',
+      confidence: 0.52,
+      insightType: 'COLD_LEADS',
+    },
+  ]
+  for (const r of rows) {
+    await prisma.insight.upsert({
+      where: { id: r.id },
+      update: { dismissedAt: null },
+      create: {
+        id: r.id,
+        workspaceId: WORKSPACE_ID,
+        observation: r.observation,
+        rationale: r.rationale,
+        confidence: r.confidence,
+        insightType: r.insightType,
+        relatedEntityId: r.relatedEntityId ?? null,
+      },
+    })
+  }
+}
+
+// A durable trialing subscription so the demo workspace is entitled (reaches the
+// product surfaces) without a manual DB edit. Entitlement = status in
+// {active, trialing} (packages/database/src/entitlement.ts).
+async function seedSubscription(): Promise<void> {
+  const now = new Date('2026-06-01T00:00:00.000Z')
+  const end = new Date('2026-06-15T00:00:00.000Z')
+  await prisma.subscription.upsert({
+    where: { workspaceId: WORKSPACE_ID },
+    update: { status: 'trialing', currentPeriodEnd: end },
+    create: {
+      id: 'sub_demo_seed',
+      workspaceId: WORKSPACE_ID,
+      stripeId: 'sub_stripe_demo_seed',
+      stripeCustomerId: 'cus_demo_seed',
+      status: 'trialing',
+      currentPeriodStart: now,
+      currentPeriodEnd: end,
+    },
+  })
+}
+
 async function main(): Promise<void> {
   // Ensure the launch connector catalog + workspace exist (lean seed). The demo
   // seed assumes the lean seed has run; we re-assert the workspace defensively.
@@ -341,6 +480,9 @@ async function main(): Promise<void> {
   const factCount = await seedFacts()
   await seedConnectedAccount()
   await seedProposal()
+  await seedBrain()
+  await seedExtraInsights()
+  await seedSubscription()
 
   console.log('Demo seed complete:', {
     workspace: WORKSPACE_ID,
