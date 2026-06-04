@@ -13,7 +13,7 @@ import { createHash } from "node:crypto";
 // display-name-only identifier (no email present) is just trimmed + lowercased as-is. This only
 // improves stability of the one-way handle; it never relaxes the privacy guarantee (the raw value is
 // still consumed here and only its digest survives).
-function normalizeParticipantIdentifier(raw: string): string {
+export function normalizeParticipantIdentifier(raw: string): string {
   const angled = raw.match(/<([^>]+)>/);
   const candidate = angled ? angled[1]! : raw;
   const trimmed = candidate.trim().toLowerCase();
@@ -39,4 +39,26 @@ export function hashParticipants(
   ).sort();
   if (normalized.length === 0) return undefined;
   return createHash("sha256").update(normalized.join("\n")).digest("hex");
+}
+
+// Per-person opaque handle: sha256 over the single normalized identifier. Returns undefined when the
+// raw input is blank (whitespace-only or nullish), so callers can omit the handle rather than storing
+// a hash of nothing. The raw input is consumed here and only the digest is returned (database rules
+// section 2, section 3).
+export function hashParticipant(raw: string | null | undefined): string | undefined {
+  const n = normalizeParticipantIdentifier(raw ?? "");
+  if (n.length === 0) return undefined;
+  return createHash("sha256").update(n).digest("hex");
+}
+
+// True when two raw identifiers resolve to the same identity (owner-side check). Both inputs are
+// normalized before comparison so "Owner <me@co.com>" and "me@co.com" match, and "ME@CO.COM" and
+// "me@co.com" match. Returns false when either side normalizes to empty (database rules section 2).
+export function matchesIdentity(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const na = normalizeParticipantIdentifier(a ?? "");
+  const nb = normalizeParticipantIdentifier(b ?? "");
+  return na.length > 0 && na === nb;
 }
