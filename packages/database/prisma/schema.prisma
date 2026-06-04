@@ -525,6 +525,8 @@ model EpisodeParticipant {
   isOwnerSide         Boolean                @default(false)
   rawRoleTag          String?
   provider            String
+  // Mirrors the parent Episode.occurredAt at write time (denormalized for activity-graph queries
+  // that rank/filter participants by time without joining Episode).
   occurredAt          DateTime
   createdAt           DateTime               @default(now())
 

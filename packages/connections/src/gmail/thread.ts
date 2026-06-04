@@ -67,18 +67,23 @@ function findHeader(payload: unknown, name: string): string | null {
 }
 
 // Split an RFC-5322 address-list header value into individual address strings, splitting only on
-// commas that are OUTSIDE angle brackets (so "Name, Inc <a@b>, Other <c@d>" is not torn apart inside
-// the display name). Trims each entry and drops empties. These values are transient PII consumed only
-// by the per-person hash; they are never durable (database rules section 2).
+// commas that are OUTSIDE angle brackets AND outside double-quoted display names (so neither
+// "Name, Inc <a@b>, Other <c@d>" nor a quoted "Doe, Jane" <jane@a.com> is torn apart on the inner
+// comma). Trims each entry and drops empties. These values are transient PII consumed only by the
+// per-person hash; they are never durable (database rules section 2).
 export function splitAddressList(value: string | null): string[] {
   if (!value) return [];
   const parts: string[] = [];
   let depth = 0;
+  let inQuotes = false;
   let current = "";
   for (const ch of value) {
-    if (ch === "<") depth += 1;
-    else if (ch === ">") depth = Math.max(0, depth - 1);
-    if (ch === "," && depth === 0) {
+    // A double quote toggles quoted-display-name state (RFC-5322 quoted-string). While inside
+    // quotes, commas are part of the display name and must not split.
+    if (ch === '"') inQuotes = !inQuotes;
+    else if (!inQuotes && ch === "<") depth += 1;
+    else if (!inQuotes && ch === ">") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0 && !inQuotes) {
       parts.push(current);
       current = "";
       continue;

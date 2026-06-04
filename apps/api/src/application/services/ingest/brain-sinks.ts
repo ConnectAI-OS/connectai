@@ -23,6 +23,7 @@ import {
   DerivedEntityKind,
   EpisodeDirection,
   EpisodeKind,
+  EpisodeParticipantRole,
   SummaryGranularity,
 } from "@connectai/database";
 import type {
@@ -82,16 +83,46 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
     ...(episode.messageCount !== undefined ? { messageCount: episode.messageCount } : {}),
   });
 
+  // Persist the per-person activity-graph edges for an episode (Task 4). IDEMPOTENT: delete the
+  // existing EpisodeParticipant rows for this episode, then createMany the new set, so a re-sync of
+  // the same thread replaces (never duplicates) the edges. Runs on BOTH the new and re-sync paths.
+  // occurredAt is denormalized from the parent Episode at write time. Opaque handles + role +
+  // isOwnerSide only (database rules section 2/3), never a name/address.
+  const persistParticipants = async (
+    episodeId: string,
+    occurredAt: Date,
+    episode: EpisodeToPersist,
+  ): Promise<void> => {
+    const participants = episode.participants ?? [];
+    await prisma.episodeParticipant.deleteMany({ where: { workspaceId, episodeId } });
+    if (participants.length === 0) return;
+    await prisma.episodeParticipant.createMany({
+      data: participants.map((p) => ({
+        workspaceId,
+        episodeId,
+        participantHandle: p.handle,
+        role: EpisodeParticipantRole[p.role],
+        isOwnerSide: p.isOwnerSide,
+        rawRoleTag: p.rawRoleTag ?? null,
+        provider: episode.provider,
+        occurredAt,
+      })),
+    });
+  };
+
   const persistEpisode = (episode: EpisodeToPersist): Promise<{ episodeId: string }> =>
     runWithWorkspace(workspaceId, async () => {
       const existing = await prisma.episode.findFirst({
         where: { workspaceId, provider: episode.provider, externalId: episode.externalId },
-        select: { id: true },
+        select: { id: true, occurredAt: true },
       });
       if (existing) {
         // Re-sync of a known thread: refresh the derived direction/timing metadata so a NEW message
         // advances lastMessageDirection / occurredAt / messageCount (and, in turn, the M4 detector's
         // day-bucket dedupe key). Still no raw field; only the derived enum + count + timestamp.
+        // The EpisodeParticipant.occurredAt mirrors the Episode.occurredAt as it stands AFTER this
+        // update (the new occurredAt when supplied, else the prior stored value).
+        const occurredAt = episode.occurredAt ?? existing.occurredAt;
         await prisma.episode.updateMany({
           where: { id: existing.id, workspaceId },
           data: {
@@ -100,8 +131,10 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
             synthesizedAt: new Date(),
           },
         });
+        await persistParticipants(existing.id, occurredAt, episode);
         return { episodeId: existing.id };
       }
+      const occurredAt = episode.occurredAt ?? new Date();
       const created = await prisma.episode.create({
         data: {
           workspaceId,
@@ -109,7 +142,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           provider: episode.provider,
           externalId: episode.externalId,
           kind: episodeKindForReadKind(episode.recordKind),
-          occurredAt: episode.occurredAt ?? new Date(),
+          occurredAt,
           breadcrumb: episode.breadcrumb,
           ...(episode.participantsHash
             ? { participantsHash: { hash: episode.participantsHash } }
@@ -119,6 +152,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         },
         select: { id: true },
       });
+      await persistParticipants(created.id, occurredAt, episode);
       return { episodeId: created.id };
     });
 

@@ -207,6 +207,18 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
     if (EMAIL_RE.test(emb.model)) fail(`Embedding.model (${emb.id})`, "contains an email address", emb.model);
   }
 
+  // 8b. EpisodeParticipant (Task 4): opaque per-person handle + role-tag + provider. NO name/address
+  //     may appear in participantHandle / rawRoleTag / provider (database rules section 2/3).
+  const participants = await prisma.episodeParticipant.findMany({
+    where: { workspaceId },
+    select: { id: true, participantHandle: true, rawRoleTag: true, provider: true },
+  });
+  for (const p of participants) {
+    scanDerivedText(`EpisodeParticipant.participantHandle (${p.id})`, p.participantHandle, raw);
+    if (p.rawRoleTag) scanDerivedText(`EpisodeParticipant.rawRoleTag (${p.id})`, p.rawRoleTag, raw);
+    scanDerivedText(`EpisodeParticipant.provider (${p.id})`, p.provider, raw);
+  }
+
   // 9. Insight.observation / rationale (M4 durable derived text). The proffered-insight cards are
   //    derived templates; no raw body / subject / name / address may appear. insightType + dedupeKey
   //    are scanned for an email too (the dedupeKey folds the breadcrumb externalId, which is allowed,
