@@ -18,6 +18,7 @@ docs/superpowers/
 # Ignore every skill directory except the repo-owned ones (e.g. buildConnector).
 .claude/skills/*
 !.claude/skills/buildConnector/
+!.claude/skills/specToProvenPR/
 .claude/skills/**/reference/
 
 # env (committed: .env.local.example)
