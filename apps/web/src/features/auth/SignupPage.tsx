@@ -47,7 +47,7 @@ export default function SignupPage() {
     setBusy(true);
     try {
       await signUp(email, password, workspaceName);
-      navigate("/dashboard", { replace: true });
+      navigate("/onboarding", { replace: true });
     } catch (err) {
       const message = signupErrorMessage(err);
       if (message) setError(message);
@@ -62,7 +62,7 @@ export default function SignupPage() {
     setBusy(true);
     try {
       await signUpWithGoogle(workspaceName || undefined);
-      navigate("/dashboard", { replace: true });
+      navigate("/onboarding", { replace: true });
     } catch (err) {
       const message = signupErrorMessage(err);
       if (message) setError(message);

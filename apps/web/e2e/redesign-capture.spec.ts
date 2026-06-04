@@ -39,6 +39,14 @@ test("capture authed surfaces with real data", async ({ page }) => {
   await page.getByTestId("dev-owner-signin").click();
   await page.waitForURL(/\/dashboard\b/, { timeout: 20_000 });
 
+  // onboarding (full-screen connect screen, reached directly)
+  await page.goto("/onboarding");
+  await page.getByTestId("onboarding-enter").waitFor({ state: "visible", timeout: 10_000 }).catch(() => {});
+  await page.waitForTimeout(600);
+  await shoot(page, "onboarding");
+  await page.goto("/dashboard");
+  await page.waitForURL(/\/dashboard\b/, { timeout: 10_000 }).catch(() => {});
+
   // feed (take-action)
   await page.getByTestId("feed-stream").waitFor({ state: "visible", timeout: 20_000 }).catch(() => {});
   await page.waitForTimeout(800);
