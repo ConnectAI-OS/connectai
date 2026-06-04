@@ -856,9 +856,25 @@ export const ProposalItemSchema = z.object({
   insightId: z.string().nullable(),
   // A DERIVED one-line summary of the drafted action (no raw body).
   draftSummary: z.string(),
-  // The editable fields the founder may tweak on EDIT (derived; no raw body).
-  // For draft_and_send_email this is { subject, body } (a derived reply).
+  // The editable VALUES the founder may tweak on EDIT (derived; no raw body).
+  // For draft_and_send_email this is { subject, body }; for calendar
+  // { operation, title, startTime, endTime, description }. Keyed by the action's
+  // declared editable surface (A1); recipients/attendees are excluded (PII).
   editableDraft: z.unknown(),
+  // The static SHAPE of that editable surface so the FE renderer registry can
+  // render a composer generically and degrade for an unknown action (A1). Field
+  // metadata only (key/label/control), never data. null => Approve-only.
+  editableSchema: z
+    .array(
+      z.object({
+        key: z.string(),
+        label: z.string(),
+        control: z.enum(["text", "textarea", "datetime", "enum"]),
+        enumOptions: z.array(z.string()).optional(),
+        multiline: z.boolean().optional(),
+      }),
+    )
+    .nullable(),
   createdAt: z.string(),
   state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
 });

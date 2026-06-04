@@ -34,6 +34,15 @@ export const draftAndSendEmailTool: ToolMetadata = defineTool({
     cc: z.array(z.string()).optional(),
     bcc: z.array(z.string()).optional(),
   },
+  // A1: the owner-editable surface. {subject, body} only; the recipient (`to`)
+  // and cc/bcc are server-resolved/PII and merged back from the stored draft on
+  // EDIT (decide.ts), never client-editable (no arbitrary-recipient send).
+  editableDraft: {
+    fields: [
+      { key: "subject", label: "Subject", control: "text" },
+      { key: "body", label: "Message", control: "textarea", multiline: true },
+    ],
+  },
   audit: {
     externalSystem: "gmail",
     verbInferrer: () => "SEND",
@@ -88,6 +97,28 @@ export const createOrUpdateCalendarEventTool: ToolMetadata = defineTool({
     attendees: z.array(z.string()).optional(),
     description: z.string().optional(),
     location: z.string().optional(),
+  },
+  // A1: the owner-editable surface. attendees (PII addresses), eventId and
+  // location stay server-composed and are merged back from the stored draft on
+  // EDIT (decide.ts), never client-editable.
+  editableDraft: {
+    fields: [
+      {
+        key: "operation",
+        label: "Operation",
+        control: "enum",
+        enumOptions: ["CREATE", "UPDATE"],
+      },
+      { key: "title", label: "Title", control: "text" },
+      { key: "startTime", label: "Start", control: "datetime" },
+      { key: "endTime", label: "End", control: "datetime" },
+      {
+        key: "description",
+        label: "Description",
+        control: "textarea",
+        multiline: true,
+      },
+    ],
   },
   audit: {
     externalSystem: "google_calendar",

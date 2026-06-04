@@ -7,6 +7,10 @@
 
 import type { PrismaClient } from "@connectai/database";
 import { ProposedActionState } from "@connectai/database";
+import {
+  getToolMetadata,
+  type EditableFieldDescriptor,
+} from "@connectai/tool-bus";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { appErr } from "../transport/result.js";
 import {
@@ -33,20 +37,61 @@ function draftSummaryFor(actionType: string): string {
 }
 
 /**
- * The editable fields the founder may tweak on EDIT, projected from the
- * draftPayload to ONLY non-raw derived fields. For draft_and_send_email we expose
- * { subject, body } (the derived reply the founder may rewrite). The recipient
- * (`to`) is DELIBERATELY excluded: it is the owner's own mailbox, resolved
- * server-side, never editable from the SPA (no arbitrary-recipient send), and the
- * subject/body are derived text, never a raw provider body.
+ * The editable VALUES the founder may tweak on EDIT, projected from the
+ * draftPayload to ONLY the action's declared editable fields (A1). The editable
+ * surface is declared once on the tool (`editableDraft` in the tool-bus) and is
+ * a strict, PII-free subset of `inputSchema`: e.g. { subject, body } for email,
+ * { operation, title, startTime, endTime, description } for calendar. Recipients
+ * (`to`) and attendee addresses are DELIBERATELY excluded (server-resolved / PII;
+ * merged back from the stored draft on EDIT, see decide.ts). An action with no
+ * descriptor returns {} (Approve-only). Every projected value is derived text or
+ * a scheduling scalar, never a raw provider body.
  */
-function editableDraftFrom(actionType: string, draftPayload: unknown): unknown {
-  if (actionType !== "draft_and_send_email") return {};
+function editableDraftFrom(
+  actionType: string,
+  draftPayload: unknown,
+): Record<string, unknown> {
+  const fields = getToolMetadata(actionType)?.editableDraft?.fields;
+  if (!fields) return {};
   const p = (draftPayload ?? {}) as Record<string, unknown>;
-  return {
-    subject: typeof p["subject"] === "string" ? p["subject"] : "",
-    body: typeof p["body"] === "string" ? p["body"] : "",
-  };
+  const out: Record<string, unknown> = {};
+  for (const f of fields) {
+    out[f.key] = f.key in p ? p[f.key] : defaultForField(f);
+  }
+  return out;
+}
+
+/** Empty default for an editable field absent from the draft, by control type. */
+function defaultForField(f: EditableFieldDescriptor): unknown {
+  if (f.control === "enum") return f.enumOptions?.[0] ?? "";
+  return "";
+}
+
+/**
+ * The static editable-field SHAPE the FE renderer registry uses to render a
+ * composer generically and to degrade for an unknown action (A1). Travels with
+ * `editableDraft` (the VALUES): the FE renders one control per descriptor bound
+ * to `editableDraft[key]`. null => no editable surface (Approve-only). Carries
+ * field metadata only (key, label, control), never data.
+ */
+function editableSchemaFor(actionType: string): Array<{
+  key: string;
+  label: string;
+  control: EditableFieldDescriptor["control"];
+  enumOptions?: string[];
+  multiline?: boolean;
+}> | null {
+  const fields = getToolMetadata(actionType)?.editableDraft?.fields;
+  if (!fields) return null;
+  // Map to fresh mutable objects matching the transport schema (the tool-bus
+  // descriptors are readonly; the OpenAPI response type is mutable).
+  return fields.map((f) => ({
+    key: f.key,
+    label: f.label,
+    control: f.control,
+    ...(f.enumOptions ? { enumOptions: [...f.enumOptions] } : {}),
+    ...(f.multiline !== undefined ? { multiline: f.multiline } : {}),
+  }));
 }
 
 export function createProposalsController(
@@ -79,6 +124,7 @@ export function createProposalsController(
             insightId: r.insightId ?? null,
             draftSummary: draftSummaryFor(r.actionType),
             editableDraft: editableDraftFrom(r.actionType, r.draftPayload),
+            editableSchema: editableSchemaFor(r.actionType),
             createdAt: r.createdAt.toISOString(),
             state: r.state,
           })),

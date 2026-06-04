@@ -305,6 +305,11 @@ describe("M5b read routes (integration)", () => {
     expect(typeof editable["body"]).toBe("string");
     // The editable draft must NOT carry a recipient `to` (no arbitrary-recipient send).
     expect(editable["to"]).toBeUndefined();
+    // A1: the static editable SHAPE travels alongside the values so the FE
+    // renderer registry can render generically. Email => {subject, body}.
+    const schema = proposals[0]!["editableSchema"] as Array<Record<string, unknown>>;
+    expect(schema.map((f) => f["key"])).toEqual(["subject", "body"]);
+    expect(schema.find((f) => f["key"] === "body")?.["control"]).toBe("textarea");
   });
 
   it("POST /insights/:id/dismiss flags the card; status=open then hides it", async () => {

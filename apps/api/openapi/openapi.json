@@ -513,6 +513,46 @@
                   "type": "string"
                 },
                 "editableDraft": {},
+                "editableSchema": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "control": {
+                        "type": "string",
+                        "enum": [
+                          "text",
+                          "textarea",
+                          "datetime",
+                          "enum"
+                        ]
+                      },
+                      "enumOptions": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "multiline": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "key",
+                      "label",
+                      "control"
+                    ]
+                  }
+                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -532,6 +572,7 @@
                 "actionType",
                 "insightId",
                 "draftSummary",
+                "editableSchema",
                 "createdAt",
                 "state"
               ]

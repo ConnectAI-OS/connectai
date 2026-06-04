@@ -35,6 +35,54 @@ import type { ToolCallEnvelope } from "./pipeline.js";
 export type ToolKind = "QUERY" | "ACTION";
 
 /**
+ * How the SPA renders an owner-editable field of an action draft. A
+ * presentation hint only; it carries no data and no PII (A1 backend spec).
+ */
+export type EditableControl = "text" | "textarea" | "datetime" | "enum";
+
+/**
+ * One owner-editable field of an action's draft. `key` MUST be a key of the
+ * tool's `inputSchema` (asserted at registration) so an edit to it can validate
+ * and the FE never renders a phantom field.
+ */
+export interface EditableFieldDescriptor {
+  readonly key: string;
+  /** FE label, e.g. "Subject", "Start". */
+  readonly label: string;
+  readonly control: EditableControl;
+  /** Allowed values for `control: "enum"` (required for enum, else empty). */
+  readonly enumOptions?: readonly string[];
+  /** Long-form text (renders a multiline composer). Defaults false. */
+  readonly multiline?: boolean;
+}
+
+/**
+ * The owner-editable subset of an action's input. The union of its field `key`s
+ * is the EDIT merge allowlist (decide.ts): every OTHER input field (recipients,
+ * attendees, ids) is server-composed and preserved from the stored draftPayload
+ * on EDIT. A strict, declared subset of `inputSchema`; the structural backstop
+ * for the recipient/attendee privacy invariant (A1 backend spec section 3).
+ */
+export interface EditableDraftDescriptor {
+  readonly fields: readonly EditableFieldDescriptor[];
+}
+
+/**
+ * Fields that may NEVER be owner-editable: they are PII (addresses) or
+ * server-resolved recipients. An action that lists one of these as editable is
+ * rejected at registration (fail-closed). This is the structural guard for the
+ * derived-durable / no-arbitrary-recipient posture (database.md section 2/4).
+ */
+const NON_EDITABLE_FIELDS = new Set([
+  "to",
+  "cc",
+  "bcc",
+  "attendees",
+  "recipients",
+  "recipient",
+]);
+
+/**
  * The ledger verb a tool call records. String-literal union (not a Prisma
  * enum) per spec R5: connectai's ActionLedgerEntry does not define an
  * AuditVerb DB enum, so the bus carries its own vocabulary and F7 tightens.
@@ -154,6 +202,14 @@ export interface ToolView {
    * and MUST NOT appear here (recursively). They are not model args (SR-1).
    */
   readonly inputSchema?: Record<string, z.ZodTypeAny>;
+  /**
+   * The owner-editable subset of this action's input (A1). Drives the proposal
+   * `editableDraft` projection, the FE `editableSchema` surface, and the EDIT
+   * merge allowlist. Every field `key` MUST be in `inputSchema` and MUST NOT be
+   * a {@link NON_EDITABLE_FIELDS} member (both asserted at registration).
+   * Absent => the action is Approve-only (no editable surface).
+   */
+  readonly editableDraft?: EditableDraftDescriptor;
 }
 
 /**
@@ -216,6 +272,52 @@ export class OpenSchemaError extends Error {
     super(
       `tool ${toolName} declares an open-ended input schema (${reason}); ` +
         `the model surface must be a closed allow-list so arbitrary keys cannot pass through`,
+    );
+  }
+}
+
+/**
+ * Guard: an `editableDraft` field whose `key` is not a key of the tool's
+ * `inputSchema`. An edit to it could never validate (decide.ts validates the
+ * merged payload against `z.object(inputSchema)`) and the FE would render a
+ * phantom field, so reject at registration. Fail-closed.
+ */
+export class EditableFieldNotInSchemaError extends Error {
+  override readonly name = "EditableFieldNotInSchemaError";
+  constructor(toolName: string, field: string) {
+    super(
+      `tool ${toolName} marks "${field}" editable but it is not a key of inputSchema; ` +
+        `an editable field must be a declared model input`,
+    );
+  }
+}
+
+/**
+ * Guard: an `editableDraft` field that names a PII / server-resolved-recipient
+ * key (see {@link NON_EDITABLE_FIELDS}). These must stay server-composed and be
+ * merged back from the stored draftPayload on EDIT, never round-tripped through
+ * the client. Reject at registration; the structural backstop for the
+ * no-arbitrary-recipient / no-PII posture (database.md). Fail-closed.
+ */
+export class ForbiddenEditableFieldError extends Error {
+  override readonly name = "ForbiddenEditableFieldError";
+  constructor(toolName: string, field: string) {
+    super(
+      `tool ${toolName} marks server-bound/PII field "${field}" editable; ` +
+        `recipients and addresses are never owner-editable (they are merged from the stored draft)`,
+    );
+  }
+}
+
+/**
+ * Guard: an `editableDraft` enum field with no (or empty) `enumOptions`. The FE
+ * cannot render a choice control without the options, so reject at registration.
+ */
+export class MissingEnumOptionsError extends Error {
+  override readonly name = "MissingEnumOptionsError";
+  constructor(toolName: string, field: string) {
+    super(
+      `tool ${toolName} editable field "${field}" declares control "enum" but no enumOptions`,
     );
   }
 }
@@ -323,6 +425,35 @@ function assertObjectNotOpen(
   }
 }
 
+/**
+ * A1: assert the declared editable surface is a strict, PII-free subset of the
+ * tool's `inputSchema`. Fail-closed on the first violation:
+ *   1. every field `key` is a key of `inputSchema` (else phantom/unvalidatable);
+ *   2. no field `key` is a {@link NON_EDITABLE_FIELDS} member (PII / recipient);
+ *   3. an `enum` control declares non-empty `enumOptions`.
+ */
+function assertEditableDraftSafe(
+  toolName: string,
+  editableDraft: EditableDraftDescriptor,
+  inputSchema: Record<string, z.ZodTypeAny> | undefined,
+): void {
+  const schemaKeys = new Set(Object.keys(inputSchema ?? {}));
+  for (const field of editableDraft.fields) {
+    if (NON_EDITABLE_FIELDS.has(field.key)) {
+      throw new ForbiddenEditableFieldError(toolName, field.key);
+    }
+    if (!schemaKeys.has(field.key)) {
+      throw new EditableFieldNotInSchemaError(toolName, field.key);
+    }
+    if (
+      field.control === "enum" &&
+      (!field.enumOptions || field.enumOptions.length === 0)
+    ) {
+      throw new MissingEnumOptionsError(toolName, field.key);
+    }
+  }
+}
+
 function validateRegistration(meta: ToolMetadata): void {
   const needsRenderer =
     meta.requiresApproval === true ||
@@ -335,6 +466,10 @@ function validateRegistration(meta: ToolMetadata): void {
     // z.object(...) elsewhere; here we additionally guard against a forbidden
     // field or a key-leaky nested shape, recursively).
     assertSchemaShapeSafe(meta.name, meta.inputSchema);
+  }
+  if (meta.editableDraft) {
+    // A1: the editable surface must be a strict, PII-free subset of inputSchema.
+    assertEditableDraftSafe(meta.name, meta.editableDraft, meta.inputSchema);
   }
   if (REGISTRY.has(meta.name)) {
     throw new DuplicateToolRegistrationError(meta.name);
