@@ -10,18 +10,13 @@
 //
 // Provider key type is 'gmail' | 'google-calendar'.
 
-import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
+import { GMAIL_OMNICHANNEL_SCOPES } from '../gmail/scopes.js';
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider = 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'stripe';
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
-const SLACK_SCOPES = [
-  "channels:history",
-  "channels:read",
-  "groups:history",
-  "users:read",
-] as const;
+const SLACK_SCOPES = ['channels:history', 'channels:read', 'groups:history', 'users:read'] as const;
 
 export type OAuthProviderConfig = {
   provider: OAuthProvider;
@@ -48,88 +43,103 @@ export type OAuthProviderConfig = {
 // Calendar (read-only) plus the OIDC `openid email` scopes so the same id_token email-claim
 // resolution that Gmail uses works for a Calendar-only consent too.
 const GOOGLE_CALENDAR_SCOPES = [
-  "openid",
-  "email",
-  "https://www.googleapis.com/auth/calendar.readonly",
+  'openid',
+  'email',
+  'https://www.googleapis.com/auth/calendar.readonly',
 ] as const;
 
 export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
   gmail: {
-    provider: "gmail",
+    provider: 'gmail',
     // Google OAuth 2.0 with access_type=offline + prompt=consent so the consent screen always
     // returns a refresh_token (Google omits refresh_token on a second consent unless prompted).
-    authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-    tokenUrl: "https://oauth2.googleapis.com/token",
+    authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
     // Kept for reference; the connected mailbox is resolved via the OIDC id_token (openid email).
-    profileUrl: "https://gmail.googleapis.com/gmail/v1/users/me/profile",
+    profileUrl: 'https://gmail.googleapis.com/gmail/v1/users/me/profile',
     // RFC 822 base64url message goes here as { raw, threadId? }.
-    sendUrl: "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+    sendUrl: 'https://gmail.googleapis.com/gmail/v1/users/me/messages/send',
     scopes: [...GMAIL_OMNICHANNEL_SCOPES],
-    clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
-    clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
-    authorizationUrlEnv: "GOOGLE_OAUTH_AUTHORIZATION_URL",
-    tokenUrlEnv: "GOOGLE_OAUTH_TOKEN_URL",
-    profileUrlEnv: "GMAIL_PROFILE_URL",
-    sendUrlEnv: "GMAIL_SEND_URL",
+    clientIdEnv: 'GOOGLE_OAUTH_CLIENT_ID',
+    clientSecretEnv: 'GOOGLE_OAUTH_CLIENT_SECRET',
+    authorizationUrlEnv: 'GOOGLE_OAUTH_AUTHORIZATION_URL',
+    tokenUrlEnv: 'GOOGLE_OAUTH_TOKEN_URL',
+    profileUrlEnv: 'GMAIL_PROFILE_URL',
+    sendUrlEnv: 'GMAIL_SEND_URL',
     authorizationParams: {
-      access_type: "offline",
-      prompt: "consent",
-      include_granted_scopes: "true",
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
     },
   },
-  "google-calendar": {
-    provider: "google-calendar",
+  'google-calendar': {
+    provider: 'google-calendar',
     // Same Google OAuth client as Gmail; one consent can cover both surfaces.
-    authorizationUrl: "https://accounts.google.com/o/oauth2/v2/auth",
-    tokenUrl: "https://oauth2.googleapis.com/token",
-    profileUrl: "https://www.googleapis.com/oauth2/v3/userinfo",
+    authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
+    tokenUrl: 'https://oauth2.googleapis.com/token',
+    profileUrl: 'https://www.googleapis.com/oauth2/v3/userinfo',
     // Calendar has no Gmail-style RFC 822 send endpoint; F4 does not send through Calendar. The
     // field is required by the config shape, so point it at the events insert endpoint for shape
     // completeness (unused by F4).
-    sendUrl: "https://www.googleapis.com/calendar/v3/calendars/primary/events",
+    sendUrl: 'https://www.googleapis.com/calendar/v3/calendars/primary/events',
     scopes: [...GOOGLE_CALENDAR_SCOPES],
-    clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
-    clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
-    authorizationUrlEnv: "GOOGLE_OAUTH_AUTHORIZATION_URL",
-    tokenUrlEnv: "GOOGLE_OAUTH_TOKEN_URL",
-    profileUrlEnv: "GOOGLE_USERINFO_URL",
+    clientIdEnv: 'GOOGLE_OAUTH_CLIENT_ID',
+    clientSecretEnv: 'GOOGLE_OAUTH_CLIENT_SECRET',
+    authorizationUrlEnv: 'GOOGLE_OAUTH_AUTHORIZATION_URL',
+    tokenUrlEnv: 'GOOGLE_OAUTH_TOKEN_URL',
+    profileUrlEnv: 'GOOGLE_USERINFO_URL',
     authorizationParams: {
-      access_type: "offline",
-      prompt: "consent",
-      include_granted_scopes: "true",
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
     },
   },
   slack: {
-    provider: "slack",
-    authorizationUrl: "https://slack.com/oauth/v2/authorize",
-    tokenUrl: "https://slack.com/api/oauth.v2.access",
+    provider: 'slack',
+    authorizationUrl: 'https://slack.com/oauth/v2/authorize',
+    tokenUrl: 'https://slack.com/api/oauth.v2.access',
     // Reference only: Slack onboarding resolves the team from the oauth.v2.access response, not a
     // profile lookup; the connector is read-only so there is no send endpoint (chat:write deferred).
-    profileUrl: "https://slack.com/api/auth.test",
-    sendUrl: "https://slack.com/api/chat.postMessage",
+    profileUrl: 'https://slack.com/api/auth.test',
+    sendUrl: 'https://slack.com/api/chat.postMessage',
     scopes: [...SLACK_SCOPES],
-    clientIdEnv: "SLACK_CLIENT_ID",
-    clientSecretEnv: "SLACK_CLIENT_SECRET",
-    authorizationUrlEnv: "SLACK_OAUTH_AUTHORIZATION_URL",
-    tokenUrlEnv: "SLACK_OAUTH_TOKEN_URL",
+    clientIdEnv: 'SLACK_CLIENT_ID',
+    clientSecretEnv: 'SLACK_CLIENT_SECRET',
+    authorizationUrlEnv: 'SLACK_OAUTH_AUTHORIZATION_URL',
+    tokenUrlEnv: 'SLACK_OAUTH_TOKEN_URL',
     // Slack OAuth v2 expects comma-separated bot scopes in the `scope` param.
-    scopeSeparator: ",",
+    scopeSeparator: ',',
   },
   notion: {
-    provider: "notion",
-    authorizationUrl: "https://api.notion.com/v1/oauth/authorize",
-    tokenUrl: "https://api.notion.com/v1/oauth/token",
+    provider: 'notion',
+    authorizationUrl: 'https://api.notion.com/v1/oauth/authorize',
+    tokenUrl: 'https://api.notion.com/v1/oauth/token',
     // Reference only: Notion resolves the workspace from the token response; read-only, no send.
-    profileUrl: "https://api.notion.com/v1/users/me",
-    sendUrl: "https://api.notion.com/v1/pages",
+    profileUrl: 'https://api.notion.com/v1/users/me',
+    sendUrl: 'https://api.notion.com/v1/pages',
     // Notion has NO granular OAuth scopes; access is the integration capabilities + shared pages.
     scopes: [],
-    clientIdEnv: "NOTION_CLIENT_ID",
-    clientSecretEnv: "NOTION_CLIENT_SECRET",
-    authorizationUrlEnv: "NOTION_OAUTH_AUTHORIZATION_URL",
-    tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
+    clientIdEnv: 'NOTION_CLIENT_ID',
+    clientSecretEnv: 'NOTION_CLIENT_SECRET',
+    authorizationUrlEnv: 'NOTION_OAUTH_AUTHORIZATION_URL',
+    tokenUrlEnv: 'NOTION_OAUTH_TOKEN_URL',
     // Notion authorize requires response_type=code and owner=user.
-    authorizationParams: { response_type: "code", owner: "user" },
+    authorizationParams: { response_type: 'code', owner: 'user' },
+  },
+  stripe: {
+    provider: 'stripe',
+    authorizationUrl: 'https://marketplace.stripe.com/oauth/v2/authorize',
+    tokenUrl: 'https://api.stripe.com/v1/oauth/token',
+    // Reference only: Stripe onboarding resolves the account from the token response.
+    profileUrl: 'https://api.stripe.com/v1/account',
+    sendUrl: 'https://api.stripe.com/v1/invoices',
+    // Stripe Apps OAuth uses the install scope; object permissions live in the app manifest.
+    scopes: ['stripe_apps'],
+    clientIdEnv: 'STRIPE_CLIENT_ID',
+    clientSecretEnv: 'STRIPE_CLIENT_SECRET',
+    authorizationUrlEnv: 'STRIPE_OAUTH_AUTHORIZATION_URL',
+    tokenUrlEnv: 'STRIPE_OAUTH_TOKEN_URL',
+    profileUrlEnv: 'STRIPE_ACCOUNT_URL',
   },
 };
 
@@ -145,14 +155,10 @@ export function getOAuthEnv(config: OAuthProviderConfig) {
   return {
     clientId: process.env[config.clientIdEnv] ?? null,
     clientSecret: process.env[config.clientSecretEnv] ?? null,
-    authorizationUrl:
-      process.env[config.authorizationUrlEnv] ?? config.authorizationUrl,
+    authorizationUrl: process.env[config.authorizationUrlEnv] ?? config.authorizationUrl,
     tokenUrl: process.env[config.tokenUrlEnv] ?? config.tokenUrl,
     profileUrl:
-      (config.profileUrlEnv ? process.env[config.profileUrlEnv] : undefined) ??
-      config.profileUrl,
-    sendUrl:
-      (config.sendUrlEnv ? process.env[config.sendUrlEnv] : undefined) ??
-      config.sendUrl,
+      (config.profileUrlEnv ? process.env[config.profileUrlEnv] : undefined) ?? config.profileUrl,
+    sendUrl: (config.sendUrlEnv ? process.env[config.sendUrlEnv] : undefined) ?? config.sendUrl,
   };
 }

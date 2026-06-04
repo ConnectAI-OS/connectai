@@ -8,9 +8,9 @@ import {
   OpenAPIRegistry,
   OpenApiGeneratorV31,
   extendZodWithOpenApi,
-} from "@asteasolutions/zod-to-openapi";
-import * as zod from "zod";
-import type { RouteSchema } from "../transport/types.js";
+} from '@asteasolutions/zod-to-openapi';
+import * as zod from 'zod';
+import type { RouteSchema } from '../transport/types.js';
 
 extendZodWithOpenApi(zod);
 const { z } = zod;
@@ -24,10 +24,10 @@ export const registry = new OpenAPIRegistry();
 // `authRequired` flag: the generator reads op.security (an array -> true, absent -> false). The
 // server's onRequest auth hook remains the SOLE enforcement point; this is spec accuracy, not a new
 // gate.
-registry.registerComponent("securitySchemes", "bearerAuth", {
-  type: "http",
-  scheme: "bearer",
-  bearerFormat: "Firebase id token",
+registry.registerComponent('securitySchemes', 'bearerAuth', {
+  type: 'http',
+  scheme: 'bearer',
+  bearerFormat: 'Firebase id token',
 });
 
 // Reusable `security` requirement for authRequired:true operations.
@@ -45,7 +45,7 @@ export function okEnvelope<T extends zod.ZodTypeAny>(schema: T) {
 
 // -- Shared error schema ----------------------------------------------------
 export const ApiErrorSchema = registry.register(
-  "ApiError",
+  'ApiError',
   z.object({
     ok: z.literal(false),
     error: z.object({
@@ -58,7 +58,7 @@ export const ApiErrorSchema = registry.register(
 
 const apiError = {
   content: {
-    "application/json": {
+    'application/json': {
       schema: ApiErrorSchema,
     },
   },
@@ -69,10 +69,10 @@ const apiError = {
 // ---------------------------------------------------------------------------
 
 export const HealthDataSchema = registry.register(
-  "HealthStatus",
+  'HealthStatus',
   z.object({
-    service: z.literal("cobrain-api"),
-    status: z.literal("ok"),
+    service: z.literal('cobrain-api'),
+    status: z.literal('ok'),
   }),
 );
 
@@ -83,16 +83,16 @@ export const GetHealthSchema = {
 export type GetHealthSchema = typeof GetHealthSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/health",
-  operationId: "getHealth",
-  tags: ["meta"],
-  summary: "Liveness/readiness probe",
+  method: 'get',
+  path: '/health',
+  operationId: 'getHealth',
+  tags: ['meta'],
+  summary: 'Liveness/readiness probe',
   responses: {
     200: {
-      description: "Service is healthy",
+      description: 'Service is healthy',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(HealthDataSchema),
         },
       },
@@ -115,12 +115,12 @@ export const WorkspaceParamsSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^\S+$/, "id must not contain whitespace")
-    .openapi({ param: { name: "id", in: "path" } }),
+    .regex(/^\S+$/, 'id must not contain whitespace')
+    .openapi({ param: { name: 'id', in: 'path' } }),
 });
 
 export const WorkspaceDataSchema = registry.register(
-  "Workspace",
+  'Workspace',
   z.object({
     id: z.string(),
     name: z.string(),
@@ -136,26 +136,26 @@ export const GetWorkspaceSchema = {
 export type GetWorkspaceSchema = typeof GetWorkspaceSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/workspaces/{id}",
-  operationId: "getWorkspace",
-  tags: ["workspaces"],
-  summary: "Get a workspace by id",
+  method: 'get',
+  path: '/workspaces/{id}',
+  operationId: 'getWorkspace',
+  tags: ['workspaces'],
+  summary: 'Get a workspace by id',
   security: bearerSecurity,
   request: {
     params: WorkspaceParamsSchema,
   },
   responses: {
     200: {
-      description: "Workspace details",
+      description: 'Workspace details',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(WorkspaceDataSchema),
         },
       },
     },
     404: {
-      description: "Workspace not found",
+      description: 'Workspace not found',
       ...apiError,
     },
   },
@@ -172,7 +172,7 @@ export const SessionBodySchema = z.object({
 });
 
 export const AuthOkDataSchema = registry.register(
-  "AuthOk",
+  'AuthOk',
   z.object({
     ok: z.literal(true),
   }),
@@ -203,78 +203,78 @@ export const PostSignupSchema = {
 export type PostSignupSchema = typeof PostSignupSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/auth/session",
-  operationId: "createSession",
-  tags: ["auth"],
-  summary: "Exchange a Firebase id token for a session cookie",
+  method: 'post',
+  path: '/auth/session',
+  operationId: 'createSession',
+  tags: ['auth'],
+  summary: 'Exchange a Firebase id token for a session cookie',
   request: {
     body: {
       content: {
-        "application/json": { schema: SessionBodySchema },
+        'application/json': { schema: SessionBodySchema },
       },
     },
   },
   responses: {
     200: {
-      description: "Session established",
+      description: 'Session established',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(AuthOkDataSchema),
         },
       },
     },
     401: {
-      description: "Invalid token",
+      description: 'Invalid token',
       ...apiError,
     },
   },
 });
 
 registry.registerPath({
-  method: "post",
-  path: "/auth/signup",
-  operationId: "createSignup",
-  tags: ["auth"],
-  summary: "Provision a Workspace + OWNER User for a verified Firebase identity",
+  method: 'post',
+  path: '/auth/signup',
+  operationId: 'createSignup',
+  tags: ['auth'],
+  summary: 'Provision a Workspace + OWNER User for a verified Firebase identity',
   request: {
     body: {
       content: {
-        "application/json": { schema: SignupBodySchema },
+        'application/json': { schema: SignupBodySchema },
       },
     },
   },
   responses: {
     200: {
-      description: "Workspace + user provisioned (idempotent)",
+      description: 'Workspace + user provisioned (idempotent)',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(AuthOkDataSchema),
         },
       },
     },
     401: {
-      description: "Invalid token",
+      description: 'Invalid token',
       ...apiError,
     },
     409: {
-      description: "Email already registered to a different identity",
+      description: 'Email already registered to a different identity',
       ...apiError,
     },
   },
 });
 
 registry.registerPath({
-  method: "post",
-  path: "/auth/signout",
-  operationId: "signout",
-  tags: ["auth"],
-  summary: "Clear the session cookie",
+  method: 'post',
+  path: '/auth/signout',
+  operationId: 'signout',
+  tags: ['auth'],
+  summary: 'Clear the session cookie',
   responses: {
     200: {
-      description: "Session cleared",
+      description: 'Session cleared',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(AuthOkDataSchema),
         },
       },
@@ -293,13 +293,13 @@ export const ProposalParamsSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^\S+$/, "id must not contain whitespace")
-    .openapi({ param: { name: "id", in: "path" } }),
+    .regex(/^\S+$/, 'id must not contain whitespace')
+    .openapi({ param: { name: 'id', in: 'path' } }),
 });
 
 export const ProposalDecisionBodySchema = z
   .object({
-    decision: z.enum(["APPROVE", "EDIT", "REJECT"]),
+    decision: z.enum(['APPROVE', 'EDIT', 'REJECT']),
     // The edited action payload, required only when decision === 'EDIT'. The
     // service substitutes it for draftPayload on the act path.
     editedPayload: z.unknown().optional(),
@@ -311,24 +311,23 @@ export const ProposalDecisionBodySchema = z
   // having at least one key.
   .refine(
     (b) =>
-      b.decision !== "EDIT" ||
+      b.decision !== 'EDIT' ||
       (b.editedPayload !== undefined &&
         b.editedPayload !== null &&
         !(
-          typeof b.editedPayload === "object" &&
-          Object.keys(b.editedPayload as object).length === 0
+          typeof b.editedPayload === 'object' && Object.keys(b.editedPayload as object).length === 0
         )),
     {
-      message: "EDIT requires a non-empty editedPayload",
-      path: ["editedPayload"],
+      message: 'EDIT requires a non-empty editedPayload',
+      path: ['editedPayload'],
     },
   );
 
 export const ProposalDecisionDataSchema = registry.register(
-  "ProposalDecision",
+  'ProposalDecision',
   z.object({
     proposedActionId: z.string(),
-    state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
+    state: z.enum(['PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXECUTED']),
     ledgerEntryId: z.string().nullable(),
     noop: z.boolean(),
   }),
@@ -342,35 +341,35 @@ export const PostProposalDecisionSchema = {
 export type PostProposalDecisionSchema = typeof PostProposalDecisionSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/proposals/{id}/decision",
-  operationId: "decideProposal",
-  tags: ["proposals"],
-  summary: "Approve, edit, or reject a proposed action",
+  method: 'post',
+  path: '/proposals/{id}/decision',
+  operationId: 'decideProposal',
+  tags: ['proposals'],
+  summary: 'Approve, edit, or reject a proposed action',
   security: bearerSecurity,
   request: {
     params: ProposalParamsSchema,
     body: {
       content: {
-        "application/json": { schema: ProposalDecisionBodySchema },
+        'application/json': { schema: ProposalDecisionBodySchema },
       },
     },
   },
   responses: {
     200: {
-      description: "Decision recorded (and act executed on approve/edit)",
+      description: 'Decision recorded (and act executed on approve/edit)',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(ProposalDecisionDataSchema),
         },
       },
     },
     403: {
-      description: "Proposal rejected / cross-tenant denied",
+      description: 'Proposal rejected / cross-tenant denied',
       ...apiError,
     },
     404: {
-      description: "No such proposal in this workspace",
+      description: 'No such proposal in this workspace',
       ...apiError,
     },
   },
@@ -424,7 +423,7 @@ export const CoverageStampSchema = z.object({
 });
 
 export const QueryDataSchema = registry.register(
-  "QueryAnswer",
+  'QueryAnswer',
   z.object({
     answer: z.string(),
     citations: z.array(
@@ -437,9 +436,7 @@ export const QueryDataSchema = registry.register(
     coverage: CoverageStampSchema,
     declined: z.boolean(),
     // Present only on a decline; names the decline texture.
-    reason: z
-      .enum(["no-grounding", "coverage-limit", "stale", "ambiguous"])
-      .optional(),
+    reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous']).optional(),
   }),
 );
 
@@ -450,34 +447,34 @@ export const PostQuerySchema = {
 export type PostQuerySchema = typeof PostQuerySchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/query",
-  operationId: "answerQuestion",
-  tags: ["query"],
-  summary: "Answer a natural-language question grounded in the company brain",
+  method: 'post',
+  path: '/query',
+  operationId: 'answerQuestion',
+  tags: ['query'],
+  summary: 'Answer a natural-language question grounded in the company brain',
   security: bearerSecurity,
   request: {
     body: {
       content: {
-        "application/json": { schema: QueryBodySchema },
+        'application/json': { schema: QueryBodySchema },
       },
     },
   },
   responses: {
     200: {
-      description: "A grounded answer with citations",
+      description: 'A grounded answer with citations',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(QueryDataSchema),
         },
       },
     },
     401: {
-      description: "Unauthorized",
+      description: 'Unauthorized',
       ...apiError,
     },
     500: {
-      description: "Retrieval or inference failure",
+      description: 'Retrieval or inference failure',
       ...apiError,
     },
   },
@@ -498,10 +495,10 @@ registry.registerPath({
 
 export const ConnectionItemSchema = z.object({
   // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+  provider: z.enum(['GMAIL', 'GOOGLE_CALENDAR', 'GRANOLA', 'SLACK', 'NOTION', 'STRIPE']),
   // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
   // ACTION_REQUIRED). Non-PII metadata only.
-  status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
+  status: z.enum(['NOT_CONNECTED', 'PENDING', 'READY', 'ACTION_REQUIRED']),
   // M5b: the brain-side Connection's last successful sync, ISO-8601, or null when
   // never synced (M3 pending). Non-PII metadata only. Resolved by joining the
   // OAuth-side ProviderConnection to the brain-side Connection on (workspace,
@@ -512,11 +509,11 @@ export const ConnectionItemSchema = z.object({
   //   - "pending": READY but no sync stamp yet (M3 sync not yet written);
   //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect.
   // Derived server-side from status + lastSyncedAt; the UI never recomputes it.
-  freshness: z.enum(["fresh", "pending", "stale"]),
+  freshness: z.enum(['fresh', 'pending', 'stale']),
 });
 
 export const ConnectionsDataSchema = registry.register(
-  "Connections",
+  'Connections',
   z.object({
     connections: z.array(ConnectionItemSchema),
   }),
@@ -528,23 +525,23 @@ export const GetConnectionsSchema = {
 export type GetConnectionsSchema = typeof GetConnectionsSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/connections",
-  operationId: "listConnections",
-  tags: ["connections"],
+  method: 'get',
+  path: '/connections',
+  operationId: 'listConnections',
+  tags: ['connections'],
   summary: "List the workspace's provider connections (provider + status only)",
   security: bearerSecurity,
   responses: {
     200: {
       description: "The provider connections for the session's workspace",
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(ConnectionsDataSchema),
         },
       },
     },
     401: {
-      description: "Unauthorized",
+      description: 'Unauthorized',
       ...apiError,
     },
   },
@@ -566,10 +563,10 @@ export const ConnectGranolaBodySchema = z.object({
 });
 
 export const ConnectGranolaDataSchema = registry.register(
-  "ConnectGranola",
+  'ConnectGranola',
   z.object({
-    provider: z.literal("GRANOLA"),
-    status: z.literal("READY"),
+    provider: z.literal('GRANOLA'),
+    status: z.literal('READY'),
     providerConnectionId: z.string(),
     brainConnectionId: z.string(),
   }),
@@ -582,34 +579,34 @@ export const PostConnectGranolaSchema = {
 export type PostConnectGranolaSchema = typeof PostConnectGranolaSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/connections/granola",
-  operationId: "connectGranola",
-  tags: ["connections"],
-  summary: "Connect Granola with a pasted API key (validate, vault the key, create the connection)",
+  method: 'post',
+  path: '/connections/granola',
+  operationId: 'connectGranola',
+  tags: ['connections'],
+  summary: 'Connect Granola with a pasted API key (validate, vault the key, create the connection)',
   security: bearerSecurity,
   request: {
     body: {
       content: {
-        "application/json": { schema: ConnectGranolaBodySchema },
+        'application/json': { schema: ConnectGranolaBodySchema },
       },
     },
   },
   responses: {
     200: {
-      description: "Granola connected (READY)",
+      description: 'Granola connected (READY)',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(ConnectGranolaDataSchema),
         },
       },
     },
     400: {
-      description: "Missing or invalid Granola API key",
+      description: 'Missing or invalid Granola API key',
       ...apiError,
     },
     401: {
-      description: "Unauthorized",
+      description: 'Unauthorized',
       ...apiError,
     },
   },
@@ -630,16 +627,16 @@ registry.registerPath({
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"])
-    .openapi({ param: { name: "provider", in: "path" } }),
+    .enum(['GMAIL', 'GOOGLE_CALENDAR', 'GRANOLA', 'SLACK', 'NOTION', 'STRIPE'])
+    .openapi({ param: { name: 'provider', in: 'path' } }),
 });
 
 export const DisconnectDataSchema = registry.register(
-  "Disconnect",
+  'Disconnect',
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+    provider: z.enum(['GMAIL', 'GOOGLE_CALENDAR', 'GRANOLA', 'SLACK', 'NOTION', 'STRIPE']),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
-    status: z.literal("NOT_CONNECTED"),
+    status: z.literal('NOT_CONNECTED'),
     // True when a vault credential was dropped (false when there was none).
     credentialDropped: z.boolean(),
     // True when Google acknowledged the best-effort token revoke.
@@ -656,29 +653,29 @@ export const DeleteConnectionSchema = {
 export type DeleteConnectionSchema = typeof DeleteConnectionSchema;
 
 registry.registerPath({
-  method: "delete",
-  path: "/connections/{provider}",
-  operationId: "disconnectConnection",
-  tags: ["connections"],
-  summary: "Disconnect a source (drop the credential, revoke the token, keep the derived brain)",
+  method: 'delete',
+  path: '/connections/{provider}',
+  operationId: 'disconnectConnection',
+  tags: ['connections'],
+  summary: 'Disconnect a source (drop the credential, revoke the token, keep the derived brain)',
   security: bearerSecurity,
   request: { params: DisconnectParamsSchema },
   responses: {
     200: {
-      description: "The source was disconnected",
+      description: 'The source was disconnected',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(DisconnectDataSchema),
         },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
-    404: { description: "No such connection in this workspace", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
+    404: { description: 'No such connection in this workspace', ...apiError },
     // CREDENTIAL_DROP_INCOMPLETE: a vault secret drop (or the credential-row
     // delete / status flip) failed, so the connection was NOT disconnected and
     // the orphaned state is surfaced for retry rather than reported as success
     // (privacy-binding, database.md section 5: no silently-orphaned token).
-    502: { description: "The credential drop did not complete; retry", ...apiError },
+    502: { description: 'The credential drop did not complete; retry', ...apiError },
   },
 });
 
@@ -720,7 +717,7 @@ export const InsightItemSchema = z.object({
 });
 
 export const InsightsDataSchema = registry.register(
-  "Insights",
+  'Insights',
   z.object({
     insights: z.array(InsightItemSchema),
   }),
@@ -729,9 +726,9 @@ export const InsightsDataSchema = registry.register(
 // GET /insights?status=open (default) | all. open = not dismissed.
 export const InsightsQuerySchema = z.object({
   status: z
-    .enum(["open", "all"])
+    .enum(['open', 'all'])
     .optional()
-    .openapi({ param: { name: "status", in: "query" } }),
+    .openapi({ param: { name: 'status', in: 'query' } }),
 });
 
 export const GetInsightsSchema = {
@@ -741,10 +738,10 @@ export const GetInsightsSchema = {
 export type GetInsightsSchema = typeof GetInsightsSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/insights",
-  operationId: "listInsights",
-  tags: ["insights"],
+  method: 'get',
+  path: '/insights',
+  operationId: 'listInsights',
+  tags: ['insights'],
   summary: "List the workspace's proffered-insight cards (derived text only)",
   security: bearerSecurity,
   request: { query: InsightsQuerySchema },
@@ -752,10 +749,10 @@ registry.registerPath({
     200: {
       description: "The proffered-insight cards for the session's workspace",
       content: {
-        "application/json": { schema: okEnvelope(InsightsDataSchema) },
+        'application/json': { schema: okEnvelope(InsightsDataSchema) },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 
@@ -763,12 +760,12 @@ export const InsightParamsSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^\S+$/, "id must not contain whitespace")
-    .openapi({ param: { name: "id", in: "path" } }),
+    .regex(/^\S+$/, 'id must not contain whitespace')
+    .openapi({ param: { name: 'id', in: 'path' } }),
 });
 
 export const InsightDismissDataSchema = registry.register(
-  "InsightDismiss",
+  'InsightDismiss',
   z.object({
     id: z.string(),
     dismissedAt: z.string(),
@@ -782,21 +779,21 @@ export const PostInsightDismissSchema = {
 export type PostInsightDismissSchema = typeof PostInsightDismissSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/insights/{id}/dismiss",
-  operationId: "dismissInsight",
-  tags: ["insights"],
-  summary: "Dismiss an insight card (a UI state, not brain learning)",
+  method: 'post',
+  path: '/insights/{id}/dismiss',
+  operationId: 'dismissInsight',
+  tags: ['insights'],
+  summary: 'Dismiss an insight card (a UI state, not brain learning)',
   security: bearerSecurity,
   request: { params: InsightParamsSchema },
   responses: {
     200: {
-      description: "The insight is dismissed",
+      description: 'The insight is dismissed',
       content: {
-        "application/json": { schema: okEnvelope(InsightDismissDataSchema) },
+        'application/json': { schema: okEnvelope(InsightDismissDataSchema) },
       },
     },
-    404: { description: "No such insight in this workspace", ...apiError },
+    404: { description: 'No such insight in this workspace', ...apiError },
   },
 });
 
@@ -804,11 +801,11 @@ registry.registerPath({
 // (or the pre-existing one if already drafted, idempotent). The founder then
 // approves it via the existing POST /proposals/:id/decision path.
 export const InsightDraftDataSchema = registry.register(
-  "InsightDraft",
+  'InsightDraft',
   z.object({
     proposedActionId: z.string(),
     insightId: z.string(),
-    state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
+    state: z.enum(['PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXECUTED']),
     // The redacted/derived draft summary the feed renders (NEVER a raw body).
     draftSummary: z.string(),
     created: z.boolean(),
@@ -822,21 +819,21 @@ export const PostInsightDraftSchema = {
 export type PostInsightDraftSchema = typeof PostInsightDraftSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/insights/{id}/draft",
-  operationId: "draftFromInsight",
-  tags: ["insights"],
-  summary: "Draft a reply from an actionable insight (creates a PENDING proposal)",
+  method: 'post',
+  path: '/insights/{id}/draft',
+  operationId: 'draftFromInsight',
+  tags: ['insights'],
+  summary: 'Draft a reply from an actionable insight (creates a PENDING proposal)',
   security: bearerSecurity,
   request: { params: InsightParamsSchema },
   responses: {
     200: {
-      description: "A PENDING draft_and_send_email proposal paired to the insight",
+      description: 'A PENDING draft_and_send_email proposal paired to the insight',
       content: {
-        "application/json": { schema: okEnvelope(InsightDraftDataSchema) },
+        'application/json': { schema: okEnvelope(InsightDraftDataSchema) },
       },
     },
-    404: { description: "No such (actionable) insight in this workspace", ...apiError },
+    404: { description: 'No such (actionable) insight in this workspace', ...apiError },
   },
 });
 
@@ -860,11 +857,11 @@ export const ProposalItemSchema = z.object({
   // For draft_and_send_email this is { subject, body } (a derived reply).
   editableDraft: z.unknown(),
   createdAt: z.string(),
-  state: z.enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"]),
+  state: z.enum(['PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXECUTED']),
 });
 
 export const ProposalsDataSchema = registry.register(
-  "Proposals",
+  'Proposals',
   z.object({
     proposals: z.array(ProposalItemSchema),
   }),
@@ -872,9 +869,9 @@ export const ProposalsDataSchema = registry.register(
 
 export const ProposalsQuerySchema = z.object({
   status: z
-    .enum(["PENDING", "APPROVED", "EDITED", "REJECTED", "EXECUTED"])
+    .enum(['PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXECUTED'])
     .optional()
-    .openapi({ param: { name: "status", in: "query" } }),
+    .openapi({ param: { name: 'status', in: 'query' } }),
 });
 
 export const GetProposalsSchema = {
@@ -884,21 +881,21 @@ export const GetProposalsSchema = {
 export type GetProposalsSchema = typeof GetProposalsSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/proposals",
-  operationId: "listProposals",
-  tags: ["proposals"],
-  summary: "List drafted actions for the feed (redacted summaries; default PENDING)",
+  method: 'get',
+  path: '/proposals',
+  operationId: 'listProposals',
+  tags: ['proposals'],
+  summary: 'List drafted actions for the feed (redacted summaries; default PENDING)',
   security: bearerSecurity,
   request: { query: ProposalsQuerySchema },
   responses: {
     200: {
       description: "The drafted actions for the session's workspace",
       content: {
-        "application/json": { schema: okEnvelope(ProposalsDataSchema) },
+        'application/json': { schema: okEnvelope(ProposalsDataSchema) },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 
@@ -925,7 +922,7 @@ export const BrainEntityItemSchema = z.object({
 });
 
 export const BrainEntitiesDataSchema = registry.register(
-  "BrainEntities",
+  'BrainEntities',
   z.object({
     entities: z.array(BrainEntityItemSchema),
   }),
@@ -937,20 +934,20 @@ export const GetBrainEntitiesSchema = {
 export type GetBrainEntitiesSchema = typeof GetBrainEntitiesSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/brain/entities",
-  operationId: "listBrainEntities",
-  tags: ["brain"],
-  summary: "List the derived entities in the company brain (derived labels only)",
+  method: 'get',
+  path: '/brain/entities',
+  operationId: 'listBrainEntities',
+  tags: ['brain'],
+  summary: 'List the derived entities in the company brain (derived labels only)',
   security: bearerSecurity,
   responses: {
     200: {
-      description: "The currently-valid derived entities for the workspace",
+      description: 'The currently-valid derived entities for the workspace',
       content: {
-        "application/json": { schema: okEnvelope(BrainEntitiesDataSchema) },
+        'application/json': { schema: okEnvelope(BrainEntitiesDataSchema) },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 
@@ -958,8 +955,8 @@ export const BrainEntityParamsSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^\S+$/, "id must not contain whitespace")
-    .openapi({ param: { name: "id", in: "path" } }),
+    .regex(/^\S+$/, 'id must not contain whitespace')
+    .openapi({ param: { name: 'id', in: 'path' } }),
 });
 
 export const BrainFactItemSchema = z.object({
@@ -971,13 +968,13 @@ export const BrainFactItemSchema = z.object({
 });
 
 export const BrainLinkItemSchema = z.object({
-  direction: z.enum(["in", "out"]),
+  direction: z.enum(['in', 'out']),
   kind: z.string(),
   entityId: z.string(),
 });
 
 export const BrainEntityDetailDataSchema = registry.register(
-  "BrainEntityDetail",
+  'BrainEntityDetail',
   z.object({
     entity: BrainEntityItemSchema,
     facts: z.array(BrainFactItemSchema),
@@ -994,21 +991,21 @@ export const GetBrainEntitySchema = {
 export type GetBrainEntitySchema = typeof GetBrainEntitySchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/brain/entities/{id}",
-  operationId: "getBrainEntity",
-  tags: ["brain"],
+  method: 'get',
+  path: '/brain/entities/{id}',
+  operationId: 'getBrainEntity',
+  tags: ['brain'],
   summary: "Get one entity's currently-valid facts + one-hop links + breadcrumbs",
   security: bearerSecurity,
   request: { params: BrainEntityParamsSchema },
   responses: {
     200: {
-      description: "The entity detail (derived facts + links + breadcrumbs)",
+      description: 'The entity detail (derived facts + links + breadcrumbs)',
       content: {
-        "application/json": { schema: okEnvelope(BrainEntityDetailDataSchema) },
+        'application/json': { schema: okEnvelope(BrainEntityDetailDataSchema) },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 
@@ -1021,7 +1018,7 @@ export const BrainSummaryItemSchema = z.object({
 });
 
 export const BrainSummariesDataSchema = registry.register(
-  "BrainSummaries",
+  'BrainSummaries',
   z.object({
     summaries: z.array(BrainSummaryItemSchema),
   }),
@@ -1033,20 +1030,20 @@ export const GetBrainSummariesSchema = {
 export type GetBrainSummariesSchema = typeof GetBrainSummariesSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/brain/summaries",
-  operationId: "listBrainSummaries",
-  tags: ["brain"],
-  summary: "List recent derived summaries + breadcrumbs",
+  method: 'get',
+  path: '/brain/summaries',
+  operationId: 'listBrainSummaries',
+  tags: ['brain'],
+  summary: 'List recent derived summaries + breadcrumbs',
   security: bearerSecurity,
   responses: {
     200: {
-      description: "Recent derived summaries for the workspace",
+      description: 'Recent derived summaries for the workspace',
       content: {
-        "application/json": { schema: okEnvelope(BrainSummariesDataSchema) },
+        'application/json': { schema: okEnvelope(BrainSummariesDataSchema) },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 
@@ -1073,7 +1070,7 @@ export const PolicyItemSchema = z.object({
   statement: z.string(),
   // PROPOSED (a derived draft needing owner confirmation, SR-5) | APPROVED (the
   // owner-confirmed authoritative current version) | REJECTED.
-  status: z.enum(["PROPOSED", "APPROVED", "REJECTED"]),
+  status: z.enum(['PROPOSED', 'APPROVED', 'REJECTED']),
   isCurrent: z.boolean(),
   validFrom: z.string().nullable(),
   // The re-fetch handle: { provider, externalId, permalink }. Allowed durable.
@@ -1082,7 +1079,7 @@ export const PolicyItemSchema = z.object({
 });
 
 export const PoliciesDataSchema = registry.register(
-  "Policies",
+  'Policies',
   z.object({
     policies: z.array(PolicyItemSchema),
   }),
@@ -1091,9 +1088,9 @@ export const PoliciesDataSchema = registry.register(
 // GET /policies?status=proposed (default: the confirmation queue) | current | all.
 export const PoliciesQuerySchema = z.object({
   status: z
-    .enum(["proposed", "current", "all"])
+    .enum(['proposed', 'current', 'all'])
     .optional()
-    .openapi({ param: { name: "status", in: "query" } }),
+    .openapi({ param: { name: 'status', in: 'query' } }),
 });
 
 export const GetPoliciesSchema = {
@@ -1103,21 +1100,21 @@ export const GetPoliciesSchema = {
 export type GetPoliciesSchema = typeof GetPoliciesSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/policies",
-  operationId: "listPolicies",
-  tags: ["policies"],
-  summary: "List policy/procedure records (default: PROPOSED drafts needing confirmation)",
+  method: 'get',
+  path: '/policies',
+  operationId: 'listPolicies',
+  tags: ['policies'],
+  summary: 'List policy/procedure records (default: PROPOSED drafts needing confirmation)',
   security: bearerSecurity,
   request: { query: PoliciesQuerySchema },
   responses: {
     200: {
       description: "The policy/procedure records for the session's workspace",
       content: {
-        "application/json": { schema: okEnvelope(PoliciesDataSchema) },
+        'application/json': { schema: okEnvelope(PoliciesDataSchema) },
       },
     },
-    401: { description: "Unauthorized", ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 
@@ -1125,13 +1122,13 @@ export const PolicyParamsSchema = z.object({
   id: z
     .string()
     .min(1)
-    .regex(/^\S+$/, "id must not contain whitespace")
-    .openapi({ param: { name: "id", in: "path" } }),
+    .regex(/^\S+$/, 'id must not contain whitespace')
+    .openapi({ param: { name: 'id', in: 'path' } }),
 });
 
 export const PolicyDecisionBodySchema = z
   .object({
-    decision: z.enum(["CONFIRM", "EDIT", "REJECT"]),
+    decision: z.enum(['CONFIRM', 'EDIT', 'REJECT']),
     // The owner's authoritative wording, required only when decision === 'EDIT'.
     editedStatement: z.string().min(1).optional(),
   })
@@ -1140,22 +1137,22 @@ export const PolicyDecisionBodySchema = z
   // service with no statement to make authoritative.
   .refine(
     (b) =>
-      b.decision !== "EDIT" ||
-      (typeof b.editedStatement === "string" && b.editedStatement.trim().length > 0),
+      b.decision !== 'EDIT' ||
+      (typeof b.editedStatement === 'string' && b.editedStatement.trim().length > 0),
     {
-      message: "EDIT requires a non-empty editedStatement",
-      path: ["editedStatement"],
+      message: 'EDIT requires a non-empty editedStatement',
+      path: ['editedStatement'],
     },
   );
 
 export const PolicyDecisionDataSchema = registry.register(
-  "PolicyDecision",
+  'PolicyDecision',
   z.object({
     procedureId: z.string(),
     // The authoritative current row id after the decision (same id on CONFIRM, a
     // NEW id on EDIT, the draft id on REJECT).
     currentId: z.string(),
-    status: z.enum(["APPROVED", "REJECTED"]),
+    status: z.enum(['APPROVED', 'REJECTED']),
     procedureKey: z.string(),
     title: z.string(),
     // The authoritative DERIVED statement (the confirmed or edited wording).
@@ -1171,32 +1168,32 @@ export const PostPolicyDecisionSchema = {
 export type PostPolicyDecisionSchema = typeof PostPolicyDecisionSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/policies/{id}/decision",
-  operationId: "decidePolicy",
-  tags: ["policies"],
-  summary: "Confirm, edit, or reject a derived policy/procedure draft (the learning thread)",
+  method: 'post',
+  path: '/policies/{id}/decision',
+  operationId: 'decidePolicy',
+  tags: ['policies'],
+  summary: 'Confirm, edit, or reject a derived policy/procedure draft (the learning thread)',
   security: bearerSecurity,
   request: {
     params: PolicyParamsSchema,
     body: {
       content: {
-        "application/json": { schema: PolicyDecisionBodySchema },
+        'application/json': { schema: PolicyDecisionBodySchema },
       },
     },
   },
   responses: {
     200: {
-      description: "The policy decision was recorded (authoritative version updated)",
+      description: 'The policy decision was recorded (authoritative version updated)',
       content: {
-        "application/json": {
+        'application/json': {
           schema: okEnvelope(PolicyDecisionDataSchema),
         },
       },
     },
-    400: { description: "EDIT requires a non-empty editedStatement", ...apiError },
-    404: { description: "No such policy in this workspace", ...apiError },
-    409: { description: "The policy is not a current PROPOSED draft", ...apiError },
+    400: { description: 'EDIT requires a non-empty editedStatement', ...apiError },
+    404: { description: 'No such policy in this workspace', ...apiError },
+    409: { description: 'The policy is not a current PROPOSED draft', ...apiError },
   },
 });
 
@@ -1211,7 +1208,7 @@ registry.registerPath({
 // ---------------------------------------------------------------------------
 
 export const CheckoutUrlDataSchema = registry.register(
-  "CheckoutUrl",
+  'CheckoutUrl',
   z.object({ url: z.string().url() }),
 );
 
@@ -1221,25 +1218,25 @@ export const PostCheckoutSchema = {
 export type PostCheckoutSchema = typeof PostCheckoutSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/billing/checkout",
-  operationId: "createCheckout",
-  tags: ["billing"],
-  summary: "Start a Stripe Checkout session for the $200/mo subscription (14-day trial)",
+  method: 'post',
+  path: '/billing/checkout',
+  operationId: 'createCheckout',
+  tags: ['billing'],
+  summary: 'Start a Stripe Checkout session for the $200/mo subscription (14-day trial)',
   security: bearerSecurity,
   responses: {
     200: {
-      description: "A Stripe Checkout URL to redirect the browser to",
+      description: 'A Stripe Checkout URL to redirect the browser to',
       content: {
-        "application/json": { schema: okEnvelope(CheckoutUrlDataSchema) },
+        'application/json': { schema: okEnvelope(CheckoutUrlDataSchema) },
       },
     },
-    409: { description: "The workspace already has an active subscription", ...apiError },
+    409: { description: 'The workspace already has an active subscription', ...apiError },
   },
 });
 
 export const PortalUrlDataSchema = registry.register(
-  "PortalUrl",
+  'PortalUrl',
   z.object({ url: z.string().url() }),
 );
 
@@ -1249,25 +1246,25 @@ export const PostPortalSchema = {
 export type PostPortalSchema = typeof PostPortalSchema;
 
 registry.registerPath({
-  method: "post",
-  path: "/billing/portal",
-  operationId: "createPortal",
-  tags: ["billing"],
-  summary: "Open the Stripe billing portal (update card / cancel) for the workspace",
+  method: 'post',
+  path: '/billing/portal',
+  operationId: 'createPortal',
+  tags: ['billing'],
+  summary: 'Open the Stripe billing portal (update card / cancel) for the workspace',
   security: bearerSecurity,
   responses: {
     200: {
-      description: "A Stripe billing-portal URL to redirect the browser to",
+      description: 'A Stripe billing-portal URL to redirect the browser to',
       content: {
-        "application/json": { schema: okEnvelope(PortalUrlDataSchema) },
+        'application/json': { schema: okEnvelope(PortalUrlDataSchema) },
       },
     },
-    409: { description: "The workspace has no Stripe customer yet (checkout first)", ...apiError },
+    409: { description: 'The workspace has no Stripe customer yet (checkout first)', ...apiError },
   },
 });
 
 export const BillingStatusDataSchema = registry.register(
-  "BillingStatus",
+  'BillingStatus',
   z.object({
     // null when the workspace has never started a checkout.
     status: z.string().nullable(),
@@ -1283,17 +1280,17 @@ export const GetBillingStatusSchema = {
 export type GetBillingStatusSchema = typeof GetBillingStatusSchema;
 
 registry.registerPath({
-  method: "get",
-  path: "/billing/status",
-  operationId: "getBillingStatus",
-  tags: ["billing"],
-  summary: "Current subscription status + entitlement for the workspace",
+  method: 'get',
+  path: '/billing/status',
+  operationId: 'getBillingStatus',
+  tags: ['billing'],
+  summary: 'Current subscription status + entitlement for the workspace',
   security: bearerSecurity,
   responses: {
     200: {
-      description: "The workspace billing status",
+      description: 'The workspace billing status',
       content: {
-        "application/json": { schema: okEnvelope(BillingStatusDataSchema) },
+        'application/json': { schema: okEnvelope(BillingStatusDataSchema) },
       },
     },
   },
@@ -1303,12 +1300,12 @@ registry.registerPath({
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);
   return generator.generateDocument({
-    openapi: "3.1.0",
+    openapi: '3.1.0',
     info: {
-      title: "ConnectAI API",
-      version: "0.1.0",
-      description: "HTTP API for the ConnectAI company brain (MVP-0 scaffold).",
+      title: 'ConnectAI API',
+      version: '0.1.0',
+      description: 'HTTP API for the ConnectAI company brain (MVP-0 scaffold).',
     },
-    servers: [{ url: "/", description: "API root" }],
+    servers: [{ url: '/', description: 'API root' }],
   });
 }

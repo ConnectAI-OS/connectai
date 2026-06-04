@@ -9,16 +9,17 @@
 // optional: the sync loop injects them (so read() returns real derived content), the health pass
 // omits them (it only calls healthCheck(), never read()).
 
-import { err, ok, type AppResult } from "@connectai/result";
-import type { Connector, ReadQuery } from "@connectai/connectors-core";
-import type { ConnectorRegistry } from "@connectai/connectors-core";
-import type { ExternalProvider } from "@connectai/database";
-import { buildServerConnectors } from "./server-connectors.js";
-import { buildGranolaConnector } from "./granola/server.js";
-import { buildSlackConnector } from "./slack/server.js";
-import { buildNotionConnector } from "./notion/server.js";
-import type { GmailSynthesize } from "./gmail-connector.js";
-import type { CalendarSynthesize } from "./calendar-connector.js";
+import { err, ok, type AppResult } from '@connectai/result';
+import type { Connector, ReadQuery } from '@connectai/connectors-core';
+import type { ConnectorRegistry } from '@connectai/connectors-core';
+import type { ExternalProvider } from '@connectai/database';
+import { buildServerConnectors } from './server-connectors.js';
+import { buildGranolaConnector } from './granola/server.js';
+import { buildSlackConnector } from './slack/server.js';
+import { buildNotionConnector } from './notion/server.js';
+import { buildStripeConnector } from './stripe/server.js';
+import type { GmailSynthesize } from './gmail-connector.js';
+import type { CalendarSynthesize } from './calendar-connector.js';
 
 // raw -> derived text synthesizer shared by the connector-platform connectors (Granola / Slack /
 // Notion). Assignable to each connector's `{ text } => string | Promise<string>` Synthesize type.
@@ -34,7 +35,7 @@ export type ResolvedLiveConnector = {
   // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion').
   connectorId: string;
   // The dotted read kind this provider's read() expects.
-  readKind: ReadQuery["kind"];
+  readKind: ReadQuery['kind'];
   connector: Connector;
 };
 
@@ -56,45 +57,60 @@ export async function resolveLiveConnector(args: {
   };
 
   switch (provider) {
-    case "GMAIL":
-    case "GOOGLE_CALENDAR": {
+    case 'GMAIL':
+    case 'GOOGLE_CALENDAR': {
       const built = await buildServerConnectors({
         ...base,
         ...(synth.gmailSynthesize ? { gmailSynthesize: synth.gmailSynthesize } : {}),
         ...(synth.calendarSynthesize ? { calendarSynthesize: synth.calendarSynthesize } : {}),
       });
       if (!built.ok) return built;
-      return provider === "GOOGLE_CALENDAR"
-        ? ok({ connectorId: "google-calendar", readKind: "calendar.event", connector: built.data.calendar })
-        : ok({ connectorId: "gmail", readKind: "email.thread", connector: built.data.gmail });
+      return provider === 'GOOGLE_CALENDAR'
+        ? ok({
+            connectorId: 'google-calendar',
+            readKind: 'calendar.event',
+            connector: built.data.calendar,
+          })
+        : ok({ connectorId: 'gmail', readKind: 'email.thread', connector: built.data.gmail });
     }
-    case "GRANOLA": {
+    case 'GRANOLA': {
       const built = await buildGranolaConnector({
         ...base,
         ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
       });
       if (!built.ok) return built;
-      return ok({ connectorId: "granola", readKind: "meeting.transcript", connector: built.data.granola });
+      return ok({
+        connectorId: 'granola',
+        readKind: 'meeting.transcript',
+        connector: built.data.granola,
+      });
     }
-    case "SLACK": {
+    case 'SLACK': {
       const built = await buildSlackConnector({
         ...base,
         ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
       });
       if (!built.ok) return built;
-      return ok({ connectorId: "slack", readKind: "chat.thread", connector: built.data.slack });
+      return ok({ connectorId: 'slack', readKind: 'chat.thread', connector: built.data.slack });
     }
-    case "NOTION": {
+    case 'NOTION': {
       const built = await buildNotionConnector({
         ...base,
         ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
       });
       if (!built.ok) return built;
-      return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+      return ok({ connectorId: 'notion', readKind: 'document', connector: built.data.notion });
+    }
+    case 'STRIPE': {
+      const built = await buildStripeConnector({
+        ...base,
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: 'stripe', readKind: 'payment', connector: built.data.stripe });
     }
     default:
       return err({
-        code: "UNSUPPORTED_PROVIDER",
+        code: 'UNSUPPORTED_PROVIDER',
         message: `no live connector for provider ${String(provider)}`,
         statusHint: 412,
       });

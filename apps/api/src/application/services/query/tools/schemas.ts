@@ -17,16 +17,10 @@
 // server clock from ctx.now. The model-supplied `asOf` on `as_of` is a PAST
 // instant to reconstruct (a legal field), distinct from the server as_of clock.
 
-import { z } from "zod";
+import { z } from 'zod';
 
-export const SOURCE_TYPE = z.enum(["GMAIL", "CALENDAR", "SLACK", "GRANOLA"]);
-export const ENTITY_TYPE = z.enum([
-  "PERSON",
-  "COMPANY",
-  "DEAL",
-  "PROJECT",
-  "TOPIC",
-]);
+export const SOURCE_TYPE = z.enum(['GMAIL', 'CALENDAR', 'SLACK', 'GRANOLA', 'STRIPE']);
+export const ENTITY_TYPE = z.enum(['PERSON', 'COMPANY', 'DEAL', 'PROJECT', 'TOPIC']);
 
 export const semanticSearchSchema = {
   query: z.string().min(1),
@@ -72,7 +66,7 @@ export const asOfSchema = {
 } as const;
 
 export const findStaleSchema = {
-  staleKind: z.enum(["COLD_LEAD", "OVERDUE", "UNANSWERED"]),
+  staleKind: z.enum(['COLD_LEAD', 'OVERDUE', 'UNANSWERED']),
   thresholdDays: z.number().int().min(1).max(365).default(14),
   entityType: ENTITY_TYPE.optional(),
   limit: z.number().int().min(1).max(100).default(25),
@@ -80,18 +74,18 @@ export const findStaleSchema = {
 
 export const lookupPolicySchema = {
   topic: z.string().min(1),
-  policyType: z.enum(["POLICY", "PROCEDURE", "PREFERENCE"]).optional(),
+  policyType: z.enum(['POLICY', 'PROCEDURE', 'PREFERENCE']).optional(),
 } as const;
 
 /** Audit classifier shared by every read tool: a QUERY verb, no mutation. */
 export const QUERY_AUDIT = {
   externalSystem: null,
-  verbInferrer: () => "QUERY" as const,
+  verbInferrer: () => 'QUERY' as const,
   entityIdInferrer: () => null,
 };
 
 /** Read tools need only READ on the brain capability. */
 export const BRAIN_READ = {
-  capability: "brain.read",
-  access: "READ" as const,
+  capability: 'brain.read',
+  access: 'READ' as const,
 };

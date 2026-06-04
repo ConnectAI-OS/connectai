@@ -28,9 +28,9 @@
 // catalog `dimensions` and the schema `vector(1024)`). It is never re-hardcoded
 // here. The vector is bound as a `::vector` cast parameter.
 
-import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from "@connectai/database";
-import { embed } from "@connectai/inference";
-import { reciprocalRankFusion } from "./rrf.js";
+import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from '@connectai/database';
+import { embed } from '@connectai/inference';
+import { reciprocalRankFusion } from './rrf.js';
 
 /**
  * The query-embedding function. Defaults to the real @connectai/inference embed()
@@ -40,15 +40,9 @@ import { reciprocalRankFusion } from "./rrf.js";
  * singleton's budget read against a throwaway DB. The production path NEVER
  * passes this; it uses embed() (so the no-SDK-import chokepoint rule holds).
  */
-export type QueryEmbedder = (
-  workspaceId: string,
-  query: string,
-) => Promise<number[]>;
+export type QueryEmbedder = (workspaceId: string, query: string) => Promise<number[]>;
 
-async function defaultQueryEmbedder(
-  workspaceId: string,
-  query: string,
-): Promise<number[]> {
+async function defaultQueryEmbedder(workspaceId: string, query: string): Promise<number[]> {
   const embedded = await embed({ workspaceId, texts: [query] });
   if (!embedded.ok) {
     throw new Error(
@@ -56,12 +50,12 @@ async function defaultQueryEmbedder(
     );
   }
   const v = embedded.data.vectors[0];
-  if (!v) throw new Error("hybridSearch: embed() returned no vector for the query");
+  if (!v) throw new Error('hybridSearch: embed() returned no vector for the query');
   return v;
 }
 
-/** The four ingest source types (matches the `semantic_search` tool schema). */
-export type RetrievalSourceType = "GMAIL" | "CALENDAR" | "SLACK" | "GRANOLA";
+/** Ingest source types, matches the `semantic_search` tool schema. */
+export type RetrievalSourceType = 'GMAIL' | 'CALENDAR' | 'SLACK' | 'GRANOLA' | 'STRIPE';
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */
@@ -126,10 +120,7 @@ const DENSE_DISTANCE_CEILING = 0.6;
  * filters. Returns an array of `Prisma.Sql` fragments AND'd into each leg's
  * WHERE clause. Every value is a bound parameter (no string concatenation).
  */
-function sharedPredicates(
-  workspaceId: string,
-  args: HybridSearchArgs,
-): Prisma.Sql[] {
+function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.Sql[] {
   const preds: Prisma.Sql[] = [
     // LOAD-BEARING tenancy line: the raw query is NOT covered by the $extends
     // backstop, so the workspace scope is enforced here, bound as a parameter.
@@ -137,9 +128,7 @@ function sharedPredicates(
   ];
 
   if (args.sourceTypes && args.sourceTypes.length > 0) {
-    preds.push(
-      Prisma.sql`"Episode"."provider" IN (${Prisma.join(args.sourceTypes)})`,
-    );
+    preds.push(Prisma.sql`"Episode"."provider" IN (${Prisma.join(args.sourceTypes)})`);
   }
   if (args.dateFrom) {
     preds.push(Prisma.sql`"Episode"."occurredAt" >= ${new Date(args.dateFrom)}`);
@@ -157,7 +146,7 @@ function toVectorLiteral(vector: readonly number[]): string {
       `hybridSearch: query embedding has ${vector.length} dims but the pinned dim is ${EMBEDDING_DIM}`,
     );
   }
-  return `[${vector.join(",")}]`;
+  return `[${vector.join(',')}]`;
 }
 
 /**
@@ -177,7 +166,7 @@ export async function hybridSearch(
 ): Promise<RetrievedPassage[]> {
   const topK = args.topK ?? 8;
   const shared = sharedPredicates(workspaceId, args);
-  const whereShared = Prisma.join(shared, " AND ");
+  const whereShared = Prisma.join(shared, ' AND ');
 
   // ---- DENSE leg: embed the query through the chokepoint, then HNSW cosine.
   const queryVector = await embedder(workspaceId, args.query);
@@ -262,7 +251,7 @@ export async function lexicalOnlySearch(
 ): Promise<RetrievedPassage[]> {
   const topK = args.topK ?? 8;
   const shared = sharedPredicates(workspaceId, args);
-  const whereShared = Prisma.join(shared, " AND ");
+  const whereShared = Prisma.join(shared, ' AND ');
   const rows = await client.$queryRaw<LegRow[]>(Prisma.sql`
     SELECT
       "Chunk"."id"          AS "chunkId",

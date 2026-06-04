@@ -29,67 +29,63 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useEffect, useMemo, useState } from "react";
-import Typography from "@mui/material/Typography";
-import Paper from "@mui/material/Paper";
-import Button from "@mui/material/Button";
-import Box from "@mui/material/Box";
-import Stack from "@mui/material/Stack";
-import Alert from "@mui/material/Alert";
-import CircularProgress from "@mui/material/CircularProgress";
-import TextField from "@mui/material/TextField";
+import { useEffect, useMemo, useState } from 'react';
+import Typography from '@mui/material/Typography';
+import Paper from '@mui/material/Paper';
+import Button from '@mui/material/Button';
+import Box from '@mui/material/Box';
+import Stack from '@mui/material/Stack';
+import Alert from '@mui/material/Alert';
+import CircularProgress from '@mui/material/CircularProgress';
+import TextField from '@mui/material/TextField';
 
-import { useAsync } from "@/hooks/useAsync";
-import { listConnections, connectGranola } from "@/services/generated/api-client";
-import type { Connections } from "@/services/generated/api-types";
-import { apiBaseUrl } from "@/services/api";
-import { palette } from "@/theme";
-import ConnectionHealth from "@/features/connections/ConnectionHealth";
+import { useAsync } from '@/hooks/useAsync';
+import { listConnections, connectGranola } from '@/services/generated/api-client';
+import type { Connections } from '@/services/generated/api-types';
+import { apiBaseUrl } from '@/services/api';
+import { palette } from '@/theme';
+import ConnectionHealth from '@/features/connections/ConnectionHealth';
 
 // The provider catalog. The slug is the F4 :provider path segment; provider is
 // the ExternalProvider enum GET /connections returns. mechanism distinguishes the
 // connect affordance: "oauth" providers redirect to the F4 authorize route;
 // "key" providers (Granola) take a pasted API key submitted to a POST route.
 const PROVIDERS = [
-  { slug: "gmail", provider: "GMAIL", label: "Gmail", mechanism: "oauth" },
+  { slug: 'gmail', provider: 'GMAIL', label: 'Gmail', mechanism: 'oauth' },
   {
-    slug: "google-calendar",
-    provider: "GOOGLE_CALENDAR",
-    label: "Google Calendar",
-    mechanism: "oauth",
+    slug: 'google-calendar',
+    provider: 'GOOGLE_CALENDAR',
+    label: 'Google Calendar',
+    mechanism: 'oauth',
   },
-  { slug: "granola", provider: "GRANOLA", label: "Granola", mechanism: "key" },
-  { slug: "slack", provider: "SLACK", label: "Slack", mechanism: "oauth" },
-  { slug: "notion", provider: "NOTION", label: "Notion", mechanism: "oauth" },
+  { slug: 'granola', provider: 'GRANOLA', label: 'Granola', mechanism: 'key' },
+  { slug: 'slack', provider: 'SLACK', label: 'Slack', mechanism: 'oauth' },
+  { slug: 'notion', provider: 'NOTION', label: 'Notion', mechanism: 'oauth' },
+  { slug: 'stripe', provider: 'STRIPE', label: 'Stripe', mechanism: 'oauth' },
 ] as const;
 
-type OauthOutcome =
-  | "success"
-  | "state_mismatch"
-  | "unsupported"
-  | "missing_config"
-  | "error";
+type OauthOutcome = 'success' | 'state_mismatch' | 'unsupported' | 'missing_config' | 'error';
 
-const OUTCOME_COPY: Record<OauthOutcome, { severity: "success" | "error"; text: string }> = {
+const OUTCOME_COPY: Record<OauthOutcome, { severity: 'success' | 'error'; text: string }> = {
   success: {
-    severity: "success",
-    text: "Connected. ConnectAI is now deriving your company brain from this source.",
+    severity: 'success',
+    text: 'Connected. ConnectAI is now deriving your company brain from this source.',
   },
   state_mismatch: {
-    severity: "error",
-    text: "The connection could not be verified (state mismatch). Please try connecting again.",
+    severity: 'error',
+    text: 'The connection could not be verified (state mismatch). Please try connecting again.',
   },
   unsupported: {
-    severity: "error",
-    text: "That provider is not supported yet.",
+    severity: 'error',
+    text: 'That provider is not supported yet.',
   },
   missing_config: {
-    severity: "error",
-    text: "This connection is not configured on the server yet. Check the OAuth client setup.",
+    severity: 'error',
+    text: 'This connection is not configured on the server yet. Check the OAuth client setup.',
   },
   error: {
-    severity: "error",
-    text: "Something went wrong completing the connection. Please try again.",
+    severity: 'error',
+    text: 'Something went wrong completing the connection. Please try again.',
   },
 };
 
@@ -98,39 +94,37 @@ const OUTCOME_COPY: Record<OauthOutcome, { severity: "success" | "error"; text: 
 // / protocol-relative values (open-redirect defense). The api owns the final browser
 // redirect: it resolves this validated path against the configured WEB ORIGIN so the
 // founder lands back on the SPA (:5173/connections), not on the api origin (:4000).
-const RETURN_TO_PATH = "/connections";
+const RETURN_TO_PATH = '/connections';
 
 function authorizeUrl(slug: string): string {
   return `${apiBaseUrl}/oauth/${slug}/authorize?returnTo=${encodeURIComponent(RETURN_TO_PATH)}`;
 }
 
-type ConnectionRow = Connections["connections"][number];
+type ConnectionRow = Connections['connections'][number];
 
 // Granola connect is a pasted grn_ key (no OAuth redirect). The key is submitted to
 // POST /connections/granola; on success the page refetches the status. The key is
 // request-only: never stored client-side, never echoed back by the server.
 function GranolaKeyConnect({ onConnected }: { onConnected: () => void }) {
-  const [apiKey, setApiKey] = useState("");
+  const [apiKey, setApiKey] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const submit = async () => {
     const key = apiKey.trim();
     if (key.length === 0) {
-      setError("Paste your Granola API key first.");
+      setError('Paste your Granola API key first.');
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
       await connectGranola({ apiKey: key });
-      setApiKey("");
+      setApiKey('');
       onConnected();
     } catch (e) {
       setError(
-        e instanceof Error
-          ? e.message
-          : "Could not connect Granola. Check the key and try again.",
+        e instanceof Error ? e.message : 'Could not connect Granola. Check the key and try again.',
       );
     } finally {
       setSubmitting(false);
@@ -149,13 +143,12 @@ function GranolaKeyConnect({ onConnected }: { onConnected: () => void }) {
         disabled={submitting}
         error={Boolean(error)}
         helperText={
-          error ??
-          "Generate a key in the Granola desktop app: Settings, Connectors, API keys."
+          error ?? 'Generate a key in the Granola desktop app: Settings, Connectors, API keys.'
         }
         sx={{ flexGrow: 1 }}
         data-testid="granola-key-input"
         onKeyDown={(ev) => {
-          if (ev.key === "Enter") void submit();
+          if (ev.key === 'Enter') void submit();
         }}
       />
       <Button
@@ -165,17 +158,14 @@ function GranolaKeyConnect({ onConnected }: { onConnected: () => void }) {
         data-testid="connect-granola"
         sx={{ mt: 0.5 }}
       >
-        {submitting ? "Connecting..." : "Connect"}
+        {submitting ? 'Connecting...' : 'Connect'}
       </Button>
     </Stack>
   );
 }
 
 export default function ConnectionsPage() {
-  const { data, loading, reload } = useAsync(
-    (signal) => listConnections({ signal }),
-    [],
-  );
+  const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
 
   const [outcome, setOutcome] = useState<OauthOutcome | null>(null);
 
@@ -184,30 +174,28 @@ export default function ConnectionsPage() {
   // success outcome triggers a status refetch.
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const raw = params.get("oauth");
+    const raw = params.get('oauth');
     if (!raw) return;
 
     const known: OauthOutcome[] = [
-      "success",
-      "state_mismatch",
-      "unsupported",
-      "missing_config",
-      "error",
+      'success',
+      'state_mismatch',
+      'unsupported',
+      'missing_config',
+      'error',
     ];
     const resolved: OauthOutcome = (known as string[]).includes(raw)
       ? (raw as OauthOutcome)
-      : "error";
+      : 'error';
     setOutcome(resolved);
-    if (resolved === "success") reload();
+    if (resolved === 'success') reload();
 
     // Clear oauth + reason from the URL without a navigation.
-    params.delete("oauth");
-    params.delete("reason");
-    params.delete("provider");
-    const next =
-      window.location.pathname +
-      (params.toString() ? `?${params.toString()}` : "");
-    window.history.replaceState({}, "", next);
+    params.delete('oauth');
+    params.delete('reason');
+    params.delete('provider');
+    const next = window.location.pathname + (params.toString() ? `?${params.toString()}` : '');
+    window.history.replaceState({}, '', next);
   }, [reload]);
 
   const rowByProvider = useMemo(() => {
@@ -222,8 +210,8 @@ export default function ConnectionsPage() {
         Connections
       </Typography>
       <Typography variant="body1" sx={{ color: palette.text.secondary, mb: 4 }}>
-        Connect a source and ConnectAI starts deriving your company brain from it.
-        Connecting, not configuring: the work happens behind the connect action.
+        Connect a source and ConnectAI starts deriving your company brain from it. Connecting, not
+        configuring: the work happens behind the connect action.
       </Typography>
 
       {outcome ? (
@@ -240,7 +228,7 @@ export default function ConnectionsPage() {
       <Stack spacing={2}>
         {PROVIDERS.map((p) => {
           const row = rowByProvider.get(p.provider);
-          const connected = row?.status === "READY";
+          const connected = row?.status === 'READY';
           return (
             <Paper key={p.slug} sx={{ p: 3 }} data-testid={`connection-${p.slug}`}>
               <Stack direction="row" alignItems="center" gap={2}>
@@ -250,9 +238,9 @@ export default function ConnectionsPage() {
                   </Typography>
                 </Box>
                 {!connected ? (
-                  p.mechanism === "key" ? (
+                  p.mechanism === 'key' ? (
                     <GranolaKeyConnect onConnected={reload} />
-                  ) : row?.status !== "ACTION_REQUIRED" ? (
+                  ) : row?.status !== 'ACTION_REQUIRED' ? (
                     <Button
                       variant="contained"
                       data-testid={`connect-${p.slug}`}
@@ -284,7 +272,7 @@ export default function ConnectionsPage() {
                   <ConnectionHealth
                     row={row}
                     onDisconnected={reload}
-                    suppressReconnect={p.mechanism === "key"}
+                    suppressReconnect={p.mechanism === 'key'}
                   />
                 </Box>
               ) : (

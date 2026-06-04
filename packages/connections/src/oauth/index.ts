@@ -3,13 +3,8 @@
 // rule yet); all sends should still funnel through the gmail/send.ts orchestration so a future
 // action ledger has one call site.
 
-export {
-  OAUTH_CONFIG,
-  getOAuthConfig,
-  isOAuthProvider,
-  getOAuthEnv,
-} from "./platforms.js";
-export type { OAuthProvider, OAuthProviderConfig } from "./platforms.js";
+export { OAUTH_CONFIG, getOAuthConfig, isOAuthProvider, getOAuthEnv } from './platforms.js';
+export type { OAuthProvider, OAuthProviderConfig } from './platforms.js';
 
 export {
   OAUTH_STATE_COOKIE,
@@ -19,23 +14,29 @@ export {
   signOAuthState,
   verifyOAuthState,
   oauthStateCookieOptions,
-} from "./state.js";
-export type { OAuthStatePayload } from "./state.js";
+} from './state.js';
+export type { OAuthStatePayload } from './state.js';
 
-export { exchangeGoogleCode, exchangeSlackCode, exchangeNotionCode } from "./token-exchange.js";
+export {
+  exchangeGoogleCode,
+  exchangeSlackCode,
+  exchangeNotionCode,
+  exchangeStripeCode,
+} from './token-exchange.js';
 export type {
   GoogleTokenExchangeResult,
   SlackTokenExchangeResult,
   NotionTokenExchangeResult,
-} from "./token-exchange.js";
+  StripeTokenExchangeResult,
+} from './token-exchange.js';
 
-export { refreshGoogleAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken } from './refresh.js';
+export type { GoogleAccessTokenRefresh } from './refresh.js';
 
-export { revokeGoogleToken } from "./revoke.js";
-export type { RevokeResult } from "./revoke.js";
+export { revokeGoogleToken } from './revoke.js';
+export type { RevokeResult } from './revoke.js';
 
-export { buildRfc822Message, sendGmailMessage } from "./transport.js";
-export type { GmailSendInput, GmailSendResult } from "./transport.js";
+export { buildRfc822Message, sendGmailMessage } from './transport.js';
+export type { GmailSendInput, GmailSendResult } from './transport.js';
 
-export { safeReturnTo } from "./safe-return-to.js";
+export { safeReturnTo } from './safe-return-to.js';

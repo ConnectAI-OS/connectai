@@ -26,18 +26,19 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { EMBEDDING_DIM, type PrismaClient } from "@connectai/database";
+import { EMBEDDING_DIM, type PrismaClient } from '@connectai/database';
 
-export const FIXTURE_EMBED_MODEL = "mxbai-embed-large";
+export const FIXTURE_EMBED_MODEL = 'mxbai-embed-large';
 
 export type FixtureTheme =
-  | "shipping_complaint"
-  | "deal_stage"
-  | "refund_policy"
-  | "board_offsite"
-  | "vendor_contract"
-  | "lead_followup"
-  | "unrelated";
+  | 'shipping_complaint'
+  | 'deal_stage'
+  | 'refund_policy'
+  | 'board_offsite'
+  | 'vendor_contract'
+  | 'lead_followup'
+  | 'revenue_health'
+  | 'unrelated';
 
 const THEME_INDEX: Record<FixtureTheme, number> = {
   shipping_complaint: 0,
@@ -46,7 +47,8 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   board_offsite: 3,
   vendor_contract: 4,
   lead_followup: 5,
-  unrelated: 6,
+  revenue_health: 6,
+  unrelated: 7,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -63,24 +65,27 @@ export function fixtureThemeVector(theme: FixtureTheme, jitter = 0): number[] {
 export function embedFixtureQuery(query: string): number[] {
   const q = query.toLowerCase();
   if (/board|offsite|off-site|q3 planning|leadership retreat/.test(q)) {
-    return fixtureThemeVector("board_offsite");
+    return fixtureThemeVector('board_offsite');
   }
   if (/logistic|shipping|delay|frustrat|unhappy|delivery|parcel/.test(q)) {
-    return fixtureThemeVector("shipping_complaint");
+    return fixtureThemeVector('shipping_complaint');
   }
   if (/deal|stage|pipeline|initech|negotiat|closed won/.test(q)) {
-    return fixtureThemeVector("deal_stage");
+    return fixtureThemeVector('deal_stage');
   }
   if (/refund|return|policy|money.?back/.test(q)) {
-    return fixtureThemeVector("refund_policy");
+    return fixtureThemeVector('refund_policy');
   }
   if (/vendor|contract|renewal|supplier/.test(q)) {
-    return fixtureThemeVector("vendor_contract");
+    return fixtureThemeVector('vendor_contract');
   }
   if (/lead|follow.?up|cold|prospect/.test(q)) {
-    return fixtureThemeVector("lead_followup");
+    return fixtureThemeVector('lead_followup');
   }
-  return fixtureThemeVector("unrelated");
+  if (/stripe|revenue|payment|invoice|churn|ltv|mrr|failed/.test(q)) {
+    return fixtureThemeVector('revenue_health');
+  }
+  return fixtureThemeVector('unrelated');
 }
 
 // Raw-SQL embedding insert (the vector column is Unsupported; the typed client
@@ -89,7 +94,7 @@ async function insertFixtureEmbedding(
   client: PrismaClient,
   args: { id: string; workspaceId: string; chunkId: string; vector: number[] },
 ): Promise<void> {
-  const literal = `[${args.vector.join(",")}]`;
+  const literal = `[${args.vector.join(',')}]`;
   await client.$executeRaw`
     INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
     VALUES (${args.id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${FIXTURE_EMBED_MODEL}, now())
@@ -108,6 +113,7 @@ export interface FixtureWorkspace {
   workspaceId: string;
   gmailConnectionId: string;
   calendarConnectionId: string;
+  stripeConnectionId: string;
 }
 
 export interface FixtureBrain {
@@ -126,6 +132,7 @@ export interface FixtureBrain {
     refundPolicyId: string;
     // A calendar-derived fact (point-in-time / cross-source).
     offsiteCalendarFactId: string;
+    stripeRevenueChunkId: string;
   };
   globex: FixtureWorkspace & {
     // The cross-tenant NEAR-MATCHES (one per primitive).
@@ -150,6 +157,7 @@ async function seedConnections(
   name: string,
   gmailTypeId: string,
   calendarTypeId: string,
+  stripeTypeId: string,
 ): Promise<FixtureWorkspace> {
   const ws = await client.workspace.create({ data: { name } });
   // Both connections carry a REAL lastSyncAt (M6: the fixture proves the freshness
@@ -158,8 +166,8 @@ async function seedConnections(
     data: {
       workspaceId: ws.id,
       connectorTypeId: gmailTypeId,
-      status: "READY",
-      lastSyncAt: new Date("2026-05-20T00:00:00Z"),
+      status: 'READY',
+      lastSyncAt: new Date('2026-05-20T00:00:00Z'),
       config: {},
     },
   });
@@ -167,19 +175,33 @@ async function seedConnections(
     data: {
       workspaceId: ws.id,
       connectorTypeId: calendarTypeId,
-      status: "READY",
-      lastSyncAt: new Date("2026-05-21T00:00:00Z"),
+      status: 'READY',
+      lastSyncAt: new Date('2026-05-21T00:00:00Z'),
       config: {},
     },
   });
-  return { workspaceId: ws.id, gmailConnectionId: gmail.id, calendarConnectionId: calendar.id };
+  const stripe = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId: stripeTypeId,
+      status: 'READY',
+      lastSyncAt: new Date('2026-06-02T00:00:00Z'),
+      config: {},
+    },
+  });
+  return {
+    workspaceId: ws.id,
+    gmailConnectionId: gmail.id,
+    calendarConnectionId: calendar.id,
+    stripeConnectionId: stripe.id,
+  };
 }
 
 async function seedEpisode(
   client: PrismaClient,
   workspaceId: string,
   connectionId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: 'GMAIL' | 'GOOGLE_CALENDAR' | 'STRIPE',
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
@@ -189,10 +211,15 @@ async function seedEpisode(
       connectionId,
       provider,
       externalId,
-      kind: provider === "GOOGLE_CALENDAR" ? "CALENDAR_EVENT" : "EMAIL_THREAD",
+      kind:
+        provider === 'GOOGLE_CALENDAR'
+          ? 'CALENDAR_EVENT'
+          : provider === 'STRIPE'
+            ? 'PAYMENT'
+            : 'EMAIL_THREAD',
       occurredAt,
       breadcrumb: breadcrumb(provider, externalId),
-      coverageState: "RECENT_WINDOW",
+      coverageState: 'RECENT_WINDOW',
       participantsHash: { hash: `ph_${externalId}` },
     },
   });
@@ -203,7 +230,7 @@ async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: 'GMAIL' | 'GOOGLE_CALENDAR' | 'STRIPE',
   externalId: string,
   derivedText: string,
   theme: FixtureTheme,
@@ -230,126 +257,217 @@ async function seedChunk(
 /** Seed the full deterministic M6 fixture brain into two workspaces. */
 export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBrain> {
   const gmailType = await client.connectorType.create({
-    data: { key: "gmail", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Gmail" },
+    data: {
+      key: 'gmail',
+      mechanism: 'API',
+      capabilities: {},
+      tosRisk: 'LOW',
+      displayName: 'Gmail',
+    },
   });
   const calendarType = await client.connectorType.create({
     data: {
-      key: "google-calendar",
-      mechanism: "API",
+      key: 'google-calendar',
+      mechanism: 'API',
       capabilities: {},
-      tosRisk: "LOW",
-      displayName: "Google Calendar",
+      tosRisk: 'LOW',
+      displayName: 'Google Calendar',
+    },
+  });
+  const stripeType = await client.connectorType.create({
+    data: {
+      key: 'stripe',
+      mechanism: 'API',
+      capabilities: {},
+      tosRisk: 'LOW',
+      displayName: 'Stripe',
     },
   });
 
-  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id);
-  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id);
+  const acme = await seedConnections(client, 'Acme', gmailType.id, calendarType.id, stripeType.id);
+  const globex = await seedConnections(
+    client,
+    'Globex',
+    gmailType.id,
+    calendarType.id,
+    stripeType.id,
+  );
 
-  const beforeTransition = new Date("2026-04-15T00:00:00Z");
-  const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
+  const beforeTransition = new Date('2026-04-15T00:00:00Z');
+  const dealTransitionAt = new Date('2026-05-01T00:00:00Z');
 
   // ===========================================================================
   // ACME
   // ===========================================================================
 
   // --- Hybrid (shipping): dense-only matchable for "logistics frustration".
-  const acmeShipEp = await seedEpisode(client, acme.workspaceId, acme.gmailConnectionId, "GMAIL", "acme-thread-ship", new Date("2026-05-10T10:00:00Z"));
+  const acmeShipEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.gmailConnectionId,
+    'GMAIL',
+    'acme-thread-ship',
+    new Date('2026-05-10T10:00:00Z'),
+  );
   const acmeShippingChunkId = await seedChunk(
-    client, acme.workspaceId, acmeShipEp, "GMAIL", "acme-thread-ship",
-    "The customer is unhappy with repeated shipping delays on their recent order.",
-    "shipping_complaint", 1,
+    client,
+    acme.workspaceId,
+    acmeShipEp,
+    'GMAIL',
+    'acme-thread-ship',
+    'The customer is unhappy with repeated shipping delays on their recent order.',
+    'shipping_complaint',
+    1,
   );
 
   // --- CROSS-SOURCE: the "Q3 board offsite" topic appears in BOTH a Gmail thread
   // AND a Calendar event, so a semantic query for it returns passages from both
   // providers (the cross-source citation join the acceptance proves).
-  const acmeOffsiteGmailEp = await seedEpisode(client, acme.workspaceId, acme.gmailConnectionId, "GMAIL", "acme-thread-offsite", new Date("2026-05-15T09:00:00Z"));
-  const acmeOffsiteGmailChunkId = await seedChunk(
-    client, acme.workspaceId, acmeOffsiteGmailEp, "GMAIL", "acme-thread-offsite",
-    "The team discussed logistics for the Q3 board offsite, including the agenda and travel plans.",
-    "board_offsite", 1,
+  const acmeOffsiteGmailEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.gmailConnectionId,
+    'GMAIL',
+    'acme-thread-offsite',
+    new Date('2026-05-15T09:00:00Z'),
   );
-  const acmeOffsiteCalEp = await seedEpisode(client, acme.workspaceId, acme.calendarConnectionId, "GOOGLE_CALENDAR", "acme-event-offsite", new Date("2026-07-10T16:00:00Z"));
+  const acmeOffsiteGmailChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeOffsiteGmailEp,
+    'GMAIL',
+    'acme-thread-offsite',
+    'The team discussed logistics for the Q3 board offsite, including the agenda and travel plans.',
+    'board_offsite',
+    1,
+  );
+  const acmeOffsiteCalEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.calendarConnectionId,
+    'GOOGLE_CALENDAR',
+    'acme-event-offsite',
+    new Date('2026-07-10T16:00:00Z'),
+  );
   const acmeOffsiteCalChunkId = await seedChunk(
-    client, acme.workspaceId, acmeOffsiteCalEp, "GOOGLE_CALENDAR", "acme-event-offsite",
-    "A calendar event for the Q3 board offsite is scheduled, a leadership planning session with several attendees.",
-    "board_offsite", 2,
+    client,
+    acme.workspaceId,
+    acmeOffsiteCalEp,
+    'GOOGLE_CALENDAR',
+    'acme-event-offsite',
+    'A calendar event for the Q3 board offsite is scheduled, a leadership planning session with several attendees.',
+    'board_offsite',
+    2,
   );
   // A calendar-derived BrainFact (so as_of / query_facts can ground on a calendar source).
   const acmeOffsiteEntity = await client.derivedEntity.create({
     data: {
       workspaceId: acme.workspaceId,
-      entityKey: "q3-board-offsite",
-      kind: "PROJECT",
-      attributes: { topic: "board offsite" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GOOGLE_CALENDAR", "acme-event-offsite"),
+      entityKey: 'q3-board-offsite',
+      kind: 'PROJECT',
+      attributes: { topic: 'board offsite' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GOOGLE_CALENDAR', 'acme-event-offsite'),
     },
   });
   const acmeOffsiteFact = await client.brainFact.create({
     data: {
       workspaceId: acme.workspaceId,
-      factKey: "google-calendar:offsite:scheduled",
-      kind: "DECISION",
-      statement: "The Q3 board offsite is scheduled as a leadership planning session in July.",
+      factKey: 'google-calendar:offsite:scheduled',
+      kind: 'DECISION',
+      statement: 'The Q3 board offsite is scheduled as a leadership planning session in July.',
       confidence: 0.92,
-      validFrom: new Date("2026-05-21T00:00:00Z"),
+      validFrom: new Date('2026-05-21T00:00:00Z'),
       validTo: null,
-      ingestedAt: new Date("2026-05-21T00:00:00Z"),
+      ingestedAt: new Date('2026-05-21T00:00:00Z'),
       expiredAt: null,
-      status: "APPROVED",
+      status: 'APPROVED',
       derivedEntityId: acmeOffsiteEntity.id,
       episodeId: acmeOffsiteCalEp.id,
-      breadcrumb: breadcrumb("GOOGLE_CALENDAR", "acme-event-offsite"),
+      breadcrumb: breadcrumb('GOOGLE_CALENDAR', 'acme-event-offsite'),
     },
   });
+
+  // --- Stripe revenue signal: derived-only payment status, no raw customer or invoice text.
+  const acmeStripeEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.stripeConnectionId,
+    'STRIPE',
+    'stripe-invoice-retention-risk',
+    new Date('2026-06-02T12:00:00Z'),
+  );
+  const acmeStripeRevenueChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeStripeEp,
+    'STRIPE',
+    'stripe-invoice-retention-risk',
+    'Stripe payment signal says a recurring invoice is past due, amount class enterprise, currency USD, failure signal failed payment, churn signal at risk, and LTV signal high.',
+    'revenue_health',
+    1,
+  );
 
   // --- Bi-temporal Initech deal chain (closed Negotiation -> open Closed Won).
   const acmeDealEntity = await client.derivedEntity.create({
     data: {
       workspaceId: acme.workspaceId,
-      entityKey: "initech",
-      kind: "CUSTOMER",
-      attributes: { topic: "annual deal" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech"),
+      entityKey: 'initech',
+      kind: 'CUSTOMER',
+      attributes: { topic: 'annual deal' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GMAIL', 'acme-deal-initech'),
     },
   });
-  const acmeEarlyDealEp = await seedEpisode(client, acme.workspaceId, acme.gmailConnectionId, "GMAIL", "acme-deal-initech-early", new Date("2026-03-01T00:00:00Z"));
-  const acmeDealEp = await seedEpisode(client, acme.workspaceId, acme.gmailConnectionId, "GMAIL", "acme-deal-initech", dealTransitionAt);
+  const acmeEarlyDealEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.gmailConnectionId,
+    'GMAIL',
+    'acme-deal-initech-early',
+    new Date('2026-03-01T00:00:00Z'),
+  );
+  const acmeDealEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.gmailConnectionId,
+    'GMAIL',
+    'acme-deal-initech',
+    dealTransitionAt,
+  );
   const acmeClosedFact = await client.brainFact.create({
     data: {
       workspaceId: acme.workspaceId,
-      factKey: "initech:deal:stage",
-      kind: "DECISION",
-      statement: "The Initech deal is in the Negotiation stage.",
+      factKey: 'initech:deal:stage',
+      kind: 'DECISION',
+      statement: 'The Initech deal is in the Negotiation stage.',
       confidence: 0.9,
-      validFrom: new Date("2026-03-01T00:00:00Z"),
+      validFrom: new Date('2026-03-01T00:00:00Z'),
       validTo: dealTransitionAt,
-      ingestedAt: new Date("2026-03-01T00:00:00Z"),
+      ingestedAt: new Date('2026-03-01T00:00:00Z'),
       expiredAt: dealTransitionAt,
-      status: "APPROVED",
+      status: 'APPROVED',
       derivedEntityId: acmeDealEntity.id,
       episodeId: acmeEarlyDealEp.id,
-      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech-early"),
+      breadcrumb: breadcrumb('GMAIL', 'acme-deal-initech-early'),
     },
   });
   const acmeOpenFact = await client.brainFact.create({
     data: {
       workspaceId: acme.workspaceId,
-      factKey: "initech:deal:stage",
-      kind: "DECISION",
-      statement: "The Initech deal moved to the Closed Won stage.",
+      factKey: 'initech:deal:stage',
+      kind: 'DECISION',
+      statement: 'The Initech deal moved to the Closed Won stage.',
       confidence: 0.95,
       validFrom: dealTransitionAt,
       validTo: null,
       ingestedAt: dealTransitionAt,
       expiredAt: null,
-      status: "APPROVED",
+      status: 'APPROVED',
       derivedEntityId: acmeDealEntity.id,
       episodeId: acmeDealEp.id,
       supersedesId: acmeClosedFact.id,
-      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech"),
+      breadcrumb: breadcrumb('GMAIL', 'acme-deal-initech'),
     },
   });
 
@@ -357,11 +475,11 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   const acmePersonEntity = await client.derivedEntity.create({
     data: {
       workspaceId: acme.workspaceId,
-      entityKey: "initech-champion",
-      kind: "PERSON",
-      attributes: { role: "champion" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GMAIL", "acme-deal-initech"),
+      entityKey: 'initech-champion',
+      kind: 'PERSON',
+      attributes: { role: 'champion' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GMAIL', 'acme-deal-initech'),
     },
   });
   await client.entityEdge.create({
@@ -369,7 +487,7 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       workspaceId: acme.workspaceId,
       fromEntityId: acmeDealEntity.id,
       toEntityId: acmePersonEntity.id,
-      kind: "INVOLVES",
+      kind: 'INVOLVES',
     },
   });
 
@@ -377,14 +495,14 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   const acmePolicy = await client.proceduralRecord.create({
     data: {
       workspaceId: acme.workspaceId,
-      procedureKey: "refund-policy",
-      title: "Refund policy",
-      statement: "Customers may request a refund within 30 days of purchase, no questions asked.",
+      procedureKey: 'refund-policy',
+      title: 'Refund policy',
+      statement: 'Customers may request a refund within 30 days of purchase, no questions asked.',
       isCurrent: true,
-      status: "APPROVED",
-      validFrom: new Date("2026-01-01T00:00:00Z"),
+      status: 'APPROVED',
+      validFrom: new Date('2026-01-01T00:00:00Z'),
       validTo: null,
-      breadcrumb: breadcrumb("GMAIL", "acme-policy-refund"),
+      breadcrumb: breadcrumb('GMAIL', 'acme-policy-refund'),
     },
   });
 
@@ -393,33 +511,57 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   // ===========================================================================
 
   // Hybrid near-match (same shipping theme + overlapping keywords).
-  const globexShipEp = await seedEpisode(client, globex.workspaceId, globex.gmailConnectionId, "GMAIL", "globex-thread-ship", new Date("2026-05-11T10:00:00Z"));
+  const globexShipEp = await seedEpisode(
+    client,
+    globex.workspaceId,
+    globex.gmailConnectionId,
+    'GMAIL',
+    'globex-thread-ship',
+    new Date('2026-05-11T10:00:00Z'),
+  );
   const globexShippingChunkId = await seedChunk(
-    client, globex.workspaceId, globexShipEp, "GMAIL", "globex-thread-ship",
-    "A buyer expressed dissatisfaction about late shipment of their parcel and shipping delays.",
-    "shipping_complaint", 2,
+    client,
+    globex.workspaceId,
+    globexShipEp,
+    'GMAIL',
+    'globex-thread-ship',
+    'A buyer expressed dissatisfaction about late shipment of their parcel and shipping delays.',
+    'shipping_complaint',
+    2,
   );
   // A globex cross-source offsite near-match too (board_offsite theme), so the
   // cross-source semantic gate is non-vacuous across tenants.
-  const globexOffsiteCalEp = await seedEpisode(client, globex.workspaceId, globex.calendarConnectionId, "GOOGLE_CALENDAR", "globex-event-offsite", new Date("2026-07-12T16:00:00Z"));
+  const globexOffsiteCalEp = await seedEpisode(
+    client,
+    globex.workspaceId,
+    globex.calendarConnectionId,
+    'GOOGLE_CALENDAR',
+    'globex-event-offsite',
+    new Date('2026-07-12T16:00:00Z'),
+  );
   await seedChunk(
-    client, globex.workspaceId, globexOffsiteCalEp, "GOOGLE_CALENDAR", "globex-event-offsite",
-    "A calendar event for a board offsite planning session is scheduled with several attendees.",
-    "board_offsite", 3,
+    client,
+    globex.workspaceId,
+    globexOffsiteCalEp,
+    'GOOGLE_CALENDAR',
+    'globex-event-offsite',
+    'A calendar event for a board offsite planning session is scheduled with several attendees.',
+    'board_offsite',
+    3,
   );
 
   // Procedural near-match (a current refund-ish policy only in globex).
   const globexPolicy = await client.proceduralRecord.create({
     data: {
       workspaceId: globex.workspaceId,
-      procedureKey: "refund-policy",
-      title: "Returns policy",
-      statement: "Returns are accepted within 14 days for store credit only.",
+      procedureKey: 'refund-policy',
+      title: 'Returns policy',
+      statement: 'Returns are accepted within 14 days for store credit only.',
       isCurrent: true,
-      status: "APPROVED",
-      validFrom: new Date("2026-01-01T00:00:00Z"),
+      status: 'APPROVED',
+      validFrom: new Date('2026-01-01T00:00:00Z'),
       validTo: null,
-      breadcrumb: breadcrumb("GMAIL", "globex-policy-refund"),
+      breadcrumb: breadcrumb('GMAIL', 'globex-policy-refund'),
     },
   });
 
@@ -427,48 +569,62 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   const globexHistEntity = await client.derivedEntity.create({
     data: {
       workspaceId: globex.workspaceId,
-      entityKey: "globex-secret-deal",
-      kind: "CUSTOMER",
-      attributes: { topic: "globex-only deal" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GMAIL", "globex-deal"),
+      entityKey: 'globex-secret-deal',
+      kind: 'CUSTOMER',
+      attributes: { topic: 'globex-only deal' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GMAIL', 'globex-deal'),
     },
   });
-  const globexHistEarlyEp = await seedEpisode(client, globex.workspaceId, globex.gmailConnectionId, "GMAIL", "globex-deal-early", new Date("2026-03-05T00:00:00Z"));
-  const globexHistEp = await seedEpisode(client, globex.workspaceId, globex.gmailConnectionId, "GMAIL", "globex-deal", new Date("2026-05-02T00:00:00Z"));
+  const globexHistEarlyEp = await seedEpisode(
+    client,
+    globex.workspaceId,
+    globex.gmailConnectionId,
+    'GMAIL',
+    'globex-deal-early',
+    new Date('2026-03-05T00:00:00Z'),
+  );
+  const globexHistEp = await seedEpisode(
+    client,
+    globex.workspaceId,
+    globex.gmailConnectionId,
+    'GMAIL',
+    'globex-deal',
+    new Date('2026-05-02T00:00:00Z'),
+  );
   const globexClosedFact = await client.brainFact.create({
     data: {
       workspaceId: globex.workspaceId,
-      factKey: "globex:deal:stage",
-      kind: "DECISION",
-      statement: "The Globex deal is in the Discovery stage.",
+      factKey: 'globex:deal:stage',
+      kind: 'DECISION',
+      statement: 'The Globex deal is in the Discovery stage.',
       confidence: 0.9,
-      validFrom: new Date("2026-03-05T00:00:00Z"),
-      validTo: new Date("2026-05-02T00:00:00Z"),
-      ingestedAt: new Date("2026-03-05T00:00:00Z"),
-      expiredAt: new Date("2026-05-02T00:00:00Z"),
-      status: "APPROVED",
+      validFrom: new Date('2026-03-05T00:00:00Z'),
+      validTo: new Date('2026-05-02T00:00:00Z'),
+      ingestedAt: new Date('2026-03-05T00:00:00Z'),
+      expiredAt: new Date('2026-05-02T00:00:00Z'),
+      status: 'APPROVED',
       derivedEntityId: globexHistEntity.id,
       episodeId: globexHistEarlyEp.id,
-      breadcrumb: breadcrumb("GMAIL", "globex-deal-early"),
+      breadcrumb: breadcrumb('GMAIL', 'globex-deal-early'),
     },
   });
   const globexOpenFact = await client.brainFact.create({
     data: {
       workspaceId: globex.workspaceId,
-      factKey: "globex:deal:stage",
-      kind: "DECISION",
-      statement: "The Globex deal moved to the Proposal stage.",
+      factKey: 'globex:deal:stage',
+      kind: 'DECISION',
+      statement: 'The Globex deal moved to the Proposal stage.',
       confidence: 0.95,
-      validFrom: new Date("2026-05-02T00:00:00Z"),
+      validFrom: new Date('2026-05-02T00:00:00Z'),
       validTo: null,
-      ingestedAt: new Date("2026-05-02T00:00:00Z"),
+      ingestedAt: new Date('2026-05-02T00:00:00Z'),
       expiredAt: null,
-      status: "APPROVED",
+      status: 'APPROVED',
       derivedEntityId: globexHistEntity.id,
       episodeId: globexHistEp.id,
       supersedesId: globexClosedFact.id,
-      breadcrumb: breadcrumb("GMAIL", "globex-deal"),
+      breadcrumb: breadcrumb('GMAIL', 'globex-deal'),
     },
   });
 
@@ -476,21 +632,21 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   const globexEdgeEntity = await client.derivedEntity.create({
     data: {
       workspaceId: globex.workspaceId,
-      entityKey: "globex-edge-deal",
-      kind: "CUSTOMER",
-      attributes: { topic: "globex-only edge deal" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GMAIL", "globex-edge"),
+      entityKey: 'globex-edge-deal',
+      kind: 'CUSTOMER',
+      attributes: { topic: 'globex-only edge deal' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GMAIL', 'globex-edge'),
     },
   });
   const globexEdgeLinked = await client.derivedEntity.create({
     data: {
       workspaceId: globex.workspaceId,
-      entityKey: "globex-edge-person",
-      kind: "PERSON",
-      attributes: { role: "champion" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GMAIL", "globex-edge"),
+      entityKey: 'globex-edge-person',
+      kind: 'PERSON',
+      attributes: { role: 'champion' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GMAIL', 'globex-edge'),
     },
   });
   await client.entityEdge.create({
@@ -498,7 +654,7 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       workspaceId: globex.workspaceId,
       fromEntityId: globexEdgeEntity.id,
       toEntityId: globexEdgeLinked.id,
-      kind: "INVOLVES",
+      kind: 'INVOLVES',
     },
   });
 
@@ -506,29 +662,36 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   const globexLeadEntity = await client.derivedEntity.create({
     data: {
       workspaceId: globex.workspaceId,
-      entityKey: "globex-cold-lead",
-      kind: "LEAD",
-      attributes: { topic: "globex-only cold lead" },
-      status: "APPROVED",
-      breadcrumb: breadcrumb("GMAIL", "globex-lead"),
+      entityKey: 'globex-cold-lead',
+      kind: 'LEAD',
+      attributes: { topic: 'globex-only cold lead' },
+      status: 'APPROVED',
+      breadcrumb: breadcrumb('GMAIL', 'globex-lead'),
     },
   });
-  const globexLeadEp = await seedEpisode(client, globex.workspaceId, globex.gmailConnectionId, "GMAIL", "globex-lead-touch", new Date("2025-01-15T00:00:00Z"));
+  const globexLeadEp = await seedEpisode(
+    client,
+    globex.workspaceId,
+    globex.gmailConnectionId,
+    'GMAIL',
+    'globex-lead-touch',
+    new Date('2025-01-15T00:00:00Z'),
+  );
   const globexLeadFact = await client.brainFact.create({
     data: {
       workspaceId: globex.workspaceId,
-      factKey: "globex:lead:status",
-      kind: "DECISION",
-      statement: "The Globex lead requested a follow-up call.",
+      factKey: 'globex:lead:status',
+      kind: 'DECISION',
+      statement: 'The Globex lead requested a follow-up call.',
       confidence: 0.8,
-      validFrom: new Date("2025-01-15T00:00:00Z"),
+      validFrom: new Date('2025-01-15T00:00:00Z'),
       validTo: null,
-      ingestedAt: new Date("2025-01-15T00:00:00Z"),
+      ingestedAt: new Date('2025-01-15T00:00:00Z'),
       expiredAt: null,
-      status: "APPROVED",
+      status: 'APPROVED',
       derivedEntityId: globexLeadEntity.id,
       episodeId: globexLeadEp.id,
-      breadcrumb: breadcrumb("GMAIL", "globex-lead-touch"),
+      breadcrumb: breadcrumb('GMAIL', 'globex-lead-touch'),
     },
   });
 
@@ -544,6 +707,7 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       personEntityId: acmePersonEntity.id,
       refundPolicyId: acmePolicy.id,
       offsiteCalendarFactId: acmeOffsiteFact.id,
+      stripeRevenueChunkId: acmeStripeRevenueChunkId,
     },
     globex: {
       ...globex,

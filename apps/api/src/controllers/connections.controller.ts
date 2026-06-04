@@ -17,21 +17,19 @@
 // x@y.com"), so it is DELIBERATELY excluded from the select and the payload. No
 // mailbox address, no display name, ever crosses to the SPA.
 
-import type { PrismaClient } from "@connectai/database";
-import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import type { PrismaClient } from '@connectai/database';
+import type { ApiRequest, ApiResponse } from '../transport/types.js';
 import type {
   GetConnectionsSchema,
   DeleteConnectionSchema,
   PostConnectGranolaSchema,
-} from "../openapi/registry.js";
-import { disconnectProvider } from "../application/services/connections/disconnect.js";
-import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
+} from '../openapi/registry.js';
+import { disconnectProvider } from '../application/services/connections/disconnect.js';
+import { connectGranolaWithKey } from '../application/services/connections/connect-granola.js';
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
-    async list(
-      req: ApiRequest<GetConnectionsSchema>,
-    ): Promise<ApiResponse<GetConnectionsSchema>> {
+    async list(req: ApiRequest<GetConnectionsSchema>): Promise<ApiResponse<GetConnectionsSchema>> {
       // The where scopes to the session's workspace (SR-1 + SR-2 default-deny).
       // The select is the privacy chokepoint: provider + status only, NEVER
       // accountLabel / accountUrl / credentialId / metadata (any of which could
@@ -39,7 +37,7 @@ export function createConnectionsController(prisma: PrismaClient) {
       const rows = await prisma.providerConnection.findMany({
         where: { workspaceId: req.workspaceId },
         select: { provider: true, status: true },
-        orderBy: { provider: "asc" },
+        orderBy: { provider: 'asc' },
       });
 
       // M5b: deepen with lastSyncedAt + freshness. The OAuth-side
@@ -64,11 +62,12 @@ export function createConnectionsController(prisma: PrismaClient) {
       // with NO entry returns null (fail-closed): a new source must be mapped
       // here deliberately rather than silently bucketing as Calendar.
       const KEY_SUBSTRING_BY_PROVIDER: Record<string, string> = {
-        GMAIL: "gmail",
-        GOOGLE_CALENDAR: "calendar",
-        GRANOLA: "granola",
-        SLACK: "slack",
-        NOTION: "notion",
+        GMAIL: 'gmail',
+        GOOGLE_CALENDAR: 'calendar',
+        GRANOLA: 'granola',
+        SLACK: 'slack',
+        NOTION: 'notion',
+        STRIPE: 'stripe',
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -90,10 +89,10 @@ export function createConnectionsController(prisma: PrismaClient) {
       const freshnessOf = (
         status: string,
         lastSyncedAt: Date | null,
-      ): "fresh" | "pending" | "stale" => {
-        if (status === "ACTION_REQUIRED") return "stale";
-        if (status !== "READY") return "pending";
-        return lastSyncedAt ? "fresh" : "pending";
+      ): 'fresh' | 'pending' | 'stale' => {
+        if (status === 'ACTION_REQUIRED') return 'stale';
+        if (status !== 'READY') return 'pending';
+        return lastSyncedAt ? 'fresh' : 'pending';
       };
 
       return {

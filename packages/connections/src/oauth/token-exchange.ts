@@ -13,14 +13,10 @@
 // payload is trusted without signature verification (per Google's OAuth guide). No second HTTP
 // round-trip required.
 
-import { z } from "zod";
-import { ok, err, type AppResult } from "@connectai/result";
-import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
-import {
-  getOAuthConfig,
-  getOAuthEnv,
-  type OAuthProvider,
-} from "./platforms.js";
+import { z } from 'zod';
+import { ok, err, type AppResult } from '@connectai/result';
+import { GMAIL_OMNICHANNEL_SCOPES } from '../gmail/scopes.js';
+import { getOAuthConfig, getOAuthEnv, type OAuthProvider } from './platforms.js';
 
 // Decode the middle segment of an OIDC id_token JWS. Returns null on any structural / encoding
 // error so the caller surfaces a typed error rather than throwing.
@@ -34,21 +30,18 @@ import {
 //     mailbox on an address Google has not confirmed the user controls.
 //   - `aud === clientId`: assert the token was minted FOR our client, defending against a token
 //     issued for a different audience being replayed into our exchange.
-function extractEmailFromIdToken(
-  idToken: string,
-  clientId: string,
-): string | null {
-  const parts = idToken.split(".");
+function extractEmailFromIdToken(idToken: string, clientId: string): string | null {
+  const parts = idToken.split('.');
   if (parts.length !== 3) return null;
   try {
-    const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
+    const payloadJson = Buffer.from(parts[1], 'base64url').toString('utf8');
     const payload = JSON.parse(payloadJson) as Record<string, unknown>;
     // aud must match our client (Google sets aud to the client_id the token was issued for).
-    if (payload["aud"] !== clientId) return null;
+    if (payload['aud'] !== clientId) return null;
     // email_verified must be the boolean true (reject false, "true", or absent).
-    if (payload["email_verified"] !== true) return null;
-    const email = payload["email"];
-    return typeof email === "string" && email.length > 0 ? email : null;
+    if (payload['email_verified'] !== true) return null;
+    const email = payload['email'];
+    return typeof email === 'string' && email.length > 0 ? email : null;
   } catch {
     return null;
   }
@@ -88,7 +81,7 @@ export async function exchangeGoogleCode({
   const config = getOAuthConfig(provider);
   if (!config) {
     return err({
-      code: "CONFIG_MISSING",
+      code: 'CONFIG_MISSING',
       message: `OAuth provider config missing for ${provider}`,
       statusHint: 500,
     });
@@ -96,14 +89,14 @@ export async function exchangeGoogleCode({
   const env = getOAuthEnv(config);
   if (!env.clientId || !env.clientSecret) {
     return err({
-      code: "CONFIG_MISSING",
-      message: "GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET not configured",
+      code: 'CONFIG_MISSING',
+      message: 'GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET not configured',
       statusHint: 500,
     });
   }
 
   const body = new URLSearchParams({
-    grant_type: "authorization_code",
+    grant_type: 'authorization_code',
     code,
     redirect_uri: redirectUri,
     client_id: env.clientId,
@@ -113,22 +106,22 @@ export async function exchangeGoogleCode({
   let tokenResponse: Response;
   try {
     tokenResponse = await fetcher(env.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
     });
   } catch (cause) {
     return err({
-      code: "OAUTH_TOKEN_EXCHANGE_FAILED",
-      message: cause instanceof Error ? cause.message : "token exchange fetch failed",
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: cause instanceof Error ? cause.message : 'token exchange fetch failed',
       statusHint: 502,
     });
   }
 
   if (!tokenResponse.ok) {
-    const text = await tokenResponse.text().catch(() => "");
+    const text = await tokenResponse.text().catch(() => '');
     return err({
-      code: "OAUTH_TOKEN_EXCHANGE_FAILED",
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
       message: `Google token endpoint returned ${tokenResponse.status}: ${text.slice(0, 500)}`,
       statusHint: 502,
     });
@@ -139,8 +132,8 @@ export async function exchangeGoogleCode({
     parsed = GoogleTokenResponseSchema.parse(await tokenResponse.json());
   } catch (cause) {
     return err({
-      code: "OAUTH_TOKEN_RESPONSE_MALFORMED",
-      message: cause instanceof Error ? cause.message : "malformed token response",
+      code: 'OAUTH_TOKEN_RESPONSE_MALFORMED',
+      message: cause instanceof Error ? cause.message : 'malformed token response',
       statusHint: 502,
     });
   }
@@ -150,10 +143,10 @@ export async function exchangeGoogleCode({
     // prompt=consent on the authorize URL. Fail loud so the operator sees the misconfiguration
     // rather than silently ending up with a credential that cannot refresh.
     return err({
-      code: "OAUTH_REFRESH_TOKEN_MISSING",
+      code: 'OAUTH_REFRESH_TOKEN_MISSING',
       message:
-        "Google did not return a refresh_token; ensure the authorize URL passes " +
-        "`access_type=offline` and `prompt=consent`.",
+        'Google did not return a refresh_token; ensure the authorize URL passes ' +
+        '`access_type=offline` and `prompt=consent`.',
       statusHint: 502,
     });
   }
@@ -161,29 +154,27 @@ export async function exchangeGoogleCode({
   // Resolve the connected mailbox from the OIDC id_token rather than a profile round-trip.
   if (!parsed.id_token) {
     return err({
-      code: "GMAIL_ID_TOKEN_MISSING",
+      code: 'GMAIL_ID_TOKEN_MISSING',
       message:
-        "Google did not return an id_token; ensure the authorize URL requests both " +
-        "`openid` and `email` scopes.",
+        'Google did not return an id_token; ensure the authorize URL requests both ' +
+        '`openid` and `email` scopes.',
       statusHint: 502,
     });
   }
   const emailAddress = extractEmailFromIdToken(parsed.id_token, env.clientId);
   if (!emailAddress) {
     return err({
-      code: "GMAIL_ID_TOKEN_MALFORMED",
+      code: 'GMAIL_ID_TOKEN_MALFORMED',
       message:
-        "Google id_token did not yield a usable, verified `email` claim for this client " +
-        "(requires aud === client_id and email_verified === true).",
+        'Google id_token did not yield a usable, verified `email` claim for this client ' +
+        '(requires aud === client_id and email_verified === true).',
       statusHint: 502,
     });
   }
 
-  const expiresAt = new Date(
-    Date.now() + (parsed.expires_in ?? 3600) * 1_000,
-  ).toISOString();
+  const expiresAt = new Date(Date.now() + (parsed.expires_in ?? 3600) * 1_000).toISOString();
   const scopes =
-    typeof parsed.scope === "string" && parsed.scope.length > 0
+    typeof parsed.scope === 'string' && parsed.scope.length > 0
       ? parsed.scope.split(/\s+/).filter(Boolean)
       : [...config.scopes];
 
@@ -236,17 +227,25 @@ export async function exchangeSlackCode({
   redirectUri: string;
   fetcher?: typeof fetch;
 }): Promise<AppResult<SlackTokenExchangeResult>> {
-  const config = getOAuthConfig("slack");
+  const config = getOAuthConfig('slack');
   if (!config) {
-    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for slack", statusHint: 500 });
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'OAuth provider config missing for slack',
+      statusHint: 500,
+    });
   }
   const env = getOAuthEnv(config);
   if (!env.clientId || !env.clientSecret) {
-    return err({ code: "CONFIG_MISSING", message: "SLACK_CLIENT_ID / SLACK_CLIENT_SECRET not configured", statusHint: 500 });
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'SLACK_CLIENT_ID / SLACK_CLIENT_SECRET not configured',
+      statusHint: 500,
+    });
   }
 
   const body = new URLSearchParams({
-    grant_type: "authorization_code",
+    grant_type: 'authorization_code',
     code,
     redirect_uri: redirectUri,
     client_id: env.clientId,
@@ -256,25 +255,40 @@ export async function exchangeSlackCode({
   let response: Response;
   try {
     response = await fetcher(env.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body,
     });
   } catch (cause) {
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: cause instanceof Error ? cause.message : 'token exchange fetch failed',
+      statusHint: 502,
+    });
   }
 
   let parsed: z.infer<typeof SlackTokenResponseSchema>;
   try {
     parsed = SlackTokenResponseSchema.parse(await response.json());
   } catch (cause) {
-    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+    return err({
+      code: 'OAUTH_TOKEN_RESPONSE_MALFORMED',
+      message: cause instanceof Error ? cause.message : 'malformed token response',
+      statusHint: 502,
+    });
   }
   if (!parsed.ok || !parsed.access_token || !parsed.team) {
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Slack oauth.v2.access failed: ${parsed.error ?? "missing token/team"}`, statusHint: 502 });
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: `Slack oauth.v2.access failed: ${parsed.error ?? 'missing token/team'}`,
+      statusHint: 502,
+    });
   }
   const scopes = parsed.scope
-    ? parsed.scope.split(",").map((s) => s.trim()).filter(Boolean)
+    ? parsed.scope
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
     : [];
   return ok({
     botToken: parsed.access_token,
@@ -317,40 +331,166 @@ export async function exchangeNotionCode({
   redirectUri: string;
   fetcher?: typeof fetch;
 }): Promise<AppResult<NotionTokenExchangeResult>> {
-  const config = getOAuthConfig("notion");
+  const config = getOAuthConfig('notion');
   if (!config) {
-    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for notion", statusHint: 500 });
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'OAuth provider config missing for notion',
+      statusHint: 500,
+    });
   }
   const env = getOAuthEnv(config);
   if (!env.clientId || !env.clientSecret) {
-    return err({ code: "CONFIG_MISSING", message: "NOTION_CLIENT_ID / NOTION_CLIENT_SECRET not configured", statusHint: 500 });
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'NOTION_CLIENT_ID / NOTION_CLIENT_SECRET not configured',
+      statusHint: 500,
+    });
   }
-  const basic = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64");
+  const basic = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString('base64');
 
   let response: Response;
   try {
     response = await fetcher(env.tokenUrl, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Basic ${basic}` },
-      body: JSON.stringify({ grant_type: "authorization_code", code, redirect_uri: redirectUri }),
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Basic ${basic}` },
+      body: JSON.stringify({ grant_type: 'authorization_code', code, redirect_uri: redirectUri }),
     });
   } catch (cause) {
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: cause instanceof Error ? cause.message : 'token exchange fetch failed',
+      statusHint: 502,
+    });
   }
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Notion token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    const text = await response.text().catch(() => '');
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: `Notion token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
   }
   let parsed: z.infer<typeof NotionTokenResponseSchema>;
   try {
     parsed = NotionTokenResponseSchema.parse(await response.json());
   } catch (cause) {
-    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+    return err({
+      code: 'OAUTH_TOKEN_RESPONSE_MALFORMED',
+      message: cause instanceof Error ? cause.message : 'malformed token response',
+      statusHint: 502,
+    });
   }
   return ok({
     accessToken: parsed.access_token,
     ...(parsed.bot_id ? { botId: parsed.bot_id } : {}),
     workspaceId: parsed.workspace_id,
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Stripe Apps OAuth token exchange. POST /v1/oauth/token with the form-encoded
+// authorization code and app client credentials. The response returns an access
+// token for the installed Stripe account, a refresh token, and the Stripe
+// account id. Object permissions are declared in the Stripe App manifest.
+// ---------------------------------------------------------------------------
+
+const StripeTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1),
+    stripe_user_id: z.string().min(1),
+    livemode: z.boolean().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type StripeTokenExchangeResult = {
+  accessToken: string;
+  refreshToken: string;
+  stripeAccountId: string;
+  livemode: boolean;
+  scopes: string[];
+};
+
+export async function exchangeStripeCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<StripeTokenExchangeResult>> {
+  const config = getOAuthConfig('stripe');
+  if (!config) {
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'OAuth provider config missing for stripe',
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'STRIPE_CLIENT_ID / STRIPE_CLIENT_SECRET not configured',
+      statusHint: 500,
+    });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: cause instanceof Error ? cause.message : 'token exchange fetch failed',
+      statusHint: 502,
+    });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: `Stripe token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof StripeTokenResponseSchema>;
+  try {
+    parsed = StripeTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: 'OAUTH_TOKEN_RESPONSE_MALFORMED',
+      message: cause instanceof Error ? cause.message : 'malformed token response',
+      statusHint: 502,
+    });
+  }
+  const scopes =
+    typeof parsed.scope === 'string' && parsed.scope.length > 0
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [...config.scopes];
+  return ok({
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+    stripeAccountId: parsed.stripe_user_id,
+    livemode: parsed.livemode ?? false,
+    scopes,
   });
 }
