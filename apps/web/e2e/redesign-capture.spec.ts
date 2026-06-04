@@ -44,8 +44,9 @@ test("capture authed surfaces with real data", async ({ page }) => {
   await page.waitForTimeout(800);
   await shoot(page, "feed");
 
-  // ask -> a grounded/declined answer (real ollama synthesis over seeded facts)
-  await page.getByRole("link", { name: "Ask" }).click();
+  // ask -> a grounded/declined answer (real ollama synthesis over seeded facts).
+  // Ask is reached by URL until it merges into Brain as a Query segment.
+  await page.goto("/ask");
   await page.waitForURL(`${WEB_BASE}/ask`, { timeout: 10_000 }).catch(() => {});
   await page.getByTestId("ask-input").fill("What do you know about the board prep?");
   await page.getByTestId("ask-submit").click();
