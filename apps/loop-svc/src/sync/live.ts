@@ -21,6 +21,7 @@ import {
 } from "@connectai/connections";
 import { dispatchLLMCall, embed as inferenceEmbed } from "@connectai/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
+import { makeOllamaCalendlySynthesize } from "../../../api/src/application/services/ingest/calendly-synthesize.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
 import { makeOllamaTextSynthesize } from "../../../api/src/application/services/ingest/text-synthesize.js";
 import type {
@@ -195,13 +196,27 @@ export async function buildLiveSyncEffects(args: {
     const accountId = await resolveProviderAccountId(prisma, workspaceId, newProvider);
     if (!accountId.ok) return accountId;
     // The local-model raw->derived summarizer (same chokepoint as Gmail), injected into the connector
-    // so read() returns real derived CONTENT, not the body-free default placeholder.
-    const textSynthesize = makeOllamaTextSynthesize({ workspaceId, dispatch: liveDispatch });
+    // so read() returns real derived CONTENT, not the body-free default placeholder. Calendly has a
+    // structured event+invitee synthesizer, while Slack and Notion use the generic { text } shape.
+    const synthesizers =
+      newProvider === "CALENDLY"
+        ? {
+            calendlySynthesize: makeOllamaCalendlySynthesize({
+              workspaceId,
+              dispatch: liveDispatch,
+            }),
+          }
+        : {
+            textSynthesize: makeOllamaTextSynthesize({
+              workspaceId,
+              dispatch: liveDispatch,
+            }),
+          };
     const resolved = await resolveLiveConnector({
       workspaceId,
       providerAccountId: accountId.data,
       provider: newProvider,
-      synthesizers: { textSynthesize },
+      synthesizers,
     });
     if (!resolved.ok) return resolved;
     const { connector, readKind } = resolved.data;
