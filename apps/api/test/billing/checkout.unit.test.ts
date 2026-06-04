@@ -48,6 +48,7 @@ describe("createCheckoutSession", () => {
     expect(args["mode"]).toBe("subscription");
     expect(args["line_items"]).toEqual([{ price: "price_test_200", quantity: 1 }]);
     expect(args["payment_method_collection"]).toBe("always");
+    expect(args["allow_promotion_codes"]).toBe(true);
     expect(args["client_reference_id"]).toBe("wsp-1");
     expect(args["subscription_data"]).toMatchObject({
       trial_period_days: 14,
