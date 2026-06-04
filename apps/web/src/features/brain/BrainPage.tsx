@@ -25,18 +25,10 @@ import {
   listPolicies,
 } from "@/services/generated/api-client";
 import type { Policies, QueryAnswer } from "@/services/generated/api-types";
+import { declineText, hasConnectedSources } from "@/lib/declineText";
 
 type PolicyRow = Policies["policies"][number];
 type Item = { txt: string; meta: string };
-
-const DECLINE_TEXT: Record<string, string> = {
-  "no-grounding":
-    "I do not have anything connected about that yet. Connect a source or ask about something in your connected tools.",
-  "coverage-limit":
-    "That falls outside the window ConnectAI has covered so far. Coverage is still extending backward.",
-  stale: "A source this would draw on needs reconnecting, so I cannot answer it as current.",
-  ambiguous: "That could mean a few things. Could you narrow the question?",
-};
 
 function policyItem(p: PolicyRow): Item {
   return {
@@ -206,7 +198,7 @@ function QuerySection() {
                 <span>{answer.freshness.label}</span>
               </div>
               {declined ? (
-                <p data-testid={`decline-${declined}`}>{DECLINE_TEXT[declined] ?? DECLINE_TEXT["no-grounding"]}</p>
+                <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
               ) : (
                 <p data-testid="answer-grounded">{answer.answer}</p>
               )}
