@@ -15,10 +15,12 @@ type Fetcher = typeof fetch;
 
 export type ZoomAccessTokenProvider = () => Promise<AppResult<string>>;
 
-type ZoomCursorState = {
+type ZoomCursorPayload = {
   watermark?: string;
   processedExternalIds: string[];
 };
+
+type ZoomCursorState = ZoomCursorPayload & { structured: boolean };
 
 export function createZoomTransport(args: {
   getAccessToken: ZoomAccessTokenProvider;
@@ -110,6 +112,8 @@ export function createZoomTransport(args: {
           : undefined;
       const upperBound = window?.before;
       const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
+      const exactLowerBound =
+        lowerBound && !cursorState.structured ? lowerBound : undefined;
 
       const paramsBase = new URLSearchParams({ page_size: String(PAGE_SIZE) });
       if (lowerBound) paramsBase.set("from", toZoomDate(lowerBound));
@@ -150,8 +154,15 @@ export function createZoomTransport(args: {
             }
             return unit;
           }
-          items.push(unit.data);
           const stamp = unit.data.occurredAt?.toISOString();
+          if (
+            stamp &&
+            exactLowerBound &&
+            new Date(stamp).getTime() <= exactLowerBound.getTime()
+          ) {
+            continue;
+          }
+          items.push(unit.data);
           if (stamp) {
             const stampDay = cursorIsoDate(stamp);
             const priorWatermarkDay = watermark ? cursorIsoDate(watermark) : undefined;
@@ -283,12 +294,13 @@ function toZoomDate(date: Date): string {
 }
 
 function parseZoomCursor(cursor: string | undefined): ZoomCursorState {
-  if (!cursor) return { processedExternalIds: [] };
+  if (!cursor) return { processedExternalIds: [], structured: false };
   if (!cursor.startsWith(ZOOM_CURSOR_PREFIX)) {
-    if (!isValidDate(cursor)) return { processedExternalIds: [] };
+    if (!isValidDate(cursor)) return { processedExternalIds: [], structured: false };
     return {
       watermark: new Date(cursor).toISOString(),
       processedExternalIds: [],
+      structured: false,
     };
   }
 
@@ -305,13 +317,13 @@ function parseZoomCursor(cursor: string | undefined): ZoomCursorState {
           (id): id is string => typeof id === "string" && id.length > 0,
         )
       : [];
-    return { ...(watermark ? { watermark } : {}), processedExternalIds };
+    return { ...(watermark ? { watermark } : {}), processedExternalIds, structured: true };
   } catch {
-    return { processedExternalIds: [] };
+    return { processedExternalIds: [], structured: false };
   }
 }
 
-function encodeZoomCursor(state: ZoomCursorState): string {
+function encodeZoomCursor(state: ZoomCursorPayload): string {
   return `${ZOOM_CURSOR_PREFIX}${Buffer.from(
     JSON.stringify({
       watermark: state.watermark,

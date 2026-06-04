@@ -188,6 +188,40 @@ describe("createZoomTransport", () => {
     if (!result.ok) expect(result.error.code).toBe("ZOOM_DOWNLOAD_URL_REJECTED");
   });
 
+  it("filters transcripts at or before the exact lower bound from window.after", async () => {
+    const fetcher = lowerBoundFetcher();
+    const client = createZoomTransport({
+      getAccessToken: async () => ok("access-token"),
+      fetcher,
+    });
+
+    const result = await client.listTranscripts({
+      window: { after: new Date("2026-05-04T12:00:00Z") },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.data.items.map((item) => item.externalId)).toEqual([
+      "meeting-after-bound",
+    ]);
+  });
+
+  it("filters transcripts at or before the exact lower bound from legacy ISO cursors", async () => {
+    const fetcher = lowerBoundFetcher();
+    const client = createZoomTransport({
+      getAccessToken: async () => ok("access-token"),
+      fetcher,
+    });
+
+    const result = await client.listTranscripts({
+      window: { sinceCursor: "2026-05-04T12:00:00.000Z" },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.ok && result.data.items.map((item) => item.externalId)).toEqual([
+      "meeting-after-bound",
+    ]);
+  });
+
   it("advances within one recording date when the read limit caps a batch", async () => {
     const transcriptReads: string[] = [];
     const fetcher = (async (url: string) => {
@@ -257,3 +291,42 @@ describe("createZoomTransport", () => {
     ]);
   });
 });
+
+function lowerBoundFetcher(): typeof fetch {
+  return (async (url: string) => {
+    if (url.startsWith("https://api.zoom.us/v2/users/me/recordings")) {
+      return jsonResponse({
+        meetings: [
+          {
+            uuid: "meeting-before-bound",
+            start_time: "2026-05-04T11:00:00Z",
+            recording_files: [{ file_type: "TRANSCRIPT" }],
+          },
+          {
+            uuid: "meeting-after-bound",
+            start_time: "2026-05-04T12:10:00Z",
+            recording_files: [{ file_type: "TRANSCRIPT" }],
+          },
+        ],
+      });
+    }
+    if (url.startsWith("https://api.zoom.us/v2/meetings/")) {
+      const id = url.includes("/meetings/meeting-before-bound/")
+        ? "meeting-before-bound"
+        : "meeting-after-bound";
+      return jsonResponse({
+        meeting_id: id,
+        transcript_created_time:
+          id === "meeting-before-bound"
+            ? "2026-05-04T11:50:00Z"
+            : "2026-05-04T12:10:00Z",
+        can_download: true,
+        download_url: `https://api.zoom.us/rec/download/${id}`,
+      });
+    }
+    if (url.startsWith("https://api.zoom.us/rec/download/")) {
+      return new Response("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Speaker>Done.\n");
+    }
+    return jsonResponse({ error: "unexpected" }, 404);
+  }) as unknown as typeof fetch;
+}
