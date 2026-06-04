@@ -210,6 +210,40 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     expect(toolCount).not.toBe(N_2026);
   });
 
+  it("an eq on a TEXT column with a date-shaped value does NOT throw / leak (in-SQL cast regression)", async () => {
+    // Regression: before the fix, the runner sniffed ANY ISO-date-shaped param
+    // and coerced it to a Date, so `{field:'factKey', op:'eq', value:'2026-01-01'}`
+    // bound a timestamp against a TEXT column and Postgres threw
+    // `operator does not exist: text = timestamptz`, surfacing as a raw
+    // DISPATCH_INFRA_FAILURE leak. The cast now lives in SQL gated to DATE
+    // columns only, so a date-shaped value on a TEXT column stays text=text.
+    const result = await dispatchQueryTool(makeCtx(wsA), "structured_query", {
+      source: "facts",
+      filters: [{ field: "factKey", op: "eq", value: "2026-01-01" }],
+      aggregate: { fn: "count" },
+    });
+    // It MUST be an ok result (declined-no-grounding for a 0 count, or a real
+    // citation), NEVER a thrown DISPATCH_INFRA_FAILURE.
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const serialized = JSON.stringify(result.data);
+    // No raw PG error text anywhere in the returned value.
+    expect(serialized).not.toContain("operator does not exist");
+    expect(serialized).not.toContain("timestamp");
+
+    const d = result.data as Record<string, unknown>;
+    if (d["declined"] === true) {
+      // No facts match -> a typed no-grounding decline (the generic message).
+      expect(d["reason"]).toBe("no-grounding");
+    } else {
+      // Or a real aggregate citation: a count of matching facts (0 -> decline
+      // above, so here a positive count rendered as "facts count: <n>").
+      const count = aggCount(result.data);
+      expect(count).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it("an unsupported spec (bad source) returns a TYPED decline, not a thrown error / leak", async () => {
     const result = await dispatchQueryTool(makeCtx(wsA), "structured_query", {
       // The schema rejects an off-enum source at the bus boundary, so a value

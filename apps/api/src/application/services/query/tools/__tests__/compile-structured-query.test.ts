@@ -49,7 +49,7 @@ describe("compileStructuredQuery", () => {
       };
       const { sql, params } = ok(compileStructuredQuery(spec));
       expect(sql).toBe(
-        'SELECT count(*) as "agg" FROM q_episodes WHERE "provider" = $1 AND "occurredAt" >= $2 LIMIT 100',
+        'SELECT count(*) as "agg" FROM q_episodes WHERE "provider" = $1 AND "occurredAt" >= $2::timestamptz LIMIT 100',
       );
       expect(params).toEqual(["GMAIL", "2026-01-01"]);
     });
@@ -61,8 +61,8 @@ describe("compileStructuredQuery", () => {
         aggregate: { fn: "count" },
       };
       const { sql, params } = ok(compileStructuredQuery(spec));
-      expect(sql).toContain('"ingestedAt" >= $1');
-      expect(sql).toContain('"ingestedAt" <= $2');
+      expect(sql).toContain('"ingestedAt" >= $1::timestamptz');
+      expect(sql).toContain('"ingestedAt" <= $2::timestamptz');
       expect(params).toEqual(["2026-01-01", "2026-02-01"]);
     });
   });
@@ -278,6 +278,35 @@ describe("compileStructuredQuery", () => {
       };
       const err = rejected(compileStructuredQuery(spec));
       expect(err.length).toBeGreaterThan(0);
+    });
+
+    it("casts a comparison on a DATE column to ::timestamptz", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        filters: [{ field: "ingestedAt", op: "gte", value: "2026-01-01" }],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"ingestedAt" >= $1::timestamptz');
+      // The param is pushed unchanged (a string); the cast lives in SQL.
+      expect(params).toEqual(["2026-01-01"]);
+    });
+
+    it("does NOT cast an eq on a TEXT column even with a date-shaped value", () => {
+      // The regression: a date-shaped value on a TEXT column must stay text=text
+      // (`$1`, no `::timestamptz`), else Postgres throws
+      // `operator does not exist: text = timestamptz`.
+      const spec: SqSpec = {
+        source: "facts",
+        filters: [{ field: "factKey", op: "eq", value: "2026-01-01" }],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(*) as "agg" FROM q_facts WHERE "factKey" = $1 LIMIT 100',
+      );
+      expect(sql).not.toContain("::timestamptz");
+      expect(params).toEqual(["2026-01-01"]);
     });
   });
 
