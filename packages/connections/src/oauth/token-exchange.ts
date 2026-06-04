@@ -19,7 +19,7 @@ import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 import {
   getOAuthConfig,
   getOAuthEnv,
-  type OAuthProvider,
+  type GoogleOAuthProvider,
 } from "./platforms.js";
 
 // Decode the middle segment of an OIDC id_token JWS. Returns null on any structural / encoding
@@ -80,7 +80,7 @@ export async function exchangeGoogleCode({
   redirectUri,
   fetcher = fetch,
 }: {
-  provider: OAuthProvider;
+  provider: GoogleOAuthProvider;
   code: string;
   redirectUri: string;
   fetcher?: typeof fetch;
@@ -126,10 +126,9 @@ export async function exchangeGoogleCode({
   }
 
   if (!tokenResponse.ok) {
-    const text = await tokenResponse.text().catch(() => "");
     return err({
       code: "OAUTH_TOKEN_EXCHANGE_FAILED",
-      message: `Google token endpoint returned ${tokenResponse.status}: ${text.slice(0, 500)}`,
+      message: `Google token endpoint returned ${tokenResponse.status}.`,
       statusHint: 502,
     });
   }
@@ -352,5 +351,148 @@ export async function exchangeNotionCode({
     ...(parsed.bot_id ? { botId: parsed.bot_id } : {}),
     workspaceId: parsed.workspace_id,
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Linear OAuth token exchange. POST /oauth/token with a form-encoded authorization_code exchange.
+// Linear returns a 24-hour access token plus refresh token; after exchange we perform one minimal
+// GraphQL viewer query to resolve the workspace organization id/urlKey for ProviderAccount identity.
+// The fetcher is injectable for tests.
+// ---------------------------------------------------------------------------
+
+const LinearTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.union([z.string(), z.array(z.string())]).optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const LinearViewerResponseSchema = z
+  .object({
+    data: z
+      .object({
+        viewer: z.object({
+          id: z.string().min(1),
+          organization: z.object({
+            id: z.string().min(1),
+            urlKey: z.string().min(1).optional(),
+          }),
+        }),
+      })
+      .optional(),
+    errors: z.array(z.unknown()).optional(),
+  })
+  .passthrough();
+
+export type LinearTokenExchangeResult = {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: string;
+  scopes: string[];
+  userId: string;
+  organizationId: string;
+  organizationUrlKey?: string;
+};
+
+function parseLinearScopes(scope: string | string[] | undefined): string[] {
+  if (Array.isArray(scope)) return scope.map((s) => s.trim()).filter(Boolean);
+  if (typeof scope === "string" && scope.length > 0) {
+    return scope.split(/[,\s]+/).map((s) => s.trim()).filter(Boolean);
+  }
+  return ["read"];
+}
+
+export async function exchangeLinearCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<LinearTokenExchangeResult>> {
+  const config = getOAuthConfig("linear");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for linear", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "LINEAR_CLIENT_ID / LINEAR_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!tokenResponse.ok) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Linear token endpoint returned ${tokenResponse.status}.`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof LinearTokenResponseSchema>;
+  try {
+    parsed = LinearTokenResponseSchema.parse(await tokenResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+
+  let viewerResponse: Response;
+  try {
+    viewerResponse = await fetcher(env.profileUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json",
+        authorization: `Bearer ${parsed.access_token}`,
+      },
+      body: JSON.stringify({
+        query: "query ConnectAILinearOAuthViewer { viewer { id organization { id urlKey } } }",
+      }),
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: cause instanceof Error ? cause.message : "Linear viewer lookup failed", statusHint: 502 });
+  }
+  if (!viewerResponse.ok) {
+    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: `Linear viewer lookup returned ${viewerResponse.status}.`, statusHint: 502 });
+  }
+
+  let viewer: z.infer<typeof LinearViewerResponseSchema>;
+  try {
+    viewer = LinearViewerResponseSchema.parse(await viewerResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed Linear viewer response", statusHint: 502 });
+  }
+  if (viewer.errors?.length || !viewer.data?.viewer.organization.id) {
+    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: "Linear viewer response did not include an organization id.", statusHint: 502 });
+  }
+
+  const expiresAt = new Date(
+    Date.now() + (parsed.expires_in ?? 86_399) * 1_000,
+  ).toISOString();
+  return ok({
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+    expiresAt,
+    scopes: parseLinearScopes(parsed.scope),
+    userId: viewer.data.viewer.id,
+    organizationId: viewer.data.viewer.organization.id,
+    ...(viewer.data.viewer.organization.urlKey ? { organizationUrlKey: viewer.data.viewer.organization.urlKey } : {}),
   });
 }

@@ -123,26 +123,29 @@ export async function disconnectProvider(
   if (pc.credentialId) credentialIds.add(pc.credentialId);
   for (const a of accounts) if (a.credentialId) credentialIds.add(a.credentialId);
 
-  // Best-effort revoke at Google BEFORE dropping the vault secret (we need the
-  // refresh token, which lives in the vault). Read transiently, never log it.
+  // Best-effort revoke at Google BEFORE dropping the vault secret for Google providers only (we need
+  // the refresh token, which lives in the vault). Non-Google OAuth providers are disconnected by
+  // dropping vault custody; provider-specific revoke endpoints can be added later per provider.
   let tokenRevoked = false;
-  for (const credId of credentialIds) {
-    let refreshToken = "";
-    try {
-      const raw = await readSecret(`cred_${credId}`);
-      const parsed = JSON.parse(raw) as { refreshToken?: unknown };
-      if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
-    } catch {
-      // No secret / unreadable: nothing to revoke for this credential. The
-      // mandatory drop below still runs.
-    }
-    if (refreshToken) {
-      const revoked = await revokeGoogleToken({ token: refreshToken });
-      if (revoked.ok) {
-        tokenRevoked = tokenRevoked || revoked.data.acknowledged;
-      } else {
-        // Degrade honestly: log a soft warning (code + status only) and proceed.
-        onWarn(`disconnect: best-effort token revoke failed for ${provider} (${revoked.error.code})`);
+  if (provider === "GMAIL" || provider === "GOOGLE_CALENDAR") {
+    for (const credId of credentialIds) {
+      let refreshToken = "";
+      try {
+        const raw = await readSecret(`cred_${credId}`);
+        const parsed = JSON.parse(raw) as { refreshToken?: unknown };
+        if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
+      } catch {
+        // No secret / unreadable: nothing to revoke for this credential. The mandatory drop below
+        // still runs.
+      }
+      if (refreshToken) {
+        const revoked = await revokeGoogleToken({ token: refreshToken });
+        if (revoked.ok) {
+          tokenRevoked = tokenRevoked || revoked.data.acknowledged;
+        } else {
+          // Degrade honestly: log a soft warning (code + status only) and proceed.
+          onWarn(`disconnect: best-effort token revoke failed for ${provider} (${revoked.error.code})`);
+        }
       }
     }
   }

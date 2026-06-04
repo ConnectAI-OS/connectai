@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
+  exchangeLinearCode,
   exchangeSlackCode,
   exchangeNotionCode,
 } from "../src/oauth/token-exchange.js";
@@ -19,6 +20,8 @@ const prev = {
   slackSecret: process.env["SLACK_CLIENT_SECRET"],
   notionId: process.env["NOTION_CLIENT_ID"],
   notionSecret: process.env["NOTION_CLIENT_SECRET"],
+  linearId: process.env["LINEAR_CLIENT_ID"],
+  linearSecret: process.env["LINEAR_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -26,6 +29,8 @@ beforeEach(() => {
   process.env["SLACK_CLIENT_SECRET"] = "slack-secret";
   process.env["NOTION_CLIENT_ID"] = "notion-id";
   process.env["NOTION_CLIENT_SECRET"] = "notion-secret";
+  process.env["LINEAR_CLIENT_ID"] = "linear-id";
+  process.env["LINEAR_CLIENT_SECRET"] = "linear-secret";
 });
 
 afterEach(() => {
@@ -37,6 +42,8 @@ afterEach(() => {
   restore("SLACK_CLIENT_SECRET", prev.slackSecret);
   restore("NOTION_CLIENT_ID", prev.notionId);
   restore("NOTION_CLIENT_SECRET", prev.notionSecret);
+  restore("LINEAR_CLIENT_ID", prev.linearId);
+  restore("LINEAR_CLIENT_SECRET", prev.linearSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -101,5 +108,52 @@ describe("exchangeNotionCode", () => {
       jsonResponse({ error: "invalid_grant" }, 400)) as unknown as typeof fetch;
     const r = await exchangeNotionCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("exchangeLinearCode", () => {
+  it("returns OAuth tokens, scopes, expiry, and resolves the Linear organization id", async () => {
+    const seenBodies: string[] = [];
+    const fetcher = (async (_url: string, init: RequestInit) => {
+      seenBodies.push(String(init.body));
+      if (seenBodies.length === 1) {
+        return jsonResponse({
+          access_token: "lin-access",
+          refresh_token: "lin-refresh",
+          token_type: "Bearer",
+          expires_in: 86_399,
+          scope: "read",
+        });
+      }
+      return jsonResponse({
+        data: {
+          viewer: {
+            id: "usr_linear",
+            organization: { id: "org_linear", urlKey: "acme" },
+          },
+        },
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeLinearCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    expect(seenBodies[0]).toContain("grant_type=authorization_code");
+    expect(seenBodies[0]).toContain("client_id=linear-id");
+    expect(seenBodies[0]).toContain("client_secret=linear-secret");
+    if (r.ok) {
+      expect(r.data.accessToken).toBe("lin-access");
+      expect(r.data.refreshToken).toBe("lin-refresh");
+      expect(r.data.organizationId).toBe("org_linear");
+      expect(r.data.organizationUrlKey).toBe("acme");
+      expect(r.data.scopes).toEqual(["read"]);
+      expect(new Date(r.data.expiresAt).getTime()).toBeGreaterThan(Date.now());
+    }
+  });
+
+  it("errors on a malformed Linear token response", async () => {
+    const fetcher = (async () => jsonResponse({ access_token: "missing-refresh" })) as unknown as typeof fetch;
+    const r = await exchangeLinearCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("OAUTH_TOKEN_RESPONSE_MALFORMED");
   });
 });

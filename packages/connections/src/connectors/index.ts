@@ -66,6 +66,22 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export { LinearConnector } from "./linear-connector.js";
+export type {
+  LinearConnectorDeps,
+  LinearClient,
+  LinearIssue,
+  LinearIssueContext,
+  LinearSynthesize,
+  LinearParticipantsResolver,
+} from "./linear-connector.js";
+
+export { createLinearTransport } from "./linear/transport.js";
+export type { LinearTransportOptions } from "./linear/transport.js";
+
+export { buildLinearConnector } from "./linear/server.js";
+export type { BuildLinearConnectorResult } from "./linear/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

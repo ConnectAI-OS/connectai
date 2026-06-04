@@ -37,6 +37,7 @@ import {
   exchangeGoogleCode,
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeLinearCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -90,14 +91,14 @@ function providerShape(
 // rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
 // path is testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "LINEAR_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
   externalProvider: ExternalProvider;
   kind: ProviderAccountKind;
   // The stable account identity for the (connectionId, kind, externalAccountId) key: the mailbox
-  // email (Google), the Slack team id, or the Notion workspace id.
+  // email (Google), Slack team id, Notion workspace id, or Linear organization id.
   externalAccountId: string;
   accountUrl: string;
   displayName: string;
@@ -145,6 +146,30 @@ async function resolveGrant(
       accountUrl: "https://www.notion.so",
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
+    });
+  }
+  if (provider === "linear") {
+    const t = await exchangeLinearCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "LINEAR_OAUTH",
+      vaultPayload: {
+        provider: "linear",
+        accessToken: t.data.accessToken,
+        refreshToken: t.data.refreshToken,
+        expiresAt: t.data.expiresAt,
+        scopes: t.data.scopes,
+        organizationId: t.data.organizationId,
+        ...(t.data.organizationUrlKey ? { organizationUrlKey: t.data.organizationUrlKey } : {}),
+      },
+      externalProvider: "LINEAR",
+      kind: "LINEAR_WORKSPACE",
+      externalAccountId: t.data.organizationId,
+      accountUrl: t.data.organizationUrlKey
+        ? `https://linear.app/${encodeURIComponent(t.data.organizationUrlKey)}`
+        : "https://linear.app",
+      displayName: "Linear",
+      scopes: t.data.scopes,
     });
   }
   // Google (gmail / google-calendar): the existing id_token-email path.

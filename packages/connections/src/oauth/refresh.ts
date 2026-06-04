@@ -9,7 +9,7 @@ import { ok, err, type AppResult } from "@connectai/result";
 import {
   getOAuthConfig,
   getOAuthEnv,
-  type OAuthProvider,
+  type GoogleOAuthProvider,
 } from "./platforms.js";
 
 const GoogleRefreshResponseSchema = z
@@ -32,7 +32,7 @@ export async function refreshGoogleAccessToken({
   refreshToken,
   fetcher = fetch,
 }: {
-  provider?: OAuthProvider;
+  provider?: GoogleOAuthProvider;
   refreshToken: string;
   fetcher?: typeof fetch;
 }): Promise<AppResult<GoogleAccessTokenRefresh>> {
@@ -76,10 +76,9 @@ export async function refreshGoogleAccessToken({
   }
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
     return err({
       code: "OAUTH_REFRESH_FAILED",
-      message: `Google token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      message: `Google token endpoint returned ${response.status}.`,
       statusHint: 502,
     });
   }

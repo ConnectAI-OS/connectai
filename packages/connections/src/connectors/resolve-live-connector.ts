@@ -17,6 +17,7 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildLinearConnector } from "./linear/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 
@@ -31,7 +32,7 @@ export type LiveConnectorSynthesizers = {
 };
 
 export type ResolvedLiveConnector = {
-  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion').
+  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion' | 'linear').
   connectorId: string;
   // The dotted read kind this provider's read() expects.
   readKind: ReadQuery["kind"];
@@ -91,6 +92,21 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "LINEAR": {
+      const built = await buildLinearConnector({
+        ...base,
+        ...(synth.textSynthesize
+          ? {
+              synthesize: async ({ title, description, comments }) =>
+                synth.textSynthesize!({
+                  text: [title, description ?? "", ...comments].filter(Boolean).join("\n"),
+                }),
+            }
+          : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "linear", readKind: "issue.item", connector: built.data.linear });
     }
     default:
       return err({

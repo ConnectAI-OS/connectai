@@ -8,11 +8,12 @@
 //   - The Stafr `CredentialType` import coupling is dropped; the route layer decides the credential
 //     type (GMAIL_OAUTH) from the provider, not this registry.
 //
-// Provider key type is 'gmail' | 'google-calendar'.
+// Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'linear'.
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "linear";
+export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
@@ -130,6 +131,24 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
     // Notion authorize requires response_type=code and owner=user.
     authorizationParams: { response_type: "code", owner: "user" },
+  },
+  linear: {
+    provider: "linear",
+    authorizationUrl: "https://linear.app/oauth/authorize",
+    tokenUrl: "https://api.linear.app/oauth/token",
+    // Reference only: Linear resolves the organization from viewer.organization after token exchange.
+    profileUrl: "https://api.linear.app/graphql",
+    sendUrl: "https://api.linear.app/graphql",
+    // Read-only issue.item connector. Linear's `read` scope is the default and always present, but
+    // the authorize URL requires an explicit comma-separated scope parameter.
+    scopes: ["read"],
+    clientIdEnv: "LINEAR_CLIENT_ID",
+    clientSecretEnv: "LINEAR_CLIENT_SECRET",
+    authorizationUrlEnv: "LINEAR_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "LINEAR_OAUTH_TOKEN_URL",
+    profileUrlEnv: "LINEAR_GRAPHQL_URL",
+    // Linear expects comma-separated scopes.
+    scopeSeparator: ",",
   },
 };
 

@@ -39,6 +39,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "granola", provider: "GRANOLA", label: "Granola", icon: "mic", mechanism: "key" },
   { slug: "slack", provider: "SLACK", label: "Slack", icon: "slack", mechanism: "oauth" },
   { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth" },
+  { slug: "linear", provider: "LINEAR", label: "Linear", icon: "file", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
