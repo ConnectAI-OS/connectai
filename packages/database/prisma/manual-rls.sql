@@ -50,8 +50,24 @@
 --   path stays safe via the GUC views.
 --
 -- No em dashes.
+--
+-- MAINTENANCE CONTRACT (binding invariant, do not break):
+--   Every base table reachable from a q_* view MUST get a matching
+--     ENABLE ROW LEVEL SECURITY + ws_isolation policy + GRANT SELECT
+--   block here, AND every new q_* view MUST be set security_invoker=true.
+--   These three lists (views set security_invoker, tables with RLS+policy,
+--   tables/views with GRANT SELECT) are enumerated per-table by hand below and
+--   MUST be maintained together: adding a base table to a q_* view, or adding a
+--   new q_* view, without the matching entries here is a defense-in-depth hole.
+--   The drift-guard test (apps/api/test/query/structured-query-rls.integration.test.ts)
+--   asserts the live catalog against the hardcoded expected lists and FAILS CI
+--   if this file drifts (a view missing security_invoker, or a base table
+--   missing relrowsecurity or the ws_isolation policy). Keep both in sync.
 
 -- (a) security_invoker so RLS on the base tables applies to the querying role.
+-- NOTE: ALTER VIEW ... SET (security_invoker = true) requires PostgreSQL 16+
+-- (prod runs pgvector/pgvector:pg16). On PG < 16 this is a no-op/error and the
+-- base-table RLS below would be bypassed by the view owner.
 ALTER VIEW q_episodes SET (security_invoker = true);
 ALTER VIEW q_participants SET (security_invoker = true);
 ALTER VIEW q_facts SET (security_invoker = true);

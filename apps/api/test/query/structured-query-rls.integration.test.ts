@@ -189,7 +189,79 @@ afterAll(async () => {
   }
 });
 
+// DRIFT GUARD (maintenance contract, mirrors manual-rls.sql header):
+// these two lists are hardcoded ON PURPOSE. If a future q_* view or base table
+// is added without the matching security_invoker / RLS / ws_isolation policy in
+// manual-rls.sql, these assertions fail and CI catches the defense-in-depth hole.
+const EXPECTED_VIEWS = [
+  "q_episodes",
+  "q_participants",
+  "q_facts",
+  "q_entities",
+  "q_entity_edges",
+  "q_summaries",
+  "q_insights",
+  "q_policies",
+] as const;
+const EXPECTED_TABLES = [
+  "Episode",
+  "EpisodeParticipant",
+  "BrainFact",
+  "DerivedEntity",
+  "EntityEdge",
+  "Summary",
+  "Insight",
+  "ProceduralRecord",
+] as const;
+
 describe("structured_query RLS + read-only role (defense in depth)", () => {
+  it("(drift guard) every q_* view has security_invoker=true, every base table has RLS + ws_isolation policy", async () => {
+    // 1. Every q_* view in the live catalog has security_invoker = true.
+    const viewRows = await prisma.$queryRawUnsafe<
+      { relname: string; si: string | null }[]
+    >(
+      `SELECT c.relname,
+              (SELECT option_value FROM pg_options_to_table(c.reloptions)
+                WHERE option_name = 'security_invoker') AS si
+         FROM pg_class c
+        WHERE c.relkind = 'v' AND c.relname LIKE 'q\\_%'`,
+    );
+    const viewNames = viewRows.map((r) => r.relname).sort();
+    // The set of q_* views must be exactly the expected 8 (no untracked view).
+    expect(viewNames).toEqual([...EXPECTED_VIEWS].sort());
+    for (const row of viewRows) {
+      expect(
+        row.si,
+        `q_* view ${row.relname} missing security_invoker=true`,
+      ).toBe("true");
+    }
+
+    // 2. Every base table the views read has relrowsecurity = true.
+    const rlsRows = await prisma.$queryRawUnsafe<
+      { relname: string; relrowsecurity: boolean }[]
+    >(
+      `SELECT relname, relrowsecurity FROM pg_class WHERE relname = ANY($1)`,
+      [...EXPECTED_TABLES],
+    );
+    expect(rlsRows.map((r) => r.relname).sort()).toEqual(
+      [...EXPECTED_TABLES].sort(),
+    );
+    for (const row of rlsRows) {
+      expect(
+        row.relrowsecurity,
+        `base table ${row.relname} missing ENABLE ROW LEVEL SECURITY`,
+      ).toBe(true);
+    }
+
+    // 3. Each base table has a policy named ws_isolation; the set equals the 8.
+    const policyRows = await prisma.$queryRawUnsafe<{ tablename: string }[]>(
+      `SELECT tablename FROM pg_policies WHERE policyname = 'ws_isolation'`,
+    );
+    expect(policyRows.map((r) => r.tablename).sort()).toEqual(
+      [...EXPECTED_TABLES].sort(),
+    );
+  });
+
   it("(a) q_episodes is GUC-scoped via the read-only role: wsA, wsB, and fail-closed", async () => {
     const a = await asRoleWithGuc(wsA, `SELECT count(*) FROM q_episodes`);
     expect(countOf(a)).toBe(WSA_COUNT);
