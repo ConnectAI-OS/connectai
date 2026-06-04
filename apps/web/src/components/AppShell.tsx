@@ -14,6 +14,7 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useState, type FormEvent } from "react";
 import { NavLink, Outlet, useNavigate } from "react-router-dom";
 import AppBar from "@mui/material/AppBar";
 import Toolbar from "@mui/material/Toolbar";
@@ -22,8 +23,10 @@ import Typography from "@mui/material/Typography";
 import Button from "@mui/material/Button";
 import Chip from "@mui/material/Chip";
 import Stack from "@mui/material/Stack";
+import TextField from "@mui/material/TextField";
 
 import { useAuth } from "@/context/AuthContext";
+import { BrainWorkbenchOverlay } from "@/features/brain-workbench";
 import { useFreshness } from "@/hooks/useFreshness";
 import { palette } from "@/theme";
 
@@ -89,10 +92,27 @@ function HealthPill() {
 export default function AppShell() {
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
+  const [brainWorkbenchPrompt, setBrainWorkbenchPrompt] = useState("");
+  const [isBrainWorkbenchOpen, setIsBrainWorkbenchOpen] = useState(false);
+  const [askQuery, setAskQuery] = useState("");
 
   const handleSignOut = async () => {
     await signOut();
     navigate("/login", { replace: true });
+  };
+
+  const openBrainWorkbench = (prompt: string) => {
+    const trimmed = prompt.trim();
+    if (!trimmed) return;
+
+    setBrainWorkbenchPrompt(trimmed);
+    setIsBrainWorkbenchOpen(true);
+    setAskQuery("");
+  };
+
+  const handleAskSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    openBrainWorkbench(askQuery);
   };
 
   return (
@@ -114,6 +134,43 @@ export default function AppShell() {
             ConnectAI
           </Typography>
           <Box sx={{ flexGrow: 1 }} />
+          <Box
+            component="form"
+            onSubmit={handleAskSubmit}
+            role="search"
+            aria-label="Ask CoBrain"
+            sx={{
+              display: { xs: "none", md: "flex" },
+              alignItems: "center",
+              gap: 1,
+              width: "min(38vw, 420px)",
+            }}
+          >
+            <TextField
+              size="small"
+              placeholder="Ask what changed or what the Brain knows"
+              value={askQuery}
+              onChange={(event) => setAskQuery(event.target.value)}
+              inputProps={{ "aria-label": "Ask CoBrain" }}
+              sx={{
+                flex: 1,
+                minWidth: 0,
+                "& .MuiInputBase-root": {
+                  bgcolor: palette.bg.elevated,
+                  borderRadius: 1.5,
+                },
+              }}
+            />
+            <Button
+              type="submit"
+              variant="contained"
+              size="small"
+              disabled={!askQuery.trim()}
+              sx={{ minHeight: 40, px: 2 }}
+            >
+              Ask
+            </Button>
+          </Box>
           <HealthPill />
           {user?.email ? (
             <Typography
@@ -193,6 +250,11 @@ export default function AppShell() {
           <Outlet />
         </Box>
       </Box>
+      <BrainWorkbenchOverlay
+        initialPrompt={brainWorkbenchPrompt}
+        isOpen={isBrainWorkbenchOpen}
+        onClose={() => setIsBrainWorkbenchOpen(false)}
+      />
     </Box>
   );
 }

@@ -12,8 +12,13 @@ coverage/
 playwright-report/
 test-results/
 .superpowers/
-.claude/skills/
 docs/superpowers/
+
+# Globally-installed Claude skills must not be committed into the repo.
+# Ignore every skill directory except the repo-owned ones (e.g. buildConnector).
+.claude/skills/*
+!.claude/skills/buildConnector/
+.claude/skills/**/reference/
 
 # env (committed: .env.local.example)
 .env
