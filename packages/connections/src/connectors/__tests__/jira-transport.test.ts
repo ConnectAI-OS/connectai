@@ -68,10 +68,20 @@ describe("createJiraTransport cursoring", () => {
     expect(second.ok).toBe(true);
     expect(second.ok && second.data.items.map((item) => item.issueKey)).toEqual(["PAY-2"]);
 
-    expect(searchBodies).toHaveLength(2);
+    const third = await client.listIssues({
+      window: { sinceCursor: second.ok ? second.data.nextCursor : undefined, limit: 1 },
+    });
+    expect(third.ok).toBe(true);
+    expect(third.ok && third.data.items.map((item) => item.issueKey)).toEqual([]);
+
+    expect(searchBodies).toHaveLength(4);
     expect(searchBodies[0]?.["maxResults"]).toBe(1);
     expect(searchBodies[1]?.["maxResults"]).toBe(1);
+    expect(searchBodies[2]?.["maxResults"]).toBe(1);
+    expect(searchBodies[3]?.["maxResults"]).toBe(1);
     expect(searchBodies[1]?.["nextPageToken"]).toBe("page-2");
     expect(searchBodies[1]?.["jql"]).toBe(searchBodies[0]?.["jql"]);
+    expect(searchBodies[2]?.["nextPageToken"]).toBeUndefined();
+    expect(searchBodies[3]?.["nextPageToken"]).toBe("page-2");
   });
 });

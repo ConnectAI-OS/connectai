@@ -104,12 +104,12 @@ function serializeCursor(args: {
   nextPageToken?: string;
 }): string | undefined {
   if (!args.watermark) return undefined;
-  if (!args.nextPageToken) return args.watermark.toISOString();
+  const lower = args.nextPageToken ? args.lower : args.watermark;
   return JSON.stringify({
     v: 1,
-    lower: args.lower ? args.lower.toISOString() : null,
+    lower: lower ? lower.toISOString() : null,
     watermark: args.watermark.toISOString(),
-    nextPageToken: args.nextPageToken,
+    ...(args.nextPageToken ? { nextPageToken: args.nextPageToken } : {}),
   });
 }
 
@@ -255,6 +255,11 @@ function buildPermalink(siteUrl: string | undefined, issueKey: string): string {
   return `${base}/browse/${encodeURIComponent(issueKey)}`;
 }
 
+function issueOccurredAt(issue: unknown): Date | null {
+  const fields = asObject(asObject(issue)["fields"]);
+  return parseJiraDate(fields["updated"]) ?? parseJiraDate(fields["created"]);
+}
+
 export function createJiraTransport(args: {
   accessToken: string;
   cloudId: string;
@@ -392,6 +397,7 @@ export function createJiraTransport(args: {
       const items: JiraIssue[] = [];
       const cursor = parseCursor(window?.sinceCursor);
       const queryLower = lowerBound(window, cursor) ?? undefined;
+      const skipThrough = cursor.nextPageToken ? undefined : cursor.watermark;
       let nextPageToken = cursor.nextPageToken;
       let watermark: Date | undefined = cursor.watermark ?? window?.after;
 
@@ -433,6 +439,14 @@ export function createJiraTransport(args: {
         const pageData = asObject(page.data);
         const issues = Array.isArray(pageData["issues"]) ? pageData["issues"] : [];
         for (const issue of issues) {
+          const occurredAt = issueOccurredAt(issue);
+          if (
+            skipThrough &&
+            occurredAt &&
+            occurredAt.getTime() <= skipThrough.getTime()
+          ) {
+            continue;
+          }
           const key = getString(asObject(issue)["key"]);
           if (!key) continue;
           const comments = await fetchComments(key);
