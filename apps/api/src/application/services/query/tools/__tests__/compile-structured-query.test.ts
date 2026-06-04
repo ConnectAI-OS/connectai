@@ -1,0 +1,314 @@
+// RED-first tests for the structured_query DSL -> SQL compiler.
+//
+// This compiler is the pure, security-critical core of the structured_query
+// tool: the agent emits a typed spec, the server compiles it to PARAMETERIZED
+// SQL over the curated read-only q_* views. The compiler must make SQL
+// injection and forbidden-column access STRUCTURALLY impossible: identifiers
+// come only from hardcoded allowlists, values are always bound params.
+//
+// No DB here; these tests assert on the produced { sql, params } / { error }.
+
+import { describe, expect, it } from "vitest";
+import {
+  compileStructuredQuery,
+  type SqSpec,
+} from "../compile-structured-query.js";
+
+/** Narrowing helpers so each test reads cleanly. */
+function ok(result: ReturnType<typeof compileStructuredQuery>): {
+  sql: string;
+  params: unknown[];
+} {
+  expect("error" in result).toBe(false);
+  if ("error" in result) {
+    throw new Error(`expected success, got error: ${result.error}`);
+  }
+  return result;
+}
+
+function rejected(result: ReturnType<typeof compileStructuredQuery>): string {
+  expect("error" in result).toBe(true);
+  if (!("error" in result)) {
+    throw new Error("expected rejection, got a compiled query");
+  }
+  // A rejection must carry NO sql / params.
+  const asRecord = result as unknown as Record<string, unknown>;
+  expect(asRecord.sql).toBeUndefined();
+  expect(asRecord.params).toBeUndefined();
+  return result.error;
+}
+
+describe("compileStructuredQuery", () => {
+  describe("aggregate count", () => {
+    it("compiles a count with eq filter + timeRange from", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+        timeRange: { field: "occurredAt", from: "2026-01-01" },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(*) as "agg" FROM q_episodes WHERE "provider" = $1 AND "occurredAt" >= $2 LIMIT 100',
+      );
+      expect(params).toEqual(["GMAIL", "2026-01-01"]);
+    });
+
+    it("compiles a from+to timeRange into two bound bounds", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        timeRange: { field: "ingestedAt", from: "2026-01-01", to: "2026-02-01" },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"ingestedAt" >= $1');
+      expect(sql).toContain('"ingestedAt" <= $2');
+      expect(params).toEqual(["2026-01-01", "2026-02-01"]);
+    });
+  });
+
+  describe("groupBy + orderBy + limit ranking", () => {
+    it("ranks participants by count desc, grouped by entity, limited", () => {
+      const spec: SqSpec = {
+        source: "participants",
+        filters: [
+          { field: "role", op: "eq", value: "ORIGINATOR" },
+          { field: "isOwnerSide", op: "eq", value: false },
+        ],
+        groupBy: ["participantEntityId"],
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "agg", dir: "desc" }],
+        limit: 10,
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT "participantEntityId", count(*) as "agg" FROM q_participants ' +
+          'WHERE "role" = $1 AND "isOwnerSide" = $2 ' +
+          'GROUP BY "participantEntityId" ORDER BY "agg" DESC LIMIT 10',
+      );
+      expect(params).toEqual(["ORIGINATOR", false]);
+    });
+  });
+
+  describe("timeBucket", () => {
+    it("buckets episodes by month with a count", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        timeBucket: { field: "occurredAt", unit: "month" },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT date_trunc(\'month\', "occurredAt") as bucket, count(*) as "agg" ' +
+          "FROM q_episodes GROUP BY bucket LIMIT 100",
+      );
+      expect(params).toEqual([]);
+    });
+  });
+
+  describe("numeric aggregate guard", () => {
+    it("sums a numeric column", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        aggregate: { fn: "sum", field: "messageCount" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe('SELECT sum("messageCount") as "agg" FROM q_episodes LIMIT 100');
+    });
+
+    it("rejects sum over a non-numeric column", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        aggregate: { fn: "sum", field: "provider" },
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.toLowerCase()).toContain("numeric");
+    });
+  });
+
+  describe("in filter", () => {
+    it("compiles an array value to = ANY($n)", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: ["GMAIL", "GCAL"] }],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(*) as "agg" FROM q_episodes WHERE "provider" = ANY($1) LIMIT 100',
+      );
+      expect(params).toEqual([["GMAIL", "GCAL"]]);
+    });
+
+    it("rejects an in filter with a scalar value", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: "GMAIL" }],
+        aggregate: { fn: "count" },
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.toLowerCase()).toContain("array");
+    });
+  });
+
+  describe("non-aggregate projection", () => {
+    it("selects the full allowlisted column list (never *)", () => {
+      const spec: SqSpec = {
+        source: "entities",
+        filters: [{ field: "kind", op: "eq", value: "PERSON" }],
+        limit: 5,
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT "workspaceId", "id", "entityKey", "kind", "status", "createdAt" ' +
+          'FROM q_entities WHERE "kind" = $1 LIMIT 5',
+      );
+      expect(sql).not.toContain("*");
+      expect(params).toEqual(["PERSON"]);
+    });
+  });
+
+  describe("comparison operators", () => {
+    it("maps gte over a numeric column to >=", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        filters: [{ field: "confidence", op: "gte", value: 0.8 }],
+        limit: 3,
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"confidence" >= $1');
+      expect(params).toEqual([0.8]);
+    });
+
+    it("rejects gt with a non-number, non-date value", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        filters: [{ field: "confidence", op: "gt", value: true }],
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.length).toBeGreaterThan(0);
+    });
+  });
+
+  describe("REJECTION: security", () => {
+    it("rejects an unknown source and leaks no view name", () => {
+      const spec = { source: "users", aggregate: { fn: "count" } } as unknown as SqSpec;
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.toLowerCase()).toContain("source");
+    });
+
+    it("rejects an injection-shaped filter field; no string reaches sql", () => {
+      const evil = "id; drop table";
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: evil, op: "eq", value: "x" }],
+        aggregate: { fn: "count" },
+      };
+      const result = compileStructuredQuery(spec);
+      const err = rejected(result);
+      expect(err.length).toBeGreaterThan(0);
+      // The model string must never appear verbatim anywhere (no sql exists, but assert anyway).
+      expect(JSON.stringify(result)).not.toContain("drop table");
+    });
+
+    it("rejects a forbidden-column groupBy (passwordHash)", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        groupBy: ["passwordHash"],
+        aggregate: { fn: "count" },
+      };
+      rejected(compileStructuredQuery(spec));
+    });
+
+    it("rejects a paren-comment injection in orderBy", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "workspaceId)--", dir: "asc" }],
+      };
+      const result = compileStructuredQuery(spec);
+      rejected(result);
+      expect(JSON.stringify(result)).not.toContain(")--");
+    });
+
+    it("rejects a timeRange field that is not a date column", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        timeRange: { field: "statement", from: "2026-01-01" },
+        aggregate: { fn: "count" },
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.toLowerCase()).toContain("date");
+    });
+
+    it("rejects a column that exists but is not a date for timeBucket", () => {
+      const spec: SqSpec = {
+        source: "facts",
+        timeBucket: { field: "statement", unit: "day" },
+        aggregate: { fn: "count" },
+      };
+      rejected(compileStructuredQuery(spec));
+    });
+
+    it("rejects groupBy without an aggregate", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        groupBy: ["provider"],
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.toLowerCase()).toContain("aggregate");
+    });
+
+    it("rejects timeBucket without an aggregate", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        timeBucket: { field: "occurredAt", unit: "day" },
+      };
+      rejected(compileStructuredQuery(spec));
+    });
+  });
+
+  describe("limit clamping", () => {
+    it("clamps an oversized limit to 500", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        limit: 99999,
+        aggregate: { fn: "count" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql.endsWith("LIMIT 500")).toBe(true);
+    });
+
+    it("defaults to LIMIT 100 when no limit is given", () => {
+      const spec: SqSpec = { source: "episodes", aggregate: { fn: "count" } };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql.endsWith("LIMIT 100")).toBe(true);
+    });
+
+    it("rejects a non-integer limit", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        limit: 10.5,
+        aggregate: { fn: "count" },
+      };
+      rejected(compileStructuredQuery(spec));
+    });
+  });
+
+  describe("groupBy must cover non-aggregate selected columns", () => {
+    it("emits GROUP BY for every grouped column plus the bucket", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        groupBy: ["provider"],
+        timeBucket: { field: "occurredAt", unit: "week" },
+        aggregate: { fn: "count" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain(
+        'SELECT "provider", date_trunc(\'week\', "occurredAt") as bucket, count(*) as "agg"',
+      );
+      expect(sql).toContain('GROUP BY "provider", bucket');
+    });
+  });
+});
