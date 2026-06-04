@@ -34,6 +34,21 @@
 -- Until QUERY_DATABASE_URL is set, structured_query keeps using the default
 -- (superuser) client and stays fail-closed via the GUC views alone.
 --
+-- ENABLING structured_query RLS IN PRODUCTION (ops):
+--   1. Create / promote the role to LOGIN with a password (out-of-band, once):
+--        ALTER ROLE connectai_query LOGIN PASSWORD '<strong-password>';
+--        (or CREATE ROLE connectai_query LOGIN PASSWORD '<strong-password>';
+--         if it does not yet exist, e.g. db:migrate has not run on this db).
+--   2. Confirm the grants + RLS applied by db:migrate (which runs this file):
+--        \dp q_episodes   -- shows connectai_query has SELECT on the q_* views
+--        and the per-table RLS policies exist on the 8 base tables.
+--   3. Set QUERY_DATABASE_URL to the connectai_query connection string
+--        (postgresql://connectai_query:<password>@<host>/<db>) on the api and
+--        loop-svc services, then redeploy. structured_query now connects as the
+--        least-privilege role and base-table RLS activates.
+--   If left unset the api logs a one-time warning (see runtime-deps.ts) and the
+--   path stays safe via the GUC views.
+--
 -- No em dashes.
 
 -- (a) security_invoker so RLS on the base tables applies to the querying role.
