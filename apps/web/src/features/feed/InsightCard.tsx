@@ -104,6 +104,7 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(proposal?.draftSummary ?? "");
   const [edited, setEdited] = useState(false);
+  const [ledgerId, setLedgerId] = useState<string | null>(null);
 
   const pillar = pillarFor(insight.insightType, proposal?.actionType);
   const conf = confInfo(insight.confidence);
@@ -116,7 +117,8 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
     setBusy(true);
     try {
       const editedPayload = decision === "EDIT" ? editedPayloadFor(proposal, draft) : undefined;
-      await decideProposal({ id: proposal.id }, { decision, editedPayload });
+      const result = await decideProposal({ id: proposal.id }, { decision, editedPayload });
+      setLedgerId(result.ledgerEntryId);
       if (decision === "REJECT") {
         setState("rejected");
         window.setTimeout(onChanged, 400);
@@ -156,10 +158,9 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
           </div>
           <div className="txt" data-testid={proposal ? `proposal-result-${proposal.id}` : undefined}>
             {action?.includes("schedule") ? "Scheduled" : "Sent"} and recorded in the action ledger.
-            <small>
-              {edited
-                ? "Your edit was captured. ConnectAI proposed a brain update."
-                : "Approved as drafted."}
+            <small data-testid={proposal ? `proposal-ledger-${proposal.id}` : undefined}>
+              {edited ? "Your edit was captured. ConnectAI proposed a brain update. " : "Approved as drafted. "}
+              {ledgerId ? `ledger ${ledgerId}` : "recorded in the action ledger"}
             </small>
           </div>
         </div>
