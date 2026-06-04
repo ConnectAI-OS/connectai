@@ -50,17 +50,37 @@ export function getQueryPrisma(): PrismaClient {
 // module singleton so we build at most one extra client per process.
 let _readOnlyClient: PrismaClient | undefined;
 let _readOnlyOverride: PrismaClient | null = null;
+// Guard so the "RLS dormant in prod" warning is emitted at most once per
+// process (on first structured_query use), not on every query.
+let _warnedReadOnlyUnset = false;
 
 /**
  * The PrismaClient the structured_query runner uses for the GUC-scoped query
  * transaction. Returns a SECOND client bound to QUERY_DATABASE_URL (the
  * connectai_query read-only role) when that env is set, else falls back to
  * getQueryPrisma() (the default client). Cached in a module singleton.
+ *
+ * The fallback is SAFE: the q_* views stay fail-closed via the per-transaction
+ * GUC filter regardless. But running the read path as the privileged default
+ * client leaves the base-table RLS / SELECT-only defense-in-depth INERT, so in
+ * production we emit a one-time warning that the least-privilege role is unset.
  */
 export function getReadOnlyQueryPrisma(): PrismaClient {
   if (_readOnlyOverride !== null) return _readOnlyOverride;
   const url = process.env["QUERY_DATABASE_URL"];
-  if (!url) return getQueryPrisma();
+  if (!url) {
+    if (!_warnedReadOnlyUnset && process.env["NODE_ENV"] === "production") {
+      _warnedReadOnlyUnset = true;
+      console.warn(
+        "[query] QUERY_DATABASE_URL is unset; structured_query is running as the " +
+          "privileged default client and base-table RLS / SELECT-only is DORMANT. " +
+          "The q_* views still fail closed via the GUC filter, but to activate the " +
+          "RLS defense-in-depth, create the connectai_query LOGIN role and set " +
+          "QUERY_DATABASE_URL to its connection string (see deploy/env.production.example).",
+      );
+    }
+    return getQueryPrisma();
+  }
   if (!_readOnlyClient) {
     _readOnlyClient = createPrismaClient(url);
   }
