@@ -95,14 +95,24 @@ function authHeaders(token: string, apiVersion: string): Record<string, string> 
   };
 }
 
-function classify(status: number, headers?: Headers): string {
+function classify(status: number, headers?: Headers, body?: unknown): string {
   if (status === 401) return "GITHUB_UNAUTHORIZED";
-  if (status === 403 && headers?.get("x-ratelimit-remaining") === "0") {
+  const message =
+    body && typeof body === "object"
+      ? String((body as Record<string, unknown>)["message"] ?? "")
+      : typeof body === "string"
+        ? body
+        : "";
+  const rateLimited =
+    status === 429 ||
+    headers?.get("retry-after") !== null ||
+    headers?.get("x-ratelimit-remaining") === "0" ||
+    /rate limit|secondary rate|retry later/i.test(message);
+  if (rateLimited) {
     return "GITHUB_RATE_LIMITED";
   }
   if (status === 403) return "GITHUB_FORBIDDEN";
   if (status === 404) return "GITHUB_INSTALLATION_NOT_FOUND";
-  if (status === 429) return "GITHUB_RATE_LIMITED";
   return "GITHUB_PROVIDER_ERROR";
 }
 
@@ -385,7 +395,7 @@ export function createGitHubTransport(args: {
     const data = await response.json().catch(() => null);
     if (!response.ok) {
       return err({
-        code: classify(response.status, response.headers),
+        code: classify(response.status, response.headers, data),
         message: `GitHub REST request failed (${response.status})`,
         statusHint: response.status,
       });

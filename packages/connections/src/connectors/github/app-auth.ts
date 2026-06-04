@@ -73,12 +73,17 @@ export function createGitHubAppJwt(args: {
   }
 }
 
-function classifyInstallationTokenError(status: number, headers: Headers): string {
+function isRateLimited(status: number, headers: Headers, body: string): boolean {
+  if (status === 429) return true;
+  if (headers.get("retry-after")) return true;
+  if (headers.get("x-ratelimit-remaining") === "0") return true;
+  return /rate limit|secondary rate|retry later/i.test(body);
+}
+
+function classifyInstallationTokenError(status: number, headers: Headers, body: string): string {
   if (status === 404) return "GITHUB_INSTALLATION_NOT_FOUND";
   if (status === 401) return "GITHUB_UNAUTHORIZED";
-  if (status === 403 && headers.get("x-ratelimit-remaining") === "0") {
-    return "GITHUB_RATE_LIMITED";
-  }
+  if (isRateLimited(status, headers, body)) return "GITHUB_RATE_LIMITED";
   if (status === 403) return "GITHUB_FORBIDDEN";
   return "GITHUB_INSTALLATION_TOKEN_FAILED";
 }
@@ -129,7 +134,7 @@ export async function createGitHubInstallationAccessToken(args: {
   if (!response.ok) {
     const text = await response.text().catch(() => "");
     return err({
-      code: classifyInstallationTokenError(response.status, response.headers),
+      code: classifyInstallationTokenError(response.status, response.headers, text),
       message: `GitHub installation token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
       statusHint: response.status,
     });

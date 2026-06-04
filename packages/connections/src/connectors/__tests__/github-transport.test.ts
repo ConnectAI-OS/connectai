@@ -99,6 +99,27 @@ describe("GitHub App auth", () => {
     if (token.ok) return;
     expect(token.error.code).toBe("GITHUB_RATE_LIMITED");
   });
+
+  it("classifies GitHub App token endpoint secondary rate limits as transient", async () => {
+    const token = await createGitHubInstallationAccessToken({
+      installationId: "98765",
+      credentials: {
+        appId: "12345",
+        privateKey: privateKeyPem(),
+        apiBase: "https://api.github.test",
+        apiVersion: "2026-03-10",
+      },
+      fetcher: async () =>
+        jsonResponse(
+          { message: "You have exceeded a secondary rate limit. Please retry later." },
+          { status: 403, headers: { "retry-after": "60" } },
+        ),
+    });
+
+    expect(token.ok).toBe(false);
+    if (token.ok) return;
+    expect(token.error.code).toBe("GITHUB_RATE_LIMITED");
+  });
 });
 
 describe("GitHub transport", () => {
@@ -272,5 +293,23 @@ describe("GitHub transport", () => {
     if (!second.ok) return;
     expect(second.data.items.map((item) => item.externalId)).toEqual(["I_older"]);
     expect(second.data.nextCursor).toBe("2026-06-03T10:00:00.000Z");
+  });
+
+  it("classifies GitHub REST secondary rate limits as transient", async () => {
+    const client = createGitHubTransport({
+      getInstallationToken: async () => ok("installation-token"),
+      options: { apiBase: "https://api.github.test", pageLimit: 1, maxRepositories: 1 },
+      fetcher: async () =>
+        jsonResponse(
+          { message: "You have exceeded a secondary rate limit. Please retry later." },
+          { status: 403, headers: { "retry-after": "60" } },
+        ),
+    });
+
+    const probe = await client.probe();
+
+    expect(probe.ok).toBe(false);
+    if (probe.ok) return;
+    expect(probe.error.code).toBe("GITHUB_RATE_LIMITED");
   });
 });
