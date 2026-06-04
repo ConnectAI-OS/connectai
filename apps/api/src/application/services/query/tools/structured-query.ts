@@ -16,7 +16,7 @@
 import { ok } from "@connectai/result";
 import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
 import { loadFreshness } from "../freshness.js";
-import { getQueryPrisma } from "./runtime-deps.js";
+import { getQueryPrisma, getReadOnlyQueryPrisma } from "./runtime-deps.js";
 import {
   compileStructuredQuery,
   type SqSpec,
@@ -65,7 +65,13 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
   },
   requiresApproval: false,
   execute: async (input, ctx) => {
+    // The GUC-scoped query runs on the READ-ONLY client (the least-privilege
+    // connectai_query role when QUERY_DATABASE_URL is set, else the default
+    // client). This is the defense-in-depth path: base-table RLS + SELECT-only
+    // bind the actual query. loadFreshness is a benign metadata read and stays
+    // on the default client.
     const client = getQueryPrisma();
+    const readClient = getReadOnlyQueryPrisma();
 
     // Load freshness up front so EVERY return path (compile decline, run-time
     // failure decline, empty result, success) carries a freshness stamp. This
@@ -96,7 +102,7 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
     //    compose. The runner fails closed, leak-free.
     let rows: Record<string, unknown>[];
     try {
-      rows = await client.$transaction(async (tx) => {
+      rows = await readClient.$transaction(async (tx) => {
         await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'");
         await tx.$executeRawUnsafe(
           "SELECT set_config('app.workspace_id', $1, true)",
