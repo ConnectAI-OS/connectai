@@ -354,3 +354,130 @@ export async function exchangeNotionCode({
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Intercom OAuth token exchange. POST /auth/eagle/token with code + client creds, then call /me with
+// the bearer token to resolve the Intercom app id. The /me response includes admin name/email and app
+// name, but this exchange deliberately returns only the non-sensitive app id and region metadata.
+// ---------------------------------------------------------------------------
+
+const IntercomTokenResponseSchema = z
+  .object({
+    token_type: z.string().optional(),
+    token: z.string().optional(),
+    access_token: z.string().optional(),
+  })
+  .passthrough();
+
+const IntercomMeResponseSchema = z
+  .object({
+    app: z
+      .object({
+        id_code: z.string().min(1).optional(),
+        region: z.string().optional(),
+      })
+      .passthrough()
+      .optional(),
+  })
+  .passthrough();
+
+export type IntercomTokenExchangeResult = {
+  accessToken: string;
+  workspaceId: string;
+  region?: string;
+  scopes: string[];
+};
+
+export async function exchangeIntercomCode({
+  code,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<IntercomTokenExchangeResult>> {
+  const config = getOAuthConfig("intercom");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for intercom", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "INTERCOM_CLIENT_ID / INTERCOM_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },
+      body: new URLSearchParams({
+        code,
+        client_id: env.clientId,
+        client_secret: env.clientSecret,
+      }),
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Intercom token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof IntercomTokenResponseSchema>;
+  try {
+    parsed = IntercomTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+
+  const accessToken = parsed.access_token ?? parsed.token;
+  if (!accessToken) {
+    return err({
+      code: "OAUTH_TOKEN_RESPONSE_MALFORMED",
+      message: "Intercom token response did not include an access token.",
+      statusHint: 502,
+    });
+  }
+
+  let meResponse: Response;
+  try {
+    meResponse = await fetcher(env.profileUrl, {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: "application/json",
+        "intercom-version": "2.15",
+      },
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_FAILED", message: cause instanceof Error ? cause.message : "Intercom /me fetch failed", statusHint: 502 });
+  }
+  if (!meResponse.ok) {
+    const text = await meResponse.text().catch(() => "");
+    return err({ code: "OAUTH_PROFILE_FAILED", message: `Intercom /me returned ${meResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let me: z.infer<typeof IntercomMeResponseSchema>;
+  try {
+    me = IntercomMeResponseSchema.parse(await meResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed Intercom /me response", statusHint: 502 });
+  }
+
+  const workspaceId = me.app?.id_code;
+  if (!workspaceId) {
+    return err({
+      code: "OAUTH_PROFILE_RESPONSE_MALFORMED",
+      message: "Intercom /me did not include app.id_code.",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken,
+    workspaceId,
+    ...(me.app?.region ? { region: me.app.region } : {}),
+    scopes: [...config.scopes],
+  });
+}

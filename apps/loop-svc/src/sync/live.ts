@@ -157,10 +157,11 @@ async function resolveGmailProviderAccount(
 // here: they keep the existing Google path below unchanged. The provider -> wired-connector dispatch
 // itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
 // brain-key -> provider lookup.
-const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTION"> = {
+const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTION" | "INTERCOM"> = {
   granola: "GRANOLA",
   slack: "SLACK",
   notion: "NOTION",
+  intercom: "INTERCOM",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
@@ -168,7 +169,7 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTIO
 async function resolveProviderAccountId(
   prisma: PrismaClient,
   workspaceId: string,
-  provider: "GRANOLA" | "SLACK" | "NOTION",
+  provider: "GRANOLA" | "SLACK" | "NOTION" | "INTERCOM",
 ): Promise<AppResult<string>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({

@@ -91,7 +91,7 @@ export function registerOAuthAuthorizeRoute(app: FastifyInstance): void {
       authUrl.searchParams.set("redirect_uri", redirectUri);
       // Join scopes with the provider's separator (space for Google, comma for Slack). Omit the
       // param entirely when there are no scopes (Notion has no granular OAuth scopes).
-      if (config.scopes.length > 0) {
+      if (config.scopes.length > 0 && !config.omitScopeParam) {
         authUrl.searchParams.set("scope", config.scopes.join(config.scopeSeparator ?? " "));
       }
       authUrl.searchParams.set("state", stateToken);

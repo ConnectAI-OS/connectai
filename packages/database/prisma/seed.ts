@@ -94,10 +94,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Intercom (connector-platform): read-only support and sales conversations, OAuth API mechanism.
+  const intercom = await prisma.connectorType.upsert({
+    where: { key: 'intercom' },
+    update: { displayName: 'Intercom', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'intercom',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['support_ticket'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Intercom',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, intercom.key],
   })
 }
 

@@ -167,6 +167,8 @@ enum ExternalProvider {
   SLACK
   // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
   NOTION
+  // Intercom (connector-platform): an OAuth API connector for support and sales conversations.
+  INTERCOM
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -177,6 +179,7 @@ enum ProviderAccountKind {
   GOOGLE_CALENDAR
   SLACK_CHANNEL
   NOTION_WORKSPACE
+  INTERCOM_WORKSPACE
   GRANOLA_NOTES
 }
 
@@ -198,6 +201,8 @@ enum CredentialType {
   SLACK_OAUTH
   // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
   NOTION_OAUTH
+  // Intercom OAuth bearer token (connector-platform). Vault payload: `{ provider, accessToken, scopes }`.
+  INTERCOM_OAUTH
 }
 
 // ---------------------------------------------------------------------------

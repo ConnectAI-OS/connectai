@@ -36,6 +36,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   GOOGLE_CALENDAR: "google-calendar",
   SLACK: "slack",
   NOTION: "notion",
+  INTERCOM: "intercom",
 };
 
 const RETURN_TO_PATH = "/connections";

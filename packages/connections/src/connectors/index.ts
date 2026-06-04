@@ -66,6 +66,21 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export { IntercomConnector } from "./intercom-connector.js";
+export type {
+  IntercomConnectorDeps,
+  IntercomClient,
+  IntercomConversation,
+  IntercomSynthesize,
+  IntercomParticipantsResolver,
+} from "./intercom-connector.js";
+
+export { createIntercomTransport, DEFAULT_INTERCOM_VERSION } from "./intercom/transport.js";
+export type { IntercomTransportOptions } from "./intercom/transport.js";
+
+export { buildIntercomConnector } from "./intercom/server.js";
+export type { BuildIntercomConnectorResult } from "./intercom/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,
