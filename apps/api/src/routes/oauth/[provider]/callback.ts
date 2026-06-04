@@ -105,6 +105,49 @@ type OAuthGrant = {
   scopes: string[];
 };
 
+async function ensureBrainConnectionReady(args: {
+  prisma: PrismaClient;
+  workspaceId: string;
+  connectorKey: string;
+}): Promise<AppResult<{ connectorTypeId: string }>> {
+  const connectorType = await args.prisma.connectorType.findUnique({
+    where: { key: args.connectorKey },
+    select: { id: true },
+  });
+  if (!connectorType) {
+    return {
+      ok: false,
+      error: {
+        code: "CONNECTOR_TYPE_MISSING",
+        message: `Connector type '${args.connectorKey}' is not seeded.`,
+        statusHint: 500,
+      },
+    };
+  }
+
+  const updated = await args.prisma.connection.updateMany({
+    where: {
+      workspaceId: args.workspaceId,
+      connectorTypeId: connectorType.id,
+    },
+    data: { status: "READY" },
+  });
+
+  if (updated.count === 0) {
+    await args.prisma.connection.create({
+      data: {
+        workspaceId: args.workspaceId,
+        connectorTypeId: connectorType.id,
+        status: "READY",
+        config: {},
+      },
+      select: { id: true },
+    });
+  }
+
+  return ok({ connectorTypeId: connectorType.id });
+}
+
 async function resolveGrant(
   provider: OAuthProvider,
   code: string,
@@ -290,8 +333,8 @@ export function registerOAuthCallbackRoute(
 
       const grant = grantResult.data;
       // Aliases so the credential + row creation below stays provider-neutral. externalAccountId is
-      // the mailbox email (Google), the Slack team id, or the Notion workspace id; scopes + shape are
-      // the per-provider account shape resolved in resolveGrant.
+      // the mailbox email (Google), the Slack team id, the Notion workspace id, or the HubSpot hub id;
+      // scopes + shape are the per-provider account shape resolved in resolveGrant.
       const emailAddress = grant.externalAccountId;
       const scopes = grant.scopes;
       const shape = {
@@ -300,6 +343,7 @@ export function registerOAuthCallbackRoute(
         accountUrl: grant.accountUrl,
         displayName: grant.displayName,
       };
+      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
 
       // Stable credential key (NOT a label): workspace + provider + mailbox. Reconnect re-targets the
       // same row (no UNIQUE collision, no extractEmailFromLabel coupling).
@@ -444,29 +488,38 @@ export function registerOAuthCallbackRoute(
         });
       }
 
-      // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must
-      // clear the staleness flag immediately. Freshness reads the BRAIN Connection's
-      // status (joined to this OAuth side by (workspaceId, provider) -> the
-      // ConnectorType.key, the connector id). So flip the matching brain Connection(s)
-      // back to READY here too: a prior failed health pass set them ACTION_REQUIRED,
-      // and a successful reconnect means the source is live again, so the next
-      // /query is no longer flagged stale (it does not have to wait for the next
-      // scheduled health pass).
+      // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must clear the
+      // staleness flag immediately. Freshness reads the BRAIN Connection's status (joined to this
+      // OAuth side by (workspaceId, provider) -> ConnectorType.key), so set the matching brain
+      // Connection READY here too. If this is a fresh OAuth connect and no brain Connection exists
+      // yet, create it so the generic loop sync tick can discover and ingest the source.
       //
-      // M8-5 / M8-2: resolve the brain Connection by its BRAIN ConnectorType.key
-      // ("gmail" / "google_calendar", UNDERSCORE for calendar), the key the
-      // ingest path + the lean seed write and the key loadFreshness joins on. The
-      // OAuth provider slug is "gmail" / "google-calendar" (HYPHEN), so using it
-      // verbatim left the calendar brain Connection unmatched and a reconnect did
-      // not clear the calendar stale flag (the divergence the health pass also
-      // hit). brainConnectorKeyForProvider is the single mapping point. A
-      // workspace without a brain Connection row yet (connected but not yet
-      // synced) is a no-op updateMany.
-      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
-      await prisma.connection.updateMany({
-        where: { workspaceId: auth.workspaceId, connectorType: { key: connectorKey } },
-        data: { status: "READY" },
+      // M8-5 / M8-2: resolve by the BRAIN ConnectorType.key ("gmail" / "google_calendar",
+      // underscore for calendar), not the OAuth provider slug. brainConnectorKeyForProvider is the
+      // single mapping point.
+      const brainConnection = await ensureBrainConnectionReady({
+        prisma,
+        workspaceId: auth.workspaceId,
+        connectorKey,
       });
+      if (!brainConnection.ok) {
+        request.log.error(
+          {
+            provider,
+            connectorKey,
+            code: brainConnection.error.code,
+          },
+          "oauth.callback brain connection materialization failed",
+        );
+        clearStateCookie(reply);
+        return redirectWithStatus(
+          reply,
+          redirectBase,
+          returnTo,
+          "error",
+          brainConnection.error.code,
+        );
+      }
 
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.

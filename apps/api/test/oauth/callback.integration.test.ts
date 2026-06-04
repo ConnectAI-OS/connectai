@@ -43,6 +43,9 @@ const MOCK_SCOPES = [
   "https://www.googleapis.com/auth/gmail.modify",
   "https://www.googleapis.com/auth/gmail.send",
 ];
+const MOCK_HUBSPOT_REFRESH_TOKEN = "hubspot-refresh-token-mock-123";
+const MOCK_HUBSPOT_HUB_ID = "7654321";
+const MOCK_HUBSPOT_SCOPES = ["oauth", "crm.objects.deals.read"];
 
 vi.mock("@connectai/connections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@connectai/connections")>();
@@ -56,6 +59,16 @@ vi.mock("@connectai/connections", async (importOriginal) => {
         emailAddress: MOCK_EMAIL,
         expiresAt: new Date(Date.now() + 3600_000).toISOString(),
         scopes: MOCK_SCOPES,
+      },
+    })),
+    exchangeHubSpotCode: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        refreshToken: MOCK_HUBSPOT_REFRESH_TOKEN,
+        accessToken: "hubspot-access-token-mock",
+        hubId: MOCK_HUBSPOT_HUB_ID,
+        expiresAt: new Date(Date.now() + 3600_000).toISOString(),
+        scopes: MOCK_HUBSPOT_SCOPES,
       },
     })),
   };
@@ -114,6 +127,8 @@ beforeAll(async () => {
   process.env["OAUTH_STATE_SECRET"] = OAUTH_STATE_SECRET;
   process.env["GOOGLE_OAUTH_CLIENT_ID"] = "test-google-client-id";
   process.env["GOOGLE_OAUTH_CLIENT_SECRET"] = "test-google-client-secret";
+  process.env["HUBSPOT_CLIENT_ID"] = "test-hubspot-client-id";
+  process.env["HUBSPOT_CLIENT_SECRET"] = "test-hubspot-client-secret";
   // Pin the public base so the redirect_uri / redirect base are deterministic (and os-1 is satisfied
   // without trusting headers).
   process.env["PUBLIC_BASE_URL"] = PUBLIC_BASE_URL;
@@ -140,6 +155,17 @@ beforeAll(async () => {
   workspaceId = ws.id;
   await prisma.user.create({
     data: { workspaceId: ws.id, authSubjectId: SUBJECT, email: "owner@example.com" },
+  });
+  await prisma.connectorType.upsert({
+    where: { key: "gmail" },
+    update: {},
+    create: {
+      key: "gmail",
+      mechanism: "API",
+      capabilities: {},
+      tosRisk: "LOW",
+      displayName: "Gmail",
+    },
   });
 
   const serverModule = await import("../../src/index.js");
@@ -291,5 +317,88 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
       select: { status: true },
     });
     expect(brain?.status).toBe("READY");
+  });
+
+  it("creates a syncable brain Connection for a fresh HubSpot OAuth connect", async () => {
+    const hubspotConnector = await prisma.connectorType.upsert({
+      where: { key: "hubspot" },
+      update: {},
+      create: {
+        key: "hubspot",
+        mechanism: "API",
+        capabilities: { read: ["crm_record"], act: [] },
+        tosRisk: "LOW",
+        displayName: "HubSpot",
+      },
+    });
+
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
+      "@connectai/connections"
+    );
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections/hubspot",
+        provider: "hubspot",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/oauth/hubspot/callback?code=hubspot-auth-code-mock&state=${encodeURIComponent(state)}`,
+      headers: {
+        authorization: `Bearer token:${SUBJECT}`,
+        cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+      },
+    });
+
+    expect(res.statusCode).toBe(302);
+    const redirectUrl = new URL(res.headers["location"] as string);
+    expect(redirectUrl.origin).toBe(WEB_ORIGIN);
+    expect(redirectUrl.pathname).toBe("/connections/hubspot");
+    expect(redirectUrl.searchParams.get("oauth")).toBe("success");
+
+    const credential = await prisma.credential.findFirst({
+      where: { workspaceId, label: `hubspot:${MOCK_HUBSPOT_HUB_ID}` },
+    });
+    expect(credential).not.toBeNull();
+    expect(credential?.type).toBe("HUBSPOT_OAUTH");
+
+    const providerConnection = await prisma.providerConnection.findFirst({
+      where: { workspaceId, provider: "HUBSPOT" },
+    });
+    expect(providerConnection).not.toBeNull();
+    expect(providerConnection?.status).toBe("READY");
+    expect(providerConnection?.credentialId).toBe(credential?.id);
+
+    const account = await prisma.providerAccount.findFirst({
+      where: {
+        workspaceId,
+        connectionId: providerConnection!.id,
+        kind: "HUBSPOT_CRM",
+        externalAccountId: MOCK_HUBSPOT_HUB_ID,
+      },
+    });
+    expect(account).not.toBeNull();
+    expect(account?.status).toBe("READY");
+    expect(account?.credentialId).toBe(credential?.id);
+
+    const brainConnections = await prisma.connection.findMany({
+      where: { workspaceId, connectorTypeId: hubspotConnector.id },
+      select: { status: true, config: true },
+    });
+    expect(brainConnections).toHaveLength(1);
+    expect(brainConnections[0]?.status).toBe("READY");
+    expect(brainConnections[0]?.config).toEqual({});
+
+    const { readSecret } = await import("@connectai/vault");
+    const raw = await readSecret(`cred_${credential!.id}`);
+    const secret = JSON.parse(raw) as Record<string, unknown>;
+    expect(secret["provider"]).toBe("hubspot");
+    expect(secret["refreshToken"]).toBe(MOCK_HUBSPOT_REFRESH_TOKEN);
+    expect(secret["hubId"]).toBe(MOCK_HUBSPOT_HUB_ID);
+    expect(secret["scopes"]).toEqual(MOCK_HUBSPOT_SCOPES);
+    expect(secret["accessToken"]).toBeUndefined();
   });
 });

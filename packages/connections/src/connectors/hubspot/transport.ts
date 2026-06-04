@@ -267,6 +267,7 @@ export function createHubSpotTransport(args: {
           ? window.after
           : undefined;
       const upperBound = window?.before;
+      const isBackfillWindow = Boolean(upperBound && !lowerBound);
       const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
 
       const filters: Array<Record<string, string>> = [];
@@ -280,7 +281,7 @@ export function createHubSpotTransport(args: {
       if (upperBound && !Number.isNaN(upperBound.getTime())) {
         filters.push({
           propertyName: "hs_lastmodifieddate",
-          operator: "LTE",
+          operator: "LT",
           value: String(upperBound.getTime()),
         });
       }
@@ -288,7 +289,9 @@ export function createHubSpotTransport(args: {
       const items: HubSpotDeal[] = [];
       let pagingCursor: string | undefined;
       let watermark: Date | undefined =
-        lowerBound && !Number.isNaN(lowerBound.getTime()) ? lowerBound : undefined;
+        !isBackfillWindow && lowerBound && !Number.isNaN(lowerBound.getTime())
+          ? lowerBound
+          : undefined;
 
       for (;;) {
         const remaining = cap ? Math.max(cap - items.length, 0) : PAGE_SIZE;
@@ -296,7 +299,12 @@ export function createHubSpotTransport(args: {
         const body: Record<string, unknown> = {
           limit: Math.min(PAGE_SIZE, remaining || PAGE_SIZE),
           properties: [...DEAL_PROPERTIES],
-          sorts: ["hs_lastmodifieddate"],
+          sorts: [
+            {
+              propertyName: "hs_lastmodifieddate",
+              direction: isBackfillWindow ? "DESCENDING" : "ASCENDING",
+            },
+          ],
         };
         if (pagingCursor) body["after"] = pagingCursor;
         if (filters.length > 0) body["filterGroups"] = [{ filters }];
@@ -319,7 +327,9 @@ export function createHubSpotTransport(args: {
           if (!fetched.data) continue;
           items.push(fetched.data);
           const updated = fetched.data.signal.updatedAt;
-          if (updated && (!watermark || updated.getTime() > watermark.getTime())) watermark = updated;
+          if (!isBackfillWindow && updated && (!watermark || updated.getTime() > watermark.getTime())) {
+            watermark = updated;
+          }
           if (cap && items.length >= cap) break;
         }
 
@@ -331,7 +341,7 @@ export function createHubSpotTransport(args: {
         pagingCursor = next;
       }
 
-      const nextCursor = watermark ? watermark.toISOString() : undefined;
+      const nextCursor = !isBackfillWindow && watermark ? watermark.toISOString() : undefined;
       return ok({ items, ...(nextCursor ? { nextCursor } : {}) });
     },
   };

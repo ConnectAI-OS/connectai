@@ -198,4 +198,54 @@ describe("createHubSpotTransport", () => {
     expect(record?.participantsHash).toMatch(/^[a-f0-9]{64}$/);
     expect(JSON.stringify(record)).not.toContain(RAW_CONTACT_EMAIL);
   });
+
+  it("pages the adjacent older HubSpot deal for backfill windows", async () => {
+    const searchBodies: Array<Record<string, any>> = [];
+    const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+      const href = String(url);
+      if (init?.method === "POST" && href.endsWith("/crm/objects/2026-03/deals/search")) {
+        searchBodies.push(JSON.parse(String(init.body)) as Record<string, any>);
+        return Response.json({
+          results: [{ id: "adjacent-older" }],
+        });
+      }
+      if (init?.method === "GET" && href.includes("/crm/objects/2026-03/deals/adjacent-older")) {
+        return Response.json({
+          id: "adjacent-older",
+          updatedAt: "2026-05-19T12:00:00.000Z",
+          properties: {
+            dealstage: "appointmentscheduled",
+            pipeline: "default",
+            amount: "9000",
+            closedate: "2026-07-15",
+            hs_lastmodifieddate: "2026-05-19T12:00:00.000Z",
+          },
+          associations: {},
+        });
+      }
+      return Response.json({ message: "unexpected request" }, { status: 500 });
+    };
+
+    const client = createHubSpotTransport({
+      accessToken: "hs-access",
+      fetcher,
+      options: { hubId: "555" },
+    });
+    const before = new Date("2026-05-20T12:00:00.000Z");
+    const result = await client.listDeals({ window: { before, limit: 1 } });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    expect(result.data.items.map((deal) => deal.externalId)).toEqual(["adjacent-older"]);
+    expect(result.data.nextCursor).toBeUndefined();
+    expect(searchBodies).toHaveLength(1);
+    expect(searchBodies[0]?.sorts).toEqual([
+      { propertyName: "hs_lastmodifieddate", direction: "DESCENDING" },
+    ]);
+    expect(searchBodies[0]?.filterGroups?.[0]?.filters).toContainEqual({
+      propertyName: "hs_lastmodifieddate",
+      operator: "LT",
+      value: String(before.getTime()),
+    });
+  });
 });
