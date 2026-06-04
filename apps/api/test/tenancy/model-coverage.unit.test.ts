@@ -16,6 +16,7 @@ const NON_TENANT_MODELS = new Set<string>([
   "Workspace",
   "ConnectorType",
   "ConnectionSession",
+  "ToolRequest", // public marketing lead-capture; no workspaceId (mirrors src/index.ts)
 ]);
 
 describe("model-coverage guard (ts-3)", () => {
