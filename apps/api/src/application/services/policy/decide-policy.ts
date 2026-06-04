@@ -302,17 +302,28 @@ async function revertApproved(
     });
   }
   try {
-    const restored = await prisma.$transaction(async (tx) => {
+    type RevertOutcome =
+      | { kind: "STALE" }
+      | { kind: "RESTORED"; currentId: string; statement: string }
+      | { kind: "REMOVED"; currentId: null; statement: string };
+    const outcome: RevertOutcome = await prisma.$transaction(async (tx) => {
       const now = new Date();
       // Close the reverted record first (frees the one-current slot for the key).
-      // Also NULL its supersedesId: `ProceduralRecord.supersedesId` is @unique, so
+      // The WHERE RE-CHECKS status:APPROVED + isCurrent INSIDE the transaction (the
+      // outer guard read draft outside it): a concurrent ingest that already
+      // superseded this record makes count 0, so we honestly 409 instead of
+      // reporting a misleading "removed" while a freshly-derived draft is current.
+      // Also NULL supersedesId: `ProceduralRecord.supersedesId` is @unique, so
       // leaving R -> P linked would collide with the NEXT ingest's
       // insert(... supersedesId: P.id) once P is reactivated, permanently breaking
       // re-derivation for this procedureKey. Releasing the link frees P's id again.
-      await tx.proceduralRecord.updateMany({
-        where: { id: draft.id, workspaceId },
+      const closed = await tx.proceduralRecord.updateMany({
+        where: { id: draft.id, workspaceId, status: BrainStatus.APPROVED, isCurrent: true },
         data: { isCurrent: false, supersededAt: now, validTo: now, supersedesId: null },
       });
+      if (closed.count === 0) {
+        return { kind: "STALE" };
+      }
       // Reactivate the immediate predecessor ONLY if it was a prior APPROVED
       // version (the known-good wording to fall back to). A PROPOSED/REJECTED
       // predecessor is not restored: reverting a first confirmation simply removes
@@ -331,21 +342,28 @@ async function revertApproved(
             where: { id: prior.id, workspaceId },
             data: { isCurrent: true, supersededAt: null, validTo: null },
           });
-          return { currentId: prior.id, statement: prior.statement };
+          return { kind: "RESTORED", currentId: prior.id, statement: prior.statement };
         }
       }
       // No prior APPROVED version to fall back to: reverting a first confirmation
       // removes the learning outright. currentId is null (no current row remains);
       // the closed draft's wording is echoed back only for the response message.
-      return { currentId: null as string | null, statement: draft.statement };
+      return { kind: "REMOVED", currentId: null, statement: draft.statement };
     });
+    if (outcome.kind === "STALE") {
+      return err({
+        code: POLICY_NOT_DECIDABLE,
+        message: "This learning was changed concurrently and is no longer the current version.",
+        statusHint: 409,
+      });
+    }
     return ok({
       procedureId: draft.id,
-      currentId: restored.currentId,
+      currentId: outcome.currentId,
       status: "REVERTED",
       procedureKey: draft.procedureKey,
       title: draft.title,
-      statement: restored.statement,
+      statement: outcome.statement,
     });
   } catch (e) {
     return err({

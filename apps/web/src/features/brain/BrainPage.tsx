@@ -277,11 +277,14 @@ function KnowledgeBank() {
   );
 }
 
-// Evergreen fallback if the brain-derived suggestions (B6) have not loaded yet.
+// Evergreen fallback shown only until the brain-derived suggestions (B6) load.
+// Kept in sync with the API evergreen list in brain.controller.ts
+// (suggestedQuestions); if you change one, change both. The API is the source of
+// truth once listBrainSuggestions resolves; this is purely the pre-load placeholder.
 const FALLBACK_SUGGESTIONS = [
   "What changed this week?",
   "What is our refund policy?",
-  "What do we know about the board prep?",
+  "What did we agree at the last review?",
 ];
 
 function QuerySection() {

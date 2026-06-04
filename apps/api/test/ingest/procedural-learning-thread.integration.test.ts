@@ -455,6 +455,56 @@ describe("M10 procedural learning thread (AC-5 + AC-7, integration)", () => {
     expect(closed.supersedesId).toBeNull();
   });
 
+  it("B5 REVERT (non-APPROVED predecessor): a set supersedesId pointing at a non-APPROVED prior is NOT restored", async () => {
+    // The third revert arm: supersedesId IS set, but the predecessor is non-APPROVED
+    // (a closed PROPOSED draft, never confirmed). The `status: APPROVED` filter on the
+    // predecessor lookup must reject it, so the learning is removed (currentId null),
+    // NOT reactivated. This pins that filter against an accidental drop in refactors.
+    const npKey = "policy.nonapproved_predecessor_demo";
+    const p = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: npKey,
+        title: "Draft predecessor",
+        statement: "An earlier unconfirmed draft.",
+        status: "PROPOSED",
+        isCurrent: false,
+        validFrom: new Date("2026-05-01T00:00:00Z"),
+        validTo: new Date("2026-05-10T00:00:00Z"),
+        supersededAt: new Date("2026-05-10T00:00:00Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-np1", permalink: "https://m/x" },
+      },
+    });
+    const r = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: npKey,
+        title: "Confirmed current",
+        statement: "The confirmed wording.",
+        status: "APPROVED",
+        isCurrent: true,
+        validFrom: new Date("2026-05-10T00:00:00Z"),
+        supersedesId: p.id,
+        breadcrumb: { provider: "gmail", externalId: "t-np2", permalink: "https://m/x" },
+      },
+    });
+
+    const reverted = await decidePolicy(prisma, { procedureId: r.id, decision: "REVERT", workspaceId });
+    expect(reverted.ok).toBe(true);
+    if (!reverted.ok) return;
+    expect(reverted.data.status).toBe("REVERTED");
+    // The PROPOSED predecessor is NOT restored: the learning is removed (currentId null).
+    expect(reverted.data.currentId).toBeNull();
+    const current = await prisma.proceduralRecord.findMany({
+      where: { workspaceId, procedureKey: npKey, isCurrent: true },
+    });
+    expect(current).toHaveLength(0);
+    // The PROPOSED predecessor stays closed (never reactivated).
+    const stillP = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: p.id } });
+    expect(stillP.isCurrent).toBe(false);
+    expect(stillP.status).toBe("PROPOSED");
+  });
+
   it("B5 REVERT (non-APPROVED guard): reverting a PROPOSED current row is rejected (409 NOT_DECIDABLE)", async () => {
     const propKey = "policy.proposed_revert_demo";
     const draft = await prisma.proceduralRecord.create({

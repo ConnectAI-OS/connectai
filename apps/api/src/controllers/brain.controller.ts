@@ -38,22 +38,26 @@ export function createBrainController(prisma: PrismaClient) {
         take: MAX_ENTITIES,
       });
 
-      // B4: fold a derived one-line descriptor (the entity's most recent current
-      // fact statement) into the list, so the knowledge-bank Entities category
-      // reads as "what we know" instead of just an opaque key. One bulk query (no
-      // N+1); first statement per entity in validFrom-desc order. BrainFact
-      // statements are DERIVED text (database.md), never a raw body.
+      // B4: fold a derived one-line descriptor (the entity's top current fact
+      // statement) into the list, so the knowledge-bank Entities category reads as
+      // "what we know" instead of just an opaque key. One bulk query (no N+1);
+      // top statement per entity. The current-fact filter (status:APPROVED,
+      // validTo:null, expiredAt:null) and the confidence-desc ordering MIRROR the
+      // get_entity detail reader (get-entity.ts), so the list descriptor and the
+      // entity-detail facts[0] always agree. BrainFact statements are DERIVED text
+      // (database.md), never a raw body.
       const descriptorByEntity = new Map<string, string>();
       if (rows.length > 0) {
         const facts = await prisma.brainFact.findMany({
           where: {
             workspaceId: req.workspaceId,
             derivedEntityId: { in: rows.map((r) => r.id) },
-            validTo: null,
             status: BrainStatus.APPROVED,
+            validTo: null,
+            expiredAt: null,
           },
           select: { derivedEntityId: true, statement: true },
-          orderBy: { validFrom: "desc" },
+          orderBy: { confidence: "desc" },
         });
         for (const f of facts) {
           if (f.derivedEntityId && !descriptorByEntity.has(f.derivedEntityId)) {
@@ -210,6 +214,9 @@ export function createBrainController(prisma: PrismaClient) {
         take: 2,
       });
       const derived = entities.map((e) => `What do we know about ${e.entityKey}?`);
+      // Kept in sync with the FE pre-load placeholder FALLBACK_SUGGESTIONS in
+      // BrainPage.tsx; if you change one, change both. This list is the source of
+      // truth once the FE calls listBrainSuggestions.
       const evergreen = [
         "What changed this week?",
         "What is our refund policy?",
