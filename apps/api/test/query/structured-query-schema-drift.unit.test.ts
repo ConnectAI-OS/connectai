@@ -28,6 +28,7 @@ const EXPECTED_KEYS = [
   "aggregate",
   "timeBucket",
   "orderBy",
+  "join",
   "limit",
 ] as const;
 
@@ -112,6 +113,37 @@ describe("structured_query schema drift (apps/api <-> tool-bus stub)", () => {
     if (parsed.success) {
       expect(parsed.data.limit).toBe(100);
     }
+  });
+
+  it("a valid pre-modeled join spec parses; an off-enum join.on fails", () => {
+    const good = {
+      source: "participants",
+      join: {
+        on: "participants_also_in",
+        filters: [{ field: "provider", op: "eq", value: "GOOGLE_CALENDAR" }],
+      },
+      aggregate: { fn: "count", distinct: true, field: "participantHandle" },
+    };
+    const bad = {
+      source: "participants",
+      join: { on: "evil_join" },
+      aggregate: { fn: "count" },
+    };
+    expect(apiObject.safeParse(good).success).toBe(true);
+    expect(apiObject.safeParse(bad).success).toBe(false);
+  });
+
+  it("aggregate.distinct accepts a boolean and rejects a non-boolean", () => {
+    const good = {
+      source: "participants",
+      aggregate: { fn: "count", distinct: true, field: "participantHandle" },
+    };
+    const bad = {
+      source: "participants",
+      aggregate: { fn: "count", distinct: "yes", field: "participantHandle" },
+    };
+    expect(apiObject.safeParse(good).success).toBe(true);
+    expect(apiObject.safeParse(bad).success).toBe(false);
   });
 
   it("an orderBy with no dir yields the default 'desc'", () => {

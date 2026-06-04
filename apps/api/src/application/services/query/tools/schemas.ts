@@ -92,14 +92,16 @@ export const lookupPolicySchema = {
 const SQ_SOURCE = z.enum(["episodes","participants","facts","entities","entity_edges","summaries","insights","policies"]);
 const SQ_OP = z.enum(["eq","neq","gt","gte","lt","lte","in"]);
 const SQ_VALUE = z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]);
+const SQ_JOIN_KEY = z.enum(["participants_also_in","participant_episode","fact_entity"]);
 export const structuredQuerySchema = {
   source: SQ_SOURCE,
   filters: z.array(z.object({ field: z.string().min(1), op: SQ_OP, value: SQ_VALUE })).max(10).optional(),
   timeRange: z.object({ field: z.string().min(1), from: z.string().optional(), to: z.string().optional() }).optional(),
   groupBy: z.array(z.string().min(1)).max(3).optional(),
-  aggregate: z.object({ fn: z.enum(["count","sum","avg","min","max"]), field: z.string().optional() }).optional(),
+  aggregate: z.object({ fn: z.enum(["count","sum","avg","min","max"]), field: z.string().optional(), distinct: z.boolean().optional() }).optional(),
   timeBucket: z.object({ field: z.string().min(1), unit: z.enum(["day","week","month","year"]) }).optional(),
   orderBy: z.array(z.object({ key: z.string().min(1), dir: z.enum(["asc","desc"]).default("desc") })).max(3).optional(),
+  join: z.object({ on: SQ_JOIN_KEY, filters: z.array(z.object({ field: z.string().min(1), op: SQ_OP, value: SQ_VALUE })).max(5).optional() }).optional(),
   limit: z.number().int().min(1).max(500).default(100),
 } as const;
 
