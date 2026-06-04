@@ -11,47 +11,69 @@
 -- derived metadata). Exposed text columns (statement, summaryText, observation, rationale,
 -- title) are derived-synthesized text, allowed durable (section 3).
 --
--- TENANCY: each view exposes "workspaceId" so the Stage 1c compiler injects the scope
--- predicate (WHERE "workspaceId" = $ctx). RLS + a least-privilege role is the deferred
--- Stage 1b' hardening. The views are NOT themselves workspace-filtered.
+-- TENANCY (fail-closed via per-transaction GUC): raw SQL over these views bypasses the Prisma
+-- $extends tenancy backstop, so an unscoped SELECT would otherwise return ALL tenants. To make
+-- the views fail-closed, EVERY view carries
+--   WHERE "workspaceId" = current_setting('app.workspace_id', true)
+-- current_setting(..., true) returns NULL when the setting is unset, so the predicate is
+-- NULL (never true) and an unscoped query returns ZERO rows: fail-closed. The trusted Stage 1c
+-- query runtime sets the setting per query transaction from the server-bound workspaceId, with
+--   SELECT set_config('app.workspace_id', <ctx.workspaceId>, true)
+-- (the third arg true makes it transaction-local). The views can only ever return the rows of
+-- the one workspace the runtime named. Full base-table RLS plus a least-privilege role remains
+-- the Stage 1b' hardening (defense in depth): the GUC filter is the primary fail-closed gate,
+-- RLS is the belt-and-braces backstop.
+--
+-- COLUMN STABILITY: CREATE OR REPLACE VIEW cannot drop, rename, or reorder existing output
+-- columns, and these views reference base columns by name, so any migration that renames or
+-- removes a base column in a q_* allowlist MUST update this file in the same change (it fails
+-- db:migrate loudly otherwise).
 --
 -- Idempotent (CREATE OR REPLACE), applied right after manual-indexes.sql. No em dashes.
 
 CREATE OR REPLACE VIEW q_episodes AS
   SELECT "workspaceId", "id", "provider", "kind", "occurredAt", "coverageState",
          "lastMessageDirection", "messageCount", "createdAt"
-  FROM "Episode";
+  FROM "Episode"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_participants AS
   SELECT "workspaceId", "id", "episodeId", "participantHandle", "participantEntityId",
          "role", "isOwnerSide", "rawRoleTag", "provider", "occurredAt", "createdAt"
-  FROM "EpisodeParticipant";
+  FROM "EpisodeParticipant"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_facts AS
   SELECT "workspaceId", "id", "factKey", "kind", "statement", "confidence",
          "validFrom", "validTo", "ingestedAt", "expiredAt", "status",
          "derivedEntityId", "episodeId"
-  FROM "BrainFact";
+  FROM "BrainFact"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_entities AS
   SELECT "workspaceId", "id", "entityKey", "kind", "status", "createdAt"
-  FROM "DerivedEntity";
+  FROM "DerivedEntity"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_entity_edges AS
   SELECT "workspaceId", "id", "fromEntityId", "toEntityId", "kind", "createdAt"
-  FROM "EntityEdge";
+  FROM "EntityEdge"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_summaries AS
   SELECT "workspaceId", "id", "granularity", "episodeId", "derivedEntityId",
-         "clusterKey", "summaryText", "createdAt"
-  FROM "Summary";
+         "summaryText", "createdAt"
+  FROM "Summary"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_insights AS
   SELECT "workspaceId", "id", "observation", "rationale", "confidence", "insightType",
-         "relatedEntityId", "dedupeKey", "dismissedAt", "createdAt"
-  FROM "Insight";
+         "relatedEntityId", "dismissedAt", "createdAt"
+  FROM "Insight"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
 CREATE OR REPLACE VIEW q_policies AS
   SELECT "workspaceId", "id", "procedureKey", "title", "statement", "isCurrent",
          "status", "validFrom", "validTo", "createdAt"
-  FROM "ProceduralRecord";
+  FROM "ProceduralRecord"
+  WHERE "workspaceId" = current_setting('app.workspace_id', true);
