@@ -1,17 +1,29 @@
-import { useEffect, useId, useRef, useState } from 'react';
+/**
+ * BrainWorkbenchOverlay: the Ask surface as a focus-trapped modal over the app
+ * shell. A thin client over POST /query (answerQuestion): it auto-submits the
+ * prompt it was opened with, then renders the one routed QueryAnswer.
+ *
+ * THE DECLINE / ERROR SPLIT (do NOT conflate): a `declined` answer is a TYPED
+ * outcome the router returns in the 200 body (rendered as a texture by
+ * WorkbenchAnswer); a thrown ApiError is a 4xx/5xx envelope, surfaced here as an
+ * inline error texture (the overlay's honest analog of AskPage's toast). A
+ * `declined` is NEVER a thrown error.
+ *
+ * UI/agent parity: this surface routes through the same POST /query the loop
+ * calls. No UI-only retrieval path. It coexists with the /ask AskPage.
+ *
+ * No em dashes (CLAUDE.md).
+ */
 
-import EvidenceRail from './EvidenceRail';
-import PriorWorkRail from './PriorWorkRail';
-import WorkbenchAnswer from './WorkbenchAnswer';
-import WorkbenchComposer from './WorkbenchComposer';
-import WorkingActionPanel from './WorkingActionPanel';
-import {
-  brainWorkbenchCases,
-  selectBrainWorkbenchCase,
-  type BrainWorkbenchCase,
-  type WorkbenchActionStatus,
-  type WorkbenchRoute,
-} from './brainWorkbenchFixtures';
+import { useEffect, useId, useRef, useState } from "react";
+
+import { ApiError } from "@/services/api";
+import { answerQuestion } from "@/services/generated/api-client";
+import type { QueryAnswer } from "@/services/generated/api-types";
+
+import EvidenceRail from "./EvidenceRail";
+import WorkbenchAnswer from "./WorkbenchAnswer";
+import WorkbenchComposer from "./WorkbenchComposer";
 
 export type BrainWorkbenchOverlayProps = {
   initialPrompt: string;
@@ -19,15 +31,10 @@ export type BrainWorkbenchOverlayProps = {
   onClose: () => void;
 };
 
-function cloneCase(item: BrainWorkbenchCase): BrainWorkbenchCase {
-  return {
-    ...item,
-    findings: item.findings.map((finding) => ({ ...finding })),
-    sources: item.sources.map((source) => ({ ...source })),
-    routes: item.routes.map((route) => ({ ...route })),
-    ledger: { ...item.ledger },
-    action: { ...item.action },
-  };
+function coverageLabel(answer: QueryAnswer): string {
+  if (answer.coverage.backfilling) return "Coverage: still backfilling";
+  if (answer.coverage.earliestCovered) return "Coverage: recent window";
+  return "Coverage: building";
 }
 
 export default function BrainWorkbenchOverlay({
@@ -40,81 +47,42 @@ export default function BrainWorkbenchOverlay({
   const overlayRef = useRef<HTMLElement | null>(null);
   const composerRef = useRef<HTMLInputElement | null>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
-  const handledPromptRef = useRef('');
+  const handledPromptRef = useRef("");
   const focusTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
-  const pendingTimerRef = useRef<ReturnType<typeof window.setTimeout> | null>(null);
-  const [activeCase, setActiveCase] = useState<BrainWorkbenchCase>(() => cloneCase(brainWorkbenchCases[0]));
-  const [query, setQuery] = useState(brainWorkbenchCases[0].query);
+  // Monotonic request id: a newer ask supersedes an in-flight one so a stale
+  // resolution never clobbers the current answer.
+  const reqIdRef = useRef(0);
+
+  const [query, setQuery] = useState("");
   const [isThinking, setIsThinking] = useState(false);
-  const [notice, setNotice] = useState('Fixture prototype, sample brain data, no live sync');
+  const [answer, setAnswer] = useState<QueryAnswer | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  function clearPendingAnswerTimer() {
-    if (pendingTimerRef.current) {
-      window.clearTimeout(pendingTimerRef.current);
-      pendingTimerRef.current = null;
-    }
-  }
-
-  function clearPendingAnswer() {
-    clearPendingAnswerTimer();
-    setIsThinking(false);
-  }
-
-  function loadCase(item: BrainWorkbenchCase) {
-    clearPendingAnswer();
-    setActiveCase(cloneCase(item));
-    setQuery(item.query);
-    setNotice(`${item.title} restored from prior work. No backend state changed.`);
-  }
-
-  function submitPrompt(prompt: string) {
+  async function submitPrompt(prompt: string) {
     const trimmedPrompt = prompt.trim();
     if (!trimmedPrompt) return;
 
-    clearPendingAnswer();
+    const reqId = ++reqIdRef.current;
     setQuery(trimmedPrompt);
+    setError(null);
+    setAnswer(null);
     setIsThinking(true);
-    setNotice('Checking sample Brain coverage.');
 
-    pendingTimerRef.current = window.setTimeout(() => {
-      const routedCase = selectBrainWorkbenchCase(trimmedPrompt);
-      setActiveCase(cloneCase(routedCase));
-      setNotice(`${routedCase.title} opened from fixture routing.`);
-      setIsThinking(false);
-      pendingTimerRef.current = null;
-    }, 360);
-  }
-
-  function updateActionStatus(status: WorkbenchActionStatus) {
-    setActiveCase((current) => ({
-      ...current,
-      action: {
-        ...current.action,
-        status,
-      },
-      ledger: {
-        status: status.charAt(0).toUpperCase() + status.slice(1),
-        detail:
-          status === 'approved'
-            ? 'Sample approval recorded locally. No external action was executed.'
-            : `Sample action marked ${status}. No external action was executed.`,
-      },
-    }));
-    setNotice(`Action marked ${status}. Prototype state only.`);
-  }
-
-  function updateDraft(draft: string) {
-    setActiveCase((current) => ({
-      ...current,
-      action: {
-        ...current.action,
-        draft,
-      },
-    }));
-  }
-
-  function handleRoute(route: WorkbenchRoute) {
-    setNotice(`${route.label} selected. This prototype would route to ${route.kind}.`);
+    try {
+      const result = await answerQuestion({ question: trimmedPrompt });
+      if (reqIdRef.current !== reqId) return;
+      // A `declined` body is a normal answer (a texture), not an error.
+      setAnswer(result);
+    } catch (err) {
+      if (reqIdRef.current !== reqId) return;
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "Something went wrong answering that. Please try again.",
+      );
+    } finally {
+      if (reqIdRef.current === reqId) setIsThinking(false);
+    }
   }
 
   useEffect(() => {
@@ -132,8 +100,8 @@ export default function BrainWorkbenchOverlay({
       }
       if (
         returnFocusRef.current?.isConnected &&
-        !returnFocusRef.current.hasAttribute('disabled') &&
-        returnFocusRef.current.getAttribute('aria-disabled') !== 'true'
+        !returnFocusRef.current.hasAttribute("disabled") &&
+        returnFocusRef.current.getAttribute("aria-disabled") !== "true"
       ) {
         returnFocusRef.current.focus();
       }
@@ -142,21 +110,27 @@ export default function BrainWorkbenchOverlay({
 
   useEffect(() => {
     if (!isOpen) {
-      clearPendingAnswer();
-      handledPromptRef.current = '';
+      // Supersede any in-flight ask and reset transient state on close.
+      reqIdRef.current += 1;
+      handledPromptRef.current = "";
+      setIsThinking(false);
+      setAnswer(null);
+      setError(null);
       return;
     }
 
     const trimmedPrompt = initialPrompt.trim();
     if (trimmedPrompt && trimmedPrompt !== handledPromptRef.current) {
       handledPromptRef.current = trimmedPrompt;
-      submitPrompt(trimmedPrompt);
+      void submitPrompt(trimmedPrompt);
     }
+    // submitPrompt reads only refs/setState, so it is intentionally omitted from
+    // deps (re-running on every render would re-ask). The handledPromptRef guard
+    // dedupes a repeat initialPrompt across parent re-renders.
   }, [initialPrompt, isOpen]);
 
   useEffect(() => {
     return () => {
-      clearPendingAnswerTimer();
       if (focusTimerRef.current) {
         window.clearTimeout(focusTimerRef.current);
         focusTimerRef.current = null;
@@ -168,12 +142,12 @@ export default function BrainWorkbenchOverlay({
     if (!isOpen) return;
 
     function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === 'Escape') {
+      if (event.key === "Escape") {
         onClose();
         return;
       }
 
-      if (event.key !== 'Tab') return;
+      if (event.key !== "Tab") return;
 
       const focusableElements = Array.from(
         overlayRef.current?.querySelectorAll<HTMLElement>(
@@ -197,11 +171,13 @@ export default function BrainWorkbenchOverlay({
       }
     }
 
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
+
+  const showAnswer = answer !== null && !isThinking;
 
   return (
     <div className="brain-workbench-overlay" role="presentation">
@@ -217,7 +193,7 @@ export default function BrainWorkbenchOverlay({
           <div className="brain-workbench-title">
             <span className="brain-workbench-mark" aria-hidden="true" />
             <div>
-              <span className="surface-kicker">Ask CoBrain</span>
+              <span className="surface-kicker">Ask ConnectAI</span>
               <h2 id={titleId}>Brain Workbench</h2>
             </div>
           </div>
@@ -230,26 +206,49 @@ export default function BrainWorkbenchOverlay({
         </header>
 
         <div className="brain-workbench-body">
-          <PriorWorkRail activeCaseId={activeCase.id} cases={brainWorkbenchCases} onSelectCase={loadCase} />
           <main className="brain-workbench-main">
             <div className="brain-workbench-status-row">
-              <span className="brain-workbench-pill is-good">{isThinking ? 'Checking sources' : 'Grounded answer'}</span>
-              <span className="brain-workbench-pill">Freshness: {activeCase.freshness}</span>
-              <span className="brain-workbench-pill">Coverage: {activeCase.coverage}</span>
-              <span className="brain-workbench-pill">Confidence: {activeCase.confidence}</span>
+              <span className={`brain-workbench-pill${showAnswer && !answer?.declined ? " is-good" : ""}`}>
+                {isThinking
+                  ? "Checking sources"
+                  : answer?.declined
+                    ? "Declined"
+                    : answer
+                      ? "Grounded answer"
+                      : "Ask ConnectAI"}
+              </span>
+              {showAnswer ? (
+                <>
+                  <span className="brain-workbench-pill">Freshness: {answer.freshness.label}</span>
+                  <span className="brain-workbench-pill">{coverageLabel(answer)}</span>
+                </>
+              ) : null}
             </div>
+
             <div aria-live="polite">
-              {isThinking ? <div className="brain-workbench-thinking">Checking sample Brain coverage.</div> : null}
+              {isThinking ? (
+                <div className="brain-workbench-thinking">
+                  Grounding the answer in your connected sources...
+                </div>
+              ) : null}
+              {error ? (
+                <div className="brain-workbench-error" role="alert" data-testid="brain-workbench-error">
+                  {error}
+                </div>
+              ) : null}
+              {!isThinking && !answer && !error ? (
+                <div className="brain-workbench-thinking">
+                  Ask a question to ground it in your company brain.
+                </div>
+              ) : null}
             </div>
-            <WorkbenchAnswer item={activeCase} />
-            <WorkingActionPanel
-              action={activeCase.action}
-              onDraftChange={updateDraft}
-              onStatusChange={updateActionStatus}
-            />
+
+            {showAnswer ? <WorkbenchAnswer answer={answer} onReconnect={onClose} /> : null}
+
             <WorkbenchComposer ref={composerRef} disabled={isThinking} onSubmitPrompt={submitPrompt} />
           </main>
-          <EvidenceRail item={activeCase} notice={notice} onRoute={handleRoute} />
+
+          {showAnswer ? <EvidenceRail answer={answer} /> : null}
         </div>
       </section>
     </div>

@@ -1,49 +1,66 @@
-import type { BrainWorkbenchCase, WorkbenchRoute } from './brainWorkbenchFixtures';
+/**
+ * EvidenceRail: the overlay's evidence column, fed entirely by one live
+ * QueryAnswer.
+ *
+ *   - Citations (the durable derived statement + a best-effort "view source"
+ *     breadcrumb via ViewSourceLink, which degrades honestly when the live
+ *     original is gone: database.md section 6).
+ *   - Per-source freshness health: one row per contributing source, flagged
+ *     stale when actionRequired (REQ-S2: never present stale as current).
+ *
+ * PRIVACY: every rendered value is a derived statement or a breadcrumb link.
+ * No raw subjects / bodies / names / addresses.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import ViewSourceLink from "@/components/ViewSourceLink";
+import { providerLabel } from "@/hooks/useFreshness";
+import type { QueryAnswer } from "@/services/generated/api-types";
 
 type EvidenceRailProps = {
-  item: BrainWorkbenchCase;
-  notice: string;
-  onRoute: (route: WorkbenchRoute) => void;
+  answer: QueryAnswer;
 };
 
-export default function EvidenceRail({ item, notice, onRoute }: EvidenceRailProps) {
+export default function EvidenceRail({ answer }: EvidenceRailProps) {
+  const { citations, freshness } = answer;
+
   return (
-    <aside className="brain-workbench-evidence" aria-label="Evidence and routes">
+    <aside className="brain-workbench-evidence" aria-label="Evidence and sources">
       <div className="brain-workbench-rail-head">
-        <span>Evidence and routes</span>
-        <strong>{item.sources.length}</strong>
+        <span>Evidence</span>
+        <strong>{citations.length}</strong>
       </div>
 
-      <div className="brain-workbench-source-list" aria-label="Source rows">
-        {item.sources.map((source) => (
-          <article className={source.health ? `is-${source.health}` : undefined} key={source.id}>
-            <span>
-              {source.provider}
-              {source.health ? ` · ${source.health}` : ''}
-            </span>
-            <strong>{source.title}</strong>
-            <small>{source.freshness}</small>
-            <p>{source.detail}</p>
-          </article>
-        ))}
+      <div className="brain-workbench-source-list" aria-label="Citations">
+        {citations.length > 0 ? (
+          citations.map((citation, index) => (
+            <article key={index} data-testid={`wb-citation-${index}`}>
+              <p>{citation.statement}</p>
+              <ViewSourceLink breadcrumb={citation.breadcrumb} testId={`wb-citation-source-${index}`} />
+            </article>
+          ))
+        ) : (
+          <p className="brain-workbench-notice">No citations grounded this answer.</p>
+        )}
       </div>
 
-      <div className="brain-workbench-ledger">
-        <span className="surface-kicker">Ledger preview</span>
-        <strong>{item.ledger.status}</strong>
-        <p>{item.ledger.detail}</p>
-      </div>
-
-      <div className="brain-workbench-routes" aria-label="Workbench routes">
-        {item.routes.map((route) => (
-          <button key={route.id} onClick={() => onRoute(route)} type="button">
-            <strong>{route.label}</strong>
-            <span>{route.detail}</span>
-          </button>
-        ))}
-      </div>
-
-      <p className="brain-workbench-notice">{notice}</p>
+      {freshness.perSource.length > 0 ? (
+        <div className="brain-workbench-source-list" aria-label="Source freshness">
+          {freshness.perSource.map((source) => {
+            const stale = source.stale || source.actionRequired;
+            return (
+              <article className={stale ? "is-stale" : "is-current"} key={source.provider}>
+                <span>
+                  {providerLabel(source.provider)}
+                  {stale ? " · stale" : " · current"}
+                </span>
+                {source.reconnectPrompt ? <p>{source.reconnectPrompt}</p> : null}
+              </article>
+            );
+          })}
+        </div>
+      ) : null}
     </aside>
   );
 }
