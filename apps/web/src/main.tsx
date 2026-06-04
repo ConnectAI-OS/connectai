@@ -8,10 +8,8 @@ import "./styles/app-kit.css";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import CssBaseline from "@mui/material/CssBaseline";
 
-import theme from "@/theme";
+import { ThemeModeProvider } from "@/context/ThemeModeContext";
 import { router } from "@/App";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { setAuthTokenGetter, setOnUnauthorized } from "@/services/api";
@@ -53,11 +51,10 @@ function AuthBridge() {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
+    <ThemeModeProvider>
       <AuthProvider>
         <AuthBridge />
       </AuthProvider>
-    </ThemeProvider>
+    </ThemeModeProvider>
   </StrictMode>,
 );

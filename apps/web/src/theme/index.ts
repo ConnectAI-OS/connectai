@@ -1,10 +1,10 @@
 import { createTheme } from '@mui/material/styles';
 
-import { palette, shadows } from './tokens';
+import { palette, shadows, statusColors } from './tokens';
 
 export type ConnectAIThemeMode = 'dark' | 'light';
 
-export function createConnectAITheme(mode: ConnectAIThemeMode = 'dark') {
+export function createConnectAITheme(mode: ConnectAIThemeMode = 'light') {
   const colors = palette[mode];
   const isDark = mode === 'dark';
 
@@ -33,13 +33,13 @@ export function createConnectAITheme(mode: ConnectAIThemeMode = 'dark') {
       },
       divider: colors.line,
       error: {
-        main: palette.status.alert,
+        main: statusColors.alert,
       },
       warning: {
-        main: palette.status.warn,
+        main: statusColors.warn,
       },
       success: {
-        main: palette.status.ok,
+        main: statusColors.ok,
       },
     },
     typography: {
