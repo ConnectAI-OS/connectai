@@ -149,6 +149,97 @@ describe("compileStructuredQuery", () => {
       const err = rejected(compileStructuredQuery(spec));
       expect(err.toLowerCase()).toContain("array");
     });
+
+    it("rejects an in filter with an empty array", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: [] }],
+        aggregate: { fn: "count" },
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.toLowerCase()).toContain("array");
+    });
+
+    it("rejects an in filter whose element is an object", () => {
+      const spec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: [{ a: 1 }] }],
+        aggregate: { fn: "count" },
+      } as unknown as SqSpec;
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.length).toBeGreaterThan(0);
+    });
+
+    it("rejects an in filter whose element is a nested array", () => {
+      const spec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: [["x"]] }],
+        aggregate: { fn: "count" },
+      } as unknown as SqSpec;
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.length).toBeGreaterThan(0);
+    });
+
+    it("accepts an in filter of strings as = ANY($1)", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: ["GMAIL", "CALENDAR"] }],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toBe(
+        'SELECT count(*) as "agg" FROM q_episodes WHERE "provider" = ANY($1) LIMIT 100',
+      );
+      expect(params).toEqual([["GMAIL", "CALENDAR"]]);
+    });
+  });
+
+  describe("orderBy under an aggregate", () => {
+    it("rejects ordering by a non-grouped allowlisted column", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        groupBy: ["provider"],
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "kind", dir: "asc" }],
+      };
+      const err = rejected(compileStructuredQuery(spec));
+      expect(err.length).toBeGreaterThan(0);
+    });
+
+    it("accepts ordering by a grouped column", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        groupBy: ["provider"],
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "provider", dir: "asc" }],
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('GROUP BY "provider"');
+      expect(sql).toContain('ORDER BY "provider" ASC');
+    });
+
+    it("accepts ordering by the aggregate alias", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        groupBy: ["provider"],
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "agg", dir: "desc" }],
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('ORDER BY "agg" DESC');
+    });
+
+    it("accepts ordering by the time bucket", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        timeBucket: { field: "occurredAt", unit: "month" },
+        aggregate: { fn: "count" },
+        orderBy: [{ key: "bucket", dir: "asc" }],
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain("GROUP BY bucket");
+      expect(sql).toContain("ORDER BY bucket ASC");
+    });
   });
 
   describe("non-aggregate projection", () => {

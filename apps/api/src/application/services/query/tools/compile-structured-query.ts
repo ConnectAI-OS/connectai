@@ -354,8 +354,18 @@ export function compileStructuredQuery(
         return err(`filter field not in the allowlist for this source`);
       }
       if (f.op === "in") {
-        if (!Array.isArray(f.value)) {
-          return err(`'in' filter value must be an array`);
+        // Require a NON-EMPTY array of scalars. An empty array or a malformed
+        // element (object, nested array, boolean, null) would otherwise reach
+        // the pg driver and throw at bind time; reject it as a typed error.
+        if (!Array.isArray(f.value) || f.value.length === 0) {
+          return err(`'in' filter value must be a non-empty array`);
+        }
+        if (
+          !f.value.every(
+            (el) => typeof el === "string" || typeof el === "number",
+          )
+        ) {
+          return err(`'in' filter elements must be strings or numbers`);
         }
         params.push(f.value);
         whereParts.push(`${quoteIdent(col)} = ANY($${params.length})`);
@@ -430,8 +440,24 @@ export function compileStructuredQuery(
         return err(`orderBy dir must be 'asc' or 'desc'`);
       }
       let key: string;
-      if (o.key === AGG_ALIAS && hasAggregate) {
-        key = `"${AGG_ALIAS}"`;
+      if (hasAggregate) {
+        // Under GROUP BY, an ORDER BY key is valid ONLY if it is the aggregate
+        // alias, a grouped column, or the time bucket. Any other allowlisted
+        // column would be a non-grouped, non-aggregated reference that Postgres
+        // rejects, so reject it here with a typed error (never half-built SQL).
+        if (o.key === AGG_ALIAS) {
+          key = `"${AGG_ALIAS}"`;
+        } else if (bucketExpr && o.key === "bucket") {
+          key = "bucket";
+        } else {
+          const col = resolveColumn(source, o.key);
+          if (col === undefined || !groupByCols.includes(col)) {
+            return err(
+              `orderBy key must be the aggregate, a groupBy column, or the bucket`,
+            );
+          }
+          key = quoteIdent(col);
+        }
       } else {
         const col = resolveColumn(source, o.key);
         if (col === undefined) {
