@@ -42,10 +42,15 @@ const WORKSPACE_ID = 'wsp_seed_default'
 
 // Stable demo ids so every re-run upserts the same rows.
 const CALENDAR_CONNECTOR_KEY = 'google_calendar'
+const INTERCOM_CONNECTOR_KEY = 'intercom'
 const BRAIN_CONNECTION_ID = 'con_demo_calendar'
+const INTERCOM_BRAIN_CONNECTION_ID = 'con_demo_intercom'
 const PROVIDER_CONNECTION_ID = 'pcn_demo_gmail'
 const PROVIDER_ACCOUNT_ID = 'pac_demo_gmail'
 const CREDENTIAL_LABEL = 'gmail_oauth'
+const INTERCOM_PROVIDER_CONNECTION_ID = 'pcn_demo_intercom'
+const INTERCOM_PROVIDER_ACCOUNT_ID = 'pac_demo_intercom'
+const INTERCOM_CREDENTIAL_LABEL = 'intercom_oauth'
 const INSIGHT_ID = 'ins_demo_board_prep'
 const PROPOSAL_ID = 'pra_demo_board_prep'
 
@@ -148,8 +153,42 @@ const DEMO_FACTS: ReadonlyArray<{
   },
 ]
 
+const INTERCOM_FACTS: ReadonlyArray<{
+  id: string
+  factKey: string
+  kind: BrainFactKind
+  statement: string
+  confidence: number
+  breadcrumb: { provider: string; externalId: string }
+}> = [
+  {
+    id: 'fct_demo_intercom_billing_export',
+    factKey: 'intercom_billing_export_gap',
+    kind: BrainFactKind.CONTEXT,
+    statement:
+      'Intercom support shows billing export is blocked for date-filtered invoices and needs a support follow-up; the product gap is date-filter export reliability and the current resolution is escalation to support operations.',
+    confidence: 0.91,
+    breadcrumb: {
+      provider: 'INTERCOM',
+      externalId: 'ic-ticket-billing-export-2026-06-04',
+    },
+  },
+  {
+    id: 'fct_demo_intercom_finance_delay',
+    factKey: 'intercom_finance_reporting_pain',
+    kind: BrainFactKind.CONTEXT,
+    statement:
+      'Intercom support shows the customer pain is finance reporting delay from unavailable billing exports.',
+    confidence: 0.88,
+    breadcrumb: {
+      provider: 'INTERCOM',
+      externalId: 'ic-ticket-billing-export-2026-06-04',
+    },
+  },
+]
+
 async function seedFacts(): Promise<number> {
-  for (const fact of DEMO_FACTS) {
+  for (const fact of [...DEMO_FACTS, ...INTERCOM_FACTS]) {
     await prisma.brainFact.upsert({
       where: { id: fact.id },
       update: {
@@ -172,7 +211,7 @@ async function seedFacts(): Promise<number> {
       },
     })
   }
-  return DEMO_FACTS.length
+  return DEMO_FACTS.length + INTERCOM_FACTS.length
 }
 
 async function seedConnectedAccount(): Promise<void> {
@@ -239,6 +278,118 @@ async function seedConnectedAccount(): Promise<void> {
       status: ConnectionStatus.READY,
       externalAccountId: 'owner@cobrain.local',
       displayName: 'Gmail - owner@cobrain.local',
+    },
+  })
+}
+
+async function seedIntercomMockConnection(): Promise<void> {
+  const intercomConnector = await prisma.connectorType.upsert({
+    where: { key: INTERCOM_CONNECTOR_KEY },
+    update: { displayName: 'Intercom', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: INTERCOM_CONNECTOR_KEY,
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['support_ticket'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Intercom',
+    },
+    select: { id: true },
+  })
+
+  await prisma.connection.upsert({
+    where: { id: INTERCOM_BRAIN_CONNECTION_ID },
+    update: {
+      status: ConnectionStatus.READY,
+      lastSyncAt: new Date('2026-06-04T12:00:00.000Z'),
+      config: { mock: true },
+    },
+    create: {
+      id: INTERCOM_BRAIN_CONNECTION_ID,
+      workspaceId: WORKSPACE_ID,
+      connectorTypeId: intercomConnector.id,
+      status: ConnectionStatus.READY,
+      lastSyncAt: new Date('2026-06-04T12:00:00.000Z'),
+      config: { mock: true },
+    },
+  })
+
+  const credential = await prisma.credential.upsert({
+    where: { workspaceId_label: { workspaceId: WORKSPACE_ID, label: INTERCOM_CREDENTIAL_LABEL } },
+    update: { type: CredentialType.INTERCOM_OAUTH },
+    create: {
+      workspaceId: WORKSPACE_ID,
+      label: INTERCOM_CREDENTIAL_LABEL,
+      type: CredentialType.INTERCOM_OAUTH,
+    },
+    select: { id: true },
+  })
+
+  try {
+    const { saveCredential } = await import('@connectai/vault')
+    await saveCredential(WORKSPACE_ID, INTERCOM_CREDENTIAL_LABEL, CredentialType.INTERCOM_OAUTH, {
+      provider: 'intercom',
+      accessToken: 'demo-intercom-token-not-real',
+      scopes: ['read_conversations'],
+    })
+    console.log('    vault: wrote cred_' + credential.id + ' (Intercom demo token shape)')
+  } catch (e) {
+    console.log(
+      '    vault: skipped Intercom mock write (metadata row cred_' +
+        credential.id +
+        ' is sufficient for the demo): ' +
+        (e instanceof Error ? e.message : String(e)),
+    )
+  }
+
+  const providerConnection = await prisma.providerConnection.upsert({
+    where: { workspaceId_provider: { workspaceId: WORKSPACE_ID, provider: ExternalProvider.INTERCOM } },
+    update: {
+      status: ConnectionStatus.READY,
+      credentialId: credential.id,
+      accountLabel: 'Intercom (demo)',
+      accountUrl: 'https://app.intercom.com',
+      metadata: { mock: true },
+    },
+    create: {
+      id: INTERCOM_PROVIDER_CONNECTION_ID,
+      workspaceId: WORKSPACE_ID,
+      provider: ExternalProvider.INTERCOM,
+      status: ConnectionStatus.READY,
+      accountLabel: 'Intercom (demo)',
+      accountUrl: 'https://app.intercom.com',
+      credentialId: credential.id,
+      metadata: { mock: true },
+    },
+    select: { id: true },
+  })
+
+  await prisma.providerAccount.upsert({
+    where: {
+      connectionId_kind_externalAccountId: {
+        connectionId: providerConnection.id,
+        kind: ProviderAccountKind.INTERCOM_WORKSPACE,
+        externalAccountId: 'demo-intercom-workspace',
+      },
+    },
+    update: {
+      status: ConnectionStatus.READY,
+      credentialId: credential.id,
+      displayName: 'Intercom (demo)',
+      accountUrl: 'https://app.intercom.com',
+      metadata: { mock: true },
+    },
+    create: {
+      id: INTERCOM_PROVIDER_ACCOUNT_ID,
+      workspaceId: WORKSPACE_ID,
+      connectionId: providerConnection.id,
+      credentialId: credential.id,
+      provider: ExternalProvider.INTERCOM,
+      kind: ProviderAccountKind.INTERCOM_WORKSPACE,
+      status: ConnectionStatus.READY,
+      externalAccountId: 'demo-intercom-workspace',
+      displayName: 'Intercom (demo)',
+      accountUrl: 'https://app.intercom.com',
+      metadata: { mock: true },
     },
   })
 }
@@ -479,6 +630,7 @@ async function main(): Promise<void> {
 
   const factCount = await seedFacts()
   await seedConnectedAccount()
+  await seedIntercomMockConnection()
   await seedProposal()
   await seedBrain()
   await seedExtraInsights()
@@ -489,7 +641,9 @@ async function main(): Promise<void> {
     facts: factCount,
     proposalId: PROPOSAL_ID,
     providerAccount: PROVIDER_ACCOUNT_ID,
+    intercomProviderAccount: INTERCOM_PROVIDER_ACCOUNT_ID,
     brainConnection: BRAIN_CONNECTION_ID,
+    intercomBrainConnection: INTERCOM_BRAIN_CONNECTION_ID,
   })
 }
 

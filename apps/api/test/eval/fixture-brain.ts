@@ -5,6 +5,9 @@
 //   - TWO sources per workspace: a Gmail Connection AND a Google Calendar Connection
 //     (so provider filtering + per-source freshness are real, and a cross-source
 //     answer can cite BOTH GMAIL and GOOGLE_CALENDAR breadcrumbs).
+//   - An Intercom Connection with one derived support-ticket Episode/Chunk, so
+//     connector PRs can prove support.ticket data is queryable without live
+//     provider credentials.
 //   - CALENDAR-source rows: Episodes (provider GOOGLE_CALENDAR, kind CALENDAR_EVENT)
 //     with derived Chunks + Embeddings + a calendar-derived BrainFact.
 //   - CROSS-SOURCE content: a "Q3 board offsite" topic that appears in BOTH a Gmail
@@ -37,6 +40,7 @@ export type FixtureTheme =
   | "board_offsite"
   | "vendor_contract"
   | "lead_followup"
+  | "support_ticket"
   | "unrelated";
 
 const THEME_INDEX: Record<FixtureTheme, number> = {
@@ -46,7 +50,8 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   board_offsite: 3,
   vendor_contract: 4,
   lead_followup: 5,
-  unrelated: 6,
+  support_ticket: 6,
+  unrelated: 7,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -79,6 +84,9 @@ export function embedFixtureQuery(query: string): number[] {
   }
   if (/lead|follow.?up|cold|prospect/.test(q)) {
     return fixtureThemeVector("lead_followup");
+  }
+  if (/support|ticket|billing|export|date.?filter|intercom/.test(q)) {
+    return fixtureThemeVector("support_ticket");
   }
   return fixtureThemeVector("unrelated");
 }
@@ -117,6 +125,7 @@ export interface FixtureWorkspace {
   workspaceId: string;
   gmailConnectionId: string;
   calendarConnectionId: string;
+  intercomConnectionId: string;
 }
 
 export interface FixtureBrain {
@@ -125,6 +134,7 @@ export interface FixtureBrain {
     shippingChunkId: string;
     offsiteGmailChunkId: string;
     offsiteCalendarChunkId: string;
+    intercomTicketChunkId: string;
     // Bi-temporal deal chain.
     dealEntityId: string;
     dealClosedFactId: string;
@@ -159,6 +169,7 @@ async function seedConnections(
   name: string,
   gmailTypeId: string,
   calendarTypeId: string,
+  intercomTypeId: string,
 ): Promise<FixtureWorkspace> {
   const ws = await client.workspace.create({ data: { name } });
   // Both connections carry a REAL lastSyncAt (M6: the fixture proves the freshness
@@ -181,14 +192,30 @@ async function seedConnections(
       config: {},
     },
   });
-  return { workspaceId: ws.id, gmailConnectionId: gmail.id, calendarConnectionId: calendar.id };
+  const intercom = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId: intercomTypeId,
+      status: "READY",
+      lastSyncAt: new Date("2026-05-22T00:00:00Z"),
+      config: {},
+    },
+  });
+  return {
+    workspaceId: ws.id,
+    gmailConnectionId: gmail.id,
+    calendarConnectionId: calendar.id,
+    intercomConnectionId: intercom.id,
+  };
 }
+
+type FixtureProvider = "GMAIL" | "GOOGLE_CALENDAR" | "INTERCOM";
 
 async function seedEpisode(
   client: PrismaClient,
   workspaceId: string,
   connectionId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: FixtureProvider,
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
@@ -198,7 +225,12 @@ async function seedEpisode(
       connectionId,
       provider,
       externalId,
-      kind: provider === "GOOGLE_CALENDAR" ? "CALENDAR_EVENT" : "EMAIL_THREAD",
+      kind:
+        provider === "GOOGLE_CALENDAR"
+          ? "CALENDAR_EVENT"
+          : provider === "INTERCOM"
+            ? "SUPPORT_TICKET"
+            : "EMAIL_THREAD",
       occurredAt,
       breadcrumb: breadcrumb(provider, externalId),
       coverageState: "RECENT_WINDOW",
@@ -215,7 +247,7 @@ async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: FixtureProvider,
   externalId: string,
   text: string,
   theme: FixtureTheme,
@@ -255,9 +287,18 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       displayName: "Google Calendar",
     },
   });
+  const intercomType = await client.connectorType.create({
+    data: {
+      key: "intercom",
+      mechanism: "API",
+      capabilities: {},
+      tosRisk: "LOW",
+      displayName: "Intercom",
+    },
+  });
 
-  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id);
-  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id);
+  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, intercomType.id);
+  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, intercomType.id);
 
   const beforeTransition = new Date("2026-04-15T00:00:00Z");
   const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
@@ -288,6 +329,19 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     client, acme.workspaceId, acmeOffsiteCalEp, "GOOGLE_CALENDAR", "acme-event-offsite",
     "A calendar event for the Q3 board offsite is scheduled, a leadership planning session with several attendees.",
     "board_offsite", 2,
+  );
+  const acmeIntercomEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.intercomConnectionId,
+    "INTERCOM",
+    "ic-ticket-billing-export-2026-06-04",
+    new Date("2026-06-04T11:30:00Z"),
+  );
+  const acmeIntercomTicketChunkId = await seedChunk(
+    client, acme.workspaceId, acmeIntercomEp, "INTERCOM", "ic-ticket-billing-export-2026-06-04",
+    "An Intercom support ticket says billing export is blocked for date-filtered invoices and needs a support follow-up. The durable support signal says the product gap is date-filter export reliability, the pain is finance reporting delay, and the resolution is escalation to support operations.",
+    "support_ticket", 1,
   );
   // A calendar-derived BrainFact (so as_of / query_facts can ground on a calendar source).
   const acmeOffsiteEntity = await client.derivedEntity.create({
@@ -552,6 +606,7 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       shippingChunkId: acmeShippingChunkId,
       offsiteGmailChunkId: acmeOffsiteGmailChunkId,
       offsiteCalendarChunkId: acmeOffsiteCalChunkId,
+      intercomTicketChunkId: acmeIntercomTicketChunkId,
       dealEntityId: acmeDealEntity.id,
       dealClosedFactId: acmeClosedFact.id,
       dealOpenFactId: acmeOpenFact.id,
