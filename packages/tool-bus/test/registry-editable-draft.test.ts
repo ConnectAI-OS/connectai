@@ -78,6 +78,26 @@ describe("editableDraft registration guards", () => {
     ).toThrow(ForbiddenEditableFieldError);
   });
 
+  it("rejects PII variants case-insensitively (review-82: toEmail, participants)", () => {
+    expect(() =>
+      registerTool(
+        actionToolWith(
+          { toEmail: z.string(), body: z.string() },
+          { fields: [{ key: "toEmail", label: "To", control: "text" }] },
+        ),
+      ),
+    ).toThrow(ForbiddenEditableFieldError);
+    __resetRegistryForTests();
+    expect(() =>
+      registerTool(
+        actionToolWith(
+          { participants: z.array(z.string()), title: z.string() },
+          { fields: [{ key: "participants", label: "Participants", control: "text" }] },
+        ),
+      ),
+    ).toThrow(ForbiddenEditableFieldError);
+  });
+
   it("rejects an enum field with no enumOptions", () => {
     expect(() =>
       registerTool(

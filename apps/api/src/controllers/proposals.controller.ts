@@ -61,11 +61,28 @@ function editableDraftFrom(
   return out;
 }
 
-/** Empty default for an editable field absent from the draft, by control type. */
+/**
+ * Empty default for an editable field absent from the draft, by control type.
+ * NOTE: this is a DISPLAY-only default so the FE composer renders a non-empty
+ * control (e.g. the first enum option). It is NOT a server-set value: the EDIT
+ * merge (decide.ts) only overlays a key the client actually changed, so a
+ * round-tripped default never becomes an intentional server-side edit.
+ */
 function defaultForField(f: EditableFieldDescriptor): unknown {
   if (f.control === "enum") return f.enumOptions?.[0] ?? "";
   return "";
 }
+
+// The wire shape of one editable-field descriptor: a mutable projection of the
+// (readonly) tool-bus EditableFieldDescriptor. Derived from the source type via
+// Pick so adding a field to EditableFieldDescriptor surfaces here at compile time
+// rather than silently dropping out of the projection (review-82).
+type EditableFieldWire = {
+  -readonly [K in keyof Pick<
+    EditableFieldDescriptor,
+    "key" | "label" | "control" | "multiline"
+  >]: EditableFieldDescriptor[K];
+} & { enumOptions?: string[] };
 
 /**
  * The static editable-field SHAPE the FE renderer registry uses to render a
@@ -74,23 +91,18 @@ function defaultForField(f: EditableFieldDescriptor): unknown {
  * to `editableDraft[key]`. null => no editable surface (Approve-only). Carries
  * field metadata only (key, label, control), never data.
  */
-function editableSchemaFor(actionType: string): Array<{
-  key: string;
-  label: string;
-  control: EditableFieldDescriptor["control"];
-  enumOptions?: string[];
-  multiline?: boolean;
-}> | null {
+function editableSchemaFor(actionType: string): EditableFieldWire[] | null {
   const fields = getToolMetadata(actionType)?.editableDraft?.fields;
   if (!fields) return null;
-  // Map to fresh mutable objects matching the transport schema (the tool-bus
-  // descriptors are readonly; the OpenAPI response type is mutable).
+  // Map to fresh mutable objects (the tool-bus descriptors are readonly; the
+  // OpenAPI response type is mutable). Spread the descriptor so a future field
+  // carries through, then re-copy enumOptions to a mutable array.
   return fields.map((f) => ({
     key: f.key,
     label: f.label,
     control: f.control,
-    ...(f.enumOptions ? { enumOptions: [...f.enumOptions] } : {}),
     ...(f.multiline !== undefined ? { multiline: f.multiline } : {}),
+    ...(f.enumOptions ? { enumOptions: [...f.enumOptions] } : {}),
   }));
 }
 

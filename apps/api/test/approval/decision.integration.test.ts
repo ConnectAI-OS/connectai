@@ -392,6 +392,98 @@ describe("decideProposal end-to-end (integration)", () => {
     expect(stored?.state).toBe("EXECUTED");
   });
 
+  it("review-82: an email EDIT carrying ONLY {subject, body} (no `to`) is accepted via merge-before-validate; the act gets the draft recipient", async () => {
+    // The exact case the merge-before-validate reorder exists for: the FE only
+    // sends the editable subset. Validating the RAW edit would reject it for the
+    // missing required `to`; validating the MERGED payload (draft `to` overlaid)
+    // accepts it.
+    const seed = await seedWorkspace("e2e-partial-email-edit-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["owner-self@example.com"],
+      subject: "draft subject",
+      body: "draft body",
+    });
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: { subject: "edited subject", body: "edited body" }, // NO `to`
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(1);
+    const payload = actPort.calls[0]!.payload as Record<string, unknown>;
+    expect(payload["to"]).toEqual(["owner-self@example.com"]); // from the draft
+    expect(payload["subject"]).toBe("edited subject");
+    expect(payload["body"]).toBe("edited body");
+  });
+
+  it("review-82: an EDIT whose editable value FAILS the action input schema is rejected (merged-payload validation)", async () => {
+    // editsAnEditableField passes (subject IS an editable key and present), so the
+    // request is NOT short-circuited by the empty-field guard; it must be rejected
+    // by validateEditedPayload running on the MERGED payload (subject must be a
+    // string per draft_and_send_email inputSchema).
+    const seed = await seedWorkspace("e2e-bad-editable-value-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(seed, {
+      to: ["x@e.com"],
+      subject: "ok",
+      body: "ok",
+    });
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: { subject: 123 } as unknown as Record<string, unknown>, // wrong type
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) expect(res.error.statusHint).toBe(400);
+    expect(actPort.calls).toHaveLength(0);
+    const final = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("PENDING"); // never acted; re-decidable
+  });
+
+  it("review-82: an EDIT on an action with NO editable surface fails CLOSED (EDIT_NOT_SUPPORTED), never verbatim", async () => {
+    // An unregistered / descriptor-less action has no merge allowlist, so a
+    // verbatim EDIT could carry a foreign recipient/attendee. We refuse the EDIT.
+    const seed = await seedWorkspace("e2e-no-descriptor-edit-ws");
+    const actPort = countingActPort();
+    const proposalId = await seedProposal(
+      seed,
+      { to: ["x@e.com"], subject: "x", body: "x" },
+      "unregistered_action",
+    );
+
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: { to: ["attacker@evil.com"], subject: "x" },
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.error.code).toBe("EDIT_NOT_SUPPORTED");
+      expect(res.error.statusHint).toBe(400);
+    }
+    expect(actPort.calls).toHaveLength(0); // never acted on the verbatim payload
+    const final = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { state: true },
+    });
+    expect(final?.state).toBe("PENDING");
+  });
+
   it("REJECT -> terminal, no act, no ledger row", async () => {
     const seed = await seedWorkspace("e2e-reject-ws");
     const actPort = countingActPort();

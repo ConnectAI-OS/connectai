@@ -30,6 +30,7 @@ import {
   RUNTIME_ERROR_CROSS_WORKSPACE_DENIED,
   RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
   RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED,
+  RUNTIME_ERROR_EDIT_NOT_SUPPORTED,
 } from "./constants.js";
 import { resumeExecution, type ConnectorActPort } from "./resume.js";
 
@@ -113,6 +114,23 @@ export async function decideProposal(
     return err({
       code: RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED,
       message: "EDIT requires a non-empty editedPayload.",
+      statusHint: 400,
+    });
+  }
+
+  // FAIL CLOSED (review-82): an EDIT is only legal for an action that declares an
+  // editable surface (`editableDraft`). Without one we have no allowlist to merge
+  // against, so the old code stored the raw client payload verbatim, a fail-OPEN
+  // path: a registered action that self-sends or carries attendees but is missing
+  // its descriptor (boot-order, a future action, a dropped descriptor) would let a
+  // client-supplied recipient/attendee reach the act. We refuse the EDIT instead
+  // (approve or reject the draft as-is). The merge allowlist is the SOLE guard for
+  // calendar attendees (no act-boundary re-pin), so this must not fall open.
+  if (input.decision === "EDIT" && !hasEditableDraft(current.actionType)) {
+    return err({
+      code: RUNTIME_ERROR_EDIT_NOT_SUPPORTED,
+      message:
+        "This action has no editable fields; approve or reject it as drafted.",
       statusHint: 400,
     });
   }
@@ -352,14 +370,24 @@ function hasEditableDraft(actionType: string): boolean {
 }
 
 /**
+ * A1 (review-82): the action's declared editable-field allowlist, derived from
+ * the single source of truth (the tool-bus `editableDraft.fields`). This is THE
+ * security allowlist: `editsAnEditableField` (the EDIT-must-touch-a-field guard)
+ * and `mergeEditableFields` (the overlay) MUST key off the identical set, so they
+ * both call this one helper rather than re-deriving the list.
+ */
+function editableKeysFor(actionType: string): string[] {
+  return (getToolMetadata(actionType)?.editableDraft?.fields ?? []).map((f) => f.key);
+}
+
+/**
  * A1: does the client edit supply at least one of the action's declared editable
  * keys? An edit that touches no editable field overlays nothing (it equals the
  * draft) and is rejected as malformed (see decideProposal). Caller ensures the
  * action has a descriptor (`hasEditableDraft`).
  */
 function editsAnEditableField(actionType: string, editedPayload: unknown): boolean {
-  const editableKeys = (getToolMetadata(actionType)?.editableDraft?.fields ?? [])
-    .map((f) => f.key);
+  const editableKeys = editableKeysFor(actionType);
   const edit =
     editedPayload && typeof editedPayload === "object"
       ? (editedPayload as Record<string, unknown>)
@@ -380,8 +408,7 @@ function mergeEditableFields(
   draftPayload: unknown,
   editedPayload: unknown,
 ): Record<string, unknown> {
-  const editableKeys = (getToolMetadata(actionType)?.editableDraft?.fields ?? [])
-    .map((f) => f.key);
+  const editableKeys = editableKeysFor(actionType);
   const draft =
     draftPayload && typeof draftPayload === "object"
       ? (draftPayload as Record<string, unknown>)

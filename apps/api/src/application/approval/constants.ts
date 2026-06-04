@@ -30,6 +30,13 @@ export const RUNTIME_ERROR_ACT_FAILED = "ACT_FAILED";
 /** EDIT decision arrived without a non-empty editedPayload (fs-1). */
 export const RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED = "EDIT_PAYLOAD_REQUIRED";
 /**
+ * EDIT was requested for an action with NO declared editable surface (no
+ * `editableDraft` descriptor). We FAIL CLOSED: an action whose editable
+ * allowlist is unknown must not store a verbatim client payload (which could
+ * carry a foreign recipient/attendee). Approve or reject it instead. (review-82)
+ */
+export const RUNTIME_ERROR_EDIT_NOT_SUPPORTED = "EDIT_NOT_SUPPORTED";
+/**
  * The resolved tool has no persistence.input redactor, so the ledger cannot be
  * written fail-closed (cc-0). We refuse rather than hash/store a raw payload.
  */

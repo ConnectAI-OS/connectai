@@ -312,6 +312,68 @@ describe("M5b read routes (integration)", () => {
     expect(schema.find((f) => f["key"] === "body")?.["control"]).toBe("textarea");
   });
 
+  it("review-82: GET /proposals projects the CALENDAR editableSchema + editableDraft (incl. the enum default)", async () => {
+    // Seed a calendar proposal whose draftPayload OMITS `operation`, so the
+    // controller's defaultForField enum-default branch (-> enumOptions[0]) is hit.
+    const conn = await prisma.connection.findFirstOrThrow({ where: { workspaceId } });
+    const calInsight = await prisma.insight.create({
+      data: {
+        workspaceId,
+        insightType: "scheduling_gap",
+        observation: "A scheduling gap was detected.",
+        rationale: "Derived from a connected source.",
+        confidence: 0.8,
+        dedupeKey: "k-cal-proj-1",
+      },
+    });
+    const cal = await prisma.proposedAction.create({
+      data: {
+        workspace: { connect: { id: workspaceId } },
+        connection: { connect: { id: conn.id } },
+        insight: { connect: { id: calInsight.id } },
+        actionType: "create_or_update_calendar_event",
+        state: "PENDING",
+        draftPayload: {
+          title: "Q3 prep",
+          startTime: "2026-07-14T15:00:00.000Z",
+          endTime: "2026-07-14T16:00:00.000Z",
+          description: "prep block",
+          attendees: ["dana@acme.com"], // PII: must NOT be projected
+        },
+      },
+    });
+    try {
+      const res = await authed("GET", "/proposals?status=PENDING");
+      const proposals = res.json().data.proposals as Array<Record<string, unknown>>;
+      const row = proposals.find((p) => p["id"] === cal.id)!;
+      expect(row["actionType"]).toBe("create_or_update_calendar_event");
+
+      const schema = row["editableSchema"] as Array<Record<string, unknown>>;
+      expect(schema.map((f) => f["key"])).toEqual([
+        "operation",
+        "title",
+        "startTime",
+        "endTime",
+        "description",
+      ]);
+      const op = schema.find((f) => f["key"] === "operation")!;
+      expect(op["control"]).toBe("enum");
+      expect(op["enumOptions"]).toEqual(["CREATE", "UPDATE"]);
+
+      const editable = row["editableDraft"] as Record<string, unknown>;
+      // defaultForField: operation absent from the draft -> first enum option.
+      expect(editable["operation"]).toBe("CREATE");
+      expect(editable["title"]).toBe("Q3 prep");
+      expect(editable["startTime"]).toBe("2026-07-14T15:00:00.000Z");
+      expect(editable["description"]).toBe("prep block");
+      // PII attendees are NEVER projected into the editable surface.
+      expect(editable["attendees"]).toBeUndefined();
+    } finally {
+      await prisma.proposedAction.delete({ where: { id: cal.id } });
+      await prisma.insight.delete({ where: { id: calInsight.id } });
+    }
+  });
+
   it("POST /insights/:id/dismiss flags the card; status=open then hides it", async () => {
     const res = await authed("POST", `/insights/${quietInsightId}/dismiss`);
     expect(res.statusCode).toBe(201);

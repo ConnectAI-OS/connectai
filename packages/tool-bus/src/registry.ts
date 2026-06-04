@@ -68,18 +68,38 @@ export interface EditableDraftDescriptor {
 }
 
 /**
- * Fields that may NEVER be owner-editable: they are PII (addresses) or
- * server-resolved recipients. An action that lists one of these as editable is
- * rejected at registration (fail-closed). This is the structural guard for the
- * derived-durable / no-arbitrary-recipient posture (database.md section 2/4).
+ * Field names (LOWERCASED) that may NEVER be owner-editable: they are PII
+ * (addresses / display names) or server-resolved recipients. An action that lists
+ * one of these as editable is rejected at registration (fail-closed). This is the
+ * structural guard for the derived-durable / no-arbitrary-recipient posture
+ * (database.md section 2/4). The merge allowlist (the tool's declared
+ * editableDraft.fields) is the load-bearing guarantee; this denylist is the
+ * belt-and-suspenders backstop. The match is case-insensitive (review-82: widened
+ * + normalized so variants like `toEmail` / `attendeeEmails` are also caught).
  */
 const NON_EDITABLE_FIELDS = new Set([
   "to",
   "cc",
   "bcc",
-  "attendees",
-  "recipients",
   "recipient",
+  "recipients",
+  "toemail",
+  "ccemail",
+  "bccemail",
+  "attendee",
+  "attendees",
+  "attendeeemails",
+  "participant",
+  "participants",
+  "member",
+  "members",
+  "speaker",
+  "speakers",
+  "guest",
+  "guests",
+  "invitee",
+  "invitees",
+  "inviteemails",
 ]);
 
 /**
@@ -439,7 +459,9 @@ function assertEditableDraftSafe(
 ): void {
   const schemaKeys = new Set(Object.keys(inputSchema ?? {}));
   for (const field of editableDraft.fields) {
-    if (NON_EDITABLE_FIELDS.has(field.key)) {
+    // Case-insensitive: NON_EDITABLE_FIELDS is lowercased so `toEmail`,
+    // `AttendeeEmails`, etc. are caught regardless of casing (review-82).
+    if (NON_EDITABLE_FIELDS.has(field.key.toLowerCase())) {
       throw new ForbiddenEditableFieldError(toolName, field.key);
     }
     if (!schemaKeys.has(field.key)) {
