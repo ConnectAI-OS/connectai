@@ -155,7 +155,8 @@ const CLASSIFIER_SYSTEM =
   "whats_changed(since,until?) = what the brain learned in a transaction-time window; " +
   "as_of(asOf,entityId?) = reconstruct facts valid at a past instant; " +
   "find_stale(staleKind) = cold leads / overdue / unanswered; " +
-  "lookup_policy(topic) = the one confirmed policy/procedure. " +
+  "lookup_policy(topic) = the one confirmed policy/procedure; " +
+  "structured_query(source,filters,timeRange,groupBy,aggregate,timeBucket,orderBy,limit) = counts / aggregates / ranking / time-buckets over connected data (how many, how often, who most, busiest). " +
   "NEVER invent a tool name outside the vocabulary. NEVER emit SQL. " +
   "Do NOT include workspaceId or any clock in args; those are server-bound. " +
   'Return: {"intent":"trivial"|"composite","steps":[{"tool":<name>,"args":{...}}]}. ' +
