@@ -11,11 +11,10 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { Navigate, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { Icon, type IconName } from "@/components/icons";
-import { useAuth } from "@/context/AuthContext";
 import { useAsync } from "@/hooks/useAsync";
 import { apiBaseUrl } from "@/services/api";
 import { listConnections } from "@/services/generated/api-client";
@@ -34,13 +33,12 @@ function authorizeUrl(slug: string): string {
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
-  const { status } = useAuth();
+  // Full-screen top-level route (no app shell). Auth is enforced by the API:
+  // listConnections 401s if unauthenticated, and the global handler routes to
+  // /login. We deliberately do NOT redirect on a transient unauthenticated
+  // status here (it would race a page reload while Firebase restores the
+  // session and bounce an authed user to /login then /dashboard).
   const { data } = useAsync((signal) => listConnections({ signal }), []);
-
-  // Top-level route (full-screen, no app shell): guard on auth ourselves.
-  if (status === "unauthenticated") {
-    return <Navigate to="/login" replace />;
-  }
   const statusByProvider = new Map((data?.connections ?? []).map((c) => [c.provider, c.status]));
   const isConnected = (p: Provider) => statusByProvider.get(p) === "READY";
 

@@ -223,3 +223,14 @@
   .ins-body { grid-template-columns: 1fr; }
   .obs { border-right: none; border-bottom: 1px solid var(--line-subtle); }
 }
+
+/* Inline error texture for the Brain Query (replaces the retired overlay error). */
+.ask-error {
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--alert) 34%, transparent);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--alert) 9%, transparent);
+  color: var(--alert);
+  font-size: 13px;
+  line-height: 1.5;
+}

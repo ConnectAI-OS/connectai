@@ -193,7 +193,7 @@ function QuerySection() {
               <i />
             </span>
           ) : error ? (
-            <div className="brain-workbench-error" role="alert" data-testid="brain-ask-error">
+            <div className="ask-error" role="alert" data-testid="brain-ask-error">
               {error}
             </div>
           ) : answer ? (
