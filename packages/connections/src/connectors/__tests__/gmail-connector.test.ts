@@ -11,6 +11,8 @@ const RAW_SUBJECT = "Confidential: ACME merger terms";
 const SENDER_EMAIL = "alice.insider@acme.example";
 const SENDER_NAME = "Alice Insider";
 const ACCOUNT_EMAIL = "owner@cobrain.example";
+const CC_EMAIL = "carol.cc@acme.example";
+const CC_NAME = "Carol CC";
 
 function base64UrlBody(text: string): string {
   return Buffer.from(text, "utf8").toString("base64url");
@@ -31,6 +33,7 @@ function mockThreadPayload(threadId: string) {
           headers: [
             { name: "From", value: `${SENDER_NAME} <${SENDER_EMAIL}>` },
             { name: "To", value: `Owner <${ACCOUNT_EMAIL}>` },
+            { name: "Cc", value: `${CC_NAME} <${CC_EMAIL}>` },
             { name: "Subject", value: RAW_SUBJECT },
           ],
           body: { data: base64UrlBody(`Hi Owner,\n\n${RAW_BODY_SECRET}\n\nRegards,\nAlice`) },
@@ -160,6 +163,87 @@ describe("GmailConnector.read (privacy)", () => {
       expect(JSON.stringify(result.data)).not.toContain(RAW_BODY_SECRET);
       expect(result.data.records[0]!.derived).toBe("DERIVED-SUMMARY-NO-RAW");
     }
+  });
+});
+
+describe("GmailConnector.read (participants)", () => {
+  it("emits role-tagged per-person participants with owner-side flag and no raw PII", async () => {
+    const { searchTransport, threadTransport } = mockTransports();
+    const connector = new GmailConnector({
+      repository: mockRepository(),
+      searchTransport,
+      threadTransport,
+      resolveOwnerIdentity: async () => ACCOUNT_EMAIL,
+    });
+
+    const result = await connector.read({
+      kind: "email.thread",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    const participants = record.participants;
+    expect(participants).toBeDefined();
+    if (!participants) return;
+
+    // Three distinct people across the two messages: Alice (sender), Owner, Carol (cc).
+    expect(participants).toHaveLength(3);
+
+    // The owner appears as ORIGINATOR (sent the SENT message) and is owner-side.
+    const owner = participants.find((p) => p.isOwnerSide);
+    expect(owner).toBeDefined();
+    expect(owner!.role).toBe("ORIGINATOR");
+
+    // Alice: From in msg1 (ORIGINATOR), To in msg2 -> ORIGINATOR wins.
+    const originators = participants.filter((p) => p.role === "ORIGINATOR");
+    expect(originators.length).toBe(2);
+
+    // Carol is the cc recipient.
+    const ccRef = participants.find((p) => p.rawRoleTag === "cc");
+    expect(ccRef).toBeDefined();
+    expect(ccRef!.role).toBe("RECIPIENT");
+    expect(ccRef!.isOwnerSide).toBe(false);
+
+    // Every handle is an opaque 64-char hex digest.
+    for (const p of participants) {
+      expect(p.handle).toMatch(/^[a-f0-9]{64}$/);
+    }
+
+    // THE LOAD-BEARING ASSERTION over the WHOLE record, now including cc PII.
+    const serialized = JSON.stringify(record);
+    expect(serialized).not.toContain(RAW_BODY_SECRET);
+    expect(serialized).not.toContain(RAW_SUBJECT);
+    expect(serialized).not.toContain(SENDER_EMAIL);
+    expect(serialized).not.toContain(SENDER_NAME);
+    expect(serialized).not.toContain(ACCOUNT_EMAIL);
+    expect(serialized).not.toContain(CC_EMAIL);
+    expect(serialized).not.toContain(CC_NAME);
+    expect(serialized).not.toContain("msg-provider-id-AAA111");
+    expect(serialized).not.toContain("msg-provider-id-BBB222");
+  });
+
+  it("flags no one owner-side when resolveOwnerIdentity is absent", async () => {
+    const { searchTransport, threadTransport } = mockTransports();
+    const connector = new GmailConnector({
+      repository: mockRepository(),
+      searchTransport,
+      threadTransport,
+    });
+
+    const result = await connector.read({
+      kind: "email.thread",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const participants = result.data.records[0]!.participants;
+    expect(participants).toBeDefined();
+    expect(participants!.every((p) => p.isOwnerSide === false)).toBe(true);
   });
 });
 

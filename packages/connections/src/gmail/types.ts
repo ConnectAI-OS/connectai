@@ -28,6 +28,16 @@ export type LiveConversationMessage = {
   transientBody: string;
   /** Live-render-only sender label. Do not persist. */
   transientSenderLabel?: string;
+  /**
+   * Transient-only raw From header (e.g. "Name <a@b>" or "a@b"). Feeds hashParticipant /
+   * matchesIdentity inside read() and is NEVER written to a LakeRecord, Prisma, logs, queues, or
+   * analytics (database rules section 2). Null when the message had no From header.
+   */
+  transientFrom?: string | null;
+  /** Transient-only raw To header values, one per address. Same never-durable rule as transientFrom. */
+  transientTo?: string[];
+  /** Transient-only raw Cc header values, one per address. Same never-durable rule as transientFrom. */
+  transientCc?: string[];
 };
 
 export type LiveConversationThread = {

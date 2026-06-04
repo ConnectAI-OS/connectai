@@ -49,6 +49,46 @@ function extractBodyFromPayload(payload: unknown): string {
   return "";
 }
 
+// Case-insensitive header lookup over a Gmail payload's `headers` array ([{ name, value }]). Returns
+// the first matching value, or null when the payload carries no such header.
+function findHeader(payload: unknown, name: string): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const headers = (payload as Record<string, unknown>)["headers"];
+  if (!Array.isArray(headers)) return null;
+  const target = name.toLowerCase();
+  for (const header of headers) {
+    if (!header || typeof header !== "object") continue;
+    const h = header as { name?: unknown; value?: unknown };
+    if (typeof h.name === "string" && h.name.toLowerCase() === target) {
+      return typeof h.value === "string" ? h.value : null;
+    }
+  }
+  return null;
+}
+
+// Split an RFC-5322 address-list header value into individual address strings, splitting only on
+// commas that are OUTSIDE angle brackets (so "Name, Inc <a@b>, Other <c@d>" is not torn apart inside
+// the display name). Trims each entry and drops empties. These values are transient PII consumed only
+// by the per-person hash; they are never durable (database rules section 2).
+export function splitAddressList(value: string | null): string[] {
+  if (!value) return [];
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const ch of value) {
+    if (ch === "<") depth += 1;
+    else if (ch === ">") depth = Math.max(0, depth - 1);
+    if (ch === "," && depth === 0) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  parts.push(current);
+  return parts.map((p) => p.trim()).filter((p) => p.length > 0);
+}
+
 function parseGmailMessage(
   message: Record<string, unknown>,
 ): LiveConversationMessage {
@@ -58,10 +98,15 @@ function parseGmailMessage(
       ? new Date(Number(message["internalDate"]))
       : null;
   const labelIds = Array.isArray(message["labelIds"]) ? message["labelIds"] : [];
+  const payload = message["payload"];
+  // Transient PII: extracted here, consumed by the per-person hash in read(), never durable.
   return {
     direction: labelIds.includes("SENT") ? "OUTBOUND" : "INBOUND",
     sentAt: internalDate,
-    transientBody: extractBodyFromPayload(message["payload"]),
+    transientBody: extractBodyFromPayload(payload),
+    transientFrom: findHeader(payload, "from"),
+    transientTo: splitAddressList(findHeader(payload, "to")),
+    transientCc: splitAddressList(findHeader(payload, "cc")),
   };
 }
 
