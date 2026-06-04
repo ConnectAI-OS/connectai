@@ -25,6 +25,8 @@ vi.mock("../../oauth/refresh.js", () => ({
 }));
 
 describe("buildHubSpotConnector", () => {
+  const requiredScopes = ["oauth", "crm.objects.deals.read"];
+
   beforeEach(() => {
     mocks.providerAccountFindFirst.mockReset();
     mocks.refreshHubSpotAccessToken.mockReset();
@@ -92,5 +94,59 @@ describe("buildHubSpotConnector", () => {
     expect(result.error.code).toBe("HUBSPOT_SCOPE_MISSING");
     expect(result.error.message).toContain("crm.objects.deals.read");
     expect(mocks.refreshHubSpotAccessToken).not.toHaveBeenCalled();
+  });
+
+  it("persists a refresh token rotated during health checks", async () => {
+    mocks.providerAccountFindFirst.mockResolvedValue({
+      id: "pa1",
+      status: "READY",
+      credentialId: "cred1",
+      connection: { credentialId: "cred1" },
+    });
+    mocks.readSecret.mockResolvedValue(
+      JSON.stringify({
+        provider: "hubspot",
+        refreshToken: "hs-refresh-1",
+        scopes: requiredScopes,
+      }),
+    );
+    mocks.refreshHubSpotAccessToken
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          accessToken: "hs-access-1",
+          expiresAt: "2026-06-03T18:00:00.000Z",
+          hubId: "123456",
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        data: {
+          accessToken: "hs-access-2",
+          refreshToken: "hs-refresh-2",
+          expiresAt: "2026-06-03T18:30:00.000Z",
+          hubId: "123456",
+        },
+      });
+
+    const { buildHubSpotConnector } = await import("../hubspot/server.js");
+    const result = await buildHubSpotConnector({ workspaceId: "w1", providerAccountId: "pa1" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const health = await result.data.hubspot.healthCheck();
+    expect(health.ok).toBe(true);
+    if (!health.ok) return;
+    expect(health.data.state).toBe("HEALTHY");
+
+    expect(mocks.writeSecret).toHaveBeenCalledTimes(1);
+    const [key, raw] = mocks.writeSecret.mock.calls[0] as [string, string];
+    expect(key).toBe("cred_cred1");
+    expect(JSON.parse(raw)).toMatchObject({
+      provider: "hubspot",
+      refreshToken: "hs-refresh-2",
+      hubId: "123456",
+      scopes: requiredScopes,
+    });
   });
 });

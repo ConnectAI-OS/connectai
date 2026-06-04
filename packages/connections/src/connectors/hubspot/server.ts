@@ -10,7 +10,10 @@ import { err, ok, type AppResult } from "@connectai/result";
 import { prisma } from "@connectai/database";
 import { readSecret, writeSecret } from "@connectai/vault";
 import { ConnectorRegistry, type Connector } from "@connectai/connectors-core";
-import { refreshHubSpotAccessToken } from "../../oauth/refresh.js";
+import {
+  refreshHubSpotAccessToken,
+  type HubSpotAccessTokenRefresh,
+} from "../../oauth/refresh.js";
 import {
   HubSpotConnector,
   HUBSPOT_CRM_READ_SCOPES,
@@ -113,20 +116,31 @@ export async function buildHubSpotConnector(args: {
   const grantedScopesResult = requireStoredHubSpotScopes(secret.scopes);
   if (!grantedScopesResult.ok) return grantedScopesResult;
   const grantedScopes = grantedScopesResult.data;
-  const refresh = () =>
-    refreshHubSpotAccessToken({
+  const refreshAndPersistRotation = async (): Promise<AppResult<HubSpotAccessTokenRefresh>> => {
+    const refreshed = await refreshHubSpotAccessToken({
       refreshToken: secret.refreshToken,
       ...(args.fetcher ? { fetcher: args.fetcher } : {}),
     });
+    if (!refreshed.ok) return refreshed;
 
-  const refreshed = await refresh();
+    const hubId = secret.hubId !== undefined ? String(secret.hubId) : refreshed.data.hubId;
+    if (refreshed.data.refreshToken && refreshed.data.refreshToken !== secret.refreshToken) {
+      secret = {
+        ...secret,
+        refreshToken: refreshed.data.refreshToken,
+        scopes: grantedScopes,
+        ...(hubId ? { hubId } : {}),
+      };
+      await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
+    }
+
+    return refreshed;
+  };
+
+  const refreshed = await refreshAndPersistRotation();
   if (!refreshed.ok) return refreshed;
 
   const hubId = secret.hubId !== undefined ? String(secret.hubId) : refreshed.data.hubId;
-  if (refreshed.data.refreshToken && refreshed.data.refreshToken !== secret.refreshToken) {
-    secret = { ...secret, refreshToken: refreshed.data.refreshToken, hubId, scopes: grantedScopes };
-    await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
-  }
 
   const client = createHubSpotTransport({
     accessToken: refreshed.data.accessToken,
@@ -137,7 +151,7 @@ export async function buildHubSpotConnector(args: {
     client,
     scopes: grantedScopes,
     refreshProbe: async () => {
-      const probe = await refresh();
+      const probe = await refreshAndPersistRotation();
       if (!probe.ok) return probe;
       return ok(probe.data.accessToken);
     },

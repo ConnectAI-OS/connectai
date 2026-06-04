@@ -52,7 +52,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { ok, err, type AppResult } from "@connectai/result";
+import { ok, err, type AppError, type AppResult } from "@connectai/result";
 import {
   ConnectionStatus as DbConnectionStatus,
   type ExternalProvider,
@@ -102,6 +102,28 @@ export function mapConnectorVerdictToDb(
       return _exhaustive;
     }
   }
+}
+
+export function mapConnectorBuildFailureToDb(
+  provider: ExternalProvider,
+  error: AppError,
+): StatusMappingResult {
+  if (
+    provider === "HUBSPOT" &&
+    error.statusHint === 412 &&
+    error.code !== "PROVIDER_ACCOUNT_NOT_FOUND" &&
+    error.code !== "UNSUPPORTED_PROVIDER"
+  ) {
+    return {
+      dbStatus: DbConnectionStatus.ACTION_REQUIRED,
+      lastError: `health probe requires reconnect (${error.code})`,
+    };
+  }
+
+  return {
+    dbStatus: null,
+    lastError: `health probe could not build connector (${error.code})`,
+  };
 }
 
 // One source's health verdict + the action taken, returned to the caller / logged.
@@ -196,18 +218,16 @@ export async function runConnectionHealthPass(
       provider: pc.provider,
     });
     if (!built.ok) {
-      // Could not even build the connector (e.g. credential unreadable). Treat as a
-      // transient ERROR: record lastError, do NOT flip to ACTION_REQUIRED.
+      // Could not even build the connector. HubSpot 412 build failures represent
+      // reconnect-required credential or scope state; transient failures keep prior status.
       onWarn(`health: could not build connector for ${pc.provider}: ${built.error.code}`);
-      await persistHealth(client, workspaceId, pc.id, pc.provider, account.id, {
-        dbStatus: null,
-        lastError: `health probe could not build connector (${built.error.code})`,
-      }, checkedAt);
+      const mapping = mapConnectorBuildFailureToDb(pc.provider, built.error);
+      await persistHealth(client, workspaceId, pc.id, pc.provider, account.id, mapping, checkedAt);
       verdicts.push({
         provider: pc.provider,
         connectorId: connectorIdForProvider(pc.provider),
-        verdict: "ERROR",
-        dbStatusWritten: null,
+        verdict: mapping.dbStatus === DbConnectionStatus.ACTION_REQUIRED ? "ACTION_REQUIRED" : "ERROR",
+        dbStatusWritten: mapping.dbStatus,
       });
       continue;
     }

@@ -1,14 +1,14 @@
 // Integration (M8-5): a health flip updates BOTH the OAuth-side rows
 // (ProviderConnection / ProviderAccount) AND the brain Connection that
-// loadFreshness reads, for EVERY connected provider (Gmail AND Calendar). The
+// loadFreshness reads, for EVERY connected provider. The
 // regression this guards: persistHealth resolved the brain Connection by the
 // hyphenated OAuth connector id ("google-calendar"), but the brain key is the
 // UNDERSCORE form ("google_calendar"), so the calendar brain Connection never
 // matched and the OAuth status drifted from the freshness-read brain status.
 //
 // The connector build is INJECTED with a forced-fail refreshProbe so the pass
-// runs hermetically (no live Google). Both providers' refresh fails, so both
-// must flip to ACTION_REQUIRED on BOTH sides.
+// runs hermetically (no live providers). OAuth refresh failures and HubSpot
+// reconnect-required build failures must flip to ACTION_REQUIRED on BOTH sides.
 //
 // No em dashes (CLAUDE.md).
 
@@ -48,9 +48,17 @@ async function waitForPostgres(): Promise<void> {
   }
 }
 
-// Both connectors share a refreshProbe that FAILS (invalid_grant) -> both flip
-// to ACTION_REQUIRED.
+// Gmail and Calendar share a refreshProbe that FAILS (invalid_grant). HubSpot
+// fails during build with a reconnect-required scope error.
 const failingBuilder: HealthConnectorsBuilder = async (args) => {
+  if (args.provider === "HUBSPOT") {
+    return err({
+      code: "HUBSPOT_SCOPE_MISSING",
+      message: "HubSpot credential is missing stored granted scopes.",
+      statusHint: 412,
+    });
+  }
+
   const refreshProbe = async (): Promise<AppResult<string>> =>
     err({ code: "invalid_grant", message: "token revoked", statusHint: 401 });
   const calendar = new CalendarConnector({ refreshProbe });
@@ -84,14 +92,30 @@ beforeAll(async () => {
   const ws = await prisma.workspace.create({ data: { name: "Acme" } });
   workspaceId = ws.id;
 
-  // Seed BOTH providers, each with: a ConnectorType keyed by the REAL brain key
-  // ("gmail" / "google_calendar"), a READY brain Connection, and the OAuth-side
+  // Seed providers, each with: a ConnectorType keyed by the REAL brain key
+  // ("gmail" / "google_calendar" / "hubspot"), a READY brain Connection, and the OAuth-side
   // ProviderConnection + ProviderAccount (READY).
   for (const p of [
-    { provider: "GMAIL" as const, kind: "GMAIL_MAILBOX" as const, displayName: "Gmail" },
-    { provider: "GOOGLE_CALENDAR" as const, kind: "GOOGLE_CALENDAR" as const, displayName: "Google Calendar" },
+    {
+      provider: "GMAIL" as const,
+      kind: "GMAIL_MAILBOX" as const,
+      credentialType: "GMAIL_OAUTH" as const,
+      displayName: "Gmail",
+    },
+    {
+      provider: "GOOGLE_CALENDAR" as const,
+      kind: "GOOGLE_CALENDAR" as const,
+      credentialType: "GMAIL_OAUTH" as const,
+      displayName: "Google Calendar",
+    },
+    {
+      provider: "HUBSPOT" as const,
+      kind: "HUBSPOT_CRM" as const,
+      credentialType: "HUBSPOT_OAUTH" as const,
+      displayName: "HubSpot",
+    },
   ]) {
-    const key = brainConnectorKeyForProvider(p.provider); // "gmail" / "google_calendar"
+    const key = brainConnectorKeyForProvider(p.provider);
     const ct = await prisma.connectorType.create({
       data: { key, mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: p.displayName },
     });
@@ -99,7 +123,7 @@ beforeAll(async () => {
       data: { workspaceId, connectorTypeId: ct.id, status: "READY", lastSyncAt: new Date("2026-05-21T00:00:00Z"), config: {} },
     });
     const cred = await prisma.credential.create({
-      data: { workspaceId, type: "GMAIL_OAUTH", label: `${key}:owner@acme.example.com` },
+      data: { workspaceId, type: p.credentialType, label: `${key}:owner@acme.example.com` },
     });
     const pc = await prisma.providerConnection.create({
       data: { workspaceId, provider: p.provider, status: "READY", accountLabel: `${p.displayName} - owner`, credentialId: cred.id },
@@ -139,8 +163,8 @@ describe("health flip stays in sync with the brain Connection freshness reads (M
     });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
-    // Both providers were checked and both flipped.
-    expect(res.data.checked).toBe(2);
+    // Every seeded provider was checked and flipped.
+    expect(res.data.checked).toBe(3);
     for (const v of res.data.verdicts) {
       expect(v.verdict).toBe("ACTION_REQUIRED");
       expect(v.dbStatusWritten).toBe("ACTION_REQUIRED");
@@ -148,7 +172,7 @@ describe("health flip stays in sync with the brain Connection freshness reads (M
 
     // OAuth side: every ProviderConnection + ProviderAccount is ACTION_REQUIRED.
     const pcs = await prisma.providerConnection.findMany({ where: { workspaceId }, select: { provider: true, status: true } });
-    expect(pcs).toHaveLength(2);
+    expect(pcs).toHaveLength(3);
     for (const pc of pcs) expect(pc.status).toBe("ACTION_REQUIRED");
     const pas = await prisma.providerAccount.findMany({ where: { workspaceId }, select: { provider: true, status: true } });
     for (const pa of pas) expect(pa.status).toBe("ACTION_REQUIRED");
@@ -159,21 +183,21 @@ describe("health flip stays in sync with the brain Connection freshness reads (M
       where: { workspaceId },
       select: { status: true, connectorType: { select: { key: true } } },
     });
-    expect(conns).toHaveLength(2);
+    expect(conns).toHaveLength(3);
     for (const c of conns) {
       expect(c.status, `brain Connection ${c.connectorType.key} must flip`).toBe("ACTION_REQUIRED");
     }
 
-    // Freshness (what /query stamps) reflects BOTH sources as stale.
+    // Freshness (what /query stamps) reflects every source as stale.
     const f = await runWithWorkspace(workspaceId, () => loadFreshness(workspaceId, new Date(), prisma));
-    expect(f.perSource).toHaveLength(2);
+    expect(f.perSource).toHaveLength(3);
     for (const s of f.perSource) {
       expect(s.stale, `${s.provider} must be stale in freshness`).toBe(true);
       expect(s.status).toBe("ACTION_REQUIRED");
       expect(s.reconnectPrompt).toBeTruthy();
     }
-    // Both providers present by their brain key.
+    // Providers present by their brain key.
     const providers = f.perSource.map((s) => s.provider).sort();
-    expect(providers).toEqual(["gmail", "google_calendar"]);
+    expect(providers).toEqual(["gmail", "google_calendar", "hubspot"]);
   });
 });

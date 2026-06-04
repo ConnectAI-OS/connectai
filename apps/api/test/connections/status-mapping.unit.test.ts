@@ -5,7 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 import { ConnectionStatus as DbConnectionStatus } from "@connectai/database";
-import { mapConnectorVerdictToDb } from "../../src/application/services/connections/health-check.js";
+import {
+  mapConnectorBuildFailureToDb,
+  mapConnectorVerdictToDb,
+} from "../../src/application/services/connections/health-check.js";
 
 describe("connector verdict -> DB ConnectionStatus mapping (the footgun)", () => {
   it("HEALTHY -> READY, clears lastError", () => {
@@ -42,5 +45,27 @@ describe("connector verdict -> DB ConnectionStatus mapping (the footgun)", () =>
       const r = mapConnectorVerdictToDb(verdict);
       if (r.dbStatus !== null) expect(dbValues.has(r.dbStatus)).toBe(true);
     }
+  });
+});
+
+describe("connector build failure -> DB ConnectionStatus mapping", () => {
+  it("maps HubSpot 412 build failures to ACTION_REQUIRED", () => {
+    const r = mapConnectorBuildFailureToDb("HUBSPOT", {
+      code: "HUBSPOT_SCOPE_MISSING",
+      message: "missing scopes",
+      statusHint: 412,
+    });
+    expect(r.dbStatus).toBe(DbConnectionStatus.ACTION_REQUIRED);
+    expect(r.lastError).toBe("health probe requires reconnect (HUBSPOT_SCOPE_MISSING)");
+  });
+
+  it("keeps transient HubSpot build failures at prior status", () => {
+    const r = mapConnectorBuildFailureToDb("HUBSPOT", {
+      code: "OAUTH_REFRESH_FAILED",
+      message: "token endpoint unavailable",
+      statusHint: 502,
+    });
+    expect(r.dbStatus).toBeNull();
+    expect(r.lastError).toBe("health probe could not build connector (OAUTH_REFRESH_FAILED)");
   });
 });
