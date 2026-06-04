@@ -23,7 +23,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon } from "@/components/icons";
 import { ApiError } from "@/services/api";
@@ -83,6 +83,26 @@ function initialValues(proposal?: Proposal): DraftValues {
   return {};
 }
 
+/** String-coerce a draft value for comparison (mirrors the renderer's strVal). */
+function asStr(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  if (typeof value === "object") return "";
+  return String(value);
+}
+
+/** Whether `values` diverges from the proposal's original derived draft. Computed
+ *  (not a sticky flag), so reverting an edit back to the original clears it. */
+function isEdited(proposal: Proposal | undefined, values: DraftValues): boolean {
+  if (!proposal) return false;
+  const init = initialValues(proposal);
+  const keys = new Set([...Object.keys(init), ...Object.keys(values)]);
+  for (const k of keys) {
+    if (asStr(init[k]) !== asStr(values[k])) return true;
+  }
+  return false;
+}
+
 type InsightCardProps = {
   insight: Insight;
   proposal?: Proposal;
@@ -95,18 +115,45 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
   const [state, setState] = useState<"open" | "sent" | "rejected">("open");
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState<DraftValues>(() => initialValues(proposal));
-  const [edited, setEdited] = useState(false);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
+
+  // Guards for async work outliving the card: a card decided just before the feed
+  // refetch removes it must not setState after unmount, and its post-success reload
+  // timer must be cleared.
+  const alive = useRef(true);
+  const editingRef = useRef(editing);
+  editingRef.current = editing;
+  const timers = useRef<number[]>([]);
+  useEffect(() => {
+    return () => {
+      alive.current = false;
+      timers.current.forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
+  // Reseed the edit buffer when the server draft for THIS proposal id changes in
+  // place (a refetch re-derived it), but never clobber an edit in progress.
+  const draftSig = JSON.stringify(proposal?.editableDraft ?? null);
+  useEffect(() => {
+    // Keyed on the serialized draft only: reseed when the server draft CONTENT
+    // changes (a refetch re-derived this same proposal id), not on every
+    // proposal-object identity change. proposal is read fresh from this closure,
+    // which is rebuilt whenever draftSig changes.
+    if (!editingRef.current) setValues(initialValues(proposal));
+  }, [draftSig]);
 
   const pillar = pillarFor(insight.insightType, proposal?.actionType);
   const conf = confInfo(insight.confidence);
   const renderer = proposal ? rendererFor(proposal.actionType) : null;
   const src = sourceChipFrom(insight.breadcrumb);
-  const scheduled = renderer?.approveVerb.toLowerCase().includes("schedule");
+  const resultVerb = renderer?.resultVerb ?? "Sent";
+  // Only actions that publish a non-empty editable surface can be edited; for the
+  // rest the backend fails EDIT closed, so the card is Approve-only.
+  const editable = !!(proposal?.editableSchema && proposal.editableSchema.length > 0);
+  const edited = useMemo(() => isEdited(proposal, values), [proposal, values]);
 
   function changeField(key: string, value: string) {
     setValues((v) => ({ ...v, [key]: value }));
-    setEdited(true);
   }
 
   async function decide(decision: "APPROVE" | "EDIT" | "REJECT") {
@@ -115,18 +162,20 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
     try {
       const editedPayload = decision === "EDIT" ? values : undefined;
       const result = await decideProposal({ id: proposal.id }, { decision, editedPayload });
+      if (!alive.current) return;
       setLedgerId(result.ledgerEntryId);
       if (decision === "REJECT") {
         setState("rejected");
-        window.setTimeout(onChanged, 400);
+        timers.current.push(window.setTimeout(onChanged, 400));
       } else {
         setState("sent");
-        window.setTimeout(onChanged, 1200);
+        timers.current.push(window.setTimeout(onChanged, 1200));
       }
     } catch (err) {
+      if (!alive.current) return;
       onError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -134,11 +183,13 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
     setBusy(true);
     try {
       await fn();
-      onChanged();
+      if (alive.current) onChanged();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+      if (alive.current) {
+        onError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+      }
     } finally {
-      setBusy(false);
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -154,7 +205,7 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
             <Icon name="check" size={17} />
           </div>
           <div className="txt" data-testid={proposal ? `proposal-result-${proposal.id}` : undefined}>
-            {scheduled ? "Scheduled" : "Sent"} and recorded in the action ledger.
+            {resultVerb} and recorded in the action ledger.
             <small data-testid={proposal ? `proposal-ledger-${proposal.id}` : undefined}>
               {edited ? "Your edit was captured. ConnectAI proposed a brain update. " : "Approved as drafted. "}
               {ledgerId ? `ledger ${ledgerId}` : "recorded in the action ledger"}
@@ -233,16 +284,18 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
             >
               Reject
             </button>
-            <button
-              className="btn btn-secondary"
-              disabled={busy}
-              data-testid={`proposal-edit-${proposal.id}`}
-              onClick={() => setEditing((value) => !value)}
-              type="button"
-            >
-              <Icon name="edit" size={14} />
-              {editing ? "Done" : "Edit"}
-            </button>
+            {editable ? (
+              <button
+                className="btn btn-secondary"
+                disabled={busy}
+                data-testid={`proposal-edit-${proposal.id}`}
+                onClick={() => setEditing((value) => !value)}
+                type="button"
+              >
+                <Icon name="edit" size={14} />
+                {editing ? "Done" : "Edit"}
+              </button>
+            ) : null}
             <button
               className="btn btn-primary"
               disabled={busy}

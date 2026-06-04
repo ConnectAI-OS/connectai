@@ -136,6 +136,151 @@ describe("InsightCard action axis", () => {
   });
 });
 
+describe("InsightCard renderer registry branches", () => {
+  it("renders a calendar UPDATE banner when the operation is UPDATE", () => {
+    const updateProposal: Proposal = {
+      ...calendarProposal,
+      id: "p_cal_upd",
+      editableDraft: { ...(calendarProposal.editableDraft as Record<string, unknown>), operation: "UPDATE" },
+    };
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={updateProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    expect(screen.getByTestId("evt-banner")).toHaveTextContent("Updates an existing event");
+  });
+
+  it("renders an enum control as a select and POSTs the chosen option on edit", async () => {
+    // The calendar renderer intentionally skips `operation` (the banner drives it,
+    // not a free edit), so the enum <select> control is exercised here via a
+    // generic-schema action that exposes a real editable enum field.
+    const user = userEvent.setup();
+    const enumProposal: Proposal = {
+      id: "p_enum",
+      actionType: "set_deal_stage",
+      insightId: "ins_1",
+      draftSummary: "A drafted action.",
+      editableDraft: { stage: "PROPOSAL" },
+      editableSchema: [{ key: "stage", label: "Stage", control: "enum", enumOptions: ["PROPOSAL", "WON", "LOST"] }],
+      createdAt: new Date().toISOString(),
+      state: "PENDING",
+    };
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={enumProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    await user.click(screen.getByTestId("proposal-edit-p_enum"));
+    const select = screen.getByTestId("draft-field-stage");
+    expect(select.tagName).toBe("SELECT");
+    await user.selectOptions(select, "WON");
+    await user.click(screen.getByTestId("proposal-approve-p_enum"));
+    await waitFor(() => expect(decideProposal).toHaveBeenCalledTimes(1));
+    const [, body] = decideProposal.mock.calls[0]!;
+    expect(body.decision).toBe("EDIT");
+    expect(body.editedPayload.stage).toBe("WON");
+  });
+
+  it("editing a datetime field POSTs a well-formed ISO scalar (not free text)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={calendarProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    await user.click(screen.getByTestId("proposal-edit-p_cal"));
+    const start = screen.getByTestId("draft-field-startTime") as HTMLInputElement;
+    expect(start.type).toBe("datetime-local");
+    // datetime-local takes a local "YYYY-MM-DDTHH:mm"; the card normalizes to ISO.
+    await user.clear(start);
+    await user.type(start, "2026-06-13T09:30");
+    await user.click(screen.getByTestId("proposal-approve-p_cal"));
+    await waitFor(() => expect(decideProposal).toHaveBeenCalledTimes(1));
+    const [, body] = decideProposal.mock.calls[0]!;
+    expect(body.decision).toBe("EDIT");
+    // A parseable ISO 8601 instant, not the raw input text.
+    expect(Number.isNaN(Date.parse(body.editedPayload.startTime))).toBe(false);
+    expect(body.editedPayload.startTime).toMatch(/\dT\d{2}:\d{2}/);
+  });
+
+  it("an unknown actionType falls back to a generic schema-driven body + the bare Approve verb", () => {
+    const unknownProposal: Proposal = {
+      id: "p_unknown",
+      actionType: "post_to_slack_channel",
+      insightId: "ins_1",
+      draftSummary: "A drafted action.",
+      editableDraft: { message: "Standup notes are up." },
+      editableSchema: [{ key: "message", label: "Message", control: "textarea" }],
+      createdAt: new Date().toISOString(),
+      state: "PENDING",
+    };
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={unknownProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    expect(screen.getByTestId("draft-field-message")).toHaveTextContent("Standup notes are up.");
+    expect(screen.getByTestId("proposal-approve-p_unknown")).toHaveTextContent("Approve");
+    expect(screen.getByTestId("proposal-approve-p_unknown")).not.toHaveTextContent("schedule");
+  });
+
+  it("a schemaless action renders the legacy display block and is Approve-only (no Edit, sends APPROVE)", async () => {
+    const user = userEvent.setup();
+    const legacyProposal: Proposal = {
+      id: "p_legacy",
+      actionType: "some_future_tool",
+      insightId: "ins_1",
+      draftSummary: "A drafted action with no editable schema yet.",
+      editableDraft: {},
+      editableSchema: null,
+      createdAt: new Date().toISOString(),
+      state: "PENDING",
+    };
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={legacyProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    expect(screen.getByTestId("draft-legacy")).toHaveTextContent("no editable schema yet");
+    // Approve-only: the Edit affordance is hidden when there is no editable surface.
+    expect(screen.queryByTestId("proposal-edit-p_legacy")).toBeNull();
+    await user.click(screen.getByTestId("proposal-approve-p_legacy"));
+    await waitFor(() => expect(decideProposal).toHaveBeenCalledTimes(1));
+    expect(decideProposal).toHaveBeenCalledWith({ id: "p_legacy" }, { decision: "APPROVE", editedPayload: undefined });
+  });
+});
+
+describe("InsightCard reject + error paths", () => {
+  it("Reject POSTs decideProposal(REJECT) with no edited payload", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={emailProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    await user.click(screen.getByTestId("proposal-reject-p_email"));
+    await waitFor(() => expect(decideProposal).toHaveBeenCalledTimes(1));
+    expect(decideProposal).toHaveBeenCalledWith({ id: "p_email" }, { decision: "REJECT", editedPayload: undefined });
+  });
+
+  it("surfaces onError when the decide call rejects", async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    decideProposal.mockRejectedValueOnce(new Error("network down"));
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={emailProposal} onChanged={vi.fn()} onError={onError} />,
+    );
+    await user.click(screen.getByTestId("proposal-approve-p_email"));
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+    expect(onError.mock.calls[0]![0]).toMatch(/went wrong/i);
+  });
+
+  it("reverting an edit back to the original draft sends APPROVE, not EDIT", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <InsightCard insight={insight()} proposal={emailProposal} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    await user.click(screen.getByTestId("proposal-edit-p_email"));
+    const subject = screen.getByTestId("draft-field-subject");
+    await user.type(subject, "X");
+    await user.clear(subject);
+    await user.type(subject, "Re: revised SOW"); // back to the original
+    await user.click(screen.getByTestId("proposal-approve-p_email"));
+    await waitFor(() => expect(decideProposal).toHaveBeenCalledTimes(1));
+    // edited is computed from a diff, so an edit reverted to the original is APPROVE.
+    expect(decideProposal.mock.calls[0]![1].decision).toBe("APPROVE");
+  });
+});
+
 describe("InsightCard source axis + privacy", () => {
   it("renders the derived takeaway + a Granola meeting chip, never raw transcript or addresses", () => {
     const { container } = renderWithProviders(

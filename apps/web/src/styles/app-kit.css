@@ -117,7 +117,6 @@
 .df { display: flex; flex-direction: column; gap: 4px; }
 .df-label { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: 0.09em; text-transform: uppercase; color: var(--fg-subtle); }
 .df-value { font-size: 13.5px; line-height: 1.5; color: var(--fg); white-space: pre-wrap; }
-.df-textarea ~ .df-value, .df-textarea .df-value { white-space: pre-wrap; }
 .df-input { font-family: var(--font-sans); font-size: 13.5px; line-height: 1.5; color: var(--fg); background: var(--panel); border: 1px solid var(--accent-ring); border-radius: var(--radius-sm); padding: 8px 10px; outline: none; width: 100%; box-sizing: border-box; transition: box-shadow var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease); }
 .df-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
 .df-textarea { resize: vertical; min-height: 96px; }

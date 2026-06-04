@@ -33,7 +33,7 @@ import { providerLabel } from "@/hooks/useFreshness";
 import type { Proposals } from "@/services/generated/api-types";
 
 type Proposal = Proposals["proposals"][number];
-export type EditableField = NonNullable<Proposal["editableSchema"]>[number];
+type EditableField = NonNullable<Proposal["editableSchema"]>[number];
 export type DraftValues = Record<string, unknown>;
 
 /** Props every draft-panel body receives. The card owns the edit state. */
@@ -50,6 +50,10 @@ export interface ActionRenderer {
   kicker: string;
   /** Approve button verb, e.g. "Approve and send". */
   approveVerb: string;
+  /** The past-tense result word for the recorded state ("Sent", "Scheduled",
+   *  "Done"). A structured field so the success copy is not reverse-engineered
+   *  from the display verb. */
+  resultVerb: string;
   /** The right-column draft body. */
   DraftBody: (props: DraftBodyProps) => React.ReactElement;
 }
@@ -60,7 +64,13 @@ export interface ActionRenderer {
 // ---------------------------------------------------------------------------
 
 function strVal(value: unknown): string {
-  return typeof value === "string" ? value : value == null ? "" : String(value);
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  // Every editable field is a derived scalar per the backend contract; an object
+  // here would be a contract violation, so render empty rather than the useless
+  // "[object Object]".
+  if (typeof value === "object") return "";
+  return String(value);
 }
 
 function formatDateTime(value: string): string {
@@ -73,6 +83,27 @@ function formatDateTime(value: string): string {
     hour: "numeric",
     minute: "2-digit",
   });
+}
+
+// Convert a parseable datetime to the value a <input type="datetime-local">
+// expects ("YYYY-MM-DDTHH:mm", in local time). Returns "" when unparseable so the
+// control degrades to empty rather than showing "Invalid Date".
+function toLocalInput(value: string): string {
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return "";
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+// Convert a datetime-local input value (local time) back to a UTC ISO string, so
+// an edited start/end time is always a well-formed scalar (not free text). An
+// empty/invalid input passes through as "" rather than emitting "Invalid Date".
+function fromLocalInput(value: string): string {
+  if (!value) return "";
+  const ms = Date.parse(value);
+  if (Number.isNaN(ms)) return "";
+  return new Date(ms).toISOString();
 }
 
 function FieldControl({
@@ -125,6 +156,17 @@ function FieldControl({
           data-testid={testid}
           onChange={(e) => onChange(e.target.value)}
         />
+      ) : field.control === "datetime" ? (
+        // A datetime picker (not free text), so an edited time is always a
+        // well-formed scalar. Untouched values never fire onChange, so the
+        // original ISO string round-trips unchanged.
+        <input
+          className="df-input"
+          type="datetime-local"
+          value={toLocalInput(value)}
+          data-testid={testid}
+          onChange={(e) => onChange(fromLocalInput(e.target.value))}
+        />
       ) : (
         <input
           className="df-input"
@@ -164,18 +206,16 @@ function SchemaFields({
 }
 
 /**
- * The legacy single derived-summary block (the kit's contentEditable region).
- * Used when an action declares no editable schema, so the card still renders.
+ * The legacy single derived-summary block. Used when an action declares no
+ * editable schema. It is DISPLAY ONLY (Approve-only): without a declared
+ * editableDraft surface the backend fails an EDIT closed (EDIT_NOT_SUPPORTED, the
+ * #82 guard), so there is no field to edit and no key to guess. The card hides the
+ * Edit affordance for such actions (InsightCard `editable`), so editing never
+ * routes through here.
  */
-function LegacyDraftBody({ proposal, editing, onChange }: DraftBodyProps) {
+function LegacyDraftBody({ proposal }: DraftBodyProps) {
   return (
-    <div
-      className={`editable${editing ? " editing" : ""}`}
-      contentEditable={editing}
-      suppressContentEditableWarning
-      data-testid="draft-legacy"
-      onInput={(e) => onChange("body", e.currentTarget.textContent ?? "")}
-    >
+    <div className="editable" data-testid="draft-legacy">
       {proposal.draftSummary}
     </div>
   );
@@ -199,19 +239,19 @@ function GenericDraftBody(props: DraftBodyProps) {
 const EMAIL_RENDERER: ActionRenderer = {
   kicker: "I'd send this in your voice",
   approveVerb: "Approve and send",
-  DraftBody: (props) => {
-    const schema = schemaOf(props.proposal);
-    if (!schema) return <LegacyDraftBody {...props} />;
-    return <SchemaFields {...props} schema={schema} />;
-  },
+  resultVerb: "Sent",
+  // The email body is purely schema-driven, so it IS the generic body (no bespoke
+  // rendering beyond the kicker/verbs).
+  DraftBody: GenericDraftBody,
 };
 
 const CALENDAR_RENDERER: ActionRenderer = {
   kicker: "I'd put this on your calendar",
   approveVerb: "Approve and schedule",
+  resultVerb: "Scheduled",
   DraftBody: (props) => {
     const schema = schemaOf(props.proposal);
-    if (!schema) return <LegacyDraftBody {...props} />;
+    if (!schema || schema.length === 0) return <LegacyDraftBody {...props} />;
     const operation = strVal(props.values["operation"]) || "CREATE";
     return (
       <>
@@ -234,6 +274,7 @@ const REGISTRY: Record<string, ActionRenderer> = {
 const FALLBACK_RENDERER: ActionRenderer = {
   kicker: "I'd do this in your voice",
   approveVerb: "Approve",
+  resultVerb: "Done",
   DraftBody: GenericDraftBody,
 };
 
@@ -255,7 +296,7 @@ const PROVIDER_UNIT: Record<string, { unit: string; icon: IconName }> = {
   NOTION: { unit: "doc", icon: "file" },
 };
 
-export interface SourceChip {
+interface SourceChip {
   label: string;
   unit: string;
   icon: IconName;
