@@ -40,6 +40,15 @@ import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
 import { registerBillingWebhook } from "./routes/billing/webhook.js";
+import { redactRequestUrlForLogging } from "./logging/redact-request-url.js";
+
+type LoggedRequest = {
+  method?: string;
+  url?: string;
+  hostname?: string;
+  remoteAddress?: string;
+  remotePort?: number;
+};
 
 // Boot-time fail-fast for the dev-only connector-stub backdoor env var. The
 // dev-stub act port (COBRAIN_DEV_STUB_ACT) is gated fail-closed on isNonProdEnv()
@@ -69,7 +78,21 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // a dev environment is a misconfiguration we refuse to run with.
   assertNoBackdoorEnvInProd();
 
-  const app = Fastify({ logger: true });
+  const app = Fastify({
+    logger: {
+      serializers: {
+        req(request: LoggedRequest) {
+          return {
+            method: request.method,
+            url: redactRequestUrlForLogging(request.url),
+            host: request.hostname,
+            remoteAddress: request.remoteAddress,
+            remotePort: request.remotePort,
+          };
+        },
+      },
+    },
+  });
 
   // M2 register wiring (doc option (a), documented in
   // application/services/query/tools/index.ts): register the 2 write ACTIONS

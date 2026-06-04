@@ -319,6 +319,50 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     expect(brain?.status).toBe("READY");
   });
 
+  it("preflights HubSpot ConnectorType before token exchange or READY provider writes", async () => {
+    const connectionsModule = await import("@connectai/connections");
+    const exchangeHubSpotCode = vi.mocked(connectionsModule.exchangeHubSpotCode);
+    exchangeHubSpotCode.mockClear();
+
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = connectionsModule;
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections/hubspot",
+        provider: "hubspot",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/oauth/hubspot/callback?code=hubspot-auth-code-mock&state=${encodeURIComponent(state)}`,
+      headers: {
+        authorization: `Bearer token:${SUBJECT}`,
+        cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+      },
+    });
+
+    expect(res.statusCode).toBe(302);
+    const redirectUrl = new URL(res.headers["location"] as string);
+    expect(redirectUrl.pathname).toBe("/connections/hubspot");
+    expect(redirectUrl.searchParams.get("oauth")).toBe("error");
+    expect(redirectUrl.searchParams.get("reason")).toBe("CONNECTOR_TYPE_MISSING");
+    expect(exchangeHubSpotCode).not.toHaveBeenCalled();
+
+    await expect(
+      prisma.providerConnection.findFirst({ where: { workspaceId, provider: "HUBSPOT" } }),
+    ).resolves.toBeNull();
+    await expect(
+      prisma.providerAccount.findFirst({ where: { workspaceId, provider: "HUBSPOT" } }),
+    ).resolves.toBeNull();
+    await expect(
+      prisma.credential.findFirst({
+        where: { workspaceId, label: `hubspot:${MOCK_HUBSPOT_HUB_ID}` },
+      }),
+    ).resolves.toBeNull();
+  });
+
   it("creates a syncable brain Connection for a fresh HubSpot OAuth connect", async () => {
     const hubspotConnector = await prisma.connectorType.upsert({
       where: { key: "hubspot" },

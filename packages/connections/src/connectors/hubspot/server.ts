@@ -84,7 +84,7 @@ export async function buildHubSpotConnector(args: {
   } catch (cause) {
     return err({
       code: "PROVIDER_CREDENTIAL_UNREADABLE",
-      message: cause instanceof Error ? cause.message : "Could not read HubSpot credential.",
+      message: "Could not read HubSpot credential.",
       statusHint: 500,
     });
   }

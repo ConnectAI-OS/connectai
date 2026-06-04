@@ -30,6 +30,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type {
   PrismaClient,
+  Prisma,
   ExternalProvider,
   ProviderAccountKind,
 } from "@connectai/database";
@@ -46,7 +47,7 @@ import {
   verifyOAuthState,
   type OAuthProvider,
 } from "@connectai/connections";
-import { ok, type AppResult } from "@connectai/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import { writeSecret } from "@connectai/vault";
 import { STATUS } from "../../../constants.js";
 import { publicBase, webBase } from "../request-origin.js";
@@ -59,6 +60,7 @@ type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string };
 
 type CallbackStatus = "success" | "error" | "state_mismatch" | "unsupported";
+type OAuthDbClient = PrismaClient | Prisma.TransactionClient;
 
 // Map an OAuth provider key to its ExternalProvider enum + ProviderAccountKind + display shape.
 function providerShape(
@@ -105,30 +107,45 @@ type OAuthGrant = {
   scopes: string[];
 };
 
-async function ensureBrainConnectionReady(args: {
-  prisma: PrismaClient;
-  workspaceId: string;
+function brainConnectorKeyForOAuthProvider(provider: OAuthProvider): string {
+  switch (provider) {
+    case "google-calendar":
+      return "google_calendar";
+    case "gmail":
+    case "slack":
+    case "notion":
+    case "hubspot":
+      return provider;
+  }
+}
+
+async function resolveBrainConnectorType(args: {
+  prisma: OAuthDbClient;
   connectorKey: string;
-}): Promise<AppResult<{ connectorTypeId: string }>> {
+}): Promise<AppResult<{ id: string; key: string }>> {
   const connectorType = await args.prisma.connectorType.findUnique({
     where: { key: args.connectorKey },
     select: { id: true },
   });
   if (!connectorType) {
-    return {
-      ok: false,
-      error: {
-        code: "CONNECTOR_TYPE_MISSING",
-        message: `Connector type '${args.connectorKey}' is not seeded.`,
-        statusHint: 500,
-      },
-    };
+    return err({
+      code: "CONNECTOR_TYPE_MISSING",
+      message: `Connector type '${args.connectorKey}' is not seeded.`,
+      statusHint: 500,
+    });
   }
+  return ok({ id: connectorType.id, key: args.connectorKey });
+}
 
+async function ensureBrainConnectionReady(args: {
+  prisma: OAuthDbClient;
+  workspaceId: string;
+  connectorTypeId: string;
+}): Promise<void> {
   const updated = await args.prisma.connection.updateMany({
     where: {
       workspaceId: args.workspaceId,
-      connectorTypeId: connectorType.id,
+      connectorTypeId: args.connectorTypeId,
     },
     data: { status: "READY" },
   });
@@ -137,15 +154,13 @@ async function ensureBrainConnectionReady(args: {
     await args.prisma.connection.create({
       data: {
         workspaceId: args.workspaceId,
-        connectorTypeId: connectorType.id,
+        connectorTypeId: args.connectorTypeId,
         status: "READY",
         config: {},
       },
       select: { id: true },
     });
   }
-
-  return ok({ connectorTypeId: connectorType.id });
 }
 
 async function resolveGrant(
@@ -319,6 +334,16 @@ export function registerOAuthCallbackRoute(
 
       const returnTo = safeReturnTo(decoded.returnTo);
       const redirectUri = `${apiBase}/oauth/${provider}/callback`;
+      const connectorKey = brainConnectorKeyForOAuthProvider(provider);
+      const connectorType = await resolveBrainConnectorType({ prisma, connectorKey });
+      if (!connectorType.ok) {
+        request.log.error(
+          { provider, connectorKey, code: connectorType.error.code },
+          "oauth.callback connector type preflight failed",
+        );
+        clearStateCookie(reply);
+        return redirectWithStatus(reply, redirectBase, returnTo, "error", connectorType.error.code);
+      }
 
       const grantResult = await resolveGrant(provider, code, redirectUri);
       if (!grantResult.ok) {
@@ -343,7 +368,15 @@ export function registerOAuthCallbackRoute(
         accountUrl: grant.accountUrl,
         displayName: grant.displayName,
       };
-      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
+      const providerConnectorKey = brainConnectorKeyForProvider(shape.externalProvider);
+      if (providerConnectorKey !== connectorKey) {
+        request.log.error(
+          { provider, connectorKey, providerConnectorKey },
+          "oauth.callback connector key mismatch",
+        );
+        clearStateCookie(reply);
+        return redirectWithStatus(reply, redirectBase, returnTo, "error", "connector_key_mismatch");
+      }
 
       // Stable credential key (NOT a label): workspace + provider + mailbox. Reconnect re-targets the
       // same row (no UNIQUE collision, no extractEmailFromLabel coupling).
@@ -410,106 +443,111 @@ export function registerOAuthCallbackRoute(
         );
       }
 
-      // Upsert ProviderConnection(READY) on (workspaceId, provider).
-      const connection = await prisma.providerConnection.upsert({
-        where: {
-          workspaceId_provider: {
+      try {
+        await prisma.$transaction(async (tx) => {
+          // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must clear the
+          // staleness flag immediately. Freshness reads the BRAIN Connection's status (joined to
+          // this OAuth side by (workspaceId, provider) -> ConnectorType.key), so set the matching
+          // brain Connection READY here too. If this is a fresh OAuth connect and no brain
+          // Connection exists yet, create it so the generic loop sync tick can discover and ingest
+          // the source.
+          //
+          // M8-5 / M8-2: resolve by the BRAIN ConnectorType.key ("gmail" / "google_calendar",
+          // underscore for calendar), not the OAuth provider slug. brainConnectorKeyForProvider is
+          // the single mapping point.
+          await ensureBrainConnectionReady({
+            prisma: tx,
             workspaceId: auth.workspaceId,
-            provider: shape.externalProvider,
-          },
-        },
-        create: {
-          workspaceId: auth.workspaceId,
-          provider: shape.externalProvider,
-          status: "READY",
-          accountLabel: shape.displayName,
-          accountUrl: shape.accountUrl,
-          credentialId,
-          metadata: { source: "oauth" },
-        },
-        update: {
-          status: "READY",
-          accountLabel: shape.displayName,
-          accountUrl: shape.accountUrl,
-          credentialId,
-          metadata: { source: "oauth" },
-        },
-        select: { id: true },
-      });
+            connectorTypeId: connectorType.data.id,
+          });
 
-      // Upsert ProviderAccount(READY) on (connectionId, kind, externalAccountId).
-      //
-      // os-0: do NOT call prisma.providerAccount.upsert keyed on
-      // `connectionId_kind_externalAccountId` here. That composite-unique carries NO workspaceId,
-      // so under the F1 auth-hook ALS context the tenancy backstop (isScopedToWorkspace) sees a
-      // where that does not guarantee `workspaceId === ctx` and throws `Tenancy violation` AFTER
-      // the vault secret is already written, orphaning `cred_<id>`. Instead split into a
-      // workspace-scoped findFirst (where carries workspaceId -> passes the backstop) followed by
-      // an update-by-id (the row id is workspace-safe, the composite-unique `id_workspaceId`
-      // guarantees scope) or a create (create asserts `data.workspaceId === ctx`).
-      const existingAccount = await prisma.providerAccount.findFirst({
-        where: {
-          workspaceId: auth.workspaceId,
-          connectionId: connection.id,
-          kind: shape.kind,
-          externalAccountId: emailAddress,
-        },
-        select: { id: true },
-      });
-      if (existingAccount) {
-        await prisma.providerAccount.update({
-          where: { id_workspaceId: { id: existingAccount.id, workspaceId: auth.workspaceId } },
-          data: {
-            credentialId,
-            status: "READY",
-            displayName: shape.displayName,
-            accountUrl: shape.accountUrl,
-            metadata: { source: "oauth", scopes },
-            lastError: null,
-          },
-          select: { id: true },
-        });
-      } else {
-        await prisma.providerAccount.create({
-          data: {
-            workspaceId: auth.workspaceId,
-            connectionId: connection.id,
-            credentialId,
-            provider: shape.externalProvider,
-            kind: shape.kind,
-            status: "READY",
-            externalAccountId: emailAddress,
-            displayName: shape.displayName,
-            accountUrl: shape.accountUrl,
-            metadata: { source: "oauth", scopes },
-            lastError: null,
-          },
-          select: { id: true },
-        });
-      }
+          // Upsert ProviderConnection(READY) on (workspaceId, provider).
+          const connection = await tx.providerConnection.upsert({
+            where: {
+              workspaceId_provider: {
+                workspaceId: auth.workspaceId,
+                provider: shape.externalProvider,
+              },
+            },
+            create: {
+              workspaceId: auth.workspaceId,
+              provider: shape.externalProvider,
+              status: "READY",
+              accountLabel: shape.displayName,
+              accountUrl: shape.accountUrl,
+              credentialId,
+              metadata: { source: "oauth" },
+            },
+            update: {
+              status: "READY",
+              accountLabel: shape.displayName,
+              accountUrl: shape.accountUrl,
+              credentialId,
+              metadata: { source: "oauth" },
+            },
+            select: { id: true },
+          });
 
-      // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must clear the
-      // staleness flag immediately. Freshness reads the BRAIN Connection's status (joined to this
-      // OAuth side by (workspaceId, provider) -> ConnectorType.key), so set the matching brain
-      // Connection READY here too. If this is a fresh OAuth connect and no brain Connection exists
-      // yet, create it so the generic loop sync tick can discover and ingest the source.
-      //
-      // M8-5 / M8-2: resolve by the BRAIN ConnectorType.key ("gmail" / "google_calendar",
-      // underscore for calendar), not the OAuth provider slug. brainConnectorKeyForProvider is the
-      // single mapping point.
-      const brainConnection = await ensureBrainConnectionReady({
-        prisma,
-        workspaceId: auth.workspaceId,
-        connectorKey,
-      });
-      if (!brainConnection.ok) {
+          // Upsert ProviderAccount(READY) on (connectionId, kind, externalAccountId).
+          //
+          // os-0: do NOT call prisma.providerAccount.upsert keyed on
+          // `connectionId_kind_externalAccountId` here. That composite-unique carries NO
+          // workspaceId, so under the F1 auth-hook ALS context the tenancy backstop
+          // (isScopedToWorkspace) sees a where that does not guarantee `workspaceId === ctx` and
+          // throws `Tenancy violation` AFTER the vault secret is already written, orphaning
+          // `cred_<id>`. Instead split into a workspace-scoped findFirst (where carries workspaceId
+          // -> passes the backstop) followed by an update-by-id (the row id is workspace-safe, the
+          // composite-unique `id_workspaceId` guarantees scope) or a create (create asserts
+          // `data.workspaceId === ctx`).
+          const existingAccount = await tx.providerAccount.findFirst({
+            where: {
+              workspaceId: auth.workspaceId,
+              connectionId: connection.id,
+              kind: shape.kind,
+              externalAccountId: emailAddress,
+            },
+            select: { id: true },
+          });
+          if (existingAccount) {
+            await tx.providerAccount.update({
+              where: { id_workspaceId: { id: existingAccount.id, workspaceId: auth.workspaceId } },
+              data: {
+                credentialId,
+                status: "READY",
+                displayName: shape.displayName,
+                accountUrl: shape.accountUrl,
+                metadata: { source: "oauth", scopes },
+                lastError: null,
+              },
+              select: { id: true },
+            });
+          } else {
+            await tx.providerAccount.create({
+              data: {
+                workspaceId: auth.workspaceId,
+                connectionId: connection.id,
+                credentialId,
+                provider: shape.externalProvider,
+                kind: shape.kind,
+                status: "READY",
+                externalAccountId: emailAddress,
+                displayName: shape.displayName,
+                accountUrl: shape.accountUrl,
+                metadata: { source: "oauth", scopes },
+                lastError: null,
+              },
+              select: { id: true },
+            });
+          }
+        });
+      } catch (cause) {
         request.log.error(
           {
             provider,
             connectorKey,
-            code: brainConnection.error.code,
+            message: cause instanceof Error ? cause.message : String(cause),
           },
-          "oauth.callback brain connection materialization failed",
+          "oauth.callback connection row write failed",
         );
         clearStateCookie(reply);
         return redirectWithStatus(
@@ -517,7 +555,7 @@ export function registerOAuthCallbackRoute(
           redirectBase,
           returnTo,
           "error",
-          brainConnection.error.code,
+          "connection_write_failed",
         );
       }
 
