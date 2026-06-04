@@ -12,7 +12,7 @@
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "zoom";
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
@@ -51,6 +51,12 @@ const GOOGLE_CALENDAR_SCOPES = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
+
+const ZOOM_SCOPES = [
+  "user:read:user",
+  "cloud_recording:read:list_user_recordings",
+  "cloud_recording:read:meeting_transcript",
 ] as const;
 
 export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
@@ -130,6 +136,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
     // Notion authorize requires response_type=code and owner=user.
     authorizationParams: { response_type: "code", owner: "user" },
+  },
+  zoom: {
+    provider: "zoom",
+    authorizationUrl: "https://zoom.us/oauth/authorize",
+    tokenUrl: "https://zoom.us/oauth/token",
+    profileUrl: "https://api.zoom.us/v2/users/me",
+    // Zoom connector is read-only. The config shape requires this field, but no send endpoint is used.
+    sendUrl: "https://api.zoom.us/v2/users/me",
+    scopes: [...ZOOM_SCOPES],
+    clientIdEnv: "ZOOM_CLIENT_ID",
+    clientSecretEnv: "ZOOM_CLIENT_SECRET",
+    authorizationUrlEnv: "ZOOM_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "ZOOM_OAUTH_TOKEN_URL",
+    profileUrlEnv: "ZOOM_PROFILE_URL",
   },
 };
 

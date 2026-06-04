@@ -56,7 +56,7 @@ import {
   runWithWorkspace,
 } from "@connectai/database";
 import { readSecret, deleteSecret } from "@connectai/vault";
-import { revokeGoogleToken } from "@connectai/connections";
+import { revokeGoogleToken, revokeZoomToken } from "@connectai/connections";
 
 export interface DisconnectResult {
   readonly provider: ExternalProvider;
@@ -123,21 +123,28 @@ export async function disconnectProvider(
   if (pc.credentialId) credentialIds.add(pc.credentialId);
   for (const a of accounts) if (a.credentialId) credentialIds.add(a.credentialId);
 
-  // Best-effort revoke at Google BEFORE dropping the vault secret (we need the
+  // Best-effort provider revoke BEFORE dropping the vault secret (we need the
   // refresh token, which lives in the vault). Read transiently, never log it.
   let tokenRevoked = false;
   for (const credId of credentialIds) {
     let refreshToken = "";
+    let secretProvider = "";
     try {
       const raw = await readSecret(`cred_${credId}`);
-      const parsed = JSON.parse(raw) as { refreshToken?: unknown };
+      const parsed = JSON.parse(raw) as { provider?: unknown; refreshToken?: unknown };
       if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
+      if (typeof parsed.provider === "string") secretProvider = parsed.provider;
     } catch {
       // No secret / unreadable: nothing to revoke for this credential. The
       // mandatory drop below still runs.
     }
     if (refreshToken) {
-      const revoked = await revokeGoogleToken({ token: refreshToken });
+      const revoked =
+        secretProvider === "zoom"
+          ? await revokeZoomToken({ token: refreshToken })
+          : provider === "GMAIL" || provider === "GOOGLE_CALENDAR"
+            ? await revokeGoogleToken({ token: refreshToken })
+            : ok({ acknowledged: false, httpStatus: 0 });
       if (revoked.ok) {
         tokenRevoked = tokenRevoked || revoked.data.acknowledged;
       } else {

@@ -260,6 +260,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "slack";
     case "NOTION":
       return "notion";
+    case "ZOOM":
+      return "zoom";
     case "GMAIL":
     default:
       return "gmail";
@@ -281,6 +283,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "slack";
     case "NOTION":
       return "notion";
+    case "ZOOM":
+      return "zoom";
     case "GMAIL":
     default:
       return "gmail";

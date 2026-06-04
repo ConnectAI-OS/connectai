@@ -17,6 +17,7 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildZoomConnector } from "./zoom/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 
@@ -91,6 +92,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "ZOOM": {
+      const built = await buildZoomConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "zoom", readKind: "meeting.transcript", connector: built.data.zoom });
     }
     default:
       return err({

@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeZoomCode,
 } from "../src/oauth/token-exchange.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
@@ -19,6 +20,8 @@ const prev = {
   slackSecret: process.env["SLACK_CLIENT_SECRET"],
   notionId: process.env["NOTION_CLIENT_ID"],
   notionSecret: process.env["NOTION_CLIENT_SECRET"],
+  zoomId: process.env["ZOOM_CLIENT_ID"],
+  zoomSecret: process.env["ZOOM_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -26,6 +29,8 @@ beforeEach(() => {
   process.env["SLACK_CLIENT_SECRET"] = "slack-secret";
   process.env["NOTION_CLIENT_ID"] = "notion-id";
   process.env["NOTION_CLIENT_SECRET"] = "notion-secret";
+  process.env["ZOOM_CLIENT_ID"] = "zoom-id";
+  process.env["ZOOM_CLIENT_SECRET"] = "zoom-secret";
 });
 
 afterEach(() => {
@@ -37,6 +42,8 @@ afterEach(() => {
   restore("SLACK_CLIENT_SECRET", prev.slackSecret);
   restore("NOTION_CLIENT_ID", prev.notionId);
   restore("NOTION_CLIENT_SECRET", prev.notionSecret);
+  restore("ZOOM_CLIENT_ID", prev.zoomId);
+  restore("ZOOM_CLIENT_SECRET", prev.zoomSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -101,5 +108,49 @@ describe("exchangeNotionCode", () => {
       jsonResponse({ error: "invalid_grant" }, 400)) as unknown as typeof fetch;
     const r = await exchangeNotionCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("exchangeZoomCode", () => {
+  it("returns refresh token, user id, account id, and scopes from Zoom OAuth plus /users/me", async () => {
+    const requests: string[] = [];
+    const fetcher = (async (url: string, init: { headers?: Record<string, string> }) => {
+      requests.push(url);
+      if (url === "https://zoom.us/oauth/token") {
+        expect(init.headers?.["authorization"]).toBe(
+          `Basic ${Buffer.from("zoom-id:zoom-secret").toString("base64")}`,
+        );
+        return jsonResponse({
+          access_token: "zoom-access",
+          refresh_token: "zoom-refresh",
+          expires_in: 3600,
+          scope:
+            "user:read:user cloud_recording:read:list_user_recordings cloud_recording:read:meeting_transcript",
+        });
+      }
+      if (url === "https://api.zoom.us/v2/users/me") {
+        expect(init.headers?.["authorization"]).toBe("Bearer zoom-access");
+        return jsonResponse({
+          id: "zoom-user-1",
+          account_id: "zoom-account-1",
+          email: "owner@example.invalid",
+        });
+      }
+      return jsonResponse({ error: "unexpected" }, 500);
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeZoomCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.refreshToken).toBe("zoom-refresh");
+      expect(r.data.userId).toBe("zoom-user-1");
+      expect(r.data.accountId).toBe("zoom-account-1");
+      expect("emailAddress" in r.data).toBe(false);
+      expect(r.data.scopes).toContain("cloud_recording:read:meeting_transcript");
+    }
+    expect(requests).toEqual([
+      "https://zoom.us/oauth/token",
+      "https://api.zoom.us/v2/users/me",
+    ]);
   });
 });

@@ -22,17 +22,18 @@ export {
 } from "./state.js";
 export type { OAuthStatePayload } from "./state.js";
 
-export { exchangeGoogleCode, exchangeSlackCode, exchangeNotionCode } from "./token-exchange.js";
+export { exchangeGoogleCode, exchangeSlackCode, exchangeNotionCode, exchangeZoomCode } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
   SlackTokenExchangeResult,
   NotionTokenExchangeResult,
+  ZoomTokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshZoomAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, ZoomAccessTokenRefresh } from "./refresh.js";
 
-export { revokeGoogleToken } from "./revoke.js";
+export { revokeGoogleToken, revokeZoomToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";
 
 export { buildRfc822Message, sendGmailMessage } from "./transport.js";

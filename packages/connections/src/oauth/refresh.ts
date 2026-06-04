@@ -27,6 +27,13 @@ export type GoogleAccessTokenRefresh = {
   expiresAt: string;
 };
 
+export type ZoomAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken?: string;
+  /** ISO timestamp when the access token expires. */
+  expiresAt: string;
+};
+
 export async function refreshGoogleAccessToken({
   provider = "gmail",
   refreshToken,
@@ -100,5 +107,88 @@ export async function refreshGoogleAccessToken({
     expiresAt: new Date(
       Date.now() + (parsed.expires_in ?? 3600) * 1_000,
     ).toISOString(),
+  });
+}
+
+const ZoomRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export async function refreshZoomAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<ZoomAccessTokenRefresh>> {
+  const config = getOAuthConfig("zoom");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for zoom",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "ZOOM_CLIENT_ID / ZOOM_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+  const basic = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64");
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Zoom token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof ZoomRefreshResponseSchema>;
+  try {
+    parsed = ZoomRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed Zoom refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt: new Date(Date.now() + (parsed.expires_in ?? 3600) * 1_000).toISOString(),
   });
 }

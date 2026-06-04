@@ -76,7 +76,7 @@ export async function defaultQueryEmbedder(
 }
 
 /** The four ingest source types (matches the `semantic_search` tool schema). */
-export type RetrievalSourceType = "GMAIL" | "CALENDAR" | "SLACK" | "GRANOLA";
+export type RetrievalSourceType = "GMAIL" | "CALENDAR" | "SLACK" | "GRANOLA" | "ZOOM";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */
