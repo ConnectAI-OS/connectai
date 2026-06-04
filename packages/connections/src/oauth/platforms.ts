@@ -8,11 +8,11 @@
 //   - The Stafr `CredentialType` import coupling is dropped; the route layer decides the credential
 //     type (GMAIL_OAUTH) from the provider, not this registry.
 //
-// Provider key type is 'gmail' | 'google-calendar'.
+// Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly'.
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "calendly";
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
@@ -22,6 +22,8 @@ const SLACK_SCOPES = [
   "groups:history",
   "users:read",
 ] as const;
+
+const CALENDLY_SCOPES = ["scheduled_events:read", "users:read"] as const;
 
 export type OAuthProviderConfig = {
   provider: OAuthProvider;
@@ -130,6 +132,23 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
     // Notion authorize requires response_type=code and owner=user.
     authorizationParams: { response_type: "code", owner: "user" },
+  },
+  calendly: {
+    provider: "calendly",
+    authorizationUrl: "https://auth.calendly.com/oauth/authorize",
+    tokenUrl: "https://auth.calendly.com/oauth/token",
+    // Reference only: token exchange resolves the connected user via /users/me.
+    profileUrl: "https://api.calendly.com/users/me",
+    // Calendly is read-only in this connector. There is no send endpoint; keep the scheduled-events
+    // endpoint here for config shape completeness.
+    sendUrl: "https://api.calendly.com/scheduled_events",
+    scopes: [...CALENDLY_SCOPES],
+    clientIdEnv: "CALENDLY_CLIENT_ID",
+    clientSecretEnv: "CALENDLY_CLIENT_SECRET",
+    authorizationUrlEnv: "CALENDLY_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "CALENDLY_OAUTH_TOKEN_URL",
+    profileUrlEnv: "CALENDLY_PROFILE_URL",
+    authorizationParams: { response_type: "code" },
   },
 };
 

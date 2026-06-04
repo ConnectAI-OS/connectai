@@ -125,24 +125,28 @@ export async function disconnectProvider(
 
   // Best-effort revoke at Google BEFORE dropping the vault secret (we need the
   // refresh token, which lives in the vault). Read transiently, never log it.
+  // Non-Google providers can also carry refreshToken fields; do not send those to
+  // Google's revoke endpoint.
   let tokenRevoked = false;
-  for (const credId of credentialIds) {
-    let refreshToken = "";
-    try {
-      const raw = await readSecret(`cred_${credId}`);
-      const parsed = JSON.parse(raw) as { refreshToken?: unknown };
-      if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
-    } catch {
-      // No secret / unreadable: nothing to revoke for this credential. The
-      // mandatory drop below still runs.
-    }
-    if (refreshToken) {
-      const revoked = await revokeGoogleToken({ token: refreshToken });
-      if (revoked.ok) {
-        tokenRevoked = tokenRevoked || revoked.data.acknowledged;
-      } else {
-        // Degrade honestly: log a soft warning (code + status only) and proceed.
-        onWarn(`disconnect: best-effort token revoke failed for ${provider} (${revoked.error.code})`);
+  if (provider === "GMAIL" || provider === "GOOGLE_CALENDAR") {
+    for (const credId of credentialIds) {
+      let refreshToken = "";
+      try {
+        const raw = await readSecret(`cred_${credId}`);
+        const parsed = JSON.parse(raw) as { refreshToken?: unknown };
+        if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
+      } catch {
+        // No secret / unreadable: nothing to revoke for this credential. The
+        // mandatory drop below still runs.
+      }
+      if (refreshToken) {
+        const revoked = await revokeGoogleToken({ token: refreshToken });
+        if (revoked.ok) {
+          tokenRevoked = tokenRevoked || revoked.data.acknowledged;
+        } else {
+          // Degrade honestly: log a soft warning (code + status only) and proceed.
+          onWarn(`disconnect: best-effort token revoke failed for ${provider} (${revoked.error.code})`);
+        }
       }
     }
   }

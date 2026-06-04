@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeCalendlyCode,
 } from "../src/oauth/token-exchange.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
@@ -19,6 +20,8 @@ const prev = {
   slackSecret: process.env["SLACK_CLIENT_SECRET"],
   notionId: process.env["NOTION_CLIENT_ID"],
   notionSecret: process.env["NOTION_CLIENT_SECRET"],
+  calendlyId: process.env["CALENDLY_CLIENT_ID"],
+  calendlySecret: process.env["CALENDLY_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -26,6 +29,8 @@ beforeEach(() => {
   process.env["SLACK_CLIENT_SECRET"] = "slack-secret";
   process.env["NOTION_CLIENT_ID"] = "notion-id";
   process.env["NOTION_CLIENT_SECRET"] = "notion-secret";
+  process.env["CALENDLY_CLIENT_ID"] = "calendly-id";
+  process.env["CALENDLY_CLIENT_SECRET"] = "calendly-secret";
 });
 
 afterEach(() => {
@@ -37,6 +42,8 @@ afterEach(() => {
   restore("SLACK_CLIENT_SECRET", prev.slackSecret);
   restore("NOTION_CLIENT_ID", prev.notionId);
   restore("NOTION_CLIENT_SECRET", prev.notionSecret);
+  restore("CALENDLY_CLIENT_ID", prev.calendlyId);
+  restore("CALENDLY_CLIENT_SECRET", prev.calendlySecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -101,5 +108,75 @@ describe("exchangeNotionCode", () => {
       jsonResponse({ error: "invalid_grant" }, 400)) as unknown as typeof fetch;
     const r = await exchangeNotionCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("exchangeCalendlyCode", () => {
+  it("returns the OAuth token, current user URI, organization URI, and scopes", async () => {
+    const calls: Array<{ url: URL; auth: string | null; body: string }> = [];
+    const fetcher = (async (url: string, init: RequestInit = {}) => {
+      const parsed = new URL(url);
+      const headers = init.headers as Record<string, string> | undefined;
+      calls.push({
+        url: parsed,
+        auth: headers?.authorization ?? null,
+        body: init.body instanceof URLSearchParams ? init.body.toString() : String(init.body ?? ""),
+      });
+      if (parsed.pathname === "/oauth/token") {
+        return jsonResponse({
+          access_token: "cal-access",
+          refresh_token: "cal-refresh",
+          expires_in: 7200,
+          scope: "scheduled_events:read users:read",
+          token_type: "Bearer",
+          owner: "https://api.calendly.com/users/user-from-token",
+          organization: "https://api.calendly.com/organizations/org-from-token",
+        });
+      }
+      if (parsed.pathname === "/users/me") {
+        expect(headers?.authorization).toBe("Bearer cal-access");
+        return jsonResponse({
+          resource: {
+            uri: "https://api.calendly.com/users/user-1",
+            name: "Redacted User",
+            current_organization: "https://api.calendly.com/organizations/org-1",
+          },
+        });
+      }
+      throw new Error(`unexpected request ${parsed.toString()}`);
+    }) as unknown as typeof fetch;
+
+    const result = await exchangeCalendlyCode({
+      code: "code-1",
+      redirectUri: "https://api.example.com/oauth/calendly/callback",
+      fetcher,
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data).toMatchObject({
+      accessToken: "cal-access",
+      refreshToken: "cal-refresh",
+      userUri: "https://api.calendly.com/users/user-1",
+      userName: "Redacted User",
+      organizationUri: "https://api.calendly.com/organizations/org-1",
+      scopes: ["scheduled_events:read", "users:read"],
+    });
+    expect(result.data.expiresAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    expect(calls[0]!.body).toContain("client_id=calendly-id");
+    expect(calls[0]!.body).toContain("client_secret=calendly-secret");
+    expect(calls.map((call) => call.url.pathname)).toEqual(["/oauth/token", "/users/me"]);
+  });
+
+  it("errors on a non-200 from the Calendly token endpoint", async () => {
+    const fetcher = (async () =>
+      jsonResponse({ error: "invalid_grant" }, 400)) as unknown as typeof fetch;
+    const result = await exchangeCalendlyCode({
+      code: "bad",
+      redirectUri: "https://api.example.com/oauth/calendly/callback",
+      fetcher,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("OAUTH_TOKEN_EXCHANGE_FAILED");
   });
 });

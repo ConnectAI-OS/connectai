@@ -94,10 +94,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Calendly (connector-platform): read-only scheduled events with invitee context, OAuth API mechanism.
+  const calendly = await prisma.connectorType.upsert({
+    where: { key: 'calendly' },
+    update: { displayName: 'Calendly', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'calendly',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['calendar_event'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Calendly',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key],
   })
 }
 

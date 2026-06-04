@@ -63,6 +63,12 @@ export type {
   CalendlySynthesize,
 } from "./calendly-connector.js";
 
+export { createCalendlyTransport } from "./calendly/transport.js";
+export type { CalendlyTransportOptions } from "./calendly/transport.js";
+
+export { buildCalendlyConnector } from "./calendly/server.js";
+export type { BuildCalendlyConnectorResult } from "./calendly/server.js";
+
 export { NotionConnector } from "./notion-connector.js";
 export type {
   NotionConnectorDeps,

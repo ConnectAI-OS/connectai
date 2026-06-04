@@ -497,8 +497,8 @@ registry.registerPath({
 // ---------------------------------------------------------------------------
 
 export const ConnectionItemSchema = z.object({
-  // The external provider enum (GMAIL | GOOGLE_CALENDAR). A non-PII identifier.
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+  // The external provider enum. A non-PII identifier.
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY"]),
   // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
   // ACTION_REQUIRED). Non-PII metadata only.
   status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
@@ -624,20 +624,20 @@ registry.registerPath({
 // (a workspace cannot disconnect another's connection). The same capability is
 // exposed as the disconnect_source tool-bus path (agent parity, PLAN.md sec 2).
 //
-// The :provider path segment is the ExternalProvider enum (GMAIL |
-// GOOGLE_CALENDAR), the same identifier GET /connections returns.
+// The :provider path segment is the ExternalProvider enum, the same identifier
+// GET /connections returns.
 // ---------------------------------------------------------------------------
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"])
+    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY"])
     .openapi({ param: { name: "provider", in: "path" } }),
 });
 
 export const DisconnectDataSchema = registry.register(
   "Disconnect",
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION"]),
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY"]),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
     status: z.literal("NOT_CONNECTED"),
     // True when a vault credential was dropped (false when there was none).

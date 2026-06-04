@@ -22,6 +22,8 @@ import {
   type OAuthProvider,
 } from "./platforms.js";
 
+type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
+
 // Decode the middle segment of an OIDC id_token JWS. Returns null on any structural / encoding
 // error so the caller surfaces a typed error rather than throwing.
 //
@@ -80,7 +82,7 @@ export async function exchangeGoogleCode({
   redirectUri,
   fetcher = fetch,
 }: {
-  provider: OAuthProvider;
+  provider: GoogleOAuthProvider;
   code: string;
   redirectUri: string;
   fetcher?: typeof fetch;
@@ -352,5 +354,133 @@ export async function exchangeNotionCode({
     ...(parsed.bot_id ? { botId: parsed.bot_id } : {}),
     workspaceId: parsed.workspace_id,
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Calendly OAuth token exchange. POST /oauth/token with the form-encoded code + client creds, then
+// call /users/me with the access token so the ProviderAccount can be keyed to the connected user URI.
+// Access tokens expire on a timer; the refresh token is stored in the vault with the access token so
+// a later refresh loop can rotate it. The fetcher is injectable for tests.
+// ---------------------------------------------------------------------------
+
+const CalendlyTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+    owner: z.string().optional(),
+    organization: z.string().optional(),
+  })
+  .passthrough();
+
+const CalendlyCurrentUserResponseSchema = z
+  .object({
+    resource: z
+      .object({
+        uri: z.string().min(1),
+        name: z.string().optional(),
+        current_organization: z.string().optional(),
+      })
+      .passthrough(),
+  })
+  .passthrough();
+
+export type CalendlyTokenExchangeResult = {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: string;
+  userUri: string;
+  userName?: string;
+  organizationUri?: string;
+  scopes: string[];
+};
+
+export async function exchangeCalendlyCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<CalendlyTokenExchangeResult>> {
+  const config = getOAuthConfig("calendly");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for calendly", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "CALENDLY_CLIENT_ID / CALENDLY_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!tokenResponse.ok) {
+    await tokenResponse.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Calendly token endpoint returned HTTP ${tokenResponse.status}`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof CalendlyTokenResponseSchema>;
+  try {
+    parsed = CalendlyTokenResponseSchema.parse(await tokenResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+
+  let userResponse: Response;
+  try {
+    userResponse = await fetcher(env.profileUrl, {
+      headers: { authorization: `Bearer ${parsed.access_token}`, accept: "application/json" },
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: cause instanceof Error ? cause.message : "Calendly /users/me fetch failed", statusHint: 502 });
+  }
+  if (!userResponse.ok) {
+    await userResponse.text().catch(() => "");
+    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: `Calendly /users/me returned HTTP ${userResponse.status}`, statusHint: 502 });
+  }
+
+  let user: z.infer<typeof CalendlyCurrentUserResponseSchema>;
+  try {
+    user = CalendlyCurrentUserResponseSchema.parse(await userResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed Calendly /users/me response", statusHint: 502 });
+  }
+
+  const scopes =
+    typeof parsed.scope === "string" && parsed.scope.length > 0
+      ? parsed.scope.split(/[,\s]+/).map((scope) => scope.trim()).filter(Boolean)
+      : [...config.scopes];
+  const expiresAt = new Date(Date.now() + (parsed.expires_in ?? 7200) * 1_000).toISOString();
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt,
+    userUri: user.resource.uri,
+    ...(user.resource.name ? { userName: user.resource.name } : {}),
+    ...(user.resource.current_organization ?? parsed.organization
+      ? { organizationUri: user.resource.current_organization ?? parsed.organization }
+      : {}),
+    scopes,
   });
 }

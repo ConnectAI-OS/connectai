@@ -167,6 +167,8 @@ enum ExternalProvider {
   SLACK
   // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
   NOTION
+  // Calendly (connector-platform): an OAuth scheduling connector over API v2 scheduled events.
+  CALENDLY
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -178,6 +180,7 @@ enum ProviderAccountKind {
   SLACK_CHANNEL
   NOTION_WORKSPACE
   GRANOLA_NOTES
+  CALENDLY_USER
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -198,6 +201,8 @@ enum CredentialType {
   SLACK_OAUTH
   // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
   NOTION_OAUTH
+  // Calendly OAuth token (connector-platform). Vault payload: `{ provider, accessToken, refreshToken?, expiresAt, userUri, organizationUri?, scopes }`.
+  CALENDLY_OAUTH
 }
 
 // ---------------------------------------------------------------------------
