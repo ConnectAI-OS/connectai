@@ -134,8 +134,9 @@ describe("eval harness (the CI quality gate)", () => {
     expect(comp.byFlavor.positive).toBeGreaterThan(0);
     expect(comp.byFlavor.decline).toBeGreaterThan(0);
     expect(comp.byFlavor.cross_workspace).toBeGreaterThan(0);
-    // Calendar-source + cross-source rows are in the gate.
+    // Calendar-source, GitHub-source, and cross-source rows are in the gate.
     expect(comp.calendarRows).toBeGreaterThan(0);
+    expect(comp.githubRows).toBeGreaterThan(0);
     expect(comp.crossSourceRows).toBeGreaterThan(0);
   });
 

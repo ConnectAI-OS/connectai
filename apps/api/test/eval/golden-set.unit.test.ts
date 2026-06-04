@@ -1,7 +1,8 @@
 // Unit: the golden-set SHAPE proof (M6, TASK-2). Asserts the FROZEN corpus is
 // >= 100 rows, structured >= 5 paraphrases x 6 intent groups x 3 flavors, includes
-// Calendar-source and cross-source rows, and asserts against fixture ids only. Pure
-// (no DB): a synthetic fixture with stable string ids stands in for the seeded one.
+// Calendar-source, GitHub-source, and cross-source rows, and asserts against
+// fixture ids only. Pure (no DB): a synthetic fixture with stable string ids
+// stands in for the seeded one.
 
 import { describe, expect, it } from "vitest";
 import { buildGoldenSet, composeGoldenSet } from "./golden-set.js";
@@ -10,13 +11,14 @@ import type { FixtureBrain } from "./fixture-brain.js";
 function syntheticFixture(): FixtureBrain {
   return {
     acme: {
-      workspaceId: "ws-acme", gmailConnectionId: "g", calendarConnectionId: "c",
+      workspaceId: "ws-acme", gmailConnectionId: "g", calendarConnectionId: "c", githubConnectionId: "h",
       shippingChunkId: "ACME_SHIP", offsiteGmailChunkId: "ACME_OFF_G", offsiteCalendarChunkId: "ACME_OFF_C",
+      offsiteGitHubChunkId: "ACME_OFF_H",
       dealEntityId: "ACME_DEAL_E", dealClosedFactId: "ACME_DEAL_CLOSED", dealOpenFactId: "ACME_DEAL_OPEN",
       personEntityId: "ACME_PERSON", refundPolicyId: "ACME_POLICY", offsiteCalendarFactId: "ACME_OFF_FACT",
     },
     globex: {
-      workspaceId: "ws-globex", gmailConnectionId: "g2", calendarConnectionId: "c2",
+      workspaceId: "ws-globex", gmailConnectionId: "g2", calendarConnectionId: "c2", githubConnectionId: "h2",
       shippingChunkId: "GBX_SHIP", refundPolicyId: "GBX_POLICY", histEntityId: "GBX_HE",
       histClosedFactId: "GBX_HCLOSED", histOpenFactId: "GBX_HOPEN", edgeEntityId: "GBX_EDGE",
       edgeLinkedEntityId: "GBX_EDGE_L", staleLeadEntityId: "GBX_LEAD", staleLeadFactId: "GBX_LEAD_FACT",
@@ -46,8 +48,9 @@ describe("golden set shape (frozen corpus)", () => {
     expect(comp.byFlavor.cross_workspace).toBeGreaterThanOrEqual(30);
   });
 
-  it("includes Calendar-source rows and cross-source (Gmail + Calendar) rows", () => {
+  it("includes Calendar-source, GitHub-source, and cross-source rows", () => {
     expect(comp.calendarRows).toBeGreaterThan(0);
+    expect(comp.githubRows).toBeGreaterThan(0);
     expect(comp.crossSourceRows).toBeGreaterThan(0);
   });
 
