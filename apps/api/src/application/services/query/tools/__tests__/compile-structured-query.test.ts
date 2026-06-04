@@ -192,6 +192,33 @@ describe("compileStructuredQuery", () => {
       );
       expect(params).toEqual([["GMAIL", "CALENDAR"]]);
     });
+
+    it("casts an in filter on a DATE column to = ANY($n::timestamptz[])", () => {
+      // Regression: a date column (occurredAt) IN a list must bind the array as
+      // timestamptz[] (else Postgres gets text[] and throws -> silent decline).
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [
+          { field: "occurredAt", op: "in", value: ["2026-01-01", "2026-02-01"] },
+        ],
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"occurredAt" = ANY($1::timestamptz[])');
+      // The string-array param is pushed unchanged; the cast lives in SQL.
+      expect(params).toEqual([["2026-01-01", "2026-02-01"]]);
+    });
+
+    it("does NOT cast an in filter on a TEXT column (provider stays = ANY($1))", () => {
+      const spec: SqSpec = {
+        source: "episodes",
+        filters: [{ field: "provider", op: "in", value: ["GMAIL", "GCAL"] }],
+        aggregate: { fn: "count" },
+      };
+      const { sql } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('"provider" = ANY($1)');
+      expect(sql).not.toContain("::timestamptz[]");
+    });
   });
 
   describe("orderBy under an aggregate", () => {

@@ -135,6 +135,22 @@ beforeAll(async () => {
   for (let i = 0; i < WSB_2026; i++) {
     await seedEpisode(wsB, connB.id, `b-2026-${i}`, new Date(`2026-0${(i % 9) + 1}-15T10:00:00Z`));
   }
+
+  // wsA: ONE BrainFact whose factKey is the literal date-shaped string
+  // '2026-01-01'. The date-on-TEXT-column regression test asserts a REAL
+  // non-empty text=text comparison matches it (proving the cast is correctly
+  // ABSENT on a TEXT column AND the comparison actually works).
+  await prisma.brainFact.create({
+    data: {
+      workspaceId: wsA,
+      factKey: "2026-01-01",
+      kind: "CONTEXT",
+      statement: "derived",
+      confidence: 0.9,
+      validFrom: new Date("2026-01-01T00:00:00Z"),
+      breadcrumb: {},
+    },
+  });
 }, 180_000);
 
 afterAll(async () => {
@@ -222,8 +238,8 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
       filters: [{ field: "factKey", op: "eq", value: "2026-01-01" }],
       aggregate: { fn: "count" },
     });
-    // It MUST be an ok result (declined-no-grounding for a 0 count, or a real
-    // citation), NEVER a thrown DISPATCH_INFRA_FAILURE.
+    // It MUST be an ok result (a real citation over the seeded BrainFact),
+    // NEVER a thrown DISPATCH_INFRA_FAILURE.
     expect(result.ok).toBe(true);
     if (!result.ok) return;
 
@@ -233,15 +249,38 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     expect(serialized).not.toContain("timestamp");
 
     const d = result.data as Record<string, unknown>;
-    if (d["declined"] === true) {
-      // No facts match -> a typed no-grounding decline (the generic message).
-      expect(d["reason"]).toBe("no-grounding");
-    } else {
-      // Or a real aggregate citation: a count of matching facts (0 -> decline
-      // above, so here a positive count rendered as "facts count: <n>").
-      const count = aggCount(result.data);
-      expect(count).toBeGreaterThanOrEqual(0);
-    }
+    // wsA has a seeded BrainFact whose factKey is the literal '2026-01-01', so
+    // this is a REAL non-empty text=text comparison: it MUST match (count >= 1),
+    // proving the cast is correctly absent on a TEXT column AND the comparison
+    // works (not merely "does not throw against an empty table").
+    expect(d["declined"]).not.toBe(true);
+    const count = aggCount(result.data);
+    expect(count).toBeGreaterThanOrEqual(1);
+  });
+
+  it("a valid spec with no matching rows returns the empty-result no-grounding decline", async () => {
+    // A VALID spec (compiles cleanly) over a seeded workspace, but provider
+    // SLACK has zero rows seeded -> the rows.length===0 branch fires with the
+    // empty-result detail (DISTINCT from the compile-decline detail). Note: a
+    // bare count(*) always returns ONE row (count 0), so to exercise the
+    // empty-result branch the spec must be a NON-aggregate projection (which
+    // yields zero rows when nothing matches).
+    const result = await dispatchQueryTool(makeCtx(wsA), "structured_query", {
+      source: "episodes",
+      filters: [{ field: "provider", op: "eq", value: "SLACK" }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const d = result.data as Record<string, unknown>;
+    expect(d["declined"]).toBe(true);
+    expect(d["reason"]).toBe("no-grounding");
+    expect(String(d["detail"])).toBe(
+      "No matching data in your connected sources.",
+    );
+    // Distinct from the compile-decline detail.
+    expect(String(d["detail"])).not.toBe(
+      "I could not turn that into a supported query.",
+    );
   });
 
   it("an unsupported spec (bad source) returns a TYPED decline, not a thrown error / leak", async () => {
