@@ -327,6 +327,71 @@ describe("decideProposal end-to-end (integration)", () => {
     expect(stored?.state).toBe("EXECUTED");
   });
 
+  it("A1: calendar EDIT preserves server-composed attendees/eventId/location; client attendees IGNORED; title/time/description edits honored", async () => {
+    const seed = await seedWorkspace("e2e-calendar-edit-ws");
+    const actPort = countingActPort();
+    // A server-composed calendar draft with attendees (PII), an eventId and a
+    // location the owner is NOT allowed to edit.
+    const proposalId = await seedProposal(
+      seed,
+      {
+        operation: "UPDATE",
+        eventId: "evt-orig",
+        title: "draft title",
+        startTime: "2026-06-10T15:00:00Z",
+        endTime: "2026-06-10T15:30:00Z",
+        attendees: ["dana@acme.com", "sam@acme.com"],
+        location: "HQ",
+        description: "draft desc",
+      },
+      "create_or_update_calendar_event",
+    );
+
+    // The owner edits the editable surface AND tries to swap attendees.
+    const res = await decideProposal(prisma, actPort, {
+      proposedActionId: proposalId,
+      decision: "EDIT",
+      editedPayload: {
+        operation: "UPDATE",
+        title: "edited title",
+        startTime: "2026-06-10T16:00:00Z",
+        endTime: "2026-06-10T16:30:00Z",
+        description: "edited desc",
+        // Hostile/extra fields: must be ignored (attendees are PII, not editable).
+        attendees: ["attacker@evil.com"],
+        eventId: "evt-hijacked",
+        location: "Elsewhere",
+      },
+      userId: seed.userId,
+      workspaceId: seed.workspaceId,
+    });
+
+    expect(res.ok).toBe(true);
+    expect(actPort.calls).toHaveLength(1);
+    const payload = actPort.calls[0]!.payload as Record<string, unknown>;
+
+    // Editable fields honored.
+    expect(payload["title"]).toBe("edited title");
+    expect(payload["description"]).toBe("edited desc");
+    expect(payload["startTime"]).toBe("2026-06-10T16:00:00Z");
+    expect(payload["endTime"]).toBe("2026-06-10T16:30:00Z");
+
+    // Server-composed / PII fields taken from the DRAFT, never the client edit.
+    expect(payload["attendees"]).toEqual(["dana@acme.com", "sam@acme.com"]);
+    expect(payload["eventId"]).toBe("evt-orig");
+    expect(payload["location"]).toBe("HQ");
+
+    const stored = await prisma.proposedAction.findFirst({
+      where: { id: proposalId, workspaceId: seed.workspaceId },
+      select: { editedPayload: true, state: true },
+    });
+    const storedEdit = stored?.editedPayload as Record<string, unknown>;
+    expect(storedEdit["attendees"]).toEqual(["dana@acme.com", "sam@acme.com"]);
+    expect(storedEdit["eventId"]).toBe("evt-orig");
+    expect(storedEdit["title"]).toBe("edited title");
+    expect(stored?.state).toBe("EXECUTED");
+  });
+
   it("REJECT -> terminal, no act, no ledger row", async () => {
     const seed = await seedWorkspace("e2e-reject-ws");
     const actPort = countingActPort();
@@ -602,8 +667,9 @@ describe("decideProposal EDIT requires a non-empty editedPayload (fs-1)", () => 
       body: "x",
     });
 
-    // draft_and_send_email requires `to` (non-empty array), `subject`, `body`.
-    // This payload omits them, so the fs-2 schema validation rejects it.
+    // The edit supplies none of draft_and_send_email's editable keys
+    // ({subject, body}); it overlays nothing (equals the draft) and is rejected
+    // 400 as a malformed edit (A1), so the act path is never reached.
     const res = await decideProposal(prisma, actPort, {
       proposedActionId: proposalId,
       decision: "EDIT",

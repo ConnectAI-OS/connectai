@@ -117,33 +117,28 @@ export async function decideProposal(
     });
   }
 
-  // fs-2: validate editedPayload against the action's registered input schema
-  // BEFORE the CAS, so a malformed edit is a 400 and never reaches the act path.
-  // The tool-bus registry holds the zod raw-shape inputSchema for the proposal's
-  // actionType. (No registered schema -> skip; the act-port mapper degrades.)
-  if (input.decision === "EDIT") {
-    const schemaError = validateEditedPayload(
-      current.actionType,
-      input.editedPayload,
-    );
-    if (schemaError) return err(schemaError);
-  }
-
-  // fs-3 (BLOCKING security fix): RE-PIN the send recipient. For a self-send
-  // action the recipient is composed server-side from the owner's OWN mailbox
-  // (insights.controller draft path) and is NEVER client-editable. The EDIT path
-  // otherwise stores `editedPayload` verbatim, and resume/act read `payload.to[0]`
-  // straight off it, so an authed client (or the agent-native path) could EDIT
-  // `to: ["attacker@evil.com"]` and exfiltrate the derived reply to an arbitrary
-  // external address. The API is the trust boundary (the SPA-only self-send
-  // invariant is not enough). We therefore restrict the editable surface for a
-  // recipient-pinned action to {subject, body}: any client-supplied to/cc/bcc is
-  // IGNORED and the recipient is taken from the stored server-composed
-  // draftPayload. We need the draftPayload to merge over, so read it here (only
-  // for the recipient-pinned actions; other action types are untouched). Defense
-  // in depth: connector-act-port also resolves the executing mailbox itself.
+  // fs-3 (BLOCKING security fix), generalized for A1: MERGE the edit over the
+  // stored server-composed draft using the action's declared editable-field
+  // allowlist, BEFORE validation. The EDIT path otherwise stores `editedPayload`
+  // verbatim, and resume/act read the payload straight off it, so an authed
+  // client (or the agent-native path) could EDIT a server-composed field (a
+  // self-send `to: ["attacker@evil.com"]`, swapped calendar `attendees`) and
+  // either exfiltrate the derived reply or rewrite the action. The API is the
+  // trust boundary (the SPA-only self-send invariant is not enough). For ANY
+  // action that declares an `editableDraft`, we therefore overlay ONLY the
+  // allowlisted editable keys (e.g. {subject, body} for email;
+  // {operation,title,start,end,description} for calendar) onto the stored draft:
+  // every other field (recipients, attendees, ids) is taken from the
+  // server-composed draftPayload, never the client. The merge runs BEFORE
+  // validation so the merged payload (which carries the draft's required
+  // server-composed fields, e.g. the email `to`) is what we validate: the FE only
+  // ever sends the editable subset, so validating the raw client edit would
+  // reject a legitimate {subject, body} edit for missing `to`. We need the
+  // draftPayload to merge over, so read it here (only for actions with a declared
+  // editable surface; an action with no descriptor keeps the verbatim path).
+  // Defense in depth: connector-act-port also re-resolves the executing mailbox.
   let pinnedEditedPayload: unknown = input.editedPayload;
-  if (input.decision === "EDIT" && isRecipientPinnedAction(current.actionType)) {
+  if (input.decision === "EDIT" && hasEditableDraft(current.actionType)) {
     let storedDraft: { draftPayload: unknown } | null;
     try {
       storedDraft = await prisma.proposedAction.findFirst({
@@ -153,7 +148,7 @@ export async function decideProposal(
     } catch (e) {
       return err({
         code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-        message: "Failed to read the proposal draft for recipient pinning.",
+        message: "Failed to read the proposal draft for the editable-field merge.",
         statusHint: 500,
         details: { error: e instanceof Error ? e.message : String(e) },
       });
@@ -165,10 +160,37 @@ export async function decideProposal(
         statusHint: 404,
       });
     }
-    pinnedEditedPayload = mergeRecipientPinnedEdit(
+    // An EDIT must touch at least one declared editable field; an edit that
+    // supplies only non-editable / unknown keys overlays nothing (it equals the
+    // draft) and is indistinguishable from an APPROVE. Reject it 400 so a
+    // malformed edit never silently becomes a no-op send (and the proposal stays
+    // PENDING / re-decidable).
+    if (!editsAnEditableField(current.actionType, input.editedPayload)) {
+      return err({
+        code: RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED,
+        message:
+          "EDIT must change at least one editable field; approve to send as drafted.",
+        statusHint: 400,
+      });
+    }
+    pinnedEditedPayload = mergeEditableFields(
+      current.actionType,
       storedDraft.draftPayload,
       input.editedPayload,
     );
+  }
+
+  // fs-2: validate the (merged) payload against the action's registered input
+  // schema BEFORE the CAS, so a malformed edit is a 400 and never reaches the act
+  // path. We validate `pinnedEditedPayload` (the merge result), not the raw
+  // client edit, so the draft's server-composed required fields count toward
+  // validation. (No registered schema -> skip; the act-port mapper degrades.)
+  if (input.decision === "EDIT") {
+    const schemaError = validateEditedPayload(
+      current.actionType,
+      pinnedEditedPayload,
+    );
+    if (schemaError) return err(schemaError);
   }
 
   // APPROVE / EDIT: CAS PENDING -> APPROVED|EDITED, stamping the approver.
@@ -186,10 +208,11 @@ export async function decideProposal(
     decidedAt: new Date(),
   };
   if (input.decision === "EDIT") {
-    // fs-3: persist the RECIPIENT-PINNED edited payload, not the raw client input.
-    // For a recipient-pinned action this is the {subject, body} edit merged over
-    // the server-composed draft (to/cc/bcc taken from the draft, never the client),
-    // so the foreign recipient never reaches the durable row OR the act path.
+    // fs-3 / A1: persist the MERGED edited payload, not the raw client input. For
+    // an action with an editable surface this is the allowlisted edit merged over
+    // the server-composed draft (recipients/attendees/ids taken from the draft,
+    // never the client), so a foreign recipient or swapped attendee never reaches
+    // the durable row OR the act path.
     data.editedPayload = (pinnedEditedPayload ?? null) as Prisma.InputJsonValue;
   }
 
@@ -316,28 +339,49 @@ function validateEditedPayload(
 }
 
 /**
- * fs-3: the action types whose send recipient is server-composed (the owner's
- * OWN mailbox) and therefore NEVER client-editable. For these the EDIT editable
- * surface is restricted to {subject, body}; to/cc/bcc are re-pinned from the
- * stored draftPayload. `draft_and_send_email` is the only self-send action in
- * MVP-0; if a future action also self-sends, add it here (or generalize to "any
- * action whose recipient is server-resolved"). Other action types are untouched.
+ * A1: does the action declare an editable surface? When it does, EDIT overlays
+ * only the declared editable keys onto the server-composed draft (the merge
+ * below); when it does not, EDIT stores the client payload verbatim (the legacy
+ * path for an action that ships before its `editableDraft` descriptor). The
+ * descriptor lives in the tool-bus next to the tool's `inputSchema`, so the EDIT
+ * allowlist, the projection, and the FE schema surface all derive from one
+ * declared source and cannot drift.
  */
-function isRecipientPinnedAction(actionType: string): boolean {
-  return actionType === "draft_and_send_email";
+function hasEditableDraft(actionType: string): boolean {
+  return Boolean(getToolMetadata(actionType)?.editableDraft);
 }
 
 /**
- * fs-3: merge ONLY the client-editable fields (subject, body) of a
- * recipient-pinned edit over the server-composed draft. The recipient fields
- * (to, cc, bcc) are ALWAYS taken from the draft, never the client, so a foreign
- * `to` in the client edit is ignored. All other draft fields are preserved.
+ * A1: does the client edit supply at least one of the action's declared editable
+ * keys? An edit that touches no editable field overlays nothing (it equals the
+ * draft) and is rejected as malformed (see decideProposal). Caller ensures the
+ * action has a descriptor (`hasEditableDraft`).
  */
-function mergeRecipientPinnedEdit(
+function editsAnEditableField(actionType: string, editedPayload: unknown): boolean {
+  const editableKeys = (getToolMetadata(actionType)?.editableDraft?.fields ?? [])
+    .map((f) => f.key);
+  const edit =
+    editedPayload && typeof editedPayload === "object"
+      ? (editedPayload as Record<string, unknown>)
+      : {};
+  return editableKeys.some((k) => k in edit);
+}
+
+/**
+ * A1 (subsumes fs-3): merge ONLY the action's declared editable fields of the
+ * client edit over the server-composed draft. Every NON-editable field
+ * (recipients to/cc/bcc, attendees, eventId, location, ids) is ALWAYS taken from
+ * the draft, never the client, so a foreign `to` or a swapped `attendees` in the
+ * client edit is ignored. The allowlist is the tool's `editableDraft.fields`
+ * keys; an action with no descriptor never reaches here (`hasEditableDraft`).
+ */
+function mergeEditableFields(
+  actionType: string,
   draftPayload: unknown,
   editedPayload: unknown,
 ): Record<string, unknown> {
-  const EDITABLE_FIELDS = ["subject", "body"] as const;
+  const editableKeys = (getToolMetadata(actionType)?.editableDraft?.fields ?? [])
+    .map((f) => f.key);
   const draft =
     draftPayload && typeof draftPayload === "object"
       ? (draftPayload as Record<string, unknown>)
@@ -346,10 +390,10 @@ function mergeRecipientPinnedEdit(
     editedPayload && typeof editedPayload === "object"
       ? (editedPayload as Record<string, unknown>)
       : {};
-  // Start from the server-composed draft (carries the pinned to/cc/bcc), then
-  // overlay only the allowlisted editable fields the client supplied.
+  // Start from the server-composed draft (carries the pinned recipients /
+  // attendees / ids), then overlay only the allowlisted editable keys.
   const merged: Record<string, unknown> = { ...draft };
-  for (const field of EDITABLE_FIELDS) {
+  for (const field of editableKeys) {
     if (field in edit) merged[field] = edit[field];
   }
   return merged;

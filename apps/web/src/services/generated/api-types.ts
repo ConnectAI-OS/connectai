@@ -25,7 +25,7 @@ export type InsightDismiss = { "id": string; "dismissedAt": string; };
 
 export type InsightDraft = { "proposedActionId": string; "insightId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "draftSummary": string; "created": boolean; };
 
-export type Proposals = { "proposals": { "id": string; "actionType": string; "insightId": string | null; "draftSummary": string; "editableDraft"?: unknown; "createdAt": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; }[]; };
+export type Proposals = { "proposals": { "id": string; "actionType": string; "insightId": string | null; "draftSummary": string; "editableDraft"?: unknown; "editableSchema": { "key": string; "label": string; "control": "text" | "textarea" | "datetime" | "enum"; "enumOptions"?: string[]; "multiline"?: boolean; }[] | null; "createdAt": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; }[]; };
 
 export type BrainEntities = { "entities": { "id": string; "label": string; "kind": string; "breadcrumb"?: unknown; }[]; };
 
