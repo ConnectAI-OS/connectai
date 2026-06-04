@@ -5,6 +5,7 @@ import { useGSAP } from "@gsap/react";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
+import { readStoredMode } from "@/context/ThemeModeContext";
 import { MarketingHero } from "@/pages/MarketingHero";
 import RequestToolForm from "@/features/marketing/RequestToolForm";
 
@@ -115,12 +116,15 @@ export default function MarketingPage() {
   };
 
   useEffect(() => {
+    // The public marketing landing is always light (the dark/light toggle is an
+    // authed-app affordance). On leave, restore the app's chosen mode rather
+    // than dropping the attribute, so a user's dark choice survives navigation.
     document.documentElement.dataset.page = "marketing";
     document.documentElement.dataset.theme = "light";
 
     return () => {
       delete document.documentElement.dataset.page;
-      delete document.documentElement.dataset.theme;
+      document.documentElement.dataset.theme = readStoredMode();
     };
   }, []);
 

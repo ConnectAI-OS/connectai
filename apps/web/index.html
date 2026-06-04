@@ -5,6 +5,19 @@
     <link rel="icon" type="image/svg+xml" href="/src/assets/connectai-mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>ConnectAI</title>
+    <script>
+      // Set the theme before first paint so light/dark applies with no flash.
+      // Light is the default; mirrors the localStorage key used by
+      // ThemeModeContext.
+      (function () {
+        try {
+          var m = localStorage.getItem("connectai-theme");
+          document.documentElement.dataset.theme = m === "dark" ? "dark" : "light";
+        } catch (e) {
+          document.documentElement.dataset.theme = "light";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

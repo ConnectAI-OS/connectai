@@ -47,36 +47,52 @@ const status = {
   stalled: '#E0B860',
 } as const;
 
+// Real per-mode hex, consumed by createConnectAITheme (MUI's createTheme needs
+// parseable colors for contrast/lighten math, so these stay literal).
+export const statusColors = status;
+
+// The semantic shims map to the CSS custom properties defined in index.css,
+// which flip with `data-theme` (light/dark). Components reading these via MUI
+// `sx` color/bgcolor/border therefore re-theme automatically when the mode
+// toggles. Do NOT pass these to MUI's createTheme palette (it cannot parse
+// `var(...)`); use `palette.dark` / `palette.light` / `statusColors` there.
 export const palette = {
   dark,
   light,
-  status,
+  status: {
+    ok: 'var(--ok)',
+    warn: 'var(--warn)',
+    alert: 'var(--alert)',
+    idle: 'var(--idle)',
+    active: 'var(--ok)',
+    stalled: 'var(--warn)',
+  },
   bg: {
-    page: dark.bg,
-    surface: dark.panel,
-    elevated: dark.panelRaised,
-    inverse: dark.fgStrong,
+    page: 'var(--bg)',
+    surface: 'var(--panel)',
+    elevated: 'var(--panel-raised)',
+    inverse: 'var(--fg-strong)',
   },
   border: {
-    subtle: dark.line,
-    default: dark.line,
-    strong: dark.lineStrong,
+    subtle: 'var(--line)',
+    default: 'var(--line)',
+    strong: 'var(--line-strong)',
   },
   text: {
-    primary: dark.fg,
-    secondary: dark.fgMuted,
-    tertiary: dark.fgSubtle,
-    inverse: dark.bg,
+    primary: 'var(--fg)',
+    secondary: 'var(--fg-muted)',
+    tertiary: 'var(--fg-subtle)',
+    inverse: 'var(--bg)',
   },
   accent: {
-    main: dark.accent,
-    hover: dark.accentHover,
-    glow: 'rgba(63, 155, 130, 0.30)',
-    faint: 'rgba(63, 155, 130, 0.16)',
+    main: 'var(--accent)',
+    hover: 'var(--accent-hover)',
+    glow: 'var(--accent-wash)',
+    faint: 'var(--accent-wash)',
   },
   accentAlt: {
-    main: dark.gold,
-    faint: 'rgba(224, 184, 96, 0.16)',
+    main: 'var(--gold)',
+    faint: 'var(--gold-wash)',
   },
   overlay: {
     scrim: 'rgba(16, 20, 15, 0.50)',
