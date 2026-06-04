@@ -59,7 +59,7 @@ import { makeOllamaGmailSynthesize } from "../../apps/api/src/application/servic
 import { makeOllamaTextSynthesize } from "../../apps/api/src/application/services/ingest/text-synthesize.js";
 import {
   makeOllamaCalendarSynthesize,
-  calendarEventKey,
+  precomputeCalendarSynthesisCache,
 } from "../../apps/api/src/application/services/ingest/calendar-synthesize.js";
 import { runInsightPass } from "../../apps/api/src/application/insights/run-insight-pass.js";
 
@@ -242,39 +242,17 @@ async function buildRealCalendarConnector(workspaceId: string): Promise<Calendar
     onWarn: (m) => console.warn(`  WARN cal-synth ${m}`),
   });
 
-  // Build the synthesis cache so its keys match EXACTLY what the connector's read() computes.
-  // NOTE (load-bearing): the connector's CalendarSynthesize.input.attendeeCount is the count of
-  // attendee IDENTIFIER strings (email + displayName) per attendee, not the count of attendee
-  // objects. calendarEventKey folds attendeeCount in, so to guarantee a cache HIT we must
-  // pre-synthesize with the SAME identifier-count the connector will pass (mirroring the
-  // connector's attendeeIdentifiers()). precomputeCalendarSynthesisCache keys on the attendee
-  // OBJECT count instead, which misses here (a latent inconsistency), so we build the cache by
-  // hand. The raw title/description fed to the LOCAL model is transient and never persisted.
-  const attendeeIdCount = (event: { attendees?: Array<{ email?: string; displayName?: string }> }): number => {
-    if (!Array.isArray(event.attendees)) return 0;
-    let n = 0;
-    for (const a of event.attendees) {
-      if (typeof a.email === "string") n++;
-      if (typeof a.displayName === "string") n++;
-    }
-    return n;
-  };
-  const eventTimestamp = (v: { dateTime?: string; date?: string } | undefined): string | null =>
-    (v?.dateTime ?? v?.date) ?? null;
-
-  const cache = new Map<string, string>();
-  for (const event of calendarFixturesRaw.EVENTS) {
-    const start = eventTimestamp(event.start);
-    if (!start) continue;
-    const raw = {
-      title: event.summary ?? "",
-      description: event.description ?? "",
-      start,
-      end: eventTimestamp(event.end),
-      attendeeCount: attendeeIdCount(event),
-    };
-    cache.set(calendarEventKey(raw), await cal.synthesizeAsync(raw));
-  }
+  // Use the SAME production two-pass path as the M6 ingest: precompute the derived
+  // lines for the events the transport returns (keyed by calendarEventKey, which folds
+  // in the attendee-OBJECT count), then hand the connector the synchronous cached
+  // reader. After #80, the connector's read() keys on the same attendee-object count,
+  // so the cache hits with no hand-built workaround. The raw title/description fed to
+  // the LOCAL model here is transient and never persisted.
+  const cache = await precomputeCalendarSynthesisCache({
+    transport,
+    accessToken: "access-token-stub",
+    synthesizeAsync: cal.synthesizeAsync,
+  });
   const calendarSynthesize: CalendarSynthesize = cal.toSync(cache);
   return new CalendarConnector({
     repository: calendarRepository,
