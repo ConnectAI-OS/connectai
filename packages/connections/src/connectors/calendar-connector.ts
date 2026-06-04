@@ -225,13 +225,23 @@ export class CalendarConnector implements Connector {
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
       const rawAttendees = attendeeIdentifiers(event["attendees"]);
+      // attendeeCount is the number of ATTENDEES (objects), NOT identifiers. Each
+      // attendee can contribute two identifiers (email + displayName) to rawAttendees,
+      // which feed the one-way participantsHash. Counting identifiers here would both
+      // overstate the headcount in the derived summary AND, load-bearing, diverge from
+      // precomputeCalendarSynthesisCache (which keys on the attendee-object count via
+      // calendarEventKey): a divergent key misses the cache and drops read() to the
+      // body-free fallback (0 durable facts). Count the attendee objects so the key matches.
+      const attendeeCount = Array.isArray(event["attendees"])
+        ? event["attendees"].length
+        : 0;
 
       const derived = synthesize({
         title: rawTitle,
         description: rawDescription,
         start,
         end,
-        attendeeCount: rawAttendees.length,
+        attendeeCount,
       });
       const participantsHash = hashParticipants(rawAttendees);
       const permalink = stringField(event, "htmlLink") || undefined;
