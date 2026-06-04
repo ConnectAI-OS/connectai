@@ -7,7 +7,6 @@ import LoginPage from "@/features/auth/LoginPage";
 import SignupPage from "@/features/auth/SignupPage";
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import FeedPage from "@/features/feed/FeedPage";
-import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
 import OnboardingPage from "@/features/onboarding/OnboardingPage";
@@ -24,8 +23,7 @@ const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
  *       - /dashboard   Feed (the take-action feed: insights + proposals).
- *       - /ask         Ask  (the query/chat surface: cited, freshness-stamped).
- *       - /brain       Brain (entities / facts / summaries over the read paths).
+ *       - /brain       Brain (knowledge bank + the canonical Query surface).
  *       - /connections the connect + status + health + reconnect surface.
  *   - anything else -> redirect to /.
  *
@@ -73,7 +71,6 @@ export const router = createBrowserRouter([
         element: <RequireSubscription />,
         children: [
           { path: "/dashboard", element: <FeedPage /> },
-          { path: "/ask", element: <AskPage /> },
           { path: "/brain", element: <BrainPage /> },
           { path: "/connections", element: <ConnectionsPage /> },
         ],

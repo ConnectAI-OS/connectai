@@ -33,9 +33,11 @@ import { test, expect } from "@playwright/test";
 const WEB_BASE = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173";
 
 test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ page }) => {
-  // 1. Login (emulator) as the seeded dev owner; routed to the feed.
+  // 1. Login (emulator) as the seeded dev owner; routed to the feed. The #81
+  // editorial login renders the wordmark as a styled span (not a role=heading),
+  // so assert the dev sign-in control instead.
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "ConnectAI" })).toBeVisible();
+  await expect(page.getByTestId("dev-owner-signin")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("dev-owner-signin").click();
   await expect(page).toHaveURL(`${WEB_BASE}/dashboard`);
 
@@ -45,11 +47,12 @@ test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ 
   const approveButtons = page.locator('[data-testid^="proposal-approve-"]');
   await expect(approveButtons.first()).toBeVisible();
 
-  // 3. Ask a question -> a grounded, cited, freshness-stamped answer.
-  await page.goto("/ask");
-  await expect(page).toHaveURL(`${WEB_BASE}/ask`);
-  await page.getByTestId("ask-input").fill("What do you know about the board prep?");
-  await page.getByTestId("ask-submit").click();
+  // 3. Ask a question on the Brain Query (the canonical ask surface; /ask is
+  // retired, D1) -> a grounded-or-declined, freshness-stamped answer.
+  await page.goto("/brain");
+  await page.getByTestId("brain-seg-query").click();
+  await page.getByTestId("brain-ask-input").fill("What do you know about the board prep?");
+  await page.getByTestId("brain-ask-submit").click();
   // Either a grounded answer or a typed decline renders (both are first-class,
   // never a blank, never a thrown error). The freshness stamp is ALWAYS present.
   const grounded = page.getByTestId("answer-grounded");
@@ -58,10 +61,8 @@ test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ 
   await expect(page.getByTestId("freshness-stamp").first()).toBeVisible();
 
   // 3b. An unanswerable question -> the declined texture (not a blank, not an error).
-  await page.getByTestId("ask-input").fill("What is the airspeed of an unladen swallow?");
-  await page.getByTestId("ask-submit").click();
-  // The newest turn renders a first-class answer-or-decline; we assert a decline
-  // texture surfaces for a question the brain cannot ground.
+  await page.getByTestId("brain-ask-input").fill("What is the airspeed of an unladen swallow?");
+  await page.getByTestId("brain-ask-submit").click();
   await expect(page.getByTestId("answer-declined").last()).toBeVisible({ timeout: 30_000 });
 
   // 4. Approve the proposal with one tap -> success state + ledger confirmation.

@@ -266,7 +266,7 @@ describe("BrainPage decline copy (#93)", () => {
   it("no-grounding does NOT say 'nothing connected' when a source is connected", async () => {
     answerQuestion.mockResolvedValueOnce(declinedAnswer(true));
     await askOnBrain();
-    const el = await screen.findByTestId("decline-no-grounding");
+    const el = await screen.findByTestId("answer-declined");
     expect(el).toHaveTextContent(/connected data/i);
     expect(el).not.toHaveTextContent(/nothing is connected/i);
     expect(el).not.toHaveTextContent(/anything connected/i);
@@ -275,7 +275,7 @@ describe("BrainPage decline copy (#93)", () => {
   it("no-grounding prompts to connect when NO source is connected", async () => {
     answerQuestion.mockResolvedValueOnce(declinedAnswer(false));
     await askOnBrain();
-    const el = await screen.findByTestId("decline-no-grounding");
+    const el = await screen.findByTestId("answer-declined");
     expect(el).toHaveTextContent(/connect a source/i);
   });
 });

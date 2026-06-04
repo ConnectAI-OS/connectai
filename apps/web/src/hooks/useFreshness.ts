@@ -8,7 +8,7 @@
  *     freshness verdict), the source of truth for the shell pill + the feed
  *     stale banner;
  *   - the /query response's `freshness` (the per-source stamp on a single
- *     answer), surfaced by AnswerView alongside the connections view.
+ *     answer), surfaced by the Brain Query alongside the connections view.
  *
  * The single rule both honor (database.md section 6, design-brief C-4): an
  * ACTION_REQUIRED source is STALE and must be flagged + reconnectable, NEVER

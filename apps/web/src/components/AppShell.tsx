@@ -36,7 +36,6 @@ const NAV: ReadonlyArray<NavItem> = [
 // Topbar title + mono subtitle per surface (handoff copy).
 const TITLES: Record<string, { h: string; s: string }> = {
   "/dashboard": { h: "Take-action feed", s: "what i noticed and what i'd do" },
-  "/ask": { h: "Ask", s: "query and reflection" },
   "/brain": { h: "Brain", s: "knowledge bank and query" },
   "/connections": { h: "Connections", s: "tool health" },
   "/billing": { h: "Billing", s: "subscription" },
