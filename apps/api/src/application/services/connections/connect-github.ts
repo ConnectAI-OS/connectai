@@ -55,6 +55,7 @@ export async function connectGitHubInstallation(
     installationId: string;
     fetcher?: typeof fetch;
     validate?: (installationId: string) => Promise<AppResult<true>>;
+    saveCredentialFn?: typeof saveCredential;
   },
 ): Promise<AppResult<ConnectGitHubResult>> {
   const normalized = normalizeInstallationId(args.installationId);
@@ -79,9 +80,10 @@ export async function connectGitHubInstallation(
 
   const { workspaceId } = args;
   const displayName = "GitHub";
+  const storeCredential = args.saveCredentialFn ?? saveCredential;
 
   return runWithWorkspace(workspaceId, async (): Promise<AppResult<ConnectGitHubResult>> => {
-    const credential = await saveCredential(
+    const credential = await storeCredential(
       workspaceId,
       `${GITHUB_CONNECTOR_KEY}:installation`,
       CredentialType.GITHUB_APP,

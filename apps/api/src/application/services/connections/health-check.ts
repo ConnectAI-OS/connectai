@@ -180,7 +180,7 @@ export async function runConnectionHealthPass(
   for (const pc of providerConnections) {
     const account = await runWithWorkspace(workspaceId, () =>
       client.providerAccount.findFirst({
-        where: { workspaceId, connectionId: pc.id, provider: pc.provider },
+        where: { workspaceId, connectionId: pc.id, provider: pc.provider, status: "READY" },
         select: { id: true },
         orderBy: { createdAt: "desc" },
       }),
