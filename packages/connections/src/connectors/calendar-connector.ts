@@ -121,9 +121,12 @@ function eventTimestamp(value: unknown): string | null {
   return null;
 }
 
-// Extract attendee identifiers (emails / display names) transiently so they feed the one-way
-// participantsHash and are then discarded. They are NEVER returned on the LakeRecord.
-function attendeeIdentifiers(value: unknown): string[] {
+// Fan-out extractor: flatten every attendee's email AND displayName into a single identifier list,
+// transiently, so they feed the one-way participantsHash and are then discarded. This is the
+// hash-set form (one attendee can contribute TWO identifiers); contrast attendeePersonIdentifiers,
+// which yields exactly one identifier per attendee object for the per-person activity-graph edges.
+// These values are NEVER returned on the LakeRecord (database rules section 2).
+function attendeeHashIdentifiers(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((attendee) => {
     if (!attendee || typeof attendee !== "object") return [];
@@ -137,8 +140,8 @@ function attendeeIdentifiers(value: unknown): string[] {
 }
 
 // Extract ONE identifier per object (email preferred, else displayName), transiently. This is the
-// per-PERSON form (unlike attendeeIdentifiers, which flattens email AND displayName into the hash
-// set): it feeds the activity-graph edges where one attendee/organizer must become exactly one
+// per-PERSON form (unlike attendeeHashIdentifiers, which flattens email AND displayName into the
+// hash set): it feeds the activity-graph edges where one attendee/organizer must become exactly one
 // ParticipantRef. The raw value is NEVER returned on the LakeRecord (database rules section 2).
 function personIdentifier(value: unknown): string | null {
   if (!value || typeof value !== "object") return null;
@@ -262,7 +265,7 @@ export class CalendarConnector implements Connector {
       // discarded. They never reach the LakeRecord.
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
-      const rawAttendees = attendeeIdentifiers(event["attendees"]);
+      const rawAttendees = attendeeHashIdentifiers(event["attendees"]);
       // RAW + TRANSIENT: the per-person organizer / attendee identifiers feed the activity-graph
       // edges below (hashParticipant / matchesIdentity) and are then discarded. They never reach the
       // LakeRecord. One identifier per object so each person becomes exactly one ParticipantRef.
