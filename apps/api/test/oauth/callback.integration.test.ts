@@ -180,6 +180,15 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
       OAUTH_STATE_SECRET,
     );
 
+    // The gmail ConnectorType is part of the lean seed catalog in prod (migrate deploy
+    // alone does not seed it). Upsert it so the callback can resolve the brain Connection
+    // to create, exactly as a real workspace would have it.
+    await prisma.connectorType.upsert({
+      where: { key: "gmail" },
+      update: {},
+      create: { key: "gmail", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Gmail" },
+    });
+
     const res = await app.inject({
       method: "GET",
       url: `/oauth/gmail/callback?code=auth-code-mock&state=${encodeURIComponent(state)}`,
@@ -224,6 +233,19 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     expect(account?.status).toBe("READY");
     expect(account?.externalAccountId).toBe(MOCK_EMAIL);
     expect(account?.credentialId).toBe(credential?.id);
+
+    // (b.2) A first-time connect must CREATE the brain Connection row (keyed by the
+    // gmail ConnectorType), not just updateMany: sync.tick scans brain Connections to
+    // enqueue ingest, so without this row a real signup never syncs. (Regression: the
+    // prod OAuth path previously left this empty; the demo seed masked it locally.)
+    const gmailConnectorType = await prisma.connectorType.findUnique({
+      where: { key: "gmail" },
+    });
+    const brainConnection = await prisma.connection.findFirst({
+      where: { workspaceId, connectorTypeId: gmailConnectorType!.id },
+    });
+    expect(brainConnection).not.toBeNull();
+    expect(brainConnection?.status).toBe("READY");
 
     // (c) The vault holds the refresh-token-only secret keyed cred_<id> (no access token persisted).
     const { readSecret } = await import("@connectai/vault");
