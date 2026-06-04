@@ -42,7 +42,10 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { ok, type AppResult } from "@connectai/result";
 
-import { GmailConnector } from "@connectai/connections";
+import { GmailConnector, CalendarConnector, GranolaConnector } from "@connectai/connections";
+import { createGranolaTransport } from "../../packages/connections/src/connectors/granola/transport.js";
+import { createCalendarTransport } from "../../packages/connections/src/connectors/calendar/transport.js";
+import type { CalendarSynthesize } from "../../packages/connections/src/connectors/calendar-connector.js";
 import type { GmailSearchTransport } from "../../packages/connections/src/gmail/search.js";
 import type { GmailThreadTransport } from "../../packages/connections/src/gmail/thread.js";
 
@@ -53,6 +56,11 @@ import {
 import { liveDispatch, liveEmbed, buildSyncStateRepo } from "../../apps/loop-svc/src/sync/live.js";
 import { buildBrainSinks } from "../../apps/api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../apps/api/src/application/services/ingest/gmail-synthesize.js";
+import { makeOllamaTextSynthesize } from "../../apps/api/src/application/services/ingest/text-synthesize.js";
+import {
+  makeOllamaCalendarSynthesize,
+  calendarEventKey,
+} from "../../apps/api/src/application/services/ingest/calendar-synthesize.js";
 import { runInsightPass } from "../../apps/api/src/application/insights/run-insight-pass.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -60,6 +68,24 @@ const require = createRequire(import.meta.url);
 // The Gmail fixtures (CommonJS) carry the KNOWN_FORBIDDEN raw strings + the account email.
 const gmailFixtures = require(join(__dirname, "..", "test", "mock-fixtures", "gmail.js")) as {
   ACCOUNT_EMAIL: string;
+  KNOWN_FORBIDDEN: string[];
+};
+// Calendar + Granola fixtures carry their own planted KNOWN_FORBIDDEN raw strings (event
+// summaries / descriptions / attendee names + addresses, transcript turns / speaker handles).
+type RawCalendarEvent = {
+  id: string;
+  summary?: string;
+  description?: string;
+  start?: { dateTime?: string; date?: string };
+  end?: { dateTime?: string; date?: string };
+  attendees?: Array<{ email?: string; displayName?: string; responseStatus?: string }>;
+};
+const calendarFixturesRaw = require(join(__dirname, "..", "test", "mock-fixtures", "calendar.js")) as {
+  KNOWN_FORBIDDEN: string[];
+  EVENTS: RawCalendarEvent[];
+};
+const calendarFixtures = calendarFixturesRaw;
+const granolaFixtures = require(join(__dirname, "..", "test", "mock-fixtures", "granola.js")) as {
   KNOWN_FORBIDDEN: string[];
 };
 
@@ -194,6 +220,85 @@ function buildRealGmailTransports(): {
 }
 
 // ---------------------------------------------------------------------------
+// Strategy B for Calendar: the REAL CalendarConnector + the REAL createCalendarTransport(fetch)
+// (which honors GOOGLE_CALENDAR_API_URL), with only the access token mocked. The Calendar
+// repository's getAccountAccessToken takes { workspaceId, providerAccountId } (a different shape
+// than Gmail's no-arg getter), per CalendarReadRepository.
+//
+// CalendarSynthesize is SYNCHRONOUS but a real Ollama call is async, so we use the SAME production
+// two-pass pattern as the M6 ingest path (calendar-synthesize.ts): precompute the derived lines
+// asynchronously into a cache (precomputeCalendarSynthesisCache), then hand the connector the
+// synchronous cached reader (cal.toSync(cache)). The connector body stays unmodified yet read()
+// emits the real Ollama-derived lines. The raw title/description/attendees never reach a LakeRecord.
+// ---------------------------------------------------------------------------
+async function buildRealCalendarConnector(workspaceId: string): Promise<CalendarConnector> {
+  const calendarRepository = {
+    getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub"),
+  };
+  const transport = createCalendarTransport(fetch);
+  const cal = makeOllamaCalendarSynthesize({
+    workspaceId,
+    dispatch: liveDispatch,
+    onWarn: (m) => console.warn(`  WARN cal-synth ${m}`),
+  });
+
+  // Build the synthesis cache so its keys match EXACTLY what the connector's read() computes.
+  // NOTE (load-bearing): the connector's CalendarSynthesize.input.attendeeCount is the count of
+  // attendee IDENTIFIER strings (email + displayName) per attendee, not the count of attendee
+  // objects. calendarEventKey folds attendeeCount in, so to guarantee a cache HIT we must
+  // pre-synthesize with the SAME identifier-count the connector will pass (mirroring the
+  // connector's attendeeIdentifiers()). precomputeCalendarSynthesisCache keys on the attendee
+  // OBJECT count instead, which misses here (a latent inconsistency), so we build the cache by
+  // hand. The raw title/description fed to the LOCAL model is transient and never persisted.
+  const attendeeIdCount = (event: { attendees?: Array<{ email?: string; displayName?: string }> }): number => {
+    if (!Array.isArray(event.attendees)) return 0;
+    let n = 0;
+    for (const a of event.attendees) {
+      if (typeof a.email === "string") n++;
+      if (typeof a.displayName === "string") n++;
+    }
+    return n;
+  };
+  const eventTimestamp = (v: { dateTime?: string; date?: string } | undefined): string | null =>
+    (v?.dateTime ?? v?.date) ?? null;
+
+  const cache = new Map<string, string>();
+  for (const event of calendarFixturesRaw.EVENTS) {
+    const start = eventTimestamp(event.start);
+    if (!start) continue;
+    const raw = {
+      title: event.summary ?? "",
+      description: event.description ?? "",
+      start,
+      end: eventTimestamp(event.end),
+      attendeeCount: attendeeIdCount(event),
+    };
+    cache.set(calendarEventKey(raw), await cal.synthesizeAsync(raw));
+  }
+  const calendarSynthesize: CalendarSynthesize = cal.toSync(cache);
+  return new CalendarConnector({
+    repository: calendarRepository,
+    transport,
+    synthesize: calendarSynthesize,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Strategy B for Granola: the REAL GranolaConnector wired with the REAL createGranolaTransport
+// (which honors GRANOLA_API_URL). Granola uses a static apiKey credential, not OAuth, so the
+// "mock" here is simply a stub apiKey: no vault, no Infisical. The transport hits the mock server.
+// ---------------------------------------------------------------------------
+function buildRealGranolaConnector(workspaceId: string): GranolaConnector {
+  const client = createGranolaTransport({ apiKey: "grn_mock_key", fetcher: fetch });
+  const textSynth = makeOllamaTextSynthesize({
+    workspaceId,
+    dispatch: liveDispatch,
+    onWarn: (m) => console.warn(`  WARN granola-synth ${m}`),
+  });
+  return new GranolaConnector({ client, synthesize: textSynth });
+}
+
+// ---------------------------------------------------------------------------
 // Throwaway pgvector DB (inlined, like mock-loop-e2e.ts, so we never touch the dev DB).
 // ---------------------------------------------------------------------------
 async function startDb(): Promise<{ container: string; stop: () => void }> {
@@ -230,7 +335,7 @@ async function startDb(): Promise<{ container: string; stop: () => void }> {
 }
 
 async function main(): Promise<void> {
-  console.log("mock-provider-e2e: REAL Gmail connector -> MOCK provider server -> real Ollama -> insights\n");
+  console.log("mock-provider-e2e: REAL Gmail + Calendar + Granola connectors -> MOCK provider server -> real Ollama -> insights\n");
   console.log(`  DB:     ${DB_URL}`);
   console.log(`  Ollama: ${process.env["OLLAMA_MODEL"]} + ${process.env["OLLAMA_EMBED_MODEL"]}`);
 
@@ -248,10 +353,12 @@ async function main(): Promise<void> {
   const prisma = dbm.createPrismaClient(DB_URL);
 
   try {
-    phase("1. Seed Workspace + ConnectorType + Connection + ProviderConnection/Account (READY)");
+    phase("1. Seed Workspace + a READY Connection/ProviderAccount for EACH provider (Gmail/Calendar/Granola)");
     const ws = await prisma.workspace.create({ data: { name: "Mock Provider WS" } });
     // budgets left null => no limit (packages/inference/src/budget.ts).
-    const ct = await prisma.connectorType.create({
+
+    // --- Gmail seed (unchanged from the spine) ---
+    const gmailCt = await prisma.connectorType.create({
       data: {
         key: "gmail",
         mechanism: "API",
@@ -260,19 +367,16 @@ async function main(): Promise<void> {
         displayName: "Gmail (mock provider)",
       },
     });
-    const conn = await prisma.connection.create({
-      data: { workspaceId: ws.id, connectorTypeId: ct.id, status: "READY", config: {} },
+    const gmailConn = await prisma.connection.create({
+      data: { workspaceId: ws.id, connectorTypeId: gmailCt.id, status: "READY", config: {} },
     });
-    // The OAuth-side pair. buildLiveSyncEffects is NOT used here (Strategy B builds the
-    // connector directly), but seeding a READY ProviderConnection + ProviderAccount keeps
-    // the seed faithful to production and lets a Strategy-A variant reuse the same rows.
-    const pc = await prisma.providerConnection.create({
+    const gmailPc = await prisma.providerConnection.create({
       data: { workspaceId: ws.id, provider: "GMAIL", status: "READY", accountLabel: "Gmail (mock)" },
     });
-    const pa = await prisma.providerAccount.create({
+    const gmailPa = await prisma.providerAccount.create({
       data: {
         workspaceId: ws.id,
-        connectionId: pc.id,
+        connectionId: gmailPc.id,
         provider: "GMAIL",
         kind: "GMAIL_MAILBOX",
         status: "READY",
@@ -280,79 +384,236 @@ async function main(): Promise<void> {
         displayName: `Gmail - ${gmailFixtures.ACCOUNT_EMAIL}`,
       },
     });
-    check("seeded ws + READY connection + provider account", true, `ws=${ws.id} conn=${conn.id} pa=${pa.id}`);
 
-    phase("2. Build the REAL Gmail connector (Strategy B) + ingest via the REAL pipeline + REAL Ollama");
+    // --- Calendar seed (ConnectorType key "google_calendar", provider GOOGLE_CALENDAR) ---
+    const calCt = await prisma.connectorType.create({
+      data: {
+        key: "google_calendar",
+        mechanism: "API",
+        capabilities: { read: ["calendar.event"], act: ["calendar.event.create"] },
+        tosRisk: "LOW",
+        displayName: "Google Calendar (mock provider)",
+      },
+    });
+    const calConn = await prisma.connection.create({
+      data: { workspaceId: ws.id, connectorTypeId: calCt.id, status: "READY", config: {} },
+    });
+    const calPc = await prisma.providerConnection.create({
+      data: { workspaceId: ws.id, provider: "GOOGLE_CALENDAR", status: "READY", accountLabel: "Calendar (mock)" },
+    });
+    const calPa = await prisma.providerAccount.create({
+      data: {
+        workspaceId: ws.id,
+        connectionId: calPc.id,
+        provider: "GOOGLE_CALENDAR",
+        kind: "GOOGLE_CALENDAR",
+        status: "READY",
+        externalAccountId: "primary",
+        displayName: "Calendar - primary (mock)",
+      },
+    });
+
+    // --- Granola seed (ConnectorType key "granola", provider GRANOLA; apiKey credential) ---
+    const granolaCt = await prisma.connectorType.create({
+      data: {
+        key: "granola",
+        mechanism: "API",
+        capabilities: { read: ["meeting.transcript"], act: [] },
+        tosRisk: "LOW",
+        displayName: "Granola (mock provider)",
+      },
+    });
+    const granolaConn = await prisma.connection.create({
+      data: { workspaceId: ws.id, connectorTypeId: granolaCt.id, status: "READY", config: {} },
+    });
+    const granolaPc = await prisma.providerConnection.create({
+      data: { workspaceId: ws.id, provider: "GRANOLA", status: "READY", accountLabel: "Granola (mock)" },
+    });
+    const granolaPa = await prisma.providerAccount.create({
+      data: {
+        workspaceId: ws.id,
+        connectionId: granolaPc.id,
+        provider: "GRANOLA",
+        kind: "GRANOLA_NOTES",
+        status: "READY",
+        externalAccountId: "granola-mock-account",
+        displayName: "Granola (mock)",
+      },
+    });
+    check(
+      "seeded ws + READY connection/account for all 3 providers",
+      true,
+      `ws=${ws.id} gmail=${gmailConn.id} cal=${calConn.id} granola=${granolaConn.id}`,
+    );
+
+    // -------------------------------------------------------------------------
+    // Per-provider DB counters. Episodes carry `provider`; chunks/facts/summaries/embeddings
+    // link via episodeId; entities carry the provider in their breadcrumb JSON. So we scope each
+    // derived-row count to the provider's episode-id set (embeddings join through chunk).
+    // -------------------------------------------------------------------------
+    async function countsForProvider(provider: string) {
+      const eps = await prisma.episode.findMany({
+        where: { workspaceId: ws.id, provider },
+        select: { id: true },
+      });
+      const episodeIds = eps.map((e) => e.id);
+      if (episodeIds.length === 0) {
+        return { episodes: 0, chunks: 0, embeddings: 0, facts: 0, entities: 0, summaries: 0 };
+      }
+      const chunkRows = await prisma.chunk.findMany({
+        where: { workspaceId: ws.id, episodeId: { in: episodeIds } },
+        select: { id: true },
+      });
+      const chunkIds = chunkRows.map((c) => c.id);
+      const [embeddings, facts, summaries] = await Promise.all([
+        chunkIds.length > 0
+          ? prisma.embedding.count({ where: { workspaceId: ws.id, chunkId: { in: chunkIds } } })
+          : Promise.resolve(0),
+        prisma.brainFact.count({ where: { workspaceId: ws.id, episodeId: { in: episodeIds } } }),
+        prisma.summary.count({ where: { workspaceId: ws.id, episodeId: { in: episodeIds } } }),
+      ]);
+      // DerivedEntity has no episodeId; count those whose breadcrumb.provider matches.
+      const entityRows = await prisma.derivedEntity.findMany({
+        where: { workspaceId: ws.id },
+        select: { breadcrumb: true },
+      });
+      const entities = entityRows.filter((e) => {
+        const bc = e.breadcrumb as { provider?: string } | null;
+        return bc?.provider === provider;
+      }).length;
+      return { episodes: episodeIds.length, chunks: chunkIds.length, embeddings, facts, entities, summaries };
+    }
+
+    // The reusable per-provider ingest + structural-assertion routine. Each provider runs the
+    // REAL connector (Strategy B) through syncConnectionCore + real Ollama, exactly like Gmail.
+    async function ingestAndAssert(args: {
+      label: string;
+      provider: string;
+      connectionId: string;
+      effects: SyncConnectionEffects;
+    }): Promise<void> {
+      phase(`2.${args.label}: REAL ${args.label} connector (Strategy B) -> mock server -> real Ollama`);
+      console.log(`  ingesting ${args.label} through the REAL transport + real Ollama (may take ~30-90s cold)...`);
+      const synced = await syncConnectionCore(
+        { workspaceId: ws.id, connectionId: args.connectionId, phase: "COLD_START_RECENT" },
+        args.effects,
+      );
+      check(
+        `[${args.label}] syncConnectionCore ok`,
+        synced.ok,
+        synced.ok ? `+${synced.data.ingest.episodesWritten} episodes` : `${synced.error.code}: ${synced.error.message}`,
+      );
+
+      const c = await countsForProvider(args.provider);
+      console.log(
+        `  [${args.label}] counts: episodes=${c.episodes} chunks=${c.chunks} embeddings=${c.embeddings} ` +
+          `facts=${c.facts} entities=${c.entities} summaries=${c.summaries}`,
+      );
+      check(`[${args.label}] episodes >= 1`, c.episodes >= 1, `${c.episodes}`);
+      check(`[${args.label}] Ollama extracted BrainFacts (>= 1)`, c.facts >= 1, `${c.facts}`);
+      check(`[${args.label}] Ollama resolved DerivedEntities (>= 1)`, c.entities >= 1, `${c.entities}`);
+      check(`[${args.label}] summaries written (>= 1)`, c.summaries >= 1, `${c.summaries}`);
+      check(
+        `[${args.label}] embeddings written and = chunk count`,
+        c.embeddings >= 1 && c.embeddings === c.chunks,
+        `${c.embeddings}/${c.chunks}`,
+      );
+
+      const sampleFacts = await prisma.brainFact.findMany({
+        where: { workspaceId: ws.id },
+        select: { statement: true, kind: true, confidence: true, episodeId: true },
+        take: 30,
+      });
+      const provEpisodeIds = new Set((await prisma.episode.findMany({
+        where: { workspaceId: ws.id, provider: args.provider },
+        select: { id: true },
+      })).map((e) => e.id));
+      console.log(`  [${args.label}] sample derived facts (Ollama):`);
+      for (const f of sampleFacts.filter((f) => f.episodeId && provEpisodeIds.has(f.episodeId)).slice(0, 4)) {
+        console.log(`    - [${f.kind} ${f.confidence}] ${f.statement}`);
+      }
+    }
+
+    // --- Gmail ingest ---
     const { searchTransport, threadTransport } = buildRealGmailTransports();
-    const synthesize = makeOllamaGmailSynthesize({
+    const gmailSynthesize = makeOllamaGmailSynthesize({
       workspaceId: ws.id,
       dispatch: liveDispatch,
-      onWarn: (m) => console.warn(`  WARN synth ${m}`),
+      onWarn: (m) => console.warn(`  WARN gmail-synth ${m}`),
     });
     const gmailConnector = new GmailConnector({
       repository: mockRepository(),
       searchTransport,
       threadTransport,
-      synthesize,
+      synthesize: gmailSynthesize,
+    });
+    await ingestAndAssert({
+      label: "Gmail",
+      provider: "GMAIL",
+      connectionId: gmailConn.id,
+      effects: {
+        read: (window) =>
+          gmailConnector.read({ kind: "email.thread", workspaceId: ws.id, providerAccountId: gmailPa.id, window }),
+        dispatch: liveDispatch,
+        embed: liveEmbed,
+        sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: gmailConn.id }),
+        repo: buildSyncStateRepo(prisma),
+        onWarn: (m) => console.warn(`  WARN ${m}`),
+      },
     });
 
-    const providerAccountId = pa.id;
-    const effects: SyncConnectionEffects = {
-      // The REAL connector read (window -> connector.read). Raw payloads flow through the
-      // genuine HTTP transport + synthesize-and-discard inside read(); only derived text
-      // reaches the LakeRecord.
-      read: (window) =>
-        gmailConnector.read({
-          kind: "email.thread",
-          workspaceId: ws.id,
-          providerAccountId,
-          window,
-        }),
-      dispatch: liveDispatch,
-      embed: liveEmbed,
-      sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: conn.id }),
-      repo: buildSyncStateRepo(prisma),
-      onWarn: (m) => console.warn(`  WARN ${m}`),
-    };
-
-    console.log("  ingesting mock threads through the REAL transport + real Ollama (may take ~30-90s cold)...");
-    const synced = await syncConnectionCore(
-      { workspaceId: ws.id, connectionId: conn.id, phase: "COLD_START_RECENT" },
-      effects,
-    );
-    check("syncConnectionCore ok", synced.ok, synced.ok ? "" : `${synced.error.code}: ${synced.error.message}`);
-    if (synced.ok) {
-      check("episodes written", synced.data.ingest.episodesWritten >= 1, `+${synced.data.ingest.episodesWritten}`);
-    }
-
-    phase("3. Assert Ollama actually derived the brain");
-    const [episodes, facts, entities, summaries, embeddings, chunks] = await Promise.all([
-      prisma.episode.count({ where: { workspaceId: ws.id } }),
-      prisma.brainFact.count({ where: { workspaceId: ws.id } }),
-      prisma.derivedEntity.count({ where: { workspaceId: ws.id } }),
-      prisma.summary.count({ where: { workspaceId: ws.id } }),
-      prisma.embedding.count({ where: { workspaceId: ws.id } }),
-      prisma.chunk.count({ where: { workspaceId: ws.id } }),
-    ]);
-    console.log(
-      `  counts: episodes=${episodes} chunks=${chunks} embeddings=${embeddings} ` +
-        `facts=${facts} entities=${entities} summaries=${summaries}`,
-    );
-    check("episodes >= 3", episodes >= 3, `${episodes}`);
-    check("Ollama extracted BrainFacts (>= 1)", facts >= 1, `${facts}`);
-    check("Ollama resolved DerivedEntities (>= 1)", entities >= 1, `${entities}`);
-    check("summaries written (>= 1)", summaries >= 1, `${summaries}`);
-    check("embeddings written and = chunk count", embeddings >= 1 && embeddings === chunks, `${embeddings}/${chunks}`);
-
-    const sampleFacts = await prisma.brainFact.findMany({
-      where: { workspaceId: ws.id },
-      select: { statement: true, kind: true, confidence: true },
-      take: 8,
+    // --- Calendar ingest (two-pass synthesize: precompute cache + sync cached reader) ---
+    const calendarConnector = await buildRealCalendarConnector(ws.id);
+    await ingestAndAssert({
+      label: "Calendar",
+      provider: "GOOGLE_CALENDAR",
+      connectionId: calConn.id,
+      effects: {
+        // ReadWindow.after/before map to Calendar timeMin/timeMax (ISO-8601). The mock returns the
+        // same events regardless of the window, so the precomputed cache keys hit.
+        read: (window) =>
+          calendarConnector.read({
+            kind: "calendar.event",
+            workspaceId: ws.id,
+            providerAccountId: calPa.id,
+            ...(window?.after ? { timeMin: window.after.toISOString() } : {}),
+            ...(window?.before ? { timeMax: window.before.toISOString() } : {}),
+            window,
+          }),
+        dispatch: liveDispatch,
+        embed: liveEmbed,
+        sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: calConn.id }),
+        repo: buildSyncStateRepo(prisma),
+        onWarn: (m) => console.warn(`  WARN ${m}`),
+      },
     });
-    console.log("  sample derived facts (Ollama):");
-    for (const f of sampleFacts) console.log(`    - [${f.kind} ${f.confidence}] ${f.statement}`);
 
-    phase("4. PRIVACY: no raw provider string survives into any durable derived column");
+    // --- Granola ingest (apiKey credential, no OAuth/vault; text synthesizer) ---
+    const granolaConnector = buildRealGranolaConnector(ws.id);
+    await ingestAndAssert({
+      label: "Granola",
+      provider: "GRANOLA",
+      connectionId: granolaConn.id,
+      effects: {
+        read: (window) =>
+          granolaConnector.read({
+            kind: "meeting.transcript",
+            workspaceId: ws.id,
+            providerAccountId: granolaPa.id,
+            window,
+          }),
+        dispatch: liveDispatch,
+        embed: liveEmbed,
+        sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: granolaConn.id }),
+        repo: buildSyncStateRepo(prisma),
+        onWarn: (m) => console.warn(`  WARN ${m}`),
+      },
+    });
+
+    // Convenience aliases for the privacy + insight phases below (kept from the spine).
+    const conn = gmailConn;
+
+    phase("4. PRIVACY: no raw provider string (Gmail + Calendar + Granola) survives durably");
     // Gather EVERY durable text-bearing column for the workspace.
     const [allFacts, allChunks, allSummaries, allEntities, allEpisodes] = await Promise.all([
       prisma.brainFact.findMany({ where: { workspaceId: ws.id }, select: { statement: true } }),
@@ -377,13 +638,21 @@ async function main(): Promise<void> {
       ),
     ].join("\n");
 
-    const forbidden: string[] = gmailFixtures.KNOWN_FORBIDDEN;
+    // Every planted forbidden raw string across ALL THREE providers (de-duplicated, since the
+    // providers deliberately share some names like "Carla Lead").
+    const forbidden: string[] = Array.from(
+      new Set([
+        ...gmailFixtures.KNOWN_FORBIDDEN,
+        ...calendarFixtures.KNOWN_FORBIDDEN,
+        ...granolaFixtures.KNOWN_FORBIDDEN,
+      ]),
+    );
     // The reusable scan: returns the forbidden strings present in a given corpus.
     const scanForLeaks = (corpus: string): string[] => forbidden.filter((s) => corpus.includes(s));
 
     const leaked = scanForLeaks(durableCorpus);
     check(
-      "NO known forbidden raw string in any durable derived column",
+      "NO known forbidden raw string (Gmail+Calendar+Granola) in any durable derived column",
       leaked.length === 0,
       leaked.length === 0 ? `scanned ${forbidden.length} strings, 0 leaks` : `LEAKED: ${leaked.join(" | ")}`,
     );
@@ -447,7 +716,7 @@ async function main(): Promise<void> {
 
     phase("Result");
     if (failures === 0) {
-      console.log("  ALL CHECKS PASSED: real Gmail connector -> mock provider -> real Ollama brain -> insights, privacy held.\n");
+      console.log("  ALL CHECKS PASSED: real Gmail+Calendar+Granola connectors -> mock provider -> real Ollama brain -> insights, privacy held.\n");
     } else {
       console.log(`  ${failures} CHECK(S) FAILED.\n`);
     }

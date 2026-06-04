@@ -138,7 +138,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  // ---- CALENDAR (stub seam; WP1b fills calendar.js) ---------------------------------
+  // ---- CALENDAR (WP1b: implemented) -------------------------------------------------
   if (pathname.startsWith("/calendar/v3/")) {
     const eventsMatch = pathname.match(/^\/calendar\/v3\/calendars\/([^/]+)\/events$/);
     if (method === "GET" && eventsMatch) {
@@ -151,15 +151,26 @@ const server = http.createServer((req, res) => {
       return;
     }
     if (method === "POST" && eventsMatch) {
-      notImplemented(res, "Calendar events.insert");
+      // events.insert (act path): echo the inserted event with a server-assigned id.
+      readBody(req, (raw) => {
+        let event = {};
+        try {
+          event = raw ? JSON.parse(raw) : {};
+        } catch {
+          /* tolerate a malformed body in the mock */
+        }
+        sendJson(res, 200, calendar.eventInsertResponse(event));
+      });
       return;
     }
     notImplemented(res, `Calendar route ${method} ${pathname}`);
     return;
   }
 
-  // ---- GRANOLA (stub seam; WP1c fills granola.js) -----------------------------------
+  // ---- GRANOLA (WP1c: implemented) --------------------------------------------------
   if (pathname.startsWith("/granola/v1/")) {
+    // GET /granola/v1/notes (the list page, also the ?limit=1 ping). Same pathname for both;
+    // the parser only inspects res.ok for ping and page.data.notes for the list drain.
     if (method === "GET" && pathname === "/granola/v1/notes") {
       const list = granola.notesListResponse();
       const empty = !list || (Array.isArray(list.notes) && list.notes.length === 0);

@@ -141,7 +141,20 @@ Observed (Gmail, real connector -> mock server -> real Ollama): episodes=4, chun
 
 Implementation note: `buildGmailTransports` is not exported from `server-connectors.ts`, so the harness inlines an identical copy (same `GMAIL_API_URL` override behavior, real fetch-backed ports). Everything else (read/parse/synthesize-and-discard via `makeOllamaGmailSynthesize`, `liveDispatch`/`liveEmbed`, `buildBrainSinks`, `syncConnectionCore`, `runInsightPass`) is the production code path. Consider exporting `buildGmailTransports` in the fan-out to drop the copy.
 
-REMAINING (fan-out): WP1b Calendar fixtures + server routes, WP1c Granola fixtures + server routes, WP3b dev:stack/Playwright variant (Strategy A), WP3c docs/solutions note.
+### Fan-out (WP1b Calendar + WP1c Granola): DONE + green (2026-06-04)
+
+All three providers now ingest through their REAL connectors against the mock server with real Ollama. Verified green (parent re-ran):
+- Gmail: 4 episodes / ~8 facts / 4 entities / 4 summaries; insights fire + idempotent.
+- Calendar: 3 episodes / 9 facts / 3 entities / 3 summaries (board meeting ARR target, $48k renewal, etc.).
+- Granola: 2 episodes / 2-6 facts / 2 entities / 2 summaries (v2 launch, 20% discount tier decisions).
+- PRIVACY: 33 planted forbidden raw strings across all three providers, 0 leaks in any durable column; negative check bites.
+- Calendar/Granola insights are NOT asserted (the detectors are EMAIL_THREAD-specific).
+
+Strategy-B wiring: the harness builds `CalendarConnector` over the real `createCalendarTransport` and `GranolaConnector` over the real `createGranolaTransport({apiKey})`, both pointed at the `*_API_URL` overrides, with a mock token (no vault). Like the Gmail spine, it inlines minimal builders rather than `buildServerConnectors`/`buildGranolaConnector` (which require Infisical).
+
+LATENT PRODUCTION BUG SURFACED (needs a separate fix): `precomputeCalendarSynthesisCache` keys events on the attendee-OBJECT count, but `CalendarConnector.read` looks up `attendeeCount = attendeeIdentifiers(...).length` (email + displayName per attendee, i.e. ~2x), so every cache lookup MISSES and calendar synthesis silently falls back to the body-free count summary (0 facts extracted) in PRODUCTION. The existing `calendar-cross-source.integration.test.ts` does not catch this (it never asserts fact extraction). The harness works around it by building the cache with the connector's identifier-count semantics so real Ollama prose flows. FOLLOW-UP: align the cache key in `precomputeCalendarSynthesisCache` with `CalendarConnector`'s attendee-identifier count (see `calendar-connector.ts:227-234`), and add a fact-extraction assertion to the calendar integration test.
+
+REMAINING: WP3b dev:stack/Playwright variant (Strategy A), WP3c docs/solutions note.
 
 ## 9. Open decision
 
