@@ -27,25 +27,6 @@ import type { ToolCitation } from "./result-types.js";
 /** A typed decline reason class the router can give texture (result-types.ts). */
 const NO_GROUNDING = "no-grounding" as const;
 
-// A STRICT ISO date / datetime pattern: YYYY-MM-DD, optionally with a time and
-// zone. The compiler binds date bounds (timeRange / ordered date comparisons)
-// as plain strings, but Postgres will not implicitly cast a TEXT parameter to a
-// timestamp in `"occurredAt" >= $n` (operator resolution happens before the
-// cast). So the runner converts a param that is unambiguously an ISO date into
-// a Date, which the pg driver sends as a timestamp type. The pattern is strict
-// enough that a short code filter value (e.g. "GMAIL") is never misread as a
-// date; non-date strings, numbers, booleans, and arrays are bound unchanged.
-const ISO_DATE_RE =
-  /^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
-
-function bindParam(p: unknown): unknown {
-  if (typeof p === "string" && ISO_DATE_RE.test(p)) {
-    const d = new Date(p);
-    if (!Number.isNaN(d.getTime())) return d;
-  }
-  return p;
-}
-
 /** Coerce a pg value (incl. BigInt from count(*)) into a JSON/compose-safe primitive. */
 function safeValue(v: unknown): string | number | boolean | null {
   if (v === null || v === undefined) return null;
@@ -86,12 +67,16 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
   execute: async (input, ctx) => {
     const client = getQueryPrisma();
 
+    // Load freshness up front so EVERY return path (compile decline, run-time
+    // failure decline, empty result, success) carries a freshness stamp. This
+    // runs OUTSIDE the query transaction.
+    const freshness = await loadFreshness(ctx.workspaceId, new Date(), client);
+
     // 1. Compile (pure, parameterized, allowlisted). A compile failure is a
     //    TYPED decline; NEVER surface compiled.error (it can echo the model's
     //    offending string).
     const compiled = compileStructuredQuery(input as SqSpec);
     if ("error" in compiled) {
-      const freshness = await loadFreshness(ctx.workspaceId, new Date(), client);
       return ok({
         citations: [] as ToolCitation[],
         declined: true,
@@ -103,19 +88,34 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
 
     // 2. Run GUC-scoped: the SET LOCAL + set_config GUC + the query MUST share
     //    one transaction (the q_* views are fail-closed on app.workspace_id).
-    const rows = await client.$transaction(async (tx) => {
-      await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'");
-      await tx.$executeRawUnsafe(
-        "SELECT set_config('app.workspace_id', $1, true)",
-        ctx.workspaceId,
-      );
-      return tx.$queryRawUnsafe<Record<string, unknown>[]>(
-        compiled.sql,
-        ...compiled.params.map(bindParam),
-      );
-    });
-
-    const freshness = await loadFreshness(ctx.workspaceId, new Date(), client);
+    //    The compiled params are bound DIRECTLY (date columns carry an in-SQL
+    //    `::timestamptz` cast, so no runner-side date coercion is needed).
+    //    Defense in depth: ANY thrown error here (an unexpected DB failure) is
+    //    caught and turned into the SAME generic typed decline, so a raw PG
+    //    error string (e.g. "operator does not exist: ...") can NEVER reach
+    //    compose. The runner fails closed, leak-free.
+    let rows: Record<string, unknown>[];
+    try {
+      rows = await client.$transaction(async (tx) => {
+        await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'");
+        await tx.$executeRawUnsafe(
+          "SELECT set_config('app.workspace_id', $1, true)",
+          ctx.workspaceId,
+        );
+        return tx.$queryRawUnsafe<Record<string, unknown>[]>(
+          compiled.sql,
+          ...compiled.params,
+        );
+      });
+    } catch {
+      return ok({
+        citations: [] as ToolCitation[],
+        declined: true,
+        reason: NO_GROUNDING,
+        detail: "I could not run that query.",
+        freshness,
+      });
+    }
 
     // 3. Empty result -> typed decline.
     if (rows.length === 0) {

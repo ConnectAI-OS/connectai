@@ -242,6 +242,27 @@ function isIsoDateString(value: unknown): boolean {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
+/**
+ * True when `col` (an already-resolved, allowlisted column for `source`) is a
+ * DATE column. Postgres will not implicitly cast a TEXT bind param to a
+ * timestamp in `"occurredAt" >= $n`, so date-column comparisons MUST emit an
+ * explicit `$n::timestamptz` cast. Non-date columns stay `$n` (text = text), so
+ * a date-shaped string filter on a TEXT column never triggers a
+ * `operator does not exist: text = timestamptz` throw.
+ */
+function isDateColumn(source: SqSource, col: string): boolean {
+  return DATE_COLUMN_NAMES.has(col) && COLUMNS[source].includes(col);
+}
+
+/**
+ * Build the bound-placeholder text for a comparison. For a DATE column it is
+ * `$n::timestamptz` (so a date-shaped string binds as a timestamp); otherwise a
+ * bare `$n`. The cast lives in SQL only; the param is pushed unchanged.
+ */
+function placeholder(source: SqSource, col: string, n: number): string {
+  return isDateColumn(source, col) ? `$${n}::timestamptz` : `$${n}`;
+}
+
 // ---------------------------------------------------------------------------
 // Compiler.
 // ---------------------------------------------------------------------------
@@ -393,7 +414,7 @@ export function compileStructuredQuery(
       }
       params.push(f.value);
       whereParts.push(
-        `${quoteIdent(col)} ${SCALAR_OP_SQL[f.op]} $${params.length}`,
+        `${quoteIdent(col)} ${SCALAR_OP_SQL[f.op]} ${placeholder(source, col, params.length)}`,
       );
     }
   }
@@ -416,14 +437,18 @@ export function compileStructuredQuery(
         return err(`timeRange.from must be an ISO-date value`);
       }
       params.push(tr.from);
-      whereParts.push(`${quoteIdent(col)} >= $${params.length}`);
+      whereParts.push(
+        `${quoteIdent(col)} >= ${placeholder(source, col, params.length)}`,
+      );
     }
     if (tr.to !== undefined) {
       if (!isIsoDateString(tr.to)) {
         return err(`timeRange.to must be an ISO-date value`);
       }
       params.push(tr.to);
-      whereParts.push(`${quoteIdent(col)} <= $${params.length}`);
+      whereParts.push(
+        `${quoteIdent(col)} <= ${placeholder(source, col, params.length)}`,
+      );
     }
   }
 
