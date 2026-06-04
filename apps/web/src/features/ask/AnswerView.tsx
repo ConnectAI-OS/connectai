@@ -39,18 +39,9 @@ import Divider from "@mui/material/Divider";
 
 import ViewSourceLink from "@/components/ViewSourceLink";
 import { providerLabel } from "@/hooks/useFreshness";
+import { declineText, hasConnectedSources } from "@/features/ask/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
 import { palette } from "@/theme";
-
-const DECLINE_TEXT: Record<string, string> = {
-  "no-grounding":
-    "I do not have anything connected about that yet. Connect a source or ask about something in your connected tools.",
-  "coverage-limit":
-    "That falls outside the window ConnectAI has covered so far. Coverage is still extending backward.",
-  stale:
-    "A source this would draw on needs reconnecting, so I cannot answer it as current.",
-  ambiguous: "That could mean a few things. Could you narrow the question?",
-};
 
 function FreshnessStamp({ answer }: { answer: QueryAnswer }) {
   const { freshness, coverage } = answer;
@@ -115,7 +106,7 @@ export default function AnswerView({ answer }: { answer: QueryAnswer }) {
             ) : undefined
           }
         >
-          {DECLINE_TEXT[reason] ?? DECLINE_TEXT["no-grounding"]}
+          {declineText(reason, hasConnectedSources(answer))}
         </Alert>
         <Box sx={{ mt: 2 }}>
           <FreshnessStamp answer={answer} />
