@@ -85,7 +85,7 @@ export async function connectGranola(body: { "apiKey": string; }, options: ApiCa
   });
 }
 
-export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
+export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "HUBSPOT" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",
     authRequired: true,

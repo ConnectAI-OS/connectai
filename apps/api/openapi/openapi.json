@@ -269,7 +269,8 @@
                     "GOOGLE_CALENDAR",
                     "GRANOLA",
                     "SLACK",
-                    "NOTION"
+                    "NOTION",
+                    "HUBSPOT"
                   ]
                 },
                 "status": {
@@ -348,7 +349,8 @@
               "GOOGLE_CALENDAR",
               "GRANOLA",
               "SLACK",
-              "NOTION"
+              "NOTION",
+              "HUBSPOT"
             ]
           },
           "status": {
@@ -1452,7 +1454,8 @@
                 "GOOGLE_CALENDAR",
                 "GRANOLA",
                 "SLACK",
-                "NOTION"
+                "NOTION",
+                "HUBSPOT"
               ]
             },
             "required": true,

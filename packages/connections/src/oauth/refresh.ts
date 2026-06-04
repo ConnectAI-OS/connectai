@@ -12,6 +12,8 @@ import {
   type OAuthProvider,
 } from "./platforms.js";
 
+type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
+
 const GoogleRefreshResponseSchema = z
   .object({
     access_token: z.string().min(1),
@@ -32,7 +34,7 @@ export async function refreshGoogleAccessToken({
   refreshToken,
   fetcher = fetch,
 }: {
-  provider?: OAuthProvider;
+  provider?: GoogleOAuthProvider;
   refreshToken: string;
   fetcher?: typeof fetch;
 }): Promise<AppResult<GoogleAccessTokenRefresh>> {
@@ -100,5 +102,109 @@ export async function refreshGoogleAccessToken({
     expiresAt: new Date(
       Date.now() + (parsed.expires_in ?? 3600) * 1_000,
     ).toISOString(),
+  });
+}
+
+const HubSpotRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    hub_id: z.union([z.string(), z.number()]).optional(),
+    token_type: z.string().optional(),
+    scopes: z.array(z.string()).optional(),
+    scope: z.string().optional(),
+  })
+  .passthrough();
+
+export type HubSpotAccessTokenRefresh = {
+  accessToken: string;
+  expiresAt: string;
+  refreshToken?: string;
+  hubId?: string;
+  scopes?: string[];
+};
+
+export async function refreshHubSpotAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<HubSpotAccessTokenRefresh>> {
+  const config = getOAuthConfig("hubspot");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for hubspot",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "HUBSPOT_CLIENT_ID / HUBSPOT_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `HubSpot token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof HubSpotRefreshResponseSchema>;
+  try {
+    parsed = HubSpotRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed refresh response",
+      statusHint: 502,
+    });
+  }
+
+  const scopes =
+    Array.isArray(parsed.scopes) && parsed.scopes.length > 0
+      ? parsed.scopes
+      : typeof parsed.scope === "string" && parsed.scope.length > 0
+        ? parsed.scope.split(/\s+/).filter(Boolean)
+        : undefined;
+
+  return ok({
+    accessToken: parsed.access_token,
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 1800) * 1_000,
+    ).toISOString(),
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    ...(parsed.hub_id !== undefined ? { hubId: String(parsed.hub_id) } : {}),
+    ...(scopes ? { scopes } : {}),
   });
 }

@@ -22,6 +22,8 @@ import {
   type OAuthProvider,
 } from "./platforms.js";
 
+type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
+
 // Decode the middle segment of an OIDC id_token JWS. Returns null on any structural / encoding
 // error so the caller surfaces a typed error rather than throwing.
 //
@@ -80,7 +82,7 @@ export async function exchangeGoogleCode({
   redirectUri,
   fetcher = fetch,
 }: {
-  provider: OAuthProvider;
+  provider: GoogleOAuthProvider;
   code: string;
   redirectUri: string;
   fetcher?: typeof fetch;
@@ -352,5 +354,100 @@ export async function exchangeNotionCode({
     ...(parsed.bot_id ? { botId: parsed.bot_id } : {}),
     workspaceId: parsed.workspace_id,
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// HubSpot OAuth 2026-03 token exchange. POST /oauth/2026-03/token with a
+// form-encoded authorization_code grant. HubSpot returns a short-lived access token, a refresh
+// token, hub_id, and granted scopes. Only the refresh token, hub id, and scopes are stored by the
+// API callback. Access token stays in memory.
+// ---------------------------------------------------------------------------
+
+const HubSpotTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1),
+    expires_in: z.number().int().positive().optional(),
+    token_type: z.string().optional(),
+    hub_id: z.union([z.string(), z.number()]),
+    scopes: z.array(z.string()).optional(),
+    scope: z.string().optional(),
+  })
+  .passthrough();
+
+export type HubSpotTokenExchangeResult = {
+  refreshToken: string;
+  accessToken: string;
+  hubId: string;
+  expiresAt: string;
+  scopes: string[];
+};
+
+function parseHubSpotScopes(
+  parsed: { scopes?: string[]; scope?: string },
+  fallback: readonly string[],
+): string[] {
+  if (Array.isArray(parsed.scopes) && parsed.scopes.length > 0) return [...parsed.scopes];
+  if (typeof parsed.scope === "string" && parsed.scope.length > 0) {
+    return parsed.scope.split(/\s+/).filter(Boolean);
+  }
+  return [...fallback];
+}
+
+export async function exchangeHubSpotCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<HubSpotTokenExchangeResult>> {
+  const config = getOAuthConfig("hubspot");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for hubspot", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "HUBSPOT_CLIENT_ID / HUBSPOT_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `HubSpot token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof HubSpotTokenResponseSchema>;
+  try {
+    parsed = HubSpotTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+
+  return ok({
+    refreshToken: parsed.refresh_token,
+    accessToken: parsed.access_token,
+    hubId: String(parsed.hub_id),
+    expiresAt: new Date(Date.now() + (parsed.expires_in ?? 1800) * 1_000).toISOString(),
+    scopes: parseHubSpotScopes(parsed, config.scopes),
   });
 }

@@ -11,8 +11,9 @@
 // Provider key type is 'gmail' | 'google-calendar'.
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
+import { HUBSPOT_CRM_READ_SCOPES } from "../connectors/hubspot-connector.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "hubspot";
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
@@ -130,6 +131,21 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
     // Notion authorize requires response_type=code and owner=user.
     authorizationParams: { response_type: "code", owner: "user" },
+  },
+  hubspot: {
+    provider: "hubspot",
+    authorizationUrl: "https://app.hubspot.com/oauth/authorize",
+    tokenUrl: "https://api.hubapi.com/oauth/2026-03/token",
+    // Reference only: HubSpot account identity comes from the token response hub_id.
+    profileUrl: "https://api.hubapi.com/oauth/2026-03/token/introspect",
+    // Read-only CRM connector. Kept for config shape completeness, unused for writes.
+    sendUrl: "https://api.hubapi.com/crm/objects/2026-03/deals",
+    scopes: [...HUBSPOT_CRM_READ_SCOPES],
+    clientIdEnv: "HUBSPOT_CLIENT_ID",
+    clientSecretEnv: "HUBSPOT_CLIENT_SECRET",
+    authorizationUrlEnv: "HUBSPOT_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "HUBSPOT_OAUTH_TOKEN_URL",
+    profileUrlEnv: "HUBSPOT_OAUTH_INTROSPECT_URL",
   },
 };
 

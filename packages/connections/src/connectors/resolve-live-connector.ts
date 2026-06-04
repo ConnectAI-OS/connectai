@@ -17,8 +17,10 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildHubSpotConnector } from "./hubspot/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
+import type { HubSpotSynthesize } from "./hubspot-connector.js";
 
 // raw -> derived text synthesizer shared by the connector-platform connectors (Granola / Slack /
 // Notion). Assignable to each connector's `{ text } => string | Promise<string>` Synthesize type.
@@ -28,6 +30,7 @@ export type LiveConnectorSynthesizers = {
   gmailSynthesize?: GmailSynthesize;
   calendarSynthesize?: CalendarSynthesize;
   textSynthesize?: TextSynthesize;
+  hubspotSynthesize?: HubSpotSynthesize;
 };
 
 export type ResolvedLiveConnector = {
@@ -91,6 +94,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "HUBSPOT": {
+      const built = await buildHubSpotConnector({
+        ...base,
+        ...(synth.hubspotSynthesize ? { synthesize: synth.hubspotSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "hubspot", readKind: "crm.record", connector: built.data.hubspot });
     }
     default:
       return err({
