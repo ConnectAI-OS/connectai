@@ -33,6 +33,27 @@ export type BuildHubSpotConnectorResult = {
   hubspot: Connector;
 };
 
+function requireStoredHubSpotScopes(raw: unknown): AppResult<string[]> {
+  if (raw === undefined) {
+    return err({
+      code: "HUBSPOT_SCOPE_MISSING",
+      message: "HubSpot credential is missing stored granted scopes; reconnect the account.",
+      statusHint: 412,
+    });
+  }
+  const granted = normalizeGrantedScopes(raw as string | readonly string[], []);
+  const grantedSet = new Set(granted);
+  const missing = HUBSPOT_CRM_READ_SCOPES.filter((scope) => !grantedSet.has(scope));
+  if (missing.length > 0) {
+    return err({
+      code: "HUBSPOT_SCOPE_MISSING",
+      message: `HubSpot credential is missing required granted scopes: ${missing.join(", ")}`,
+      statusHint: 412,
+    });
+  }
+  return ok(granted);
+}
+
 export async function buildHubSpotConnector(args: {
   workspaceId: string;
   providerAccountId: string;
@@ -89,7 +110,9 @@ export async function buildHubSpotConnector(args: {
     });
   }
 
-  const grantedScopes = normalizeGrantedScopes(secret.scopes, HUBSPOT_CRM_READ_SCOPES);
+  const grantedScopesResult = requireStoredHubSpotScopes(secret.scopes);
+  if (!grantedScopesResult.ok) return grantedScopesResult;
+  const grantedScopes = grantedScopesResult.data;
   const refresh = () =>
     refreshHubSpotAccessToken({
       refreshToken: secret.refreshToken,
