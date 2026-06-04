@@ -9,10 +9,16 @@ import type { ZoomClient, ZoomTranscript } from "../zoom-connector.js";
 
 const ZOOM_API_BASE = "https://api.zoom.us/v2";
 const PAGE_SIZE = 30;
+const ZOOM_CURSOR_PREFIX = "zoom:v1:";
 
 type Fetcher = typeof fetch;
 
 export type ZoomAccessTokenProvider = () => Promise<AppResult<string>>;
+
+type ZoomCursorState = {
+  watermark?: string;
+  processedExternalIds: string[];
+};
 
 export function createZoomTransport(args: {
   getAccessToken: ZoomAccessTokenProvider;
@@ -96,8 +102,9 @@ export function createZoomTransport(args: {
     }: {
       window?: ReadWindow;
     }): Promise<AppResult<{ items: ZoomTranscript[]; nextCursor?: string }>> {
-      const lowerBound = window?.sinceCursor
-        ? new Date(window.sinceCursor)
+      const cursorState = parseZoomCursor(window?.sinceCursor);
+      const lowerBound = cursorState.watermark
+        ? new Date(cursorState.watermark)
         : window?.after
           ? window.after
           : undefined;
@@ -110,7 +117,8 @@ export function createZoomTransport(args: {
 
       const items: ZoomTranscript[] = [];
       let pageToken: string | undefined;
-      let watermark = lowerBound?.toISOString();
+      let watermark = cursorState.watermark ?? lowerBound?.toISOString();
+      const processedExternalIds = new Set(cursorState.processedExternalIds);
 
       for (;;) {
         const params = new URLSearchParams(paramsBase);
@@ -123,6 +131,15 @@ export function createZoomTransport(args: {
           : [];
         for (const meeting of meetings) {
           if (!hasTranscriptFile(meeting)) continue;
+          const meetingId = meetingExternalId(meeting);
+          if (!meetingId) {
+            return err({
+              code: "ZOOM_TRANSCRIPT_MISSING",
+              message: "Zoom recording had no meeting id.",
+              statusHint: 404,
+            });
+          }
+          if (processedExternalIds.has(meetingId)) continue;
           const unit = await readMeetingTranscript(meeting);
           if (!unit.ok) {
             if (
@@ -135,7 +152,21 @@ export function createZoomTransport(args: {
           }
           items.push(unit.data);
           const stamp = unit.data.occurredAt?.toISOString();
-          if (stamp && (!watermark || stamp > watermark)) watermark = stamp;
+          if (stamp) {
+            const stampDay = cursorIsoDate(stamp);
+            const priorWatermarkDay = watermark ? cursorIsoDate(watermark) : undefined;
+            if (!watermark || stamp > watermark) {
+              if (priorWatermarkDay && stampDay > priorWatermarkDay) {
+                processedExternalIds.clear();
+              }
+              watermark = stamp;
+            }
+            if (!watermark || stampDay === cursorIsoDate(watermark)) {
+              processedExternalIds.add(unit.data.externalId);
+            }
+          } else if (watermark) {
+            processedExternalIds.add(unit.data.externalId);
+          }
           if (cap && items.length >= cap) break;
         }
 
@@ -148,7 +179,13 @@ export function createZoomTransport(args: {
         if (!pageToken) break;
       }
 
-      return ok({ items, ...(watermark ? { nextCursor: watermark } : {}) });
+      const nextCursor = watermark
+        ? encodeZoomCursor({
+            watermark,
+            processedExternalIds: Array.from(processedExternalIds),
+          })
+        : undefined;
+      return ok({ items, ...(nextCursor ? { nextCursor } : {}) });
     },
   };
 
@@ -243,6 +280,53 @@ function isZoomHost(hostname: string): boolean {
 
 function toZoomDate(date: Date): string {
   return date.toISOString().slice(0, 10);
+}
+
+function parseZoomCursor(cursor: string | undefined): ZoomCursorState {
+  if (!cursor) return { processedExternalIds: [] };
+  if (!cursor.startsWith(ZOOM_CURSOR_PREFIX)) {
+    if (!isValidDate(cursor)) return { processedExternalIds: [] };
+    return {
+      watermark: new Date(cursor).toISOString(),
+      processedExternalIds: [],
+    };
+  }
+
+  try {
+    const decoded = JSON.parse(
+      Buffer.from(cursor.slice(ZOOM_CURSOR_PREFIX.length), "base64url").toString("utf8"),
+    ) as { watermark?: unknown; processedExternalIds?: unknown };
+    const watermark =
+      typeof decoded.watermark === "string" && isValidDate(decoded.watermark)
+        ? new Date(decoded.watermark).toISOString()
+        : undefined;
+    const processedExternalIds = Array.isArray(decoded.processedExternalIds)
+      ? decoded.processedExternalIds.filter(
+          (id): id is string => typeof id === "string" && id.length > 0,
+        )
+      : [];
+    return { ...(watermark ? { watermark } : {}), processedExternalIds };
+  } catch {
+    return { processedExternalIds: [] };
+  }
+}
+
+function encodeZoomCursor(state: ZoomCursorState): string {
+  return `${ZOOM_CURSOR_PREFIX}${Buffer.from(
+    JSON.stringify({
+      watermark: state.watermark,
+      processedExternalIds: Array.from(new Set(state.processedExternalIds)).sort(),
+    }),
+    "utf8",
+  ).toString("base64url")}`;
+}
+
+function isValidDate(value: string): boolean {
+  return !Number.isNaN(new Date(value).getTime());
+}
+
+function cursorIsoDate(value: string): string {
+  return value.slice(0, 10);
 }
 
 function meetingExternalId(meeting: any): string {

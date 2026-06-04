@@ -143,7 +143,7 @@ describe("createZoomTransport", () => {
 
     expect(result.ok).toBe(true);
     if (result.ok) {
-      expect(result.data.nextCursor).toBe("2026-05-04T18:10:00.000Z");
+      expect(result.data.nextCursor).toMatch(/^zoom:v1:/);
       expect(result.data.items).toHaveLength(1);
       expect(result.data.items[0]).toMatchObject({
         externalId: "meeting-uuid-transport",
@@ -186,5 +186,74 @@ describe("createZoomTransport", () => {
 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("ZOOM_DOWNLOAD_URL_REJECTED");
+  });
+
+  it("advances within one recording date when the read limit caps a batch", async () => {
+    const transcriptReads: string[] = [];
+    const fetcher = (async (url: string) => {
+      if (url.startsWith("https://api.zoom.us/v2/users/me/recordings")) {
+        return jsonResponse({
+          meetings: [
+            {
+              uuid: "meeting-same-day-1",
+              start_time: "2026-05-04T17:00:00Z",
+              recording_files: [{ file_type: "TRANSCRIPT" }],
+            },
+            {
+              uuid: "meeting-same-day-2",
+              start_time: "2026-05-04T18:00:00Z",
+              recording_files: [{ file_type: "TRANSCRIPT" }],
+            },
+          ],
+        });
+      }
+      if (url.startsWith("https://api.zoom.us/v2/meetings/")) {
+        transcriptReads.push(url);
+        const id = url.includes("/meetings/meeting-same-day-1/")
+          ? "meeting-same-day-1"
+          : "meeting-same-day-2";
+        return jsonResponse({
+          meeting_id: id,
+          transcript_created_time:
+            id === "meeting-same-day-1"
+              ? "2026-05-04T17:10:00Z"
+              : "2026-05-04T18:10:00Z",
+          can_download: true,
+          download_url: `https://api.zoom.us/rec/download/${id}`,
+        });
+      }
+      if (url.startsWith("https://api.zoom.us/rec/download/")) {
+        return new Response("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Speaker>Done.\n");
+      }
+      return jsonResponse({ error: "unexpected" }, 404);
+    }) as unknown as typeof fetch;
+
+    const client = createZoomTransport({
+      getAccessToken: async () => ok("access-token"),
+      fetcher,
+    });
+
+    const first = await client.listTranscripts({
+      window: { after: new Date("2026-05-04T00:00:00Z"), limit: 1 },
+    });
+    expect(first.ok).toBe(true);
+    expect(first.ok && first.data.items.map((item) => item.externalId)).toEqual([
+      "meeting-same-day-1",
+    ]);
+
+    const second = await client.listTranscripts({
+      window: {
+        sinceCursor: first.ok ? first.data.nextCursor : undefined,
+        limit: 1,
+      },
+    });
+    expect(second.ok).toBe(true);
+    expect(second.ok && second.data.items.map((item) => item.externalId)).toEqual([
+      "meeting-same-day-2",
+    ]);
+    expect(transcriptReads.map((url) => url.match(/meetings\/([^/]+)\/transcript/)?.[1])).toEqual([
+      "meeting-same-day-1",
+      "meeting-same-day-2",
+    ]);
   });
 });

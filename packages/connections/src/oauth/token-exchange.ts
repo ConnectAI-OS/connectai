@@ -424,8 +424,7 @@ export async function exchangeZoomCode({
     return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
   }
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Zoom token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Zoom token endpoint returned HTTP ${response.status}.`, statusHint: 502 });
   }
 
   let parsed: z.infer<typeof ZoomTokenResponseSchema>;
@@ -454,8 +453,7 @@ export async function exchangeZoomCode({
     return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: cause instanceof Error ? cause.message : "Zoom profile fetch failed", statusHint: 502 });
   }
   if (!profileResponse.ok) {
-    const text = await profileResponse.text().catch(() => "");
-    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: `Zoom /users/me returned ${profileResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    return err({ code: "OAUTH_PROFILE_LOOKUP_FAILED", message: `Zoom profile endpoint returned HTTP ${profileResponse.status}.`, statusHint: 502 });
   }
 
   let profile: z.infer<typeof ZoomUserResponseSchema>;

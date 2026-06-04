@@ -167,10 +167,9 @@ export async function refreshZoomAccessToken({
   }
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
     return err({
       code: "OAUTH_REFRESH_FAILED",
-      message: `Zoom token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      message: `Zoom token endpoint returned HTTP ${response.status}.`,
       statusHint: 502,
     });
   }

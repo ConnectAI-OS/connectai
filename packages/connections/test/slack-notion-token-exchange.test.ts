@@ -4,6 +4,7 @@ import {
   exchangeNotionCode,
   exchangeZoomCode,
 } from "../src/oauth/token-exchange.js";
+import { refreshZoomAccessToken } from "../src/oauth/refresh.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
 // here with a fake fetcher (no network, no env-conditional branch).
@@ -152,5 +153,73 @@ describe("exchangeZoomCode", () => {
       "https://zoom.us/oauth/token",
       "https://api.zoom.us/v2/users/me",
     ]);
+  });
+
+  it("redacts Zoom token endpoint error bodies", async () => {
+    const leakedEmail = "owner@example.invalid";
+    const leakedToken = "zmu_secret_refresh_token_123";
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ error: "invalid_grant", leakedEmail, leakedToken }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+
+    const r = await exchangeZoomCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Zoom token endpoint returned HTTP 400.");
+      expect(r.error.message).not.toContain(leakedEmail);
+      expect(r.error.message).not.toContain(leakedToken);
+      expect(r.error.message).not.toContain("invalid_grant");
+    }
+  });
+
+  it("redacts Zoom profile endpoint error bodies", async () => {
+    const leakedEmail = "profile@example.invalid";
+    const leakedToken = "zoom_access_token_secret_456";
+    const fetcher = (async (url: string) => {
+      if (url === "https://zoom.us/oauth/token") {
+        return jsonResponse({
+          access_token: "zoom-access",
+          refresh_token: "zoom-refresh",
+          expires_in: 3600,
+        });
+      }
+      return new Response(JSON.stringify({ leakedEmail, leakedToken }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeZoomCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Zoom profile endpoint returned HTTP 403.");
+      expect(r.error.message).not.toContain(leakedEmail);
+      expect(r.error.message).not.toContain(leakedToken);
+    }
+  });
+});
+
+describe("refreshZoomAccessToken", () => {
+  it("redacts Zoom refresh endpoint error bodies", async () => {
+    const leakedEmail = "refresh@example.invalid";
+    const leakedToken = "zoom_refresh_token_secret_789";
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ leakedEmail, leakedToken }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+
+    const r = await refreshZoomAccessToken({ refreshToken: "refresh", fetcher });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Zoom token endpoint returned HTTP 401.");
+      expect(r.error.message).not.toContain(leakedEmail);
+      expect(r.error.message).not.toContain(leakedToken);
+    }
   });
 });

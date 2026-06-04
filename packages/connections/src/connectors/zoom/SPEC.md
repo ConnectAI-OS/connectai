@@ -78,12 +78,14 @@ persistence boundary.
   negative privacy case.
 
 ## 7. Sync / backfill
-- incremental delta: `window.sinceCursor` is treated as an ISO transcript-created watermark and mapped
-  to the lower date bound for recording listing. Downstream idempotency handles same-day overlap.
+- incremental delta: `window.sinceCursor` is treated as an opaque Zoom cursor. The cursor contains a
+  transcript-created watermark plus same-day processed meeting ids so capped batches can resume within
+  a Zoom recording date.
 - cold-start window: the orchestrator supplies `window.after`; the transport sends Zoom `from`.
 - backfill: the orchestrator pages older windows. The connector drains Zoom `next_page_token` pages
   within each requested window.
-- cursor: maximum transcript created time observed, serialized as ISO string in `nextCursor`.
+- cursor: opaque `zoom:v1:` cursor returned in `nextCursor`. Older ISO cursors are still accepted for
+  compatibility.
 - cadence: standard connector sync cadence. Real-time webhooks are not used in v1.
 
 ## 8. Rate limits & pagination
