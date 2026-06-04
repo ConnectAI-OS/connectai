@@ -58,6 +58,11 @@ export async function startThrowawayPg(): Promise<PgHarness> {
   sh(
     `DATABASE_URL='${databaseUrl}' npx prisma db execute --file prisma/manual-indexes.sql --schema prisma/schema.prisma`,
   );
+  // The curated q_* query views (agent-data-access Stage 1b), applied right after the
+  // manual indexes so any harness that uses this helper also gets the view surface.
+  sh(
+    `DATABASE_URL='${databaseUrl}' npx prisma db execute --file prisma/manual-views.sql --schema prisma/schema.prisma`,
+  );
 
   return { databaseUrl, containerName, port };
 }
