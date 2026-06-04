@@ -13,6 +13,7 @@
 // over Chunk.derivedText only. DerivedEntity.attributes is generic + no-PII.
 
 import type { PrismaClient } from "@connectai/database";
+import type { ReadQuery } from "@connectai/connectors-core";
 import {
   Prisma,
   runWithWorkspace,
@@ -43,6 +44,26 @@ export interface BrainSinksDeps {
   connectionId: string;
 }
 
+const EPISODE_KIND_BY_READ_KIND: Record<ReadQuery["kind"], EpisodeKind> = {
+  "email.thread": EpisodeKind.EMAIL_THREAD,
+  "calendar.event": EpisodeKind.CALENDAR_EVENT,
+  "meeting.transcript": EpisodeKind.MEETING_TRANSCRIPT,
+  "chat.thread": EpisodeKind.CHAT_THREAD,
+  document: EpisodeKind.DOCUMENT,
+  "issue.item": EpisodeKind.ISSUE_TRACKER_ITEM,
+  "crm.record": EpisodeKind.CRM_RECORD,
+  payment: EpisodeKind.PAYMENT,
+  "support.ticket": EpisodeKind.SUPPORT_TICKET,
+};
+
+export function episodeKindForReadKind(recordKind?: string): EpisodeKind {
+  if (!recordKind) return EpisodeKind.EMAIL_THREAD;
+  if (recordKind in EPISODE_KIND_BY_READ_KIND) {
+    return EPISODE_KIND_BY_READ_KIND[recordKind as ReadQuery["kind"]];
+  }
+  throw new Error(`Unsupported connector read kind: ${recordKind}`);
+}
+
 /**
  * Build the DB-bound BrainPersistSinks. Episode upsert is keyed on the natural
  * (workspaceId, provider, externalId) so a re-run does not duplicate threads
@@ -60,15 +81,6 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
       : {}),
     ...(episode.messageCount !== undefined ? { messageCount: episode.messageCount } : {}),
   });
-
-  // Map the connector read `kind` to the durable Episode.kind enum. ONE pipeline,
-  // two sources: a Gmail record ("email.thread") -> EMAIL_THREAD, a Calendar record
-  // ("calendar.event") -> CALENDAR_EVENT. An unknown / omitted kind defaults to
-  // EMAIL_THREAD (the pre-M6 behavior), so the Gmail path is byte-for-byte unchanged.
-  const episodeKindOf = (recordKind?: string): EpisodeKind => {
-    if (recordKind === "calendar.event") return EpisodeKind.CALENDAR_EVENT;
-    return EpisodeKind.EMAIL_THREAD;
-  };
 
   const persistEpisode = (episode: EpisodeToPersist): Promise<{ episodeId: string }> =>
     runWithWorkspace(workspaceId, async () => {
@@ -96,7 +108,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           connectionId,
           provider: episode.provider,
           externalId: episode.externalId,
-          kind: episodeKindOf(episode.recordKind),
+          kind: episodeKindForReadKind(episode.recordKind),
           occurredAt: episode.occurredAt ?? new Date(),
           breadcrumb: episode.breadcrumb,
           ...(episode.participantsHash
