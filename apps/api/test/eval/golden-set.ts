@@ -187,7 +187,7 @@ export function buildGoldenSet(fx: FixtureBrain): GoldenRow[] {
       // cold lead -> a tenant-correct empty (NOT_FOUND); for the others, the globex
       // workspace lacks the acme-specific grounding. We make a genuine decline by
       // asking a coverage / no-grounding variant.
-      rows.push(buildDeclineRow(group, plan, phrasing, i, fx));
+      rows.push(buildDeclineRow(group, plan, phrasing, i));
 
       // ---- cross_workspace: ask the OTHER tenant's positive question while bound
       // to THIS tenant; assert NONE of the other tenant's ids leak.
@@ -222,6 +222,27 @@ export function buildGoldenSet(fx: FixtureBrain): GoldenRow[] {
     ],
     expectedMembership: [fx.acme.stripeRevenueChunkId],
   });
+  rows.push({
+    id: 'stripe-payment-mixed-positive-0',
+    intentGroup: 'fact_filter',
+    flavor: 'positive',
+    phrasing: 'What revenue risk and Q3 board offsite planning signals should we connect?',
+    workspace: 'ws-acme',
+    expectedTools: [
+      {
+        name: 'semantic_search',
+        args: {
+          query: 'Stripe revenue risk and Q3 board offsite planning',
+          topK: 10,
+        },
+      },
+    ],
+    expectedMembership: [
+      fx.acme.stripeRevenueChunkId,
+      fx.acme.offsiteGmailChunkId,
+      fx.acme.offsiteCalendarChunkId,
+    ],
+  });
   return rows;
 }
 
@@ -239,7 +260,6 @@ function buildDeclineRow(
   _plan: SeededPlan,
   _basePhrasing: string,
   i: number,
-  _fx: FixtureBrain,
 ): GoldenRow {
   const base = { intentGroup: group, flavor: 'decline' as const, id: `${group}-decline-${i}` };
   switch (group) {

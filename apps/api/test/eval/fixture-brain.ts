@@ -61,9 +61,25 @@ export function fixtureThemeVector(theme: FixtureTheme, jitter = 0): number[] {
   return v.map((x) => x / norm);
 }
 
+function combinedFixtureThemeVector(themes: readonly FixtureTheme[]): number[] {
+  const v = new Array<number>(EMBEDDING_DIM).fill(0);
+  for (const theme of themes) {
+    const base = THEME_INDEX[theme];
+    for (let i = 0; i < 8; i++) v[base * 8 + i] = 1;
+  }
+  const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
+  return v.map((x) => x / norm);
+}
+
 /** Map a QUERY string to a fixture theme vector (the deterministic dense leg). */
 export function embedFixtureQuery(query: string): number[] {
   const q = query.toLowerCase();
+  if (
+    /stripe|revenue|payment|invoice|churn|ltv|mrr|failed/.test(q) &&
+    /board|offsite|off-site|q3 planning|leadership retreat/.test(q)
+  ) {
+    return combinedFixtureThemeVector(['revenue_health', 'board_offsite']);
+  }
   if (/board|offsite|off-site|q3 planning|leadership retreat/.test(q)) {
     return fixtureThemeVector('board_offsite');
   }

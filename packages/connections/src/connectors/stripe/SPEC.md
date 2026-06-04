@@ -123,7 +123,9 @@ kind `payment` maps to `EpisodeKind.PAYMENT` at the ingestion boundary.
   tax id, cancellation comment, metadata.
 - negative privacy fixture: email leak and invoice line verbatim leak.
 - API eval fixture: derived-only Stripe payment chunk in `apps/api/test/eval/fixture-brain.ts` with a
-  Stripe-only semantic search row.
+  Stripe-only semantic search row and a mixed Stripe plus Gmail plus Google Calendar semantic search row.
+- Local Ollama proof: `scripts/dev/stripe-query-proof.ts` proves Stripe-only and mixed-source answers
+  over derived-only mock records with `qwen2.5:latest`.
 
 ## 14. Open dependencies
 
