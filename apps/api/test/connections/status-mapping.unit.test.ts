@@ -49,7 +49,7 @@ describe("connector verdict -> DB ConnectionStatus mapping (the footgun)", () =>
 });
 
 describe("connector build failure -> DB ConnectionStatus mapping", () => {
-  it("maps HubSpot 412 build failures to ACTION_REQUIRED", () => {
+  it("maps missing HubSpot scopes to ACTION_REQUIRED", () => {
     const r = mapConnectorBuildFailureToDb("HUBSPOT", {
       code: "HUBSPOT_SCOPE_MISSING",
       message: "missing scopes",
@@ -57,6 +57,26 @@ describe("connector build failure -> DB ConnectionStatus mapping", () => {
     });
     expect(r.dbStatus).toBe(DbConnectionStatus.ACTION_REQUIRED);
     expect(r.lastError).toBe("health probe requires reconnect (HUBSPOT_SCOPE_MISSING)");
+  });
+
+  it("maps HubSpot revoked refresh tokens to ACTION_REQUIRED", () => {
+    const r = mapConnectorBuildFailureToDb("HUBSPOT", {
+      code: "HUBSPOT_REFRESH_RECONNECT_REQUIRED",
+      message: "reconnect",
+      statusHint: 412,
+    });
+    expect(r.dbStatus).toBe(DbConnectionStatus.ACTION_REQUIRED);
+    expect(r.lastError).toBe("health probe requires reconnect (HUBSPOT_REFRESH_RECONNECT_REQUIRED)");
+  });
+
+  it("does not promote already non-ready HubSpot accounts", () => {
+    const r = mapConnectorBuildFailureToDb("HUBSPOT", {
+      code: "PROVIDER_ACCOUNT_NOT_READY",
+      message: "not ready",
+      statusHint: 412,
+    });
+    expect(r.dbStatus).toBeNull();
+    expect(r.lastError).toBe("health probe could not build connector (PROVIDER_ACCOUNT_NOT_READY)");
   });
 
   it("keeps transient HubSpot build failures at prior status", () => {

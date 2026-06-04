@@ -108,12 +108,12 @@ export function mapConnectorBuildFailureToDb(
   provider: ExternalProvider,
   error: AppError,
 ): StatusMappingResult {
-  if (
-    provider === "HUBSPOT" &&
-    error.statusHint === 412 &&
-    error.code !== "PROVIDER_ACCOUNT_NOT_FOUND" &&
-    error.code !== "UNSUPPORTED_PROVIDER"
-  ) {
+  const hubSpotReconnectRequiredBuildErrors = new Set([
+    "HUBSPOT_SCOPE_MISSING",
+    "HUBSPOT_REFRESH_RECONNECT_REQUIRED",
+    "PROVIDER_CREDENTIAL_MISSING",
+  ]);
+  if (provider === "HUBSPOT" && hubSpotReconnectRequiredBuildErrors.has(error.code)) {
     return {
       dbStatus: DbConnectionStatus.ACTION_REQUIRED,
       lastError: `health probe requires reconnect (${error.code})`,

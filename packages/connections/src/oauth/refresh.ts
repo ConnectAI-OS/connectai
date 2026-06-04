@@ -125,6 +125,33 @@ export type HubSpotAccessTokenRefresh = {
   scopes?: string[];
 };
 
+function hubSpotRefreshErrorText(data: unknown): string {
+  if (!data || typeof data !== "object") return "";
+  const record = data as Record<string, unknown>;
+  return [
+    record["error"],
+    record["error_description"],
+    record["category"],
+    record["status"],
+    record["message"],
+  ]
+    .filter((value): value is string => typeof value === "string")
+    .join(" ")
+    .toLowerCase();
+}
+
+function isHubSpotReconnectRequiredRefreshError(status: number, data: unknown): boolean {
+  if (![400, 401, 403].includes(status)) return false;
+  const text = hubSpotRefreshErrorText(data);
+  if (!text) return false;
+  return (
+    text.includes("invalid_grant") ||
+    text.includes("bad_refresh_token") ||
+    (text.includes("refresh token") &&
+      (text.includes("invalid") || text.includes("expired") || text.includes("revoked")))
+  );
+}
+
 export async function refreshHubSpotAccessToken({
   refreshToken,
   fetcher = fetch,
@@ -172,6 +199,14 @@ export async function refreshHubSpotAccessToken({
   }
 
   if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    if (isHubSpotReconnectRequiredRefreshError(response.status, data)) {
+      return err({
+        code: "HUBSPOT_REFRESH_RECONNECT_REQUIRED",
+        message: "HubSpot refresh token is no longer valid; reconnect the account.",
+        statusHint: 412,
+      });
+    }
     return err({
       code: "OAUTH_REFRESH_FAILED",
       message: `HubSpot token endpoint returned ${response.status}.`,

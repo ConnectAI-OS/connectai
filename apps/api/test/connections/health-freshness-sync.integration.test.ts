@@ -31,6 +31,8 @@ const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_test
 let prisma: import("@connectai/database").PrismaClient;
 let runWithWorkspace: typeof import("@connectai/database").runWithWorkspace;
 let workspaceId: string;
+let hubSpotProviderConnectionId: string;
+let hubSpotProviderAccountId: string;
 
 function sh(cmd: string): string {
   return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
@@ -52,6 +54,19 @@ async function waitForPostgres(): Promise<void> {
 // fails during build with a reconnect-required scope error.
 const failingBuilder: HealthConnectorsBuilder = async (args) => {
   if (args.provider === "HUBSPOT") {
+    const account = await runWithWorkspace(args.workspaceId, () =>
+      prisma.providerAccount.findUnique({
+        where: { id: args.providerAccountId },
+        select: { status: true },
+      }),
+    );
+    if (account?.status !== "READY") {
+      return err({
+        code: "PROVIDER_ACCOUNT_NOT_READY",
+        message: "HubSpot account needs to be reconnected.",
+        statusHint: 412,
+      });
+    }
     return err({
       code: "HUBSPOT_SCOPE_MISSING",
       message: "HubSpot credential is missing stored granted scopes.",
@@ -128,7 +143,7 @@ beforeAll(async () => {
     const pc = await prisma.providerConnection.create({
       data: { workspaceId, provider: p.provider, status: "READY", accountLabel: `${p.displayName} - owner`, credentialId: cred.id },
     });
-    await prisma.providerAccount.create({
+    const pa = await prisma.providerAccount.create({
       data: {
         workspaceId,
         connectionId: pc.id,
@@ -139,6 +154,10 @@ beforeAll(async () => {
         externalAccountId: "owner@acme.example.com",
       },
     });
+    if (p.provider === "HUBSPOT") {
+      hubSpotProviderConnectionId = pc.id;
+      hubSpotProviderAccountId = pa.id;
+    }
   }
 }, 180_000);
 
@@ -199,5 +218,40 @@ describe("health flip stays in sync with the brain Connection freshness reads (M
     // Providers present by their brain key.
     const providers = f.perSource.map((s) => s.provider).sort();
     expect(providers).toEqual(["gmail", "google_calendar", "hubspot"]);
+  });
+
+  it("does not promote a disconnected HubSpot account back to ACTION_REQUIRED", async () => {
+    await runWithWorkspace(workspaceId, async () => {
+      await prisma.providerConnection.updateMany({
+        where: { id: hubSpotProviderConnectionId, workspaceId },
+        data: { status: "NOT_CONNECTED" },
+      });
+      await prisma.providerAccount.updateMany({
+        where: { id: hubSpotProviderAccountId, workspaceId },
+        data: { status: "NOT_CONNECTED", lastError: null },
+      });
+    });
+
+    const res = await runConnectionHealthPass(workspaceId, {
+      client: prisma,
+      buildConnectors: failingBuilder,
+    });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const hubspot = res.data.verdicts.find((v) => v.provider === "HUBSPOT");
+    expect(hubspot?.verdict).toBe("ERROR");
+    expect(hubspot?.dbStatusWritten).toBeNull();
+
+    const pc = await prisma.providerConnection.findUnique({
+      where: { id: hubSpotProviderConnectionId },
+      select: { status: true },
+    });
+    expect(pc?.status).toBe("NOT_CONNECTED");
+    const pa = await prisma.providerAccount.findUnique({
+      where: { id: hubSpotProviderAccountId },
+      select: { status: true, lastError: true },
+    });
+    expect(pa?.status).toBe("NOT_CONNECTED");
+    expect(pa?.lastError).toBe("health probe could not build connector (PROVIDER_ACCOUNT_NOT_READY)");
   });
 });

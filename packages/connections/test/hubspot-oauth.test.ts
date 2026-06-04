@@ -130,6 +130,24 @@ describe("refreshHubSpotAccessToken", () => {
     expect(result.data.refreshToken).toBe("hs-refresh-2");
     expect(result.data.hubId).toBe("123456");
   });
+
+  it("maps invalid HubSpot refresh tokens to reconnect-required errors", async () => {
+    const fetcher = (async () =>
+      jsonResponse(
+        {
+          error: "invalid_grant",
+          error_description: "refresh token revoked",
+        },
+        400,
+      )) as unknown as typeof fetch;
+
+    const result = await refreshHubSpotAccessToken({ refreshToken: "hs-refresh-1", fetcher });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("HUBSPOT_REFRESH_RECONNECT_REQUIRED");
+    expect(result.error.statusHint).toBe(412);
+    expect(result.error.message).toBe("HubSpot refresh token is no longer valid; reconnect the account.");
+  });
 });
 
 describe("revokeHubSpotToken", () => {
