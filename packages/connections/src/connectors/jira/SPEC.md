@@ -1,0 +1,122 @@
+# Connector Spec: Jira
+
+## 0. Contract conformance
+Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a
+`ReadResult` carrying derived `LakeRecord[]`, never raw Jira bodies. `read()` honors
+`query.window` and returns `nextCursor` for the orchestrator.
+
+## 1. Identity
+- connectorId: `jira`
+- displayName: `Jira`
+- provider (breadcrumb.provider): `JIRA`
+- status: `BUILT`
+
+## 2. Mechanism (HARD RULE GATE)
+- mechanism: `API`
+- Sanctioned API exists?: `YES`, Jira Cloud REST API v3 and Jira Software Cloud REST API:
+  https://developer.atlassian.com/cloud/jira/platform/rest/v3/
+  https://developer.atlassian.com/cloud/jira/software/rest/
+- DECISION: Atlassian provides sanctioned Jira Cloud APIs and OAuth 2.0 3LO. Browser automation is
+  forbidden.
+
+## 3. Auth model
+- session kind: `OAUTH_TOKEN`
+- auth requirement: `OAUTH standard`
+- capabilities().scopes value:
+  `offline_access`, `read:issue-details:jira`, `read:comment:jira`, `read:comment.property:jira`,
+  `read:project:jira`, `read:project-role:jira`, `read:group:jira`,
+  `read:field.default-value:jira`, `read:field.option:jira`, `read:field:jira`,
+  `read:board-scope:jira-software`, `read:sprint:jira-software`, `read:epic:jira-software`,
+  `read:jql:jira`
+- New scopes / new secrets / new vault access beyond standard?: `YES`, new Atlassian OAuth client
+  credentials and Jira read scopes. Gate B stop reason: `new scope/secret/vault access: Atlassian Jira
+  OAuth client plus Jira read scopes`.
+- Vault custody: user refresh token lives in the vault under `cred_<id>`. DB holds only the vault key
+  and non-sensitive connection metadata. Access tokens are not persisted.
+- Token refresh: `POST https://auth.atlassian.com/oauth/token` with `grant_type=refresh_token`.
+  Atlassian rotating refresh tokens are written back to the same vault secret when returned.
+
+## 3b. Provider provisioning (HUMAN work, out-of-band, blocks ACTIVATION not merge)
+- One-time platform app registration (OAUTH): In the Atlassian developer console, create an OAuth 2.0
+  3LO app for ConnectAI, configure redirect URI(s) such as
+  `https://api.<domain>/oauth/jira/callback`, request the exact scopes above, and store
+  `JIRA_CLIENT_ID` plus `JIRA_CLIENT_SECRET` in the platform secret store. Atlassian docs:
+  https://developer.atlassian.com/cloud/jira/platform/oauth-2-3lo-apps/
+- Per-user onboarding (what the USER does): Click Connect Jira, approve Atlassian OAuth consent, and
+  choose an accessible Jira Cloud site. ConnectAI resolves `cloudId` through
+  `GET https://api.atlassian.com/oauth/token/accessible-resources`.
+- Preconditions / gating: User must have Jira project browse permission for issues and any
+  issue-level security needed for comments. Jira Software board or sprint data requires Jira Software
+  availability and granted software scopes.
+- Approval / review lead time: Atlassian OAuth app creation is operator-owned. External distribution
+  may require Atlassian review or marketplace work if ConnectAI is distributed broadly.
+- Provisioning status: `NOT_STARTED`
+
+## 4. Capabilities
+- reads: `[ 'issue.item' ]`
+- actions: `[]`
+- per read kind -> EpisodeKind at persistence: `issue.item -> ISSUE_TRACKER_ITEM`
+
+## 5. Record mapping (per read kind)
+- Provider unit -> one LakeRecord: one Jira issue with comments and epic context.
+- kind: `issue.item`
+- externalId RULE: `cloudId + ':' + issue.id`
+- occurredAt: Jira `updated`, falling back to `created`.
+- participantsHash basis: Atlassian `accountId` values from assignee, reporter, creator, comment
+  author, and comment update author. No names or emails are durable.
+- breadcrumb: `{ provider: 'JIRA', externalId, permalink: siteUrl + '/browse/' + issueKey }`
+- derived text: bounded work-item facts: status category, priority band, blocker signal, issue type,
+  sprint state, epic external id, comment count, and synthesized decision facts.
+
+## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+- Derived durably: status category, priority band, blocker signal, issue type, sprint state, epic
+  external id, comment count, and non-verbatim decision or project facts.
+- Dropped after synthesis: summaries, descriptions, comments, ADF text, raw snippets, usernames,
+  display names, emails, group or role names, and per-comment ids.
+- Confirm: the emitted LakeRecord passes privacy lint with forbidden raw strings listed in tests.
+
+## 7. Sync / backfill
+- incremental delta: enhanced JQL search filtered by `updated > window.sinceCursor`.
+- cold-start window: `window.after` lower bound, with optional connection-level JQL filter.
+- backfill: older windows can be requested by the orchestrator with bounded `after` and `before`.
+- cursor: max issue `updated` timestamp observed, serialized ISO string as `nextCursor`.
+- cadence: same generic connector sync cadence as other API connectors.
+
+## 8. Rate limits & pagination
+- provider limits: Atlassian returns HTTP 429 for rate limiting. The connector surfaces
+  `JIRA_RATE_LIMITED` for upstream backoff.
+- pagination: enhanced search uses `nextPageToken`; comments use `startAt` and `maxResults`.
+- backoff: orchestrator retry and backoff should honor provider 429.
+
+## 9. Health check
+- API: refresh token, then `GET /rest/api/3/myself` through
+  `https://api.atlassian.com/ex/jira/{cloudId}`.
+- BROWSER layout health check: `N/A`, API connector.
+
+## 10. ToS posture
+- tosRisk: `LOW`
+- ToS notes: sanctioned Atlassian APIs and OAuth 2.0 3LO are used. Browser automation is not used.
+
+## 11. Error / ACTION_REQUIRED conditions
+- `JIRA_UNAUTHORIZED`, `JIRA_FORBIDDEN`, `JIRA_MISSING_SCOPE` -> `{state:'ACTION_REQUIRED'}`.
+- `JIRA_RATE_LIMITED`, `JIRA_PROVIDER_ERROR` -> transient `{state:'ERROR'}` or AppResult error for
+  retry.
+
+## 12. Act semantics (if any actions)
+- N/A. Jira is read-only in this PR.
+
+## 13. Test fixtures & golden cases
+- recorded fixtures: inline offline fixture in
+  `packages/connections/src/connectors/__tests__/jira-connector.test.ts`.
+- golden read cases: `{ kind: 'issue.item', workspaceId: 'w1', providerAccountId: 'a1' }` returns one
+  privacy-clean Jira issue record with `nextCursor`.
+- knownForbiddenStrings: raw issue summary, description, comment text, display names, emails, and
+  account ids.
+- negative privacy fixture: a derived field leaking an email is rejected by privacy lint.
+
+## 14. Open dependencies
+- Provider provisioning is `NOT_STARTED`.
+- This connector depends on the foundation branch that already includes `ReadQuery.kind =
+  'issue.item'` and `EpisodeKind.ISSUE_TRACKER_ITEM`.
+- Jira custom field ids for sprint and epic are site-dependent. The transport parses standard keys and
+  common custom field fallbacks, and keeps only normalized sprint state and epic external id durable.

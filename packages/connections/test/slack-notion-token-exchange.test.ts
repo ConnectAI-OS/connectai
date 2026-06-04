@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeJiraCode,
 } from "../src/oauth/token-exchange.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
@@ -19,6 +20,8 @@ const prev = {
   slackSecret: process.env["SLACK_CLIENT_SECRET"],
   notionId: process.env["NOTION_CLIENT_ID"],
   notionSecret: process.env["NOTION_CLIENT_SECRET"],
+  jiraId: process.env["JIRA_CLIENT_ID"],
+  jiraSecret: process.env["JIRA_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -26,6 +29,8 @@ beforeEach(() => {
   process.env["SLACK_CLIENT_SECRET"] = "slack-secret";
   process.env["NOTION_CLIENT_ID"] = "notion-id";
   process.env["NOTION_CLIENT_SECRET"] = "notion-secret";
+  process.env["JIRA_CLIENT_ID"] = "jira-id";
+  process.env["JIRA_CLIENT_SECRET"] = "jira-secret";
 });
 
 afterEach(() => {
@@ -37,6 +42,8 @@ afterEach(() => {
   restore("SLACK_CLIENT_SECRET", prev.slackSecret);
   restore("NOTION_CLIENT_ID", prev.notionId);
   restore("NOTION_CLIENT_SECRET", prev.notionSecret);
+  restore("JIRA_CLIENT_ID", prev.jiraId);
+  restore("JIRA_CLIENT_SECRET", prev.jiraSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -101,5 +108,52 @@ describe("exchangeNotionCode", () => {
       jsonResponse({ error: "invalid_grant" }, 400)) as unknown as typeof fetch;
     const r = await exchangeNotionCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("exchangeJiraCode", () => {
+  it("returns refresh token, cloudId, siteUrl, and scopes after accessible-resources", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      if (url.includes("/oauth/token/accessible-resources")) {
+        return jsonResponse([
+          {
+            id: "cloud-123",
+            url: "https://acme.atlassian.net",
+            name: "Acme Jira",
+            scopes: ["read:issue-details:jira"],
+          },
+        ]);
+      }
+      return jsonResponse({
+        access_token: "fixture-access",
+        refresh_token: "fixture-refresh",
+        expires_in: 3600,
+        scope: "offline_access read:issue-details:jira",
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.accessToken).toBe("fixture-access");
+      expect(r.data.refreshToken).toBe("fixture-refresh");
+      expect(r.data.cloudId).toBe("cloud-123");
+      expect(r.data.siteUrl).toBe("https://acme.atlassian.net");
+      expect(r.data.scopes).toEqual(["offline_access", "read:issue-details:jira"]);
+    }
+    expect(calls.some((url) => url.includes("/oauth/token/accessible-resources"))).toBe(true);
+  });
+
+  it("errors when accessible-resources has no Jira site", async () => {
+    const fetcher = (async (url: string) => {
+      if (url.includes("/oauth/token/accessible-resources")) return jsonResponse([]);
+      return jsonResponse({ access_token: "fixture-access", refresh_token: "fixture-refresh" });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("JIRA_CLOUD_ID_MISSING");
   });
 });

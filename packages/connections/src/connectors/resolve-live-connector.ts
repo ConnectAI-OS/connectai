@@ -17,6 +17,7 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildJiraConnector } from "./jira/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 
@@ -31,7 +32,7 @@ export type LiveConnectorSynthesizers = {
 };
 
 export type ResolvedLiveConnector = {
-  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion').
+  // The OAuth / registry connector id.
   connectorId: string;
   // The dotted read kind this provider's read() expects.
   readKind: ReadQuery["kind"];
@@ -91,6 +92,24 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "JIRA": {
+      const built = await buildJiraConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: ({ rawText, facts, issueKey }) => synth.textSynthesize!({
+          text: [
+            rawText,
+            `issue=${issueKey}`,
+            `status=${facts.statusCategory}`,
+            `priority=${facts.priorityBand}`,
+            `blocker=${facts.blocker}`,
+            facts.sprintState ? `sprint=${facts.sprintState}` : "",
+            facts.epicExternalId ? `epic=${facts.epicExternalId}` : "",
+          ].filter(Boolean).join("\n"),
+        }) } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "jira", readKind: "issue.item", connector: built.data.jira });
     }
     default:
       return err({

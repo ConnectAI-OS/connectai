@@ -37,6 +37,7 @@ import {
   exchangeGoogleCode,
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeJiraCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -90,7 +91,7 @@ function providerShape(
 // rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
 // path is testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "JIRA_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -145,6 +146,26 @@ async function resolveGrant(
       accountUrl: "https://www.notion.so",
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
+    });
+  }
+  if (provider === "jira") {
+    const t = await exchangeJiraCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "JIRA_OAUTH",
+      vaultPayload: {
+        provider: "jira",
+        refreshToken: t.data.refreshToken,
+        cloudId: t.data.cloudId,
+        ...(t.data.siteUrl ? { siteUrl: t.data.siteUrl } : {}),
+        scopes: t.data.scopes,
+      },
+      externalProvider: "JIRA",
+      kind: "JIRA_SITE",
+      externalAccountId: t.data.cloudId,
+      accountUrl: t.data.siteUrl ?? "https://www.atlassian.com/software/jira",
+      displayName: "Jira Cloud site",
+      scopes: t.data.scopes,
     });
   }
   // Google (gmail / google-calendar): the existing id_token-email path.
