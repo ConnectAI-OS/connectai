@@ -12,11 +12,14 @@
 //
 // No em dashes (CLAUDE.md).
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ThemeProvider } from "@mui/material/styles";
+import { MemoryRouter } from "react-router-dom";
 
 import InsightCard from "@/features/feed/InsightCard";
 import { renderWithProviders, assertNoForbiddenFieldInDom } from "@/test/render";
+import theme from "@/theme";
 import type { Insights, Proposals } from "@/services/generated/api-types";
 
 const decideProposal = vi.fn();
@@ -238,6 +241,51 @@ describe("InsightCard renderer registry branches", () => {
     await user.click(screen.getByTestId("proposal-approve-p_legacy"));
     await waitFor(() => expect(decideProposal).toHaveBeenCalledTimes(1));
     expect(decideProposal).toHaveBeenCalledWith({ id: "p_legacy" }, { decision: "APPROVE", editedPayload: undefined });
+  });
+});
+
+describe("InsightCard edit-buffer reseed on refetch", () => {
+  // A stable insight so a rerender does not confound the assertion with churn.
+  const stableInsight = insight();
+  // Render through the same provider wrapper each time so a rerender reconciles
+  // the SAME InsightCard instance (firing the draftSig effect), not a remount.
+  function tree(proposal: Proposal) {
+    return (
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <InsightCard insight={stableInsight} proposal={proposal} onChanged={vi.fn()} onError={vi.fn()} />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+  }
+
+  it("reseeds the buffer when a refetch re-derives the same proposal id (not editing)", () => {
+    const { rerender } = render(tree(emailProposal));
+    expect(screen.getByTestId("draft-field-subject")).toHaveTextContent("Re: revised SOW");
+    // Same id, new server-derived subject (the refetch case).
+    const refetched: Proposal = {
+      ...emailProposal,
+      editableDraft: { subject: "Re: revised SOW (v3)", body: "Updated body from the server." },
+    };
+    rerender(tree(refetched));
+    expect(screen.getByTestId("draft-field-subject")).toHaveTextContent("Re: revised SOW (v3)");
+  });
+
+  it("does NOT clobber an in-progress edit when a refetch arrives mid-edit", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(tree(emailProposal));
+    await user.click(screen.getByTestId("proposal-edit-p_email"));
+    const subject = screen.getByTestId("draft-field-subject");
+    await user.clear(subject);
+    await user.type(subject, "My in-progress edit");
+    // A refetch lands mid-edit with different server content.
+    const refetched: Proposal = {
+      ...emailProposal,
+      editableDraft: { subject: "Server changed this", body: "Server body." },
+    };
+    rerender(tree(refetched));
+    // The editingRef guard preserves the user's unsaved edit.
+    expect((screen.getByTestId("draft-field-subject") as HTMLInputElement).value).toBe("My in-progress edit");
   });
 });
 
