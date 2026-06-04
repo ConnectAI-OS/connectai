@@ -55,7 +55,6 @@ export default function WorkbenchAnswer({ answer, onReconnect }: WorkbenchAnswer
   return (
     <section className="brain-workbench-answer" data-testid="answer-grounded">
       <div className="brain-workbench-answer-copy">
-        <span className="surface-kicker">Answer</span>
         <p className="brain-workbench-answer-prose">{answer.answer}</p>
       </div>
     </section>

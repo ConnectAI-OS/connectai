@@ -96,8 +96,8 @@ describe("BrainWorkbenchOverlay", () => {
     expect(screen.getByText(/board meeting is on the 15th/)).toBeInTheDocument();
     // Citation breadcrumb becomes a live view-source link.
     expect(screen.getByTestId("wb-citation-source-0")).toHaveAttribute("href", "https://mail.example/t1");
-    // Freshness pill is present once grounded.
-    expect(screen.getByText(/Freshness: as of last sync/)).toBeInTheDocument();
+    // Freshness label is stamped in the meta line once grounded.
+    expect(screen.getByText(/as of last sync/)).toBeInTheDocument();
   });
 
   it("renders the typed declined texture (not an error) for reason=no-grounding", async () => {
@@ -143,8 +143,8 @@ describe("BrainWorkbenchOverlay", () => {
     );
 
     await waitFor(() => expect(screen.getByTestId("answer-grounded")).toBeInTheDocument());
-    // The stale signal is in the header, not buried in the rail.
-    expect(screen.getByTestId("wb-stale-flag")).toHaveTextContent(/Stale: Gmail/);
+    // The stale signal is in the freshness meta line, not buried in a rail.
+    expect(screen.getByTestId("wb-stale-flag")).toHaveTextContent(/stale: Gmail/i);
   });
 
   it("supersedes an in-flight ask so a stale resolution never clobbers the newer answer", async () => {

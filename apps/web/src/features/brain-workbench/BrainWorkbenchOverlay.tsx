@@ -226,35 +226,32 @@ export default function BrainWorkbenchOverlay({
         </header>
 
         <div className="brain-workbench-body">
-          <main className="brain-workbench-main">
-            <div className="brain-workbench-status-row">
-              <span
-                className={`brain-workbench-pill${showAnswer && !answer?.declined && !hasStale ? " is-good" : ""}`}
-              >
-                {isThinking
-                  ? "Checking sources"
-                  : answer?.declined
-                    ? "Declined"
-                    : answer
-                      ? "Grounded answer"
-                      : "Ask ConnectAI"}
-              </span>
-              {showAnswer ? (
-                <>
-                  <span className="brain-workbench-pill">Freshness: {answer.freshness.label}</span>
-                  <span className="brain-workbench-pill">{coverageLabel(answer)}</span>
-                  {hasStale ? (
-                    <span className="brain-workbench-pill is-stale" data-testid="wb-stale-flag">
-                      Stale: {staleSources.map((source) => providerLabel(source.provider)).join(", ")}
-                    </span>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
+          <div className="brain-workbench-column">
+            {showAnswer ? (
+              <div className="brain-workbench-meta" aria-label="Answer freshness">
+                <span className={`brain-workbench-fresh${answer.declined ? " is-muted" : ""}`}>
+                  <span className="brain-workbench-dot" aria-hidden="true" />
+                  {answer.declined ? "declined" : "grounded"}
+                </span>
+                <span className="brain-workbench-meta-detail">
+                  {answer.freshness.label} &middot; {coverageLabel(answer)}
+                </span>
+                {hasStale ? (
+                  <span className="brain-workbench-meta-stale" data-testid="wb-stale-flag">
+                    stale: {staleSources.map((source) => providerLabel(source.provider)).join(", ")}
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
 
             <div aria-live="polite">
               {isThinking ? (
                 <div className="brain-workbench-thinking">
+                  <span className="brain-workbench-typing" aria-hidden="true">
+                    <i />
+                    <i />
+                    <i />
+                  </span>
                   Grounding the answer in your connected sources...
                 </div>
               ) : null}
@@ -271,11 +268,10 @@ export default function BrainWorkbenchOverlay({
             </div>
 
             {showAnswer ? <WorkbenchAnswer answer={answer} onReconnect={onClose} /> : null}
+            {showAnswer ? <EvidenceRail answer={answer} /> : null}
 
             <WorkbenchComposer ref={composerRef} disabled={isThinking} onSubmitPrompt={submitPrompt} />
-          </main>
-
-          {showAnswer ? <EvidenceRail answer={answer} /> : null}
+          </div>
         </div>
       </section>
     </div>

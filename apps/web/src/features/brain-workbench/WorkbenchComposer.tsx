@@ -22,15 +22,15 @@ const WorkbenchComposer = forwardRef<HTMLInputElement, WorkbenchComposerProps>(f
   return (
     <form className="brain-workbench-composer" onSubmit={handleSubmit}>
       <input
-        aria-label="Ask follow-up in Brain Workbench"
+        aria-label="Ask your company anything"
         aria-disabled={disabled}
-        placeholder="Ask a follow-up or route this work"
+        placeholder="Ask a follow-up"
         ref={inputRef}
         value={value}
         onChange={(event) => setValue(event.target.value)}
       />
-      <button disabled={!value.trim() || disabled} type="submit">
-        Ask
+      <button className="brain-workbench-go" aria-label="Ask" disabled={!value.trim() || disabled} type="submit">
+        <span aria-hidden="true">&rarr;</span>
       </button>
     </form>
   );
