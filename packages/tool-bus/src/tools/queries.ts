@@ -191,6 +191,41 @@ export const lookupPolicyTool: ToolMetadata = defineTool({
   execute: stubQueryExecute("lookup_policy"),
 });
 
+// structured_query: count / aggregate / group / rank / time-bucket over the
+// connected company data. The schema is RE-DECLARED byte-identically in
+// apps/api (schemas.ts); the apps/api body (which holds the DSL->SQL compiler +
+// the GUC-scoped runner) is registered at boot INSTEAD of this stub.
+const SQ_SOURCE = z.enum(["episodes","participants","facts","entities","entity_edges","summaries","insights","policies"]);
+const SQ_OP = z.enum(["eq","neq","gt","gte","lt","lte","in"]);
+const SQ_VALUE = z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number()]))]);
+
+export const structuredQueryTool: ToolMetadata = defineTool({
+  name: "structured_query",
+  kind: "QUERY",
+  requirements: BRAIN_READ,
+  description:
+    "Count, aggregate, group, rank, or time-bucket over the connected company data (how many, how often, who most). Returns numeric/grouped results with a freshness stamp.",
+  inputSchema: {
+    source: SQ_SOURCE,
+    filters: z.array(z.object({ field: z.string().min(1), op: SQ_OP, value: SQ_VALUE })).max(10).optional(),
+    timeRange: z.object({ field: z.string().min(1), from: z.string().optional(), to: z.string().optional() }).optional(),
+    groupBy: z.array(z.string().min(1)).max(3).optional(),
+    aggregate: z.object({ fn: z.enum(["count","sum","avg","min","max"]), field: z.string().optional() }).optional(),
+    timeBucket: z.object({ field: z.string().min(1), unit: z.enum(["day","week","month","year"]) }).optional(),
+    orderBy: z.array(z.object({ key: z.string().min(1), dir: z.enum(["asc","desc"]).default("desc") })).max(3).optional(),
+    limit: z.number().int().min(1).max(500).default(100),
+  },
+  audit: queryAudit(),
+  persistence: {
+    // The spec is structured arguments, but a filter VALUE can be owner text;
+    // replace the whole spec with a sentinel before any ledger hash (mirrors
+    // the apps/api body's redactor). A fresh allow-listed object (no spread).
+    input: () => ({ spec: "[REDACTED:structured-query]" }),
+  },
+  requiresApproval: false,
+  execute: stubQueryExecute("structured_query"),
+});
+
 export const QUERY_TOOLS: readonly ToolMetadata[] = [
   semanticSearchTool,
   queryFactsTool,
@@ -200,4 +235,5 @@ export const QUERY_TOOLS: readonly ToolMetadata[] = [
   asOfTool,
   findStaleTool,
   lookupPolicyTool,
+  structuredQueryTool,
 ];

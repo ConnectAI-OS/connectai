@@ -1,4 +1,4 @@
-// Register wiring for the 8 REAL apps/api query-tool bodies (M2).
+// Register wiring for the 9 REAL apps/api query-tool bodies (M2 + agent-data-access).
 //
 // The bodies live in apps/api (they need the F1-scoped prisma + the
 // embed/dispatchLLMCall chokepoints, which @connectai/tool-bus does not depend
@@ -8,7 +8,7 @@
 // REGISTER APPROACH (documented, chosen = doc option (a)): boot does NOT call
 // `registerAllTools()` (which would register the `queries.ts` `stubQueryExecute`
 // query tools). Instead boot calls `registerActionTools()` (the 2 write actions
-// only) + `registerQueryToolBodies()` (these 8 real bodies). The names match the
+// only) + `registerQueryToolBodies()` (these 9 real bodies). The names match the
 // tool-bus stubs, so the model surface is unchanged; the registered body is the
 // REAL one, exactly once, with no duplicate-registration throw (the stub is
 // never registered). The `answerQuestionTool` registration is dropped (its
@@ -24,8 +24,9 @@ import { whatsChangedToolBody } from "./whats-changed.js";
 import { asOfToolBody } from "./as-of.js";
 import { findStaleToolBody } from "./find-stale.js";
 import { lookupPolicyToolBody } from "./lookup-policy.js";
+import { structuredQueryToolBody } from "./structured-query.js";
 
-/** The 8 real query-tool bodies (the model-visible names match the spec vocabulary). */
+/** The 9 real query-tool bodies (the model-visible names match the spec vocabulary). */
 export const QUERY_TOOL_BODIES: readonly ToolMetadata[] = [
   semanticSearchToolBody,
   queryFactsToolBody,
@@ -35,15 +36,16 @@ export const QUERY_TOOL_BODIES: readonly ToolMetadata[] = [
   asOfToolBody,
   findStaleToolBody,
   lookupPolicyToolBody,
+  structuredQueryToolBody,
 ];
 
-/** The model-visible names of the 8 query tools (the router's fixed vocabulary). */
+/** The model-visible names of the 9 query tools (the router's fixed vocabulary). */
 export const QUERY_TOOL_NAMES: readonly string[] = QUERY_TOOL_BODIES.map(
   (t) => t.name,
 );
 
 /**
- * Register the 8 real query-tool bodies. Idempotent for the boot path (a second
+ * Register the 9 real query-tool bodies. Idempotent for the boot path (a second
  * buildServer in tests is a no-op via registerToolIfAbsent). The boot path calls
  * this INSTEAD of registerAllTools(), so the `queries.ts` stub query tools are
  * never registered and the name `semantic_search` (etc.) resolves to the REAL
