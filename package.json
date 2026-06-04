@@ -16,6 +16,7 @@
     "format": "prettier --write .",
     "dev:stack": "bash scripts/dev/start-local-stack.sh",
     "dev:inference-smoke": "tsx scripts/dev/inference-smoke.ts",
+    "e2e:query-local": "tsx scripts/dev/query-local-e2e.ts",
     "e2e:mock-loop": "tsx scripts/dev/mock-loop-e2e.ts",
     "e2e:mock-provider": "tsx scripts/dev/mock-provider-e2e.ts",
     "openapi:client": "node scripts/openapi/generate-web-client.mjs",

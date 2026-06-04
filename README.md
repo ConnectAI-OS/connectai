@@ -37,6 +37,7 @@ COBRAIN_INFERENCE_PROVIDER=ollama OLLAMA_BASE_URL=http://localhost:11434 OLLAMA_
 
 - **Docker** (29+). The `dev:stack` runs Postgres, Redis, and Infisical as containers.
 - **Node 22** (see `.nvmrc`; `engines.node >=20`). With nvm: `nvm use`.
+- **Java/JRE** for the Firebase Auth emulator used by authenticated local flows.
 - `python3`, `curl`, `openssl`, and `lsof` on PATH (used by the dev:stack script for Infisical provisioning and port management).
 
 ### Quick start
@@ -59,6 +60,22 @@ npm run dev:stack                  # boots everything; Ctrl+C tears it all down
 Press Ctrl+C and the trap removes the three containers and stops the api/web dev servers.
 
 > The Postgres image **must** be `pgvector/pgvector:pg16`. The brain schema declares a `vector(1536)` column plus an HNSW index; vanilla `postgres` lacks the `vector` extension and the migration fails.
+
+### Local query E2E
+
+Run the browser query smoke against the seeded stack:
+
+```bash
+npm run e2e:query-local
+```
+
+The harness preflights Docker, Java/JRE, Ollama, and a usable Chromium executable before starting `COBRAIN_SEED_DEMO=1 npm run dev:stack`. It then signs in through the Firebase Auth emulator and submits the seeded `/ask` question in a visible Playwright Chrome window so a human can watch the flow. The harness defaults to headed mode with `PLAYWRIGHT_SLOW_MO_MS=300`; set `PLAYWRIGHT_HEADLESS=1` for a non-visual run. If Playwright's managed Chromium cannot be installed on your OS, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE=/path/to/chrome`.
+
+To run connector-PR-specific mock-data questions without editing the spec, pass a JSON array:
+
+```bash
+QUERY_E2E_QUESTIONS_JSON='["What does HubSpot show is the most urgent sales follow-up?"]' npm run e2e:query-local
+```
 
 ### Ports
 

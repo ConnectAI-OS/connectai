@@ -14,6 +14,14 @@
 
 import { defineConfig, devices } from "@playwright/test";
 
+const chromiumExecutablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE;
+const headed = process.env.PLAYWRIGHT_HEADLESS !== "1";
+const slowMo = Number.parseInt(process.env.PLAYWRIGHT_SLOW_MO_MS ?? "0", 10);
+const launchOptions = {
+  ...(chromiumExecutablePath ? { executablePath: chromiumExecutablePath } : {}),
+  ...(Number.isFinite(slowMo) && slowMo > 0 ? { slowMo } : {}),
+};
+
 export default defineConfig({
   testDir: "./e2e",
   timeout: 30_000,
@@ -22,7 +30,9 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     baseURL: process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173",
+    headless: !headed,
     trace: "on-first-retry",
+    ...(Object.keys(launchOptions).length > 0 ? { launchOptions } : {}),
   },
   projects: [
     {
