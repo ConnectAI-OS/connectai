@@ -5,6 +5,8 @@
 //   - TWO sources per workspace: a Gmail Connection AND a Google Calendar Connection
 //     (so provider filtering + per-source freshness are real, and a cross-source
 //     answer can cite BOTH GMAIL and GOOGLE_CALENDAR breadcrumbs).
+//   - ATTIO-source rows: an Attio CRM record episode with derived pipeline context
+//     only, so connector query proofs can exercise ATTIO source filtering.
 //   - CALENDAR-source rows: Episodes (provider GOOGLE_CALENDAR, kind CALENDAR_EVENT)
 //     with derived Chunks + Embeddings + a calendar-derived BrainFact.
 //   - CROSS-SOURCE content: a "Q3 board offsite" topic that appears in BOTH a Gmail
@@ -35,6 +37,7 @@ export type FixtureTheme =
   | "deal_stage"
   | "refund_policy"
   | "board_offsite"
+  | "attio_pipeline"
   | "vendor_contract"
   | "lead_followup"
   | "unrelated";
@@ -44,9 +47,10 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   deal_stage: 1,
   refund_policy: 2,
   board_offsite: 3,
-  vendor_contract: 4,
-  lead_followup: 5,
-  unrelated: 6,
+  attio_pipeline: 4,
+  vendor_contract: 5,
+  lead_followup: 6,
+  unrelated: 7,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -64,6 +68,9 @@ export function embedFixtureQuery(query: string): number[] {
   const q = query.toLowerCase();
   if (/board|offsite|off-site|q3 planning|leadership retreat/.test(q)) {
     return fixtureThemeVector("board_offsite");
+  }
+  if (/attio|crm|pipeline|opportunity|stage|relationship|list membership/.test(q)) {
+    return fixtureThemeVector("attio_pipeline");
   }
   if (/logistic|shipping|delay|frustrat|unhappy|delivery|parcel/.test(q)) {
     return fixtureThemeVector("shipping_complaint");
@@ -117,6 +124,7 @@ export interface FixtureWorkspace {
   workspaceId: string;
   gmailConnectionId: string;
   calendarConnectionId: string;
+  attioConnectionId: string;
 }
 
 export interface FixtureBrain {
@@ -125,6 +133,8 @@ export interface FixtureBrain {
     shippingChunkId: string;
     offsiteGmailChunkId: string;
     offsiteCalendarChunkId: string;
+    attioCrmChunkId: string;
+    attioDealFactId: string;
     // Bi-temporal deal chain.
     dealEntityId: string;
     dealClosedFactId: string;
@@ -159,6 +169,7 @@ async function seedConnections(
   name: string,
   gmailTypeId: string,
   calendarTypeId: string,
+  attioTypeId: string,
 ): Promise<FixtureWorkspace> {
   const ws = await client.workspace.create({ data: { name } });
   // Both connections carry a REAL lastSyncAt (M6: the fixture proves the freshness
@@ -181,14 +192,28 @@ async function seedConnections(
       config: {},
     },
   });
-  return { workspaceId: ws.id, gmailConnectionId: gmail.id, calendarConnectionId: calendar.id };
+  const attio = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId: attioTypeId,
+      status: "READY",
+      lastSyncAt: new Date("2026-05-22T00:00:00Z"),
+      config: {},
+    },
+  });
+  return {
+    workspaceId: ws.id,
+    gmailConnectionId: gmail.id,
+    calendarConnectionId: calendar.id,
+    attioConnectionId: attio.id,
+  };
 }
 
 async function seedEpisode(
   client: PrismaClient,
   workspaceId: string,
   connectionId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "ATTIO",
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
@@ -198,7 +223,12 @@ async function seedEpisode(
       connectionId,
       provider,
       externalId,
-      kind: provider === "GOOGLE_CALENDAR" ? "CALENDAR_EVENT" : "EMAIL_THREAD",
+      kind:
+        provider === "GOOGLE_CALENDAR"
+          ? "CALENDAR_EVENT"
+          : provider === "ATTIO"
+            ? "CRM_RECORD"
+            : "EMAIL_THREAD",
       occurredAt,
       breadcrumb: breadcrumb(provider, externalId),
       coverageState: "RECENT_WINDOW",
@@ -215,7 +245,7 @@ async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "ATTIO",
   externalId: string,
   text: string,
   theme: FixtureTheme,
@@ -255,9 +285,18 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       displayName: "Google Calendar",
     },
   });
+  const attioType = await client.connectorType.create({
+    data: {
+      key: "attio",
+      mechanism: "API",
+      capabilities: {},
+      tosRisk: "LOW",
+      displayName: "Attio",
+    },
+  });
 
-  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id);
-  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id);
+  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, attioType.id);
+  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, attioType.id);
 
   const beforeTransition = new Date("2026-04-15T00:00:00Z");
   const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
@@ -315,6 +354,54 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       derivedEntityId: acmeOffsiteEntity.id,
       episodeId: acmeOffsiteCalEp.id,
       breadcrumb: breadcrumb("GOOGLE_CALENDAR", "acme-event-offsite"),
+    },
+  });
+
+  // --- ATTIO CRM record: derived-only pipeline context. No CRM names, emails,
+  // phone numbers, addresses, notes, or raw record values are stored.
+  const acmeAttioEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.attioConnectionId,
+    "ATTIO",
+    "deals:attio-demo-opportunity",
+    new Date("2026-05-22T10:00:00Z"),
+  );
+  const acmeAttioChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeAttioEp,
+    "ATTIO",
+    "deals:attio-demo-opportunity",
+    "Attio CRM record shows an active pipeline opportunity with two relationship references, one list membership, and recent stage activity.",
+    "attio_pipeline",
+    1,
+  );
+  const acmeAttioEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      entityKey: "attio-crm-opportunity",
+      kind: "DEAL",
+      attributes: { topic: "attio crm pipeline" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("ATTIO", "deals:attio-demo-opportunity"),
+    },
+  });
+  const acmeAttioFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "attio:crm:stage",
+      kind: "DECISION",
+      statement: "The Attio CRM opportunity is active with relationship context and recent stage activity.",
+      confidence: 0.9,
+      validFrom: new Date("2026-05-22T10:00:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2026-05-22T10:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: acmeAttioEntity.id,
+      episodeId: acmeAttioEp.id,
+      breadcrumb: breadcrumb("ATTIO", "deals:attio-demo-opportunity"),
     },
   });
 
@@ -552,6 +639,8 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       shippingChunkId: acmeShippingChunkId,
       offsiteGmailChunkId: acmeOffsiteGmailChunkId,
       offsiteCalendarChunkId: acmeOffsiteCalChunkId,
+      attioCrmChunkId: acmeAttioChunkId,
+      attioDealFactId: acmeAttioFact.id,
       dealEntityId: acmeDealEntity.id,
       dealClosedFactId: acmeClosedFact.id,
       dealOpenFactId: acmeOpenFact.id,

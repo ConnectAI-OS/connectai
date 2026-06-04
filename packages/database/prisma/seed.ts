@@ -94,10 +94,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Attio (connector-platform): read-only CRM records, OAuth API mechanism.
+  const attio = await prisma.connectorType.upsert({
+    where: { key: 'attio' },
+    update: { displayName: 'Attio', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'attio',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['crm_record'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Attio',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, attio.key],
   })
 }
 

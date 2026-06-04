@@ -22,11 +22,17 @@ export {
 } from "./state.js";
 export type { OAuthStatePayload } from "./state.js";
 
-export { exchangeGoogleCode, exchangeSlackCode, exchangeNotionCode } from "./token-exchange.js";
+export {
+  exchangeGoogleCode,
+  exchangeSlackCode,
+  exchangeNotionCode,
+  exchangeAttioCode,
+} from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
   SlackTokenExchangeResult,
   NotionTokenExchangeResult,
+  AttioTokenExchangeResult,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken } from "./refresh.js";

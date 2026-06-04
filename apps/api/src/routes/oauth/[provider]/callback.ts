@@ -37,6 +37,7 @@ import {
   exchangeGoogleCode,
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeAttioCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -90,7 +91,7 @@ function providerShape(
 // rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
 // path is testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "ATTIO_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -145,6 +146,25 @@ async function resolveGrant(
       accountUrl: "https://www.notion.so",
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
+    });
+  }
+  if (provider === "attio") {
+    const t = await exchangeAttioCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "ATTIO_OAUTH",
+      vaultPayload: {
+        provider: "attio",
+        accessToken: t.data.accessToken,
+        workspaceId: t.data.workspaceId,
+        scopes: t.data.scopes,
+      },
+      externalProvider: "ATTIO",
+      kind: "ATTIO_WORKSPACE",
+      externalAccountId: t.data.workspaceId,
+      accountUrl: "https://app.attio.com",
+      displayName: "Attio workspace",
+      scopes: t.data.scopes,
     });
   }
   // Google (gmail / google-calendar): the existing id_token-email path.

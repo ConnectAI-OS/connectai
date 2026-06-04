@@ -16,6 +16,7 @@
 import { z } from "zod";
 import { ok, err, type AppResult } from "@connectai/result";
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
+import { ATTIO_REQUIRED_READ_SCOPES } from "../connectors/attio/scopes.js";
 import {
   getOAuthConfig,
   getOAuthEnv,
@@ -352,5 +353,115 @@ export async function exchangeNotionCode({
     ...(parsed.bot_id ? { botId: parsed.bot_id } : {}),
     workspaceId: parsed.workspace_id,
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Attio OAuth token exchange. POST /oauth/token with form data, then introspect the returned bearer
+// token to resolve the workspace id and granted scopes. Attio access tokens authorize one workspace.
+// ---------------------------------------------------------------------------
+
+const AttioTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const AttioIntrospectResponseSchema = z
+  .object({
+    active: z.boolean(),
+    scope: z.string().optional(),
+    workspace_id: z.string().optional(),
+    workspace_slug: z.string().optional(),
+  })
+  .passthrough();
+
+export type AttioTokenExchangeResult = {
+  accessToken: string;
+  workspaceId: string;
+  scopes: string[];
+};
+
+export async function exchangeAttioCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<AttioTokenExchangeResult>> {
+  const config = getOAuthConfig("attio");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for attio", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "ATTIO_CLIENT_ID / ATTIO_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!tokenResponse.ok) {
+    const text = await tokenResponse.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Attio token endpoint returned ${tokenResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let token: z.infer<typeof AttioTokenResponseSchema>;
+  try {
+    token = AttioTokenResponseSchema.parse(await tokenResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+
+  let introspectResponse: Response;
+  try {
+    introspectResponse = await fetcher(env.profileUrl, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token.access_token}`, accept: "application/json" },
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "introspection fetch failed", statusHint: 502 });
+  }
+  if (!introspectResponse.ok) {
+    const text = await introspectResponse.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Attio introspect endpoint returned ${introspectResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let introspection: z.infer<typeof AttioIntrospectResponseSchema>;
+  try {
+    introspection = AttioIntrospectResponseSchema.parse(await introspectResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed introspection response", statusHint: 502 });
+  }
+  if (introspection.active !== true) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: "Attio introspection returned inactive token.", statusHint: 502 });
+  }
+
+  const scopes = introspection.scope
+    ? introspection.scope.split(/\s+/).filter(Boolean)
+    : [...ATTIO_REQUIRED_READ_SCOPES];
+
+  return ok({
+    accessToken: token.access_token,
+    workspaceId: introspection.workspace_id ?? introspection.workspace_slug ?? "attio-workspace",
+    scopes,
   });
 }

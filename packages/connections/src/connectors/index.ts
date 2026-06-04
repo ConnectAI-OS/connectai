@@ -66,6 +66,21 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export { AttioConnector } from "./attio-connector.js";
+export type {
+  AttioConnectorDeps,
+  AttioClient,
+  AttioCrmRecord,
+  AttioSynthesize,
+  AttioTokenIntrospection,
+} from "./attio-connector.js";
+
+export { createAttioTransport } from "./attio/transport.js";
+export type { AttioTransportOptions } from "./attio/transport.js";
+
+export { buildAttioConnector } from "./attio/server.js";
+export type { BuildAttioConnectorResult } from "./attio/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,
