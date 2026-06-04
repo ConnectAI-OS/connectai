@@ -83,6 +83,115 @@ describe("CalendarConnector.read (privacy)", () => {
   });
 });
 
+describe("CalendarConnector.read (participants)", () => {
+  it("emits organizer ORIGINATOR + attendee PARTICIPANT edges with owner-side flag and no raw PII", async () => {
+    const ORGANIZER_EMAIL = "owner@cobrain.example";
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: EVENT_ID,
+              summary: RAW_TITLE,
+              description: RAW_DESCRIPTION,
+              htmlLink: HTML_LINK,
+              start: { dateTime: "2026-06-15T15:00:00Z" },
+              end: { dateTime: "2026-06-15T16:00:00Z" },
+              organizer: { email: ORGANIZER_EMAIL, displayName: "Owner Person" },
+              attendees: [
+                { email: ATTENDEE_EMAIL, displayName: ATTENDEE_NAME },
+                { email: "bob.attendee@example.com" },
+                // The organizer is also listed as an attendee: must dedupe to ORIGINATOR.
+                { email: ORGANIZER_EMAIL },
+              ],
+            },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+      resolveOwnerIdentity: async () => ORGANIZER_EMAIL,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    const participants = record.participants ?? [];
+
+    // organizer -> ORIGINATOR, owner-side true; deduped (the organizer-as-attendee collapses).
+    const originators = participants.filter((p) => p.role === "ORIGINATOR");
+    expect(originators).toHaveLength(1);
+    expect(originators[0]!.isOwnerSide).toBe(true);
+
+    // the two non-owner attendees -> PARTICIPANT, owner-side false.
+    const attendees = participants.filter((p) => p.role === "PARTICIPANT");
+    expect(attendees).toHaveLength(2);
+    expect(attendees.every((p) => p.isOwnerSide === false)).toBe(true);
+
+    for (const p of participants) {
+      expect(p.handle).toMatch(/^[a-f0-9]{64}$/);
+    }
+
+    // The no-forbidden-field assertion over the WHOLE record (including participants).
+    const serialized = JSON.stringify(record);
+    expect(serialized).not.toContain(RAW_DESCRIPTION);
+    expect(serialized).not.toContain(RAW_TITLE);
+    expect(serialized).not.toContain(ATTENDEE_EMAIL);
+    expect(serialized).not.toContain(ATTENDEE_NAME);
+    expect(serialized).not.toContain(ORGANIZER_EMAIL);
+    expect(serialized).not.toContain("bob.attendee");
+    expect(serialized).not.toContain("Owner Person");
+  });
+
+  it("marks no participant owner-side when no resolveOwnerIdentity hook is wired", async () => {
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-no-owner",
+              summary: "Sync",
+              start: { dateTime: "2026-06-15T15:00:00Z" },
+              end: { dateTime: "2026-06-15T16:00:00Z" },
+              organizer: { email: "someone@example.com" },
+              attendees: [{ email: "other@example.com" }],
+            },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const participants = result.data.records[0]!.participants ?? [];
+    expect(participants.length).toBeGreaterThan(0);
+    expect(participants.every((p) => p.isOwnerSide === false)).toBe(true);
+  });
+});
+
 describe("CalendarConnector.read (pagination)", () => {
   it("loops over nextPageToken and collects events from ALL pages", async () => {
     // Page 1 returns a nextPageToken; page 2 omits it. Both events must surface as LakeRecords.

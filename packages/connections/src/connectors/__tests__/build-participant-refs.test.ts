@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { buildParticipantRefs } from "../connector-helpers.js";
+import {
+  buildParticipantRefs,
+  buildCalendarParticipantRefs,
+} from "../connector-helpers.js";
 import { hashParticipant } from "../privacy.js";
 
 // Raw identities that MUST NOT survive onto a ParticipantRef (only opaque handles + role do).
@@ -144,5 +147,61 @@ describe("buildParticipantRefs", () => {
     const refs = buildParticipantRefs(messages, undefined);
     expect(refs).toHaveLength(1);
     expect(refs[0]!.role).toBe("RECIPIENT");
+  });
+});
+
+describe("buildCalendarParticipantRefs", () => {
+  it("maps organizer -> ORIGINATOR and each attendee -> PARTICIPANT with owner-side flag", () => {
+    const refs = buildCalendarParticipantRefs(OWNER, [JANE, BOB], OWNER);
+    expect(refs).toHaveLength(3);
+
+    const owner = refs.find((r) => r.role === "ORIGINATOR")!;
+    expect(owner.role).toBe("ORIGINATOR");
+    expect(owner.isOwnerSide).toBe(true);
+
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.role).toBe("PARTICIPANT");
+    expect(jane.isOwnerSide).toBe(false);
+
+    const bob = refs.find((r) => r.handle === hashParticipant(BOB)!)!;
+    expect(bob.role).toBe("PARTICIPANT");
+    expect(bob.isOwnerSide).toBe(false);
+
+    // Every handle is a 64-char hex digest and none leaks the raw identity.
+    for (const ref of refs) {
+      expect(ref.handle).toMatch(/^[a-f0-9]{64}$/);
+    }
+    const serialized = JSON.stringify(refs);
+    expect(serialized).not.toContain("jane");
+    expect(serialized).not.toContain("bob");
+    expect(serialized).not.toContain("owner@");
+  });
+
+  it("dedupes an attendee who is also the organizer, keeping ORIGINATOR", () => {
+    // OWNER is BOTH the organizer AND listed as an attendee. The higher-precedence
+    // ORIGINATOR role must win, and the person must appear exactly once.
+    const refs = buildCalendarParticipantRefs(OWNER, [OWNER, JANE], OWNER);
+    const ownerHandle = hashParticipant(OWNER)!;
+    const ownerRefs = refs.filter((r) => r.handle === ownerHandle);
+    expect(ownerRefs).toHaveLength(1);
+    expect(ownerRefs[0]!.role).toBe("ORIGINATOR");
+    expect(ownerRefs[0]!.isOwnerSide).toBe(true);
+    // jane is still a PARTICIPANT.
+    expect(refs.find((r) => r.handle === hashParticipant(JANE)!)!.role).toBe(
+      "PARTICIPANT",
+    );
+  });
+
+  it("sets isOwnerSide false for everyone when ownerIdentity is undefined", () => {
+    const refs = buildCalendarParticipantRefs(OWNER, [JANE, BOB], undefined);
+    expect(refs.every((r) => r.isOwnerSide === false)).toBe(true);
+  });
+
+  it("skips a null organizer and blank attendees, and produces deterministic sorted order", () => {
+    const refs = buildCalendarParticipantRefs(null, [JANE, "", "   ", BOB]);
+    expect(refs).toHaveLength(2);
+    expect(refs.every((r) => r.role === "PARTICIPANT")).toBe(true);
+    const handles = refs.map((r) => r.handle);
+    expect([...handles].sort()).toEqual(handles);
   });
 });

@@ -25,6 +25,7 @@ import { hashParticipants } from "./privacy.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
+  buildCalendarParticipantRefs,
 } from "./connector-helpers.js";
 import type { CalendarTransport } from "./calendar/transport.js";
 
@@ -87,6 +88,14 @@ export type CalendarConnectorDeps = {
   refreshProbe?: () => Promise<AppResult<string>>;
   grantedScopes?: string | readonly string[];
   synthesize?: CalendarSynthesize;
+  // Optional owner-identity resolver for the activity-graph per-person edges (mirrors
+  // GmailConnector). When present, read() marks the organizer/attendee whose raw identifier matches
+  // as isOwnerSide. The returned identity is a raw address consumed only by matchesIdentity inside
+  // read() (transient PII), never placed on a LakeRecord (database rules section 2).
+  resolveOwnerIdentity?: (args: {
+    workspaceId: string;
+    providerAccountId: string;
+  }) => Promise<string | undefined>;
 };
 
 function notIntegrated(operation: string): AppResult<never> {
@@ -125,6 +134,24 @@ function attendeeIdentifiers(value: unknown): string[] {
       ids.push(record["displayName"]);
     return ids;
   });
+}
+
+// Extract ONE identifier per object (email preferred, else displayName), transiently. This is the
+// per-PERSON form (unlike attendeeIdentifiers, which flattens email AND displayName into the hash
+// set): it feeds the activity-graph edges where one attendee/organizer must become exactly one
+// ParticipantRef. The raw value is NEVER returned on the LakeRecord (database rules section 2).
+function personIdentifier(value: unknown): string | null {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  if (typeof record["email"] === "string") return record["email"];
+  if (typeof record["displayName"] === "string") return record["displayName"];
+  return null;
+}
+
+// One identifier per attendee OBJECT (email preferred, else displayName), for the per-person edges.
+function attendeePersonIdentifiers(value: unknown): Array<string | null> {
+  if (!Array.isArray(value)) return [];
+  return value.map((attendee) => personIdentifier(attendee));
 }
 
 export class CalendarConnector implements Connector {
@@ -206,6 +233,17 @@ export class CalendarConnector implements Connector {
     const synthesize = this.deps.synthesize ?? defaultSynthesize;
     const records: LakeRecord[] = [];
 
+    // Resolve the owner identity ONCE (it is account-scoped, not per-event). When present, it marks
+    // the organizer/attendee whose raw identifier matches as isOwnerSide. The returned address is
+    // transient PII consumed only by matchesIdentity inside buildCalendarParticipantRefs below; it is
+    // never placed on a LakeRecord (database rules section 2).
+    const ownerIdentity = this.deps.resolveOwnerIdentity
+      ? await this.deps.resolveOwnerIdentity({
+          workspaceId: query.workspaceId,
+          providerAccountId: query.providerAccountId,
+        })
+      : undefined;
+
     for (const item of items) {
       if (!item || typeof item !== "object") continue;
       const event = item as Record<string, unknown>;
@@ -225,6 +263,11 @@ export class CalendarConnector implements Connector {
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
       const rawAttendees = attendeeIdentifiers(event["attendees"]);
+      // RAW + TRANSIENT: the per-person organizer / attendee identifiers feed the activity-graph
+      // edges below (hashParticipant / matchesIdentity) and are then discarded. They never reach the
+      // LakeRecord. One identifier per object so each person becomes exactly one ParticipantRef.
+      const rawOrganizer = personIdentifier(event["organizer"]);
+      const rawAttendeePeople = attendeePersonIdentifiers(event["attendees"]);
       // attendeeCount is the number of ATTENDEES (objects), NOT identifiers. Each
       // attendee can contribute two identifiers (email + displayName) to rawAttendees,
       // which feed the one-way participantsHash. Counting identifiers here would both
@@ -244,6 +287,16 @@ export class CalendarConnector implements Connector {
         attendeeCount,
       });
       const participantsHash = hashParticipants(rawAttendees);
+
+      // Per-person activity-graph edges: organizer -> ORIGINATOR, each attendee -> PARTICIPANT. The
+      // raw organizer / attendee identifiers feed hashParticipant / matchesIdentity inside the helper
+      // and go out of scope here; only opaque handles + role + isOwnerSide reach the LakeRecord
+      // (database rules section 2/3). Attached ONLY when non-empty (mirrors participantsHash).
+      const participants = buildCalendarParticipantRefs(
+        rawOrganizer,
+        rawAttendeePeople,
+        ownerIdentity,
+      );
       const permalink = stringField(event, "htmlLink") || undefined;
 
       records.push({
@@ -257,6 +310,7 @@ export class CalendarConnector implements Connector {
         },
         occurredAt: start ? new Date(start) : null,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(participants.length > 0 ? { participants } : {}),
       });
     }
 
