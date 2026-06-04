@@ -4,6 +4,7 @@ import {
   exchangeNotionCode,
   exchangeJiraCode,
 } from "../src/oauth/token-exchange.js";
+import { refreshAtlassianAccessToken } from "../src/oauth/refresh.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
 // here with a fake fetcher (no network, no env-conditional branch).
@@ -155,5 +156,65 @@ describe("exchangeJiraCode", () => {
     const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe("JIRA_CLOUD_ID_MISSING");
+  });
+
+  it("redacts raw Atlassian token error bodies", async () => {
+    const sensitiveBody = {
+      error: "invalid_grant",
+      detail: "owner dana@acme.example token atlassian-token-should-not-leak",
+    };
+    const fetcher = (async () => jsonResponse(sensitiveBody, 400)) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Jira OAuth token exchange failed with HTTP 400.");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
+    }
+  });
+
+  it("redacts raw Atlassian accessible-resources error bodies", async () => {
+    const fetcher = (async (url: string) => {
+      if (url.includes("/oauth/token/accessible-resources")) {
+        return jsonResponse(
+          {
+            error: "forbidden",
+            detail: "site owner dana@acme.example token atlassian-token-should-not-leak",
+          },
+          403,
+        );
+      }
+      return jsonResponse({ access_token: "fixture-access", refresh_token: "fixture-refresh" });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Jira accessible-resources request failed with HTTP 403.");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
+    }
+  });
+});
+
+describe("refreshAtlassianAccessToken", () => {
+  it("redacts raw Atlassian refresh error bodies", async () => {
+    const fetcher = (async () =>
+      jsonResponse(
+        {
+          error: "invalid_grant",
+          detail: "owner dana@acme.example token atlassian-token-should-not-leak",
+        },
+        401,
+      )) as unknown as typeof fetch;
+
+    const r = await refreshAtlassianAccessToken({ refreshToken: "fixture-refresh", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Jira OAuth refresh failed with HTTP 401.");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
+    }
   });
 });

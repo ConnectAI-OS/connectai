@@ -164,10 +164,9 @@ export async function refreshAtlassianAccessToken({
   }
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
     return err({
       code: "OAUTH_REFRESH_FAILED",
-      message: `Jira token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      message: `Jira OAuth refresh failed with HTTP ${response.status}.`,
       statusHint: 502,
     });
   }

@@ -19,6 +19,12 @@ const PAGE_SIZE = 100;
 type Fetcher = typeof fetch;
 type JsonObject = Record<string, unknown>;
 
+interface JiraCursor {
+  lower?: Date;
+  watermark?: Date;
+  nextPageToken?: string;
+}
+
 export interface JiraTransportOptions {
   jql?: string;
   maxResults?: number;
@@ -72,11 +78,52 @@ function quoteJqlDate(date: Date): string {
   return `"${yyyy}/${mm}/${dd} ${hh}:${min}"`;
 }
 
-function buildJql(window: ReadWindow | undefined, extra: string | undefined): string {
+function parseCursor(value: string | undefined): JiraCursor {
+  if (!value) return {};
+  try {
+    const raw = JSON.parse(value) as unknown;
+    const object = asObject(raw);
+    if (object["v"] !== 1) return {};
+    const lower = parseJiraDate(object["lower"]);
+    const watermark = parseJiraDate(object["watermark"]);
+    const nextPageToken = getString(object["nextPageToken"]) || undefined;
+    return {
+      ...(lower ? { lower } : {}),
+      ...(watermark ? { watermark } : {}),
+      ...(nextPageToken ? { nextPageToken } : {}),
+    };
+  } catch {
+    const watermark = parseJiraDate(value);
+    return watermark ? { lower: watermark, watermark } : {};
+  }
+}
+
+function serializeCursor(args: {
+  lower?: Date;
+  watermark?: Date;
+  nextPageToken?: string;
+}): string | undefined {
+  if (!args.watermark) return undefined;
+  if (!args.nextPageToken) return args.watermark.toISOString();
+  return JSON.stringify({
+    v: 1,
+    lower: args.lower ? args.lower.toISOString() : null,
+    watermark: args.watermark.toISOString(),
+    nextPageToken: args.nextPageToken,
+  });
+}
+
+function lowerBound(window: ReadWindow | undefined, cursor: JiraCursor): Date | null {
+  return cursor.lower ?? cursor.watermark ?? window?.after ?? null;
+}
+
+function buildJql(
+  window: ReadWindow | undefined,
+  cursor: JiraCursor,
+  extra: string | undefined,
+): string {
   const clauses: string[] = [];
-  const lower = window?.sinceCursor
-    ? parseJiraDate(window.sinceCursor)
-    : window?.after ?? null;
+  const lower = lowerBound(window, cursor);
   if (lower) clauses.push(`updated > ${quoteJqlDate(lower)}`);
   if (window?.before) clauses.push(`updated <= ${quoteJqlDate(window.before)}`);
   if (extra && extra.trim().length > 0) clauses.push(`(${extra.trim()})`);
@@ -343,14 +390,17 @@ export function createJiraTransport(args: {
     }): Promise<AppResult<{ items: JiraIssue[]; nextCursor?: string }>> {
       const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
       const items: JiraIssue[] = [];
-      let nextPageToken: string | undefined;
-      let watermark: Date | undefined =
-        window?.sinceCursor ? parseJiraDate(window.sinceCursor) ?? undefined : window?.after;
+      const cursor = parseCursor(window?.sinceCursor);
+      const queryLower = lowerBound(window, cursor) ?? undefined;
+      let nextPageToken = cursor.nextPageToken;
+      let watermark: Date | undefined = cursor.watermark ?? window?.after;
 
       for (;;) {
+        const remaining = cap ? cap - items.length : undefined;
+        const pageSize = remaining ? Math.min(maxResults, remaining) : maxResults;
         const body: Record<string, unknown> = {
-          jql: buildJql(window, args.options?.jql),
-          maxResults,
+          jql: buildJql(window, cursor, args.options?.jql),
+          maxResults: pageSize,
           fields: [
             "summary",
             "description",
@@ -383,7 +433,6 @@ export function createJiraTransport(args: {
         const pageData = asObject(page.data);
         const issues = Array.isArray(pageData["issues"]) ? pageData["issues"] : [];
         for (const issue of issues) {
-          if (cap && items.length >= cap) break;
           const key = getString(asObject(issue)["key"]);
           if (!key) continue;
           const comments = await fetchComments(key);
@@ -398,14 +447,21 @@ export function createJiraTransport(args: {
             watermark = materialized.occurredAt;
           }
         }
-        if (cap && items.length >= cap) break;
         const next =
           typeof pageData["nextPageToken"] === "string" ? pageData["nextPageToken"] : undefined;
+        if (cap && items.length >= cap) {
+          nextPageToken = next;
+          break;
+        }
         if (!next || pageData["isLast"] === true || issues.length === 0) break;
         nextPageToken = next;
       }
 
-      const nextCursor = watermark ? watermark.toISOString() : undefined;
+      const nextCursor = serializeCursor({
+        ...(queryLower ? { lower: queryLower } : {}),
+        ...(watermark ? { watermark } : {}),
+        ...(nextPageToken ? { nextPageToken } : {}),
+      });
       return ok({ items, ...(nextCursor ? { nextCursor } : {}) });
     },
   };

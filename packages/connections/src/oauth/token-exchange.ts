@@ -428,8 +428,7 @@ export async function exchangeJiraCode({
     return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
   }
   if (!tokenResponse.ok) {
-    const text = await tokenResponse.text().catch(() => "");
-    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Jira token endpoint returned ${tokenResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Jira OAuth token exchange failed with HTTP ${tokenResponse.status}.`, statusHint: 502 });
   }
 
   let parsed: z.infer<typeof JiraTokenResponseSchema>;
@@ -451,8 +450,7 @@ export async function exchangeJiraCode({
     return err({ code: "JIRA_ACCESSIBLE_RESOURCES_FAILED", message: cause instanceof Error ? cause.message : "accessible-resources fetch failed", statusHint: 502 });
   }
   if (!resourcesResponse.ok) {
-    const text = await resourcesResponse.text().catch(() => "");
-    return err({ code: "JIRA_ACCESSIBLE_RESOURCES_FAILED", message: `Jira accessible-resources returned ${resourcesResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+    return err({ code: "JIRA_ACCESSIBLE_RESOURCES_FAILED", message: `Jira accessible-resources request failed with HTTP ${resourcesResponse.status}.`, statusHint: 502 });
   }
 
   let resources: Array<z.infer<typeof JiraAccessibleResourceSchema>>;
