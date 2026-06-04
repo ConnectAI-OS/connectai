@@ -1,24 +1,31 @@
 /**
- * InsightCard: the take-action feed's atomic unit, rebuilt to the Claude Design
- * handoff (the two-column observe / draft `.insight` card).
+ * InsightCard: the take-action feed's atomic unit, on the two-axis A1 model.
  *
  * One card per insight. When the insight has a PENDING proposal it renders the
- * full card: the observation on the left, the proposal's derived draft on the
- * right (editable for emails), and a foot with Reject / Edit / Approve wired to
- * decideProposal (APPROVE | EDIT | REJECT). A read-only insight (no proposal)
- * renders the observation plus Dismiss (and a Draft action when actionable).
+ * full two-column card:
+ *  - the OBSERVE panel (left, the source axis): the derived observation + a
+ *    breadcrumb evidence chip ("Gmail thread", "Granola meeting"), never raw
+ *    content. The transcript case is the sharpest privacy test: we render only
+ *    insight.observation (the derived takeaway) plus a "view in <source>" link.
+ *  - the DRAFT panel (right, the action axis): an action-specific renderer keyed
+ *    by `actionType` (email composer, calendar event editor, ...) over the
+ *    derived `editableDraft` values + the declared `editableSchema`. Unknown
+ *    actions degrade to a generic / legacy renderer.
  *
- * The proposal testids (proposal-approve / proposal-reject / proposal-result)
- * are preserved so the founder-loop e2e keeps working.
+ * Approve runs the tool via decideProposal(APPROVE); Edit toggles the fields and
+ * Approve then POSTs decideProposal(EDIT, editedDraft) over the SAME tool-bus
+ * path the agent uses (M9 parity). The recipient/attendees are server-composed
+ * and never editable here (the backend excludes them from editableDraft).
  *
- * PRIVACY: only derived statements + breadcrumb labels render, never raw bodies.
+ * The proposal testids (proposal-approve / proposal-reject / proposal-result /
+ * proposal-ledger) are preserved so the founder-loop e2e keeps working.
+ *
  * No em dashes (CLAUDE.md).
  */
 
 import { useState } from "react";
 
 import { Icon } from "@/components/icons";
-import { providerLabel } from "@/hooks/useFreshness";
 import { ApiError } from "@/services/api";
 import {
   decideProposal,
@@ -26,6 +33,11 @@ import {
   draftFromInsight,
 } from "@/services/generated/api-client";
 import type { Insights, Proposals } from "@/services/generated/api-types";
+import {
+  rendererFor,
+  sourceChipFrom,
+  type DraftValues,
+} from "@/features/feed/action-renderers";
 
 type Insight = Insights["insights"][number];
 type Proposal = Proposals["proposals"][number];
@@ -33,7 +45,7 @@ type Proposal = Proposals["proposals"][number];
 type Pillar = { key: "sales" | "ops" | "marketing" | "finance"; label: string };
 
 // Best-effort business-pillar categorization for the badge (the API has no
-// pillar field yet). Keyed off the action/insight type, defaulting to ops.
+// pillar field yet, tracked as B1). Keyed off the action/insight type.
 function pillarFor(insightType: string, actionType?: string): Pillar {
   const t = `${insightType} ${actionType ?? ""}`.toLowerCase();
   if (t.includes("email") || t.includes("reply") || t.includes("send") || t.includes("lead")) {
@@ -54,25 +66,6 @@ function confInfo(confidence: number): { key: "high" | "review"; label: string }
     : { key: "review", label: "Review carefully" };
 }
 
-function actionLabel(actionType: string): string {
-  if (actionType.includes("calendar") || actionType.includes("event") || actionType.includes("schedule")) {
-    return "Approve and schedule";
-  }
-  if (actionType.includes("email") || actionType.includes("send")) return "Approve and send";
-  return "Approve";
-}
-
-function sourceLabel(breadcrumb: unknown): string | null {
-  const arr = Array.isArray(breadcrumb) ? breadcrumb : breadcrumb ? [breadcrumb] : [];
-  for (const b of arr) {
-    if (b && typeof b === "object") {
-      const provider = (b as Record<string, unknown>)["provider"];
-      if (typeof provider === "string" && provider) return providerLabel(provider.toUpperCase());
-    }
-  }
-  return null;
-}
-
 function timeAgo(iso: string): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return "noticed recently";
@@ -83,12 +76,11 @@ function timeAgo(iso: string): string {
   return `noticed ${Math.round(hrs / 24)} d ago`;
 }
 
-function editedPayloadFor(proposal: Proposal, body: string): unknown {
-  const base =
-    proposal.editableDraft && typeof proposal.editableDraft === "object"
-      ? (proposal.editableDraft as Record<string, unknown>)
-      : {};
-  return { ...base, body };
+function initialValues(proposal?: Proposal): DraftValues {
+  if (proposal?.editableDraft && typeof proposal.editableDraft === "object") {
+    return { ...(proposal.editableDraft as DraftValues) };
+  }
+  return {};
 }
 
 type InsightCardProps = {
@@ -102,21 +94,26 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<"open" | "sent" | "rejected">("open");
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(proposal?.draftSummary ?? "");
+  const [values, setValues] = useState<DraftValues>(() => initialValues(proposal));
   const [edited, setEdited] = useState(false);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
 
   const pillar = pillarFor(insight.insightType, proposal?.actionType);
   const conf = confInfo(insight.confidence);
-  const action = proposal ? actionLabel(proposal.actionType) : null;
-  const editable = proposal?.actionType === "draft_and_send_email";
-  const src = sourceLabel(insight.breadcrumb);
+  const renderer = proposal ? rendererFor(proposal.actionType) : null;
+  const src = sourceChipFrom(insight.breadcrumb);
+  const scheduled = renderer?.approveVerb.toLowerCase().includes("schedule");
+
+  function changeField(key: string, value: string) {
+    setValues((v) => ({ ...v, [key]: value }));
+    setEdited(true);
+  }
 
   async function decide(decision: "APPROVE" | "EDIT" | "REJECT") {
     if (!proposal) return;
     setBusy(true);
     try {
-      const editedPayload = decision === "EDIT" ? editedPayloadFor(proposal, draft) : undefined;
+      const editedPayload = decision === "EDIT" ? values : undefined;
       const result = await decideProposal({ id: proposal.id }, { decision, editedPayload });
       setLedgerId(result.ledgerEntryId);
       if (decision === "REJECT") {
@@ -157,7 +154,7 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
             <Icon name="check" size={17} />
           </div>
           <div className="txt" data-testid={proposal ? `proposal-result-${proposal.id}` : undefined}>
-            {action?.includes("schedule") ? "Scheduled" : "Sent"} and recorded in the action ledger.
+            {scheduled ? "Scheduled" : "Sent"} and recorded in the action ledger.
             <small data-testid={proposal ? `proposal-ledger-${proposal.id}` : undefined}>
               {edited ? "Your edit was captured. ConnectAI proposed a brain update. " : "Approved as drafted. "}
               {ledgerId ? `ledger ${ledgerId}` : "recorded in the action ledger"}
@@ -167,6 +164,8 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
       </div>
     );
   }
+
+  const DraftBody = renderer?.DraftBody;
 
   return (
     <div className="insight" data-testid={proposal ? `proposal-${proposal.id}` : `insight-${insight.id}`}>
@@ -186,27 +185,29 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
           <div className="k">Noticed</div>
           <p>{insight.observation}</p>
           {src ? (
-            <span className="src">
-              <Icon name="arrow" size={12} stroke={2} />
-              {src}
-            </span>
+            <a
+              className="src"
+              href={src.permalink ?? undefined}
+              target={src.permalink ? "_blank" : undefined}
+              rel={src.permalink ? "noreferrer" : undefined}
+              data-testid="insight-source"
+              aria-disabled={src.permalink ? undefined : true}
+            >
+              <Icon name={src.icon} size={12} stroke={2} />
+              {src.label} {src.unit}
+            </a>
           ) : null}
         </div>
 
-        {proposal ? (
+        {proposal && renderer && DraftBody ? (
           <div className="draft">
-            <div className="k">I'd {action?.toLowerCase().includes("schedule") ? "do this" : "send this"} in your voice</div>
-            <div
-              className={`editable${editing ? " editing" : ""}`}
-              contentEditable={editing}
-              suppressContentEditableWarning
-              onInput={(event) => {
-                setDraft(event.currentTarget.textContent ?? "");
-                setEdited(true);
-              }}
-            >
-              {proposal.draftSummary}
-            </div>
+            <div className="k">{editing ? "Edit the draft, then approve" : renderer.kicker}</div>
+            <DraftBody
+              proposal={proposal}
+              values={values}
+              editing={editing}
+              onChange={changeField}
+            />
           </div>
         ) : null}
       </div>
@@ -221,7 +222,7 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
           <span className="why">Why: {insight.rationale}</span>
         )}
 
-        {proposal ? (
+        {proposal && renderer ? (
           <>
             <button
               className="btn btn-ghost"
@@ -232,18 +233,16 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
             >
               Reject
             </button>
-            {editable ? (
-              <button
-                className="btn btn-secondary"
-                disabled={busy}
-                data-testid={`proposal-edit-${proposal.id}`}
-                onClick={() => setEditing((value) => !value)}
-                type="button"
-              >
-                <Icon name="edit" size={14} />
-                {editing ? "Done" : "Edit"}
-              </button>
-            ) : null}
+            <button
+              className="btn btn-secondary"
+              disabled={busy}
+              data-testid={`proposal-edit-${proposal.id}`}
+              onClick={() => setEditing((value) => !value)}
+              type="button"
+            >
+              <Icon name="edit" size={14} />
+              {editing ? "Done" : "Edit"}
+            </button>
             <button
               className="btn btn-primary"
               disabled={busy}
@@ -251,7 +250,7 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
               onClick={() => void decide(edited ? "EDIT" : "APPROVE")}
               type="button"
             >
-              {action}
+              {renderer.approveVerb}
             </button>
           </>
         ) : (
