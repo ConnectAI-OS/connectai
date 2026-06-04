@@ -1218,8 +1218,9 @@ export const PolicyDecisionDataSchema = registry.register(
   z.object({
     procedureId: z.string(),
     // The authoritative current row id after the decision (same id on CONFIRM, a
-    // NEW id on EDIT, the draft id on REJECT).
-    currentId: z.string(),
+    // NEW id on EDIT, the draft id on REJECT). null only when a REVERT removed a
+    // first confirmation and no prior version remains current.
+    currentId: z.string().nullable(),
     status: z.enum(["APPROVED", "REJECTED", "REVERTED"]),
     procedureKey: z.string(),
     title: z.string(),

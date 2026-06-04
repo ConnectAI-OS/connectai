@@ -37,7 +37,7 @@ export type BrainSummaries = { "summaries": { "id": string; "granularity": strin
 
 export type Policies = { "policies": { "id": string; "procedureKey": string; "title": string; "statement": string; "category": "VOICE" | "POLICY" | "PLAYBOOK"; "status": "PROPOSED" | "APPROVED" | "REJECTED"; "isCurrent": boolean; "validFrom": string | null; "breadcrumb"?: unknown; "createdAt": string; }[]; };
 
-export type PolicyDecision = { "procedureId": string; "currentId": string; "status": "APPROVED" | "REJECTED" | "REVERTED"; "procedureKey": string; "title": string; "statement": string; };
+export type PolicyDecision = { "procedureId": string; "currentId": string | null; "status": "APPROVED" | "REJECTED" | "REVERTED"; "procedureKey": string; "title": string; "statement": string; };
 
 export type CheckoutUrl = { "url": string; };
 

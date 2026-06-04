@@ -861,7 +861,10 @@
             "type": "string"
           },
           "currentId": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "type": "string",

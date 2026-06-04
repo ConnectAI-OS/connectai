@@ -66,8 +66,9 @@ export interface DecidePolicyInput {
 export interface DecidePolicyResult {
   readonly procedureId: string;
   /** The id of the authoritative current row after the decision (the same id on
-   *  CONFIRM, a NEW id on EDIT, the draft id on REJECT). */
-  readonly currentId: string;
+   *  CONFIRM, a NEW id on EDIT, the draft id on REJECT). null only on REVERT of a
+   *  first confirmation, where no prior version remains to be current. */
+  readonly currentId: string | null;
   readonly status: "APPROVED" | "REJECTED" | "REVERTED";
   readonly procedureKey: string;
   readonly title: string;
@@ -304,9 +305,13 @@ async function revertApproved(
     const restored = await prisma.$transaction(async (tx) => {
       const now = new Date();
       // Close the reverted record first (frees the one-current slot for the key).
+      // Also NULL its supersedesId: `ProceduralRecord.supersedesId` is @unique, so
+      // leaving R -> P linked would collide with the NEXT ingest's
+      // insert(... supersedesId: P.id) once P is reactivated, permanently breaking
+      // re-derivation for this procedureKey. Releasing the link frees P's id again.
       await tx.proceduralRecord.updateMany({
         where: { id: draft.id, workspaceId },
-        data: { isCurrent: false, supersededAt: now, validTo: now },
+        data: { isCurrent: false, supersededAt: now, validTo: now, supersedesId: null },
       });
       // Reactivate the immediate predecessor ONLY if it was a prior APPROVED
       // version (the known-good wording to fall back to). A PROPOSED/REJECTED
@@ -329,7 +334,10 @@ async function revertApproved(
           return { currentId: prior.id, statement: prior.statement };
         }
       }
-      return { currentId: draft.id, statement: draft.statement };
+      // No prior APPROVED version to fall back to: reverting a first confirmation
+      // removes the learning outright. currentId is null (no current row remains);
+      // the closed draft's wording is echoed back only for the response message.
+      return { currentId: null as string | null, statement: draft.statement };
     });
     return ok({
       procedureId: draft.id,

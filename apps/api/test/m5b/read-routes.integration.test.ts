@@ -349,6 +349,66 @@ describe("M5b read routes (integration)", () => {
     assertNoRawFields(res.payload);
   });
 
+  it("GET /brain/entities: an entity with no current fact has a null descriptor (B4)", async () => {
+    // B4 folds the entity's top current fact statement as its descriptor; an entity
+    // with no fact must degrade to null (not blank others, not error). Untested arm.
+    const noFact = await prisma.derivedEntity.create({
+      data: {
+        workspaceId,
+        entityKey: "initech",
+        kind: "CUSTOMER",
+        attributes: {},
+        breadcrumb: { provider: "gmail", externalId: "t-nf", permalink: "https://mail.example/t-nf" },
+      },
+    });
+    const res = await authed("GET", "/brain/entities");
+    expect(res.statusCode).toBe(200);
+    const entities = res.json().data.entities as Array<Record<string, unknown>>;
+    const row = entities.find((e) => e["id"] === noFact.id);
+    expect(row).toBeTruthy();
+    expect(row?.["descriptor"]).toBeNull();
+    // The fact-bearing acme still carries its derived descriptor (null does not bleed).
+    const acme = entities.find((e) => e["id"] === entityId);
+    expect(acme?.["descriptor"]).toBe("Acme renews in Q4.");
+    assertNoRawFields(res.payload);
+  });
+
+  it("GET /brain/suggestions: with >=2 entities the derived questions dedupe and cap at four (B6)", async () => {
+    // Two fresh entities (pinned as the most recent via createdAt) yield two DISTINCT
+    // derived questions, so the Set-dedupe + slice(0,4) cap is exercised NON-vacuously
+    // (the single-entity seed already yields exactly four, which proves neither).
+    await prisma.derivedEntity.create({
+      data: {
+        workspaceId,
+        entityKey: "globex",
+        kind: "CUSTOMER",
+        attributes: {},
+        createdAt: new Date("2027-01-01T00:00:00.000Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-gx", permalink: "https://mail.example/t-gx" },
+      },
+    });
+    await prisma.derivedEntity.create({
+      data: {
+        workspaceId,
+        entityKey: "umbrella",
+        kind: "CUSTOMER",
+        attributes: {},
+        createdAt: new Date("2027-01-02T00:00:00.000Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-um", permalink: "https://mail.example/t-um" },
+      },
+    });
+    const res = await authed("GET", "/brain/suggestions");
+    expect(res.statusCode).toBe(200);
+    const suggestions = res.json().data.suggestions as string[];
+    // Capped at four, and the Set dedupe left no duplicates.
+    expect(suggestions.length).toBe(4);
+    expect(new Set(suggestions).size).toBe(suggestions.length);
+    // The two most-recent entities each seed a DISTINCT derived question (the top-2).
+    expect(suggestions).toContain("What do we know about umbrella?");
+    expect(suggestions).toContain("What do we know about globex?");
+    assertNoRawFields(res.payload);
+  });
+
   it("GET /brain/entities/:id (routed through get_entity) returns the entity + its current facts", async () => {
     const res = await authed("GET", `/brain/entities/${entityId}`);
     expect(res.statusCode).toBe(200);
