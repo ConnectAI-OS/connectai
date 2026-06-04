@@ -11,6 +11,9 @@
 import { describe, expect, it } from "vitest";
 import {
   compileStructuredQuery,
+  COLUMNS,
+  JOINS,
+  SOURCE_VIEW,
   type SqSpec,
 } from "../compile-structured-query.js";
 
@@ -391,6 +394,26 @@ describe("compileStructuredQuery", () => {
       expect(params).toEqual(["EMAIL_THREAD"]);
     });
 
+    it("casts a RIGHT-side enum IN filter on episodes.kind to = ANY($n::\"EpisodeKind\"[]) (r. qualified)", () => {
+      // The right-source `in` -> ANY enum-cast branch (mirror of the left-source
+      // one): a right-side join.filter `in` on an ENUM column must emit the
+      // array enum cast, r. qualified, else Postgres throws
+      // `operator does not exist: <enum> = text[]` and the query silently declines.
+      const spec: SqSpec = {
+        source: "participants",
+        join: {
+          on: "participant_episode",
+          filters: [
+            { field: "kind", op: "in", value: ["EMAIL_THREAD", "CALENDAR_EVENT"] },
+          ],
+        },
+        aggregate: { fn: "count" },
+      };
+      const { sql, params } = ok(compileStructuredQuery(spec));
+      expect(sql).toContain('r."kind" = ANY($1::"EpisodeKind"[])');
+      expect(params).toEqual([["EMAIL_THREAD", "CALENDAR_EVENT"]]);
+    });
+
     it("does NOT cast a TEXT column (provider) even though kind is an enum", () => {
       const spec: SqSpec = {
         source: "episodes",
@@ -736,6 +759,56 @@ describe("compileStructuredQuery", () => {
       expect(sql).toBe(
         'SELECT count(DISTINCT "participantHandle") as "agg" FROM q_participants LIMIT 100',
       );
+    });
+  });
+
+  // -------------------------------------------------------------------------
+  // STRUCTURAL JOINS invariant. The join keys (participantHandle, episodeId, id,
+  // derivedEntityId) are emitted into the ON clause DIRECTLY from JOINS, without
+  // passing through resolveColumn, so nothing in the compile path mechanically
+  // enforces they stay inside the COLUMNS allowlist. This block makes the
+  // documented invariant load-bearing: for every JOINS entry, left/right must be
+  // valid SqSource keys (present in both COLUMNS and SOURCE_VIEW), and leftCol /
+  // rightCol must each be members of COLUMNS[left] / COLUMNS[right]. A future
+  // JOINS edit referencing a renamed, typo'd, or forbidden column fails CI here.
+  // -------------------------------------------------------------------------
+  describe("structural JOINS invariant (leftCol/rightCol stay in the allowlist)", () => {
+    for (const [key, join] of Object.entries(JOINS)) {
+      describe(`JOINS["${key}"]`, () => {
+        it("names left/right SOURCES that exist in COLUMNS and SOURCE_VIEW", () => {
+          expect(Object.prototype.hasOwnProperty.call(COLUMNS, join.left)).toBe(
+            true,
+          );
+          expect(
+            Object.prototype.hasOwnProperty.call(SOURCE_VIEW, join.left),
+          ).toBe(true);
+          expect(Object.prototype.hasOwnProperty.call(COLUMNS, join.right)).toBe(
+            true,
+          );
+          expect(
+            Object.prototype.hasOwnProperty.call(SOURCE_VIEW, join.right),
+          ).toBe(true);
+        });
+
+        it("leftCol is a member of COLUMNS[left]", () => {
+          expect(COLUMNS[join.left]).toContain(join.leftCol);
+        });
+
+        it("rightCol is a member of COLUMNS[right]", () => {
+          expect(COLUMNS[join.right]).toContain(join.rightCol);
+        });
+      });
+    }
+
+    it("would FAIL if a JOINS column were not in COLUMNS (negative control)", () => {
+      // Proves the invariant is load-bearing: a column NOT in the right source's
+      // allowlist must trip the same assertion the per-entry tests use, so a
+      // typo'd / renamed / forbidden JOINS column cannot pass silently.
+      const forbidden = { left: "participants", right: "episodes", rightCol: "passwordHash" } as const;
+      expect(COLUMNS[forbidden.right]).not.toContain(forbidden.rightCol);
+      expect(() => {
+        expect(COLUMNS[forbidden.right]).toContain(forbidden.rightCol);
+      }).toThrow();
     });
   });
 });
