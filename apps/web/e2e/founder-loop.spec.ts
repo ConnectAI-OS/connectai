@@ -34,8 +34,11 @@ const WEB_BASE = process.env.PLAYWRIGHT_BASE_URL ?? "http://localhost:5173";
 
 test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ page }) => {
   // 1. Login (emulator) as the seeded dev owner; routed to the feed.
+  // Assert the login surface via the dev sign-in control (the #81 editorial login
+  // card's wordmark is a styled span, not a role=heading, so the old heading
+  // assertion drifted; D1 will fully migrate this spec to the Brain Query).
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "ConnectAI" })).toBeVisible();
+  await expect(page.getByTestId("dev-owner-signin")).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("dev-owner-signin").click();
   await expect(page).toHaveURL(`${WEB_BASE}/dashboard`);
 
