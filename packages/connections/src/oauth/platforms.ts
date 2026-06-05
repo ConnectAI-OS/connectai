@@ -1,6 +1,5 @@
-// Google-only OAuth provider config registry. Lifted-adapted from the Stafr email/oauth/
+// OAuth provider config registry. Lifted-adapted from the Stafr email/oauth/
 // platforms.ts. Adaptations:
-//   - Outlook / Microsoft dropped entirely (out of scope).
 //   - A `google-calendar` entry ADDED, sharing the SAME Google OAuth client
 //     (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET) so a single Google consent can cover
 //     Gmail + Calendar. It requests the minimum Calendar scope (calendar.readonly); event writes
@@ -15,6 +14,7 @@ import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 export type OAuthProvider =
   | "gmail"
   | "google-calendar"
+  | "microsoft-365"
   | "slack"
   | "notion"
   | "discord";
@@ -56,6 +56,16 @@ const GOOGLE_CALENDAR_SCOPES = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
+
+const MICROSOFT_365_SCOPES = [
+  "offline_access",
+  "Mail.Read",
+  "Calendars.Read",
+  "Files.Read.All",
+  "Sites.Read.All",
+  "Chat.Read",
+  "ChannelMessage.Read.All",
 ] as const;
 
 export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
@@ -102,6 +112,23 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
       access_type: "offline",
       prompt: "consent",
       include_granted_scopes: "true",
+    },
+  },
+  "microsoft-365": {
+    provider: "microsoft-365",
+    authorizationUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    profileUrl: "https://graph.microsoft.com/v1.0/me",
+    sendUrl: "https://graph.microsoft.com/v1.0/me/sendMail",
+    scopes: [...MICROSOFT_365_SCOPES],
+    clientIdEnv: "MICROSOFT_CLIENT_ID",
+    clientSecretEnv: "MICROSOFT_CLIENT_SECRET",
+    authorizationUrlEnv: "MICROSOFT_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "MICROSOFT_OAUTH_TOKEN_URL",
+    profileUrlEnv: "MICROSOFT_PROFILE_URL",
+    sendUrlEnv: "MICROSOFT_SEND_URL",
+    authorizationParams: {
+      prompt: "select_account",
     },
   },
   slack: {

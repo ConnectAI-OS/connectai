@@ -27,12 +27,14 @@ export {
   exchangeSlackCode,
   exchangeNotionCode,
   exchangeDiscordCode,
+  exchangeMicrosoft365Code,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
   SlackTokenExchangeResult,
   NotionTokenExchangeResult,
   DiscordTokenExchangeResult,
+  Microsoft365TokenExchangeResult,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken } from "./refresh.js";

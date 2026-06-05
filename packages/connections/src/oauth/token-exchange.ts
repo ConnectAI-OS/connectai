@@ -475,3 +475,134 @@ export async function exchangeDiscordCode({
     scopes,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Microsoft identity platform OAuth exchange for the read-only Microsoft 365 connector. The access
+// token is used once to resolve a stable Graph user id from /me; the refresh token is written to the
+// vault by the API callback and is never persisted in the database.
+// ---------------------------------------------------------------------------
+
+const MicrosoftTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const MicrosoftUserResponseSchema = z
+  .object({
+    id: z.string().min(1),
+    displayName: z.string().nullable().optional(),
+    userPrincipalName: z.string().nullable().optional(),
+    mail: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+export type Microsoft365TokenExchangeResult = {
+  accessToken: string;
+  refreshToken: string;
+  userId: string;
+  displayName: string;
+  expiresAt: string;
+  scopes: string[];
+};
+
+export async function exchangeMicrosoft365Code({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<Microsoft365TokenExchangeResult>> {
+  const config = getOAuthConfig("microsoft-365");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for microsoft-365", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+    scope: config.scopes.join(" "),
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Microsoft token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof MicrosoftTokenResponseSchema>;
+  try {
+    parsed = MicrosoftTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+  if (!parsed.refresh_token) {
+    return err({
+      code: "OAUTH_REFRESH_TOKEN_MISSING",
+      message: "Microsoft did not return a refresh_token; ensure offline_access is requested.",
+      statusHint: 502,
+    });
+  }
+
+  let profileResponse: Response;
+  try {
+    profileResponse = await fetcher(env.profileUrl, {
+      headers: {
+        authorization: `Bearer ${parsed.access_token}`,
+        accept: "application/json",
+      },
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_FETCH_FAILED", message: cause instanceof Error ? cause.message : "profile fetch failed", statusHint: 502 });
+  }
+  if (!profileResponse.ok) {
+    const text = await profileResponse.text().catch(() => "");
+    return err({ code: "OAUTH_PROFILE_FETCH_FAILED", message: `Microsoft profile endpoint returned ${profileResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let user: z.infer<typeof MicrosoftUserResponseSchema>;
+  try {
+    user = MicrosoftUserResponseSchema.parse(await profileResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed profile response", statusHint: 502 });
+  }
+
+  const scopes =
+    typeof parsed.scope === "string" && parsed.scope.length > 0
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [...config.scopes];
+  const displayName = user.displayName ?? user.mail ?? user.userPrincipalName ?? user.id;
+
+  return ok({
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+    userId: user.id,
+    displayName,
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 3600) * 1_000,
+    ).toISOString(),
+    scopes,
+  });
+}

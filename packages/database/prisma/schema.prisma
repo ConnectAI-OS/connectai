@@ -169,6 +169,8 @@ enum ExternalProvider {
   NOTION
   // Discord (connector-platform): a user OAuth read-only connector. No bot token.
   DISCORD
+  // Microsoft 365 (connector-platform): delegated OAuth read-only Microsoft Graph connector.
+  MICROSOFT_365
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -181,6 +183,7 @@ enum ProviderAccountKind {
   NOTION_WORKSPACE
   GRANOLA_NOTES
   DISCORD_USER
+  MICROSOFT_365_USER
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -203,6 +206,8 @@ enum CredentialType {
   NOTION_OAUTH
   // Discord user OAuth token (connector-platform). Vault payload: `{ provider, accessToken, refreshToken?, expiresAt, scopes }`.
   DISCORD_OAUTH
+  // Microsoft 365 delegated OAuth refresh token. Vault payload: `{ provider, refreshToken, expiresAt, scopes }`.
+  MICROSOFT_365_OAUTH
 }
 
 // ---------------------------------------------------------------------------

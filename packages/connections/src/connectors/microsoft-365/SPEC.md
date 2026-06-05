@@ -25,6 +25,8 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 ## 3b. Provider provisioning
 - One-time platform app registration: create an app registration in Microsoft Entra admin center, configure redirect URI, request Microsoft Graph delegated permissions above, request admin consent where required, and vault platform client credentials.
 - Per-user onboarding: user signs in with Microsoft, consents, and any tenant admin grants required permissions.
+- ConnectAI authorize entrypoint: `/oauth/microsoft-365/authorize?returnTo=/connections`; ConnectAI generates the Microsoft authorize URL from the platform OAuth config.
+- Registered redirect URI: `https://connai.dev/oauth/microsoft-365/callback`.
 - Preconditions / gating: tenant admin approval is likely for `Files.Read.All`, `Sites.Read.All`, `Chat.Read`, and `ChannelMessage.Read.All`.
 - Approval / review lead time: tenant/admin approval varies by customer.
 - Provisioning status: `NOT_STARTED`.
