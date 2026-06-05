@@ -130,9 +130,11 @@ function upsertByPrecedence(
   // key follows the kept label (re-derive from the kept ref's identity when we keep the old name).
   const keepExistingName =
     existing && isNameLabel(existing.ref.label, handle) && !isNameLabel(label, handle);
+  // A kept ref ALWAYS carries personKey + isBulk (set on construction below), so when we keep the
+  // existing name we keep its merge key directly: no fallback to `merge` is reachable.
   const keptLabel = keepExistingName ? existing!.ref.label : label;
-  const keptPersonKey = keepExistingName ? existing!.ref.personKey ?? merge.personKey : merge.personKey;
-  const keptIsBulk = keepExistingName ? existing!.ref.isBulk ?? merge.isBulk : merge.isBulk;
+  const keptPersonKey = keepExistingName ? existing!.ref.personKey : merge.personKey;
+  const keptIsBulk = keepExistingName ? existing!.ref.isBulk : merge.isBulk;
   const ref: ParticipantRef = {
     handle,
     role,

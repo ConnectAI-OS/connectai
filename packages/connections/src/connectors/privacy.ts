@@ -48,7 +48,7 @@ function decodeEncodedWord(token: string): string | undefined {
     const bytes: number[] = [];
     for (let i = 0; i < withSpaces.length; i += 1) {
       const ch = withSpaces[i]!;
-      if (ch === "=" && i + 2 < withSpaces.length + 1) {
+      if (ch === "=" && i + 2 < withSpaces.length) {
         const hex = withSpaces.slice(i + 1, i + 3);
         if (/^[0-9a-fA-F]{2}$/.test(hex)) {
           bytes.push(parseInt(hex, 16));
@@ -130,10 +130,13 @@ function normalizeName(name: string): string {
     .trim();
 }
 
-// Bulk / role / no-reply local-part patterns. A sender whose email local-part matches one of these
-// (or a "+"-tagged list address, or a "via" relay name) is a non-person automated / role sender and
+// CLEARLY-AUTOMATED local-part patterns. A sender whose email local-part matches one of these (or a
+// "+"-tagged list address, or a "via" relay name) is a non-person automated / no-reply sender and
 // must NEVER merge with anything: it gets its own handle-keyed bucket and is excluded from the human
 // ranking (database.md section 3 person-merge; IDENTITY_LABELS_FOLLOWUP.md Phase 2 case 1).
+// DELIBERATELY NOT INCLUDED: ambiguous human aliases (support, help, info, hello, team). At a small
+// business (the target segment) these are common REAL-PERSON shared inboxes, so excluding them would
+// wrongly drop a real top contact from "who emails me most". Only unambiguous machine senders below.
 const BULK_LOCALPARTS: ReadonlySet<string> = new Set([
   "noreply",
   "no-reply",
@@ -145,11 +148,6 @@ const BULK_LOCALPARTS: ReadonlySet<string> = new Set([
   "mailer-daemon",
   "bounce",
   "postmaster",
-  "support",
-  "help",
-  "info",
-  "hello",
-  "team",
 ]);
 
 // Pull the email substring out of a raw identifier (the angle-addressed form, or a bare email), else
@@ -161,19 +159,17 @@ function emailOf(raw: string): string | undefined {
   return /^[^\s@]+@[^\s@]+$/.test(candidate) ? candidate : undefined;
 }
 
-// True when a raw identifier (or its extracted display label) names a bulk / role / no-reply sender
-// that must never be a merge target. Checks the email local-part against BULK_LOCALPARTS, a
+// True when a raw identifier (or its extracted display label) names a clearly-automated / no-reply
+// sender that must never be a merge target. Checks the email local-part against BULK_LOCALPARTS, a
 // "+"-tagged list address (local part contains "+"), and a "via" relay token in the label
-// (e.g. "GitHub via noreply" / "Acme via ..."). The local-part check splits off any "+tag" first so
-// "notifications+123@github.com" still matches "notifications".
+// (e.g. "GitHub via noreply" / "Acme via ..."). A "+"-tagged local-part (e.g. "bounce+123") is bulk
+// regardless of its base, so the "+" check comes first.
 function looksBulk(raw: string, label: string | undefined): boolean {
   const email = emailOf(raw);
   if (email) {
     const local = email.slice(0, email.indexOf("@"));
-    const plusIndex = local.indexOf("+");
-    if (plusIndex >= 0) return true; // a "+"-tagged list / plus-addressed sender.
-    const base = local;
-    if (BULK_LOCALPARTS.has(base)) return true;
+    if (local.includes("+")) return true; // a "+"-tagged list / plus-addressed sender.
+    if (BULK_LOCALPARTS.has(local)) return true;
   }
   // A "via" relay name (GitHub / Linear style "<App> via <relay>") is a bulk relay, not a person.
   if (label && /\bvia\b/i.test(label)) return true;

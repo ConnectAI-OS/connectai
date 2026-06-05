@@ -39,6 +39,28 @@ function handle(syntheticId: string): string {
   return createHash("sha256").update(`sqe2e:${syntheticId}`).digest("hex");
 }
 
+// Normalize a name label the SAME way privacy.deriveMergeKey/normalizeName does: trim, collapse
+// internal whitespace, lowercase. Used to compute the "name:" merge key for a name label.
+function normalizeName(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ").trim();
+}
+
+// Compute the DENORMALIZED { personKey, isBulk } for an ORIGINATOR the SAME way deriveMergeKey does
+// from a label (so the e2e demo merges person rows WITHOUT a backfill). A name label ("Jane Doe")
+// -> "name:<normalized>"; an email label ("carla@vendor.example") -> "handle:<originatorHandle>".
+// None of the seeded senders are bulk/no-reply, so isBulk is always false here.
+function originatorMergeKey(
+  label: string | null,
+  originatorHandle: string,
+): { personKey: string; isBulk: boolean } {
+  const l = (label ?? "").trim();
+  const isEmailLabel = /^[^\s@]+@[^\s@]+$/.test(l.toLowerCase());
+  if (l.length > 0 && !isEmailLabel) {
+    return { personKey: `name:${normalizeName(l)}`, isBulk: false };
+  }
+  return { personKey: `handle:${originatorHandle}`, isBulk: false };
+}
+
 // ORIGINATOR distribution across THIS_YEAR episodes: A on 6, B on 4, C on 2 (top = A).
 // label is the display-label carve-out (database.md section 3): a name, a bare email (C, to
 // prove the email-as-label fallback), or null (to prove the short-handle fallback path).
@@ -108,6 +130,8 @@ async function main(): Promise<void> {
     const originatorId = originatorPlan[i]!;
     const originatorHandle = handle(originatorId);
     const originatorLabel = ORIGINATORS.find((o) => o.id === originatorId)!.label;
+    const originatorMerge = originatorMergeKey(originatorLabel, originatorHandle);
+    const ownerHandle = handle("owner");
     await prisma.$transaction(async (tx) => {
       const ep = await tx.episode.create({
         data: {
@@ -130,15 +154,19 @@ async function main(): Promise<void> {
             role: EpisodeParticipantRole.ORIGINATOR,
             isOwnerSide: false,
             label: originatorLabel,
+            personKey: originatorMerge.personKey,
+            isBulk: originatorMerge.isBulk,
             provider: PROVIDER,
             occurredAt,
           },
           {
             workspaceId: WORKSPACE_ID,
             episodeId: ep.id,
-            participantHandle: handle("owner"),
+            participantHandle: ownerHandle,
             role: EpisodeParticipantRole.RECIPIENT,
             isOwnerSide: true,
+            personKey: `handle:${ownerHandle}`,
+            isBulk: false,
             provider: PROVIDER,
             occurredAt,
           },

@@ -20,7 +20,7 @@ let prisma: PrismaClient;
 
 const EXPECTED_COLUMNS: Record<string, string[]> = {
   q_episodes: ["workspaceId", "id", "provider", "kind", "occurredAt", "coverageState", "lastMessageDirection", "messageCount", "createdAt"],
-  q_participants: ["workspaceId", "id", "episodeId", "participantHandle", "participantEntityId", "role", "isOwnerSide", "rawRoleTag", "provider", "occurredAt", "createdAt"],
+  q_participants: ["workspaceId", "id", "episodeId", "participantHandle", "participantEntityId", "role", "isOwnerSide", "rawRoleTag", "provider", "occurredAt", "createdAt", "label", "personKey", "isBulk"],
   q_facts: ["workspaceId", "id", "factKey", "kind", "statement", "confidence", "validFrom", "validTo", "ingestedAt", "expiredAt", "status", "derivedEntityId", "episodeId"],
   q_entities: ["workspaceId", "id", "entityKey", "kind", "status", "createdAt"],
   q_entity_edges: ["workspaceId", "id", "fromEntityId", "toEntityId", "kind", "createdAt"],
