@@ -60,6 +60,10 @@ function renderRow(row: Record<string, unknown>): string {
 // emails) and answer consistently. It stays SOURCE-AGNOSTIC (no hardcoded email/sender
 // vocabulary) and PII-SAFE: every value is an allowlisted q_* column (providers, kinds,
 // enums, confidences, opaque participant handles, dates), never a name/address/body.
+// OP_TEXT is the HUMAN-READABLE op map for citation text. It is deliberately distinct
+// from the compiler's SCALAR_OP_SQL (compile-structured-query.ts), which maps the same
+// SqOp to SQL operators (e.g. neq -> "<>"): this one is reader-facing prose, that one is
+// SQL. Both are Record<SqOp, string>, so a new op is a compile error in each.
 const OP_TEXT: Record<SqOp, string> = {
   eq: "=",
   neq: "!=",
@@ -69,6 +73,16 @@ const OP_TEXT: Record<SqOp, string> = {
   lte: "<=",
   in: "in",
 };
+
+// The render helpers below require an aggregate; this alias puts that precondition in the
+// TYPE (no non-null assertion), so an aggregate-less spec is a compile error at every call
+// site rather than a runtime throw in the citation path (which is outside the SQL try/catch).
+type AggregateSpec = SqSpec & { aggregate: NonNullable<SqSpec["aggregate"]> };
+
+/** Type-guard: narrows a spec to AggregateSpec so the render helpers need no assertion. */
+function isAggregateSpec(spec: SqSpec): spec is AggregateSpec {
+  return spec.aggregate != null;
+}
 
 function describeFilter(f: SqFilter): string {
   const v = Array.isArray(f.value) ? `(${f.value.join(", ")})` : String(f.value);
@@ -89,8 +103,8 @@ function describeContext(spec: SqSpec): string {
 }
 
 /** "count of episodes" / "sum of messageCount over episodes" / "count of distinct ...". */
-function aggregateHead(spec: SqSpec): string {
-  const a = spec.aggregate!;
+function aggregateHead(spec: AggregateSpec): string {
+  const a = spec.aggregate;
   const distinct = a.distinct ? "distinct " : "";
   return a.field
     ? `${a.fn} of ${distinct}${a.field} over ${spec.source}`
@@ -100,25 +114,38 @@ function aggregateHead(spec: SqSpec): string {
 /**
  * A bare aggregate's citation statement: the aggregate head + WHERE context + value,
  * e.g. "count of episodes where provider = GMAIL, occurredAt on or after 2026-01-01: 12".
- * Exported for deterministic unit coverage (no DB).
+ * Module-private; exposed for tests via __renderAggregateStatement_FOR_TESTS below.
  */
-export function renderAggregateStatement(spec: SqSpec, aggValue: unknown): string {
+function renderAggregateStatement(spec: AggregateSpec, aggValue: unknown): string {
   return `${aggregateHead(spec)}${describeContext(spec)}: ${String(safeValue(aggValue))}`;
 }
 
 /**
- * A grouped row's citation statement: the groupBy values + the aggregate, with the shared
- * WHERE context, e.g. "participants where role = ORIGINATOR, grouped by participantHandle =
- * abc: count 6". Exported for deterministic unit coverage (no DB).
+ * A grouped or time-bucketed row's citation statement: the groupBy values AND the time
+ * bucket (when present) + the aggregate, with the shared WHERE context, e.g.
+ * "participants where role = ORIGINATOR, grouped by participantHandle = abc: count 6" or
+ * "episodes where provider = GMAIL, in month 2026-03-01: count 4". The bucket label is
+ * load-bearing: without it every time-bucket row would render as indistinguishable text.
+ * Module-private; exposed for tests via __renderGroupedRow_FOR_TESTS below.
  */
-export function renderGroupedRow(spec: SqSpec, row: Record<string, unknown>): string {
+function renderGroupedRow(spec: AggregateSpec, row: Record<string, unknown>): string {
+  const segments: string[] = [];
   const groupParts = (spec.groupBy ?? []).map(
     (g) => `${g} = ${String(safeValue(row[g]))}`,
   );
+  if (groupParts.length > 0) segments.push(`grouped by ${groupParts.join(", ")}`);
+  if (spec.timeBucket && row["bucket"] !== undefined) {
+    segments.push(`in ${spec.timeBucket.unit} ${String(safeValue(row["bucket"]))}`);
+  }
   const aggVal = String(safeValue(row["agg"]));
-  const grouped = groupParts.length > 0 ? `, grouped by ${groupParts.join(", ")}` : "";
-  return `${spec.source}${describeContext(spec)}${grouped}: ${spec.aggregate!.fn} ${aggVal}`;
+  const tail = segments.length > 0 ? `, ${segments.join(", ")}` : "";
+  return `${spec.source}${describeContext(spec)}${tail}: ${spec.aggregate.fn} ${aggVal}`;
 }
+
+// Test-only handles (the router uses the same __NAME_FOR_TESTS idiom). These are the only
+// consumers outside this module; the tool body calls the functions internally.
+export const __renderAggregateStatement_FOR_TESTS = renderAggregateStatement;
+export const __renderGroupedRow_FOR_TESTS = renderGroupedRow;
 
 export const structuredQueryToolBody: ToolMetadata = defineTool({
   name: "structured_query",
@@ -211,7 +238,7 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
       !spec.timeBucket;
 
     let citations: ToolCitation[];
-    if (isBareAggregate) {
+    if (isBareAggregate && isAggregateSpec(spec)) {
       // Exactly one row, one aggregate column aliased "agg". One citation, with the
       // query context folded in so the compose model can map it to the question.
       const row = rows[0] ?? {};
@@ -228,10 +255,9 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
       // aggregates (groupBy / timeBucket) get the context-rich rendering; a plain row
       // SELECT (no aggregate) falls back to the compact column dump.
       const cap = spec.limit ?? 100;
-      const hasAggregate = spec.aggregate != null;
       citations = rows.slice(0, cap).map((row, i) => ({
         id: `sq_row_${i}`,
-        statement: hasAggregate
+        statement: isAggregateSpec(spec)
           ? renderGroupedRow(spec, row as Record<string, unknown>)
           : renderRow(row as Record<string, unknown>),
         breadcrumb: null,

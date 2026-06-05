@@ -10,8 +10,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  renderAggregateStatement,
-  renderGroupedRow,
+  __renderAggregateStatement_FOR_TESTS as renderAggregateStatement,
+  __renderGroupedRow_FOR_TESTS as renderGroupedRow,
 } from "../../src/application/services/query/tools/structured-query.js";
 import type { SqSpec } from "../../src/application/services/query/tools/compile-structured-query.js";
 
@@ -88,5 +88,37 @@ describe("structured_query citation statement rendering", () => {
     );
     expect(s).toContain("grouped by participantHandle = abc123");
     expect(s).toContain("count 6");
+  });
+
+  it("a time-bucket row carries the bucket label so buckets are distinguishable", () => {
+    // A timeBucket query (aggregate, no groupBy) emits a `bucket` column. Without the
+    // bucket label every bucketed row would render as identical text and the compose
+    // model could not tell which period each count belongs to.
+    const spec: SqSpec = {
+      source: "episodes",
+      filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+      aggregate: { fn: "count" },
+      timeBucket: { field: "occurredAt", unit: "month" },
+    };
+    const mar = renderGroupedRow(spec, { bucket: "2026-03-01", agg: 4 });
+    const apr = renderGroupedRow(spec, { bucket: "2026-04-01", agg: 9 });
+    expect(mar).toBe(
+      "episodes where provider = GMAIL, in month 2026-03-01: count 4",
+    );
+    expect(apr).toContain("in month 2026-04-01");
+    // The load-bearing property: two buckets render distinguishably.
+    expect(mar).not.toBe(apr);
+  });
+
+  it("a query with BOTH groupBy and a time bucket renders both segments", () => {
+    const spec: SqSpec = {
+      source: "participants",
+      groupBy: ["participantHandle"],
+      aggregate: { fn: "count" },
+      timeBucket: { field: "occurredAt", unit: "week" },
+    };
+    expect(
+      renderGroupedRow(spec, { participantHandle: "abc", bucket: "2026-03-02", agg: 3 }),
+    ).toBe("participants, grouped by participantHandle = abc, in week 2026-03-02: count 3");
   });
 });

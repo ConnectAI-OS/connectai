@@ -162,8 +162,21 @@ async function main(): Promise<void> {
   }
 
   // 5. Report the expected answers + an independent in-DB count (the cross-check).
+  // Both counts are scoped to OUR seeded rows (the EXT_PREFIX) so the documented "exactly
+  // 12 / 5" invariant holds regardless of any other GMAIL episodes the shared workspace
+  // may carry (a prior real sync, a stale run). We ALSO compute the unscoped workspace
+  // this-year total so a live e2e knows whether the answer "12" can drift: if
+  // thisYearSeeded != thisYearWorkspaceTotal, the workspace has extra this-year GMAIL
+  // episodes and the rendered count will exceed 12.
   const jan1 = new Date(`${THIS_YEAR}-01-01T00:00:00.000Z`);
-  const thisYear = await prisma.episode.count({
+  const thisYearSeeded = await prisma.episode.count({
+    where: {
+      workspaceId: WORKSPACE_ID,
+      provider: PROVIDER,
+      externalId: { startsWith: `${EXT_PREFIX}ty_` },
+    },
+  });
+  const thisYearWorkspaceTotal = await prisma.episode.count({
     where: { workspaceId: WORKSPACE_ID, provider: PROVIDER, occurredAt: { gte: jan1 } },
   });
   const priorYear = await prisma.episode.count({
@@ -176,14 +189,29 @@ async function main(): Promise<void> {
 
   console.log(JSON.stringify({
     seeded: { thisYearEpisodes: made, priorYearEpisodes: PRIOR_YEAR_COUNT },
-    crosscheck: { thisYearCountInDb: thisYear, priorYearCountInDb: priorYear },
+    crosscheck: {
+      thisYearSeededInDb: thisYearSeeded,
+      thisYearWorkspaceTotal,
+      priorYearSeededInDb: priorYear,
+    },
     expected: { howManyThisYear: THIS_YEAR_COUNT, whoMostTopHandle: handle("person-a"), whoMostTopCount: 6 },
     workspaceId: WORKSPACE_ID,
     connectionId: connection.id,
   }, null, 2));
 
-  if (thisYear < THIS_YEAR_COUNT) {
-    throw new Error(`expected at least ${THIS_YEAR_COUNT} this-year GMAIL episodes, in-DB count is ${thisYear}`);
+  if (thisYearSeeded !== THIS_YEAR_COUNT) {
+    throw new Error(
+      `expected exactly ${THIS_YEAR_COUNT} seeded this-year GMAIL episodes, in-DB count is ${thisYearSeeded}`,
+    );
+  }
+  if (thisYearWorkspaceTotal !== THIS_YEAR_COUNT) {
+    // Not fatal (the seed itself is correct), but the rendered "how many this year"
+    // answer will be thisYearWorkspaceTotal, not 12. Surface it loudly.
+    console.warn(
+      `WARNING: workspace has ${thisYearWorkspaceTotal} this-year GMAIL episodes total ` +
+        `(${thisYearWorkspaceTotal - THIS_YEAR_COUNT} beyond the seeded ${THIS_YEAR_COUNT}); ` +
+        `the live "how many emails this year" answer will be ${thisYearWorkspaceTotal}, not ${THIS_YEAR_COUNT}.`,
+    );
   }
 }
 
