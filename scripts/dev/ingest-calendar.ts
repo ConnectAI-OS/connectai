@@ -171,6 +171,13 @@ async function main(): Promise<void> {
     `[ingest-calendar] calendar: ${account.externalAccountId}; events in window: ${read.data.records.length}`,
   );
 
+  // GOVERNED-RAW gate. This MIRRORS apps/loop-svc liveEmbedRawIfEnabled (the gmail/sync path's shared
+  // helper): same default-on kill-switch (governedRawEnabled()). It is re-expressed inline here only
+  // because the calendar dev path goes through ingestRecords, not the loop-svc sync seam, so it cannot
+  // import that helper as-is. Keep the two in lockstep if the gating contract changes.
+  const rawEnabled = governedRawEnabled();
+  console.log(`[ingest-calendar] governed-raw embedder ${rawEnabled ? "ENABLED" : "disabled"}`);
+
   const sinks = buildBrainSinks({ prisma, workspaceId: WORKSPACE_ID, connectionId: brainConnectionId });
   const started = Date.now();
   const result = await runWithWorkspace(WORKSPACE_ID, () =>
@@ -181,8 +188,9 @@ async function main(): Promise<void> {
       dispatch: (input) => dispatchLLMCall(input),
       embed: (input) => inferenceEmbed({ workspaceId: input.workspaceId, texts: input.texts }),
       // GOVERNED-RAW: thread the raw embedder so Calendar rawChunks land as durable Chunk.rawText
-      // (default-on flag). Without this the dev ingest would be derived-only and not raw-queryable.
-      ...(governedRawEnabled()
+      // (default-on flag, gated by rawEnabled above). Without this the dev ingest would be derived-only
+      // and not raw-queryable.
+      ...(rawEnabled
         ? {
             embedRaw: (input) =>
               inferenceEmbedRaw({ workspaceId: input.workspaceId, texts: input.texts }),

@@ -8,18 +8,41 @@
 //
 // `cleanRawText` is a best-effort, idempotent normalizer:
 //   1. Decode quoted-printable (when detected): drop soft line breaks, decode `=XX` byte runs as UTF-8.
-//   2. Strip HTML (when detected): drop script/style/head/comment blocks, map block boundaries to
-//      newlines, strip remaining tags, decode HTML entities.
-//   3. Collapse whitespace: nbsp to space, space/tab runs to one, 3+ newlines to two, trim.
-// Already-clean plain text passes through essentially unchanged.
+//   2. Strip HTML (only when a genuine HTML tag is detected): drop script/style/head/comment blocks,
+//      map block boundaries to newlines, strip remaining tags.
+//   3. Decode HTML entities once (unconditionally, after any strip): `&amp;` to `&`, `&lt;` to `<`, etc.
+//   4. Collapse whitespace: nbsp to space, space/tab runs to one, 3+ newlines to two, trim.
+// Already-clean plain text (including prose with incidental angle brackets like `List<String>`, a JSX
+// `<Component>`, or a `<placeholder>`) passes through unchanged, and re-cleaning it is a no-op. Best
+// effort: a token shaped EXACTLY like a real HTML tag (`<div>`, `</p>`, `<o:p>`) is inherently
+// ambiguous and is treated as markup, so it is not preserved across a re-clean. The idempotence
+// guarantee is over non-HTML-tag-name tokens, which is where the lexical-recall value lives.
 
 // Detect quoted-printable: an `=XX` hex escape, or a trailing soft-break `=` at end of a line.
 const QP_ESCAPE = /=[0-9A-Fa-f]{2}/;
 const QP_SOFT_BREAK = /=\r?\n/;
 
-// Detect an HTML tag opener (`<` followed by a letter or `/`). Comments/scripts also imply HTML, but
-// this opener check is sufficient as the trigger.
-const HTML_TAG = /<[a-zA-Z/]/;
+// Detect a GENUINE HTML body, not incidental angle brackets in plain prose. A bare `<letter` opener is
+// too loose: it fires on `List<String>`, a JSX `<Component>`, or a placeholder `<your-name>`, and then
+// stripHtml deletes those distinctive plain-text tokens the recall substrate depends on (and, because a
+// decoded `<name>` from `&lt;name&gt;` looks tag-like, re-cleaning would re-strip it, breaking
+// idempotence). Real HTML email bodies always carry a STRUCTURAL signal: a recognized HTML tag name (a
+// closing `</td>`, an opening `<div ...>`, a `<br>`), a doctype, or an `<html>`/`<body>` declaration.
+// We trigger stripHtml only on that signal, so non-HTML angle-bracket tokens survive and the pass is
+// idempotent. (A known tag NAME, not any `<letter>`, is the discriminator.)
+const HTML_DOCTYPE = /<!doctype\b/i;
+const HTML_KNOWN_TAG =
+  /<\/?(?:html|head|body|title|meta|link|base|div|p|br|span|a|img|table|thead|tbody|tfoot|tr|td|th|caption|colgroup|col|ul|ol|li|dl|dt|dd|h[1-6]|b|i|u|s|strong|em|font|blockquote|q|hr|center|pre|code|small|big|sup|sub|mark|figure|figcaption|section|article|header|footer|nav|aside|main|style|script|button|form|input|label)\b[^>]*>/i;
+// A CLOSING tag (`</td>`, `</o:p>`) is itself a strong HTML signal: plain prose does not write `</word>`,
+// but every real HTML body (including ones whose only tags are namespaced/uncommon, e.g. Outlook
+// `<o:p>...</o:p>`) carries closers. This catches HTML the known-tag allowlist misses, without
+// re-triggering on a plain-text `<Component>` / `List<String>` (which has no closer, keeping cleanRawText
+// idempotent on its own decoded output).
+const HTML_CLOSING_TAG = /<\/[a-zA-Z][\w:-]*\s*>/;
+
+function looksLikeHtml(s: string): boolean {
+  return HTML_DOCTYPE.test(s) || HTML_CLOSING_TAG.test(s) || HTML_KNOWN_TAG.test(s);
+}
 
 /**
  * Decode quoted-printable content.
@@ -41,7 +64,7 @@ function decodeQuotedPrintable(input: string): string {
     const ch = noSoftBreaks[i]!;
     if (
       ch === "=" &&
-      i + 2 < len + 1 &&
+      i + 2 < len &&
       /[0-9A-Fa-f]/.test(noSoftBreaks[i + 1] ?? "") &&
       /[0-9A-Fa-f]/.test(noSoftBreaks[i + 2] ?? "")
     ) {
@@ -49,7 +72,7 @@ function decodeQuotedPrintable(input: string): string {
       // as a unit so multi-byte sequences reassemble correctly.
       const bytes: number[] = [];
       while (
-        i + 2 < len + 1 &&
+        i + 2 < len &&
         noSoftBreaks[i] === "=" &&
         /[0-9A-Fa-f]/.test(noSoftBreaks[i + 1] ?? "") &&
         /[0-9A-Fa-f]/.test(noSoftBreaks[i + 2] ?? "")
@@ -106,7 +129,8 @@ function safeFromCodePoint(code: number): string {
 /**
  * Strip HTML markup to readable text. Script/style/head blocks and comments are removed entirely (their
  * content is not prose). Block-level closers and `<br>` become newlines so paragraph structure survives.
- * All remaining tags are removed, then entities are decoded.
+ * All remaining tags are removed. Entity decoding is NOT done here: cleanRawText decodes entities once,
+ * unconditionally, AFTER this, so a decoded `<x>` (from `&lt;x&gt;`) is never re-fed into a tag strip.
  */
 function stripHtml(input: string): string {
   let out = input;
@@ -120,11 +144,62 @@ function stripHtml(input: string): string {
   out = out.replace(/<br\s*\/?>/gi, "\n");
   out = out.replace(/<\/(p|div|tr|li|h[1-6]|blockquote)\s*>/gi, "\n");
 
-  // Strip every remaining tag.
-  out = out.replace(/<[^>]+>/g, "");
+  // Remove SGML declarations / doctypes (`<!doctype html>`); these are not content.
+  out = out.replace(/<![^>]*>/g, "");
 
-  // Decode entities after tags are gone.
-  out = decodeHtmlEntities(out);
+  // Strip every remaining name-led tag with a single LINEAR scan (no regex). This is quote-aware (a
+  // `>` inside a quoted attribute value, e.g. `<a title="a > b">`, does not terminate the tag early)
+  // and tolerant of an unterminated tag (a `<a ...` with no later `>` is skipped to end-of-input). A
+  // single left-to-right pass is O(n), so a crafted body with a long no-`>` tail cannot trigger the
+  // catastrophic O(n^2) backtracking a quote-aware REGEX would on the per-message ingest hot path
+  // (cor-5). A bare `<` not starting a name-led tag (e.g. `a < b`, `List<String>`) is preserved.
+  out = stripTagsLinear(out);
+  return out;
+}
+
+/**
+ * Linear, quote-aware tag stripper. Removes `<tag ...>` / `</tag>` (name-led tags), treating a `>`
+ * inside a single- or double-quoted attribute value as part of the tag, and dropping an unterminated
+ * tag through to the end of input. O(n) single pass: no backtracking, so it is not a ReDoS surface.
+ */
+function stripTagsLinear(s: string): string {
+  let out = "";
+  let i = 0;
+  const n = s.length;
+  while (i < n) {
+    const c = s[i]!;
+    const next = s[i + 1];
+    const isTagStart = c === "<" && next !== undefined && (next === "/" || /[a-zA-Z]/.test(next));
+    if (!isTagStart) {
+      out += c;
+      i += 1;
+      continue;
+    }
+    // Skip to the tag's closing `>`, honoring quoted attribute values. A `"`/`'` opens a quoted region
+    // ONLY when it directly follows `=` (an attribute-value position), mirroring how browsers parse:
+    // this way a `>` inside `title="a > b"` stays in the tag (cor-2), while a lone apostrophe in an
+    // UNQUOTED value like `alt=Joi's photo` is a literal and does NOT swallow the rest of the input
+    // (cor-3).
+    i += 1; // past `<`
+    let quote = "";
+    let lastNonSpace = "";
+    while (i < n) {
+      const ch = s[i]!;
+      if (quote) {
+        if (ch === quote) quote = "";
+        i += 1;
+      } else if ((ch === '"' || ch === "'") && lastNonSpace === "=") {
+        quote = ch;
+        i += 1;
+      } else if (ch === ">") {
+        i += 1;
+        break;
+      } else {
+        i += 1;
+      }
+      if (ch !== " " && ch !== "\t" && ch !== "\n" && ch !== "\r") lastNonSpace = ch;
+    }
+  }
   return out;
 }
 
@@ -161,8 +236,13 @@ export function cleanRawText(raw: string): string {
   if (QP_ESCAPE.test(text) || QP_SOFT_BREAK.test(text)) {
     text = decodeQuotedPrintable(text);
   }
-  if (HTML_TAG.test(text)) {
+  if (looksLikeHtml(text)) {
     text = stripHtml(text);
   }
+  // Decode entities ONCE, unconditionally and AFTER any HTML strip. Doing it here (not inside
+  // stripHtml) is what makes the pass idempotent: a `&lt;name&gt;` becomes the literal `<name>`, which
+  // a second clean leaves alone (it carries no known tag name, so looksLikeHtml is false and stripHtml
+  // never runs on it). Entities in genuinely plain text (a stray `&amp;`) are still decoded.
+  text = decodeHtmlEntities(text);
   return collapseWhitespace(text);
 }

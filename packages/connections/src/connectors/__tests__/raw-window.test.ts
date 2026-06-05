@@ -34,4 +34,30 @@ describe("windowRawText (cleans before windowing)", () => {
     expect(chunks).toHaveLength(1);
     expect(chunks[0]!.text).toBe(clean);
   });
+
+  it("windows a long body into multiple ordered, overlapping chunks cutting on whitespace (tst-1)", () => {
+    // 30 words of ~9 chars each; force a small window so the loop splits into several chunks.
+    const body = Array.from({ length: 30 }, (_, i) => `word${String(i).padStart(4, "0")}`).join(" ");
+    const chunks = windowRawText(body, { maxChars: 40, overlapChars: 8 });
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    // seq is a gapless 0-based run.
+    expect(chunks.map((c) => c.seq)).toEqual(chunks.map((_, i) => i));
+    for (const [i, c] of chunks.entries()) {
+      expect(c.text.length).toBeLessThanOrEqual(40);
+      expect(c.endOffset!).toBeGreaterThan(c.startOffset!);
+      // Overlap: each chunk starts before the previous one ended (forward progress + small overlap).
+      if (i > 0) expect(c.startOffset!).toBeLessThan(chunks[i - 1]!.endOffset!);
+    }
+    // First and last words are present across the reconstructed coverage.
+    const joined = chunks.map((c) => c.text).join(" ");
+    expect(joined).toContain("word0000");
+    expect(joined).toContain("word0029");
+  });
+
+  it("returns an empty array for empty / whitespace-only / cleaned-to-nothing input (tst-2)", () => {
+    expect(windowRawText("")).toEqual([]);
+    expect(windowRawText("   \n\n  \t ")).toEqual([]);
+    // A body that is pure non-content markup cleans away to nothing.
+    expect(windowRawText("<style>p{color:red}</style>")).toEqual([]);
+  });
 });

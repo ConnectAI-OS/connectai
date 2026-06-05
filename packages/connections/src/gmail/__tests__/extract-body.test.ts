@@ -57,6 +57,29 @@ describe("extractBodyFromPayload (prefers text/plain)", () => {
     };
     expect(extractBodyFromPayload(payload)).toBe("nested plain text");
   });
+
+  it("returns empty string for null / non-object payloads (tst-5 guard)", () => {
+    expect(extractBodyFromPayload(null)).toBe("");
+    expect(extractBodyFromPayload(undefined)).toBe("");
+    expect(extractBodyFromPayload("not an object")).toBe("");
+    expect(extractBodyFromPayload(42)).toBe("");
+  });
+
+  it("uses the depth-first last-resort leaf when no text/plain, text/html, or top-level body exists (tst-5)", () => {
+    // An odd shape: no recognized mime part and no top-level body.data, but a nested leaf carries body
+    // data under a non-standard mimeType. The last-resort DFS must still surface it.
+    const payload = {
+      mimeType: "multipart/mixed",
+      parts: [
+        { mimeType: "application/octet-stream", body: { attachmentId: "att-1" } },
+        {
+          mimeType: "multipart/related",
+          parts: [{ mimeType: "text/markdown", body: { data: b64url("odd-shape leaf body") } }],
+        },
+      ],
+    };
+    expect(extractBodyFromPayload(payload)).toBe("odd-shape leaf body");
+  });
 });
 
 describe("parseGmailThread (transientBody uses the preferred part)", () => {
