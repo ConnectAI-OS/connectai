@@ -1,53 +1,48 @@
 /**
- * FeedPage (M5b): the take-action feed (the authed `/dashboard` landing).
+ * FeedPage: the take-action feed (the authed /dashboard landing), rebuilt to the
+ * Claude Design handoff.
  *
- * Fetches GET /insights?status=open + GET /proposals?status=PENDING and renders a
- * single ranked stream of cards: PENDING ProposalCards first (they need a
- * decision), then read-only InsightCards (ranked by confidence server-side).
- *
- * States:
- *   - loading skeleton,
- *   - empty state ("Nothing needs you right now"),
- *   - a STALE BANNER when any contributing connection is ACTION_REQUIRED (REQ-S2:
- *     a stale source is flagged + reconnectable, never presented as current). The
- *     banner links to Connections to reconnect.
- *
- * An ApiError surfaces as a Snackbar TOAST (distinct from a /query `declined`,
- * which is a first-class render in AnswerView, never a toast).
+ * Fetches GET /insights?status=open + GET /proposals?status=PENDING and renders
+ * one ranked stream of kit `.insight` cards: each PENDING proposal joined to its
+ * insight (observe + draft + approve/edit/reject) first, then the read-only
+ * insights behind them. A stale source surfaces a reconnect banner (REQ-S2).
  *
  * No em dashes (CLAUDE.md).
  */
 
 import { useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import Typography from "@mui/material/Typography";
-import Box from "@mui/material/Box";
-import Stack from "@mui/material/Stack";
-import Paper from "@mui/material/Paper";
-import Skeleton from "@mui/material/Skeleton";
-import Alert from "@mui/material/Alert";
-import Snackbar from "@mui/material/Snackbar";
-import Button from "@mui/material/Button";
 
+import connectaiMark from "@/assets/connectai-mark.svg";
+import InsightCard from "@/features/feed/InsightCard";
 import { useAsync } from "@/hooks/useAsync";
 import { useFreshness, providerLabel } from "@/hooks/useFreshness";
-import {
-  listInsights,
-  listProposals,
-} from "@/services/generated/api-client";
-import { palette } from "@/theme";
-import InsightCard from "@/features/feed/InsightCard";
-import ProposalCard from "@/features/feed/ProposalCard";
+import { listInsights, listProposals } from "@/services/generated/api-client";
+import type { Insights, Proposals } from "@/services/generated/api-types";
+
+type Insight = Insights["insights"][number];
+type Proposal = Proposals["proposals"][number];
+
+function syntheticInsight(proposal: Proposal): Insight {
+  return {
+    id: `syn_${proposal.id}`,
+    insightType: proposal.actionType,
+    observation: "A drafted action is ready for your approval.",
+    rationale: "Surfaced from a connected source.",
+    confidence: 0.8,
+    relatedEntityId: null,
+    createdAt: proposal.createdAt,
+    dismissedAt: null,
+    actionable: true,
+    hasPendingProposal: true,
+  };
+}
 
 export default function FeedPage() {
   const insights = useAsync((signal) => listInsights({ status: "open" }, { signal }), []);
-  const proposals = useAsync(
-    (signal) => listProposals({ status: "PENDING" }, { signal }),
-    [],
-  );
+  const proposals = useAsync((signal) => listProposals({ status: "PENDING" }, { signal }), []);
   const freshness = useFreshness();
-
-  const [toast, setToast] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const reloadFeed = () => {
     insights.reload();
@@ -58,85 +53,69 @@ export default function FeedPage() {
   const loading = insights.loading || proposals.loading;
   const insightRows = insights.data?.insights ?? [];
   const proposalRows = proposals.data?.proposals ?? [];
-  const isEmpty = !loading && insightRows.length === 0 && proposalRows.length === 0;
+
+  const insightById = new Map(insightRows.map((i) => [i.id, i]));
+  const used = new Set<string>();
+  const actionable = proposalRows.map((proposal) => {
+    const insight = proposal.insightId ? insightById.get(proposal.insightId) : undefined;
+    if (insight) used.add(insight.id);
+    return { proposal, insight: insight ?? syntheticInsight(proposal) };
+  });
+  const readOnly = insightRows.filter((i) => !used.has(i.id));
+  const isEmpty = !loading && actionable.length === 0 && readOnly.length === 0;
 
   return (
-    <Box>
-      <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-        Feed
-      </Typography>
-      <Typography variant="body1" sx={{ color: palette.text.secondary, mb: 3 }}>
-        What needs you, by push. Drafted actions you can approve with one tap, and
-        the insights behind them.
-      </Typography>
+    <div className="page">
+      {error ? (
+        <div className="pending" role="alert" data-testid="feed-error-toast" style={{ marginBottom: 16 }}>
+          <span className="txt">{error}</span>
+          <button className="btn btn-ghost" onClick={() => setError(null)} type="button">
+            Dismiss
+          </button>
+        </div>
+      ) : null}
 
       {freshness.anyStale ? (
-        <Alert
-          severity="warning"
-          sx={{ mb: 3 }}
-          data-testid="feed-stale-banner"
-          action={
-            <Button color="inherit" size="small" component={RouterLink} to="/connections">
-              Reconnect
-            </Button>
-          }
-        >
-          {freshness.staleProviders.map(providerLabel).join(", ")} needs attention.
-          This feed may not reflect the latest from that source.
-        </Alert>
+        <div className="pending" data-testid="feed-stale-banner">
+          <span className="txt">
+            <b>{freshness.staleProviders.map(providerLabel).join(", ")} needs attention.</b> This feed may
+            not reflect the latest from that source.
+          </span>
+          <RouterLink className="btn btn-secondary" to="/connections">
+            Reconnect
+          </RouterLink>
+        </div>
       ) : null}
 
       {loading ? (
-        <Stack spacing={2} data-testid="feed-loading">
-          {[0, 1].map((i) => (
-            <Paper key={i} sx={{ p: 3 }}>
-              <Skeleton variant="text" width="40%" />
-              <Skeleton variant="text" width="90%" />
-              <Skeleton variant="text" width="70%" />
-            </Paper>
-          ))}
-        </Stack>
+        <div className="feed" data-testid="feed-loading">
+          <div className="feed-day">Today</div>
+          <div className="insight" style={{ height: 132 }} />
+          <div className="insight" style={{ height: 132 }} />
+        </div>
       ) : isEmpty ? (
-        <Paper sx={{ p: 5, textAlign: "center" }} data-testid="feed-empty">
-          <Typography variant="h6" sx={{ fontWeight: 600, mb: 1 }}>
-            Nothing needs you right now
-          </Typography>
-          <Typography variant="body2" sx={{ color: palette.text.secondary }}>
-            ConnectAI is watching your connected sources. When something needs your
-            attention, it will show up here.
-          </Typography>
-        </Paper>
+        <div className="empty" data-testid="feed-empty">
+          <img className="mark" src={connectaiMark} alt="" />
+          <h3>All clear.</h3>
+          <p>ConnectAI is watching your tools and will surface anything that needs you.</p>
+        </div>
       ) : (
-        <Stack spacing={2} data-testid="feed-stream">
-          {proposalRows.map((p) => (
-            <ProposalCard
-              key={p.id}
-              proposal={p}
-              onDecided={reloadFeed}
-              onError={setToast}
-            />
-          ))}
-          {insightRows.map((ins) => (
+        <div className="feed" data-testid="feed-stream">
+          <div className="feed-day">Today</div>
+          {actionable.map(({ proposal, insight }) => (
             <InsightCard
-              key={ins.id}
-              insight={ins}
+              key={proposal.id}
+              insight={insight}
+              proposal={proposal}
               onChanged={reloadFeed}
-              onError={setToast}
+              onError={setError}
             />
           ))}
-        </Stack>
+          {readOnly.map((insight) => (
+            <InsightCard key={insight.id} insight={insight} onChanged={reloadFeed} onError={setError} />
+          ))}
+        </div>
       )}
-
-      <Snackbar
-        open={toast !== null}
-        autoHideDuration={6000}
-        onClose={() => setToast(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-      >
-        <Alert severity="error" onClose={() => setToast(null)} data-testid="feed-error-toast">
-          {toast}
-        </Alert>
-      </Snackbar>
-    </Box>
+    </div>
   );
 }

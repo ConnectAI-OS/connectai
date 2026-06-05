@@ -1,5 +1,5 @@
 // SignupPage tests: renders the three fields plus the Google button, submitting
-// calls signUp(email, password, workspaceName) and navigates to /dashboard, and
+// calls signUp(email, password, workspaceName) and navigates to /onboarding, and
 // errors route through the shared firebaseAuthMessage map (friendly string for a
 // known code, silence for a dismissed popup). Plus direct unit tests of
 // firebaseAuthMessage. No em dashes (CLAUDE.md).
@@ -55,7 +55,7 @@ describe("SignupPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("submitting calls signUp(email, password, workspaceName) then navigates to /dashboard", async () => {
+  it("submitting calls signUp(email, password, workspaceName) then navigates to /onboarding", async () => {
     signUp.mockResolvedValue(undefined);
     renderWithProviders(<SignupPage />);
 
@@ -72,7 +72,7 @@ describe("SignupPage", () => {
       ),
     );
     await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith("/dashboard", { replace: true }),
+      expect(navigate).toHaveBeenCalledWith("/onboarding", { replace: true }),
     );
   });
 
@@ -87,7 +87,7 @@ describe("SignupPage", () => {
 
     await waitFor(() => expect(signUpWithGoogle).toHaveBeenCalledWith("Acme"));
     await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith("/dashboard", { replace: true }),
+      expect(navigate).toHaveBeenCalledWith("/onboarding", { replace: true }),
     );
   });
 

@@ -19,7 +19,26 @@ import type { PrismaClient } from "./generated/prisma/index.js";
 export const ENTITLED_STATUSES: ReadonlySet<string> = new Set(["active", "trialing"]);
 
 /**
+ * Billing kill-switch. The paywall (the API hard gate, the loop ingest/synthesis
+ * gate, and the web RequireSubscription guard, which all read through
+ * isWorkspaceEntitled / getBillingStatus) is ACTIVE only when BILLING_ENABLED is
+ * exactly "true". Any other value, INCLUDING UNSET, disables billing: every
+ * workspace is treated as entitled and the whole product is open.
+ *
+ * This is how we launch free (e.g. the Hacker News launch) without touching prod
+ * secrets, then plug Stripe back in later by setting BILLING_ENABLED=true. All
+ * Stripe code (checkout, webhooks, subscription sync, the mock) stays in place;
+ * it is simply unreached while the switch is off.
+ */
+export function isBillingEnabled(): boolean {
+  return process.env["BILLING_ENABLED"] === "true";
+}
+
+/**
  * True iff the workspace currently has access (active or trialing subscription).
+ *
+ * When billing is disabled (the kill-switch above), this is unconditionally true:
+ * the paywall is off and every workspace is entitled.
  *
  * The lookup is by the unique workspaceId, so it is tenant-scope-safe under the
  * `prisma` $extends backstop whether or not an ambient workspace context is set
@@ -30,6 +49,7 @@ export async function isWorkspaceEntitled(
   prisma: PrismaClient,
   workspaceId: string,
 ): Promise<boolean> {
+  if (!isBillingEnabled()) return true;
   const subscription = await prisma.subscription.findUnique({
     where: { workspaceId },
     select: { status: true },

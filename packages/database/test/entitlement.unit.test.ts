@@ -6,6 +6,10 @@ import { describe, expect, it } from "vitest";
 import { isWorkspaceEntitled, ENTITLED_STATUSES } from "../src/entitlement.js";
 import type { PrismaClient } from "../src/generated/prisma/index.js";
 
+// This suite asserts the per-status truth table, which only applies when billing
+// is ON. With the kill-switch off (default), isWorkspaceEntitled is always true.
+process.env["BILLING_ENABLED"] = "true";
+
 function prismaWith(status: string | null): PrismaClient {
   return {
     subscription: {

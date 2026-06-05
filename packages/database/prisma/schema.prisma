@@ -61,6 +61,10 @@ enum EpisodeKind {
   MEETING_TRANSCRIPT
   CALENDAR_EVENT
   DOCUMENT
+  ISSUE_TRACKER_ITEM
+  CRM_RECORD
+  PAYMENT
+  SUPPORT_TICKET
 }
 
 // Thread-level last-message direction (M4). DERIVED metadata: the direction (not a

@@ -10,6 +10,7 @@ import FeedPage from "@/features/feed/FeedPage";
 import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
+import OnboardingPage from "@/features/onboarding/OnboardingPage";
 
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
 
@@ -54,6 +55,11 @@ export const router = createBrowserRouter([
   {
     path: "/signup",
     element: <SignupPage />,
+  },
+  {
+    // Full-screen post-signup connect screen (guards on auth itself, no shell).
+    path: "/onboarding",
+    element: <OnboardingPage />,
   },
   {
     element: <RequireAuth />,

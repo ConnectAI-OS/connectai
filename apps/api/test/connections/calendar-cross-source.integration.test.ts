@@ -339,6 +339,21 @@ describe("Calendar live + cross-source (TASK-2, REQ-U1)", () => {
     expect(gmailEp?.kind).toBe("EMAIL_THREAD");
   });
 
+  it("the durable calendar Chunk carries the REAL derived line, not the body-free fallback (cache hit)", async () => {
+    // REGRESSION: the fixture event has attendees with email + displayName (2
+    // identifiers per attendee). If the connector keyed the synthesize cache on the
+    // identifier count while precompute keyed on the attendee-object count, read()
+    // would emit the "(no durable summary derived)" fallback and the calendar source
+    // would contribute ZERO real derived text. Assert the real synthesized line landed.
+    const calChunks = await prisma.chunk.findMany({
+      where: { workspaceId, episode: { provider: "GOOGLE_CALENDAR" } },
+      select: { derivedText: true },
+    });
+    const allText = calChunks.map((c) => c.derivedText).join(" ");
+    expect(allText).toContain("vendor renewal planning session");
+    expect(allText).not.toContain("no durable summary derived");
+  });
+
   it("a cross-source routeAndAnswer returns citations from BOTH GMAIL and GOOGLE_CALENDAR breadcrumbs", async () => {
     const ctx = ctxFor(workspaceId);
     const result = await runWithWorkspace(workspaceId, () =>

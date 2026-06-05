@@ -1,145 +1,284 @@
 /**
- * InsightCard (M5b): a READ-ONLY proffered-insight card in the take-action feed.
+ * InsightCard: the take-action feed's atomic unit, rebuilt to the Claude Design
+ * handoff (the two-column observe / draft `.insight` card).
  *
- * M4 invariant: an Insight is an OBSERVATION, not an action. This card has NO
- * approve/send affordance. It renders:
- *   - the derived `observation` + `rationale` (DERIVED template text, no raw
- *     body / subject / name),
- *   - a confidence affordance,
- *   - a "view source" breadcrumb link (best-effort; degrades to "derived; source
- *     no longer available"),
- *   - a dismiss control (a UI state -> POST /insights/:id/dismiss, REQ-U8),
- *   - and, ONLY on an actionable insight (an unanswered_email), a "Draft a reply"
- *     control -> POST /insights/:id/draft. That route creates a PENDING proposal
- *     paired to the insight (the resolved pending-proposal source). The founder
- *     then approves it on the resulting ProposalCard with one tap (founder at the
- *     edge: nothing sends without the explicit approval).
+ * One card per insight. When the insight has a PENDING proposal it renders the
+ * full card: the observation on the left, the proposal's derived draft on the
+ * right (editable for emails), and a foot with Reject / Edit / Approve wired to
+ * decideProposal (APPROVE | EDIT | REJECT). A read-only insight (no proposal)
+ * renders the observation plus Dismiss (and a Draft action when actionable).
  *
- * UI/agent parity: draft-from-insight = the POST /insights/:id/draft route the
- * loop can also drive; dismiss = a UI-state flag, not a brain mutation.
+ * The proposal testids (proposal-approve / proposal-reject / proposal-result)
+ * are preserved so the founder-loop e2e keeps working.
  *
+ * PRIVACY: only derived statements + breadcrumb labels render, never raw bodies.
  * No em dashes (CLAUDE.md).
  */
 
 import { useState } from "react";
-import Paper from "@mui/material/Paper";
-import Typography from "@mui/material/Typography";
-import Box from "@mui/material/Box";
-import Stack from "@mui/material/Stack";
-import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
 
-import ViewSourceLink from "@/components/ViewSourceLink";
+import { Icon } from "@/components/icons";
+import { providerLabel } from "@/hooks/useFreshness";
 import { ApiError } from "@/services/api";
 import {
+  decideProposal,
   dismissInsight,
   draftFromInsight,
 } from "@/services/generated/api-client";
-import type { Insights } from "@/services/generated/api-types";
-import { palette } from "@/theme";
+import type { Insights, Proposals } from "@/services/generated/api-types";
 
 type Insight = Insights["insights"][number];
+type Proposal = Proposals["proposals"][number];
 
-function confidenceLabel(confidence: number): string {
-  if (confidence >= 0.85) return "High confidence";
-  if (confidence >= 0.6) return "Medium confidence";
-  return "Low confidence";
+type Pillar = { key: "sales" | "ops" | "marketing" | "finance"; label: string };
+
+// Best-effort business-pillar categorization for the badge (the API has no
+// pillar field yet). Keyed off the action/insight type, defaulting to ops.
+function pillarFor(insightType: string, actionType?: string): Pillar {
+  const t = `${insightType} ${actionType ?? ""}`.toLowerCase();
+  if (t.includes("email") || t.includes("reply") || t.includes("send") || t.includes("lead")) {
+    return { key: "sales", label: "Sales" };
+  }
+  if (t.includes("invoice") || t.includes("refund") || t.includes("billing") || t.includes("payment")) {
+    return { key: "finance", label: "Finance" };
+  }
+  if (t.includes("campaign") || t.includes("launch") || t.includes("marketing")) {
+    return { key: "marketing", label: "Marketing" };
+  }
+  return { key: "ops", label: "Operations" };
 }
 
-export default function InsightCard({
-  insight,
-  onChanged,
-  onError,
-}: {
+function confInfo(confidence: number): { key: "high" | "review"; label: string } {
+  return confidence >= 0.66
+    ? { key: "high", label: "High confidence" }
+    : { key: "review", label: "Review carefully" };
+}
+
+function actionLabel(actionType: string): string {
+  if (actionType.includes("calendar") || actionType.includes("event") || actionType.includes("schedule")) {
+    return "Approve and schedule";
+  }
+  if (actionType.includes("email") || actionType.includes("send")) return "Approve and send";
+  return "Approve";
+}
+
+function sourceLabel(breadcrumb: unknown): string | null {
+  const arr = Array.isArray(breadcrumb) ? breadcrumb : breadcrumb ? [breadcrumb] : [];
+  for (const b of arr) {
+    if (b && typeof b === "object") {
+      const provider = (b as Record<string, unknown>)["provider"];
+      if (typeof provider === "string" && provider) return providerLabel(provider.toUpperCase());
+    }
+  }
+  return null;
+}
+
+function timeAgo(iso: string): string {
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return "noticed recently";
+  const mins = Math.max(1, Math.round((Date.now() - then) / 60000));
+  if (mins < 60) return `noticed ${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `noticed ${hrs} hr ago`;
+  return `noticed ${Math.round(hrs / 24)} d ago`;
+}
+
+function editedPayloadFor(proposal: Proposal, body: string): unknown {
+  const base =
+    proposal.editableDraft && typeof proposal.editableDraft === "object"
+      ? (proposal.editableDraft as Record<string, unknown>)
+      : {};
+  return { ...base, body };
+}
+
+type InsightCardProps = {
   insight: Insight;
-  /** Re-fetch the feed after a dismiss or a draft creates a proposal. */
+  proposal?: Proposal;
   onChanged: () => void;
-  /** Surface an ApiError as a toast (an ApiError IS a toast, unlike a decline). */
   onError: (message: string) => void;
-}) {
-  const [busy, setBusy] = useState<null | "dismiss" | "draft">(null);
+};
 
-  const handleDismiss = async () => {
-    setBusy("dismiss");
+export default function InsightCard({ insight, proposal, onChanged, onError }: InsightCardProps) {
+  const [busy, setBusy] = useState(false);
+  const [state, setState] = useState<"open" | "sent" | "rejected">("open");
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(proposal?.draftSummary ?? "");
+  const [edited, setEdited] = useState(false);
+  const [ledgerId, setLedgerId] = useState<string | null>(null);
+
+  const pillar = pillarFor(insight.insightType, proposal?.actionType);
+  const conf = confInfo(insight.confidence);
+  const action = proposal ? actionLabel(proposal.actionType) : null;
+  const editable = proposal?.actionType === "draft_and_send_email";
+  const src = sourceLabel(insight.breadcrumb);
+
+  async function decide(decision: "APPROVE" | "EDIT" | "REJECT") {
+    if (!proposal) return;
+    setBusy(true);
     try {
-      await dismissInsight({ id: insight.id });
+      const editedPayload = decision === "EDIT" ? editedPayloadFor(proposal, draft) : undefined;
+      const result = await decideProposal({ id: proposal.id }, { decision, editedPayload });
+      setLedgerId(result.ledgerEntryId);
+      if (decision === "REJECT") {
+        setState("rejected");
+        window.setTimeout(onChanged, 400);
+      } else {
+        setState("sent");
+        window.setTimeout(onChanged, 1200);
+      }
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function runInsight(fn: () => Promise<unknown>) {
+    setBusy(true);
+    try {
+      await fn();
       onChanged();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Could not dismiss the insight.");
+      onError(err instanceof ApiError ? err.message : "Something went wrong. Please try again.");
     } finally {
-      setBusy(null);
+      setBusy(false);
     }
-  };
+  }
 
-  const handleDraft = async () => {
-    setBusy("draft");
-    try {
-      await draftFromInsight({ id: insight.id });
-      onChanged();
-    } catch (err) {
-      onError(
-        err instanceof ApiError
-          ? err.message
-          : "Could not draft a reply. Connect Gmail first, then try again.",
-      );
-    } finally {
-      setBusy(null);
-    }
-  };
+  if (state === "rejected") {
+    return <div className="insight gone" aria-hidden="true" />;
+  }
+
+  if (state === "sent") {
+    return (
+      <div className="insight" data-testid={proposal ? `proposal-${proposal.id}` : undefined}>
+        <div className="sent-state">
+          <div className="check">
+            <Icon name="check" size={17} />
+          </div>
+          <div className="txt" data-testid={proposal ? `proposal-result-${proposal.id}` : undefined}>
+            {action?.includes("schedule") ? "Scheduled" : "Sent"} and recorded in the action ledger.
+            <small data-testid={proposal ? `proposal-ledger-${proposal.id}` : undefined}>
+              {edited ? "Your edit was captured. ConnectAI proposed a brain update. " : "Approved as drafted. "}
+              {ledgerId ? `ledger ${ledgerId}` : "recorded in the action ledger"}
+            </small>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <Paper sx={{ p: 3 }} data-testid={`insight-${insight.id}`}>
-      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
-        <Chip
-          size="small"
-          label="Insight"
-          sx={{
-            bgcolor: palette.accent.faint,
-            color: palette.accent.main,
-            fontWeight: 600,
-            borderRadius: 1,
-          }}
-        />
-        <Chip
-          size="small"
-          variant="outlined"
-          label={confidenceLabel(insight.confidence)}
-          sx={{ color: palette.text.secondary, borderRadius: 1 }}
-        />
-        <Box sx={{ flexGrow: 1 }} />
-        <ViewSourceLink breadcrumb={insight.breadcrumb} testId={`insight-source-${insight.id}`} />
-      </Stack>
+    <div className="insight" data-testid={proposal ? `proposal-${proposal.id}` : `insight-${insight.id}`}>
+      <div className="ins-head">
+        <div className="ins-meta">
+          <span className={`pillar ${pillar.key}`}>{pillar.label}</span>
+          <span className={`conf ${conf.key}`}>
+            <span className="dot" />
+            {conf.label}
+          </span>
+        </div>
+        <span className="ins-ts">{timeAgo(insight.createdAt)}</span>
+      </div>
 
-      <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
-        {insight.observation}
-      </Typography>
-      <Typography variant="body2" sx={{ color: palette.text.secondary, mb: 2 }}>
-        {insight.rationale}
-      </Typography>
+      <div className={proposal ? "ins-body" : undefined}>
+        <div className="obs">
+          <div className="k">Noticed</div>
+          <p>{insight.observation}</p>
+          {src ? (
+            <span className="src">
+              <Icon name="arrow" size={12} stroke={2} />
+              {src}
+            </span>
+          ) : null}
+        </div>
 
-      <Stack direction="row" spacing={1}>
-        {insight.actionable && !insight.hasPendingProposal ? (
-          <Button
-            variant="contained"
-            size="small"
-            onClick={handleDraft}
-            disabled={busy !== null}
-            data-testid={`insight-draft-${insight.id}`}
-          >
-            {busy === "draft" ? "Drafting..." : "Draft a reply"}
-          </Button>
+        {proposal ? (
+          <div className="draft">
+            <div className="k">I'd {action?.toLowerCase().includes("schedule") ? "do this" : "send this"} in your voice</div>
+            <div
+              className={`editable${editing ? " editing" : ""}`}
+              contentEditable={editing}
+              suppressContentEditableWarning
+              onInput={(event) => {
+                setDraft(event.currentTarget.textContent ?? "");
+                setEdited(true);
+              }}
+            >
+              {proposal.draftSummary}
+            </div>
+          </div>
         ) : null}
-        <Button
-          variant="text"
-          size="small"
-          onClick={handleDismiss}
-          disabled={busy !== null}
-          sx={{ color: palette.text.tertiary }}
-          data-testid={`insight-dismiss-${insight.id}`}
-        >
-          {busy === "dismiss" ? "Dismissing..." : "Dismiss"}
-        </Button>
-      </Stack>
-    </Paper>
+      </div>
+
+      <div className="ins-foot">
+        {edited ? (
+          <span className="saved">
+            <Icon name="check" size={13} />
+            edit captured, teaches your brain
+          </span>
+        ) : (
+          <span className="why">Why: {insight.rationale}</span>
+        )}
+
+        {proposal ? (
+          <>
+            <button
+              className="btn btn-ghost"
+              disabled={busy}
+              data-testid={`proposal-reject-${proposal.id}`}
+              onClick={() => void decide("REJECT")}
+              type="button"
+            >
+              Reject
+            </button>
+            {editable ? (
+              <button
+                className="btn btn-secondary"
+                disabled={busy}
+                data-testid={`proposal-edit-${proposal.id}`}
+                onClick={() => setEditing((value) => !value)}
+                type="button"
+              >
+                <Icon name="edit" size={14} />
+                {editing ? "Done" : "Edit"}
+              </button>
+            ) : null}
+            <button
+              className="btn btn-primary"
+              disabled={busy}
+              data-testid={`proposal-approve-${proposal.id}`}
+              onClick={() => void decide(edited ? "EDIT" : "APPROVE")}
+              type="button"
+            >
+              {action}
+            </button>
+          </>
+        ) : (
+          <>
+            {insight.actionable && !insight.hasPendingProposal ? (
+              <button
+                className="btn btn-secondary"
+                disabled={busy}
+                data-testid={`insight-draft-${insight.id}`}
+                onClick={() => void runInsight(() => draftFromInsight({ id: insight.id }))}
+                type="button"
+              >
+                Draft a reply
+              </button>
+            ) : null}
+            <button
+              className="btn btn-ghost"
+              disabled={busy}
+              data-testid={`insight-dismiss-${insight.id}`}
+              onClick={() => void runInsight(() => dismissInsight({ id: insight.id }))}
+              type="button"
+            >
+              Dismiss
+            </button>
+          </>
+        )}
+      </div>
+    </div>
   );
 }

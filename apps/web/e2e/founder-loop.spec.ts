@@ -37,7 +37,7 @@ test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ 
   await page.goto("/login");
   await expect(page.getByRole("heading", { name: "ConnectAI" })).toBeVisible();
   await page.getByTestId("dev-owner-signin").click();
-  await expect(page).toHaveURL(`${WEB_BASE}/`);
+  await expect(page).toHaveURL(`${WEB_BASE}/dashboard`);
 
   // 2. The feed renders a stream (a read-only insight and/or a PENDING proposal).
   // The demo seed creates one Insight + one PENDING ProposedAction.
@@ -46,7 +46,7 @@ test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ 
   await expect(approveButtons.first()).toBeVisible();
 
   // 3. Ask a question -> a grounded, cited, freshness-stamped answer.
-  await page.getByRole("link", { name: "Ask" }).click();
+  await page.goto("/ask");
   await expect(page).toHaveURL(`${WEB_BASE}/ask`);
   await page.getByTestId("ask-input").fill("What do you know about the board prep?");
   await page.getByTestId("ask-submit").click();
@@ -65,8 +65,8 @@ test("the founder loop: login -> feed -> ask -> approve, no terminal", async ({ 
   await expect(page.getByTestId("answer-declined").last()).toBeVisible({ timeout: 30_000 });
 
   // 4. Approve the proposal with one tap -> success state + ledger confirmation.
-  await page.getByRole("link", { name: "Feed" }).click();
-  await expect(page).toHaveURL(`${WEB_BASE}/`);
+  await page.getByRole("link", { name: "Take-action feed" }).click();
+  await expect(page).toHaveURL(`${WEB_BASE}/dashboard`);
   const firstApprove = page.locator('[data-testid^="proposal-approve-"]').first();
   await expect(firstApprove).toBeVisible({ timeout: 15_000 });
   const proposalCard = page.locator('[data-testid^="proposal-"]').first();

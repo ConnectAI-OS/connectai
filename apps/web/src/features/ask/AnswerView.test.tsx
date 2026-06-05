@@ -71,7 +71,9 @@ describe("AnswerView", () => {
   });
 
   it.each([
-    ["no-grounding", /do not have anything connected/i],
+    // no-grounding WITH a connected source (freshness() lists one) shows the
+    // honest "could not find in your connected data" copy, NOT "nothing connected".
+    ["no-grounding", /connected data/i],
     ["coverage-limit", /outside the window/i],
     ["stale", /needs reconnecting/i],
     ["ambiguous", /narrow the question/i],
@@ -90,6 +92,41 @@ describe("AnswerView", () => {
     expect(screen.getByText(re)).toBeInTheDocument();
     // Freshness is stamped even on a decline.
     expect(screen.getByTestId("freshness-stamp")).toBeInTheDocument();
+  });
+
+  it("no-grounding decline does NOT say 'nothing connected' when a source is connected", () => {
+    const answer: QueryAnswer = {
+      answer: "I don't have anything connected about that yet.",
+      citations: [],
+      freshness: freshness(), // perSource has one READY GMAIL source
+      coverage,
+      declined: true,
+      reason: "no-grounding",
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    const el = screen.getByTestId("decline-no-grounding");
+    expect(el).toHaveTextContent(/connected data/i);
+    expect(el).not.toHaveTextContent(/nothing is connected/i);
+    expect(el).not.toHaveTextContent(/anything connected/i);
+  });
+
+  it("no-grounding decline prompts to connect when NO source is connected", () => {
+    const empty: QueryAnswer["freshness"] = {
+      label: "as of last sync (pending)",
+      pending: true,
+      asOfClock: "2026-06-02T00:00:00.000Z",
+      perSource: [],
+    };
+    const answer: QueryAnswer = {
+      answer: "I don't have anything connected about that yet.",
+      citations: [],
+      freshness: empty,
+      coverage,
+      declined: true,
+      reason: "no-grounding",
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("decline-no-grounding")).toHaveTextContent(/connect a source/i);
   });
 
   it("flags a contributing stale source inline (REQ-S2: never present stale as current)", () => {

@@ -149,6 +149,38 @@ export type ReadQuery =
       workspaceId: string;
       providerAccountId: string;
       window?: ReadWindow;
+    }
+  | {
+      // Issue trackers and code review systems. One issue, pull request, or equivalent work item
+      // maps to EpisodeKind.ISSUE_TRACKER_ITEM at the persistence boundary.
+      kind: "issue.item";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
+    }
+  | {
+      // CRM records such as deals, companies, contacts, or tenant-specific objects. Maps to
+      // EpisodeKind.CRM_RECORD at the persistence boundary.
+      kind: "crm.record";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
+    }
+  | {
+      // Payment and accounting units such as charges, invoices, subscriptions, payouts, or ledger
+      // entries. Maps to EpisodeKind.PAYMENT at the persistence boundary.
+      kind: "payment";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
+    }
+  | {
+      // Customer support tickets or conversations with ticket semantics. Maps to
+      // EpisodeKind.SUPPORT_TICKET at the persistence boundary.
+      kind: "support.ticket";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
     };
 
 // The read() return shape. Carries the in-window records AND the advanced cursor watermark so the

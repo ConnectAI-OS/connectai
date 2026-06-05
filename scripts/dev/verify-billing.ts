@@ -26,6 +26,9 @@ process.env["STRIPE_SECRET_KEY"] = "sk_test_verify";
 process.env["STRIPE_WEBHOOK_SECRET"] = "whsec_verify";
 process.env["STRIPE_PRICE_ID"] = "price_verify_200";
 process.env["WEB_ORIGIN"] = "http://localhost:5173";
+// This script verifies the live paywall (checkout -> webhook -> entitlement), so
+// it must run with billing ON even though the kill-switch defaults off.
+process.env["BILLING_ENABLED"] = "true";
 
 const API_PORT = 4999;
 const ROOT = join(import.meta.dirname, "..", "..");
