@@ -36,7 +36,8 @@ export type IconName =
   | "google"
   | "clock"
   | "search"
-  | "chevron";
+  | "chevron"
+  | "refresh";
 
 const PATHS: Record<IconName, JSX.Element> = {
   inbox: (
@@ -157,6 +158,14 @@ const PATHS: Record<IconName, JSX.Element> = {
     </>
   ),
   chevron: <path d="m9 18 6-6-6-6" />,
+  refresh: (
+    <>
+      <path d="M21 12a9 9 0 0 1-15.5 6.2L3 15" />
+      <path d="M3 20v-5h5" />
+      <path d="M3 12A9 9 0 0 1 18.5 5.8L21 9" />
+      <path d="M21 4v5h-5" />
+    </>
+  ),
 };
 
 type IconProps = {

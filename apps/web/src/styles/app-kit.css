@@ -187,18 +187,38 @@
 
 /* ---- Connections -------------------------------------------------------- */
 .conn-list { display: flex; flex-direction: column; gap: 11px; }
-.conn { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); display: flex; align-items: center; gap: 13px; padding: 14px 16px; }
-.conn .ic { width: 36px; height: 36px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; color: var(--fg-muted); flex: none; }
+.conn { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-xs); display: grid; grid-template-columns: 42px minmax(0, 1fr) auto auto; align-items: start; gap: 14px; padding: 16px; transition: border-color var(--dur-base) var(--ease), background var(--dur-base) var(--ease), box-shadow var(--dur-base) var(--ease); }
+.conn:hover { border-color: var(--line-strong); box-shadow: var(--shadow-sm); }
+.conn .ic { width: 42px; height: 42px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--line); display: grid; place-items: center; color: var(--fg-muted); flex: none; transition: color var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease), background var(--dur-base) var(--ease); }
+.conn:hover .ic { color: var(--fg); border-color: var(--line-strong); background: var(--panel-raised); }
+.conn-copy { min-width: 0; }
 .conn .nm { font-size: 14px; font-weight: 600; color: var(--fg); }
-.conn .sub { font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); margin-top: 2px; }
-.conn .st { margin-left: auto; display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; }
+.conn .desc { margin: 4px 0 0; color: var(--fg-muted); font-size: 13px; line-height: 1.45; max-width: 62ch; }
+.conn-meta { display: flex; flex-wrap: wrap; gap: 6px 12px; margin-top: 10px; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); }
+.conn-meta span { min-width: 0; }
+.conn .st { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: 0.04em; text-transform: uppercase; white-space: nowrap; padding-top: 4px; }
 .conn .st .dot { width: 7px; height: 7px; border-radius: 50%; }
+.conn-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-width: max-content; }
+.conn-sync { min-height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--panel); color: var(--fg-muted); font-size: 12px; font-weight: 700; line-height: 1; cursor: pointer; transition: transform 120ms var(--ease), color var(--dur-base) var(--ease), background var(--dur-base) var(--ease), border-color var(--dur-base) var(--ease), opacity var(--dur-base) var(--ease); }
+.conn-sync:hover:not(:disabled) { color: var(--fg); background: var(--panel-raised); border-color: var(--line-strong); }
+.conn-sync:active:not(:disabled) { transform: scale(0.97); }
+.conn-sync:disabled { cursor: not-allowed; opacity: 0.55; }
+.conn-sync.is-syncing svg { animation: kit-spin 0.8s linear infinite; }
+.conn-key { display: flex; gap: 8px; align-items: center; }
 .st.ok { color: var(--ok); }
 .st.ok .dot { background: var(--ok); }
 .st.warn { color: #a8780f; }
 .st.warn .dot { background: var(--warn); }
 .st.idle { color: var(--idle); }
 .st.idle .dot { background: var(--idle); }
+
+@media (max-width: 820px) {
+  .conn { grid-template-columns: 42px minmax(0, 1fr); }
+  .conn .st { grid-column: 2; padding-top: 0; }
+  .conn-actions { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; min-width: 0; }
+  .conn-key { flex-wrap: wrap; }
+  .conn-key input { max-width: 100%; }
+}
 
 /* ---- Onboarding --------------------------------------------------------- */
 .onb { min-height: 100vh; display: grid; place-items: center; padding: 40px 24px; background: radial-gradient(120% 80% at 50% -10%, color-mix(in srgb, var(--accent) 8%, var(--bg)), var(--bg)); }
@@ -657,9 +677,16 @@
   .past-chat-rail-head,
   .past-chat-rail,
   .past-chat-list button,
+  .conn,
+  .conn .ic,
+  .conn-sync,
   .app .sidebar {
     transition-duration: 1ms;
     animation-duration: 1ms;
+  }
+
+  .conn-sync.is-syncing svg {
+    animation: none;
   }
 }
 

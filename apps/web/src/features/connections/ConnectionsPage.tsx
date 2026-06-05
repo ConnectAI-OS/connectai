@@ -62,14 +62,63 @@ const PROVIDERS: ReadonlyArray<{
   label: string;
   icon: IconName;
   mechanism: "oauth" | "key";
+  description: string;
+  pendingRange: string;
 }> = [
-  { slug: "gmail", provider: "GMAIL", label: "Gmail", icon: "mail", mechanism: "oauth" },
-  { slug: "google-calendar", provider: "GOOGLE_CALENDAR", label: "Google Calendar", icon: "calendar", mechanism: "oauth" },
-  { slug: "granola", provider: "GRANOLA", label: "Granola", icon: "mic", mechanism: "key" },
-  { slug: "slack", provider: "SLACK", label: "Slack", icon: "slack", mechanism: "oauth" },
-  { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth" },
-    { slug: "calendly", provider: "CALENDLY", label: "Calendly", icon: "calendar", mechanism: "oauth" },
-
+  {
+    slug: "gmail",
+    provider: "GMAIL",
+    label: "Gmail",
+    icon: "mail",
+    mechanism: "oauth",
+    description: "Reads customer threads, founder replies, and follow-up context from email.",
+    pendingRange: "Data range appears after the first mailbox sync.",
+  },
+  {
+    slug: "google-calendar",
+    provider: "GOOGLE_CALENDAR",
+    label: "Google Calendar",
+    icon: "calendar",
+    mechanism: "oauth",
+    description: "Adds meeting timing, attendees, and schedule changes to company context.",
+    pendingRange: "Data range appears after the first calendar sync.",
+  },
+  {
+    slug: "granola",
+    provider: "GRANOLA",
+    label: "Granola",
+    icon: "mic",
+    mechanism: "key",
+    description: "Turns meeting notes into searchable decisions, objections, and next steps.",
+    pendingRange: "Data range appears after the first notes sync.",
+  },
+  {
+    slug: "slack",
+    provider: "SLACK",
+    label: "Slack",
+    icon: "slack",
+    mechanism: "oauth",
+    description: "Pulls channel decisions, blockers, and customer mentions into the brain.",
+    pendingRange: "Data range appears after the first workspace sync.",
+  },
+  {
+    slug: "notion",
+    provider: "NOTION",
+    label: "Notion",
+    icon: "file",
+    mechanism: "oauth",
+    description: "Brings docs, policies, and operating notes into durable company memory.",
+    pendingRange: "Data range appears after the first docs sync.",
+  },
+  {
+    slug: "calendly",
+    provider: "CALENDLY",
+    label: "Calendly",
+    icon: "calendar",
+    mechanism: "oauth",
+    description: "Tracks booking activity, scheduling changes, and customer meeting context.",
+    pendingRange: "Data range appears after the first booking sync.",
+  },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
@@ -97,6 +146,32 @@ function timeAgo(iso: string | null): string {
   return hrs < 24 ? `synced ${hrs} hr ago` : `synced ${Math.round(hrs / 24)} d ago`;
 }
 
+function formatDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function reconnectCopy(row: ConnectionRow | undefined): string {
+  const date = formatDate(row?.lastSyncedAt ?? null);
+  if (row?.status === "READY" && date) return `Reconnected ${date}`;
+  if (row?.status === "ACTION_REQUIRED" && date) return `Reconnect needed since ${date}`;
+  if (row?.status === "PENDING") return "Reconnection in progress";
+  return "Reconnect after authorization";
+}
+
+function dataRangeCopy(row: ConnectionRow | undefined, pendingRange: string): string {
+  const date = formatDate(row?.lastSyncedAt ?? null);
+  if (row?.status === "READY" && date) return `Data range: earliest record pending to ${date}`;
+  if (row?.status === "ACTION_REQUIRED" && date) return `Data range: earliest record pending to ${date}`;
+  return pendingRange;
+}
+
 function statusView(row: ConnectionRow | undefined): { cls: "ok" | "warn" | "idle"; label: string; sub: string } {
   const status: Status = row?.status ?? "NOT_CONNECTED";
   switch (status) {
@@ -119,7 +194,7 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
 
   if (!open) {
     return (
-      <button className="btn btn-secondary" style={{ marginLeft: 12 }} onClick={() => setOpen(true)} type="button">
+      <button className="btn btn-secondary" onClick={() => setOpen(true)} type="button">
         Connect
       </button>
     );
@@ -146,7 +221,7 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   };
 
   return (
-    <div style={{ marginLeft: 12, display: "flex", gap: 8, alignItems: "center" }}>
+    <div className="conn-key">
       <input
         type="password"
         placeholder="grn_..."
@@ -182,6 +257,7 @@ export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
   const [outcome, setOutcome] = useState<OauthOutcome | null>(null);
   const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
+  const [syncingProvider, setSyncingProvider] = useState<Provider | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -212,6 +288,14 @@ export default function ConnectionsPage() {
     } finally {
       setBusyProvider(null);
     }
+  }
+
+  function syncNow(provider: Provider) {
+    setSyncingProvider(provider);
+    reload();
+    window.setTimeout(() => {
+      setSyncingProvider((current) => (current === provider ? null : current));
+    }, 450);
   }
 
   return (
@@ -254,56 +338,72 @@ export default function ConnectionsPage() {
           const view = statusView(row);
           const status = row?.status ?? "NOT_CONNECTED";
           const disconnectable = p.provider === "GMAIL" || p.provider === "GOOGLE_CALENDAR";
+          const syncing = syncingProvider === p.provider;
           return (
             <div className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
               <div className="ic">
                 <Icon name={p.icon} size={18} stroke={1.8} />
               </div>
-              <div>
+              <div className="conn-copy">
                 <div className="nm">{p.label}</div>
-                <div className="sub">{loading ? "checking status" : view.sub}</div>
+                <p className="desc">{p.description}</p>
+                <div className="conn-meta">
+                  <span>{loading ? "Checking status" : view.sub}</span>
+                  <span>{reconnectCopy(row)}</span>
+                  <span>{dataRangeCopy(row, p.pendingRange)}</span>
+                </div>
               </div>
               <span className={`st ${view.cls}`}>
                 <span className="dot" />
                 {view.label}
               </span>
 
-              {status === "ACTION_REQUIRED" ? (
+              <div className="conn-actions">
                 <button
-                  className="btn btn-secondary"
-                  style={{ marginLeft: 12 }}
-                  data-testid={`connect-${p.slug}`}
-                  onClick={() => window.location.assign(authorizeUrl(p.slug))}
+                  className={`conn-sync${syncing ? " is-syncing" : ""}`}
+                  data-testid={`sync-${p.slug}`}
+                  disabled={loading || syncing}
+                  onClick={() => syncNow(p.provider)}
                   type="button"
                 >
-                  Reconnect
+                  <Icon name="refresh" size={16} stroke={1.9} />
+                  Sync now
                 </button>
-              ) : status === "NOT_CONNECTED" ? (
-                p.mechanism === "key" ? (
-                  <GranolaConnect onConnected={reload} />
-                ) : (
+
+                {status === "ACTION_REQUIRED" ? (
                   <button
                     className="btn btn-secondary"
-                    style={{ marginLeft: 12 }}
                     data-testid={`connect-${p.slug}`}
                     onClick={() => window.location.assign(authorizeUrl(p.slug))}
                     type="button"
                   >
-                    Connect
+                    Reconnect
                   </button>
-                )
-              ) : status === "READY" && disconnectable ? (
-                <button
-                  className="btn btn-ghost"
-                  style={{ marginLeft: 12 }}
-                  disabled={busyProvider === p.provider}
-                  data-testid={`disconnect-${p.slug}`}
-                  onClick={() => void disconnect(p.provider as "GMAIL" | "GOOGLE_CALENDAR")}
-                  type="button"
-                >
-                  Disconnect
-                </button>
-              ) : null}
+                ) : status === "NOT_CONNECTED" ? (
+                  p.mechanism === "key" ? (
+                    <GranolaConnect onConnected={reload} />
+                  ) : (
+                    <button
+                      className="btn btn-secondary"
+                      data-testid={`connect-${p.slug}`}
+                      onClick={() => window.location.assign(authorizeUrl(p.slug))}
+                      type="button"
+                    >
+                      Connect
+                    </button>
+                  )
+                ) : status === "READY" && disconnectable ? (
+                  <button
+                    className="btn btn-ghost"
+                    disabled={busyProvider === p.provider}
+                    data-testid={`disconnect-${p.slug}`}
+                    onClick={() => void disconnect(p.provider as "GMAIL" | "GOOGLE_CALENDAR")}
+                    type="button"
+                  >
+                    Disconnect
+                  </button>
+                ) : null}
+              </div>
             </div>
           );
         })}
