@@ -45,6 +45,7 @@ import {
   runWithWorkspace,
 } from "@connectai/database";
 import { stripEmails } from "../ingest/gmail-synthesize.js";
+import { categoryFromKey } from "../../brain/procedure-category.js";
 
 export type PolicyDecision = "CONFIRM" | "EDIT" | "REJECT";
 
@@ -221,6 +222,10 @@ export async function decidePolicy(
             procedureKey: draft.procedureKey,
             title: draft.title,
             statement: editedStatement,
+            // B3: stamp the category on this new post-B3 row (derived from the
+            // carried-forward procedureKey) so storage stays consistent with the
+            // ingest write-path, not reliant on the read-path fallback.
+            category: categoryFromKey(draft.procedureKey),
             status: BrainStatus.APPROVED,
             isCurrent: true,
             validFrom: draft.validFrom,

@@ -142,6 +142,26 @@ enum LearningDecision {
   REJECTED
 }
 
+// B1 (additive): the business pillar an Insight belongs to, set deterministically
+// by the detector at synthesis time (the detector is the authority on what kind
+// of signal it is). Nullable on the model so pre-B1 rows and any future
+// unclassified detector degrade to the FE keyword heuristic.
+enum InsightPillar {
+  SALES
+  OPS
+  FINANCE
+  MARKETING
+}
+
+// B3 (additive): the knowledge-bank category a ProceduralRecord belongs to,
+// first-class instead of the FE's procedureKey-prefix convention. Nullable so
+// pre-B3 rows degrade to the prefix split.
+enum ProcedureCategory {
+  VOICE
+  POLICY
+  PLAYBOOK
+}
+
 // External OAuth provider the OAuth-side identity binds to (F4). A single Google OAuth client
 // covers both GMAIL and GOOGLE_CALENDAR (one consent, two scopes); the enum is per-provider so
 // the ProviderConnection unique key (workspaceId, provider) stays granular. Outlook / Meta /
@@ -642,6 +662,9 @@ model ProceduralRecord {
   procedureKey String
   title        String
   statement    String
+  // B3 (additive, nullable): the knowledge-bank category, derived from the
+  // procedureKey prefix at creation. Nullable so pre-B3 rows degrade gracefully.
+  category     ProcedureCategory?
   isCurrent    Boolean     @default(true)
   status       BrainStatus @default(APPROVED)
   validFrom    DateTime
@@ -698,6 +721,9 @@ model Insight {
   rationale         String
   confidence        Float
   insightType       String
+  // B1 (additive, nullable): the business pillar, set by the detector at
+  // synthesis. Nullable so pre-B1 rows degrade to the FE keyword heuristic.
+  pillar            InsightPillar?
   relatedEntityId   String?
   citationSummaryId String?
   // M4 (additive, nullable): the deterministic idempotency anchor for the scheduled

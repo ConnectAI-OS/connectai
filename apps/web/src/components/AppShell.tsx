@@ -88,6 +88,9 @@ export default function AppShell() {
   }, [pathname]);
   const openInsightCount = insights.data?.insights.length ?? 0;
   const linkedCount = freshness.connections.filter((c) => c.status !== "NOT_CONNECTED").length;
+  // B2: total episodes ingested across sources ("threads scanned"), summed from
+  // the per-connection counts the freshness hook already carries.
+  const threadsScanned = freshness.connections.reduce((sum, c) => sum + (c.episodeCount ?? 0), 0);
   const counts: NavCounts = {
     dashboard: openInsightCount > 0 ? openInsightCount : null,
     connections: linkedCount > 0 ? linkedCount : null,
@@ -158,6 +161,11 @@ export default function AppShell() {
             {title.s ? <div className="sub">{title.s}</div> : null}
           </div>
           <div className="right">
+            {threadsScanned > 0 ? (
+              <span className="mono scanned" data-testid="topbar-threads-scanned">
+                {threadsScanned.toLocaleString()} scanned
+              </span>
+            ) : null}
             <SensingPill freshness={freshness} />
             <button className="btn btn-ghost" onClick={handleSignOut} type="button">
               Sign out

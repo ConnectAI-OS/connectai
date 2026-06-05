@@ -60,6 +60,7 @@
 .topbar h1 { margin: 0; font-family: var(--font-sans); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg-strong); }
 .topbar .sub { font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle); }
 .topbar .right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.scanned { font-size: 10.5px; color: var(--fg-subtle); letter-spacing: 0.02em; }
 .sensing { display: flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-muted); padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--panel); }
 .sensing .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent-ring); animation: kit-pulse 2.4s var(--ease) infinite; }
 @keyframes kit-pulse { 0% { box-shadow: 0 0 0 0 var(--accent-ring); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }

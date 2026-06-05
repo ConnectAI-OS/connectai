@@ -513,6 +513,10 @@ export const ConnectionItemSchema = z.object({
   //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect.
   // Derived server-side from status + lastSyncedAt; the UI never recomputes it.
   freshness: z.enum(["fresh", "pending", "stale"]),
+  // B2: episodes ingested ("threads scanned") for this source, derived by
+  // counting the brain Episode units under this connection. A non-PII count of
+  // synthesized units, never raw content. 0 when nothing has been ingested.
+  episodeCount: z.number().int().nonnegative(),
 });
 
 export const ConnectionsDataSchema = registry.register(
@@ -704,6 +708,9 @@ export const InsightItemSchema = z.object({
   observation: z.string(),
   rationale: z.string(),
   confidence: z.number(),
+  // B1: the business pillar set by the detector at synthesis. Null for pre-B1
+  // rows (the FE then falls back to a keyword heuristic).
+  pillar: z.enum(["SALES", "OPS", "FINANCE", "MARKETING"]).nullable(),
   // The re-fetch handle: { provider, externalId, permalink }. Allowed durable.
   breadcrumb: z.unknown(),
   relatedEntityId: z.string().nullable(),
@@ -1087,6 +1094,9 @@ export const PolicyItemSchema = z.object({
   // DERIVED title + statement (no raw body / subject / name / address).
   title: z.string(),
   statement: z.string(),
+  // B3: the knowledge-bank category (first-class; derived from the key for
+  // pre-B3 rows so it is always present).
+  category: z.enum(["VOICE", "POLICY", "PLAYBOOK"]),
   // PROPOSED (a derived draft needing owner confirmation, SR-5) | APPROVED (the
   // owner-confirmed authoritative current version) | REJECTED.
   status: z.enum(["PROPOSED", "APPROVED", "REJECTED"]),

@@ -135,7 +135,7 @@ describe("M4 insight pass (integration)", () => {
     const insights = await runWithWorkspace(workspaceId, () =>
       prisma.insight.findMany({
         where: { workspaceId },
-        select: { insightType: true, observation: true, proposedAction: { select: { id: true } } },
+        select: { insightType: true, observation: true, pillar: true, proposedAction: { select: { id: true } } },
         orderBy: { insightType: "asc" },
       }),
     );
@@ -144,6 +144,10 @@ describe("M4 insight pass (integration)", () => {
     for (const ins of insights) {
       expect(ins.proposedAction).toBeNull();
     }
+    // B1: each card carries its detector's business pillar.
+    const pillarByType = Object.fromEntries(insights.map((i) => [i.insightType, i.pillar]));
+    expect(pillarByType["unanswered_email"]).toBe("SALES");
+    expect(pillarByType["quiet_thread"]).toBe("OPS");
   });
 
   it("is idempotent: a re-run on the unchanged brain adds ZERO new rows", async () => {

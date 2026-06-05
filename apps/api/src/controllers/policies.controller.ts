@@ -13,6 +13,7 @@
 // No em dashes (CLAUDE.md).
 
 import { BrainStatus, type PrismaClient, type Prisma } from "@connectai/database";
+import { categoryFromKey } from "../application/brain/procedure-category.js";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { appErr } from "../transport/result.js";
 import {
@@ -47,6 +48,7 @@ export function createPoliciesController(prisma: PrismaClient) {
           procedureKey: true,
           title: true,
           statement: true,
+          category: true,
           status: true,
           isCurrent: true,
           validFrom: true,
@@ -63,6 +65,9 @@ export function createPoliciesController(prisma: PrismaClient) {
             procedureKey: r.procedureKey,
             title: r.title,
             statement: r.statement,
+            // B3: the first-class category; derive from the key for pre-B3 rows
+            // (no backfill needed) so the FE can group without parsing prefixes.
+            category: r.category ?? categoryFromKey(r.procedureKey),
             status: r.status,
             isCurrent: r.isCurrent,
             validFrom: r.validFrom ? r.validFrom.toISOString() : null,

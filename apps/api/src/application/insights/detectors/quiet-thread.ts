@@ -27,6 +27,8 @@ export interface QuietThreadDetector extends InsightDetector {
 
 export const quietThreadDetector: QuietThreadDetector = {
   insightType: QUIET_THREAD_INSIGHT_TYPE,
+  // B1: a thread that went quiet is an operational follow-up signal -> Ops.
+  pillar: "OPS",
 
   async detect(
     ctx: DetectorContext & { suppressExternalIds?: ReadonlySet<string> },

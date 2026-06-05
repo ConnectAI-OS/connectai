@@ -294,13 +294,18 @@
                     "pending",
                     "stale"
                   ]
+                },
+                "episodeCount": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               },
               "required": [
                 "provider",
                 "status",
                 "lastSyncedAt",
-                "freshness"
+                "freshness",
+                "episodeCount"
               ]
             }
           }
@@ -398,6 +403,19 @@
                 "confidence": {
                   "type": "number"
                 },
+                "pillar": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "SALES",
+                    "OPS",
+                    "FINANCE",
+                    "MARKETING",
+                    null
+                  ]
+                },
                 "breadcrumb": {},
                 "relatedEntityId": {
                   "type": [
@@ -427,6 +445,7 @@
                 "observation",
                 "rationale",
                 "confidence",
+                "pillar",
                 "relatedEntityId",
                 "createdAt",
                 "dismissedAt",
@@ -759,6 +778,14 @@
                 "statement": {
                   "type": "string"
                 },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "VOICE",
+                    "POLICY",
+                    "PLAYBOOK"
+                  ]
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -786,6 +813,7 @@
                 "procedureKey",
                 "title",
                 "statement",
+                "category",
                 "status",
                 "isCurrent",
                 "validFrom",

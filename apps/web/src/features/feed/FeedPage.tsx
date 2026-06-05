@@ -30,6 +30,7 @@ function syntheticInsight(proposal: Proposal): Insight {
     observation: "A drafted action is ready for your approval.",
     rationale: "Surfaced from a connected source.",
     confidence: 0.8,
+    pillar: null,
     relatedEntityId: null,
     createdAt: proposal.createdAt,
     dismissedAt: null,
