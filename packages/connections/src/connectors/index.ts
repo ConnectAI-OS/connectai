@@ -66,6 +66,28 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export {
+  Microsoft365Connector,
+  MICROSOFT_365_CONNECTOR_SCOPES,
+} from "./microsoft-365-connector.js";
+export type {
+  Microsoft365Client,
+  Microsoft365ConnectorDeps,
+  Microsoft365Record,
+  Microsoft365Synthesize,
+} from "./microsoft-365-connector.js";
+
+export {
+  DiscordConnector,
+  DISCORD_CONNECTOR_SCOPES,
+} from "./discord-connector.js";
+export type {
+  DiscordClient,
+  DiscordConnectorDeps,
+  DiscordSynthesize,
+  DiscordThread,
+} from "./discord-connector.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,
