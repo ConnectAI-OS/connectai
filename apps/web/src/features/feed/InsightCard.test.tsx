@@ -344,23 +344,51 @@ describe("InsightCard source axis + privacy", () => {
 describe("InsightCard under StrictMode (alive-ref regression)", () => {
   // The live founder-loop caught an approve that never reached its "sent" state:
   // under StrictMode the alive ref's setup->cleanup->setup left it stuck false,
-  // so decide() returned early before setState("sent"). Render in StrictMode (the
-  // app's real wrapper) so a regression of the cleanup-only ref fails here, not
-  // only in the e2e.
-  it("after approve, the card reaches its sent state and shows the result", async () => {
-    const user = userEvent.setup();
-    render(
+  // so decide() returned early before any post-await setState. ALL three post-await
+  // branches sit behind the same `if (!alive.current) return` guard, so each is
+  // exercised in real StrictMode (the app's actual wrapper) here, not only the e2e.
+  function renderStrict(props: { onChanged?: () => void; onError?: (m: string) => void } = {}) {
+    return render(
       <StrictMode>
         <ThemeProvider theme={theme}>
           <MemoryRouter>
-            <InsightCard insight={insight()} proposal={emailProposal} onChanged={vi.fn()} onError={vi.fn()} />
+            <InsightCard
+              insight={insight()}
+              proposal={emailProposal}
+              onChanged={props.onChanged ?? vi.fn()}
+              onError={props.onError ?? vi.fn()}
+            />
           </MemoryRouter>
         </ThemeProvider>
       </StrictMode>,
     );
+  }
+
+  it("after approve, the card reaches its sent state and shows the result", async () => {
+    const user = userEvent.setup();
+    renderStrict();
     await user.click(screen.getByTestId("proposal-approve-p_email"));
     // The "sent" transition (the post-await setState the stuck ref would swallow).
     expect(await screen.findByTestId("proposal-result-p_email")).toBeInTheDocument();
     expect(screen.getByTestId("proposal-ledger-p_email")).toBeInTheDocument();
+  });
+
+  it("after reject, the card transitions to its gone state", async () => {
+    const user = userEvent.setup();
+    renderStrict();
+    await user.click(screen.getByTestId("proposal-reject-p_email"));
+    // setState("rejected") collapses the card to the empty "gone" node; with the
+    // stuck ref the buttons would remain because the post-await setState is swallowed.
+    await waitFor(() => expect(screen.queryByTestId("proposal-reject-p_email")).toBeNull());
+  });
+
+  it("on a failed decision, onError still fires", async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    decideProposal.mockReset().mockRejectedValue(new Error("network down"));
+    renderStrict({ onError });
+    await user.click(screen.getByTestId("proposal-approve-p_email"));
+    // The catch arm is behind the same guard; the stuck ref would swallow onError.
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
   });
 });
