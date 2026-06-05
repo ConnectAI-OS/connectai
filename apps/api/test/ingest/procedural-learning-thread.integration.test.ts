@@ -365,6 +365,267 @@ describe("M10 procedural learning thread (AC-5 + AC-7, integration)", () => {
     expect(all.length).toBeGreaterThanOrEqual(2);
   });
 
+  it("B5 REVERT: undoes a confirmed learning and restores the prior APPROVED version", async () => {
+    // Construct a two-version state directly: v1 APPROVED (closed prior), v2
+    // APPROVED+current superseding v1.
+    const revertKey = "policy.revert_demo";
+    const now = new Date("2026-05-30T10:00:00Z");
+    const v1 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: revertKey,
+        title: "Turnaround",
+        statement: "Turnaround is two business days.",
+        status: "APPROVED",
+        isCurrent: false,
+        validFrom: new Date("2026-05-01T00:00:00Z"),
+        validTo: now,
+        supersededAt: now,
+        breadcrumb: { provider: "gmail", externalId: "t-revert", permalink: "https://m/x" },
+      },
+    });
+    const v2 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: revertKey,
+        title: "Turnaround",
+        statement: "Turnaround is one business day.",
+        status: "APPROVED",
+        isCurrent: true,
+        validFrom: now,
+        supersedesId: v1.id,
+        breadcrumb: { provider: "gmail", externalId: "t-revert", permalink: "https://m/x" },
+      },
+    });
+
+    const reverted = await decidePolicy(prisma, { procedureId: v2.id, decision: "REVERT", workspaceId });
+    expect(reverted.ok).toBe(true);
+    if (!reverted.ok) return;
+    expect(reverted.data.status).toBe("REVERTED");
+    expect(reverted.data.currentId).toBe(v1.id);
+
+    // Exactly one current row for the key, and it is the restored v1.
+    const current = await prisma.proceduralRecord.findMany({
+      where: { workspaceId, procedureKey: revertKey, isCurrent: true },
+    });
+    expect(current).toHaveLength(1);
+    expect(current[0]?.id).toBe(v1.id);
+    expect(current[0]?.statement).toContain("two business days");
+
+    // A second REVERT of the (now non-current) v2 is rejected (not current/approved-current).
+    const again = await decidePolicy(prisma, { procedureId: v2.id, decision: "REVERT", workspaceId });
+    expect(again.ok).toBe(false);
+  });
+
+  it("B5 REVERT (first confirmation): no APPROVED predecessor REMOVES the learning (currentId null)", async () => {
+    // A first confirmation: a single APPROVED current row with NO supersedesId.
+    // Reverting it cannot fall back to a prior version, so the learning is removed
+    // outright: no current row remains and currentId is null.
+    const firstKey = "policy.first_confirmation_demo";
+    const v1 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: firstKey,
+        title: "Greeting",
+        statement: "Greet customers by first name.",
+        status: "APPROVED",
+        isCurrent: true,
+        validFrom: new Date("2026-05-01T00:00:00Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-first", permalink: "https://m/x" },
+      },
+    });
+
+    const reverted = await decidePolicy(prisma, { procedureId: v1.id, decision: "REVERT", workspaceId });
+    expect(reverted.ok).toBe(true);
+    if (!reverted.ok) return;
+    expect(reverted.data.status).toBe("REVERTED");
+    // No prior version to restore: currentId is null (the learning is removed).
+    expect(reverted.data.currentId).toBeNull();
+
+    // NO current row remains for the key (the learning is gone).
+    const current = await prisma.proceduralRecord.findMany({
+      where: { workspaceId, procedureKey: firstKey, isCurrent: true },
+    });
+    expect(current).toHaveLength(0);
+
+    // The reverted row is closed and its (absent) supersession link stays null.
+    const closed = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: v1.id } });
+    expect(closed.isCurrent).toBe(false);
+    expect(closed.validTo).not.toBeNull();
+    expect(closed.supersedesId).toBeNull();
+  });
+
+  it("B5 REVERT (non-APPROVED predecessor): a set supersedesId pointing at a non-APPROVED prior is NOT restored", async () => {
+    // The third revert arm: supersedesId IS set, but the predecessor is non-APPROVED
+    // (a closed PROPOSED draft, never confirmed). The `status: APPROVED` filter on the
+    // predecessor lookup must reject it, so the learning is removed (currentId null),
+    // NOT reactivated. This pins that filter against an accidental drop in refactors.
+    const npKey = "policy.nonapproved_predecessor_demo";
+    const p = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: npKey,
+        title: "Draft predecessor",
+        statement: "An earlier unconfirmed draft.",
+        status: "PROPOSED",
+        isCurrent: false,
+        validFrom: new Date("2026-05-01T00:00:00Z"),
+        validTo: new Date("2026-05-10T00:00:00Z"),
+        supersededAt: new Date("2026-05-10T00:00:00Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-np1", permalink: "https://m/x" },
+      },
+    });
+    const r = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: npKey,
+        title: "Confirmed current",
+        statement: "The confirmed wording.",
+        status: "APPROVED",
+        isCurrent: true,
+        validFrom: new Date("2026-05-10T00:00:00Z"),
+        supersedesId: p.id,
+        breadcrumb: { provider: "gmail", externalId: "t-np2", permalink: "https://m/x" },
+      },
+    });
+
+    const reverted = await decidePolicy(prisma, { procedureId: r.id, decision: "REVERT", workspaceId });
+    expect(reverted.ok).toBe(true);
+    if (!reverted.ok) return;
+    expect(reverted.data.status).toBe("REVERTED");
+    // The PROPOSED predecessor is NOT restored: the learning is removed (currentId null).
+    expect(reverted.data.currentId).toBeNull();
+    const current = await prisma.proceduralRecord.findMany({
+      where: { workspaceId, procedureKey: npKey, isCurrent: true },
+    });
+    expect(current).toHaveLength(0);
+    // The PROPOSED predecessor stays closed (never reactivated).
+    const stillP = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: p.id } });
+    expect(stillP.isCurrent).toBe(false);
+    expect(stillP.status).toBe("PROPOSED");
+  });
+
+  it("B5 REVERT (non-APPROVED guard): reverting a PROPOSED current row is rejected (409 NOT_DECIDABLE)", async () => {
+    const propKey = "policy.proposed_revert_demo";
+    const draft = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: propKey,
+        title: "Draft policy",
+        statement: "An unconfirmed derived draft.",
+        status: "PROPOSED",
+        isCurrent: true,
+        validFrom: new Date("2026-05-02T00:00:00Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-prop", permalink: "https://m/x" },
+      },
+    });
+    const denied = await decidePolicy(prisma, { procedureId: draft.id, decision: "REVERT", workspaceId });
+    expect(denied.ok).toBe(false);
+    if (denied.ok) return;
+    expect(denied.error.code).toBe("POLICY_NOT_DECIDABLE");
+    expect(denied.error.statusHint).toBe(409);
+    // The draft is untouched (still PROPOSED + current).
+    const still = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: draft.id } });
+    expect(still.status).toBe("PROPOSED");
+    expect(still.isCurrent).toBe(true);
+  });
+
+  it("B5 REVERT (cross-tenant): a workspace cannot REVERT another workspace's learning (404)", async () => {
+    const sharedKey = "policy.cross_tenant_revert_demo";
+    const bRow = await runWithWorkspace(otherWorkspaceId, () =>
+      prisma.proceduralRecord.create({
+        data: {
+          workspaceId: otherWorkspaceId,
+          procedureKey: sharedKey,
+          title: "B's policy",
+          statement: "Workspace B confirmed wording.",
+          status: "APPROVED",
+          isCurrent: true,
+          validFrom: new Date("2026-05-03T00:00:00Z"),
+          breadcrumb: { provider: "gmail", externalId: "t-bx", permalink: "https://m/x" },
+        },
+      }),
+    );
+    // Workspace A tries to REVERT B's learning: denied (not found in A's scope).
+    const denied = await decidePolicy(prisma, { procedureId: bRow.id, decision: "REVERT", workspaceId });
+    expect(denied.ok).toBe(false);
+    if (denied.ok) return;
+    expect(denied.error.code).toBe("POLICY_NOT_FOUND");
+    expect(denied.error.statusHint).toBe(404);
+    // B's learning is untouched (still APPROVED + current).
+    const still = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: bRow.id } });
+    expect(still.status).toBe("APPROVED");
+    expect(still.isCurrent).toBe(true);
+  });
+
+  it("B5 REVERT (regression): after revert, a genuine re-derivation re-supersedes without a unique collision", async () => {
+    // Reproduces the data-integrity bug: REVERT closes v2 but used to leave
+    // v2.supersedesId = v1.id. Because supersedesId is @unique, the NEXT ingest's
+    // insert(... supersedesId: v1.id) (carry-forward over the restored v1) collided
+    // with v2, permanently breaking re-derivation for the key. The fix nulls
+    // v2.supersedesId on revert so v1.id is free again.
+    const escTitle = "Escalation policy";
+    const escKey = deriveProcedureKey(escTitle, "gmail");
+    const v1 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: escKey,
+        title: escTitle,
+        statement: "Escalate to a manager after two replies.",
+        status: "APPROVED",
+        isCurrent: false,
+        validFrom: new Date("2026-05-01T00:00:00Z"),
+        validTo: new Date("2026-05-15T00:00:00Z"),
+        supersededAt: new Date("2026-05-15T00:00:00Z"),
+        breadcrumb: { provider: "gmail", externalId: "t-esc1", permalink: "https://m/x" },
+      },
+    });
+    const v2 = await prisma.proceduralRecord.create({
+      data: {
+        workspaceId,
+        procedureKey: escKey,
+        title: escTitle,
+        statement: "Escalate to a manager after one reply.",
+        status: "APPROVED",
+        isCurrent: true,
+        validFrom: new Date("2026-05-15T00:00:00Z"),
+        supersedesId: v1.id,
+        breadcrumb: { provider: "gmail", externalId: "t-esc2", permalink: "https://m/x" },
+      },
+    });
+
+    // Revert v2 -> restores v1 as current, and (the fix) frees v1.id by nulling v2.supersedesId.
+    const reverted = await decidePolicy(prisma, { procedureId: v2.id, decision: "REVERT", workspaceId });
+    expect(reverted.ok).toBe(true);
+    if (!reverted.ok) return;
+    expect(reverted.data.currentId).toBe(v1.id);
+    const closedV2 = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: v2.id } });
+    expect(closedV2.supersedesId).toBeNull(); // the link is released
+
+    // A genuine re-derivation on the SAME key now supersedes the restored v1. With
+    // the bug this insert collided on supersedesId=v1.id and the ingest threw.
+    const result = await ingest(
+      workspaceId,
+      connectionId,
+      fixture(
+        "esc-thread-3",
+        "Our escalation policy now requires that we always escalate immediately, with no replies first.",
+        new Date("2026-05-25T10:00:00Z"),
+      ),
+      { title: escTitle, statement: "Escalate immediately, no replies." },
+    );
+    expect(result.ok).toBe(true);
+
+    // Exactly one current row for the key, and v1 has been re-superseded (closed).
+    const current = await prisma.proceduralRecord.findMany({
+      where: { workspaceId, procedureKey: escKey, isCurrent: true },
+    });
+    expect(current).toHaveLength(1);
+    expect(current[0]?.supersedesId).toBe(v1.id); // the new draft now owns v1.id
+    const reClosedV1 = await prisma.proceduralRecord.findFirstOrThrow({ where: { id: v1.id } });
+    expect(reClosedV1.isCurrent).toBe(false);
+  });
+
   it("PRIVACY: 0 forbidden durable fields in any ProceduralRecord written", async () => {
     await expect(
       assertNoForbiddenDurableFields({

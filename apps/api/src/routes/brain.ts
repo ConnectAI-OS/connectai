@@ -9,6 +9,7 @@ import {
   GetBrainEntitiesSchema,
   GetBrainEntitySchema,
   GetBrainSummariesSchema,
+  GetBrainSuggestionsSchema,
 } from "../openapi/registry.js";
 import { createBrainController } from "../controllers/brain.controller.js";
 
@@ -42,6 +43,15 @@ export function createBrainRoutes(prisma: PrismaClient): ControllerDefinition {
         tags: ["brain"],
         schema: GetBrainSummariesSchema,
         handler: handlers.listSummaries,
+        options: { authRequired: true },
+      }),
+      defineRoute({
+        method: "GET",
+        path: "/suggestions",
+        summary: "Suggested questions for the Query surface, derived from the brain",
+        tags: ["brain"],
+        schema: GetBrainSuggestionsSchema,
+        handler: handlers.suggestedQuestions,
         options: { authRequired: true },
       }),
     ],

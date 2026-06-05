@@ -24,6 +24,7 @@ import {
   answerQuestion,
   decidePolicy,
   listBrainEntities,
+  listBrainSuggestions,
   listPolicies,
 } from "@/services/generated/api-client";
 import type { Policies, QueryAnswer } from "@/services/generated/api-types";
@@ -32,7 +33,7 @@ import { declineText, hasConnectedSources } from "@/lib/declineText";
 type PolicyRow = Policies["policies"][number];
 // A knowledge-bank row. PROPOSED procedural records carry their id so the
 // owner can approve/edit/reject the learning inline (C2); entities have none.
-type Item = { txt: string; meta: string; policyId?: string; proposed?: boolean };
+type Item = { txt: string; meta: string; policyId?: string; proposed?: boolean; approved?: boolean };
 
 function policyItem(p: PolicyRow): Item {
   return {
@@ -40,7 +41,39 @@ function policyItem(p: PolicyRow): Item {
     meta: p.status === "APPROVED" ? `approved${p.validFrom ? ` ${p.validFrom.slice(0, 10)}` : ""}` : "proposed",
     policyId: p.id,
     proposed: p.status === "PROPOSED",
+    approved: p.status === "APPROVED",
   };
+}
+
+// B5: the one-tap revert on a CONFIRMED (APPROVED) learning, wired to
+// decidePolicy(REVERT) over the same path the agent uses (M9). Restores the prior
+// version if one exists. The kit's hover-revealed `.revert` affordance.
+function RevertAction({ item, onChanged, onError }: { item: Item; onChanged: () => void; onError: (m: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  async function revert() {
+    if (!item.policyId) return;
+    setBusy(true);
+    try {
+      await decidePolicy({ id: item.policyId }, { decision: "REVERT" });
+      onChanged();
+    } catch (err) {
+      onError(err instanceof ApiError ? err.message : "Could not revert that learning. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <button
+      className="revert"
+      disabled={busy}
+      data-testid={`learning-revert-${item.policyId}`}
+      onClick={() => void revert()}
+      type="button"
+      title="Undo this learning"
+    >
+      revert
+    </button>
+  );
 }
 
 // The inline Approve / Edit / Reject controls for a PROPOSED learning change,
@@ -159,7 +192,12 @@ function KnowledgeBank() {
   const voice = policyRows.filter((p) => p.category === "VOICE").map(policyItem);
   const playbooks = policyRows.filter((p) => p.category === "PLAYBOOK").map(policyItem);
   const rules = policyRows.filter((p) => p.category === "POLICY").map(policyItem);
-  const entityItems: Item[] = (entities.data?.entities ?? []).map((e) => ({ txt: e.label, meta: e.kind }));
+  // B4: show the derived descriptor (top fact statement) as the entity text, the
+  // kind as the meta; fall back to the opaque label when the entity has no fact.
+  const entityItems: Item[] = (entities.data?.entities ?? []).map((e) => ({
+    txt: e.descriptor ?? e.label,
+    meta: e.kind,
+  }));
   const pending = policyRows.filter((p) => p.status === "PROPOSED");
 
   const cats: ReadonlyArray<{ key: string; title: string; desc: string; icon: IconName; color: string; wash: string; items: Item[] }> = [
@@ -225,6 +263,9 @@ function KnowledgeBank() {
                         <LearningActions item={it} onChanged={reload} onError={setError} />
                       ) : null}
                     </div>
+                    {it.approved && it.policyId ? (
+                      <RevertAction item={it} onChanged={reload} onError={setError} />
+                    ) : null}
                   </div>
                 ))
               )}
@@ -236,10 +277,14 @@ function KnowledgeBank() {
   );
 }
 
-const SUGGESTIONS = [
+// Evergreen fallback shown only until the brain-derived suggestions (B6) load.
+// Kept in sync with the API evergreen list in brain.controller.ts
+// (suggestedQuestions); if you change one, change both. The API is the source of
+// truth once listBrainSuggestions resolves; this is purely the pre-load placeholder.
+const FALLBACK_SUGGESTIONS = [
   "What changed this week?",
   "What is our refund policy?",
-  "What do we know about the board prep?",
+  "What did we agree at the last review?",
 ];
 
 function QuerySection() {
@@ -248,6 +293,11 @@ function QuerySection() {
   const [loading, setLoading] = useState(false);
   const [answer, setAnswer] = useState<QueryAnswer | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // B6: suggested questions derived from the brain (top entities + evergreen).
+  const suggestionsResult = useAsync((signal) => listBrainSuggestions({ signal }), []);
+  const suggestions = suggestionsResult.data?.suggestions?.length
+    ? suggestionsResult.data.suggestions
+    : FALLBACK_SUGGESTIONS;
 
   async function ask(text?: string) {
     const query = (text ?? q).trim();
@@ -294,7 +344,7 @@ function QuerySection() {
 
       {!asked ? (
         <div className="suggest">
-          {SUGGESTIONS.map((s) => (
+          {suggestions.map((s) => (
             <button key={s} className="chip" onClick={() => void ask(s)} type="button">
               {s}
             </button>

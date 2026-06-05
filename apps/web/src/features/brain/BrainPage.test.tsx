@@ -26,6 +26,7 @@ vi.mock("@/services/generated/api-client", () => ({
   decidePolicy: (...a: unknown[]) => decidePolicy(...a),
   listPolicies: (...a: unknown[]) => listPolicies(...a),
   listBrainEntities: (...a: unknown[]) => listBrainEntities(...a),
+  listBrainSuggestions: vi.fn().mockResolvedValue({ suggestions: [] }),
   answerQuestion: (...a: unknown[]) => answerQuestion(...a),
 }));
 
@@ -165,6 +166,62 @@ describe("BrainPage learning actions under StrictMode (alive-ref regression)", (
     // The row must re-enable after the decision; under the stuck-alive bug the
     // approve button stays disabled forever.
     await waitFor(() => expect(screen.getByTestId("learning-approve-pol_1")).not.toBeDisabled());
+  });
+});
+
+describe("BrainPage revert an approved learning (B5)", () => {
+  it("reverts a CONFIRMED learning via decidePolicy(REVERT)", async () => {
+    const user = userEvent.setup();
+    listPolicies.mockResolvedValue({
+      policies: [
+        {
+          id: "pol_appr",
+          procedureKey: "policy.turnaround",
+          title: "Turnaround",
+          statement: "Standard turnaround is two business days.",
+          category: "POLICY" as const,
+          status: "APPROVED" as const,
+          isCurrent: true,
+          validFrom: "2026-05-01T00:00:00.000Z",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(screen.getByTestId("learning-revert-pol_appr")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-revert-pol_appr"));
+
+    await waitFor(() => expect(decidePolicy).toHaveBeenCalledTimes(1));
+    expect(decidePolicy).toHaveBeenCalledWith({ id: "pol_appr" }, { decision: "REVERT" });
+  });
+
+  it("surfaces an error banner when the REVERT call fails", async () => {
+    const user = userEvent.setup();
+    listPolicies.mockResolvedValue({
+      policies: [
+        {
+          id: "pol_appr",
+          procedureKey: "policy.turnaround",
+          title: "Turnaround",
+          statement: "Standard turnaround is two business days.",
+          category: "POLICY" as const,
+          status: "APPROVED" as const,
+          isCurrent: true,
+          validFrom: "2026-05-01T00:00:00.000Z",
+          createdAt: new Date().toISOString(),
+        },
+      ],
+    });
+    // The catch arm: a rejected decidePolicy must surface the error banner, not throw.
+    decidePolicy.mockReset().mockRejectedValue(new Error("network down"));
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(screen.getByTestId("learning-revert-pol_appr")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-revert-pol_appr"));
+
+    const banner = await screen.findByTestId("learning-error");
+    expect(banner).toHaveTextContent(/could not revert/i);
   });
 });
 
