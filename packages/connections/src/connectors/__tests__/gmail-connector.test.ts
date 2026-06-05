@@ -228,6 +228,82 @@ describe("GmailConnector.read (privacy)", () => {
   });
 });
 
+describe("GmailConnector.read (S6 clean-text rawChunks)", () => {
+  // A message whose only body part is HTML laced with quoted-printable. The meaningful words are
+  // distinctive so we can assert they survive cleaning.
+  const HTML_QP_BODY =
+    "<html><head><style>.h{font:0}</style></head><body>" +
+    "<p>Your=C2=A0gym=C2=A0membership renews soon.</p>" +
+    '<table><tr><td style="padding:0">Amount &amp; due: =E2=82=AC42</td></tr></table>' +
+    '<a href="https://livefit.example/pay">pay now</a></body></html>';
+
+  function htmlThreadPayload(threadId: string) {
+    return {
+      id: threadId,
+      messages: [
+        {
+          id: "msg-html-CCC333",
+          threadId,
+          internalDate: String(Date.UTC(2026, 5, 1, 9, 0, 0)),
+          labelIds: ["INBOX"],
+          payload: {
+            mimeType: "text/html",
+            headers: [
+              { name: "From", value: "Live Fit Gym <billing@livefit.example>" },
+              { name: "To", value: `Owner <${ACCOUNT_EMAIL}>` },
+              { name: "Subject", value: "Membership renewal" },
+            ],
+            body: { data: base64UrlBody(HTML_QP_BODY) },
+          },
+        },
+      ],
+    };
+  }
+
+  function htmlTransports() {
+    const threadPayload = htmlThreadPayload(THREAD_ID);
+    const searchTransport: GmailSearchTransport = {
+      searchThreads: async () => ({ ok: true, status: 200, data: { threads: [{ id: THREAD_ID }] } }),
+      fetchThread: async () => ({ ok: true, status: 200, data: threadPayload }),
+    };
+    const threadTransport: GmailThreadTransport = {
+      fetchThread: async () => ({ ok: true, status: 200, data: threadPayload }),
+      markThreadRead: async () => ({ ok: true, status: 200, data: null }),
+    };
+    return { searchTransport, threadTransport };
+  }
+
+  it("emits rawChunks with NO HTML tag and NO QP artifact, while keeping the meaningful words", async () => {
+    const { searchTransport, threadTransport } = htmlTransports();
+    const connector = new GmailConnector({
+      repository: mockRepository(),
+      searchTransport,
+      threadTransport,
+    });
+
+    const result = await connector.read({
+      kind: "email.thread",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    expect(record.rawChunks).toBeDefined();
+    expect(record.rawChunks!.length).toBeGreaterThanOrEqual(1);
+    for (const chunk of record.rawChunks!) {
+      expect(chunk.text).not.toMatch(/<[a-zA-Z]/);
+      expect(chunk.text).not.toMatch(/=[0-9A-Fa-f]{2}/);
+    }
+    const reconstructed = record.rawChunks!.map((c) => c.text).join(" ");
+    expect(reconstructed).toContain("gym");
+    expect(reconstructed).toContain("membership renews soon");
+    expect(reconstructed).toContain("pay now");
+    expect(reconstructed).toContain("Amount & due");
+  });
+});
+
 describe("GmailConnector.read (participants)", () => {
   it("emits role-tagged per-person participants with owner-side flag and no raw PII", async () => {
     const { searchTransport, threadTransport } = mockTransports();

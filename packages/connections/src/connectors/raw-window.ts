@@ -13,6 +13,7 @@
 // synthesizer), so raw is built and emitted on rawChunks without a separate fetch.
 
 import type { RawChunkRef } from "@connectai/connectors-core";
+import { cleanRawText } from "./raw-clean.js";
 
 const RAW_CHUNK_CHARS = 2048; // ~512 tokens at 4 chars/token
 const RAW_CHUNK_OVERLAP_CHARS = 200; // small overlap so a fact at a window boundary is not split out
@@ -23,7 +24,13 @@ export function windowRawText(
 ): RawChunkRef[] {
   const maxChars = opts.maxChars ?? RAW_CHUNK_CHARS;
   const overlap = Math.min(opts.overlapChars ?? RAW_CHUNK_OVERLAP_CHARS, Math.floor(maxChars / 2));
-  const text = raw; // NO stripEmails: this is the governed raw path.
+  // S6: clean the raw FIRST (decode quoted-printable, strip HTML, collapse whitespace), then window.
+  // This is the universal clean-text seam: because every connector emits rawChunks through this one
+  // windower (S5), each connector's durable raw substrate is cleaned automatically. NOTE: cleaning the
+  // SAME raw does not move it anywhere else; the cleaned text still goes ONLY into rawChunks, so the
+  // governed-raw privacy property is intact. Still NO stripEmails: exact addresses / invoice numbers /
+  // SKUs stay intact for lexical recall (database rules section 2).
+  const text = cleanRawText(raw);
   if (text.trim().length === 0) return [];
   if (text.length <= maxChars) {
     return [{ text, seq: 0, startOffset: 0, endOffset: text.length }];
