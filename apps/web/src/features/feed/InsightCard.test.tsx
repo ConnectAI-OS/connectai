@@ -11,6 +11,7 @@
 //    with the edited editableDraft (the same tool-bus path, M9).
 //
 // No em dashes (CLAUDE.md).
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -337,5 +338,29 @@ describe("InsightCard source axis + privacy", () => {
     expect(screen.getByTestId("insight-source")).toHaveTextContent(/Granola\s+meeting/);
     // The privacy backstop: no email address anywhere, and no attendee leaked.
     assertNoForbiddenFieldInDom(container, { addresses: ["dana@acme.com"] });
+  });
+});
+
+describe("InsightCard under StrictMode (alive-ref regression)", () => {
+  // The live founder-loop caught an approve that never reached its "sent" state:
+  // under StrictMode the alive ref's setup->cleanup->setup left it stuck false,
+  // so decide() returned early before setState("sent"). Render in StrictMode (the
+  // app's real wrapper) so a regression of the cleanup-only ref fails here, not
+  // only in the e2e.
+  it("after approve, the card reaches its sent state and shows the result", async () => {
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <ThemeProvider theme={theme}>
+          <MemoryRouter>
+            <InsightCard insight={insight()} proposal={emailProposal} onChanged={vi.fn()} onError={vi.fn()} />
+          </MemoryRouter>
+        </ThemeProvider>
+      </StrictMode>,
+    );
+    await user.click(screen.getByTestId("proposal-approve-p_email"));
+    // The "sent" transition (the post-await setState the stuck ref would swallow).
+    expect(await screen.findByTestId("proposal-result-p_email")).toBeInTheDocument();
+    expect(screen.getByTestId("proposal-ledger-p_email")).toBeInTheDocument();
   });
 });

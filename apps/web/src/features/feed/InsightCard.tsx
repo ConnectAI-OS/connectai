@@ -125,6 +125,11 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
   editingRef.current = editing;
   const timers = useRef<number[]>([]);
   useEffect(() => {
+    // Reset to true on (re)mount: under React StrictMode the effect runs
+    // setup -> cleanup -> setup, so a cleanup-only ref would stay false on the
+    // remount and silently swallow every post-await setState (e.g. the approve
+    // would never reach its "sent" state). Caught by the live founder-loop.
+    alive.current = true;
     return () => {
       alive.current = false;
       timers.current.forEach((t) => window.clearTimeout(t));
