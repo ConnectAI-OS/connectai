@@ -35,6 +35,7 @@ import {
   ProposedActionState,
   TosRisk,
 } from '../src/generated/prisma/index.js'
+import { categoryFromKey } from '../src/procedure-category.js'
 
 const prisma = new PrismaClient()
 
@@ -364,20 +365,19 @@ async function seedBrain(): Promise<void> {
     { id: 'prc_policy_apology_pending', procedureKey: 'policy.apology_clause', title: 'Apology length', statement: 'Keep apologies to one clause (learned from a recent edit).', status: BrainStatus.PROPOSED },
     { id: 'prc_playbook_nudge', procedureKey: 'playbook.investor_nudge', title: 'Investor nudge', statement: 'When an investor thread goes quiet for 5 days mid-raise, send a light nudge with one fresh metric.', status: BrainStatus.APPROVED },
   ]
-  // B3: the first-class category, derived from the demo key prefix.
-  const catOf = (key: string): 'VOICE' | 'POLICY' | 'PLAYBOOK' =>
-    key.startsWith('voice') ? 'VOICE' : key.startsWith('playbook') ? 'PLAYBOOK' : 'POLICY'
+  // B3: the first-class category, derived via the SHARED categoryFromKey (one
+  // source of truth with the API; robust to dot-form and colon-form keys).
   for (const p of procedures) {
     await prisma.proceduralRecord.upsert({
       where: { id: p.id },
-      update: { title: p.title, statement: p.statement, status: p.status, isCurrent: true, category: catOf(p.procedureKey) },
+      update: { title: p.title, statement: p.statement, status: p.status, isCurrent: true, category: categoryFromKey(p.procedureKey) },
       create: {
         id: p.id,
         workspaceId: WORKSPACE_ID,
         procedureKey: p.procedureKey,
         title: p.title,
         statement: p.statement,
-        category: catOf(p.procedureKey),
+        category: categoryFromKey(p.procedureKey),
         isCurrent: true,
         status: p.status,
         validFrom: VALID_FROM,

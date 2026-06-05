@@ -84,13 +84,18 @@ export function createConnectionsController(prisma: PrismaClient) {
         SLACK: "slack",
         NOTION: "notion",
       };
-      const lastSyncByProvider = (provider: string): Date | null => {
+      // The brain connections backing an OAuth provider (substring match on the
+      // connector key). One place both lastSyncByProvider and episodeCountForProvider
+      // resolve the set, so the matching rule cannot drift between them. An unmapped
+      // provider returns [] (fail-closed: a new source must be added to the map).
+      const connectionsForProvider = (provider: string): typeof brainConnections => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
-        if (!want) return null; // fail-closed: unmapped provider -> pending
+        if (!want) return [];
+        return brainConnections.filter((c) => c.connectorType.key.toLowerCase().includes(want));
+      };
+      const lastSyncByProvider = (provider: string): Date | null => {
         let latest: Date | null = null;
-        for (const c of brainConnections) {
-          const key = c.connectorType.key.toLowerCase();
-          if (!key.includes(want)) continue;
+        for (const c of connectionsForProvider(provider)) {
           if (c.lastSyncAt && (!latest || c.lastSyncAt > latest)) {
             latest = c.lastSyncAt;
           }
@@ -110,19 +115,13 @@ export function createConnectionsController(prisma: PrismaClient) {
         return lastSyncedAt ? "fresh" : "pending";
       };
 
-      // B2: sum the per-connection episode counts into a per-provider total,
-      // mapping the OAuth provider to its brain connector key (same substring map).
-      const episodeCountForProvider = (provider: string): number => {
-        const want = KEY_SUBSTRING_BY_PROVIDER[provider];
-        if (!want) return 0;
-        let total = 0;
-        for (const c of brainConnections) {
-          if (c.connectorType.key.toLowerCase().includes(want)) {
-            total += countByConnectionId.get(c.id) ?? 0;
-          }
-        }
-        return total;
-      };
+      // B2: sum the per-connection episode counts into a per-provider total over
+      // the SAME provider->connections resolution used for freshness.
+      const episodeCountForProvider = (provider: string): number =>
+        connectionsForProvider(provider).reduce(
+          (total, c) => total + (countByConnectionId.get(c.id) ?? 0),
+          0,
+        );
 
       return {
         ok: true,

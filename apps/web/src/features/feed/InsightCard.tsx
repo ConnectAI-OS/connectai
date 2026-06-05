@@ -33,8 +33,9 @@ type Proposal = Proposals["proposals"][number];
 type Pillar = { key: "sales" | "ops" | "marketing" | "finance"; label: string };
 
 // B1: the real pillar from the API (set by the detector at synthesis). Maps the
-// enum to the badge {key,label}.
-const API_PILLAR: Record<string, Pillar> = {
+// enum to the badge {key,label}. Keyed by the generated enum union (not a loose
+// string) so a new backend pillar without a badge mapping is a COMPILE error here.
+const API_PILLAR: Record<NonNullable<Insight["pillar"]>, Pillar> = {
   SALES: { key: "sales", label: "Sales" },
   OPS: { key: "ops", label: "Operations" },
   FINANCE: { key: "finance", label: "Finance" },
@@ -44,7 +45,7 @@ const API_PILLAR: Record<string, Pillar> = {
 // The badge pillar: prefer the real API field (B1); fall back to a keyword
 // heuristic for pre-B1 rows the synthesizer has not classified.
 function pillarFor(insight: Insight, actionType?: string): Pillar {
-  if (insight.pillar && API_PILLAR[insight.pillar]) return API_PILLAR[insight.pillar];
+  if (insight.pillar) return API_PILLAR[insight.pillar];
   const t = `${insight.insightType} ${actionType ?? ""}`.toLowerCase();
   if (t.includes("email") || t.includes("reply") || t.includes("send") || t.includes("lead")) {
     return { key: "sales", label: "Sales" };

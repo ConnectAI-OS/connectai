@@ -54,6 +54,7 @@ let unansweredInsightId: string;
 let quietInsightId: string;
 let entityId: string;
 let providerAccountAddress: string;
+let brainConnId: string;
 
 function sh(cmd: string): string {
   return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
@@ -205,7 +206,7 @@ beforeAll(async () => {
   quietInsightId = quiet.id;
 
   // Sanity: the brain connection id is bound so the draft route can target it.
-  void brainConn.id;
+  brainConnId = brainConn.id;
 
   const serverModule = await import("../../src/index.js");
   app = serverModule.buildServer(prisma);
@@ -363,6 +364,33 @@ describe("M5b read routes (integration)", () => {
     expect(gmail["freshness"]).toBe("fresh");
     // Privacy: the accountLabel embeds the mailbox; it must never be in the payload.
     expect(res.payload).not.toContain(RAW_ADDRESS);
+  });
+
+  it("GET /connections returns episodeCount summed across the provider's connections (B2)", async () => {
+    // Seed 3 episode units on the gmail brain Connection (a count of synthesized
+    // units, never raw content). episodeCount must fold them into the per-provider
+    // total for GMAIL, and stay 0 for a provider with no episodes.
+    for (const externalId of ["ep-a", "ep-b", "ep-c"]) {
+      await prisma.episode.create({
+        data: {
+          workspaceId,
+          connectionId: brainConnId,
+          provider: "GMAIL",
+          externalId,
+          kind: "EMAIL_THREAD",
+          occurredAt: new Date("2026-05-30T00:00:00.000Z"),
+          breadcrumb: { provider: "gmail", externalId, permalink: `https://mail.example/${externalId}` },
+        },
+      });
+    }
+    const res = await authed("GET", "/connections");
+    expect(res.statusCode).toBe(200);
+    const conns = res.json().data.connections as Array<Record<string, unknown>>;
+    const gmail = conns.find((c) => c["provider"] === "GMAIL")!;
+    expect(gmail["episodeCount"]).toBe(3);
+    // A provider with no brain connection / no episodes folds to 0.
+    const calendar = conns.find((c) => c["provider"] === "GOOGLE_CALENDAR");
+    if (calendar) expect(calendar["episodeCount"]).toBe(0);
   });
 
   it("all read routes 401 with no Bearer token", async () => {

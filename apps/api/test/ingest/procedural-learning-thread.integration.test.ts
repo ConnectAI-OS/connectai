@@ -229,6 +229,9 @@ describe("M10 procedural learning thread (AC-5 + AC-7, integration)", () => {
       where: { workspaceId, procedureKey: refundKey, isCurrent: true },
     });
     expect(draft.status).toBe("PROPOSED");
+    // B3: the ingest write-path STAMPS the derived category on the row (a refund
+    // policy key has no voice/playbook segment, so it is POLICY).
+    expect(draft.category).toBe("POLICY");
 
     // lookup_policy DECLINES while only a PROPOSED draft exists.
     const answer = await lookupPolicy(workspaceId, "refund");

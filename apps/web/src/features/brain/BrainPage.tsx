@@ -4,8 +4,9 @@
  * A segmented control toggles two sections (the kit IA):
  *   - Knowledge bank: the four categories (Voice / Policies / Entities /
  *     Playbooks) as kit `.brain-cat` cards. Voice/Policies/Playbooks are
- *     procedural records (listPolicies) split by procedureKey prefix; Entities
- *     come from listBrainEntities. A pending banner surfaces PROPOSED learning.
+ *     procedural records (listPolicies) grouped by the first-class `category`
+ *     field (B3); Entities come from listBrainEntities. A pending banner surfaces
+ *     PROPOSED learning.
  *   - Query: the ask surface (the canonical place to ask the brain), wired to
  *     the live answerQuestion. This is where Ask now lives.
  *
