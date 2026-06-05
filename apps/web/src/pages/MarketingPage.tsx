@@ -5,73 +5,37 @@ import { useGSAP } from "@gsap/react";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { readStoredMode } from "@/context/ThemeModeContext";
+import QueryWorkbench from "@/features/brain/QueryWorkbench";
 
 gsap.registerPlugin(useGSAP);
 
-const connectionRows = [
-  [
-    "Gmail",
-    "Calendar",
-    "Slack",
-    "Granola",
-    "Notion",
-    "HubSpot",
-    "Salesforce",
-    "Google Drive",
-    "SharePoint",
-    "Outlook",
-  ],
-  [
-    "Calendly",
-    "Zoom",
-    "GitHub",
-    "Linear",
-    "Jira",
-    "Stripe",
-    "QuickBooks",
-    "Intercom",
-    "Attio",
-    "Microsoft Teams",
-  ],
+const connectionTools = [
+  "Gmail",
+  "Calendar",
+  "Slack",
+  "Granola",
+  "Notion",
+  "HubSpot",
+  "Salesforce",
+  "Google Drive",
+  "SharePoint",
+  "Outlook",
+  "Calendly",
+  "Zoom",
+  "GitHub",
+  "Linear",
+  "Jira",
+  "Stripe",
+  "QuickBooks",
+  "Intercom",
+  "Attio",
+  "Microsoft Teams",
 ];
-
-function ArrowIcon() {
-  return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <path d="M5 12h14" />
-      <path d="m13 6 6 6-6 6" />
-    </svg>
-  );
-}
-
-function SearchIcon() {
-  return (
-    <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-      <circle cx="11" cy="11" r="7" />
-      <path d="m16.5 16.5 3.5 3.5" />
-    </svg>
-  );
-}
 
 function QueryPreview() {
   return (
     <section className="query-preview" aria-label="ConnectAI query preview">
-      <div className="query-preview-main">
-        <div className="query-preview-title">
-          <span>Query and reflection</span>
-          <h2>
-            Ask your company <em>anything.</em>
-          </h2>
-        </div>
-
-        <Link className="query-composer query-composer-cta" to="/signup" aria-label="Start asking your company">
-          <SearchIcon />
-          <span>Ask your company what changed this week</span>
-          <span className="query-submit" aria-hidden="true">
-            <ArrowIcon />
-          </span>
-        </Link>
-      </div>
+      <QueryWorkbench className="query-marketing-workbench" showHistory={false} marketingLayout />
     </section>
   );
 }
@@ -94,7 +58,7 @@ export default function MarketingPage() {
       const page = pageRef.current;
       if (!page) return;
 
-      const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
       if (reduceMotion) return;
 
       gsap.from(".query-hero-copy > *", {
@@ -143,15 +107,13 @@ export default function MarketingPage() {
 
       <section className="query-tool-strip" aria-label="Connected and upcoming tools">
         <div className="query-tool-carousel">
-          {connectionRows.map((row, rowIndex) => (
-            <div className={`query-tool-track row-${rowIndex + 1}`} key={`row-${rowIndex + 1}`}>
-              {[...row, ...row].map((tool, index) => (
-                <strong aria-hidden={index >= row.length} key={`${tool}-${index}`}>
-                  {tool}
-                </strong>
-              ))}
-            </div>
-          ))}
+          <div className="query-tool-track">
+            {[...connectionTools, ...connectionTools, ...connectionTools].map((tool, index) => (
+              <strong aria-hidden={index >= connectionTools.length} key={`${tool}-${index}`}>
+                {tool}
+              </strong>
+            ))}
+          </div>
         </div>
       </section>
 
