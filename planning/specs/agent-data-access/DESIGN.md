@@ -1,7 +1,37 @@
 # Design: Generic Agent Data Access (query and synthesize over all sources)
 
-> Status: design (brainstorm output). Date: 2026-06-04. Author: design session with founder.
+> Status: design (brainstorm output), now landing incrementally on main. Date: 2026-06-04. Author: design session with founder.
 > Next step: implementation plan (writing-plans). No em dashes (CLAUDE.md).
+
+## Status (2026-06-05)
+
+This design is no longer purely future / planned: it is **landing incrementally on main**, stage by
+stage, not as one big-bang epic. Shipped so far:
+
+- **Phase 1, Stage 1a (LANDED on main, #95, 2026-06-05): activity-graph edges plus role-tagged Gmail
+  participants.** The `EpisodeParticipant` model, the `EpisodeParticipantRole` enum, and its
+  migration landed in `packages/database/prisma/schema.prisma`. Per-person opaque participant
+  handles (`hashParticipant` / `matchesIdentity`) landed in
+  `packages/connections/src/connectors/privacy.ts`. The `ParticipantRef` / `ParticipantRole` types
+  plus a `participants` field on `LakeRecord` landed in `packages/connectors-core/src/types.ts`.
+  Gmail now emits role-tagged participants on the `LakeRecord`, and ingest persists
+  `EpisodeParticipant` edges end-to-end (`brain-sinks.ts`, `ingest-gmail.ts`), idempotently
+  (delete-then-`createMany` per episode). The durable-write privacy gate was extended to scan
+  `EpisodeParticipant`. This realizes section 2b (the participation edge) and the Gmail row of the
+  role-mapping table in section 2b for the ORIGINATOR / RECIPIENT / PARTICIPANT roles.
+- **Episode-kind foundations (#72):** the connector platform added the `EpisodeKind` values
+  `ISSUE_TRACKER_ITEM`, `CRM_RECORD`, `PAYMENT`, and `SUPPORT_TICKET`, broadening the `kind`
+  dimension the analytics layer (section 2a) groups and filters over.
+
+Still planned: the curated read-only views plus RLS plus least-privilege role, the `structured_query`
+DSL tool plus router vocabulary, identity-label re-fetch (section 2c), and the north-star
+text-to-SQL escalation. Per-stage status is tracked inline in section 6.
+
+> **Shared substrate with the governed-raw recall plan.** The `EpisodeParticipant` activity graph
+> shipped here is now ALSO the substrate the governed-raw recall plan uses for spreading-activation
+> recall (see `planning/specs/prism-reframe/IMPLEMENTATION_PLAN.md` and
+> `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`). The two efforts now share one activity graph
+> and should coordinate stage ordering rather than fork it.
 
 ## 0. Origin
 
@@ -210,6 +240,9 @@ analytics work.
 
 ## 6. Phased build order
 
+This order lands incrementally on main (one stage at a time), not as a single big-bang epic.
+Stage status is recorded inline below and summarized in the Status section above.
+
 - **Phase 0, hotfix (ships now):** honest-decline copy (section 5). Stops the embarrassing message
   regardless of the rest.
 - **Phase 1, the unblock:** activity-graph data layer (`EpisodeParticipant` edge plus connector
@@ -218,6 +251,11 @@ analytics work.
   plus router vocabulary plus compose/citations plus identity-label re-fetch plus eval golden set.
   Delivers counts, aggregates, ranking; synthesis already works via the semantic path; cross-source
   filters via the pre-modeled joins.
+  - **Stage 1a (LANDED on main, #95, 2026-06-05):** the `EpisodeParticipant` activity-graph edge
+    plus role-tagged Gmail participants, persisted end-to-end through ingest and covered by the
+    durable-write privacy gate. See the Status section for the shipped surfaces. Remaining Phase 1
+    stages (other connectors' role-mappings, curated views, RLS, the `structured_query` DSL tool,
+    identity-label re-fetch, the eval golden set) land in subsequent stages on main.
 - **Phase 2, coverage (separately scoped):** widen the connector backfill window so "this year"
   actually has a year of data (today only about 4 days are ingested). Independent of the query
   layer.
