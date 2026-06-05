@@ -190,6 +190,20 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
     // Redact the whole spec to a sentinel before any ledger hash (a filter
     // value can be owner text). A fresh allow-listed object, no spread.
     input: () => ({ spec: "[REDACTED:structured-query]" }),
+    // Redact the OUTPUT before it lands in the ledger's outcomeDetail. The raw
+    // output now carries participant display LABELS (citations like "Jane Doe:
+    // 6") and name-token personKeys ("name:jane doe") in `rows`, none of which
+    // may persist in the action ledger (.claude/rules/database.md section 4:
+    // the ledger stores redacted sentinels, the label carve-out in section 3
+    // does NOT extend to this durable sink). Return a LABEL-FREE, count-only
+    // sentinel: just the row count and the decline flag, no rows, no citations,
+    // no labels. A fresh allow-listed object (no spread).
+    output: (output) => {
+      const o = (output ?? {}) as Record<string, unknown>;
+      const rows = Array.isArray(o["rows"]) ? o["rows"] : [];
+      const declined = o["declined"] === true;
+      return { rowCount: rows.length, declined };
+    },
   },
   requiresApproval: false,
   execute: async (input, ctx) => {

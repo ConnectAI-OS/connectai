@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import {
   __renderAggregateStatement_FOR_TESTS as renderAggregateStatement,
   __renderGroupedRow_FOR_TESTS as renderGroupedRow,
+  structuredQueryToolBody,
 } from "../../src/application/services/query/tools/structured-query.js";
 import type { SqSpec } from "../../src/application/services/query/tools/compile-structured-query.js";
 
@@ -130,5 +131,56 @@ describe("structured_query citation statement rendering", () => {
     expect(
       renderGroupedRow(spec, { participantHandle: "abc", bucket: "2026-03-02", agg: 3 }),
     ).toBe("participants, grouped by participantHandle = abc, in week 2026-03-02: count 3");
+  });
+});
+
+describe("structured_query persistence.output redactor (ledger sink, .claude/rules/database.md section 4)", () => {
+  // The tool's success output carries participant display LABELS in its citations
+  // ("Jane Doe: 6") and name-token personKeys in its rows ("name:jane doe"). The
+  // action ledger stores redacted sentinels, NOT labels (the section-3 label
+  // carve-out does not extend to this durable sink). The persistence.output
+  // redactor MUST strip every label/name/email and keep only counts/flags.
+  const redactOutput = structuredQueryToolBody.persistence?.output;
+
+  it("is declared (no fail-open to the registry's generic sentinel)", () => {
+    expect(typeof redactOutput).toBe("function");
+  });
+
+  it("a label-bearing, name-token-bearing success output is reduced to a count-only sentinel", () => {
+    const result = {
+      rows: [
+        { personKey: "name:jane doe", agg: 6 },
+        { personKey: "name:bob smith", agg: 4 },
+      ],
+      citations: [
+        { id: "sq_row_0", statement: "Jane Doe: 6", breadcrumb: null },
+        { id: "sq_row_1", statement: "Bob Smith: 4", breadcrumb: null },
+      ],
+      freshness: { syncedAt: "2026-06-04T00:00:00.000Z" },
+    };
+    const redacted = redactOutput!(result);
+    expect(redacted).toEqual({ rowCount: 2, declined: false });
+
+    // No label / name / email text survives anywhere in the persisted shape.
+    const serialized = JSON.stringify(redacted);
+    expect(serialized).not.toMatch(/jane/i);
+    expect(serialized).not.toMatch(/jane doe/i);
+    expect(serialized).not.toMatch(/bob/i);
+    expect(serialized).not.toContain("name:");
+    expect(serialized).not.toContain("@");
+    expect(serialized).not.toContain("statement");
+    expect(serialized).not.toContain("citations");
+    expect(serialized).not.toContain("rows");
+  });
+
+  it("a typed decline output is reduced to a declined flag with zero rows", () => {
+    const decline = {
+      citations: [],
+      declined: true,
+      reason: "no-grounding",
+      detail: "No matching data in your connected sources.",
+      freshness: { syncedAt: "2026-06-04T00:00:00.000Z" },
+    };
+    expect(redactOutput!(decline)).toEqual({ rowCount: 0, declined: true });
   });
 });
