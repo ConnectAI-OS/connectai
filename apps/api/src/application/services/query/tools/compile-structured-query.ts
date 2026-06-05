@@ -169,6 +169,12 @@ export const COLUMNS: Readonly<Record<SqSource, readonly string[]>> = {
     "role",
     "isOwnerSide",
     "rawRoleTag",
+    // The DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2): "who emails me most" GROUPS
+    // BY personKey (merging a person's addresses) and FILTERS isBulk=false (excluding no-reply
+    // senders). "label" stays OUT of COLUMNS (it is a per-group representative looked up separately,
+    // never a group dimension).
+    "personKey",
+    "isBulk",
     "provider",
     "occurredAt",
     "createdAt",

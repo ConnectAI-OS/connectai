@@ -146,27 +146,30 @@ function renderGroupedRow(spec: AggregateSpec, row: Record<string, unknown>): st
 }
 
 /**
- * The participant-handle ranking's citation statement, rendered LABEL-FIRST. The label is a
- * REPRESENTATIVE value per group (looked up separately), never a group dimension: grouping by
- * label would split a person whose name renders differently across emails, so we group by the
- * opaque handle and render the representative label here. When a label exists the statement reads
- * "<label>: <count>" (e.g. "Jane Doe: 6", or a bare email when that is the only label); with NO
- * label it falls back to a SHORT handle form "<first 8 chars>...: <count>". The aggregate fn is
- * dropped from the prose here because a person-ranking row reads naturally as "name: count"; the
- * cited id (sq_row_N) is kept UNCHANGED by the caller so the router faithfulness gate still holds.
- * Module-private; exposed for tests via __renderRankedParticipantRow_FOR_TESTS below.
+ * The participant ranking's citation statement, rendered LABEL-FIRST. The label is a REPRESENTATIVE
+ * value per group (looked up separately), never a group dimension: grouping by label would split a
+ * person whose name renders differently across emails, so we group by the opaque grouping column
+ * (participantHandle in Phase 1, the DENORMALIZED personKey in Phase 2's person-merge) and render
+ * the representative label here. When a label exists the statement reads "<label>: <count>"
+ * (e.g. "Jane Doe: 6"); with NO label it falls back to a SHORT opaque form "<first 8 chars>...:
+ * <count>" over the grouping column's value. The aggregate fn is dropped from the prose because a
+ * person-ranking row reads naturally as "name: count"; the cited id (sq_row_N) is kept UNCHANGED by
+ * the caller so the router faithfulness gate still holds. Module-private; exposed for tests via
+ * __renderRankedParticipantRow_FOR_TESTS below.
  *
- * TODO(identity-labels): bulk-sender suppression is a separate decision
+ * `groupCol` is the column the ranking grouped on (participantHandle or personKey), used only for
+ * the no-label short fallback so an opaque key never renders in full.
  */
 function renderRankedParticipantRow(
   row: Record<string, unknown>,
   label: string | null,
+  groupCol: string = "participantHandle",
 ): string {
   const count = String(safeValue(row["agg"]));
   if (label != null && label.trim().length > 0) return `${label}: ${count}`;
-  const handle = String(safeValue(row["participantHandle"]));
-  const shortHandle = handle.length > 8 ? `${handle.slice(0, 8)}...` : handle;
-  return `${shortHandle}: ${count}`;
+  const key = String(safeValue(row[groupCol]));
+  const shortKey = key.length > 8 ? `${key.slice(0, 8)}...` : key;
+  return `${shortKey}: ${count}`;
 }
 
 // Test-only handles (the router uses the same __NAME_FOR_TESTS idiom). These are the only
@@ -285,28 +288,37 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
       const cap = spec.limit ?? 100;
       const cappedRows = rows.slice(0, cap);
 
-      // A person-ranking ("who emails me most") groups participants by the OPAQUE
-      // participantHandle. Rendering the raw handle is unusable to the owner, so when the
-      // grouping is by participantHandle we look up a REPRESENTATIVE label per result handle
-      // (over the GUC-scoped q_participants view) and render label-first. The label is NOT a
-      // group dimension (grouping by label would split one person whose name renders
-      // differently across emails); it stays a per-group representative value.
-      const isParticipantHandleRanking =
+      // A person-ranking ("who emails me most") groups participants by an OPAQUE grouping column:
+      // participantHandle (Phase 1) or the DENORMALIZED personKey (Phase 2's person-merge, which
+      // collapses a person's several addresses into one row). Rendering the raw key is unusable to
+      // the owner, so we look up a REPRESENTATIVE label per result group (over the GUC-scoped
+      // q_participants view) and render label-first. The label is NOT a group dimension (grouping by
+      // label would split one person whose name renders differently across emails); it stays a
+      // per-group representative value. The grouping COLUMN is chosen from a fixed allowlist, never
+      // user text, so it is safe to interpolate into the lookup SQL.
+      const PARTICIPANT_GROUP_COLS = ["personKey", "participantHandle"] as const;
+      const participantGroupCol =
         spec.source === "participants" &&
         Array.isArray(spec.groupBy) &&
-        spec.groupBy.includes("participantHandle") &&
-        isAggregateSpec(spec);
+        isAggregateSpec(spec)
+          ? PARTICIPANT_GROUP_COLS.find((c) => spec.groupBy!.includes(c))
+          : undefined;
+      const isParticipantRanking = participantGroupCol !== undefined;
 
-      let labelByHandle: Map<string, string> | null = null;
-      if (isParticipantHandleRanking) {
-        const handles = cappedRows
-          .map((r) => safeValue((r as Record<string, unknown>)["participantHandle"]))
+      let labelByGroup: Map<string, string> | null = null;
+      if (isParticipantRanking) {
+        const groupCol = participantGroupCol!;
+        const keys = cappedRows
+          .map((r) => safeValue((r as Record<string, unknown>)[groupCol]))
           .filter((h): h is string => typeof h === "string");
-        if (handles.length > 0) {
+        if (keys.length > 0) {
           // Representative-label SQL: coalesce(max(label) FILTER (WHERE label NOT LIKE '%@%'),
           // max(label)) PREFERS a real name (no '@') over a bare-email label, falling back to
-          // the email. Bind the result handles as $1. Runs inside the SAME GUC-scoped
-          // transaction pattern as the ranking (the q_* views are fail-closed on the GUC).
+          // the email. Grouped on the SAME grouping column as the ranking (personKey merges a
+          // person's addresses, so its representative name is shared across them). Bind the result
+          // keys as $1. Runs inside the SAME GUC-scoped transaction pattern as the ranking (the q_*
+          // views are fail-closed on the GUC). groupCol is from a fixed allowlist (safe to quote).
+          const qCol = `"${groupCol}"`;
           try {
             const labelRows = await readClient.$transaction(async (tx) => {
               await tx.$executeRawUnsafe("SET LOCAL statement_timeout = '3000ms'");
@@ -314,19 +326,19 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
                 "SELECT set_config('app.workspace_id', $1, true)",
                 ctx.workspaceId,
               );
-              return tx.$queryRawUnsafe<{ participantHandle: string; label: string | null }[]>(
-                `SELECT "participantHandle", coalesce(max("label") FILTER (WHERE "label" NOT LIKE '%@%'), max("label")) AS label FROM q_participants WHERE "participantHandle" = ANY($1) GROUP BY "participantHandle"`,
-                handles,
+              return tx.$queryRawUnsafe<{ groupKey: string; label: string | null }[]>(
+                `SELECT ${qCol} AS "groupKey", coalesce(max("label") FILTER (WHERE "label" NOT LIKE '%@%'), max("label")) AS label FROM q_participants WHERE ${qCol} = ANY($1) GROUP BY ${qCol}`,
+                keys,
               );
             });
-            labelByHandle = new Map(
+            labelByGroup = new Map(
               labelRows
                 .filter((r) => r.label != null)
-                .map((r) => [r.participantHandle, r.label as string]),
+                .map((r) => [r.groupKey, r.label as string]),
             );
           } catch {
-            // A label-lookup failure must NOT fail the ranking: fall back to the handle render.
-            labelByHandle = null;
+            // A label-lookup failure must NOT fail the ranking: fall back to the opaque render.
+            labelByGroup = null;
           }
         }
       }
@@ -334,13 +346,14 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
       citations = cappedRows.map((row, i) => {
         const r = row as Record<string, unknown>;
         let statement: string;
-        if (isParticipantHandleRanking) {
-          const handle = safeValue(r["participantHandle"]);
+        if (isParticipantRanking) {
+          const groupCol = participantGroupCol!;
+          const key = safeValue(r[groupCol]);
           const label =
-            labelByHandle && typeof handle === "string"
-              ? labelByHandle.get(handle) ?? null
+            labelByGroup && typeof key === "string"
+              ? labelByGroup.get(key) ?? null
               : null;
-          statement = renderRankedParticipantRow(r, label);
+          statement = renderRankedParticipantRow(r, label, groupCol);
         } else if (isAggregateSpec(spec)) {
           statement = renderGroupedRow(spec, r);
         } else {

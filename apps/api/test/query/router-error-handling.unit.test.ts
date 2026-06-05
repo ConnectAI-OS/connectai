@@ -220,13 +220,17 @@ describe("classifier prompt: structured_query arg schema + injected date", () =>
 // still routes correctly (only the live probe can); they are the cheap regression net
 // for the prompt SHAPE. Reword the prompt -> update these on purpose.
 describe("classifier prompt: live-model failure-mode guards", () => {
-  it("ranks by participantHandle, NOT participantEntityId (entity resolution is deferred)", () => {
-    // participantEntityId is usually null pre-resolution, so grouping by it collapses
-    // every sender into one bucket. The who-most ranking must group by participantHandle.
+  it("ranks by personKey (person-merge), NOT participantHandle or participantEntityId", () => {
+    // Phase 2 person-merge: the who-most ranking groups by personKey (the DENORMALIZED merge key that
+    // collapses a person's addresses into one row), NOT participantHandle (which splits a person
+    // across addresses) and NOT participantEntityId (usually null pre-resolution). It also FILTERS
+    // isBulk=false so the ranking is human contacts, not no-reply / notification senders.
     const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
-    expect(sys).toContain("groupBy:['participantHandle']");
+    expect(sys).toContain("groupBy:['personKey']");
+    expect(sys).not.toContain("groupBy:['participantHandle']");
     expect(sys).not.toContain("groupBy:['participantEntityId']");
-    expect(sys).toMatch(/NOT participantEntityId/i);
+    expect(sys).toMatch(/NOT participantHandle/i);
+    expect(sys).toContain("{field:'isBulk',op:'eq',value:false}");
   });
 
   it("forbids a role/direction filter on source=episodes ('received' must not become role=RECIPIENT)", () => {

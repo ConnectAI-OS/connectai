@@ -83,13 +83,16 @@ async function seedEpisode(
 }
 
 // Seed one ORIGINATOR (not owner-side) participant edge with an optional display label, on a
-// fresh episode. The label is the database.md section 3 carve-out (a name or bare email).
+// fresh episode. The label is the database.md section 3 carve-out (a name or bare email). personKey
+// is the Phase 2 DENORMALIZED merge key (defaults to "handle:<handle>", i.e. its own bucket, when
+// not given); isBulk excludes automated senders from the human ranking.
 async function seedParticipant(
   workspaceId: string,
   connectionId: string,
   externalId: string,
   handle: string,
   label: string | null,
+  opts?: { personKey?: string; isBulk?: boolean },
 ): Promise<void> {
   // Dated in 2024 so these participant-carrier episodes do NOT collide with the 2026-GMAIL
   // count fixtures above (the ranking query is date-agnostic, so the year is free here).
@@ -113,6 +116,8 @@ async function seedParticipant(
       role: "ORIGINATOR",
       isOwnerSide: false,
       label,
+      personKey: opts?.personKey ?? `handle:${handle}`,
+      isBulk: opts?.isBulk ?? false,
       provider: "GMAIL",
       occurredAt,
     },
@@ -209,6 +214,34 @@ beforeAll(async () => {
   await seedParticipant(wsA, connA.id, "p-h4-name", H4, "Jane Doe");
   await seedParticipant(wsA, connA.id, "p-h4-email1", H4, "jane.h4@acme.com");
   await seedParticipant(wsA, connA.id, "p-h4-email2", H4, "jane.h4@acme.com");
+
+  // wsB person-merge fixtures (isolated from wsA's per-handle fixtures, so the merge assertions
+  // read a clean ranking). "Jane Merged" uses TWO addresses (HM_WORK x4 + HM_HOME x3) that share
+  // ONE personKey ("name:jane merged") -> must rank as ONE row "Jane Merged: 7" (4+3 merged). A
+  // "GitHub" bulk cluster of SEVERAL DISTINCT notification addresses (each isBulk=true, each its OWN
+  // handle-keyed personKey) must NOT appear as a merged super-contact (excluded by isBulk=false).
+  const HM_WORK = "aa111111" + "0".repeat(56);
+  const HM_HOME = "bb222222" + "0".repeat(56);
+  const MERGED_KEY = "name:jane merged";
+  for (let i = 0; i < 4; i++)
+    await seedParticipant(wsB, connB.id, `b-hm-work-${i}`, HM_WORK, "Jane Merged", {
+      personKey: MERGED_KEY,
+    });
+  for (let i = 0; i < 3; i++)
+    await seedParticipant(wsB, connB.id, `b-hm-home-${i}`, HM_HOME, "Jane Merged", {
+      personKey: MERGED_KEY,
+    });
+  // A GitHub bulk cluster: distinct notification addresses, each bulk (own handle-keyed personKey).
+  const GH_HANDLES = ["gh111111", "gh222222", "gh333333", "gh444444"].map(
+    (p) => p + "f".repeat(56),
+  );
+  for (let i = 0; i < GH_HANDLES.length; i++) {
+    const h = GH_HANDLES[i]!;
+    await seedParticipant(wsB, connB.id, `b-gh-${i}`, h, "GitHub", {
+      personKey: h,
+      isBulk: true,
+    });
+  }
 }, 180_000);
 
 afterAll(async () => {
@@ -375,16 +408,20 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     expect((d["citations"] as unknown[]).length).toBe(0);
   });
 
-  // The participant-handle ranking ("who emails me most"). The citation must render the
-  // representative LABEL per handle (label-first), with the opaque handle only as a fallback.
-  function rankParticipants() {
-    return dispatchQueryTool(makeCtx(wsA), "structured_query", {
+  // The participant ranking ("who emails me most"). Phase 2 groups by the DENORMALIZED personKey
+  // (merging a person's addresses into one row) and FILTERS isBulk=false (excluding automated
+  // senders). The citation must render the representative LABEL per group (label-first), with the
+  // opaque key only as a fallback. `ws` lets a test target wsA's per-handle fixtures or wsB's merge
+  // fixtures.
+  function rankParticipants(ws: string = wsA) {
+    return dispatchQueryTool(makeCtx(ws), "structured_query", {
       source: "participants",
       filters: [
         { field: "role", op: "eq", value: "ORIGINATOR" },
         { field: "isOwnerSide", op: "eq", value: false },
+        { field: "isBulk", op: "eq", value: false },
       ],
-      groupBy: ["participantHandle"],
+      groupBy: ["personKey"],
       aggregate: { fn: "count" },
       orderBy: [{ key: "agg", dir: "desc" }],
       limit: 10,
@@ -400,12 +437,14 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     const citations = (d["citations"] as { id: string; statement: string }[]) ?? [];
 
     const statements = citations.map((c) => c.statement);
-    // H1 -> "Jane Doe: 2" (a real name, count unchanged).
+    // H1 (personKey handle:H1) -> "Jane Doe: 2" (a real name, count unchanged).
     expect(statements).toContain("Jane Doe: 2");
     // H2 -> the bare email (the only label) with its count.
     expect(statements).toContain("bob@acme.com: 1");
-    // H3 -> NO label, so the SHORT handle fallback ("33333333...: 1"), never the full handle.
-    expect(statements).toContain(`${H3.slice(0, 8)}...: 1`);
+    // H3 -> NO label, so the SHORT key fallback over the grouping column (personKey "handle:333...",
+    // truncated to 8 chars + "..."), never the full key.
+    const h3Key = `handle:${H3}`;
+    expect(statements).toContain(`${h3Key.slice(0, 8)}...: 1`);
     // The full opaque handle must NOT appear anywhere when a label exists.
     expect(JSON.stringify(statements)).not.toContain(H1);
     expect(JSON.stringify(statements)).not.toContain(H2);
@@ -425,6 +464,30 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     // email label is the more frequent. Count 3 keeps it distinct from H1's "Jane Doe: 2".
     expect(statements).toContain("Jane Doe: 3");
     expect(JSON.stringify(statements)).not.toContain("jane.h4@acme.com");
+  });
+
+  it("MERGES a person's two addresses into ONE ranked row, EXCLUDES the bulk cluster", async () => {
+    // The Phase 2 person-merge proof. wsB: "Jane Merged" uses TWO addresses (4 + 3 sends) that share
+    // ONE personKey -> must rank as a SINGLE row "Jane Merged: 7" (the merge sums the counts). A
+    // "GitHub" bulk cluster of FOUR distinct notification addresses (isBulk=true) must NOT appear as
+    // a merged super-contact: the isBulk=false filter excludes them entirely.
+    const result = await rankParticipants(wsB);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const d = result.data as Record<string, unknown>;
+    expect(d["declined"]).not.toBe(true);
+    const statements = ((d["citations"] as { statement: string }[]) ?? []).map(
+      (c) => c.statement,
+    );
+    // ONE merged row, count 4 + 3 = 7 (NOT two split rows of 4 and 3).
+    expect(statements).toContain("Jane Merged: 7");
+    expect(statements.filter((s) => s.startsWith("Jane Merged")).length).toBe(1);
+    expect(statements).not.toContain("Jane Merged: 4");
+    expect(statements).not.toContain("Jane Merged: 3");
+    // The GitHub bulk cluster is excluded: no "GitHub" row, no fabricated super-contact, and not
+    // even a count-4 (the cluster size) bulk row.
+    expect(JSON.stringify(statements)).not.toContain("GitHub");
+    expect(statements.length).toBe(1);
   });
 
   it("leaves a NON-participant grouping UNCHANGED (no label lookup, generic group render)", async () => {

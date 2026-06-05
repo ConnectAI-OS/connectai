@@ -109,6 +109,10 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         isOwnerSide: p.isOwnerSide,
         rawRoleTag: p.rawRoleTag ?? null,
         label: p.label ?? null,
+        // The DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2), computed at the connector
+        // seam (deriveMergeKey) where the raw identifier is available, mapped straight through here.
+        personKey: p.personKey ?? null,
+        isBulk: p.isBulk ?? false,
         provider: episode.provider,
         occurredAt,
       })),
