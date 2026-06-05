@@ -45,10 +45,11 @@ import {
   syncConnectionCore,
   type SyncConnectionEffects,
 } from "../../apps/loop-svc/src/sync/sync-connection.js";
-import { liveDispatch, liveEmbed, buildSyncStateRepo } from "../../apps/loop-svc/src/sync/live.js";
+import { liveDispatch, liveEmbed, liveEmbedRaw, buildSyncStateRepo } from "../../apps/loop-svc/src/sync/live.js";
 import { loopEntitled } from "../../apps/loop-svc/src/billing-gate.js";
 import { buildBrainSinks } from "../../apps/api/src/application/services/ingest/brain-sinks.js";
 import { runInsightPass } from "../../apps/api/src/application/insights/run-insight-pass.js";
+import { recall } from "../../apps/api/src/application/services/retrieval/recall.js";
 
 // ---------------------------------------------------------------------------
 // Tiny test-report helpers.
@@ -69,14 +70,19 @@ function sh(cmd: string): string {
 
 // ---------------------------------------------------------------------------
 // Mock connector read: a fixed corpus honoring the ReadWindow like the real
-// connector (after / before / limit). The records carry DERIVED text only plus
-// the M4 thread metadata (direction + count) the insight detectors read. occurredAt
-// serves as the Episode lastMessageAt, so an INBOUND record dated > 24h ago fires
-// the unanswered-email detector.
+// connector (after / before / limit). The records carry DERIVED text plus, under
+// GOVERNED-RAW (the default substrate, S3), a `rawChunks` payload so ingest writes
+// durable Chunk.rawText + an embeddingSource='raw' embedding. That is what makes
+// the raw-only recall layer queryable end to end. Records also carry the M4 thread
+// metadata (direction + count) the insight detectors read. occurredAt serves as the
+// Episode lastMessageAt, so an INBOUND record dated > 24h ago fires the
+// unanswered-email detector.
 // ---------------------------------------------------------------------------
 interface MockRecordSpec {
   externalId: string;
   derived: string;
+  /** The governed RAW body for this episode unit (the durable retrieval substrate). */
+  raw: string;
   daysAgo: number;
   direction: "INBOUND" | "OUTBOUND";
   messageCount: number;
@@ -96,6 +102,9 @@ function buildRecord(spec: MockRecordSpec, now: number): LakeRecord {
     participantsHash: `ph_${spec.externalId}`,
     lastMessageDirection: spec.direction,
     messageCount: spec.messageCount,
+    // GOVERNED-RAW: one raw chunk per episode unit (a small fixture body fits in one
+    // token window). Ingest persists it as Chunk.rawText + embeds over RAW.
+    rawChunks: [{ text: spec.raw, seq: 0 }],
   };
 }
 
@@ -124,6 +133,8 @@ const CORPUS_SPECS: MockRecordSpec[] = [
     externalId: "thread-refund-q",
     derived:
       "A customer asked whether they can still get a refund on their annual plan and is waiting for a reply. No one has responded yet.",
+    raw:
+      "Hi team, I'm writing to ask whether I can still get a refund on my annual plan. I haven't heard back yet and would appreciate a reply. Thanks.",
     daysAgo: 3,
     direction: "INBOUND",
     messageCount: 1,
@@ -132,6 +143,8 @@ const CORPUS_SPECS: MockRecordSpec[] = [
     externalId: "thread-refund-policy",
     derived:
       "The team confirmed the company refund policy: customers can receive a full refund within 30 days of purchase, no questions asked.",
+    raw:
+      "Confirming our refund policy for everyone: customers can receive a full refund within 30 days of purchase, no questions asked. Please apply this consistently.",
     daysAgo: 6,
     direction: "OUTBOUND",
     messageCount: 3,
@@ -140,6 +153,8 @@ const CORPUS_SPECS: MockRecordSpec[] = [
     externalId: "thread-acme-renewal",
     derived:
       "Leadership decided to renew the Acme annual contract at the standard rate, effective next quarter.",
+    raw:
+      "Decision: we will renew the Acme annual contract at the standard rate, effective next quarter. Please prepare the paperwork.",
     daysAgo: 9,
     direction: "OUTBOUND",
     messageCount: 4,
@@ -213,7 +228,10 @@ async function main(): Promise<void> {
     const effects: SyncConnectionEffects = {
       read: makeFixtureRead(corpus, "hist-1"),
       dispatch: liveDispatch, // REAL Ollama (qwen3.5)
-      embed: liveEmbed, //       REAL Ollama (mxbai-embed-large)
+      embed: liveEmbed, //       REAL Ollama (mxbai-embed-large) over derived
+      // GOVERNED-RAW: wire the raw embedder so the rawChunks above are embedded over
+      // RAW (embeddingSource='raw'), the substrate the S3 raw-only recall layer reads.
+      embedRaw: liveEmbedRaw,
       sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: conn.id }),
       repo: buildSyncStateRepo(prisma),
       onWarn: (m) => console.warn(`  WARN ${m}`),
@@ -247,6 +265,15 @@ async function main(): Promise<void> {
     check("summaries written (>= 1)", summaries >= 1);
     check("embeddings written and = chunk count", embeddings >= 1 && embeddings === chunks, `${embeddings}/${chunks}`);
 
+    // GOVERNED-RAW (S3): the durable raw substrate is populated and embedded over RAW.
+    const rawChunkCount = await prisma.chunk.count({ where: { workspaceId: ws.id, rawText: { not: null } } });
+    const rawEmbeddings = await prisma.$queryRaw<Array<{ n: bigint }>>`
+      SELECT count(*)::bigint AS n FROM "Embedding" WHERE "workspaceId" = ${ws.id} AND "embeddingSource" = 'raw'
+    `;
+    const rawEmbN = Number(rawEmbeddings[0]?.n ?? 0n);
+    check("Chunk.rawText populated (governed-raw default)", rawChunkCount >= 3, `${rawChunkCount} raw chunks`);
+    check("embeddings tagged embeddingSource='raw'", rawEmbN >= 3, `${rawEmbN} raw embeddings`);
+
     const sampleFacts = await prisma.brainFact.findMany({
       where: { workspaceId: ws.id },
       select: { statement: true, kind: true, confidence: true },
@@ -279,6 +306,23 @@ async function main(): Promise<void> {
 
     const pass2 = await runInsightPass({ workspaceId: ws.id, deps: { prisma } });
     check("insight pass is idempotent (re-run creates 0)", pass2.insightsCreated === 0, `created=${pass2.insightsCreated}`);
+
+    phase("5. RAW-ONLY recall (S3) over the ingested governed raw");
+    // The S3 recall pipeline (raw-only hybrid + ACT-R + spreading activation) runs
+    // over Chunk.rawText + embeddingSource='raw'. The query embedder defaults to the
+    // real inference embed() chokepoint (Ollama here). A refund query must surface a
+    // raw passage from the refund-policy thread.
+    const dbm2 = await import("@connectai/database");
+    const passages = await dbm2.runWithWorkspace(ws.id, () =>
+      recall(ws.id, { query: "refund policy 30 days", topK: 5 }, prisma),
+    );
+    console.log(`  raw-only recall returned ${passages.length} passage(s)`);
+    for (const p of passages.slice(0, 3)) console.log(`    - [${p.sourceType}] ${p.text.slice(0, 80)}...`);
+    check("raw-only recall returns >= 1 passage", passages.length >= 1);
+    check(
+      "a returned passage is the RAW refund-policy body (grounded in Chunk.rawText)",
+      passages.some((p) => /refund within 30 days|full refund within 30 days/i.test(p.text)),
+    );
 
     phase("Result");
     if (failures === 0) {

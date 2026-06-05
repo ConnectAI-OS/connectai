@@ -1,7 +1,9 @@
-// semantic_search tool body (M2). Wraps the workspace-scoped HYBRID retrieval
-// primitive (dense pgvector HNSW + lexical FTS, fused with RRF). Returns ranked
-// derived-text passages, each with a citation breadcrumb, plus the freshness
-// stamp.
+// semantic_search tool body (M2; S3 governed-raw recall). Wraps the S3 RECALL
+// pipeline: workspace-scoped raw-only hybrid retrieval (dense pgvector HNSW over
+// embeddingSource='raw' + lexical FTS over Chunk.rawText, RRF-fused) -> ACT-R
+// recency/frequency re-rank (+ access write-back) -> spreading-activation graph
+// enrichment. Returns ranked RAW passages, each with a chunk-id + breadcrumb
+// citation, plus the freshness stamp.
 //
 // Scope is read from ctx.workspaceId (NEVER a model arg, SR-1). The free-text
 // `query` is the owner's text; the tool-bus persistence redactor (mirrored in
@@ -9,7 +11,7 @@
 
 import { ok, err } from "@connectai/result";
 import { defineTool, type ToolMetadata } from "@connectai/tool-bus";
-import { hybridSearch } from "../../retrieval/hybrid-search.js";
+import { recall } from "../../retrieval/recall.js";
 import { loadFreshness } from "../freshness.js";
 import { getQueryPrisma, getQueryEmbedder } from "./runtime-deps.js";
 import {
@@ -46,7 +48,7 @@ export const semanticSearchToolBody: ToolMetadata = defineTool({
   execute: async (input, ctx) => {
     try {
       const client = getQueryPrisma();
-      const passages = await hybridSearch(
+      const passages = await recall(
         ctx.workspaceId,
         {
           query: input.query,

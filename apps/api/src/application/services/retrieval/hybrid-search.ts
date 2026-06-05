@@ -1,27 +1,42 @@
-// Workspace-scoped HYBRID retrieval primitive (TASK-7, M2).
+// Workspace-scoped HYBRID retrieval primitive (TASK-7, M2; S3 governed-raw).
 //
-// hybridSearch fuses a DENSE leg (pgvector HNSW cosine over the M1 embedding)
-// and a LEXICAL leg (Postgres full-text ts_rank over Chunk.derivedText) with
-// Reciprocal Rank Fusion. It is the body behind the `semantic_search` tool and
-// (later) the loop's recall path.
+// hybridSearch fuses a DENSE leg (pgvector HNSW cosine over the raw-chunk
+// embedding) and a LEXICAL leg (Postgres full-text ts_rank over Chunk.rawText)
+// with Reciprocal Rank Fusion. It is the body behind the `semantic_search` tool
+// and the loop's recall path.
+//
+// GOVERNED-RAW (S3, .claude/rules/database.md section 2): retrieval is RAW-ONLY.
+// Governed-raw is the DEFAULT substrate, so BOTH legs run over durable raw:
+//   - DENSE: ANN over `Embedding` WHERE `embeddingSource = 'raw'` (the S2
+//     discriminator), JOINed to its Chunk. A 'derived' embedding is NOT a
+//     retrieval source and is excluded by this predicate.
+//   - LEXICAL: FTS over `Chunk.rawText`, using the BYTE-EXACT S1 GIN expression
+//     `to_tsvector('english', coalesce("rawText", ''))` so the planner uses the
+//     `Chunk_rawText_fts_idx` Bitmap Index Scan (a drift would silently seq-scan).
+// derivedText is loop ENRICHMENT, NOT a retrieval source: there is NO
+// coalesce-to-derived fallback here.
 //
 // TENANCY (load-bearing, SR-2): `workspaceId` is the NON-optional first arg.
-// The dense leg is a raw `$queryRaw` query, and the @connectai/database `$extends`
+// Both legs are raw `$queryRaw` queries, and the @connectai/database `$extends`
 // tenancy backstop does NOT intercept `$queryRaw`/`$executeRaw` (documented in
-// packages/database/src/index.ts). So the dense SQL HAND-SCOPES the tenant with
-// an explicit `WHERE "Embedding"."workspaceId" = ${workspaceId}` predicate, with
-// the workspaceId (and the query vector, and every filter value) bound as a
-// PARAMETER via Prisma's tagged-template `$queryRaw` (never string-concatenated
-// into the SQL, so there is no injection surface). The lexical leg also carries
-// the workspaceId predicate explicitly. The hybrid-tenancy integration test is
-// the non-vacuous proof that a cross-tenant near-match never leaks through
-// either leg or the fused set.
+// packages/database/src/index.ts). So each leg HAND-SCOPES the tenant with an
+// explicit `"Embedding"."workspaceId" = ${workspaceId}` predicate, the
+// workspaceId (and the query vector, and every filter value) bound as a
+// PARAMETER via Prisma's tagged-template `$queryRaw` (never string-concatenated,
+// so there is no injection surface). The hybrid-tenancy integration test is the
+// non-vacuous proof that a cross-tenant near-match never leaks through either
+// leg or the fused set.
 //
-// PRIVACY (.claude/rules/database.md): every returned passage is the DERIVED
-// `Chunk.derivedText` plus its `breadcrumb` (provider/externalId/permalink),
-// never a raw provider body. The query embedding is computed over the OWNER's
-// free-text query string through the @connectai/inference `embed()` chokepoint;
-// the tool layer redacts that query to a sentinel before any ledger hash.
+// PRIVACY (.claude/rules/database.md section 2): every returned passage is the
+// durable governed `Chunk.rawText` plus its `breadcrumb`. Grounding now cites the
+// durable raw chunk directly (id + breadcrumb). The query embedding is computed
+// over the OWNER's free-text query string through the @connectai/inference
+// `embed()` chokepoint; the tool layer redacts that query to a sentinel before
+// any ledger hash.
+//
+// DEDUPE: a single episode can produce N raw chunks; without dedupe an episode
+// with many chunks would get N-fold weight in the fused set. We dedupe to the
+// best-ranked chunk per episodeId so one episode contributes one passage.
 //
 // DIM: the embedding dimension is read from the resolved D5 value
 // (EMBEDDING_DIM, exported by @connectai/database, which equals the inference
@@ -76,11 +91,11 @@ export interface HybridSearchArgs {
   readonly dateTo?: string;
 }
 
-/** A ranked passage returned by hybrid search. Derived text + breadcrumb only. */
+/** A ranked passage returned by hybrid search. Governed raw text + breadcrumb. */
 export interface RetrievedPassage {
   /** The Chunk id (the fusion key, surfaced so the router can map citations). */
   readonly chunkId: string;
-  /** The DERIVED passage text (never a raw provider body). */
+  /** The durable governed `Chunk.rawText` passage (the recall substrate). */
   readonly text: string;
   /** Fused RRF score (higher is more relevant). */
   readonly score: number;
@@ -90,12 +105,23 @@ export interface RetrievedPassage {
   readonly occurredAt: Date;
   /** The breadcrumb { provider, externalId, permalink } for re-fetch / citation. */
   readonly citation: unknown;
+  /** The owning episode id (the dedupe key: one passage per episode). */
+  readonly episodeId: string;
+  /**
+   * The dense cosine SIMILARITY in [0,1] (1 - cosineDistance) from the dense leg,
+   * or 0 for a lexical-only candidate (no dense match). Surfaced so the ACT-R
+   * re-rank can blend memory activation against true semantic similarity rather
+   * than the rank-based RRF score.
+   */
+  readonly sim: number;
 }
 
-// One row from either DB leg (the columns both legs select).
+// One row from either DB leg (the columns both legs select). `rawText` is the
+// governed-raw substrate (the returned passage); episodeId is the dedupe key.
 interface LegRow {
   chunkId: string;
-  derivedText: string;
+  episodeId: string;
+  rawText: string;
   breadcrumb: unknown;
   provider: string;
   occurredAt: Date;
@@ -162,9 +188,10 @@ function toVectorLiteral(vector: readonly number[]): string {
 
 /**
  * Workspace-scoped hybrid search: dense (HNSW cosine) + lexical (FTS ts_rank),
- * fused with RRF. `workspaceId` is NON-optional and is enforced inside BOTH
- * legs (the dense leg hand-scopes it in raw SQL; the lexical leg carries the
- * same predicate). Returns ranked, derived-text-only passages with breadcrumbs.
+ * both over governed RAW (embeddingSource='raw' / Chunk.rawText), fused with RRF.
+ * `workspaceId` is NON-optional and enforced inside BOTH legs (each hand-scopes it
+ * in raw SQL). Returns ranked raw-text passages with breadcrumbs, deduped to one
+ * passage per episode.
  *
  * The `client` arg lets integration tests pass a throwaway-bound PrismaClient;
  * it defaults to the process-wide scoped singleton.
@@ -183,10 +210,14 @@ export async function hybridSearch(
   const queryVector = await embedder(workspaceId, args.query);
   const vectorLiteral = toVectorLiteral(queryVector);
 
+  // GOVERNED-RAW: filter to embeddingSource='raw' so the dense leg runs over the
+  // raw substrate only (a 'derived' embedding is excluded; it is not a retrieval
+  // source). The passage is Chunk.rawText.
   const denseRowsRaw = await client.$queryRaw<DenseLegRow[]>(Prisma.sql`
     SELECT
       "Chunk"."id"          AS "chunkId",
-      "Chunk"."derivedText" AS "derivedText",
+      "Chunk"."episodeId"   AS "episodeId",
+      "Chunk"."rawText"     AS "rawText",
       "Chunk"."breadcrumb"  AS "breadcrumb",
       "Episode"."provider"  AS "provider",
       "Episode"."occurredAt" AS "occurredAt",
@@ -195,6 +226,7 @@ export async function hybridSearch(
     JOIN "Chunk"   ON "Chunk"."id" = "Embedding"."chunkId"
     JOIN "Episode" ON "Episode"."id" = "Chunk"."episodeId"
     WHERE ${whereShared}
+      AND "Embedding"."embeddingSource" = 'raw'
     ORDER BY "Embedding"."vector" <=> ${vectorLiteral}::vector
     LIMIT ${PER_LEG_CANDIDATES}
   `);
@@ -204,13 +236,17 @@ export async function hybridSearch(
     (r) => Number(r.distance) <= DENSE_DISTANCE_CEILING,
   );
 
-  // ---- LEXICAL leg: ts_rank over the FTS index, same shared predicates.
-  // plainto_tsquery turns the free-text query into a conjunctive tsquery; the
-  // `@@` match plus the workspace predicate scopes the leg to the tenant.
+  // ---- LEXICAL leg: ts_rank over the raw-text FTS index, same shared predicates.
+  // The to_tsvector expression is BYTE-EXACT to the S1 GIN index
+  // (`Chunk_rawText_fts_idx`): `to_tsvector('english', coalesce("rawText", ''))`.
+  // Any drift (a different language config, a missing coalesce) makes the planner
+  // seq-scan instead of using the index, which still passes a naive proof. The
+  // raw-embedding join keeps the leg raw-only and consistent with the dense leg.
   const lexicalRows = await client.$queryRaw<LegRow[]>(Prisma.sql`
     SELECT
       "Chunk"."id"          AS "chunkId",
-      "Chunk"."derivedText" AS "derivedText",
+      "Chunk"."episodeId"   AS "episodeId",
+      "Chunk"."rawText"     AS "rawText",
       "Chunk"."breadcrumb"  AS "breadcrumb",
       "Episode"."provider"  AS "provider",
       "Episode"."occurredAt" AS "occurredAt"
@@ -218,33 +254,49 @@ export async function hybridSearch(
     JOIN "Embedding" ON "Embedding"."chunkId" = "Chunk"."id"
     JOIN "Episode"   ON "Episode"."id" = "Chunk"."episodeId"
     WHERE ${whereShared}
-      AND to_tsvector('english', "Chunk"."derivedText") @@ plainto_tsquery('english', ${args.query})
-    ORDER BY ts_rank(to_tsvector('english', "Chunk"."derivedText"), plainto_tsquery('english', ${args.query})) DESC
+      AND "Embedding"."embeddingSource" = 'raw'
+      AND to_tsvector('english', coalesce("Chunk"."rawText", '')) @@ plainto_tsquery('english', ${args.query})
+    ORDER BY ts_rank(to_tsvector('english', coalesce("Chunk"."rawText", '')), plainto_tsquery('english', ${args.query})) DESC
     LIMIT ${PER_LEG_CANDIDATES}
   `);
 
   // ---- FUSE with RRF (rank-based; no score normalization across the legs).
   const denseRanked = denseRows.map((r) => r.chunkId);
   const lexicalRanked = lexicalRows.map((r) => r.chunkId);
-  const fused = reciprocalRankFusion([denseRanked, lexicalRanked], { topK });
+  const fused = reciprocalRankFusion([denseRanked, lexicalRanked], { topK: PER_LEG_CANDIDATES });
 
   // Build a lookup of the row data (either leg may carry a given chunk).
   const byId = new Map<string, LegRow>();
   for (const r of denseRows) if (!byId.has(r.chunkId)) byId.set(r.chunkId, r);
   for (const r of lexicalRows) if (!byId.has(r.chunkId)) byId.set(r.chunkId, r);
 
+  // Per-chunk cosine SIMILARITY (1 - distance) from the dense leg, for ACT-R.
+  const simById = new Map<string, number>();
+  for (const r of denseRowsRaw) {
+    simById.set(r.chunkId, Math.max(0, 1 - Number(r.distance)));
+  }
+
+  // DEDUPE by episodeId: one episode's N raw chunks would otherwise get N-fold
+  // weight in the result. Keep only the BEST-ranked (first-seen, since `fused` is
+  // already RRF-sorted) chunk per episode, then truncate to topK.
   const passages: RetrievedPassage[] = [];
+  const seenEpisodes = new Set<string>();
   for (const cand of fused) {
     const row = byId.get(cand.id);
     if (!row) continue;
+    if (seenEpisodes.has(row.episodeId)) continue;
+    seenEpisodes.add(row.episodeId);
     passages.push({
       chunkId: row.chunkId,
-      text: row.derivedText,
+      text: row.rawText,
       score: cand.score,
       sourceType: row.provider,
       occurredAt: row.occurredAt,
       citation: row.breadcrumb,
+      episodeId: row.episodeId,
+      sim: simById.get(row.chunkId) ?? 0,
     });
+    if (passages.length >= topK) break;
   }
   return passages;
 }
@@ -266,7 +318,8 @@ export async function lexicalOnlySearch(
   const rows = await client.$queryRaw<LegRow[]>(Prisma.sql`
     SELECT
       "Chunk"."id"          AS "chunkId",
-      "Chunk"."derivedText" AS "derivedText",
+      "Chunk"."episodeId"   AS "episodeId",
+      "Chunk"."rawText"     AS "rawText",
       "Chunk"."breadcrumb"  AS "breadcrumb",
       "Episode"."provider"  AS "provider",
       "Episode"."occurredAt" AS "occurredAt"
@@ -274,16 +327,19 @@ export async function lexicalOnlySearch(
     JOIN "Embedding" ON "Embedding"."chunkId" = "Chunk"."id"
     JOIN "Episode"   ON "Episode"."id" = "Chunk"."episodeId"
     WHERE ${whereShared}
-      AND to_tsvector('english', "Chunk"."derivedText") @@ plainto_tsquery('english', ${args.query})
-    ORDER BY ts_rank(to_tsvector('english', "Chunk"."derivedText"), plainto_tsquery('english', ${args.query})) DESC
+      AND "Embedding"."embeddingSource" = 'raw'
+      AND to_tsvector('english', coalesce("Chunk"."rawText", '')) @@ plainto_tsquery('english', ${args.query})
+    ORDER BY ts_rank(to_tsvector('english', coalesce("Chunk"."rawText", '')), plainto_tsquery('english', ${args.query})) DESC
     LIMIT ${topK}
   `);
   return rows.map((r) => ({
     chunkId: r.chunkId,
-    text: r.derivedText,
+    text: r.rawText,
     score: 0,
     sourceType: r.provider,
     occurredAt: r.occurredAt,
     citation: r.breadcrumb,
+    episodeId: r.episodeId,
+    sim: 0,
   }));
 }
