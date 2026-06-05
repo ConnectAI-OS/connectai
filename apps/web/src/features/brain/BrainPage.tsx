@@ -82,9 +82,14 @@ function LearningActions({ item, onChanged, onError }: { item: Item; onChanged: 
         { id: item.policyId },
         decision === "EDIT" ? { decision, editedStatement: trimmed } : { decision },
       );
-      onChanged();
+      // Gate the parent callbacks on `alive` too (the comment's full intent): if
+      // the owner left the Knowledge bank mid-flight, do not reload or set an error
+      // banner on the unmounted KnowledgeBank.
+      if (alive.current) onChanged();
     } catch (err) {
-      onError(err instanceof ApiError ? err.message : "Could not record that decision. Please try again.");
+      if (alive.current) {
+        onError(err instanceof ApiError ? err.message : "Could not record that decision. Please try again.");
+      }
     } finally {
       inFlight.current = false;
       if (alive.current) setBusy(false);
