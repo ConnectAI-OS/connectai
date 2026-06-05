@@ -43,6 +43,7 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
 const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =
   await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 
 const CTX = {
   requestId: "req_m8",
@@ -213,8 +214,11 @@ describe("classifier prompt: structured_query arg schema + injected date", () =>
 });
 
 // Live-Ollama probes against the seeded dev stack surfaced three classifier/compose
-// failure modes a hermetic regex test misses. These deterministic assertions lock the
-// fixes so a prompt edit cannot silently regress them.
+// failure modes a hermetic regex test misses. These assertions are intentionally
+// WORDING-COUPLED smoke checks: they pin the exact prompt fragments that encode each
+// fix, so an edit that drops the guidance fails CI. They cannot confirm a live model
+// still routes correctly (only the live probe can); they are the cheap regression net
+// for the prompt SHAPE. Reword the prompt -> update these on purpose.
 describe("classifier prompt: live-model failure-mode guards", () => {
   it("ranks by participantHandle, NOT participantEntityId (entity resolution is deferred)", () => {
     // participantEntityId is usually null pre-resolution, so grouping by it collapses
@@ -240,5 +244,44 @@ describe("classifier prompt: live-model failure-mode guards", () => {
     expect(sys).toContain("sq_agg");
     expect(sys).toMatch(/precomputed count, aggregate, or ranking/i);
     expect(sys).toMatch(/Treat such a line as sufficient/i);
+  });
+});
+
+// The classifier prompt hand-lists the source enum and the per-source allowed fields,
+// which RESTATE the compiler's COLUMNS allowlist. Without a guard the two drift silently:
+// add/rename a queryable column in COLUMNS and the prompt keeps teaching the stale field
+// set with no compile error and no test failure. This test fails CI on drift, so the
+// prompt and the compiler stay in sync (the maintainability fix for the duplication).
+describe("classifier prompt stays in sync with the compiler COLUMNS allowlist", () => {
+  it("every source named in the prompt's source enum is a real compiler source", () => {
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    const m = /source is ONE of:\s*([^.]+)\./.exec(sys);
+    expect(m).not.toBeNull();
+    const named = m![1].split(",").map((s) => s.trim());
+    const real = new Set(Object.keys(COLUMNS));
+    for (const src of named) {
+      expect(real.has(src), `prompt names source "${src}" not in COLUMNS`).toBe(true);
+    }
+    // And the prompt enumerates ALL sources (no source silently undocumented).
+    expect(named.sort()).toEqual([...real].sort());
+  });
+
+  it("every (source: field) the prompt teaches exists in COLUMNS[source]", () => {
+    // Parse "Allowed fields per source: episodes(provider,kind,...); participants(...); ..."
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    const block = /Allowed fields per source:\s*(.+?)\.\s/.exec(sys);
+    expect(block).not.toBeNull();
+    const groups = block![1].matchAll(/(\w+)\(([^)]*)\)/g);
+    let checked = 0;
+    for (const g of groups) {
+      const source = g[1] as keyof typeof COLUMNS;
+      expect(COLUMNS[source], `prompt teaches unknown source "${source}"`).toBeDefined();
+      const allowed = new Set(COLUMNS[source]);
+      for (const field of g[2].split(",").map((s) => s.trim()).filter(Boolean)) {
+        expect(allowed.has(field), `prompt teaches ${source}.${field} not in COLUMNS`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });
