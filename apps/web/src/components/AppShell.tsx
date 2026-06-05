@@ -13,6 +13,7 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useEffect, useRef } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
@@ -72,6 +73,19 @@ export default function AppShell() {
   // connections (so the sidebar does not double-fetch /connections).
   const freshness = useFreshness();
   const insights = useAsync((signal) => listInsights({ status: "open" }, { signal }), []);
+  // The shell does NOT remount on navigation (it wraps the Outlet), so the counts
+  // would otherwise be frozen at first mount. Refetch on every surface change so a
+  // mutation made on one surface (approve an insight, connect a tool) is reflected
+  // the moment the owner navigates, keeping the badges live.
+  const firstNav = useRef(true);
+  useEffect(() => {
+    if (firstNav.current) {
+      firstNav.current = false;
+      return;
+    }
+    insights.reload();
+    freshness.reload();
+  }, [pathname]);
   const openInsightCount = insights.data?.insights.length ?? 0;
   const linkedCount = freshness.connections.filter((c) => c.status !== "NOT_CONNECTED").length;
   const counts: NavCounts = {

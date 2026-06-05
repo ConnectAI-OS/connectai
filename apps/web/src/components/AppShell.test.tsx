@@ -1,0 +1,82 @@
+// C1: the sidebar nav counts. The feed badge is the open-insight count; the
+// connections badge counts only linked (non NOT_CONNECTED) sources; a zero count
+// renders no badge. No em dashes (CLAUDE.md).
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { screen, waitFor } from "@testing-library/react";
+import { render } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+
+import AppShell from "@/components/AppShell";
+import type { FreshnessState } from "@/hooks/useFreshness";
+
+const listInsights = vi.fn();
+let freshness: FreshnessState;
+
+vi.mock("@/services/generated/api-client", () => ({
+  listInsights: (...a: unknown[]) => listInsights(...a),
+}));
+vi.mock("@/hooks/useFreshness", () => ({
+  useFreshness: () => freshness,
+}));
+vi.mock("@/context/AuthContext", () => ({
+  useAuth: () => ({ user: { email: "owner@example.com" }, signOut: vi.fn() }),
+}));
+vi.mock("@/context/ThemeModeContext", () => ({
+  useThemeMode: () => ({ mode: "light", toggleMode: vi.fn() }),
+}));
+
+function connection(status: string, provider = "GMAIL") {
+  return { status, provider } as FreshnessState["connections"][number];
+}
+
+function makeFreshness(connections: FreshnessState["connections"]): FreshnessState {
+  return {
+    connections,
+    loading: false,
+    error: null,
+    reload: vi.fn(),
+    anyStale: false,
+    staleProviders: [],
+    anyReady: connections.some((c) => c.status === "READY"),
+  };
+}
+
+function renderShell() {
+  return render(
+    <MemoryRouter initialEntries={["/dashboard"]}>
+      <AppShell />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  listInsights.mockReset();
+});
+
+describe("AppShell nav counts (C1)", () => {
+  it("shows the open-insight count and counts only linked connections", async () => {
+    listInsights.mockResolvedValue({ insights: [{ id: "i1" }, { id: "i2" }, { id: "i3" }] });
+    freshness = makeFreshness([
+      connection("READY", "GMAIL"),
+      connection("ACTION_REQUIRED", "GOOGLE_CALENDAR"),
+      connection("NOT_CONNECTED", "SLACK"),
+    ]);
+    renderShell();
+
+    // Feed badge = open-insight count (3).
+    await waitFor(() => expect(screen.getByTestId("nav-count-dashboard")).toHaveTextContent("3"));
+    // Connections badge = linked (non NOT_CONNECTED) sources only (2 of 3).
+    expect(screen.getByTestId("nav-count-connections")).toHaveTextContent("2");
+  });
+
+  it("renders no badge when a count is zero", async () => {
+    listInsights.mockResolvedValue({ insights: [] });
+    freshness = makeFreshness([connection("NOT_CONNECTED", "GMAIL")]);
+    renderShell();
+
+    // Let the insights fetch settle, then assert both badges are absent (zero-suppressed).
+    await waitFor(() => expect(listInsights).toHaveBeenCalled());
+    expect(screen.queryByTestId("nav-count-dashboard")).toBeNull();
+    expect(screen.queryByTestId("nav-count-connections")).toBeNull();
+  });
+});

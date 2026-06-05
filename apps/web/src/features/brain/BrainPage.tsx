@@ -13,7 +13,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import ViewSourceLink from "@/components/ViewSourceLink";
@@ -49,21 +49,38 @@ function LearningActions({ item, onChanged, onError }: { item: Item; onChanged: 
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.txt);
-  const edited = editing && text.trim() !== item.txt.trim() && text.trim().length > 0;
+  // `edited` is computed from the text diff ONLY, NOT from whether the editor is
+  // expanded: collapsing the editor via "Done" must not silently drop the change
+  // and fall back to CONFIRM with the original wording.
+  const trimmed = text.trim();
+  const edited = trimmed.length > 0 && trimmed !== item.txt.trim();
+  // An open editor cleared to empty is an incomplete edit: block Approve rather
+  // than silently confirming the original statement the owner was replacing.
+  const emptyEdit = editing && trimmed.length === 0;
+
+  // Guard async work that can outlive this row (a successful decide triggers a
+  // reload that unmounts it; the owner can also leave the Knowledge bank section).
+  const alive = useRef(true);
+  const inFlight = useRef(false);
+  useEffect(() => () => {
+    alive.current = false;
+  }, []);
 
   async function decide(decision: "CONFIRM" | "EDIT" | "REJECT") {
-    if (!item.policyId) return;
+    if (!item.policyId || inFlight.current) return;
+    inFlight.current = true;
     setBusy(true);
     try {
       await decidePolicy(
         { id: item.policyId },
-        decision === "EDIT" ? { decision, editedStatement: text.trim() } : { decision },
+        decision === "EDIT" ? { decision, editedStatement: trimmed } : { decision },
       );
       onChanged();
     } catch (err) {
       onError(err instanceof ApiError ? err.message : "Could not record that decision. Please try again.");
     } finally {
-      setBusy(false);
+      inFlight.current = false;
+      if (alive.current) setBusy(false);
     }
   }
 
@@ -101,7 +118,7 @@ function LearningActions({ item, onChanged, onError }: { item: Item; onChanged: 
         </button>
         <button
           className="btn btn-primary"
-          disabled={busy}
+          disabled={busy || emptyEdit}
           data-testid={`learning-approve-${item.policyId}`}
           onClick={() => void decide(edited ? "EDIT" : "CONFIRM")}
           type="button"

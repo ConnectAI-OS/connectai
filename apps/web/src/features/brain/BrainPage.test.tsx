@@ -72,6 +72,69 @@ describe("BrainPage knowledge-bank learning actions (C2)", () => {
       { decision: "EDIT", editedStatement: "Keep apologies to one short clause." },
     );
   });
+
+  it("editing then collapsing the editor via Done still sends the EDIT (not a silent CONFIRM)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(screen.getByTestId("learning-edit-toggle-pol_1")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-edit-toggle-pol_1"));
+    const edit = screen.getByTestId("learning-edit-pol_1");
+    await user.clear(edit);
+    await user.type(edit, "Keep apologies to a single short clause.");
+    // Collapse the editor ("Done"), then approve: the edit must NOT be dropped.
+    await user.click(screen.getByTestId("learning-edit-toggle-pol_1"));
+    await user.click(screen.getByTestId("learning-approve-pol_1"));
+
+    await waitFor(() => expect(decidePolicy).toHaveBeenCalledTimes(1));
+    expect(decidePolicy).toHaveBeenCalledWith(
+      { id: "pol_1" },
+      { decision: "EDIT", editedStatement: "Keep apologies to a single short clause." },
+    );
+  });
+
+  it("an open editor cleared to empty disables Approve (no silent CONFIRM of the original)", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(screen.getByTestId("learning-edit-toggle-pol_1")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-edit-toggle-pol_1"));
+    await user.clear(screen.getByTestId("learning-edit-pol_1"));
+    expect(screen.getByTestId("learning-approve-pol_1")).toBeDisabled();
+  });
+
+  it("rejecting a PROPOSED learning sends decidePolicy(REJECT) with no editedStatement", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(screen.getByTestId("learning-reject-pol_1")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-reject-pol_1"));
+
+    await waitFor(() => expect(decidePolicy).toHaveBeenCalledTimes(1));
+    expect(decidePolicy).toHaveBeenCalledWith({ id: "pol_1" }, { decision: "REJECT" });
+  });
+
+  it("reloads the policy list after a successful decision", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(listPolicies).toHaveBeenCalledTimes(1));
+    await user.click(screen.getByTestId("learning-approve-pol_1"));
+    // onChanged -> reload() refetches the list so the approved row leaves the pending set.
+    await waitFor(() => expect(listPolicies).toHaveBeenCalledTimes(2));
+  });
+
+  it("surfaces an error banner when the decision call fails", async () => {
+    const user = userEvent.setup();
+    decidePolicy.mockReset().mockRejectedValue(new Error("network down"));
+    renderWithProviders(<BrainPage />);
+
+    await waitFor(() => expect(screen.getByTestId("learning-approve-pol_1")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-approve-pol_1"));
+
+    const banner = await screen.findByTestId("learning-error");
+    expect(banner).toHaveTextContent(/could not record that decision/i);
+  });
 });
 
 // #93: the Query panel renders the honest declineText output (never falsely says
