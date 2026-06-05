@@ -26,6 +26,7 @@ import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
   buildCalendarParticipantRefs,
+  type CalendarParticipantSource,
 } from "./connector-helpers.js";
 import type { CalendarTransport } from "./calendar/transport.js";
 
@@ -123,7 +124,7 @@ function eventTimestamp(value: unknown): string | null {
 
 // Fan-out extractor: flatten every attendee's email AND displayName into a single identifier list,
 // transiently, so they feed the one-way participantsHash and are then discarded. This is the
-// hash-set form (one attendee can contribute TWO identifiers); contrast attendeePersonIdentifiers,
+// hash-set form (one attendee can contribute TWO identifiers); contrast attendeePersonSources,
 // which yields exactly one identifier per attendee object for the per-person activity-graph edges.
 // These values are NEVER returned on the LakeRecord (database rules section 2).
 function attendeeHashIdentifiers(value: unknown): string[] {
@@ -139,22 +140,30 @@ function attendeeHashIdentifiers(value: unknown): string[] {
   });
 }
 
-// Extract ONE identifier per object (email preferred, else displayName), transiently. This is the
-// per-PERSON form (unlike attendeeHashIdentifiers, which flattens email AND displayName into the
-// hash set): it feeds the activity-graph edges where one attendee/organizer must become exactly one
-// ParticipantRef. The raw value is NEVER returned on the LakeRecord (database rules section 2).
-function personIdentifier(value: unknown): string | null {
+// Extract ONE person SOURCE per object, transiently. This is the per-PERSON form (unlike
+// attendeeHashIdentifiers, which flattens email AND displayName into the hash set): it feeds the
+// activity-graph edges where one attendee/organizer must become exactly one ParticipantRef. Unlike
+// the old email-only collapse, it carries BOTH the email (the stable handle input) AND the
+// displayName (the per-person display LABEL, the carve-out: database rules section 3), so the label
+// is no longer dropped before buildCalendarParticipantRefs. When only a displayName is present it is
+// both the identifier and the label. The raw values are consumed transiently inside the builder
+// (hashParticipant / matchesIdentity / extractParticipantLabel) and only the opaque handle + derived
+// label survive onto the LakeRecord (database rules section 2/3).
+function personSource(value: unknown): CalendarParticipantSource {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
-  if (typeof record["email"] === "string") return record["email"];
-  if (typeof record["displayName"] === "string") return record["displayName"];
+  const email = typeof record["email"] === "string" ? record["email"] : undefined;
+  const displayName =
+    typeof record["displayName"] === "string" ? record["displayName"] : undefined;
+  if (email) return { identifier: email, label: displayName };
+  if (displayName) return { identifier: displayName, label: displayName };
   return null;
 }
 
-// One identifier per attendee OBJECT (email preferred, else displayName), for the per-person edges.
-function attendeePersonIdentifiers(value: unknown): Array<string | null> {
+// One person SOURCE per attendee OBJECT, for the per-person edges (email handle + displayName label).
+function attendeePersonSources(value: unknown): CalendarParticipantSource[] {
   if (!Array.isArray(value)) return [];
-  return value.map((attendee) => personIdentifier(attendee));
+  return value.map((attendee) => personSource(attendee));
 }
 
 export class CalendarConnector implements Connector {
@@ -266,11 +275,13 @@ export class CalendarConnector implements Connector {
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
       const rawAttendees = attendeeHashIdentifiers(event["attendees"]);
-      // RAW + TRANSIENT: the per-person organizer / attendee identifiers feed the activity-graph
-      // edges below (hashParticipant / matchesIdentity) and are then discarded. They never reach the
-      // LakeRecord. One identifier per object so each person becomes exactly one ParticipantRef.
-      const rawOrganizer = personIdentifier(event["organizer"]);
-      const rawAttendeePeople = attendeePersonIdentifiers(event["attendees"]);
+      // RAW + TRANSIENT: the per-person organizer / attendee SOURCES feed the activity-graph edges
+      // below (hashParticipant / matchesIdentity / extractParticipantLabel) and are then discarded.
+      // The raw email + displayName never reach the LakeRecord as such; only the opaque handle plus
+      // the derived display label survive (the carve-out: database rules section 3). One source per
+      // object so each person becomes exactly one ParticipantRef.
+      const rawOrganizer = personSource(event["organizer"]);
+      const rawAttendeePeople = attendeePersonSources(event["attendees"]);
       // attendeeCount is the number of ATTENDEES (objects), NOT identifiers. Each
       // attendee can contribute two identifiers (email + displayName) to rawAttendees,
       // which feed the one-way participantsHash. Counting identifiers here would both

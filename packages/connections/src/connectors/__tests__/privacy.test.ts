@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { hashParticipant, hashParticipants, matchesIdentity } from "../privacy.js";
+import {
+  extractParticipantLabel,
+  hashParticipant,
+  hashParticipants,
+  matchesIdentity,
+} from "../privacy.js";
 
 // pv-2: the participants hash must be stable across the "Name <email>" and bare-"email" forms of the
 // same person, so entity resolution does not split one participant into two. The hash stays one-way.
@@ -87,5 +92,55 @@ describe("hashParticipant (display-name-only, no email)", () => {
     const h = hashParticipant("Jane Doe");
     expect(h).toMatch(/^[a-f0-9]{64}$/);
     expect(h).toBe(hashParticipant("  jane doe "));
+  });
+});
+
+// The participant display-LABEL carve-out (database rules section 3, founder decision 2026-06-04):
+// a person's display name and/or email may persist as a label on the participant edge. This pure
+// helper extracts the label from the same raw "Name <email>" identifier the builders already
+// consume. Scope is strict: it only ever returns the name token or the email token from the
+// identifier, never a raw body / subject.
+describe("extractParticipantLabel (display-label carve-out)", () => {
+  it("returns the display-name token from 'Name <email>'", () => {
+    expect(extractParticipantLabel("Jane Doe <jane@acme.com>")).toBe("Jane Doe");
+  });
+
+  it("preserves a quoted comma name and strips the surrounding quotes", () => {
+    expect(extractParticipantLabel('"Doe, Jane" <jane@acme.com>')).toBe("Doe, Jane");
+  });
+
+  it("returns the bare address as the label (the email IS the label)", () => {
+    expect(extractParticipantLabel("jane@acme.com")).toBe("jane@acme.com");
+  });
+
+  it("returns a single-token display name", () => {
+    expect(extractParticipantLabel("Jane <jane@acme.com>")).toBe("Jane");
+  });
+
+  it("returns undefined for blank / whitespace / null / undefined", () => {
+    expect(extractParticipantLabel("")).toBeUndefined();
+    expect(extractParticipantLabel("   ")).toBeUndefined();
+    expect(extractParticipantLabel(null)).toBeUndefined();
+    expect(extractParticipantLabel(undefined)).toBeUndefined();
+  });
+
+  it("decodes an RFC-2047 encoded-word display name (or falls back to the email)", () => {
+    const label = extractParticipantLabel("=?UTF-8?Q?Jane=20Doe?= <jane@acme.com>");
+    // Either a clean decode to "Jane Doe", or an honest fallback to the email: never mojibake.
+    expect([label]).not.toContain("=?UTF-8?Q?Jane=20Doe?=");
+    expect(label === "Jane Doe" || label === "jane@acme.com").toBe(true);
+    // Never surface the literal encoded-word marker.
+    expect(label).not.toContain("=?");
+  });
+
+  it("does not double when the display name slot is itself the email", () => {
+    expect(extractParticipantLabel("jane@acme.com <jane@acme.com>")).toBe("jane@acme.com");
+  });
+
+  it("never returns anything but the name or email token (privacy regression)", () => {
+    // The carve-out is labels only. Given a raw identifier, the label is the name token or the
+    // email token, never a raw body / subject smuggled alongside.
+    expect(extractParticipantLabel("Jane Doe <jane@acme.com>")).toBe("Jane Doe");
+    expect(extractParticipantLabel("jane@acme.com")).toBe("jane@acme.com");
   });
 });

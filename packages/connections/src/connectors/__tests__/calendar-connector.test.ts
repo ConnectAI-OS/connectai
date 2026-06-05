@@ -70,15 +70,23 @@ describe("CalendarConnector.read (privacy)", () => {
     expect(record.breadcrumb.permalink).toBe(HTML_LINK);
     expect(record.occurredAt).toBeInstanceOf(Date);
 
+    // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The attendee
+    // displayName may now surface ONLY as the carve-out participants[].label (section 3); the email
+    // is NOT the label here (a displayName is present) so it stays absent entirely.
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_DESCRIPTION);
     expect(serialized).not.toContain(RAW_TITLE);
     expect(serialized).not.toContain(ATTENDEE_EMAIL);
-    expect(serialized).not.toContain(ATTENDEE_NAME);
+    // The display name is confined to the carve-out label; it must not appear in derived / breadcrumb.
+    expect(record.derived).not.toContain(ATTENDEE_NAME);
+    expect(JSON.stringify(record.breadcrumb)).not.toContain(ATTENDEE_NAME);
+    const attendeeRef = (record.participants ?? []).find((p) => p.label === ATTENDEE_NAME);
+    expect(attendeeRef?.label).toBe(ATTENDEE_NAME);
 
     expect(record.derived.length).toBeGreaterThan(0);
     if (record.participantsHash) {
       expect(record.participantsHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(record.participantsHash).not.toContain(ATTENDEE_NAME);
     }
   });
 });
@@ -141,17 +149,36 @@ describe("CalendarConnector.read (participants)", () => {
 
     for (const p of participants) {
       expect(p.handle).toMatch(/^[a-f0-9]{64}$/);
+      // The opaque handle never leaks a raw identity (database rules section 2).
+      expect(p.handle).not.toContain(ATTENDEE_EMAIL);
+      expect(p.handle).not.toContain(ATTENDEE_NAME);
+      expect(p.handle).not.toContain(ORGANIZER_EMAIL);
     }
 
-    // The no-forbidden-field assertion over the WHOLE record (including participants).
+    // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The display-label
+    // carve-out (section 3) permits a name OR a bare email ONLY as participants[].label: here the
+    // organizer + named attendee surface their displayName, and the bare-email attendee surfaces the
+    // email as its label (the email IS the label when no displayName is present).
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_DESCRIPTION);
     expect(serialized).not.toContain(RAW_TITLE);
+    // Emails carried alongside a displayName are NOT the label and must stay absent entirely.
     expect(serialized).not.toContain(ATTENDEE_EMAIL);
-    expect(serialized).not.toContain(ATTENDEE_NAME);
     expect(serialized).not.toContain(ORGANIZER_EMAIL);
-    expect(serialized).not.toContain("bob.attendee");
-    expect(serialized).not.toContain("Owner Person");
+    // Names / the bare email may surface ONLY inside a participants[].label, never in derived /
+    // breadcrumb / participantsHash.
+    const labels = participants.map((p) => p.label);
+    expect(labels).toContain(ATTENDEE_NAME);
+    expect(labels).toContain("Owner Person");
+    expect(labels).toContain("bob.attendee@example.com");
+    expect(record.derived).not.toContain(ATTENDEE_NAME);
+    expect(record.derived).not.toContain("Owner Person");
+    expect(record.derived).not.toContain("bob.attendee");
+    expect(JSON.stringify(record.breadcrumb)).not.toContain(ATTENDEE_NAME);
+    if (record.participantsHash) {
+      expect(record.participantsHash).not.toContain(ATTENDEE_NAME);
+      expect(record.participantsHash).not.toContain("bob.attendee");
+    }
   });
 
   it("marks no participant owner-side when no resolveOwnerIdentity hook is wired", async () => {

@@ -119,13 +119,22 @@ describe("GmailConnector.read (privacy)", () => {
 
     // THE LOAD-BEARING ASSERTION: serialize the entire returned record and confirm none of the raw
     // provider PII survives anywhere in it.
+    // Raw bodies / subjects / emails / per-message ids stay forbidden EVERYWHERE (database rules
+    // section 2). The sender display NAME may now surface ONLY as a participants[].label (the
+    // carve-out, section 3); Gmail's "Name <email>" form means the email stays absent (the name is
+    // the label, never the address).
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_BODY_SECRET);
     expect(serialized).not.toContain(RAW_SUBJECT);
     expect(serialized).not.toContain(SENDER_EMAIL);
-    expect(serialized).not.toContain(SENDER_NAME);
     expect(serialized).not.toContain("msg-provider-id-AAA111");
     expect(serialized).not.toContain("msg-provider-id-BBB222");
+    // The display name is confined to the carve-out label; never in derived / breadcrumb.
+    expect(record.derived).not.toContain(SENDER_NAME);
+    expect(JSON.stringify(record.breadcrumb)).not.toContain(SENDER_NAME);
+    if (record.participants) {
+      expect(record.participants.map((p) => p.label)).toContain(SENDER_NAME);
+    }
 
     // Derived text is present (the synthesized summary), and participants are an opaque hash.
     expect(record.derived.length).toBeGreaterThan(0);
@@ -212,17 +221,25 @@ describe("GmailConnector.read (participants)", () => {
       expect(p.handle).toMatch(/^[a-f0-9]{64}$/);
     }
 
-    // THE LOAD-BEARING ASSERTION over the WHOLE record, now including cc PII.
+    // THE LOAD-BEARING ASSERTION over the WHOLE record. Raw bodies / subjects / EMAILS / per-message
+    // ids stay forbidden everywhere (database rules section 2). Display NAMES may surface ONLY as the
+    // carve-out participants[].label (section 3): Gmail's "Name <email>" form keeps the email absent.
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_BODY_SECRET);
     expect(serialized).not.toContain(RAW_SUBJECT);
     expect(serialized).not.toContain(SENDER_EMAIL);
-    expect(serialized).not.toContain(SENDER_NAME);
     expect(serialized).not.toContain(ACCOUNT_EMAIL);
     expect(serialized).not.toContain(CC_EMAIL);
-    expect(serialized).not.toContain(CC_NAME);
     expect(serialized).not.toContain("msg-provider-id-AAA111");
     expect(serialized).not.toContain("msg-provider-id-BBB222");
+    // The sender + cc display names live ONLY in their participant labels, never in derived.
+    const labels = participants.map((p) => p.label);
+    expect(labels).toContain(SENDER_NAME);
+    expect(labels).toContain(CC_NAME);
+    expect(record.derived).not.toContain(SENDER_NAME);
+    expect(record.derived).not.toContain(CC_NAME);
+    // The cc ref carries the cc display name as its label.
+    expect(ccRef!.label).toBe(CC_NAME);
   });
 
   it("flags no one owner-side when resolveOwnerIdentity is absent", async () => {
