@@ -46,14 +46,6 @@ export function providerLabel(provider: string): string {
   return provider;
 }
 
-/** A "as of last sync ..." stamp from an ISO timestamp, or the pending texture. */
-export function freshnessLabel(lastSyncedAt: string | null): string {
-  if (!lastSyncedAt) return "as of last sync (pending)";
-  const d = new Date(lastSyncedAt);
-  if (Number.isNaN(d.getTime())) return "as of last sync (pending)";
-  return `as of last sync ${d.toLocaleString()}`;
-}
-
 export function useFreshness(): FreshnessState {
   const { data, loading, error, reload } = useAsync(
     (signal) => listConnections({ signal }),

@@ -25,6 +25,7 @@ const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
  *       - /dashboard   Feed (the take-action feed: insights + proposals).
  *       - /brain       Brain (knowledge bank + the canonical Query surface).
  *       - /connections the connect + status + health + reconnect surface.
+ *       - /ask         retired: redirects to /brain (the Query surface moved there).
  *   - anything else -> redirect to /.
  *
  * No em dashes (CLAUDE.md).
@@ -73,6 +74,9 @@ export const router = createBrowserRouter([
           { path: "/dashboard", element: <FeedPage /> },
           { path: "/brain", element: <BrainPage /> },
           { path: "/connections", element: <ConnectionsPage /> },
+          // /ask is retired (the Query surface moved into Brain). Preserve any
+          // bookmark by redirecting to the canonical successor, /brain.
+          { path: "/ask", element: <Navigate to="/brain" replace /> },
         ],
       },
     ],

@@ -52,7 +52,7 @@ export default function OnboardingPage() {
     if (status === "unauthenticated") navigate("/login", { replace: true });
   }, [status, navigate]);
 
-  const { data, loading } = useAsync(
+  const { data, error } = useAsync(
     (signal) => (status === "authenticated" ? listConnections({ signal }) : Promise.resolve(null)),
     [status],
   );
@@ -60,8 +60,13 @@ export default function OnboardingPage() {
   const isConnected = (p: Provider) => statusByProvider.get(p) === "READY";
 
   // While the session restores (hard reload), hold a deterministic, capturable
-  // loading state instead of flashing the connect rows or racing a redirect.
-  if (status === "loading" || (status === "authenticated" && loading && !data)) {
+  // loading state instead of flashing the connect rows or racing a redirect. Gate
+  // on `!data && !error` (not `loading`): there is a one-render window on the
+  // loading -> authenticated transition where useAsync's loading is briefly false
+  // before the effect re-runs, which would flash the connect rows. Holding until
+  // data arrives closes that flash, and falling through on error still degrades to
+  // the (correct, all-unconnected) rows rather than hanging.
+  if (status === "loading" || (status === "authenticated" && !data && !error)) {
     return (
       <div className="onb" data-testid="onboarding-loading">
         <div className="onb-card">

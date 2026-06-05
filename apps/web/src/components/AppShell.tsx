@@ -5,10 +5,10 @@
  * main column (a topbar with the surface title + a "sensing" pulse over a
  * scrolling outlet).
  *
- * The nav is the handoff's three surfaces (Feed / Brain / Connections). Ask is
- * reached at /ask until it merges into Brain as a Query segment (Phase 3). The
- * topbar quick-ask box and the Brain Workbench overlay are retired here and
- * reconciled later.
+ * The nav is the handoff's three surfaces (Feed / Brain / Connections). Ask has
+ * been retired: the Query surface now lives inside Brain as a segment, and /ask
+ * redirects there. The topbar quick-ask box and the Brain Workbench overlay are
+ * retired too.
  *
  * No em dashes (CLAUDE.md).
  */
