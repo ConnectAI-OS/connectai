@@ -44,10 +44,21 @@ type Proposal = Proposals["proposals"][number];
 
 type Pillar = { key: "sales" | "ops" | "marketing" | "finance"; label: string };
 
-// Best-effort business-pillar categorization for the badge (the API has no
-// pillar field yet, tracked as B1). Keyed off the action/insight type.
-function pillarFor(insightType: string, actionType?: string): Pillar {
-  const t = `${insightType} ${actionType ?? ""}`.toLowerCase();
+// B1: the real pillar from the API (set by the detector at synthesis). Maps the
+// enum to the badge {key,label}. Keyed by the generated enum union (not a loose
+// string) so a new backend pillar without a badge mapping is a COMPILE error here.
+const API_PILLAR: Record<NonNullable<Insight["pillar"]>, Pillar> = {
+  SALES: { key: "sales", label: "Sales" },
+  OPS: { key: "ops", label: "Operations" },
+  FINANCE: { key: "finance", label: "Finance" },
+  MARKETING: { key: "marketing", label: "Marketing" },
+};
+
+// The badge pillar: prefer the real API field (B1); fall back to a keyword
+// heuristic for pre-B1 rows the synthesizer has not classified.
+function pillarFor(insight: Insight, actionType?: string): Pillar {
+  if (insight.pillar) return API_PILLAR[insight.pillar];
+  const t = `${insight.insightType} ${actionType ?? ""}`.toLowerCase();
   if (t.includes("email") || t.includes("reply") || t.includes("send") || t.includes("lead")) {
     return { key: "sales", label: "Sales" };
   }
@@ -147,7 +158,8 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
     if (!editingRef.current) setValues(initialValues(proposal));
   }, [draftSig]);
 
-  const pillar = pillarFor(insight.insightType, proposal?.actionType);
+  // B1: the badge reads the real API pillar (with the keyword fallback inside).
+  const pillar = pillarFor(insight, proposal?.actionType);
   const conf = confInfo(insight.confidence);
   const renderer = proposal ? rendererFor(proposal.actionType) : null;
   const src = sourceChipFrom(insight.breadcrumb);

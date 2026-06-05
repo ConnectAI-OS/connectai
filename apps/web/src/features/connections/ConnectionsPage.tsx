@@ -230,7 +230,13 @@ export default function ConnectionsPage() {
               </div>
               <div>
                 <div className="nm">{p.label}</div>
-                <div className="sub">{loading ? "checking status" : view.sub}</div>
+                <div className="sub">
+                  {loading
+                    ? "checking status"
+                    : status === "READY" && (row?.episodeCount ?? 0) > 0
+                      ? `${view.sub} . ${row!.episodeCount.toLocaleString()} threads scanned`
+                      : view.sub}
+                </div>
               </div>
               <span className={`st ${view.cls}`}>
                 <span className="dot" />

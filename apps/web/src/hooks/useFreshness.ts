@@ -8,7 +8,7 @@
  *     freshness verdict), the source of truth for the shell pill + the feed
  *     stale banner;
  *   - the /query response's `freshness` (the per-source stamp on a single
- *     answer), surfaced by AnswerView alongside the connections view.
+ *     answer), surfaced by the Brain Query alongside the connections view.
  *
  * The single rule both honor (database.md section 6, design-brief C-4): an
  * ACTION_REQUIRED source is STALE and must be flagged + reconnectable, NEVER
@@ -50,14 +50,6 @@ const PROVIDER_LABELS: Record<string, string> = {
 
 export function providerLabel(provider: string): string {
   return PROVIDER_LABELS[provider] ?? provider;
-}
-
-/** A "as of last sync ..." stamp from an ISO timestamp, or the pending texture. */
-export function freshnessLabel(lastSyncedAt: string | null): string {
-  if (!lastSyncedAt) return "as of last sync (pending)";
-  const d = new Date(lastSyncedAt);
-  if (Number.isNaN(d.getTime())) return "as of last sync (pending)";
-  return `as of last sync ${d.toLocaleString()}`;
 }
 
 export function useFreshness(): FreshnessState {

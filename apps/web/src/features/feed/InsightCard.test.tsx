@@ -40,6 +40,7 @@ function insight(overrides: Partial<Insight> = {}): Insight {
     observation: "In Tuesday's standup you committed to ship the billing rework by Friday.",
     rationale: "You said it in the meeting and it is not yet scheduled.",
     confidence: 0.9,
+    pillar: null,
     breadcrumb: { provider: "GRANOLA", externalId: "mtg_1", permalink: "https://granola.so/m/1" },
     relatedEntityId: null,
     createdAt: new Date().toISOString(),
@@ -90,6 +91,37 @@ const calendarProposal: Proposal = {
 beforeEach(() => {
   decideProposal.mockReset();
   decideProposal.mockResolvedValue({ ledgerEntryId: "led_1", state: "EXECUTED", noop: false });
+});
+
+// B1: the pillar badge reads the real API pillar (folded in from #91 at the epic
+// integration), falling back to the keyword heuristic for null/pre-B1 rows.
+describe("InsightCard pillar badge (B1)", () => {
+  it("renders the real API pillar when present", () => {
+    renderWithProviders(<InsightCard insight={insight({ pillar: "FINANCE" })} onChanged={vi.fn()} onError={vi.fn()} />);
+    expect(screen.getByText("Finance")).toHaveClass("pillar", "finance");
+  });
+
+  it("maps each API pillar enum to its badge", () => {
+    const cases: Array<[NonNullable<Insight["pillar"]>, string, string]> = [
+      ["SALES", "Sales", "sales"],
+      ["OPS", "Operations", "ops"],
+      ["MARKETING", "Marketing", "marketing"],
+    ];
+    for (const [pillar, label, key] of cases) {
+      const { unmount } = renderWithProviders(
+        <InsightCard insight={insight({ pillar })} onChanged={vi.fn()} onError={vi.fn()} />,
+      );
+      expect(screen.getByText(label)).toHaveClass("pillar", key);
+      unmount();
+    }
+  });
+
+  it("falls back to the keyword heuristic for a null (pre-B1) pillar", () => {
+    renderWithProviders(
+      <InsightCard insight={insight({ pillar: null, insightType: "quiet_thread" })} onChanged={vi.fn()} onError={vi.fn()} />,
+    );
+    expect(screen.getByText("Operations")).toHaveClass("pillar", "ops");
+  });
 });
 
 describe("InsightCard action axis", () => {

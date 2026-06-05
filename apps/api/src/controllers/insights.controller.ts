@@ -116,6 +116,7 @@ export function createInsightsController(prisma: PrismaClient) {
           observation: true,
           rationale: true,
           confidence: true,
+          pillar: true,
           relatedEntityId: true,
           createdAt: true,
           dismissedAt: true,
@@ -134,6 +135,9 @@ export function createInsightsController(prisma: PrismaClient) {
             observation: r.observation,
             rationale: r.rationale,
             confidence: r.confidence,
+            // B1: the business pillar set by the detector at synthesis (null for
+            // pre-B1 rows; the FE then falls back to its keyword heuristic).
+            pillar: r.pillar ?? null,
             // The Insight row carries provenance via its citationSummary's
             // breadcrumbs (the re-fetch handle). No raw field.
             breadcrumb: r.citationSummary?.breadcrumbs ?? null,

@@ -28,7 +28,7 @@
 // PRIVACY: persists only the deterministic template observation/rationale + confidence + insightType
 // + breadcrumb provenance (via relatedEntity/citationSummary refs); NO raw body / subject / name.
 
-import type { PrismaClient } from "@connectai/database";
+import type { InsightPillar, PrismaClient } from "@connectai/database";
 import { runWithWorkspace } from "@connectai/database";
 import { resolveThresholds, type WorkspaceThresholdOverride } from "./thresholds.js";
 import type { DetectorFinding } from "./detectors/types.js";
@@ -70,7 +70,12 @@ export async function runInsightPass(args: RunInsightPassArgs): Promise<InsightP
     const claimed = new Set(unanswered.map((f) => f.externalId));
     const quiet = await quietThreadDetector.detect({ ...ctx, suppressExternalIds: claimed });
 
-    const findings: DetectorFinding[] = [...unanswered, ...quiet];
+    // B1: stamp each finding with its originating detector's pillar (the detector
+    // is the authority on what kind of signal it is). Carried onto the Insight row.
+    const findings: Array<DetectorFinding & { pillar: InsightPillar }> = [
+      ...unanswered.map((f) => ({ ...f, pillar: unansweredEmailDetector.pillar })),
+      ...quiet.map((f) => ({ ...f, pillar: quietThreadDetector.pillar })),
+    ];
 
     let insightsCreated = 0;
     let insightsSkippedDuplicate = 0;
@@ -96,6 +101,7 @@ export async function runInsightPass(args: RunInsightPassArgs): Promise<InsightP
           observation: finding.observation,
           rationale: finding.rationale,
           confidence: finding.confidence,
+          pillar: finding.pillar,
           ...(finding.relatedEntityId ? { relatedEntityId: finding.relatedEntityId } : {}),
           ...(finding.citationSummaryId ? { citationSummaryId: finding.citationSummaryId } : {}),
           // NO proposedAction / draftPayload / actionType: M4 cards are read-only observations.

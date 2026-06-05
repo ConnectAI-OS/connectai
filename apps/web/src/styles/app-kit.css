@@ -60,6 +60,7 @@
 .topbar h1 { margin: 0; font-family: var(--font-sans); font-size: 16px; font-weight: 600; letter-spacing: -0.01em; color: var(--fg-strong); }
 .topbar .sub { font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle); }
 .topbar .right { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+.scanned { font-size: 10.5px; color: var(--fg-subtle); letter-spacing: 0.02em; }
 .sensing { display: flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-muted); padding: 5px 10px; border: 1px solid var(--line); border-radius: var(--radius-full); background: var(--panel); }
 .sensing .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 0 var(--accent-ring); animation: kit-pulse 2.4s var(--ease) infinite; }
 @keyframes kit-pulse { 0% { box-shadow: 0 0 0 0 var(--accent-ring); } 70% { box-shadow: 0 0 0 7px transparent; } 100% { box-shadow: 0 0 0 0 transparent; } }
@@ -184,6 +185,11 @@ select.df-input { cursor: pointer; }
 .brain-item:last-child { border-bottom: none; }
 .brain-item .txt { flex: 1; font-size: 13.5px; line-height: 1.45; color: var(--fg); }
 .brain-item .txt small { display: block; font-family: var(--font-mono); font-size: 10px; color: var(--fg-subtle); margin-top: 4px; }
+.brain-item.proposed { background: var(--gold-wash); }
+.bi-actions { margin-top: 10px; }
+.bi-edit { width: 100%; box-sizing: border-box; font-family: var(--font-sans); font-size: 13px; line-height: 1.45; color: var(--fg); background: var(--panel); border: 1px solid var(--accent-ring); border-radius: var(--radius-sm); padding: 7px 9px; outline: none; margin-bottom: 8px; resize: vertical; }
+.bi-edit:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.bi-btns { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .brain-item .revert { font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 8px; background: var(--panel); opacity: 0; transition: opacity var(--dur-base); }
 .brain-item:hover .revert { opacity: 1; }
 .pending { background: var(--gold-wash); border: 1px solid rgba(215, 168, 66, 0.3); border-radius: var(--radius-lg); padding: 14px 16px; display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }

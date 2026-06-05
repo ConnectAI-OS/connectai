@@ -294,13 +294,18 @@
                     "pending",
                     "stale"
                   ]
+                },
+                "episodeCount": {
+                  "type": "integer",
+                  "minimum": 0
                 }
               },
               "required": [
                 "provider",
                 "status",
                 "lastSyncedAt",
-                "freshness"
+                "freshness",
+                "episodeCount"
               ]
             }
           }
@@ -398,6 +403,19 @@
                 "confidence": {
                   "type": "number"
                 },
+                "pillar": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "enum": [
+                    "SALES",
+                    "OPS",
+                    "FINANCE",
+                    "MARKETING",
+                    null
+                  ]
+                },
                 "breadcrumb": {},
                 "relatedEntityId": {
                   "type": [
@@ -427,6 +445,7 @@
                 "observation",
                 "rationale",
                 "confidence",
+                "pillar",
                 "relatedEntityId",
                 "createdAt",
                 "dismissedAt",
@@ -600,18 +619,39 @@
                 "kind": {
                   "type": "string"
                 },
+                "descriptor": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "breadcrumb": {}
               },
               "required": [
                 "id",
                 "label",
-                "kind"
+                "kind",
+                "descriptor"
               ]
             }
           }
         },
         "required": [
           "entities"
+        ]
+      },
+      "BrainSuggestions": {
+        "type": "object",
+        "properties": {
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "suggestions"
         ]
       },
       "BrainEntityDetail": {
@@ -629,12 +669,19 @@
               "kind": {
                 "type": "string"
               },
+              "descriptor": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "breadcrumb": {}
             },
             "required": [
               "id",
               "label",
-              "kind"
+              "kind",
+              "descriptor"
             ]
           },
           "facts": {
@@ -759,6 +806,14 @@
                 "statement": {
                   "type": "string"
                 },
+                "category": {
+                  "type": "string",
+                  "enum": [
+                    "VOICE",
+                    "POLICY",
+                    "PLAYBOOK"
+                  ]
+                },
                 "status": {
                   "type": "string",
                   "enum": [
@@ -786,6 +841,7 @@
                 "procedureKey",
                 "title",
                 "statement",
+                "category",
                 "status",
                 "isCurrent",
                 "validFrom",
@@ -805,13 +861,17 @@
             "type": "string"
           },
           "currentId": {
-            "type": "string"
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "type": "string",
             "enum": [
               "APPROVED",
-              "REJECTED"
+              "REJECTED",
+              "REVERTED"
             ]
           },
           "procedureKey": {
@@ -1870,6 +1930,57 @@
         }
       }
     },
+    "/brain/suggestions": {
+      "get": {
+        "operationId": "listBrainSuggestions",
+        "tags": [
+          "brain"
+        ],
+        "summary": "Suggested questions for the Query surface, derived from the brain",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to four suggested questions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BrainSuggestions"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/brain/entities/{id}": {
       "get": {
         "operationId": "getBrainEntity",
@@ -2085,7 +2196,8 @@
                     "enum": [
                       "CONFIRM",
                       "EDIT",
-                      "REJECT"
+                      "REJECT",
+                      "REVERT"
                     ]
                   },
                   "editedStatement": {

@@ -45,8 +45,9 @@ import {
   runWithWorkspace,
 } from "@connectai/database";
 import { stripEmails } from "../ingest/gmail-synthesize.js";
+import { categoryFromKey } from "../../brain/procedure-category.js";
 
-export type PolicyDecision = "CONFIRM" | "EDIT" | "REJECT";
+export type PolicyDecision = "CONFIRM" | "EDIT" | "REJECT" | "REVERT";
 
 export const POLICY_NOT_FOUND = "POLICY_NOT_FOUND";
 export const POLICY_EDIT_STATEMENT_REQUIRED = "POLICY_EDIT_STATEMENT_REQUIRED";
@@ -65,9 +66,10 @@ export interface DecidePolicyInput {
 export interface DecidePolicyResult {
   readonly procedureId: string;
   /** The id of the authoritative current row after the decision (the same id on
-   *  CONFIRM, a NEW id on EDIT, the draft id on REJECT). */
-  readonly currentId: string;
-  readonly status: "APPROVED" | "REJECTED";
+   *  CONFIRM, a NEW id on EDIT, the draft id on REJECT). null only on REVERT of a
+   *  first confirmation, where no prior version remains to be current. */
+  readonly currentId: string | null;
+  readonly status: "APPROVED" | "REJECTED" | "REVERTED";
   readonly procedureKey: string;
   readonly title: string;
   readonly statement: string;
@@ -109,6 +111,7 @@ export async function decidePolicy(
           isCurrent: boolean;
           validFrom: Date;
           breadcrumb: unknown;
+          supersedesId: string | null;
         }
       | null;
     try {
@@ -124,6 +127,7 @@ export async function decidePolicy(
           isCurrent: true,
           validFrom: true,
           breadcrumb: true,
+          supersedesId: true,
         },
       });
     } catch (e) {
@@ -141,6 +145,13 @@ export async function decidePolicy(
         message: "No such policy in this workspace.",
         statusHint: 404,
       });
+    }
+
+    // B5: REVERT undoes a CONFIRMED (APPROVED, current) learning. It is the
+    // inverse of CONFIRM/EDIT/REJECT (which act on PROPOSED drafts), so it is
+    // handled BEFORE the PROPOSED guard below.
+    if (input.decision === "REVERT") {
+      return revertApproved(prisma, input.workspaceId, draft);
     }
 
     // Only a PROPOSED, current draft is decidable. An already-APPROVED current row
@@ -221,6 +232,10 @@ export async function decidePolicy(
             procedureKey: draft.procedureKey,
             title: draft.title,
             statement: editedStatement,
+            // B3: stamp the category on this new post-B3 row (derived from the
+            // carried-forward procedureKey) so storage stays consistent with the
+            // ingest write-path, not reliant on the read-path fallback.
+            category: categoryFromKey(draft.procedureKey),
             status: BrainStatus.APPROVED,
             isCurrent: true,
             validFrom: draft.validFrom,
@@ -255,6 +270,109 @@ export async function decidePolicy(
       });
     }
   });
+}
+
+/**
+ * B5 REVERT path: undo a CONFIRMED learning (the kit's one-tap revert; the brain
+ * is "not a black box"). Requires an APPROVED + current record. Closes it
+ * (isCurrent:false, supersededAt/validTo stamped) and, if it superseded a prior
+ * version, REACTIVATES that predecessor as current so the brain falls back to the
+ * known-good prior wording. Close-first then reactivate, in one transaction, so the
+ * one-current-per-key invariant never breaks. Agent-parity: reached via the same
+ * decidePolicy path the SPA uses (decision: "REVERT").
+ */
+async function revertApproved(
+  prisma: PrismaClient,
+  workspaceId: string,
+  draft: {
+    id: string;
+    procedureKey: string;
+    title: string;
+    statement: string;
+    status: BrainStatus;
+    isCurrent: boolean;
+    supersedesId: string | null;
+  },
+): Promise<AppResult<DecidePolicyResult>> {
+  if (draft.status !== BrainStatus.APPROVED || !draft.isCurrent) {
+    return err({
+      code: POLICY_NOT_DECIDABLE,
+      message: "Only a current APPROVED learning can be reverted.",
+      statusHint: 409,
+    });
+  }
+  try {
+    type RevertOutcome =
+      | { kind: "STALE" }
+      | { kind: "RESTORED"; currentId: string; statement: string }
+      | { kind: "REMOVED"; currentId: null; statement: string };
+    const outcome: RevertOutcome = await prisma.$transaction(async (tx) => {
+      const now = new Date();
+      // Close the reverted record first (frees the one-current slot for the key).
+      // The WHERE RE-CHECKS status:APPROVED + isCurrent INSIDE the transaction (the
+      // outer guard read draft outside it): a concurrent ingest that already
+      // superseded this record makes count 0, so we honestly 409 instead of
+      // reporting a misleading "removed" while a freshly-derived draft is current.
+      // Also NULL supersedesId: `ProceduralRecord.supersedesId` is @unique, so
+      // leaving R -> P linked would collide with the NEXT ingest's
+      // insert(... supersedesId: P.id) once P is reactivated, permanently breaking
+      // re-derivation for this procedureKey. Releasing the link frees P's id again.
+      const closed = await tx.proceduralRecord.updateMany({
+        where: { id: draft.id, workspaceId, status: BrainStatus.APPROVED, isCurrent: true },
+        data: { isCurrent: false, supersededAt: now, validTo: now, supersedesId: null },
+      });
+      if (closed.count === 0) {
+        return { kind: "STALE" };
+      }
+      // Reactivate the immediate predecessor ONLY if it was a prior APPROVED
+      // version (the known-good wording to fall back to). A PROPOSED/REJECTED
+      // predecessor is not restored: reverting a first confirmation simply removes
+      // the learning (no current version remains).
+      if (draft.supersedesId) {
+        const prior = await tx.proceduralRecord.findFirst({
+          where: {
+            id: draft.supersedesId,
+            workspaceId,
+            status: BrainStatus.APPROVED,
+          },
+          select: { id: true, statement: true },
+        });
+        if (prior) {
+          await tx.proceduralRecord.updateMany({
+            where: { id: prior.id, workspaceId },
+            data: { isCurrent: true, supersededAt: null, validTo: null },
+          });
+          return { kind: "RESTORED", currentId: prior.id, statement: prior.statement };
+        }
+      }
+      // No prior APPROVED version to fall back to: reverting a first confirmation
+      // removes the learning outright. currentId is null (no current row remains);
+      // the closed draft's wording is echoed back only for the response message.
+      return { kind: "REMOVED", currentId: null, statement: draft.statement };
+    });
+    if (outcome.kind === "STALE") {
+      return err({
+        code: POLICY_NOT_DECIDABLE,
+        message: "This learning was changed concurrently and is no longer the current version.",
+        statusHint: 409,
+      });
+    }
+    return ok({
+      procedureId: draft.id,
+      currentId: outcome.currentId,
+      status: "REVERTED",
+      procedureKey: draft.procedureKey,
+      title: draft.title,
+      statement: outcome.statement,
+    });
+  } catch (e) {
+    return err({
+      code: POLICY_DECISION_FAILED,
+      message: "Failed to revert the learning.",
+      statusHint: 500,
+      details: { error: e instanceof Error ? e.message : String(e) },
+    });
+  }
 }
 
 /** REJECT path: mark the draft REJECTED + not current. Terminal; no authoritative version. */

@@ -24,7 +24,9 @@ import { decidePolicy, type PolicyDecision } from "./decide-policy.js";
 
 export const decidePolicySchema = {
   procedureId: z.string().min(1),
-  decision: z.enum(["CONFIRM", "EDIT", "REJECT"]),
+  // CONFIRM/EDIT/REJECT decide a PROPOSED draft; REVERT (B5) undoes a confirmed
+  // (APPROVED current) learning, restoring the prior version if one exists.
+  decision: z.enum(["CONFIRM", "EDIT", "REJECT", "REVERT"]),
   // Required only when decision === 'EDIT': the owner's authoritative wording.
   editedStatement: z.string().min(1).optional(),
 } as const;
@@ -34,7 +36,7 @@ export const decidePolicyToolBody: ToolMetadata = defineTool({
   kind: "ACTION",
   requirements: { capability: "action.write", access: "WRITE" },
   description:
-    "Confirm, edit, or reject a derived PROPOSED policy/procedure draft. CONFIRM makes the draft the authoritative current version; EDIT replaces it with the owner's wording (authoritative); REJECT discards it. Only after CONFIRM/EDIT does lookup_policy answer with the policy.",
+    "Confirm, edit, reject, or revert a derived policy/procedure. CONFIRM makes a PROPOSED draft the authoritative current version; EDIT replaces it with the owner's wording; REJECT discards it; REVERT undoes a confirmed (APPROVED current) learning and restores the prior version if one exists. Only after CONFIRM/EDIT does lookup_policy answer with the policy.",
   inputSchema: decidePolicySchema,
   audit: {
     // An internal brain-management action (no external provider): externalSystem

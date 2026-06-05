@@ -12,7 +12,7 @@
 // the opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
 // breadcrumbs only. NO raw body / subject / name / address.
 
-import type { PrismaClient } from "@connectai/database";
+import { BrainStatus, type PrismaClient } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { toAppContext } from "../transport/context.js";
 import { dispatchQueryTool } from "../application/services/query/tool-bus-binding.js";
@@ -20,6 +20,7 @@ import type {
   GetBrainEntitiesSchema,
   GetBrainEntitySchema,
   GetBrainSummariesSchema,
+  GetBrainSuggestionsSchema,
 } from "../openapi/registry.js";
 
 const MAX_ENTITIES = 200;
@@ -36,6 +37,35 @@ export function createBrainController(prisma: PrismaClient) {
         orderBy: { createdAt: "desc" },
         take: MAX_ENTITIES,
       });
+
+      // B4: fold a derived one-line descriptor (the entity's top current fact
+      // statement) into the list, so the knowledge-bank Entities category reads as
+      // "what we know" instead of just an opaque key. One bulk query (no N+1);
+      // top statement per entity. The current-fact filter (status:APPROVED,
+      // validTo:null, expiredAt:null) and the confidence-desc ordering MIRROR the
+      // get_entity detail reader (get-entity.ts), so the list descriptor and the
+      // entity-detail facts[0] always agree. BrainFact statements are DERIVED text
+      // (database.md), never a raw body.
+      const descriptorByEntity = new Map<string, string>();
+      if (rows.length > 0) {
+        const facts = await prisma.brainFact.findMany({
+          where: {
+            workspaceId: req.workspaceId,
+            derivedEntityId: { in: rows.map((r) => r.id) },
+            status: BrainStatus.APPROVED,
+            validTo: null,
+            expiredAt: null,
+          },
+          select: { derivedEntityId: true, statement: true },
+          orderBy: { confidence: "desc" },
+        });
+        for (const f of facts) {
+          if (f.derivedEntityId && !descriptorByEntity.has(f.derivedEntityId)) {
+            descriptorByEntity.set(f.derivedEntityId, f.statement);
+          }
+        }
+      }
+
       return {
         ok: true,
         data: {
@@ -45,6 +75,9 @@ export function createBrainController(prisma: PrismaClient) {
             // raw display name or address.
             label: r.entityKey,
             kind: r.kind,
+            // B4: the top current fact statement (derived), or null when the
+            // entity has no current fact yet.
+            descriptor: descriptorByEntity.get(r.id) ?? null,
             breadcrumb: r.breadcrumb,
           })),
         },
@@ -100,7 +133,7 @@ export function createBrainController(prisma: PrismaClient) {
         return {
           ok: true,
           data: {
-            entity: { id: req.params.id, label: "", kind: "", breadcrumb: null },
+            entity: { id: req.params.id, label: "", kind: "", descriptor: null, breadcrumb: null },
             facts: [],
             links: [],
             notFound: true,
@@ -115,6 +148,9 @@ export function createBrainController(prisma: PrismaClient) {
             id: data.entity.id,
             label: data.entity.entityKey,
             kind: data.entity.kind,
+            // B4: the detail view surfaces the full facts list below, so the
+            // descriptor mirrors the top fact (or null).
+            descriptor: data.facts?.[0]?.statement ?? null,
             breadcrumb: data.entity.citation,
           },
           facts: (data.facts ?? []).map((f) => ({
@@ -162,6 +198,33 @@ export function createBrainController(prisma: PrismaClient) {
           })),
         },
       };
+    },
+
+    // B6: suggested questions for the Query surface, derived from the brain (the
+    // most recent entities) plus evergreen prompts, instead of a static sample.
+    // Uses only derived entity handles, never raw fields. Always returns the
+    // evergreen prompts so an empty brain still has chips.
+    async suggestedQuestions(
+      req: ApiRequest<GetBrainSuggestionsSchema>,
+    ): Promise<ApiResponse<GetBrainSuggestionsSchema>> {
+      const entities = await prisma.derivedEntity.findMany({
+        where: { workspaceId: req.workspaceId, supersededAt: null },
+        select: { entityKey: true },
+        orderBy: { createdAt: "desc" },
+        take: 2,
+      });
+      const derived = entities.map((e) => `What do we know about ${e.entityKey}?`);
+      // Kept in sync with the FE pre-load placeholder FALLBACK_SUGGESTIONS in
+      // BrainPage.tsx; if you change one, change both. This list is the source of
+      // truth once the FE calls listBrainSuggestions.
+      const evergreen = [
+        "What changed this week?",
+        "What is our refund policy?",
+        "What did we agree at the last review?",
+      ];
+      // Derived first, then evergreen; dedupe; cap at four.
+      const suggestions = Array.from(new Set([...derived, ...evergreen])).slice(0, 4);
+      return { ok: true, data: { suggestions } };
     },
   };
 }
