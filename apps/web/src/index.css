@@ -2252,31 +2252,8 @@ button:disabled {
     grid-template-columns: 1fr;
   }
 
-  .connectai-app {
-    grid-template-columns: 78px minmax(0, 1fr);
-  }
-
   .sidebar {
     padding-inline: 10px;
-  }
-
-  .brand-lockup {
-    justify-content: center;
-    padding-inline: 0;
-  }
-
-  .brand-lockup span,
-  .nav-caption,
-  .nav-label,
-  .ask-dock {
-    display: none;
-  }
-
-  .nav-button {
-    grid-template-columns: 1fr;
-    justify-items: center;
-    min-height: 46px;
-    padding: 0;
   }
 
   .diff-grid {

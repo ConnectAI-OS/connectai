@@ -14,7 +14,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import BrainPage from "@/features/brain/BrainPage";
 import type { QueryAnswer } from "@/services/generated/api-types";
-import { renderWithProviders } from "@/test/render";
+import { renderWithProviders, assertNoForbiddenFieldInDom } from "@/test/render";
 import theme from "@/theme";
 
 const decidePolicy = vi.fn();
@@ -315,5 +315,9 @@ describe("BrainPage grounded answer + citations", () => {
     // The citation renders a live view-source link (the breadcrumb has a permalink).
     const cite = screen.getByTestId("brain-cite-0");
     expect(cite).toHaveAttribute("href", "https://mail.example/t1");
+    // Privacy backstop (database.md section 2): the rendered answer surface carries
+    // only derived text + breadcrumb labels, never a raw address (this guard moved
+    // here from the retired AnswerView test).
+    assertNoForbiddenFieldInDom(document.body, { addresses: ["dana@acme.com"] });
   });
 });

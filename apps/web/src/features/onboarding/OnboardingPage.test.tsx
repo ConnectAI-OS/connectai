@@ -56,4 +56,14 @@ describe("OnboardingPage (D3 hard-reload hardening)", () => {
     const gmail = screen.getByTestId("onboarding-gmail");
     expect(gmail).toHaveTextContent(/connected/i);
   });
+
+  it("degrades to the connect rows (not a hang) when the connections fetch fails", async () => {
+    // The `&& !error` term in the loading gate: an authenticated fetch that rejects
+    // must fall through to the (all-unconnected) rows rather than hold loading.
+    authStatus = "authenticated";
+    listConnections.mockRejectedValue(new Error("network down"));
+    renderWithProviders(<OnboardingPage />);
+    await waitFor(() => expect(screen.getByTestId("onboarding-screen")).toBeInTheDocument());
+    expect(screen.queryByTestId("onboarding-loading")).toBeNull();
+  });
 });
