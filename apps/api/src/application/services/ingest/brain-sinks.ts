@@ -246,6 +246,12 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           // write. NOTE (DEFERRED, S2-verification.md): encryption-at-rest of this zone with key
           // separation (SR-10) is a PROD-DEPLOY precondition for the first PRODUCTION durable-raw
           // write; it is documented and gated there, not on the dev code path.
+          //
+          // NOTE (purge ordering, DEFERRED): the right-to-delete / hard-purge endpoint (database.md
+          // section 3) must delete a purged chunk's Embedding rows (the inversion-surface raw vectors)
+          // BEFORE the Chunk rows: the Embedding.chunkId FK is ON DELETE RESTRICT, so deleting a Chunk
+          // with a surviving Embedding fails. Reuse the embeddings-then-chunks ordering already in
+          // clearEpisodeChunks (above).
           ...(chunk.rawText !== undefined ? { rawText: chunk.rawText } : {}),
           breadcrumb: chunk.breadcrumb,
           tokenCount: chunk.tokenCount,
@@ -253,12 +259,17 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         select: { id: true },
       });
       // Raw-SQL embedding write (hand-scoped workspaceId in insertEmbedding).
+      // GOVERNED-RAW (database rules section 2): the embedding-source discriminator. When this chunk
+      // carries rawText, the vector was computed over RAW (the substrate) via embedRaw, so it is
+      // tagged "raw"; otherwise it is over derivedText and tagged "derived". S3 retrieval filters on
+      // this so raw and derived vectors (which share one HNSW index) stay distinguishable.
       await insertEmbedding(
         {
           workspaceId,
           chunkId: created.id,
           vector: chunk.vector,
           model: chunk.embeddingModel,
+          embeddingSource: chunk.rawText !== undefined ? "raw" : "derived",
         },
         prisma,
       );

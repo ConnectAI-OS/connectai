@@ -48,6 +48,11 @@ export {
   type EmbedOutput,
 } from "./embed.js";
 
+// GOVERNED-RAW live-write feature flag (fail-closed). The live loop gates the embedRaw effect on
+// this; absent / unset means OFF (no durable raw write). Shared from the inference barrel so the loop
+// composition root and the api ingest path import the SAME flag helper.
+export { governedRawEnabled } from "./governed-raw-flag.js";
+
 // Structured result type.
 export { ok, err, type AppResult, type AppError } from "./result.js";
 

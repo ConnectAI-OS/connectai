@@ -24,6 +24,7 @@ import {
   type BrainPersistSinks,
   type IngestDispatch,
   type IngestEmbed,
+  type IngestEmbedRaw,
 } from "./ingest-gmail.js";
 
 /**
@@ -40,6 +41,17 @@ export async function ingestRecords(args: {
   records: readonly LakeRecord[];
   dispatch: IngestDispatch;
   embed: IngestEmbed;
+  /**
+   * GOVERNED-RAW (.claude/rules/database.md section 2). The raw-chunk embedder. Optional + additive:
+   * forwarded to ingestGmailBrain so a connector-agnostic ingest can take the durable-raw path when a
+   * caller supplies it AND the records carry rawChunks. When omitted, ingest stays derived-only (no
+   * Chunk.rawText). The caller (the live loop composition root) supplies it ONLY when the governed-raw
+   * flag is on (fail-closed); previously this module dropped it, which forced derived-only even when a
+   * caller wanted the raw path. NOTE: governed-raw live write is flag-gated OFF by default; activation
+   * requires (a) encryption-at-rest of the raw zone (the PROD precondition, database.md sections 5/7)
+   * AND (b) COBRAIN_GOVERNED_RAW=1.
+   */
+  embedRaw?: IngestEmbedRaw;
   sinks: BrainPersistSinks;
   validFrom?: Date;
   onWarn?: (message: string) => void;
@@ -50,6 +62,7 @@ export async function ingestRecords(args: {
     read: async () => ({ ok: true as const, data: records }),
     dispatch: args.dispatch,
     embed: args.embed,
+    ...(args.embedRaw ? { embedRaw: args.embedRaw } : {}),
     sinks: args.sinks,
     ...(args.validFrom ? { validFrom: args.validFrom } : {}),
     ...(args.onWarn ? { onWarn: args.onWarn } : {}),

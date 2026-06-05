@@ -471,6 +471,14 @@ export async function ingestGmailBrain(args: {
               // derivedText carries the episode's derived summary (additive enrichment); rawText is
               // the substrate the embedding + FTS run over. The derived summary is body-free, so the
               // raw-only content lives ONLY in rawText, never in derivedText.
+              //
+              // NOTE (S2 intentional duplication, S3 must dedupe): this sets the SAME episode-level
+              // derived summary on EVERY raw chunk of the episode (N chunks => the same summary stored
+              // N times). That is intended for S2 (additive enrichment, so a derived summary is
+              // available alongside each raw chunk), but it inflates the episode's derived
+              // representation N-fold in any ranking over derivedText. S3 retrieval MUST dedupe by
+              // episodeId when ranking over derivedText so one episode does not get N-fold weight. See
+              // S2-verification.md (DEFERRED -> S3 dedup requirement).
               derivedText: record.derived,
               rawText: rawChunk.rawText,
               tokenCount: rawChunk.tokenCount,

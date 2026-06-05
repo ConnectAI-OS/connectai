@@ -53,6 +53,15 @@ export interface PrivacyLintOptions {
 // substring-matched (no anchors) so camelCase escapes like authorName / messageBody / bodyText are
 // caught. `email` requires the literal 'email' (not just 'mail') so legitimate keys like 'permalink'
 // and 'mailbox' do not false-positive.
+//
+// LOAD-BEARING ORDERING (do not reorder): this regex includes the stem 'raw', so it WOULD flag the
+// governed `rawChunks` key and every sub-key under it. That is safe ONLY because the scan loop EXEMPTS
+// the entire rawChunks subtree (the `path === "rawChunks" || path.startsWith("rawChunks...")` guard)
+// BEFORE running this FORBIDDEN_KEY test. The exempt-then-scan order is what lets 'raw' stay in the
+// stem list (so a stray `raw`/`rawBody` key OUTSIDE rawChunks still fires) while the sanctioned
+// rawChunks carrier passes. Reordering (scanning before exempting) would both false-flag legitimate
+// rawChunks keys AND, if the exemption were then loosened to compensate, risk a bypass. Keep
+// exempt-first.
 const FORBIDDEN_KEY =
   /(display_?name|full_?name|name|e[-_]?mail|email|subject|snippet|preview|body|raw|message_?id|sender|recipient|attendee|speaker|title|summary|description|author|transient)/i;
 

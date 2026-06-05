@@ -35,7 +35,13 @@ import {
   releaseConnection,
   CONNECTION_BUSY,
 } from "./sync/claim.js";
-import { buildSyncStateRepo, liveDispatch, liveEmbed, buildLiveSyncEffects } from "./sync/live.js";
+import {
+  buildSyncStateRepo,
+  liveDispatch,
+  liveEmbed,
+  liveEmbedRawIfEnabled,
+  buildLiveSyncEffects,
+} from "./sync/live.js";
 import { getReplica } from "./sync/registry.js";
 import { enqueueInsightPass } from "./insight-pass.js";
 
@@ -71,10 +77,17 @@ async function resolveEffects(
     );
     return null;
   }
+  // GOVERNED-RAW LIVE WRITE, FLAG-GATED OFF BY DEFAULT (.claude/rules/database.md sections 5 and 7).
+  // liveEmbedRawIfEnabled() returns the live raw embedder ONLY when COBRAIN_GOVERNED_RAW=1; otherwise
+  // it returns undefined and the spread below adds nothing, so the live loop stays derived-only (no
+  // durable Chunk.rawText write). Activation in production additionally requires encryption-at-rest of
+  // the raw zone (the PROD precondition), which is why the flag defaults OFF.
+  const embedRaw = liveEmbedRawIfEnabled();
   return {
     read: built.data.read,
     dispatch: liveDispatch,
     embed: liveEmbed,
+    ...(embedRaw ? { embedRaw } : {}),
     sinks: built.data.sinks,
     repo: buildSyncStateRepo(prisma),
     onWarn: warn,

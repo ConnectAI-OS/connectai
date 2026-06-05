@@ -19,13 +19,19 @@ import {
   resolveLiveConnector,
   type GmailSynthesize,
 } from "@connectai/connections";
-import { dispatchLLMCall, embed as inferenceEmbed } from "@connectai/inference";
+import {
+  dispatchLLMCall,
+  embed as inferenceEmbed,
+  embedRaw as inferenceEmbedRaw,
+  governedRawEnabled,
+} from "@connectai/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
 import { makeOllamaTextSynthesize } from "../../../api/src/application/services/ingest/text-synthesize.js";
 import type {
   IngestDispatch,
   IngestEmbed,
+  IngestEmbedRaw,
 } from "../../../api/src/application/services/ingest/ingest-gmail.js";
 import {
   type SyncStateRepo,
@@ -46,6 +52,29 @@ export const liveDispatch: IngestDispatch = (input) =>
 
 export const liveEmbed: IngestEmbed = (input) =>
   inferenceEmbed({ workspaceId: input.workspaceId, texts: input.texts });
+
+// GOVERNED-RAW (.claude/rules/database.md section 2). The live raw-chunk embedder: routes through the
+// inference chokepoint's embedRaw (same dim assertion / budget gate / audit as embed, but the non-prod
+// email tripwire is skipped because raw chunk text legitimately carries addresses). This embedder is
+// the live capability; whether it is actually wired into the effects bundle is decided by
+// liveEmbedRawIfEnabled() below (flag-gated, fail-closed).
+export const liveEmbedRaw: IngestEmbedRaw = (input) =>
+  inferenceEmbedRaw({ workspaceId: input.workspaceId, texts: input.texts });
+
+// GOVERNED-RAW LIVE WRITE, FLAG-GATED OFF BY DEFAULT.
+//
+// NOTE (deferral made explicit, not a silent no-op): the governed-raw durable-write path is wired
+// into the production loop, but activating it requires BOTH preconditions:
+//   (a) encryption-at-rest of the raw zone with key separation (the PROD precondition;
+//       .claude/rules/database.md sections 5 and 7), AND
+//   (b) COBRAIN_GOVERNED_RAW=1 (the fail-closed env flag; governedRawEnabled()).
+// Until (a) is met in production we keep the flag OFF, so live ingest stays derived-only (no durable
+// raw write). When governedRawEnabled() is false this returns undefined, and ingestGmailBrain takes
+// the derived-only path (Chunk.rawText stays null). Returning the live embedder here, gated on the
+// flag, is what makes the capability REAL and activatable instead of a removed / inert code path.
+export function liveEmbedRawIfEnabled(): IngestEmbedRaw | undefined {
+  return governedRawEnabled() ? liveEmbedRaw : undefined;
+}
 
 // Build the SyncStateRepo over a Prisma client. Connection / Episode are tenant models, so every
 // query is workspace-scoped (the $extends backstop + the F1 default-deny require it).

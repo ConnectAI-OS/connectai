@@ -38,6 +38,22 @@ DEFERRED (documented, NOT in S2):
   on it.
 - Other connectors (Calendar, browser-agent): Gmail first; the seam they share lands the pattern.
 - Wiring raw into the PRODUCTION hybrid-search / router (that is S3).
+- **S3 derivedText dedup-by-episodeId (required).** S2 sets the same episode-level derived summary on
+  EVERY raw chunk of an episode (additive enrichment, so a derived summary sits alongside each raw
+  chunk). That duplication is intentional for S2 but inflates the episode's derived representation
+  N-fold in any ranking over `derivedText`. S3 retrieval MUST dedupe by `episodeId` when ranking over
+  `derivedText` so one episode does not receive N-fold weight (the raw-vector leg, tagged
+  `embeddingSource = 'raw'`, is per-chunk and does not need this; the dedup is specifically for the
+  derived-text leg). See the NOTE at the persistChunk site in `ingest-gmail.ts`.
+- **Embedding-source discriminator (landed in S2, consumed in S3).** Raw and derived vectors share one
+  HNSW index, so `Embedding.embeddingSource` ("raw" / "derived", default "derived") was added so they
+  are distinguishable. S2 only makes the column exist and writes it correctly (raw path writes "raw",
+  derived path writes "derived"); S3 filters `WHERE "embeddingSource" = 'raw'` in hybrid-search.
+- **Hard-purge endpoint (deferred) deletion ordering.** The deferred right-to-delete / hard-purge
+  endpoint (database.md section 3) must delete a purged chunk's `Embedding` rows (the inversion-surface
+  raw vectors) BEFORE the `Chunk` rows: the `Embedding.chunkId` FK is `ON DELETE RESTRICT`, so a bare
+  Chunk delete with a surviving Embedding fails. Reuse the embeddings-then-chunks ordering already in
+  `clearEpisodeChunks` (apps/api .../ingest/brain-sinks.ts). This is also noted at the raw write site.
 
 ## Observable proof (running app + the signal)
 

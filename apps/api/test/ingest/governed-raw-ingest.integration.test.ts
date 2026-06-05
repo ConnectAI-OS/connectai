@@ -225,12 +225,74 @@ describe("governed-raw ingest (S2 integration)", () => {
       expect(c.derivedText).not.toContain(RAW_ONLY_TOKEN);
     }
 
-    // 2. An Embedding row exists for the raw chunk (the embedding is over raw).
-    const emb = await prisma.embedding.findFirst({
-      where: { workspaceId, chunkId: rawChunk!.id },
-      select: { id: true, model: true },
-    });
+    // 2. An Embedding row exists for the raw chunk (the embedding is over raw), tagged
+    //    embeddingSource = "raw" (the discriminator, FIX-2): raw and derived vectors share one HNSW
+    //    index, so the column is what lets S3 filter recall to the raw substrate.
+    const emb = await runWithWorkspace(workspaceId, () =>
+      prisma.embedding.findFirst({
+        where: { workspaceId, chunkId: rawChunk!.id },
+        select: { id: true, model: true, embeddingSource: true },
+      }),
+    );
     expect(emb).not.toBeNull();
+    expect(emb!.embeddingSource).toBe("raw");
+  });
+
+  it("derived-only ingest (no embedRaw wired) writes Chunk.rawText null and Embedding.embeddingSource 'derived'", async () => {
+    // FIX-1 (composition) + FIX-2 (discriminator): with NO embedRaw wired (the live loop's flag-OFF
+    // default), the same governed-raw record (it DOES carry rawChunks) must fall back to the
+    // derived-only path: no Chunk.rawText, and the embedding is tagged "derived". This is the
+    // assertion that fails if someone makes the raw write unconditional / ignores the missing embedder.
+    //
+    // Runs in its OWN workspace so embedding the derived summary here does not pollute the shared
+    // workspace's ANN cross-check ("derived returns nothing") in the sibling FTS/ANN test.
+    const wsD = await prisma.workspace.create({ data: { name: "Derived-only WS" } });
+    const ctD = await prisma.connectorType.findFirstOrThrow({ where: { key: "gmail" } });
+    const connD = await prisma.connection.create({
+      data: { workspaceId: wsD.id, connectorTypeId: ctD.id, status: "READY", config: {} },
+    });
+    const record = governedRawRecord("derived-only-thread-1");
+    const sinks = buildBrainSinks({ prisma, workspaceId: wsD.id, connectionId: connD.id });
+
+    const result = await ingestGmailBrain({
+      workspaceId: wsD.id,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({
+        statement: "The customer asked to revisit the annual renewal terms.",
+        kind: "DECISION",
+        confidence: 0.9,
+      }),
+      embed: stubEmbed,
+      // NO embedRaw: this is the flag-OFF derived-only path.
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.chunksWritten).toBeGreaterThanOrEqual(1);
+
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId: wsD.id, provider: "GMAIL", externalId: "derived-only-thread-1" },
+      select: { id: true },
+    });
+    const chunks = await prisma.chunk.findMany({
+      where: { workspaceId: wsD.id, episodeId: episode.id },
+      select: { id: true, rawText: true },
+    });
+    expect(chunks.length).toBeGreaterThanOrEqual(1);
+    // No durable raw on the derived-only path.
+    for (const c of chunks) expect(c.rawText).toBeNull();
+
+    // Every embedding for this episode's chunks is tagged "derived".
+    for (const c of chunks) {
+      const emb = await runWithWorkspace(wsD.id, () =>
+        prisma.embedding.findFirst({
+          where: { workspaceId: wsD.id, chunkId: c.id },
+          select: { embeddingSource: true },
+        }),
+      );
+      expect(emb).not.toBeNull();
+      expect(emb!.embeddingSource).toBe("derived");
+    }
   });
 
   it("retrieves the raw chunk by FTS over rawText AND by ANN over the raw embedding; derived returns nothing", async () => {
@@ -400,5 +462,179 @@ describe("governed-raw ingest (S2 integration)", () => {
         raw: { names: [PLANTED_NAME_B] },
       }),
     ).rejects.toThrow(/FORBIDDEN durable field/);
+  });
+
+  it("STILL FAILS the gate when a raw-only line is tampered into Chunk.derivedText on the useRaw path (negative control)", async () => {
+    // FIX-6 negative control. On the governed-raw (useRaw) path, rawText legitimately holds the
+    // raw-only line, so the gate exempts rawText. This proves the gate STILL guards the NON-raw columns
+    // under governed-raw: tamper the raw-only line into derivedText (a strip bypass / regression that
+    // would copy raw into the derived column) and the gate MUST fail on Chunk.derivedText, while the
+    // identical line sitting in rawText (allowed) does NOT trip it.
+    const ws = await prisma.workspace.create({ data: { name: "Governed-raw negctl WS" } });
+    const ct = await prisma.connectorType.findFirstOrThrow({ where: { key: "gmail" } });
+    const conn = await prisma.connection.create({
+      data: { workspaceId: ws.id, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+    const ep = await runWithWorkspace(ws.id, () =>
+      prisma.episode.create({
+        data: {
+          workspaceId: ws.id,
+          connectionId: conn.id,
+          provider: "GMAIL",
+          externalId: "negctl-thread-1",
+          kind: "EMAIL_THREAD",
+          occurredAt: new Date("2026-05-28T10:00:00Z"),
+          breadcrumb: { provider: "GMAIL", externalId: "negctl-thread-1" },
+          synthesizedAt: new Date(),
+        },
+        select: { id: true },
+      }),
+    );
+    // The TAMPERED chunk: the raw-only line is in BOTH rawText (allowed) and derivedText (forbidden).
+    await runWithWorkspace(ws.id, () =>
+      prisma.chunk.create({
+        data: {
+          workspaceId: ws.id,
+          episodeId: ep.id,
+          derivedText: `Renewal summary. ${RAW_ONLY_LINE}`,
+          rawText: RAW_BODY,
+          breadcrumb: { provider: "GMAIL", externalId: "negctl-thread-1" },
+          tokenCount: 20,
+        },
+      }),
+    );
+
+    // The gate, given the raw-only line as a forbidden body, FAILS on Chunk.derivedText.
+    await expect(
+      assertNoForbiddenDurableFields({
+        prisma,
+        workspaceId: ws.id,
+        raw: { bodies: [RAW_ONLY_LINE] },
+      }),
+    ).rejects.toThrow(/Chunk\.derivedText/);
+
+    // Control: a CLEAN chunk in another workspace that holds the same line ONLY in rawText PASSES the
+    // gate (rawText is the sanctioned substrate; the gate does not scan it).
+    const wsClean = await prisma.workspace.create({ data: { name: "Governed-raw rawonly WS" } });
+    const connClean = await prisma.connection.create({
+      data: { workspaceId: wsClean.id, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+    const epClean = await runWithWorkspace(wsClean.id, () =>
+      prisma.episode.create({
+        data: {
+          workspaceId: wsClean.id,
+          connectionId: connClean.id,
+          provider: "GMAIL",
+          externalId: "rawonly-thread-1",
+          kind: "EMAIL_THREAD",
+          occurredAt: new Date("2026-05-28T10:00:00Z"),
+          breadcrumb: { provider: "GMAIL", externalId: "rawonly-thread-1" },
+          synthesizedAt: new Date(),
+        },
+        select: { id: true },
+      }),
+    );
+    await runWithWorkspace(wsClean.id, () =>
+      prisma.chunk.create({
+        data: {
+          workspaceId: wsClean.id,
+          episodeId: epClean.id,
+          derivedText: "A body-free derived renewal summary.",
+          rawText: RAW_BODY, // the raw-only line lives here, allowed.
+          breadcrumb: { provider: "GMAIL", externalId: "rawonly-thread-1" },
+          tokenCount: 20,
+        },
+      }),
+    );
+    await expect(
+      assertNoForbiddenDurableFields({
+        prisma,
+        workspaceId: wsClean.id,
+        raw: { bodies: [RAW_ONLY_LINE] },
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  it("is idempotent on re-ingest: a second ingest of the same episode leaves chunk/embedding counts and rawText unchanged", async () => {
+    // FIX-7 regression guard. The code is already idempotent via clearEpisodeChunks (embeddings-then-
+    // chunks delete before re-derive). Ingest the SAME planted episode TWICE and assert (a) the
+    // episode's Chunk count is unchanged, (b) its Embedding count is unchanged, (c) rawText still holds
+    // the planted line exactly once.
+    const record = governedRawRecord("idempotent-thread-1");
+    const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
+    const dispatch = makeStubDispatch({
+      statement: "The customer asked to revisit the annual renewal terms.",
+      kind: "DECISION",
+      confidence: 0.9,
+    });
+
+    const first = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch,
+      embed: stubEmbed,
+      embedRaw: stubEmbedRaw,
+      sinks,
+    });
+    expect(first.ok).toBe(true);
+
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "idempotent-thread-1" },
+      select: { id: true },
+    });
+    const chunkCountAfterFirst = await prisma.chunk.count({
+      where: { workspaceId, episodeId: episode.id },
+    });
+    const chunkIdsAfterFirst = (
+      await prisma.chunk.findMany({
+        where: { workspaceId, episodeId: episode.id },
+        select: { id: true },
+      })
+    ).map((c) => c.id);
+    const embCountAfterFirst = await runWithWorkspace(workspaceId, () =>
+      prisma.embedding.count({ where: { workspaceId, chunkId: { in: chunkIdsAfterFirst } } }),
+    );
+    expect(chunkCountAfterFirst).toBeGreaterThanOrEqual(1);
+    expect(embCountAfterFirst).toBe(chunkCountAfterFirst);
+
+    // RE-INGEST the same record.
+    const second = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch,
+      embed: stubEmbed,
+      embedRaw: stubEmbedRaw,
+      sinks,
+    });
+    expect(second.ok).toBe(true);
+
+    // (a) Chunk count unchanged.
+    const chunkCountAfterSecond = await prisma.chunk.count({
+      where: { workspaceId, episodeId: episode.id },
+    });
+    expect(chunkCountAfterSecond).toBe(chunkCountAfterFirst);
+
+    // (b) Embedding count unchanged (clearEpisodeChunks removed the prior embeddings first).
+    const chunkIdsAfterSecond = (
+      await prisma.chunk.findMany({
+        where: { workspaceId, episodeId: episode.id },
+        select: { id: true },
+      })
+    ).map((c) => c.id);
+    const embCountAfterSecond = await runWithWorkspace(workspaceId, () =>
+      prisma.embedding.count({ where: { workspaceId, chunkId: { in: chunkIdsAfterSecond } } }),
+    );
+    expect(embCountAfterSecond).toBe(embCountAfterFirst);
+
+    // (c) rawText still contains the planted line exactly once (across all chunks of the episode).
+    const rawChunks = await prisma.chunk.findMany({
+      where: { workspaceId, episodeId: episode.id },
+      select: { rawText: true },
+    });
+    const occurrences = rawChunks.reduce((n, c) => {
+      if (!c.rawText) return n;
+      return n + c.rawText.split(RAW_ONLY_LINE).length - 1;
+    }, 0);
+    expect(occurrences).toBe(1);
   });
 });
