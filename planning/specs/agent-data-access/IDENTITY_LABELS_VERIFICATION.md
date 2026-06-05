@@ -10,10 +10,12 @@
 ## Phase 1: label on the edge
 
 ### Observable signals
-1. **Extraction (unit, deterministic):** `extractLabel("Jane Doe <jane@acme.com>") === "Jane Doe"`;
-   `extractLabel("jane@acme.com") === null` (bare address -> no label, render falls back to handle);
-   `extractLabel('"Doe, Jane" <jane@acme.com>') === "Doe, Jane"` (quoted comma preserved);
-   an RFC-2047 encoded-word name decodes or is dropped, never rendered as `=?UTF-8?...`.
+1. **Extraction (unit, deterministic):** `extractParticipantLabel("Jane Doe <jane@acme.com>") === "Jane Doe"`;
+   `extractParticipantLabel("jane@acme.com") === "jane@acme.com"` (a bare address has no display-name
+   slot, so the email IS the label: it renders as the label, e.g. the person-c seed and the integration
+   test, NOT a handle fallback); `extractParticipantLabel('"Doe, Jane" <jane@acme.com>') === "Doe, Jane"`
+   (quoted comma preserved); an RFC-2047 encoded-word name decodes or is dropped, never rendered as
+   `=?UTF-8?...`.
 2. **Persistence (DB cross-check):** after ingest/seed, `SELECT label FROM "EpisodeParticipant"
    WHERE participantHandle = <H>` returns the expected display name, and a privacy check confirms
    NO raw body/subject is anywhere durable (the label is the only new durable string).
@@ -27,8 +29,10 @@
 
 ### Expected exact answer (seeded)
 Seed (extend `e2e-seed-structured-query.ts`): handle A label "Jane Doe" (jane@acme.com) on 6
-ORIGINATOR episodes, B label "Bob Smith" on 4, C label null (bare address) on 2. "Who emails me
-most" -> "Jane Doe ... 6", "Bob Smith ... 4", then the bare-address handle ... 2. Top = Jane Doe, 6.
+ORIGINATOR episodes, B label "Bob Smith" on 4, C a bare-email label "carla@vendor.example" on 2
+(the email IS the label: a bare address has no display-name slot, so it renders as the email, not a
+handle). "Who emails me most" -> "Jane Doe ... 6", "Bob Smith ... 4", then "carla@vendor.example ...
+2". Top = Jane Doe, 6.
 
 ## Phase 2: person-merge
 
