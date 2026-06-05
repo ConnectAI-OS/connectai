@@ -354,3 +354,124 @@ export async function exchangeNotionCode({
     workspaceName: parsed.workspace_name ?? parsed.workspace_id,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Discord OAuth token exchange. This is intentionally user OAuth only for the no-bot Discord
+// connector. It exchanges the authorization code, then calls /users/@me with the user access token to
+// resolve a stable Discord user id for ProviderAccount.externalAccountId. No bot token is requested.
+// ---------------------------------------------------------------------------
+
+const DiscordTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const DiscordUserResponseSchema = z
+  .object({
+    id: z.string().min(1),
+    username: z.string().optional(),
+    global_name: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+export type DiscordTokenExchangeResult = {
+  accessToken: string;
+  refreshToken?: string;
+  userId: string;
+  displayName: string;
+  expiresAt: string;
+  scopes: string[];
+};
+
+export async function exchangeDiscordCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<DiscordTokenExchangeResult>> {
+  const config = getOAuthConfig("discord");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for discord", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "DISCORD_CLIENT_ID / DISCORD_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Discord token endpoint returned ${response.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof DiscordTokenResponseSchema>;
+  try {
+    parsed = DiscordTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+
+  let profileResponse: Response;
+  try {
+    profileResponse = await fetcher(env.profileUrl, {
+      headers: {
+        authorization: `Bearer ${parsed.access_token}`,
+        accept: "application/json",
+      },
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_FETCH_FAILED", message: cause instanceof Error ? cause.message : "profile fetch failed", statusHint: 502 });
+  }
+  if (!profileResponse.ok) {
+    const text = await profileResponse.text().catch(() => "");
+    return err({ code: "OAUTH_PROFILE_FETCH_FAILED", message: `Discord profile endpoint returned ${profileResponse.status}: ${text.slice(0, 500)}`, statusHint: 502 });
+  }
+
+  let user: z.infer<typeof DiscordUserResponseSchema>;
+  try {
+    user = DiscordUserResponseSchema.parse(await profileResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_PROFILE_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed profile response", statusHint: 502 });
+  }
+
+  const scopes =
+    typeof parsed.scope === "string" && parsed.scope.length > 0
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [...config.scopes];
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    userId: user.id,
+    displayName: user.global_name ?? user.username ?? user.id,
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 604800) * 1_000,
+    ).toISOString(),
+    scopes,
+  });
+}

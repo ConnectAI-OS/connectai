@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import {
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeDiscordCode,
 } from "../src/oauth/token-exchange.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
@@ -19,6 +20,8 @@ const prev = {
   slackSecret: process.env["SLACK_CLIENT_SECRET"],
   notionId: process.env["NOTION_CLIENT_ID"],
   notionSecret: process.env["NOTION_CLIENT_SECRET"],
+  discordId: process.env["DISCORD_CLIENT_ID"],
+  discordSecret: process.env["DISCORD_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -26,6 +29,8 @@ beforeEach(() => {
   process.env["SLACK_CLIENT_SECRET"] = "slack-secret";
   process.env["NOTION_CLIENT_ID"] = "notion-id";
   process.env["NOTION_CLIENT_SECRET"] = "notion-secret";
+  process.env["DISCORD_CLIENT_ID"] = "discord-id";
+  process.env["DISCORD_CLIENT_SECRET"] = "discord-secret";
 });
 
 afterEach(() => {
@@ -37,6 +42,8 @@ afterEach(() => {
   restore("SLACK_CLIENT_SECRET", prev.slackSecret);
   restore("NOTION_CLIENT_ID", prev.notionId);
   restore("NOTION_CLIENT_SECRET", prev.notionSecret);
+  restore("DISCORD_CLIENT_ID", prev.discordId);
+  restore("DISCORD_CLIENT_SECRET", prev.discordSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -101,5 +108,42 @@ describe("exchangeNotionCode", () => {
       jsonResponse({ error: "invalid_grant" }, 400)) as unknown as typeof fetch;
     const r = await exchangeNotionCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("exchangeDiscordCode", () => {
+  it("returns user OAuth tokens and a Discord user identity without a bot token", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/oauth2/token")) {
+        return jsonResponse({
+          access_token: "discord-access",
+          refresh_token: "discord-refresh",
+          expires_in: 3600,
+          scope: "messages.read identify guilds",
+          token_type: "Bearer",
+        });
+      }
+      return jsonResponse({
+        id: "discord-user-1",
+        username: "founder",
+        global_name: "Founder",
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeDiscordCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.accessToken).toBe("discord-access");
+      expect(r.data.refreshToken).toBe("discord-refresh");
+      expect(r.data.userId).toBe("discord-user-1");
+      expect(r.data.displayName).toBe("Founder");
+      expect(r.data.scopes).toEqual(["messages.read", "identify", "guilds"]);
+    }
+    expect(calls).toEqual([
+      "https://discord.com/api/oauth2/token",
+      "https://discord.com/api/users/@me",
+    ]);
   });
 });

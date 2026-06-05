@@ -12,7 +12,12 @@
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion";
+export type OAuthProvider =
+  | "gmail"
+  | "google-calendar"
+  | "slack"
+  | "notion"
+  | "discord";
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
 // users:read resolves user ids for the participant hash. chat:write is deferred (post-MVP send).
@@ -130,6 +135,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "NOTION_OAUTH_TOKEN_URL",
     // Notion authorize requires response_type=code and owner=user.
     authorizationParams: { response_type: "code", owner: "user" },
+  },
+  discord: {
+    provider: "discord",
+    authorizationUrl: "https://discord.com/oauth2/authorize",
+    tokenUrl: "https://discord.com/api/oauth2/token",
+    // Reference only: callback resolves the Discord user id from this endpoint after token exchange.
+    profileUrl: "https://discord.com/api/users/@me",
+    sendUrl: "https://discord.com/api/channels",
+    scopes: ["messages.read", "identify", "guilds"],
+    clientIdEnv: "DISCORD_CLIENT_ID",
+    clientSecretEnv: "DISCORD_CLIENT_SECRET",
+    authorizationUrlEnv: "DISCORD_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "DISCORD_OAUTH_TOKEN_URL",
+    profileUrlEnv: "DISCORD_PROFILE_URL",
   },
 };
 

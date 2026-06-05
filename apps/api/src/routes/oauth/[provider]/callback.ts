@@ -37,6 +37,7 @@ import {
   exchangeGoogleCode,
   exchangeSlackCode,
   exchangeNotionCode,
+  exchangeDiscordCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -90,7 +91,7 @@ function providerShape(
 // rest of the callback is provider-neutral. Each exchange takes an injectable fetcher, so this whole
 // path is testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "DISCORD_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -145,6 +146,26 @@ async function resolveGrant(
       accountUrl: "https://www.notion.so",
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
+    });
+  }
+  if (provider === "discord") {
+    const t = await exchangeDiscordCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "DISCORD_OAUTH",
+      vaultPayload: {
+        provider: "discord",
+        accessToken: t.data.accessToken,
+        ...(t.data.refreshToken ? { refreshToken: t.data.refreshToken } : {}),
+        expiresAt: t.data.expiresAt,
+        scopes: t.data.scopes,
+      },
+      externalProvider: "DISCORD",
+      kind: "DISCORD_USER",
+      externalAccountId: t.data.userId,
+      accountUrl: "https://discord.com/channels/@me",
+      displayName: `Discord - ${t.data.displayName}`,
+      scopes: t.data.scopes,
     });
   }
   // Google (gmail / google-calendar): the existing id_token-email path.
