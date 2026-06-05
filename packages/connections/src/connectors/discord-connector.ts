@@ -1,6 +1,6 @@
-// DiscordConnector: a Discord app plus bot-install chat source over Discord's sanctioned APIs.
-// Discord user OAuth alone cannot read arbitrary guild message history, so the live connector must
-// use a bot installed into selected guilds/channels with the needed permissions and intents.
+// DiscordConnector: a read-only Discord OAuth user-token chat source over Discord's sanctioned APIs.
+// This connector intentionally does NOT use a bot token and does NOT install a bot. The live client
+// reads only messages the authorizing user is allowed to read, using approved Discord OAuth scopes.
 //
 // PRIVACY: read() consumes channel message text and author identifiers transiently, then returns only
 // derived chat.thread records with an opaque participantsHash.
@@ -23,7 +23,7 @@ const DISCORD_CONNECTOR_ID = "discord";
 const DISCORD_PROVIDER = "DISCORD";
 
 export const DISCORD_CONNECTOR_SCOPES = [
-  "bot",
+  "messages.read",
   "identify",
   "guilds",
 ] as const;
@@ -137,11 +137,11 @@ export class DiscordConnector implements Connector {
       code === "DISCORD_UNAUTHORIZED" ||
       code === "DISCORD_FORBIDDEN" ||
       code === "DISCORD_MISSING_PERMISSIONS" ||
-      code === "DISCORD_INTENT_DISABLED"
+      code === "DISCORD_MESSAGES_READ_NOT_APPROVED"
     ) {
       return ok({
         state: "ACTION_REQUIRED",
-        reason: `Discord auth check failed (${code}); re-authorize the app or update bot permissions.`,
+        reason: `Discord auth check failed (${code}); re-authorize the user or update Discord OAuth approval.`,
       });
     }
     return ok({

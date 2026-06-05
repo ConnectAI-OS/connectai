@@ -12,21 +12,21 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 ## 2. Mechanism
 - mechanism: `API`
 - Sanctioned API exists?: `YES`, Discord API.
-- Decision: use Discord OAuth2 plus bot install. Browser automation is forbidden because sanctioned APIs exist.
+- Decision: use Discord OAuth2 user-token access only. No bot token, no bot install, and no browser automation.
 
 ## 3. Auth model
 - session kind: `OAUTH_TOKEN`
-- auth requirement: `OAUTH non-standard`, app OAuth plus bot token and guild install permissions.
-- capabilities().scopes value: `bot`, `identify`, `guilds`.
-- New scopes / new secrets / new vault access beyond standard?: `YES`, Discord application credentials and bot token.
-- Vault custody: per-connection access material and bot token references live only in the vault.
-- Token refresh: standard OAuth refresh where used. Bot token rotation is provider-console managed.
+- auth requirement: `OAUTH standard`, authorization code flow for an authorizing Discord user.
+- capabilities().scopes value: `messages.read`, `identify`, `guilds`.
+- New scopes / new secrets / new vault access beyond standard?: `YES`, Discord application credentials and per-user OAuth tokens.
+- Vault custody: per-user access and refresh tokens live only in the vault under `cred_<id>`. No bot token is used.
+- Token refresh: standard OAuth refresh.
 
 ## 3b. Provider provisioning
-- One-time platform app registration: create a Discord application, configure OAuth2 redirect URI, create bot, enable required privileged intents if message content is required, and vault the bot token.
-- Per-user onboarding: workspace admin installs the app into selected guilds and grants channel permissions.
-- Preconditions / gating: bot must have access to selected channels. Message Content Intent may require approval depending on bot scale and use.
-- Approval / review lead time: instant for small/internal installs, potentially longer if privileged intent verification is required.
+- One-time platform app registration: create a Discord application, configure OAuth2 redirect URI, and request the `messages.read`, `identify`, and `guilds` scopes.
+- Per-user onboarding: user signs in through Discord OAuth and grants the requested scopes.
+- Preconditions / gating: the connector can read only messages visible to the authorizing user and only where Discord permits the `messages.read` scope. No server bot install is used.
+- Approval / review lead time: `messages.read` may require Discord approval or route validation before production use.
 - Provisioning status: `NOT_STARTED`.
 
 ## 4. Capabilities
@@ -61,15 +61,15 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 - backoff: respect provider rate-limit reset headers.
 
 ## 9. Health check
-- API: bot identity or guild/channel permission probe through injected client.
+- API: OAuth token probe plus route check for approved message-read access through injected client.
 - BROWSER layout health check: `N/A`, API connector.
 
 ## 10. ToS posture
-- tosRisk: `LOW`
-- ToS notes: sanctioned API and bot install only. No scraping or browser automation.
+- tosRisk: `MEDIUM`
+- ToS notes: sanctioned OAuth/API only, but no-bot message access depends on Discord approval and route support for `messages.read`. No scraping or browser automation.
 
 ## 11. Error / ACTION_REQUIRED conditions
-- Unauthorized bot token, missing permissions, guild removal, or disabled privileged intent maps to `ACTION_REQUIRED`.
+- Unauthorized OAuth token, missing `messages.read`, Discord approval failure, or a route rejecting user-token message reads maps to `ACTION_REQUIRED`.
 - Provider throttling and 5xx map to `ERROR`.
 
 ## 12. Act semantics
@@ -82,5 +82,6 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 - negative privacy fixture: email address leak caught by privacy lint.
 
 ## 14. Open dependencies
-- Live Discord client, bot install UI, selected-channel configuration, and provider provisioning are required before real workspace activation.
+- Live Discord OAuth client, callback handling, and provider approval or route validation for `messages.read` are required before real workspace activation.
+- If Discord does not allow `messages.read` for the needed server-channel history route in production, the no-bot connector must remain blocked rather than falling back to a bot without explicit user approval.
 - No new `ReadQuery` kind or `EpisodeKind` migration is needed.

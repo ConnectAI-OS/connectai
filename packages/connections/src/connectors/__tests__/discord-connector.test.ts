@@ -29,7 +29,7 @@ function fixtureClient(): DiscordClient {
       });
     },
     async healthCheck() {
-      return ok("discord-bot");
+      return ok("discord-user-oauth");
     },
   };
 }
