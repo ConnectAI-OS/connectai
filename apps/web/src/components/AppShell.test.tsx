@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import { render } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
 import AppShell from "@/components/AppShell";
@@ -78,5 +79,21 @@ describe("AppShell nav counts (C1)", () => {
     await waitFor(() => expect(listInsights).toHaveBeenCalled());
     expect(screen.queryByTestId("nav-count-dashboard")).toBeNull();
     expect(screen.queryByTestId("nav-count-connections")).toBeNull();
+  });
+
+  it("refetches the counts on navigation, but not redundantly on first mount", async () => {
+    const user = userEvent.setup();
+    listInsights.mockResolvedValue({ insights: [{ id: "i1" }] });
+    freshness = makeFreshness([connection("READY", "GMAIL")]);
+    renderShell();
+
+    // First mount fetches once via useAsync; the pathname effect is skipped (firstNav).
+    await waitFor(() => expect(listInsights).toHaveBeenCalledTimes(1));
+    expect(freshness.reload).not.toHaveBeenCalled();
+
+    // Navigating to another surface refetches both counts so they stay live.
+    await user.click(screen.getByRole("link", { name: /brain/i }));
+    await waitFor(() => expect(listInsights).toHaveBeenCalledTimes(2));
+    expect(freshness.reload).toHaveBeenCalledTimes(1);
   });
 });
