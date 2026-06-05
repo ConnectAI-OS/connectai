@@ -40,10 +40,12 @@ function handle(syntheticId: string): string {
 }
 
 // ORIGINATOR distribution across THIS_YEAR episodes: A on 6, B on 4, C on 2 (top = A).
-const ORIGINATORS: { id: string; count: number }[] = [
-  { id: "person-a", count: 6 },
-  { id: "person-b", count: 4 },
-  { id: "person-c", count: 2 },
+// label is the display-label carve-out (database.md section 3): a name, a bare email (C, to
+// prove the email-as-label fallback), or null (to prove the short-handle fallback path).
+const ORIGINATORS: { id: string; count: number; label: string | null }[] = [
+  { id: "person-a", count: 6, label: "Jane Doe" },
+  { id: "person-b", count: 4, label: "Bob Smith" },
+  { id: "person-c", count: 2, label: "carla@vendor.example" },
 ];
 
 async function main(): Promise<void> {
@@ -103,7 +105,9 @@ async function main(): Promise<void> {
     const day = String((i % 27) + 1).padStart(2, "0");
     const occurredAt = new Date(`${THIS_YEAR}-${month}-${day}T15:00:00.000Z`);
     const externalId = `${EXT_PREFIX}ty_${i}`;
-    const originatorHandle = handle(originatorPlan[i]!);
+    const originatorId = originatorPlan[i]!;
+    const originatorHandle = handle(originatorId);
+    const originatorLabel = ORIGINATORS.find((o) => o.id === originatorId)!.label;
     await prisma.$transaction(async (tx) => {
       const ep = await tx.episode.create({
         data: {
@@ -125,6 +129,7 @@ async function main(): Promise<void> {
             participantHandle: originatorHandle,
             role: EpisodeParticipantRole.ORIGINATOR,
             isOwnerSide: false,
+            label: originatorLabel,
             provider: PROVIDER,
             occurredAt,
           },
