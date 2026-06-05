@@ -40,9 +40,16 @@ function handle(syntheticId: string): string {
 }
 
 // Normalize a name label the SAME way privacy.deriveMergeKey/normalizeName does: trim, collapse
-// internal whitespace, lowercase. Used to compute the "name:" merge key for a name label.
+// internal whitespace, lowercase, strip surrounding punctuation. Kept byte-identical to
+// connections/privacy.ts normalizeName so a seeded "name:" key matches a freshly-ingested one.
 function normalizeName(name: string): string {
-  return name.trim().toLowerCase().replace(/\s+/g, " ").trim();
+  return name
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/^[\s"'`.,;]+/, "")
+    .replace(/[\s"'`.,;]+$/, "")
+    .trim();
 }
 
 // Compute the DENORMALIZED { personKey, isBulk } for an ORIGINATOR the SAME way deriveMergeKey does
