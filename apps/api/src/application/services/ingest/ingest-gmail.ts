@@ -24,7 +24,7 @@
 
 import { z } from "zod";
 import { ok, type AppResult } from "@connectai/result";
-import type { LakeRecord } from "@connectai/connectors-core";
+import type { LakeRecord, ParticipantRef } from "@connectai/connectors-core";
 import { synthesizeChunks, type ChunkToPersist } from "./chunk-synthesize.js";
 import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
 import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
@@ -86,6 +86,11 @@ export interface EpisodeToPersist {
   // No raw subject / body / name (the connector already dropped raw). Both optional + additive.
   readonly lastMessageDirection?: "INBOUND" | "OUTBOUND";
   readonly messageCount?: number;
+  // Per-person activity-graph edges (Task 4): opaque role-tagged handles for this episode unit. The
+  // sink persists each as an EpisodeParticipant row (delete-then-insert per episode, so a re-sync does
+  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2/3), never a
+  // name/address. Optional + additive: when omitted the sink writes no participant rows.
+  readonly participants?: ParticipantRef[];
 }
 
 export interface IngestSummary {
@@ -384,6 +389,7 @@ export async function ingestGmailBrain(args: {
         ...(record.participantsHash ? { participantsHash: record.participantsHash } : {}),
         ...(record.lastMessageDirection ? { lastMessageDirection: record.lastMessageDirection } : {}),
         ...(record.messageCount !== undefined ? { messageCount: record.messageCount } : {}),
+        ...(record.participants ? { participants: record.participants } : {}),
       });
       episodesWritten++;
 

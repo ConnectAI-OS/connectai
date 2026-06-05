@@ -363,6 +363,20 @@ export async function buildServerConnectors(args: {
     threadTransport,
     send,
     refreshProbe,
+    // Production owner-identity resolver for the activity-graph per-person edges: returns the owner's
+    // own connected mailbox address (ProviderAccount.externalAccountId) so read() can mark the owner's
+    // participation isOwnerSide. The returned address is transient PII consumed only by matchesIdentity
+    // inside read(); it is never placed on a LakeRecord or persisted (database rules section 2).
+    resolveOwnerIdentity: async ({ workspaceId, providerAccountId }) => {
+      // Scope the lookup by workspace (default-deny), matching resolveAccountSecret's
+      // { id, workspaceId } pattern in this file: a providerAccountId is never trusted
+      // cross-workspace. Returns undefined when not found.
+      const account = await prisma.providerAccount.findFirst({
+        where: { id: providerAccountId, workspaceId },
+        select: { externalAccountId: true },
+      });
+      return account?.externalAccountId ?? undefined;
+    },
     ...(args.gmailSynthesize ? { synthesize: args.gmailSynthesize } : {}),
     ...(args.gmailThreadLimit !== undefined
       ? { limit: args.gmailThreadLimit }

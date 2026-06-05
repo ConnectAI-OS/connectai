@@ -52,6 +52,7 @@ import { hashParticipants } from "./privacy.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
+  buildParticipantRefs,
 } from "./connector-helpers.js";
 
 const GMAIL_CONNECTOR_ID = "gmail";
@@ -109,6 +110,14 @@ export type GmailConnectorDeps = {
   grantedScopes?: string | readonly string[];
   synthesize?: GmailSynthesize;
   resolveParticipants?: GmailParticipantsResolver;
+  // Optional owner-identity resolver for the activity-graph per-person edges. When present, read()
+  // marks the participant whose raw identifier matches as isOwnerSide. The returned identity is a raw
+  // address consumed only by matchesIdentity inside read() (transient PII), never placed on a
+  // LakeRecord (database rules section 2).
+  resolveOwnerIdentity?: (args: {
+    workspaceId: string;
+    providerAccountId: string;
+  }) => Promise<string | undefined>;
   // Optional DEFAULT page cap on how many in-window threads read() fetches + synthesizes, used only
   // when a ReadQuery supplies no window.limit. The M3 orchestrator passes the page size via
   // query.window.limit (a backfill page bound); this dep is the fallback for an unbounded call (e.g.
@@ -304,6 +313,18 @@ export class GmailConnector implements Connector {
         : (summary.transientParticipantLabels ?? []);
       const participantsHash = hashParticipants(rawParticipants);
 
+      // Per-person activity-graph edges (Task 3): role-tagged opaque handles derived from each
+      // message's transient From / To / Cc headers. The raw headers feed hashParticipant /
+      // matchesIdentity inside buildParticipantRefs and go out of scope here; only opaque handles +
+      // role + isOwnerSide (+ optional cc tag) reach the LakeRecord (database rules section 2).
+      const ownerIdentity = this.deps.resolveOwnerIdentity
+        ? await this.deps.resolveOwnerIdentity({
+            workspaceId: query.workspaceId,
+            providerAccountId: query.providerAccountId,
+          })
+        : undefined;
+      const participants = buildParticipantRefs(thread.data.messages, ownerIdentity);
+
       // DERIVED thread metadata (M4): the direction of the MOST-RECENT message + the message count.
       // Computed from the SAME transient per-message { direction, sentAt } that fed the synthesizer
       // (synthesisInput), then the raw goes out of scope. The result is a direction enum + an integer,
@@ -337,6 +358,7 @@ export class GmailConnector implements Connector {
         },
         occurredAt: summary.lastMessageAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(participants.length > 0 ? { participants } : {}),
         ...(lastMessageDirection ? { lastMessageDirection } : {}),
         ...(messageCount > 0 ? { messageCount } : {}),
       });

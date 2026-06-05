@@ -32,6 +32,21 @@ export interface CapabilityDescriptor {
   scopes: string[];
 }
 
+// Connector-agnostic activity-graph participation. A connector emits one ParticipantRef per
+// person/actor on an episode unit, mapping its native concept onto a stable normalized role.
+// PRIVACY: `handle` is a one-way per-person digest (database rules section 3); never a name/address.
+export type ParticipantRole = "ORIGINATOR" | "RECIPIENT" | "PARTICIPANT" | "MENTIONED" | "REACTOR";
+
+export interface ParticipantRef {
+  /** Opaque per-person handle (privacy.hashParticipant). Never a display name / address. */
+  handle: string;
+  role: ParticipantRole;
+  /** True when this participant is the workspace owner's own connected identity. */
+  isOwnerSide: boolean;
+  /** Optional opaque connector-native role label (e.g. "cc", "reviewer"). Derived, non-PII. */
+  rawRoleTag?: string;
+}
+
 // The single durable shape read() returns. Derived text + breadcrumb + opaque participants handle
 // only (database rules section 3). Construct this ONLY from synthesized text, never from a raw body.
 export interface LakeRecord {
@@ -50,6 +65,10 @@ export interface LakeRecord {
   occurredAt: Date | null;
   // Opaque, stable participant handle for entity resolution. Never display names / email addresses.
   participantsHash?: string;
+  // Decomposed, durable-safe per-person participation edges (the activity graph). The set-level
+  // participantsHash stays as a cheap dedupe key; this is the rankable per-person form. Opaque
+  // handles only (database rules section 2/3), never names/addresses.
+  participants?: ParticipantRef[];
   // DERIVED thread metadata (M4): the direction of the most-recent message in the episode unit
   // (INBOUND = the other party sent last, OUTBOUND = the owner sent last) and the message count
   // (so "previously active" = > 1). These are direction enums / counts, NOT bodies / subjects /

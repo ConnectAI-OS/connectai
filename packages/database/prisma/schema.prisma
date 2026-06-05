@@ -83,6 +83,16 @@ enum CoverageState {
   BACKFILLED
 }
 
+// Activity-graph edge participant role. One row per participant per Episode.
+// Privacy: opaque handles only (database rules section 3), never names or addresses.
+enum EpisodeParticipantRole {
+  ORIGINATOR
+  RECIPIENT
+  PARTICIPANT
+  MENTIONED
+  REACTOR
+}
+
 // Resolved-entity kind (ERD 4.10).
 enum DerivedEntityKind {
   PERSON
@@ -216,11 +226,12 @@ model Workspace {
   actionLedgerEntries ActionLedgerEntry[]
   learningSignals    LearningSignal[]
   entityEdges        EntityEdge[]
-  credentials        Credential[]
-  providerConnections ProviderConnection[]
-  providerAccounts    ProviderAccount[]
-  subscription        Subscription?
-  subscriptionEvents  SubscriptionEvent[]
+  credentials           Credential[]
+  providerConnections   ProviderConnection[]
+  providerAccounts      ProviderAccount[]
+  subscription          Subscription?
+  subscriptionEvents    SubscriptionEvent[]
+  episodeParticipants   EpisodeParticipant[]
 }
 
 // ---------------------------------------------------------------------------
@@ -484,16 +495,48 @@ model Episode {
   messageCount    Int?
   createdAt       DateTime      @default(now())
 
-  workspace   Workspace       @relation(fields: [workspaceId], references: [id])
-  connection  Connection      @relation(fields: [connectionId], references: [id])
-  raw         EpisodeRaw?
-  chunks      Chunk[]
-  brainFacts  BrainFact[]
-  summaries   Summary[]
+  workspace           Workspace            @relation(fields: [workspaceId], references: [id])
+  connection          Connection           @relation(fields: [connectionId], references: [id])
+  raw                 EpisodeRaw?
+  chunks              Chunk[]
+  brainFacts          BrainFact[]
+  summaries           Summary[]
+  episodeParticipants EpisodeParticipant[]
 
   @@index([workspaceId])
   @@index([connectionId])
   @@index([workspaceId, provider, externalId])
+}
+
+// ---------------------------------------------------------------------------
+// EpisodeParticipant: connector-agnostic activity-graph edge. One row per participant
+// per Episode. Privacy: opaque handles only (database rules section 3), never
+// names or addresses. participantEntityId is an optional future link to a resolved
+// DerivedEntity; null at this stage.
+// ---------------------------------------------------------------------------
+
+model EpisodeParticipant {
+  id                  String                 @id @default(cuid())
+  workspaceId         String
+  episodeId           String
+  participantHandle   String
+  participantEntityId String?
+  role                EpisodeParticipantRole
+  isOwnerSide         Boolean                @default(false)
+  rawRoleTag          String?
+  provider            String
+  // Mirrors the parent Episode.occurredAt at write time (denormalized for activity-graph queries
+  // that rank/filter participants by time without joining Episode).
+  occurredAt          DateTime
+  createdAt           DateTime               @default(now())
+
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id])
+  episode       Episode        @relation(fields: [episodeId], references: [id])
+  derivedEntity DerivedEntity? @relation(fields: [participantEntityId], references: [id])
+
+  @@index([workspaceId])
+  @@index([workspaceId, role, participantHandle])
+  @@index([episodeId])
 }
 
 // ---------------------------------------------------------------------------
@@ -584,11 +627,12 @@ model DerivedEntity {
   supersedes DerivedEntity? @relation("DerivedEntitySupersession", fields: [supersedesId], references: [id])
   supersededBy DerivedEntity? @relation("DerivedEntitySupersession")
 
-  brainFacts       BrainFact[]
-  summaries        Summary[]
-  insights         Insight[]
-  edgesFrom        EntityEdge[] @relation("EntityEdgeFrom")
-  edgesTo          EntityEdge[] @relation("EntityEdgeTo")
+  brainFacts          BrainFact[]
+  summaries           Summary[]
+  insights            Insight[]
+  edgesFrom           EntityEdge[]         @relation("EntityEdgeFrom")
+  edgesTo             EntityEdge[]         @relation("EntityEdgeTo")
+  episodeParticipants EpisodeParticipant[]
 
   @@index([workspaceId])
   @@index([workspaceId, entityKey])
