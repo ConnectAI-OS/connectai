@@ -40,10 +40,16 @@ export interface FreshnessState {
 }
 
 /** Human label for a provider enum, no raw mailbox / address. */
+const PROVIDER_LABELS: Record<string, string> = {
+  GMAIL: "Gmail",
+  GOOGLE_CALENDAR: "Google Calendar",
+  GRANOLA: "Granola",
+  SLACK: "Slack",
+  NOTION: "Notion",
+};
+
 export function providerLabel(provider: string): string {
-  if (provider === "GMAIL") return "Gmail";
-  if (provider === "GOOGLE_CALENDAR") return "Google Calendar";
-  return provider;
+  return PROVIDER_LABELS[provider] ?? provider;
 }
 
 export function useFreshness(): FreshnessState {
