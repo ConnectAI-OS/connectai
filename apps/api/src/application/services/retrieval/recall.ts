@@ -19,6 +19,7 @@
 import { prisma, type PrismaClient } from "@connectai/database";
 import {
   hybridSearch,
+  defaultQueryEmbedder,
   type HybridSearchArgs,
   type QueryEmbedder,
   type RetrievedPassage,
@@ -26,8 +27,7 @@ import {
 import { actrRerank, loadActrMeta, recordChunkAccess } from "./actr-rerank.js";
 import { spreadingActivation } from "./spreading-activation.js";
 import { reinforceEdges, traversedEdgeIds } from "./edge-reinforce.js";
-
-const defaultQueryEmbedderUnset = undefined;
+import { expandPassagesToParent } from "./parent-expand.js";
 
 export interface RecallOptions {
   /** Disable the spreading-activation graph enrichment (e.g. a pure-hybrid path). */
@@ -36,6 +36,12 @@ export interface RecallOptions {
   readonly disableWriteBack?: boolean;
   /** Disable the S4 EntityEdge reinforce write-back (e.g. a read-only probe). */
   readonly disableReinforce?: boolean;
+  /**
+   * Disable the S8 parent-retrieval expansion (e.g. a test that asserts the single matched chunk
+   * text verbatim). Default ON: a direct hit's text is expanded to its parent episode reassembled
+   * in seq order, so a deep single-document answer is not lost to per-episode dedupe.
+   */
+  readonly disableParentExpand?: boolean;
 }
 
 /**
@@ -59,12 +65,20 @@ export async function recall(
   // 0.7*sim + 0.3*sigma(B) score. That is BY DESIGN: ACT-R deliberately reorders
   // near-equal-similarity candidates by recency/frequency, and the effect is bounded
   // by the over-fetch window (a chunk far below the window was never a candidate).
+  // Embed the query ONCE here and thread it through both legs that need it (hybridSearch's dense leg
+  // AND the S8 parent-expansion distance query). Previously hybridSearch embedded internally and parent
+  // expansion embedded a SECOND time, doubling the per-query embedding round-trip (latency + budget) for
+  // a byte-identical vector. A failure here fails recall exactly as the pre-existing in-hybridSearch
+  // embed did, so there is no NEW failure mode.
+  const queryVector = await (embedder ?? defaultQueryEmbedder)(workspaceId, args.query);
+
   // 1. Hybrid raw retrieval (over-fetch a little so ACT-R has room to reorder).
   const hybrid = await hybridSearch(
     workspaceId,
     { ...args, topK: Math.max(topK * 3, topK) },
     client,
-    embedder ?? defaultQueryEmbedderUnset!,
+    embedder ?? defaultQueryEmbedder,
+    queryVector,
   );
 
   // 2. ACT-R re-rank over the hybrid candidates, blending similarity with the
@@ -80,12 +94,31 @@ export async function recall(
     now,
   );
   const byChunk = new Map(hybrid.map((p) => [p.chunkId, p]));
-  const direct: RetrievedPassage[] = reranked
+  const ranked2: RetrievedPassage[] = reranked
     .slice(0, topK)
     .map((r) => {
       const p = byChunk.get(r.chunkId)!;
       return { ...p, score: r.finalScore };
     });
+
+  // S8 PARENT RETRIEVAL: expand each direct hit's TEXT to its parent episode's most query-relevant
+  // chunks (by similarity, reassembled in seq order), so a deep single-document answer span is not
+  // lost to the per-episode dedupe above (nor to an adjacency window when the answer sits far from the
+  // best-matching chunk). The chunkId / episodeId / score / sim / breadcrumb are preserved, so the
+  // downstream write-back, spreading seeds, and the router faithfulness gate are unaffected (it reuses
+  // the queryVector already embedded above). Expansion is a presentation enhancement, NOT a correctness
+  // requirement, so any failure (a DB hiccup in the distance query) falls back to the un-expanded
+  // passages rather than failing the whole retrieval.
+  let direct: RetrievedPassage[] = ranked2;
+  if (!opts.disableParentExpand && ranked2.length > 0) {
+    try {
+      direct = await expandPassagesToParent(client, workspaceId, ranked2, queryVector);
+    } catch {
+      // Expansion is a presentation enhancement; on any failure keep the un-expanded ranked passages
+      // (consistent with the file's other best-effort, error-swallowing read-path hooks below).
+      direct = ranked2;
+    }
+  }
 
   // ACT-R access write-back on the surfaced chunks (best-effort, workspace-scoped).
   // FIRE-AND-FORGET (S3 perf): the ACT-R counter is a SOFT signal, so we do NOT
@@ -149,5 +182,13 @@ export async function recall(
       });
   }
 
-  return [...direct, ...supplements];
+  // EVIDENCE PRECISION (S8): cap the COMBINED result at topK so the spreading-activation
+  // supplements SUPPLEMENT rather than FLOOD. Direct hits are kept in full (already sliced to topK);
+  // supplements fill ONLY the slots direct recall left empty. Handing compose up to 2*topK blocks
+  // (topK direct + topK graph-linked, score 0) buries a single-document answer in associative noise:
+  // proven on the live "cramps" query, where 8 score-0 supplements made the compose model miss the
+  // one answer-bearing block (it grounds correctly once they are dropped). Capping to topK keeps
+  // spreading activation useful when direct recall is THIN (few direct hits leave slots to fill)
+  // without letting it drown a full direct set.
+  return [...direct, ...supplements].slice(0, topK);
 }

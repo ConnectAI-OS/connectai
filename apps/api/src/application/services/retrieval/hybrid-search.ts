@@ -60,7 +60,7 @@ export type QueryEmbedder = (
   query: string,
 ) => Promise<number[]>;
 
-async function defaultQueryEmbedder(
+export async function defaultQueryEmbedder(
   workspaceId: string,
   query: string,
 ): Promise<number[]> {
@@ -201,6 +201,7 @@ export async function hybridSearch(
   args: HybridSearchArgs,
   client: PrismaClient = prisma,
   embedder: QueryEmbedder = defaultQueryEmbedder,
+  precomputedQueryVector?: readonly number[],
 ): Promise<RetrievedPassage[]> {
   const topK = args.topK ?? 8;
   const shared = sharedPredicates(workspaceId, args);
@@ -210,7 +211,9 @@ export async function hybridSearch(
   // The embedding must complete before the dense SQL (it supplies the query vector),
   // but the LEXICAL leg only needs the query string, so the two $queryRaw legs are
   // INDEPENDENT and run concurrently (Promise.all) to halve retrieval-leg latency.
-  const queryVector = await embedder(workspaceId, args.query);
+  // `precomputedQueryVector` lets recall() embed the query ONCE and reuse it for both the dense leg
+  // and the S8 parent-expansion distance query, avoiding a duplicate embedding round-trip.
+  const queryVector = precomputedQueryVector ?? (await embedder(workspaceId, args.query));
   const vectorLiteral = toVectorLiteral(queryVector);
 
   // GOVERNED-RAW: filter to embeddingSource='raw' so the dense leg runs over the
