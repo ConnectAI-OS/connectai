@@ -15,7 +15,7 @@ These shall never persist in any durable row, in any column, in any provider, ev
 
 - Raw provider message bodies.
 - Subjects, snippets, and previews.
-- Sender, participant, attendee, member, or speaker **display names** and **email addresses**.
+- Sender, participant, attendee, member, or speaker **display names** and **email addresses**, EXCEPT the scoped participant **display label** carve-out in section 3 (founder decision 2026-06-04): a person's display label may persist on the participant edge/identity. This carve-out is labels only; every other forbidden value below stays forbidden.
 - Provider message ids (beyond the breadcrumb `externalId` for the episode unit itself; per-message provider ids are dropped).
 - Raw event descriptions / notes bodies, raw document bodies, and verbatim transcript text.
 
@@ -24,7 +24,8 @@ These values **may** pass through the ephemeral `EpisodeRaw` zone transiently (o
 ## 3. ALLOWED durable
 
 - **Derived / synthesized text only.** `Chunk.derivedText`, `BrainFact.statement`, `ProceduralRecord.statement`, `EntityRelation` claims, and `Summary.summaryText`. An extracted atomic statement or a summarized passage, never a verbatim raw provider body. Embeddings are vectors over derived text, never over raw bodies.
-- **Stable hashed / opaque participant handles.** `Episode.participantsHash` (and the entity-resolution keys derived from it). Hashed or opaque handles for entity resolution, never display names or addresses.
+- **Stable hashed / opaque participant handles.** `Episode.participantsHash` (and the entity-resolution keys derived from it). Hashed or opaque handles for entity resolution.
+- **Participant display label (carve-out, founder decision 2026-06-04).** A person's **display name and/or email address** may persist as a `label` on the participant edge / identity (`EpisodeParticipant.label`, and a merge-key when person-merge lands), in the encrypted, key-separated derived zone (SR-10 key separation). Rationale: person-centric answers ("who emails me most") are unusable with opaque handles alone, and live re-fetch resolution is non-viable (an opaque hash is one-way; see `IDENTITY_LABELS_FOLLOWUP.md`). Scope is strict: a DISPLAY LABEL only, never raw bodies, subjects, snippets, event/document bodies, transcripts, or per-message ids (those stay forbidden, section 2). Tracked-but-deferred ("for now"): the named answer reaches the compose model in prod and traverses logs/response, which a privacy-sensitive GA must close (route named-answer compose to the local model, add log redaction).
 - **Breadcrumbs.** `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, `EntityRelation`, `DerivedEntity`, `Summary`, and `ProceduralRecord`, so an agent can re-fetch the original live instead of ConnectAI storing it (ERD.md section 2; pivot section 2.2).
 
 ## 4. Action ledger redaction
