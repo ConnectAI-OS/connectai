@@ -66,6 +66,17 @@ export type { NotionTransportOptions } from "./notion/transport.js";
 export { buildNotionConnector } from "./notion/server.js";
 export type { BuildNotionConnectorResult } from "./notion/server.js";
 
+export {
+  CloudflareConnector,
+  CLOUDFLARE_CONNECTOR_SCOPES,
+} from "./cloudflare-connector.js";
+export type {
+  CloudflareClient,
+  CloudflareConnectorDeps,
+  CloudflareFinding,
+  CloudflareSynthesize,
+} from "./cloudflare-connector.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,
