@@ -3,12 +3,15 @@
 // without network. read() = events.list over a time window; act() = events.insert; healthCheck() =
 // token-refresh probe.
 //
-// PRIVACY (database rules section 2): a calendar event's raw description / notes body and its
-// attendee display names + email addresses are FORBIDDEN durable. read() synthesizes a derived
-// summary (never the raw description), drops attendee PII into the one-way participantsHash, and
-// returns only { provider: 'GOOGLE_CALENDAR', externalId: eventId, permalink: htmlLink }. The event
-// summary (title) is also treated as raw provider text and is NOT echoed verbatim into the durable
-// record; only the non-verbatim derived line survives.
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() synthesizes a derived summary from the raw
+// event title + description, and (as of S5) ALSO emits that raw title + description on the dedicated
+// `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed durable:
+// chunked raw provider content), token-windowed via the shared windowRawText with NO email stripping.
+// Raw is allowed THERE and nowhere else: the derived line stays non-verbatim, attendee display names +
+// email addresses drop into the one-way participantsHash (with the display-label carve-out on the
+// per-person edges), and the breadcrumb is { provider: 'GOOGLE_CALENDAR', externalId: eventId,
+// permalink: htmlLink }. The raw title / description / attendee PII never appear in any NON-rawChunks
+// field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -22,6 +25,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
@@ -270,8 +274,8 @@ export class CalendarConnector implements Connector {
       const start = eventTimestamp(event["start"]);
       const end = eventTimestamp(event["end"]);
       if (!start) continue;
-      // RAW provider fields: title + description are consumed only by the synthesizer here, then
-      // discarded. They never reach the LakeRecord.
+      // RAW provider fields: title + description feed the synthesizer AND, under governed-raw, the
+      // durable rawChunks substrate below. They never reach any NON-rawChunks field.
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
       const rawAttendees = attendeeHashIdentifiers(event["attendees"]);
@@ -300,6 +304,19 @@ export class CalendarConnector implements Connector {
         end,
         attendeeCount,
       });
+
+      // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). Join the
+      // raw event title + description (the SAME raw fields that fed the synthesizer) into one raw text
+      // and token-window it onto rawChunks via the shared windowRawText. Title and body are the recall
+      // surface an owner queries ("the offsite agenda", "the wire instructions"); both belong in the raw
+      // substrate. NO email stripping (raw is the durable substrate). The raw stays out of every other
+      // field; omit rawChunks entirely when the event carries neither title nor description.
+      const rawEventText = [rawTitle, rawDescription]
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0)
+        .join("\n\n");
+      const rawChunks = windowRawText(rawEventText);
+
       const participantsHash = hashParticipants(rawAttendees);
 
       // Per-person activity-graph edges: organizer -> ORIGINATOR, each attendee -> PARTICIPANT. The
@@ -325,6 +342,7 @@ export class CalendarConnector implements Connector {
         occurredAt: start ? new Date(start) : null,
         ...(participantsHash ? { participantsHash } : {}),
         ...(participants.length > 0 ? { participants } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

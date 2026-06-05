@@ -16,16 +16,17 @@
 // display names and email addresses, and per-message provider ids never appear in any NON-rawChunks
 // field. Stafr's transient* fields are dropped entirely.
 //
-// S2 NOTE: only the Gmail seam emits rawChunks in S2; other connectors stay synthesize-and-discard
-// until they adopt the same pattern (DEFERRED, S2-verification.md). Encryption-at-rest of the durable
-// raw zone is a PROD-DEPLOY precondition for the first production durable-raw write (DEFERRED).
+// GOVERNED-RAW NOTE: as of S5 ALL API connectors emit rawChunks (Gmail, Calendar, Slack, Notion,
+// Granola), each windowing the raw it already holds via the shared windowRawText (raw-window.ts), so
+// every source is queryable under S3's raw-only retrieval. Gmail is no longer the sole raw-emitting
+// seam. Encryption-at-rest of the durable raw zone is a PROD-DEPLOY precondition for the first
+// production durable-raw write (DEFERRED to the encryption track).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
   LakeRecord,
-  RawChunkRef,
   ReadResult,
   ActionOutcome,
   ConnectionStatus,
@@ -57,6 +58,7 @@ import {
   type GmailReplyRepository,
 } from "../gmail/send.js";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
@@ -94,45 +96,9 @@ const defaultSynthesize: GmailSynthesize = ({ messages }) => {
   return `Email thread with ${messages.length} message(s) (${inbound} inbound, ${outbound} outbound).`;
 };
 
-// GOVERNED-RAW raw windowing (database rules section 2, allowed durable: chunked raw provider
-// content). Token-window the raw thread text into ~512-token chunks with a small overlap, with NO
-// email stripping (raw is the durable substrate; stripping defeats lexical recall of exact addresses
-// / invoice numbers). The token estimate is the same 4-chars/token heuristic the derived chunker
-// uses, so ~512 tokens is ~2048 chars. Windowing on whitespace where possible keeps tokens intact.
-// The connector does the windowing in-process from the raw it already holds (the same bodies it feeds
-// the synthesizer), so raw is built and emitted on rawChunks without a separate fetch.
-const RAW_CHUNK_CHARS = 2048; // ~512 tokens at 4 chars/token
-const RAW_CHUNK_OVERLAP_CHARS = 200; // small overlap so a fact at a window boundary is not split out
-
-export function windowRawText(
-  raw: string,
-  opts: { maxChars?: number; overlapChars?: number } = {},
-): RawChunkRef[] {
-  const maxChars = opts.maxChars ?? RAW_CHUNK_CHARS;
-  const overlap = Math.min(opts.overlapChars ?? RAW_CHUNK_OVERLAP_CHARS, Math.floor(maxChars / 2));
-  const text = raw; // NO stripEmails: this is the governed raw path.
-  if (text.trim().length === 0) return [];
-  if (text.length <= maxChars) {
-    return [{ text, seq: 0, startOffset: 0, endOffset: text.length }];
-  }
-  const chunks: RawChunkRef[] = [];
-  let start = 0;
-  let seq = 0;
-  while (start < text.length) {
-    let end = Math.min(start + maxChars, text.length);
-    // Prefer to cut on whitespace within the window (avoid splitting a token) when not at the very end.
-    if (end < text.length) {
-      const ws = text.lastIndexOf(" ", end);
-      if (ws > start) end = ws;
-    }
-    const slice = text.slice(start, end);
-    chunks.push({ text: slice, seq: seq++, startOffset: start, endOffset: end });
-    if (end >= text.length) break;
-    // Advance with overlap, but always make forward progress.
-    start = Math.max(end - overlap, start + 1);
-  }
-  return chunks;
-}
+// GOVERNED-RAW raw windowing now lives in the shared raw-window.ts (windowRawText), imported above so
+// every connector uses ONE windower (no cross-connector import). Behavior is identical: ~512-token
+// chunks (~2048 chars), ~200-char overlap, NO email stripping (raw is the durable substrate).
 
 // Provider participant inputs that feed the opaque participantsHash. Resolving them is the host's
 // job (it has the live thread / repository); the connector hashes-and-discards them and never

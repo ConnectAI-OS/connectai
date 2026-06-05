@@ -5,13 +5,17 @@
 // Granola / Slack connectors so it stays unit-testable without network: the live transport is injected
 // as `client`.
 //
-// PRIVACY (database rules section 2; NOTION_CONNECTOR.md section 6): read() enumerates each shared page,
-// synthesizes derived text from the block tree (and any database-row property text), and DISCARDS the
-// raw. The returned LakeRecord carries ONLY the synthesized text + a { provider: 'NOTION', externalId:
-// pageId, permalink } breadcrumb + a SINGLE opaque participantsHash over the page actor user IDS
-// (created_by.id + last_edited_by.id, plus People-property ids for database rows). Raw page titles,
-// block text, per-block ids, and author display names / email addresses never appear on a LakeRecord.
-// The no-email user capability is mandatory, so an email can never enter even the transient zone.
+// PRIVACY (database rules section 2, GOVERNED-RAW; NOTION_CONNECTOR.md section 6): read() enumerates
+// each shared page, synthesizes derived text from the block tree (and any database-row property text),
+// and (as of S5) ALSO emits that raw page text (block tree + title + property text) on the dedicated
+// `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed durable:
+// chunked raw provider content), token-windowed via the shared windowRawText. Raw is allowed THERE and
+// nowhere else: the returned LakeRecord's `derived` stays synthesized, the breadcrumb is { provider:
+// 'NOTION', externalId: pageId, permalink }, and participantsHash is a SINGLE opaque digest over the
+// page actor user IDS (created_by.id + last_edited_by.id, plus People-property ids for database rows).
+// Raw page titles, block text, per-block ids, and author display names / email addresses never appear
+// in any NON-rawChunks field. The no-email user capability is mandatory, so an email can never enter
+// even the transient zone.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -26,6 +30,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const NOTION_CONNECTOR_ID = "notion";
 const NOTION_PROVIDER = "NOTION";
@@ -45,8 +50,8 @@ export interface NotionPage {
   externalId: string;
   // The page last_edited_time as a Date: the valid-time anchor the watermark tracks.
   occurredAt: Date | null;
-  // The page block text (and title / property text): the transient raw the connector synthesizes then
-  // drops. NEVER returned on a LakeRecord.
+  // The page block text (and title / property text): feeds the synthesizer AND the durable rawChunks
+  // substrate (GOVERNED-RAW, database rules section 2). Carried verbatim ONLY on rawChunks.
   rawText: string;
   // The page actor user ids (created_by.id, last_edited_by.id, People-property ids), cleartext and
   // transient. Consumed by hashParticipants() then dropped; never returned on a LakeRecord.
@@ -136,10 +141,13 @@ export class NotionConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const page of listed.data.items) {
-      // SYNTHESIZE-AND-DISCARD: rawText (block tree + title + property text) lives only inside this
-      // iteration; it is passed to the synthesizer and goes out of scope. It is NEVER placed on the
-      // LakeRecord.
+      // GOVERNED-RAW: rawText (block tree + title + property text) feeds the synthesizer AND the durable
+      // rawChunks substrate below. It stays out of every NON-rawChunks field; the derived line is
+      // synthesized.
       const derived = await synthesize({ text: page.rawText });
+      // The page rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
+      // chunked raw provider content) via the shared windowRawText. Omitted when the page is empty.
+      const rawChunks = windowRawText(page.rawText);
       // The actor user ids feed the one-way hash here, then are dropped. When a resolver is wired it
       // maps ids to stable handles first; either way only the SINGLE sha256 digest survives. Ids only,
       // never names, never emails (NOTION_CONNECTOR.md section 5).
@@ -160,6 +168,7 @@ export class NotionConnector implements Connector {
         },
         occurredAt: page.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
