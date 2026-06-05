@@ -62,8 +62,15 @@ function LearningActions({ item, onChanged, onError }: { item: Item; onChanged: 
   // reload that unmounts it; the owner can also leave the Knowledge bank section).
   const alive = useRef(true);
   const inFlight = useRef(false);
-  useEffect(() => () => {
-    alive.current = false;
+  useEffect(() => {
+    // Reset to true on (re)mount: under React StrictMode the effect runs
+    // setup -> cleanup -> setup, so a cleanup-only ref would stay false on the
+    // remount and leave the row stuck busy after a decision (the same class of
+    // bug the live founder-loop caught in InsightCard).
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
   }, []);
 
   async function decide(decision: "CONFIRM" | "EDIT" | "REJECT") {

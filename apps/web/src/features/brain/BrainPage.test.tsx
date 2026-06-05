@@ -5,13 +5,17 @@
 // statement then approving POSTs decidePolicy(EDIT, editedStatement) over the
 // same path the agent uses (M9). Plus (#93) the Query panel's decline copy.
 // No em dashes (CLAUDE.md).
+import { StrictMode } from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, fireEvent, act } from "@testing-library/react";
+import { screen, waitFor, fireEvent, act, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { ThemeProvider } from "@mui/material/styles";
+import { MemoryRouter } from "react-router-dom";
 
 import BrainPage from "@/features/brain/BrainPage";
 import type { QueryAnswer } from "@/services/generated/api-types";
 import { renderWithProviders } from "@/test/render";
+import theme from "@/theme";
 
 const decidePolicy = vi.fn();
 const listPolicies = vi.fn();
@@ -134,6 +138,32 @@ describe("BrainPage knowledge-bank learning actions (C2)", () => {
 
     const banner = await screen.findByTestId("learning-error");
     expect(banner).toHaveTextContent(/could not record that decision/i);
+  });
+});
+
+describe("BrainPage learning actions under StrictMode (alive-ref regression)", () => {
+  // The same alive-ref class of bug the live founder-loop caught in InsightCard:
+  // under StrictMode the cleanup-only ref stays false on the remount, so the
+  // finally's `if (alive.current) setBusy(false)` is skipped and the row stays
+  // stuck busy (disabled) after a decision. Render in StrictMode so a regression
+  // fails here in CI.
+  it("a confirmed learning does not leave the row stuck busy", async () => {
+    const user = userEvent.setup();
+    render(
+      <StrictMode>
+        <ThemeProvider theme={theme}>
+          <MemoryRouter>
+            <BrainPage />
+          </MemoryRouter>
+        </ThemeProvider>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(screen.getByTestId("learning-approve-pol_1")).toBeInTheDocument());
+    await user.click(screen.getByTestId("learning-approve-pol_1"));
+    await waitFor(() => expect(decidePolicy).toHaveBeenCalledTimes(1));
+    // The row must re-enable after the decision; under the stuck-alive bug the
+    // approve button stays disabled forever.
+    await waitFor(() => expect(screen.getByTestId("learning-approve-pol_1")).not.toBeDisabled());
   });
 });
 
