@@ -72,13 +72,15 @@ export const RECENT_RAW_LIMIT = 8;
 /** Max output tokens for the short content draft. */
 const COMPOSE_MAX_TOKENS = 384;
 /**
- * The insightType the grounded content proposal is persisted under. REUSES the
- * closest EXISTING actionable type (the only member of the controller's
- * ACTIONABLE_INSIGHT_TYPES), so the owner can act on the card via the existing,
- * already-executable POST /insights/:id/draft -> draft_and_send_email flow. No new
- * enum / migration is added in S4 (see file header).
+ * The insightType the grounded content proposal is persisted under. Its own honest
+ * type (NOT a mislabel as unanswered_email), added to the controller's
+ * ACTIONABLE_INSIGHT_TYPES so the owner can act on the card via the existing,
+ * already-executable POST /insights/:id/draft -> draft_and_send_email flow.
+ * insightType is a free String column (each detector uses its own value, e.g.
+ * UNANSWERED_EMAIL_INSIGHT_TYPE / QUIET_THREAD_INSIGHT_TYPE), so this is a value
+ * choice, not a schema migration.
  */
-export const CONTENT_PROPOSAL_INSIGHT_TYPE = "unanswered_email";
+export const CONTENT_PROPOSAL_INSIGHT_TYPE = "content_proposal";
 
 // ---------------------------------------------------------------------------
 // Injectable compose LLM (so tests are hermetic, no Ollama). Defaults to the
