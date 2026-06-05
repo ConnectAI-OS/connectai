@@ -157,6 +157,17 @@ const CLASSIFIER_SYSTEM =
   "find_stale(staleKind) = cold leads / overdue / unanswered; " +
   "lookup_policy(topic) = the one confirmed policy/procedure; " +
   "structured_query(source,filters,timeRange,groupBy,aggregate,timeBucket,orderBy,limit) = counts / aggregates / ranking / time-buckets over connected data (how many, how often, who most, busiest). " +
+  "structured_query ARGS MUST use EXACTLY this shape (an off-schema arg is rejected): " +
+  "source is ONE of: episodes, participants, facts, entities, entity_edges, summaries, insights, policies. " +
+  "An EMAIL question uses source=episodes with a filter {field:'provider',op:'eq',value:'GMAIL'}; a MEETING or calendar question uses source=episodes with {field:'provider',op:'eq',value:'GOOGLE_CALENDAR'} (filter on provider, NOT on kind). " +
+  "A RANKING question (who/which contact ... MOST / TOP / most often) MUST use source=participants (NOT episodes), because per-person rows live in participants. " +
+  "filters is an array of {field,op,value}; op is ONE of eq,neq,gt,gte,lt,lte,in. " +
+  "timeRange is {field,from,to} with ISO-8601 dates; for 'this year' use {field:'occurredAt',from:'<Jan 1 of the current year>'}; compute 'last month' / 'last week' bounds from today's date below. " +
+  "aggregate is {fn,field?} with fn ONE of count,sum,avg,min,max (count needs no field). groupBy and the orderBy key 'agg' (the aggregate) drive ranking. " +
+  "Allowed fields per source: episodes(provider,kind,occurredAt,messageCount); participants(role,isOwnerSide,provider,occurredAt,participantHandle,participantEntityId); facts(factKey,kind,status,confidence,validFrom); insights(insightType,confidence). " +
+  "'who emails/contacts me most' uses source=participants, filters [{field:'role',op:'eq',value:'ORIGINATOR'},{field:'isOwnerSide',op:'eq',value:false}], groupBy:['participantEntityId'], aggregate:{fn:'count'}, orderBy:[{key:'agg',dir:'desc'}], limit:10. " +
+  'EXAMPLE: "how many emails did I receive this year" -> {"intent":"trivial","steps":[{"tool":"structured_query","args":{"source":"episodes","filters":[{"field":"provider","op":"eq","value":"GMAIL"}],"timeRange":{"field":"occurredAt","from":"<Jan 1 of this year as ISO>"},"aggregate":{"fn":"count"}}}]}. ' +
+  "Use structured_query ONLY for a quantitative question (a COUNT, SUM, AVERAGE, RANKING, or time-bucket: 'how many', 'how often', 'who/which most'). A question asking for THEMES, TOPICS, a SUMMARY, WHAT something is about, or any natural-language content recall uses semantic_search, NOT structured_query. " +
   "NEVER invent a tool name outside the vocabulary. NEVER emit SQL. " +
   "Do NOT include workspaceId or any clock in args; those are server-bound. " +
   'Return: {"intent":"trivial"|"composite","steps":[{"tool":<name>,"args":{...}}]}. ' +
@@ -164,8 +175,11 @@ const CLASSIFIER_SYSTEM =
   String(MAX_STEPS) +
   " steps. Prefer the SINGLE most specific tool for a simple question.";
 
-function buildClassifierUser(question: string): string {
-  return `Question: ${question}\n\nReturn the JSON tool plan:`;
+function buildClassifierUser(question: string, todayIso: string): string {
+  // Inject the server clock so the model can resolve relative time ("this year",
+  // "last month") into ISO bounds for a structured_query timeRange. The clock is
+  // the server-bound ctx.now, never a model arg.
+  return `Today's date is ${todayIso}.\n\nQuestion: ${question}\n\nReturn the JSON tool plan:`;
 }
 
 /**
@@ -408,7 +422,7 @@ async function classify(
   const classification = await deps.dispatchLLM({
     workspaceId: ctx.actor.workspaceId,
     system: CLASSIFIER_SYSTEM,
-    messages: [{ role: "user", content: buildClassifierUser(question) }],
+    messages: [{ role: "user", content: buildClassifierUser(question, ctx.now.toISOString()) }],
     kind: "query",
     maxTokens: 512,
   });

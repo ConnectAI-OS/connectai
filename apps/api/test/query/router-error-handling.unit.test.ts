@@ -169,3 +169,46 @@ describe("query router error handling (M8-1)", () => {
     expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
   });
 });
+
+// The classifier prompt must TEACH the structured_query arg schema and inject the
+// server date. A live-Ollama probe found that without this a real model routes to
+// structured_query but emits off-schema args (source "emails", op "operator") that
+// fail validation and DECLINE. These deterministic assertions lock the fix shape.
+describe("classifier prompt: structured_query arg schema + injected date", () => {
+  it("teaches the structured_query arg schema and injects today's date into the classifier call", async () => {
+    let capturedSystem = "";
+    let capturedUser = "";
+    const deps: RouterDeps = {
+      dispatchLLM: async (input) => {
+        if (input.system.includes("query ROUTER")) {
+          capturedSystem = input.system;
+          capturedUser = input.messages.map((m) => m.content).join("\n");
+          return {
+            ok: true,
+            data: {
+              finalText: JSON.stringify({ intent: "trivial", steps: [{ tool: "semantic_search", args: {} }] }),
+              finishReason: "end_turn",
+              contractOk: true,
+              contractRetries: 0,
+            },
+          };
+        }
+        return {
+          ok: true,
+          data: { finalText: "INSUFFICIENT_EVIDENCE", finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+        };
+      },
+    };
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [] } });
+
+    await routeAndAnswer(CTX, "how many emails did I receive this year", deps);
+
+    // The arg schema is taught (source enum + the email->episodes mapping + the worked example),
+    // so a real model emits valid args instead of guessing "emails"/"operator".
+    expect(capturedSystem).toMatch(/structured_query ARGS MUST/i);
+    expect(capturedSystem).toContain("source=episodes");
+    expect(capturedSystem).toContain('"tool":"structured_query"');
+    // The server clock is injected so the model can resolve "this year" into a timeRange.
+    expect(capturedUser).toContain("Today's date is 2026-06-02");
+  });
+});
