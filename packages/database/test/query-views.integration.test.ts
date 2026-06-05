@@ -52,7 +52,7 @@ beforeAll(async () => {
     await runWithWorkspace(ws, async () => {
       const conn = await prisma.connection.create({ data: { workspaceId: ws, connectorTypeId: ct.id, status: "READY", config: {} } });
       const ep = await prisma.episode.create({ data: { workspaceId: ws, connectionId: conn.id, provider: "GMAIL", externalId: `ext-${ws}`, kind: "EMAIL_THREAD", occurredAt: new Date(), breadcrumb: { provider: "gmail", externalId: `ext-${ws}` } } });
-      await prisma.episodeParticipant.create({ data: { workspaceId: ws, episodeId: ep.id, participantHandle: "a".repeat(64), role: "ORIGINATOR", isOwnerSide: false, provider: "GMAIL", occurredAt: ep.occurredAt } });
+      await prisma.episodeParticipant.create({ data: { workspaceId: ws, episodeId: ep.id, participantHandle: "a".repeat(64), personKey: `handle:${"a".repeat(64)}`, isBulk: false, role: "ORIGINATOR", isOwnerSide: false, provider: "GMAIL", occurredAt: ep.occurredAt } });
       await prisma.brainFact.create({ data: { workspaceId: ws, factKey: "k1", kind: "DECISION", statement: `derived fact for ${ws}`, confidence: 0.9, validFrom: new Date(), breadcrumb: { provider: "gmail", externalId: `ext-${ws}` } } });
       const ent = await prisma.derivedEntity.create({ data: { workspaceId: ws, entityKey: "e1", kind: "PERSON", attributes: { note: "derived" }, breadcrumb: { provider: "gmail", externalId: `ext-${ws}` } } });
       await prisma.summary.create({ data: { workspaceId: ws, granularity: "ENTITY", derivedEntityId: ent.id, summaryText: `summary for ${ws}`, breadcrumbs: [] } });

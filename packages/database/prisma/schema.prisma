@@ -532,7 +532,9 @@ model EpisodeParticipant {
   // bulk-excluded, conservative: two addresses sharing one clean display name share a personKey
   // ("name:<normalized>"); otherwise the key is the email-stable opaque handle ("handle:<handle>").
   // A derived grouping token (normalized name OR opaque handle), never a raw body/subject.
-  personKey           String?
+  // NOT NULL: every write path sets it (deriveMergeKey + the persistParticipants `handle:` fallback),
+  // so a NULL grouping bucket is impossible (closes the null-bucket ranking concern definitively).
+  personKey           String
   // True for a bulk/role/no-reply sender (notifications, support, mailing list). Such senders never
   // merge and are EXCLUDED from the human "who emails me most" ranking. Derived flag, non-PII.
   isBulk              Boolean                @default(false)
@@ -548,6 +550,7 @@ model EpisodeParticipant {
 
   @@index([workspaceId])
   @@index([workspaceId, role, participantHandle])
+  @@index([workspaceId, personKey])
   @@index([episodeId])
 }
 

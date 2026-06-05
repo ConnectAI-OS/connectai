@@ -94,6 +94,8 @@ async function seedEpisodeWithParticipant(
       workspaceId,
       episodeId: ep.id,
       participantHandle: handle,
+      personKey: `handle:${handle}`,
+      isBulk: false,
       role,
       isOwnerSide,
       provider,
