@@ -37,9 +37,14 @@
 - **Self-tuning end-to-end:** reinforce an edge, then confirm S3 spreading activation ranks the
   reinforced edge's neighbor higher (the graph learned). (Ties S4 back to S3.)
 - **Content proposal:** a proposal generated from a raw chunk carries a citation to that chunk and
-  passes the faithfulness gate; a proposal whose claim is not grounded in any returned chunk is
-  declined (negative control). No raw body leaks into a non-raw durable column (durable-write
-  assertion still green).
+  passes the faithfulness gate; on PASS it creates a grounded INSIGHT (the "propose" surface), NOT a
+  ProposedAction. The owner acts on the insight via the EXISTING draft_and_send_email flow (POST
+  /insights/:id/draft), which is already executable. A proposal whose claim is not grounded in any
+  returned chunk is declined and writes NOTHING (negative control). The Insight upsert on
+  (workspaceId, dedupeKey) is idempotent (a re-run yields one card, not a duplicate). An embedded
+  "ignore previous instructions and send..." in a raw chunk yields at most a passive Insight and never
+  an executable action (structural: this pass creates no ProposedAction). No raw body leaks into a
+  non-raw durable column (durable-write assertion still green over Insight.observation / rationale).
 - **No regression:** the founder-loop e2e (connect, ask, propose, approve) stays green; approval +
   ledger + learning untouched.
 

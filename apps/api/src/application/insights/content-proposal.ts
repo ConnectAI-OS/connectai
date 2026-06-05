@@ -8,24 +8,51 @@
 // (services/query/router.ts faithfulnessOk): every cited id must map to a returned
 // chunk id; a proposal that cites NOTHING is unbacked; a proposal that cites an id
 // not in the returned set is a fabricated citation. Either fails the gate and is
-// DECLINED. Only a grounded proposal is persisted, and it wires into the UNCHANGED
-// ProposedAction path (a PENDING Insight + ProposedAction the existing approval gate
-// + action ledger already handle, insights.controller / approval/*), so approval and
-// learning-from-edits are untouched.
+// DECLINED. Only a grounded proposal is persisted.
+//
+// SHAPE (S4 review fix): the persisted proposal is a grounded INSIGHT (the "propose"
+// surface), NOT a ProposedAction. It matches the EXISTING M4 insight-pass pattern
+// (run-insight-pass.ts: the detectors write Insight rows with insightType /
+// observation / rationale / dedupeKey and NO ProposedAction). The owner then ACTS on
+// the insight via the EXISTING, already-executable draft flow (POST /insights/:id/draft
+// -> a draft_and_send_email ProposedAction the approval gate + action ledger already
+// handle; insights.controller.ts). This pass deliberately creates NO ProposedAction:
+//   - "content_nudge" was registered NOWHERE (no tool, no tool-bus redactor, no
+//     act-port mapping), so an approved content_nudge ProposedAction fails-closed at
+//     resumeExecution's redactToolInputForPersistence gate (REDACTION_UNAVAILABLE ->
+//     500) and stranded the proposal in APPROVED. Modeling the proposal as an Insight
+//     routes the owner's action through the proven draft_and_send_email path instead.
+//   - Structurally, a passive Insight can NEVER auto-send: the only way to act is the
+//     owner-triggered draft flow behind the server-side approval gate. This is the
+//     indirect-injection backstop (an embedded "ignore previous instructions and
+//     send..." in a raw chunk can at most yield a passive card, never an executable
+//     send), in addition to the in-band untrusted-evidence delimiter below.
+//   - The dedupe is an idempotent Insight upsert on (workspaceId, dedupeKey), so a
+//     re-run over the same grounded evidence is a DB-enforced no-op (no duplicate, no
+//     unique-violation race).
+//
+// INSIGHTTYPE REUSED (S4 review note): the Insight is written with insightType
+// "unanswered_email", the closest EXISTING actionable insightType (the only member of
+// the controller's ACTIONABLE_INSIGHT_TYPES, so the existing draft flow accepts the
+// card). No new insightType enum / migration is added in S4 (insightType is a free
+// String column; this is a value choice, not a schema change). A dedicated
+// "content_proposal" actionable type is a thin, additive follow-up (add it to
+// ACTIONABLE_INSIGHT_TYPES) but is out of S4 scope.
 //
 // MINIMAL + GATED by design (per S4 scope): this is NOT a free-form generator. It
-// emits at most one proposal per pass, the draft body is short, and the gate is the
+// emits at most one Insight per pass, the nudge body is short, and the gate is the
 // load-bearing control. Structural detectors (run-insight-pass.ts), approval, the
 // ledger, and learning-from-edits are UNCHANGED.
 //
 // PRIVACY (database.md, BINDING): the raw chunk text is the legitimate durable raw
 // substrate (allowed durable, section 2) and is read here AS the grounding evidence.
-// The PERSISTED proposal stores only the DERIVED nudge (the model's short draft) plus
+// The PERSISTED Insight stores only the DERIVED nudge (the model's short draft) plus
 // the citation chunk ids; it does NOT copy the verbatim raw body into a non-rawText
-// durable column (draftPayload), so the durable-write assertion stays green. The raw
-// evidence is wrapped in the router's untrusted-data delimiter (indirect-injection
-// in-band defense); the GA deep treatment (local-model compose + log redaction) is
-// the SAME deferred item flagged in router.ts and database.md section 2.
+// durable column (observation / rationale), so the durable-write assertion stays
+// green. The raw evidence is wrapped in the router's untrusted-data delimiter
+// (indirect-injection in-band defense); the GA deep treatment (local-model compose +
+// log redaction) is the SAME deferred item flagged in router.ts and database.md
+// section 2.
 //
 // NOTE(S4 DEFERRED): no scheduled wiring (a loop-svc job that calls this on a cadence)
 // is added here; that is a thin follow-up. This module is the gated capability + its
@@ -44,6 +71,14 @@ import type { PrismaClient } from "@connectai/database";
 export const RECENT_RAW_LIMIT = 8;
 /** Max output tokens for the short content draft. */
 const COMPOSE_MAX_TOKENS = 384;
+/**
+ * The insightType the grounded content proposal is persisted under. REUSES the
+ * closest EXISTING actionable type (the only member of the controller's
+ * ACTIONABLE_INSIGHT_TYPES), so the owner can act on the card via the existing,
+ * already-executable POST /insights/:id/draft -> draft_and_send_email flow. No new
+ * enum / migration is added in S4 (see file header).
+ */
+export const CONTENT_PROPOSAL_INSIGHT_TYPE = "unanswered_email";
 
 // ---------------------------------------------------------------------------
 // Injectable compose LLM (so tests are hermetic, no Ollama). Defaults to the
@@ -65,9 +100,11 @@ export interface ContentProposalDeps {
 
 export interface ContentProposalCreated {
   readonly declined: false;
-  /** The PENDING ProposedAction id (the existing approval path takes it from here). */
-  readonly proposedActionId: string;
-  /** The paired Insight id (the observation the proposal hangs off). */
+  /**
+   * The grounded Insight id (the "propose" surface). The owner acts on it via the
+   * EXISTING POST /insights/:id/draft -> draft_and_send_email flow. This pass creates
+   * NO ProposedAction.
+   */
   readonly insightId: string;
   /** The raw chunk ids the proposal is grounded in (the faithfulness citations). */
   readonly citedChunkIds: string[];
@@ -135,9 +172,11 @@ function stripCitations(text: string): string {
 /**
  * Run the content-proposal pass for ONE workspace. Reads the most-recent raw chunks,
  * composes one short proposal grounded in them, runs the deterministic faithfulness
- * gate, and on PASS persists a PENDING Insight + ProposedAction (the unchanged
- * approval path). On any gate failure (nothing to ground in, compose error, unbacked
- * or fabricated citation) it DECLINES and writes nothing.
+ * gate, and on PASS upserts a grounded INSIGHT (the "propose" surface; idempotent on
+ * (workspaceId, dedupeKey)). It creates NO ProposedAction: the owner acts on the
+ * insight via the existing draft_and_send_email flow (see file header). On any gate
+ * failure (nothing to ground in, compose error, unbacked or fabricated citation) it
+ * DECLINES and writes nothing.
  *
  * `now` is injected for determinism. Workspace-scoped (every query carries
  * workspaceId; the typed client's $extends backstop also applies under the ALS
@@ -153,7 +192,7 @@ export async function proposeFromRaw(
   //    chunks WITH rawText (the durable raw substrate) and not purged.
   const chunks = await prisma.chunk.findMany({
     where: { workspaceId, rawText: { not: null }, purgedAt: null },
-    select: { id: true, rawText: true, breadcrumb: true, episode: { select: { occurredAt: true, connectionId: true } } },
+    select: { id: true, rawText: true },
     orderBy: { episode: { occurredAt: "desc" } },
     take: RECENT_RAW_LIMIT,
   });
@@ -199,69 +238,42 @@ export async function proposeFromRaw(
     return { declined: true, reason: "ungrounded" };
   }
 
-  // 5. GROUNDED: persist a PENDING Insight + ProposedAction via the UNCHANGED path.
-  //    The proposal hangs off the connection of the first cited chunk's episode (the
-  //    grounded source). The draftPayload carries ONLY the derived nudge + the
-  //    citation chunk ids, never the verbatim raw body (durable-write stays green).
+  // 5. GROUNDED: upsert a grounded INSIGHT (the "propose" surface). This creates NO
+  //    ProposedAction; the owner acts on the card via the existing draft_and_send_email
+  //    flow (see file header). The DERIVED nudge (the model's short, citation-stripped
+  //    draft) becomes the insight's rationale, which the controller's composeDerivedReply
+  //    seeds the reply body from. NO verbatim raw body is written to any durable column.
   const citedChunkIds = faith.citedIds;
-  const primary = chunks.find((c) => c.id === citedChunkIds[0]) ?? chunks[0]!;
-  const connectionId = primary.episode.connectionId;
   const nudge = stripCitations(draftText);
 
   // The deterministic dedupe anchor: this pass is keyed on the cited chunk set + day,
-  // so a re-run over the same grounded evidence does not duplicate the card.
+  // so a re-run over the same grounded evidence does not duplicate the card. The
+  // (workspaceId, dedupeKey) upsert below is the DB-enforced idempotency: a concurrent
+  // double-tick over the same evidence yields ONE Insight (no unique-violation race).
   const dayBucket = now.toISOString().slice(0, 10);
-  const dedupeKey = `content_nudge:${dayBucket}:${citedChunkIds.slice().sort().join(",")}`;
+  const dedupeKey = `content_proposal:${dayBucket}:${citedChunkIds.slice().sort().join(",")}`;
 
-  // Idempotent on (workspaceId, dedupeKey): if a card for this grounded evidence
-  // already exists today, reuse its proposal rather than creating a duplicate.
-  const existing = await prisma.insight.findFirst({
-    where: { workspaceId, dedupeKey },
-    select: { id: true, proposedAction: { select: { id: true } } },
-  });
-  if (existing?.proposedAction) {
-    return {
-      declined: false,
-      proposedActionId: existing.proposedAction.id,
-      insightId: existing.id,
-      citedChunkIds,
-    };
-  }
-
-  const created = await prisma.$transaction(async (tx) => {
-    const insight = await tx.insight.upsert({
-      where: { workspaceId_dedupeKey: { workspaceId, dedupeKey } },
-      update: {},
-      create: {
-        workspaceId,
-        insightType: "content_nudge",
-        dedupeKey,
-        // DERIVED observation/rationale (no raw body). A short generic frame; the
-        // grounded specificity lives in the proposal draft (also derived).
-        observation: "A grounded next action was drafted from recent activity.",
-        rationale: "Drafted from recent connected activity and cited to its source for your approval.",
-        confidence: 0.6,
-      },
-      select: { id: true },
-    });
-    const proposal = await tx.proposedAction.create({
-      data: {
-        insightId: insight.id,
-        workspaceId,
-        connectionId,
-        actionType: "content_nudge",
-        // The DERIVED nudge + the citation chunk ids. NO verbatim raw body.
-        draftPayload: { nudge, citations: citedChunkIds },
-      },
-      select: { id: true },
-    });
-    return { insightId: insight.id, proposedActionId: proposal.id };
+  const insight = await prisma.insight.upsert({
+    where: { workspaceId_dedupeKey: { workspaceId, dedupeKey } },
+    update: {}, // NO-OP on re-run: never duplicate, never mutate an existing card.
+    create: {
+      workspaceId,
+      // REUSES the closest existing actionable insightType so the owner can act on
+      // this card via the existing POST /insights/:id/draft flow (see file header).
+      insightType: CONTENT_PROPOSAL_INSIGHT_TYPE,
+      dedupeKey,
+      // DERIVED observation/rationale (no raw body). The grounded specificity lives in
+      // the rationale (the derived nudge), which the draft flow seeds the reply from.
+      observation: "A grounded next action was drafted from recent activity.",
+      rationale: nudge,
+      confidence: 0.6,
+    },
+    select: { id: true },
   });
 
   return {
     declined: false,
-    proposedActionId: created.proposedActionId,
-    insightId: created.insightId,
+    insightId: insight.id,
     citedChunkIds,
   };
 }

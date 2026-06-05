@@ -327,6 +327,62 @@ describe("S4 recall reinforces a traversed edge", () => {
 });
 
 // ---------------------------------------------------------------------------
+// reinforce-failure isolation (FIX 3): the fire-and-forget reinforce hook must
+// ISOLATE the read path. When the reinforce write rejects, recall() still returns
+// its results and never throws (the .catch on the floating promise, recall.ts).
+// ---------------------------------------------------------------------------
+
+describe("S4 recall isolates the read path from a reinforce failure", () => {
+  it("when the reinforce write-back REJECTS, recall() still returns its results and does not throw", async () => {
+    const ws = await seedWs("iso");
+
+    // A seed (direct shipping hit) + a linked episode reachable only via the edge, so
+    // the recall TRAVERSES the bridge edge and the reinforce hook FIRES.
+    const seedEp = await seedEpisode(ws, "iso-seed", new Date("2026-05-10T00:00:00Z"));
+    await seedRawChunk(ws, seedEp, "iso-seed", "Shipping delays on the main order.", "shipping", 81);
+    const eSeed = await seedEntity(ws, "iso-seed-ent", "iso-seed-ent");
+    const linkedEp = await seedEpisode(ws, "iso-linked", new Date("2026-05-09T00:00:00Z"));
+    const linkedChunkId = await seedRawChunk(ws, linkedEp, "iso-linked", "A note about the quarterly picnic schedule.", "unrelated", 82);
+    const eLinked = await seedEntity(ws, "iso-linked-ent", "iso-linked-ent");
+    await prisma.entityEdge.create({
+      data: { workspaceId: ws.workspaceId, fromEntityId: eSeed, toEntityId: eLinked, kind: "RELATED", weight: 1 },
+    });
+    await prisma.episodeParticipant.createMany({
+      data: [
+        { workspaceId: ws.workspaceId, episodeId: seedEp, participantHandle: "iso-seed-h", personKey: "person:iso-seed", participantEntityId: eSeed, role: "ORIGINATOR", provider: "GMAIL", occurredAt: new Date("2026-05-10T00:00:00Z") },
+        { workspaceId: ws.workspaceId, episodeId: linkedEp, participantHandle: "iso-linked-h", personKey: "person:iso-linked", participantEntityId: eLinked, role: "ORIGINATOR", provider: "GMAIL", occurredAt: new Date("2026-05-09T00:00:00Z") },
+      ],
+    });
+
+    // A FAILING client: every raw WRITE ($executeRaw, the reinforce + access write-back
+    // path) REJECTS; every read ($queryRaw, findMany, ...) is delegated to the real
+    // client so retrieval still works. Both write-backs are fire-and-forget with a
+    // .catch (recall.ts), so a rejection here must NEVER surface on the read path.
+    const failingClient = new Proxy(prisma, {
+      get(target, prop, receiver) {
+        if (prop === "$executeRaw" || prop === "$executeRawUnsafe") {
+          return () => Promise.reject(new Error("injected reinforce/write-back failure"));
+        }
+        const v = Reflect.get(target, prop, receiver);
+        return typeof v === "function" ? v.bind(target) : v;
+      },
+    }) as typeof prisma;
+
+    const now = new Date("2026-06-05T12:00:00Z");
+    // recall MUST resolve (not reject) despite the write-back path rejecting, and MUST
+    // still surface the graph-linked supplement.
+    const passages = await runWithWorkspace(ws.workspaceId, () =>
+      recall(ws.workspaceId, { query: "shipping delays logistics", topK: 8 }, failingClient, seedEmbedder, {}, now),
+    );
+    expect(passages.some((p) => p.chunkId === linkedChunkId)).toBe(true);
+
+    // Give the floating-promise .catch a tick to settle; the process must not have an
+    // unhandled rejection and the test must reach this point cleanly.
+    await new Promise((r) => setTimeout(r, 100));
+  });
+});
+
+// ---------------------------------------------------------------------------
 // decay
 // ---------------------------------------------------------------------------
 
@@ -355,6 +411,27 @@ describe("S4 EntityEdge decay", () => {
     // The fresh edge barely moved (age ~0).
     expect(fresh.weight).toBeGreaterThan(2 * 0.999);
     expect(fresh.weight).toBeLessThanOrEqual(2);
+  });
+
+  it("a NEVER-reinforced edge (lastReinforcedAt IS NULL) decays from createdAt (the coalesce branch)", async () => {
+    const ws = await seedWs("decay-null");
+    const e1 = await seedEntity(ws, "dn-a", "dn-a");
+    const e2 = await seedEntity(ws, "dn-b", "dn-b");
+    // An edge with an OLD createdAt and NO lastReinforcedAt: decay must age it from
+    // createdAt via coalesce("lastReinforcedAt", "createdAt"), exercising that branch.
+    const oldCreatedAt = new Date("2026-04-06T12:00:00Z"); // 60 days before `now`
+    const edge = await prisma.entityEdge.create({
+      data: { workspaceId: ws.workspaceId, fromEntityId: e1, toEntityId: e2, kind: "RELATED", weight: 2, createdAt: oldCreatedAt },
+    });
+    // Sanity: it really was never reinforced.
+    expect((await getEdge(edge.id)).lastReinforcedAt).toBeNull();
+
+    await decayEdges(prisma, ws.workspaceId, new Date("2026-06-05T12:00:00Z"));
+
+    // It aged from createdAt (60 days * ~5%/day compounding), so it shed real weight.
+    const after = await getEdge(edge.id);
+    expect(after.weight).toBeLessThan(2 * 0.5);
+    expect(after.lastReinforcedAt).toBeNull(); // decay does not stamp reinforce.
   });
 
   it("TENANCY: decay(A) does NOT touch workspace B's edges", async () => {
