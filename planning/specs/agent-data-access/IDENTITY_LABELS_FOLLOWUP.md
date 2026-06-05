@@ -40,10 +40,11 @@ persist once.
    parse the raw identifier; they set `label` from the same parse (the raw value is still consumed
    transiently and dropped; only the derived label persists).
 2. **Storage:** persist the label on a deduplicated identity, not on every edge. Add a
-   `ParticipantIdentity` row keyed by `(workspaceId, handle)` carrying `{ handle, label,
-   provider, lastSeenAt }`, upserted at ingest (latest non-null label wins). `EpisodeParticipant`
-   keeps only the opaque `participantHandle` (the edge stays lean; the label lives once per
-   person). This is the encrypted key-separated zone the amendment names.
+   `ParticipantIdentity` row keyed by `(workspaceId, personKey)` carrying `{ personKey, label,
+   handles[], provider, lastSeenAt }`, where `personKey = normalize(displayName) || handle` (see
+   section 3), upserted at ingest (latest non-null label wins; the contributing handle is added to
+   `handles`). `EpisodeParticipant` keeps only the opaque `participantHandle` (the edge stays lean;
+   the label lives once per person). This is the encrypted key-separated zone the amendment names.
 3. **Query (render):** the `who emails me most` ranking joins `q_participants` to the identity by
    handle and selects the label. The `structured_query` result carries the label so the citation
    reads "Jane Doe (jane@acme.com): 42" instead of "participantHandle = 53010bc6...: 42". No
@@ -54,16 +55,23 @@ This is connector-agnostic BY CONSTRUCTION: any connector that emits `{ handle, 
 participant refs at ingest is labeled for free; the storage and the query path are generic and
 never branch on provider.
 
-## 3. Keying: handle now, entity later (the one correctness caveat)
+## 3. Keying: name-based person merge now (founder decision 2026-06-04)
 
-Ranking groups by `participantHandle`, so one person with two addresses (work + personal) is two
-handles = two rows = a split count. For the demo segment (solo founders / small teams, usually one
-address per contact) this is fine and ships fast. The correct-at-person-level version groups by
-the RESOLVED ENTITY (`participantEntityId`, and the M1 `DerivedEntity`/`entityKey` machinery that
-already exists), merging a person's addresses, and labels the entity. That is a fast-follow once
-entity-resolution quality is confirmed on real data; it reuses this same label storage (the label
-moves from per-handle to per-entity). Ship handle-keyed for the aha moment; layer entity-keyed
-merge after.
+We merge a person's multiple addresses NOW. The M1 `DerivedEntity`/`deriveEntityKey` machinery is
+NOT the mechanism: it keys on the SET-level `participantsHash` (a whole thread's participant set,
+not an individual), and `EpisodeParticipant.participantEntityId` is never populated at ingest.
+Wiring true per-person entity resolution is a real build, not trivial.
+
+Instead, because we now store the display label, the merge falls out of the label: the
+`ParticipantIdentity` is keyed by a derived `personKey = normalize(displayName)` when a name is
+present, else the opaque `handle`. So "Jane Doe <jane@work>" and "Jane Doe <jane@home>" share a
+personKey, merge into one labeled row, and their counts sum. The ranking groups by `personKey` and
+renders the label.
+
+Honest limits (acceptable for the demo segment; the robust version is the deferred entity
+resolution): two distinct people with the same display name would merge; a person who appears with
+a name in some messages and a bare address in others merges only the named occurrences. Normalize
+conservatively (trim, collapse whitespace, casefold) and never merge across providers here.
 
 ## 4. Coverage: which connectors light up
 
@@ -88,8 +96,9 @@ Dropping the durable-name guarantee does NOT make these go away; the founder is 
 - **Names reach the hosted compose model in prod.** The composed answer now contains real
   third-party names and, in prod, dispatches to the hosted model (Vercel AI Gateway -> Anthropic),
   whose DPA / no-retention (engineering SR-8) is unresolved. Local demos use Ollama, so this does
-  not bite the demo. Flag: before prod, either route named-answer compose through the local model
-  or resolve SR-8.
+  not bite the demo. FOUNDER DECISION 2026-06-04: ACCEPTED for now (the named answer may reach the
+  model). Revisit (route named-answer compose to the local model, or resolve SR-8) before a
+  privacy-sensitive prod GA, but it is not a blocker for the demo or this build.
 - **Log / response leakage.** Fastify is `{ logger: true }` with no redact; the HTTP response and
   proxy/CDN logs carry the named answer. Add pino `redact` for `statement`/`label`/response body,
   and keep the label out of the citation `statement` field (label in the answer prose only) before
@@ -103,9 +112,11 @@ Dropping the durable-name guarantee does NOT make these go away; the founder is 
 1. Amend `.claude/rules/database.md` (the scoped labels carve-out, section 1).
 2. `ParticipantRef.label?` on the connector contract; set it in `buildParticipantRefs` and
    `buildCalendarParticipantRefs` from the already-parsed raw identifier (raw still dropped).
-3. `ParticipantIdentity` table `(workspaceId, handle) -> { label, provider, lastSeenAt }`,
-   encrypted/key-separated zone; upsert at ingest (in the same transaction as the participant
-   edges). Schema + migration + the prisma manual-views/RLS additions if it is queryable.
+3. `ParticipantIdentity` table `(workspaceId, personKey) -> { label, handles[], provider,
+   lastSeenAt }` with `personKey = normalize(displayName) || handle`; encrypted/key-separated zone;
+   upsert at ingest (in the same transaction as the participant edges). Schema + migration + the
+   prisma manual-views/RLS additions if it is queryable. The ranking groups by personKey via the
+   handle->personKey mapping.
 4. Expose the label to `structured_query`: a `q_participant_identities` view (or extend
    `q_participants`), add the label column to the compiler allowlist, and render it in the ranking
    citation statement (label-first, handle fallback).
