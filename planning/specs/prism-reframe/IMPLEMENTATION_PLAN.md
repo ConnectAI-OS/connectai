@@ -88,8 +88,6 @@ Two hard constraints everywhere:
 ```
 S-1 POSTURE (done in docs; code section-refs in S1)
         │
-S0 SPIKE (throwaway, measure, HARD GATE) ──┐
-                                           ▼  gate: pre-registered recall threshold met
 ENCRYPTION-AT-REST + key separation (precondition of any durable-raw write)
         │
 S1 Storage + schema ──► S2 Ingest/connector-seam ──► S3 Recall layer ──► S4 Loop
@@ -98,6 +96,12 @@ S1 Storage + schema ──► S2 Ingest/connector-seam ──► S3 Recall layer
 ```
 
 S3 depends on S1+S2. S4 depends on S3. Encryption gates S2 (the first durable-raw write). S5 cut.
+
+**S0 spike DROPPED (founder decision 2026-06-05):** the validation spike was a de-risking gate to
+decide whether governed-raw is worth building. The founder has committed to governed-raw as the
+product, so the question the spike answered is moot. The build starts directly at S1. The
+specToProvenPR three-gate discipline (proof-in-app + review-to-zero + green CI + human merge) still
+applies to every stage S1 through S4. Section 3 below is retained as historical context only.
 
 ## 3. S0 SPIKE (throwaway, FIRST, NOT a PR, HARD GATE)
 

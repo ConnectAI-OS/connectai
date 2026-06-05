@@ -1,4 +1,5 @@
-// Privacy helpers shared by the connectors (database rules section 2 / section 3).
+// Privacy helpers shared by the connectors (database rules section 2, allowed durable:
+// opaque participant handles for entity resolution, never display names or addresses).
 //
 // participantsHash: an opaque, stable handle over participant identities for entity resolution. It
 // is a one-way SHA-256 digest of the normalized, sorted participant set, so the durable record can
@@ -248,7 +249,7 @@ export function hashParticipants(
 // Per-person opaque handle: sha256 over the single normalized identifier. Returns undefined when the
 // raw input is blank (whitespace-only or nullish), so callers can omit the handle rather than storing
 // a hash of nothing. The raw input is consumed here and only the digest is returned (database rules
-// section 2, section 3).
+// section 2, allowed durable: participant handles only, never the underlying name/address).
 export function hashParticipant(raw: string | null | undefined): string | undefined {
   const n = normalizeParticipantIdentifier(raw ?? "");
   if (n.length === 0) return undefined;
@@ -257,7 +258,8 @@ export function hashParticipant(raw: string | null | undefined): string | undefi
 
 // True when two raw identifiers resolve to the same identity (owner-side check). Both inputs are
 // normalized before comparison so "Owner <me@co.com>" and "me@co.com" match, and "ME@CO.COM" and
-// "me@co.com" match. Returns false when either side normalizes to empty (database rules section 2).
+// "me@co.com" match. Returns false when either side normalizes to empty (database rules section 2,
+// allowed durable: opaque handles for entity resolution).
 export function matchesIdentity(
   a: string | null | undefined,
   b: string | null | undefined,

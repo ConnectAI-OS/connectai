@@ -510,8 +510,9 @@ model Episode {
 
 // ---------------------------------------------------------------------------
 // EpisodeParticipant: connector-agnostic activity-graph edge. One row per participant
-// per Episode. Privacy: opaque handles only (database rules section 3), never
-// names or addresses. participantEntityId is an optional future link to a resolved
+// per Episode. Privacy: opaque handles (database rules section 2, allowed durable:
+// participant handles and identity labels); display labels are permitted only under
+// the identity-labels carve-out. participantEntityId is an optional future link to a resolved
 // DerivedEntity; null at this stage.
 // ---------------------------------------------------------------------------
 
@@ -576,18 +577,29 @@ model EpisodeRaw {
 }
 
 // ---------------------------------------------------------------------------
-// 4.8 Chunk: durable, DERIVED text only (never a raw provider body). The keyword /
-// full-text side of hybrid retrieval (engineering.md ADR-6, ADR-2).
+// 4.8 Chunk: durable retrieval substrate. Under governed-raw (database rules
+// section 2), Chunk.rawText holds token-windowed raw provider content (the
+// encrypted-at-rest, key-separated, RLS-scoped retrieval substrate); derivedText
+// remains an optional enrichment distillation. rawText is nullable here because
+// S1 is additive: population lands in S2. The keyword / full-text side of hybrid
+// retrieval (engineering.md ADR-6, ADR-2). Retention (expiresAt, purgedAt) and
+// the ACT-R recency counters (lastAccessedAt, accessCount) per database rules
+// section 3 (retention and purge) + section 2 (ACT-R / graph metadata).
 // ---------------------------------------------------------------------------
 
 model Chunk {
-  id          String   @id @default(cuid())
-  workspaceId String
-  episodeId   String
-  derivedText String
-  breadcrumb  Json
-  tokenCount  Int?
-  createdAt   DateTime @default(now())
+  id             String    @id @default(cuid())
+  workspaceId    String
+  episodeId      String
+  derivedText    String
+  rawText        String?
+  breadcrumb     Json
+  tokenCount     Int?
+  expiresAt      DateTime?
+  purgedAt       DateTime?
+  lastAccessedAt DateTime?
+  accessCount    Int       @default(0)
+  createdAt      DateTime  @default(now())
 
   workspace Workspace  @relation(fields: [workspaceId], references: [id])
   episode   Episode    @relation(fields: [episodeId], references: [id])
@@ -883,12 +895,17 @@ model LearningSignal {
 // ---------------------------------------------------------------------------
 
 model EntityEdge {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   workspaceId  String
   fromEntityId String
   toEntityId   String
   kind         String
-  createdAt    DateTime @default(now())
+  // Prism link-graph metadata (database rules section 2, ACT-R / graph metadata):
+  // weight is edge conductance for spreading activation; lastReinforcedAt tracks the
+  // most recent reinforce so the decay/prune pass can age unreinforced edges.
+  weight           Float     @default(1)
+  lastReinforcedAt DateTime?
+  createdAt    DateTime  @default(now())
 
   workspace  Workspace     @relation(fields: [workspaceId], references: [id])
   fromEntity DerivedEntity @relation("EntityEdgeFrom", fields: [fromEntityId], references: [id])
