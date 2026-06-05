@@ -5,10 +5,8 @@
  * main column (a topbar with the surface title + a "sensing" pulse over a
  * scrolling outlet).
  *
- * The nav is the handoff's three surfaces (Feed / Brain / Connections). Ask is
- * reached at /ask until it merges into Brain as a Query segment (Phase 3). The
- * topbar quick-ask box and the Brain Workbench overlay are retired here and
- * reconciled later.
+ * The nav intentionally exposes only the query surface for this redesign.
+ * Past chats live in the Brain page rail instead of the shell.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -24,17 +22,15 @@ import { useFreshness } from "@/hooks/useFreshness";
 type NavItem = { to: string; label: string; icon: IconName; end?: boolean };
 
 const NAV: ReadonlyArray<NavItem> = [
-  { to: "/dashboard", label: "Take-action feed", icon: "inbox", end: true },
-  { to: "/brain", label: "Brain", icon: "brain" },
-  { to: "/connections", label: "Connections", icon: "plug" },
+  { to: "/brain", label: "Query", icon: "brain" },
 ];
 
 // Topbar title + mono subtitle per surface (handoff copy).
 const TITLES: Record<string, { h: string; s: string }> = {
-  "/dashboard": { h: "Take-action feed", s: "what i noticed and what i'd do" },
-  "/ask": { h: "Ask", s: "query and reflection" },
-  "/brain": { h: "Brain", s: "knowledge bank and query" },
-  "/connections": { h: "Connections", s: "tool health" },
+  "/dashboard": { h: "Query", s: "grounded company answers" },
+  "/ask": { h: "Query", s: "grounded company answers" },
+  "/brain": { h: "Query", s: "grounded company answers" },
+  "/connections": { h: "Query", s: "grounded company answers" },
   "/billing": { h: "Billing", s: "subscription" },
 };
 

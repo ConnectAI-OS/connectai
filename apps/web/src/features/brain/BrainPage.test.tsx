@@ -12,8 +12,6 @@ const { answerQuestionMock } = vi.hoisted(() => ({ answerQuestionMock: vi.fn() }
 
 vi.mock("@/services/generated/api-client", () => ({
   answerQuestion: answerQuestionMock,
-  listPolicies: vi.fn().mockResolvedValue({ policies: [] }),
-  listBrainEntities: vi.fn().mockResolvedValue({ entities: [] }),
 }));
 
 function declinedAnswer(connected: boolean): QueryAnswer {
@@ -35,13 +33,9 @@ function declinedAnswer(connected: boolean): QueryAnswer {
 }
 
 async function askOnBrain(): Promise<void> {
-  // act-wrap the initial render (flushes KnowledgeBank's mount fetches) and the
-  // submit (flushes the awaited answerQuestion state update), so no state
-  // transition lands outside act() and the test emits no act() warning.
   await act(async () => {
     renderWithProviders(<BrainPage />);
   });
-  fireEvent.click(screen.getByTestId("brain-seg-query"));
   fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "how many emails this year" } });
   await act(async () => {
     fireEvent.click(screen.getByTestId("brain-ask-submit"));
@@ -50,6 +44,15 @@ async function askOnBrain(): Promise<void> {
 
 describe("BrainPage decline copy", () => {
   beforeEach(() => answerQuestionMock.mockReset());
+
+  it("keeps past chats hidden until the rail button is clicked", async () => {
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    expect(screen.getByTestId("past-chat-rail")).toHaveAttribute("aria-hidden", "true");
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    expect(screen.getByTestId("past-chat-rail")).toHaveAttribute("aria-hidden", "false");
+  });
 
   it("no-grounding does NOT say 'nothing connected' when a source is connected", async () => {
     answerQuestionMock.mockResolvedValueOnce(declinedAnswer(true));
