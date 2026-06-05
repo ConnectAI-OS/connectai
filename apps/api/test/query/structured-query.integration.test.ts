@@ -172,7 +172,8 @@ function aggCount(data: unknown): number {
   const citations = (d["citations"] as { id: string; statement: string }[]) ?? [];
   const agg = citations.find((c) => c.id === "sq_agg");
   expect(agg).toBeDefined();
-  // statement is "episodes count: <n>"
+  // statement folds the query context in and ends with ": <n>", e.g.
+  // "count of episodes where provider = GMAIL, occurredAt on or after 2026-01-01: 12".
   const m = /:\s*(\d+)\s*$/.exec(agg!.statement);
   expect(m).not.toBeNull();
   return Number(m![1]);
@@ -190,6 +191,16 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     if (!result.ok) return;
 
     const toolCount = aggCount(result.data);
+
+    // The sq_agg statement carries the query context (the GMAIL bridge the compose
+    // model needs to map "episodes" to the owner's "emails" question).
+    const citations = (result.data as Record<string, unknown>)["citations"] as {
+      id: string;
+      statement: string;
+    }[];
+    const aggStatement = citations.find((c) => c.id === "sq_agg")!.statement;
+    expect(aggStatement).toContain("count of episodes");
+    expect(aggStatement).toContain("provider = GMAIL");
 
     const independent = await prisma.episode.count({
       where: {
