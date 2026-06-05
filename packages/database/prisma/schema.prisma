@@ -524,6 +524,9 @@ model EpisodeParticipant {
   role                EpisodeParticipantRole
   isOwnerSide         Boolean                @default(false)
   rawRoleTag          String?
+  // The carve-out display label (a name/email), nullable. Permitted on the participant edge under
+  // database.md section 3 (founder decision 2026-06-04); never a raw body/subject/transcript.
+  label               String?
   provider            String
   // Mirrors the parent Episode.occurredAt at write time (denormalized for activity-graph queries
   // that rank/filter participants by time without joining Episode).

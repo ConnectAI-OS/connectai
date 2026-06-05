@@ -310,6 +310,7 @@ describe("M1 synthesis pipeline (integration)", () => {
         role: true,
         isOwnerSide: true,
         rawRoleTag: true,
+        label: true,
         provider: true,
         occurredAt: true,
         workspaceId: true,
@@ -335,6 +336,14 @@ describe("M1 synthesis pipeline (integration)", () => {
     // 3. Owner is isOwnerSide=true; the originator is the owner. Counterparties are false.
     expect(originators[0]!.isOwnerSide).toBe(true);
     expect(recipients.every((r) => r.isOwnerSide === false)).toBe(true);
+
+    // 3b. The carve-out display label (database.md section 3) is PERSISTED on the edge. The fixture
+    //     supplies "Owner <...>" / "Jane Doe <...>" so buildParticipantRefs derives name labels; the
+    //     bare-email cc party yields its address as the label. Every ref here carries a label, so the
+    //     persisted rows must too (the label column maps p.label, not dropped).
+    expect(rows.every((r) => r.label !== null && r.label!.length > 0)).toBe(true);
+    expect(rows.some((r) => r.label === "Jane Doe")).toBe(true);
+    expect(rows.some((r) => r.label === PART_CC_ADDRESS)).toBe(true);
 
     // 4. No raw address / name in EpisodeParticipant (the privacy gate covers it now). The fixture's
     //    participant addresses + names are supplied so a leak would be caught.
@@ -370,6 +379,43 @@ describe("M1 synthesis pipeline (integration)", () => {
     });
     expect(after).toBe(before);
     expect(after).toBe(3);
+
+    // 6. NULL label: a ParticipantRef with NO label (a handle-only ref, e.g. a connector that emits
+    //    no display label) persists label = NULL, never an empty string or a fabricated value.
+    const labellessRef: ParticipantRef = {
+      handle: "ph_labelless_party",
+      role: "PARTICIPANT",
+      isOwnerSide: false,
+    };
+    const labellessRecord = fixtureRecord(
+      "part-thread-labelless",
+      "A thread whose sole tracked participant carries no display label.",
+      new Date("2026-05-26T10:00:00Z"),
+      [labellessRef],
+    );
+    const labellessResult = await ingestGmailBrain({
+      workspaceId: partWs.id,
+      read: async () => ok([labellessRecord]),
+      dispatch: makeStubDispatch({
+        statement: "A label-less participant was recorded.",
+        kind: "DECISION",
+        confidence: 0.9,
+      }),
+      embed: stubEmbed,
+      sinks,
+    });
+    expect(labellessResult.ok).toBe(true);
+    const labellessEpisode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId: partWs.id, provider: "GMAIL", externalId: "part-thread-labelless" },
+      select: { id: true },
+    });
+    const labellessRows = await prisma.episodeParticipant.findMany({
+      where: { workspaceId: partWs.id, episodeId: labellessEpisode.id },
+      select: { participantHandle: true, label: true },
+    });
+    expect(labellessRows).toHaveLength(1);
+    expect(labellessRows[0]!.participantHandle).toBe("ph_labelless_party");
+    expect(labellessRows[0]!.label).toBeNull();
   });
 
   it("re-ingesting an UPDATED thread supersedes (closes prior open interval), not duplicates", async () => {
