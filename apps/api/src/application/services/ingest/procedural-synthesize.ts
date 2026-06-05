@@ -24,7 +24,7 @@
 // the LLM second gate stops the keyword pre-gate from over-firing on a passage
 // that happens to contain a cue word but states no rule.
 //
-// PRIVACY (.claude/rules/database.md sections 2/3): the ONLY input is the
+// PRIVACY (.claude/rules/database.md section 2): the ONLY input is the
 // connector's already-derived `derived` summary (raw bodies/subjects/names were
 // synthesize-and-discarded at the read boundary). The system prompt forbids the
 // model from echoing any name/address/subject/raw quote, and every emitted

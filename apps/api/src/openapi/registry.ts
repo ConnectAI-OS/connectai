@@ -1060,7 +1060,7 @@ registry.registerPath({
 // capability is exposed as the decide_policy tool-bus path (agent parity).
 // authRequired:true, session-scoped (a workspace cannot decide another's policy).
 //
-// PRIVACY (BINDING, database.md sections 2/3): the payload is DERIVED text only
+// PRIVACY (BINDING, database.md section 2): the payload is DERIVED text only
 // (title + statement are stripEmails-guarded derived/owner wording, no raw body /
 // subject / name / address) plus the breadcrumb (the re-fetch handle).
 // ---------------------------------------------------------------------------
