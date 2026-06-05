@@ -1,9 +1,10 @@
-# Identity Labels (store-at-ingest, two stacked stages)
+# Identity Labels (store-at-ingest, one PR in two build phases)
 
 > Make person-centric answers usable ("who emails me most" -> "Jane Doe (jane@acme.com): 42").
 > Founder decision 2026-06-04: RELAX the no-durable-names guarantee for participant DISPLAY
-> LABELS (store the label at ingest, render it at query). Two stacked PRs: Stage 1 ships the
-> demo aha correctly and minimally; Stage 2 stacks person-merge on top.
+> LABELS (store the label at ingest, render it at query). Ships as ONE follow-up PR (stacked on
+> #104), built in two phases for ordering: Phase 1 is the demo aha (label on the edge, ranked by
+> the stable handle); Phase 2 adds person-merge. Both land in the same PR, proven together.
 >
 > This design absorbs a hostile engineering review that killed the prior single-PR design. Key
 > corrections baked in: the label lives on the EpisodeParticipant EDGE (not a separate joined
@@ -30,7 +31,7 @@ privacy-sensitive GA). See the prior review; not built here.
 
 ---
 
-## STAGE 1 (PR 1): label on the edge, ranked by the stable handle
+## PHASE 1: label on the edge, ranked by the stable handle
 
 The demo aha, correct and minimal. ~4 net-new artifacts, no new table, no new view/join/RLS, no
 compiler surgery.
@@ -107,7 +108,7 @@ cross-check the top contact + count against an independent query. A wrong name/c
 
 ---
 
-## STAGE 2 (PR 2, stacked on PR 1): person-merge
+## PHASE 2 (same PR): person-merge
 
 Merge a person's multiple addresses into one ranked row. This is a real build (the hostile panel
 proved it is neither trivial nor free), stacked as its own proven PR.
