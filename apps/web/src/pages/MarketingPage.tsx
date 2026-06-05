@@ -34,8 +34,14 @@ const connectionTools = [
 
 function QueryPreview() {
   return (
-    <section className="query-preview" aria-label="ConnectAI query preview">
-      <QueryWorkbench className="query-marketing-workbench" showHistory={false} marketingLayout />
+    <section className="query-preview" aria-label="ConnectAI query">
+      <QueryWorkbench
+        className="query-marketing-workbench"
+        showHistory={false}
+        showIntro={false}
+        inputPlaceholder="Ask your company anything"
+        submitTo="/login"
+      />
     </section>
   );
 }
@@ -69,11 +75,7 @@ export default function MarketingPage() {
         ease: "power3.out",
       });
 
-      gsap.fromTo(
-        ".query-preview",
-        { y: 24, opacity: 0.82, scale: 0.96 },
-        { y: 0, opacity: 1, scale: 1, duration: 0.9, ease: "power3.out" },
-      );
+      gsap.fromTo(".query-preview", { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: 0.75, ease: "power3.out" });
     },
     { scope: pageRef },
   );
@@ -121,7 +123,7 @@ export default function MarketingPage() {
         <div className="query-marketing-wrap">
           <div>
             <h2>Ask from real business context.</h2>
-            <p>Connect sources, query the brain, and approve the next action from one focused surface.</p>
+            <p>Connect sources, ask questions, and approve the next action from one focused surface.</p>
           </div>
           <Link className="query-primary-button" to="/signup">
             Start free trial

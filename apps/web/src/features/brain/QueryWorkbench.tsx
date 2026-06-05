@@ -71,10 +71,18 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
 type QueryWorkbenchProps = {
   showHistory?: boolean;
   className?: string;
-  marketingLayout?: boolean;
+  submitTo?: string;
+  showIntro?: boolean;
+  inputPlaceholder?: string;
 };
 
-export default function QueryWorkbench({ showHistory = true, className = "", marketingLayout = false }: QueryWorkbenchProps) {
+export default function QueryWorkbench({
+  showHistory = true,
+  className = "",
+  submitTo,
+  showIntro = true,
+  inputPlaceholder = "What changed this week?",
+}: QueryWorkbenchProps) {
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -89,6 +97,7 @@ export default function QueryWorkbench({ showHistory = true, className = "", mar
   );
 
   useEffect(() => {
+    if (!showIntro) return;
     if (!pageRef.current) return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       return;
@@ -103,11 +112,16 @@ export default function QueryWorkbench({ showHistory = true, className = "", mar
     }, pageRef);
 
     return () => ctx.revert();
-  }, []);
+  }, [showIntro]);
 
   async function ask(text?: string): Promise<void> {
     const trimmed = (text ?? question).trim();
     if (!trimmed || busy) return;
+
+    if (submitTo) {
+      window.location.assign(submitTo);
+      return;
+    }
 
     setBusy(true);
     setError(null);
@@ -126,49 +140,40 @@ export default function QueryWorkbench({ showHistory = true, className = "", mar
     }
   }
 
-  const thread = activeConversation?.answer ? (
-    <div className="query-thread">
-      <div className="query-user-turn" data-testid="turn-question-0">
-        {activeConversation.question}
-      </div>
-      <AnswerPanel answer={activeConversation.answer} />
-    </div>
-  ) : marketingLayout ? (
-    <div className="query-thread query-thread-placeholder">
-      <section className="query-answer-card query-answer-placeholder" data-testid="marketing-query-placeholder">
-        <p>Answers appear here.</p>
-      </section>
-    </div>
-  ) : null;
-
   return (
     <div className={`query-workbench${className ? ` ${className}` : ""}`} ref={pageRef}>
       <main className="query-stage" aria-label="Query">
         <section className="query-hero">
-          <div className="query-hero-top">
-            <div className="query-copy">
-              <h2>
-                <span className="query-reveal-word">Ask</span>{" "}
-                <span className="query-reveal-word">your</span>{" "}
-                <span className="query-reveal-word">company</span>{" "}
-                <span className="query-reveal-word">anything.</span>
-              </h2>
-              <p>Ask across connected tools and get a plain-language answer.</p>
+          {showIntro || showHistory ? (
+            <div className="query-hero-top">
+              {showIntro ? (
+                <div className="query-copy">
+                  <h2>
+                    <span className="query-reveal-word">Ask</span>{" "}
+                    <span className="query-reveal-word">your</span>{" "}
+                    <span className="query-reveal-word">company</span>{" "}
+                    <span className="query-reveal-word">anything.</span>
+                  </h2>
+                  <p>Ask across connected tools and get a plain-language answer.</p>
+                </div>
+              ) : (
+                <span aria-hidden="true" />
+              )}
+              {showHistory ? (
+                <button
+                  className="query-history-button"
+                  type="button"
+                  aria-expanded={railOpen}
+                  aria-controls="past-chat-rail"
+                  onClick={() => setRailOpen((open) => !open)}
+                  data-testid="past-chat-rail-toggle"
+                >
+                  <Icon name="clock" size={16} stroke={1.9} />
+                  Past chats
+                </button>
+              ) : null}
             </div>
-            {showHistory ? (
-              <button
-                className="query-history-button"
-                type="button"
-                aria-expanded={railOpen}
-                aria-controls="past-chat-rail"
-                onClick={() => setRailOpen((open) => !open)}
-                data-testid="past-chat-rail-toggle"
-              >
-                <Icon name="clock" size={16} stroke={1.9} />
-                Past chats
-              </button>
-            ) : null}
-          </div>
+          ) : null}
 
           <form
             className="query-composer"
@@ -181,7 +186,7 @@ export default function QueryWorkbench({ showHistory = true, className = "", mar
             <input
               value={question}
               onChange={(event) => setQuestion(event.target.value)}
-              placeholder="What changed this week?"
+              placeholder={inputPlaceholder}
               aria-label="Ask your company anything"
               disabled={busy}
               data-testid="brain-ask-input"
@@ -205,8 +210,6 @@ export default function QueryWorkbench({ showHistory = true, className = "", mar
             </button>
           </form>
 
-          {marketingLayout ? thread : null}
-
           <div className="query-suggestions" aria-label="Suggested questions">
             {SUGGESTIONS.map((suggestion) => (
               <button key={suggestion} type="button" onClick={() => void ask(suggestion)} disabled={busy}>
@@ -222,7 +225,14 @@ export default function QueryWorkbench({ showHistory = true, className = "", mar
           </div>
         ) : null}
 
-        {marketingLayout ? null : thread}
+        {activeConversation?.answer ? (
+          <div className="query-thread">
+            <div className="query-user-turn" data-testid="turn-question-0">
+              {activeConversation.question}
+            </div>
+            <AnswerPanel answer={activeConversation.answer} />
+          </div>
+        ) : null}
       </main>
 
       {showHistory ? (
