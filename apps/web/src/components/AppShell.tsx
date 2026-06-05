@@ -13,20 +13,24 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useEffect, useRef } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { Icon, type IconName } from "@/components/icons";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeMode } from "@/context/ThemeModeContext";
-import { useFreshness } from "@/hooks/useFreshness";
+import { useAsync } from "@/hooks/useAsync";
+import { useFreshness, type FreshnessState } from "@/hooks/useFreshness";
+import { listInsights } from "@/services/generated/api-client";
 
-type NavItem = { to: string; label: string; icon: IconName; end?: boolean };
+type NavCounts = { dashboard: number | null; connections: number | null };
+type NavItem = { to: string; label: string; icon: IconName; end?: boolean; countKey?: keyof NavCounts };
 
 const NAV: ReadonlyArray<NavItem> = [
-  { to: "/dashboard", label: "Take-action feed", icon: "inbox", end: true },
+  { to: "/dashboard", label: "Take-action feed", icon: "inbox", end: true, countKey: "dashboard" },
   { to: "/brain", label: "Brain", icon: "brain" },
-  { to: "/connections", label: "Connections", icon: "plug" },
+  { to: "/connections", label: "Connections", icon: "plug", countKey: "connections" },
 ];
 
 // Topbar title + mono subtitle per surface (handoff copy).
@@ -46,8 +50,8 @@ function initials(email: string | null | undefined): string {
   return letters.toUpperCase();
 }
 
-function SensingPill() {
-  const { anyStale, anyReady } = useFreshness();
+function SensingPill({ freshness }: { freshness: FreshnessState }) {
+  const { anyStale, anyReady } = freshness;
   const label = anyStale ? "needs attention" : anyReady ? "sensing your tools" : "no tools connected";
   return (
     <span className="sensing" data-testid="shell-health-pill" aria-label={`Status: ${label}`}>
@@ -62,6 +66,32 @@ export default function AppShell() {
   const { mode, toggleMode } = useThemeMode();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+
+  // Live nav counts (C1). The feed badge is the open-insight count; the
+  // connections badge is how many sources are linked (not NOT_CONNECTED). Both
+  // come from data the app already fetches: listInsights + the freshness hook's
+  // connections (so the sidebar does not double-fetch /connections).
+  const freshness = useFreshness();
+  const insights = useAsync((signal) => listInsights({ status: "open" }, { signal }), []);
+  // The shell does NOT remount on navigation (it wraps the Outlet), so the counts
+  // would otherwise be frozen at first mount. Refetch on every surface change so a
+  // mutation made on one surface (approve an insight, connect a tool) is reflected
+  // the moment the owner navigates, keeping the badges live.
+  const firstNav = useRef(true);
+  useEffect(() => {
+    if (firstNav.current) {
+      firstNav.current = false;
+      return;
+    }
+    insights.reload();
+    freshness.reload();
+  }, [pathname]);
+  const openInsightCount = insights.data?.insights.length ?? 0;
+  const linkedCount = freshness.connections.filter((c) => c.status !== "NOT_CONNECTED").length;
+  const counts: NavCounts = {
+    dashboard: openInsightCount > 0 ? openInsightCount : null,
+    connections: linkedCount > 0 ? linkedCount : null,
+  };
 
   const title = TITLES[pathname] ?? { h: "ConnectAI", s: "" };
 
@@ -80,17 +110,25 @@ export default function AppShell() {
           </span>
         </div>
         <div className="side-section">Workspace</div>
-        {NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => "nav-item" + (isActive ? " active" : "")}
-          >
-            <Icon name={item.icon} size={17} stroke={1.9} />
-            <span>{item.label}</span>
-          </NavLink>
-        ))}
+        {NAV.map((item) => {
+          const count = item.countKey ? counts[item.countKey] : null;
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.end}
+              className={({ isActive }) => "nav-item" + (isActive ? " active" : "")}
+            >
+              <Icon name={item.icon} size={17} stroke={1.9} />
+              <span>{item.label}</span>
+              {count ? (
+                <span className="ct" data-testid={`nav-count-${item.countKey}`}>
+                  {count}
+                </span>
+              ) : null}
+            </NavLink>
+          );
+        })}
         <div className="side-spacer" />
         <div className="side-foot">
           <div className="avatar" aria-hidden="true">
@@ -120,7 +158,7 @@ export default function AppShell() {
             {title.s ? <div className="sub">{title.s}</div> : null}
           </div>
           <div className="right">
-            <SensingPill />
+            <SensingPill freshness={freshness} />
             <button className="btn btn-ghost" onClick={handleSignOut} type="button">
               Sign out
             </button>

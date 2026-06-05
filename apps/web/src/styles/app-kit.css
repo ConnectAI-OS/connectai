@@ -170,6 +170,11 @@
 .brain-item:last-child { border-bottom: none; }
 .brain-item .txt { flex: 1; font-size: 13.5px; line-height: 1.45; color: var(--fg); }
 .brain-item .txt small { display: block; font-family: var(--font-mono); font-size: 10px; color: var(--fg-subtle); margin-top: 4px; }
+.brain-item.proposed { background: var(--gold-wash); }
+.bi-actions { margin-top: 10px; }
+.bi-edit { width: 100%; box-sizing: border-box; font-family: var(--font-sans); font-size: 13px; line-height: 1.45; color: var(--fg); background: var(--panel); border: 1px solid var(--accent-ring); border-radius: var(--radius-sm); padding: 7px 9px; outline: none; margin-bottom: 8px; resize: vertical; }
+.bi-edit:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.bi-btns { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .brain-item .revert { font-family: var(--font-mono); font-size: 10.5px; color: var(--fg-subtle); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 4px 8px; background: var(--panel); opacity: 0; transition: opacity var(--dur-base); }
 .brain-item:hover .revert { opacity: 1; }
 .pending { background: var(--gold-wash); border: 1px solid rgba(215, 168, 66, 0.3); border-radius: var(--radius-lg); padding: 14px 16px; display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
