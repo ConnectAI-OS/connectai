@@ -75,7 +75,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
 
   // DERIVED thread metadata (M4): the last-message direction + message count carried on the
   // EpisodeToPersist. A direction enum + an integer (no body / subject / name), allowed durable
-  // (database.md section 3). Mapped to the Prisma EpisodeDirection enum.
+  // (database.md section 2). Mapped to the Prisma EpisodeDirection enum.
   const directionData = (episode: EpisodeToPersist) => ({
     ...(episode.lastMessageDirection
       ? { lastMessageDirection: EpisodeDirection[episode.lastMessageDirection] }
@@ -88,7 +88,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
   // the same thread replaces (never duplicates) the edges. Runs on BOTH the new and re-sync paths.
   // occurredAt is denormalized from the parent Episode at write time. The handle/rawRoleTag/provider
   // stay non-PII (opaque handle, opaque role tag, coarse provider). The label MAY carry a display
-  // name/email under the carve-out (database.md section 3, founder decision 2026-06-04); raw bodies /
+  // name/email under the carve-out (database.md section 2, founder decision 2026-06-04); raw bodies /
   // subjects / transcripts stay forbidden. role + isOwnerSide are derived enums/flags. Takes the transaction
   // client (tx) so the delete-then-insert shares the persistEpisode transaction: never half-written.
   const persistParticipants = async (

@@ -1,5 +1,6 @@
 # Brain Recall v2: Validate-First, Locate-and-Refetch (NOT durable-raw)
 
+> SUPERSEDED: v2 (locate-and-refetch, no durable raw) was superseded by v3 (governed-raw, founder decision 2026-06-05, see `REFACTOR_PLAN_v3.md`). Retained for history; do not implement from this doc.
 > Status: v2, rewritten from the /autoplan teardown of v1. No em dashes (CLAUDE.md).
 > v1 proposed durably storing raw and rebuilding the brain. Six review lenses converged:
 > wrong solution, demotes the moat, mostly already built, and a cheaper/safer middle path

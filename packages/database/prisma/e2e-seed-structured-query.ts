@@ -69,7 +69,7 @@ function originatorMergeKey(
 }
 
 // ORIGINATOR distribution across THIS_YEAR episodes: A on 6, B on 4, C on 2 (top = A).
-// label is the display-label carve-out (database.md section 3): a name, a bare email (C, to
+// label is the display-label carve-out (database.md section 2): a name, a bare email (C, to
 // prove the email-as-label fallback), or null (to prove the short-handle fallback path).
 const ORIGINATORS: { id: string; count: number; label: string | null }[] = [
   { id: "person-a", count: 6, label: "Jane Doe" },

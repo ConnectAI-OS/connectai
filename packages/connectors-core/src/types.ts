@@ -49,7 +49,7 @@ export interface ParticipantRef {
   isOwnerSide: boolean;
   /**
    * Optional per-person DISPLAY LABEL (the participant display-label carve-out, database rules
-   * section 3, founder decision 2026-06-04). A derived display name or email address for this
+   * section 2, founder decision 2026-06-04). A derived display name or email address for this
    * person, extracted from the same raw participant header the connector already consumes, so
    * person-centric answers ("who emails me most") can render a name instead of an opaque handle.
    * Scope is strict: a display label only (a name and/or email), NEVER a raw body / subject /

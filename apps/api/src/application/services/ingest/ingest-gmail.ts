@@ -88,7 +88,7 @@ export interface EpisodeToPersist {
   readonly messageCount?: number;
   // Per-person activity-graph edges (Task 4): opaque role-tagged handles for this episode unit. The
   // sink persists each as an EpisodeParticipant row (delete-then-insert per episode, so a re-sync does
-  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2/3), never a
+  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2), never a
   // name/address. Optional + additive: when omitted the sink writes no participant rows.
   readonly participants?: ParticipantRef[];
 }

@@ -328,7 +328,7 @@ export class GmailConnector implements Connector {
       // DERIVED thread metadata (M4): the direction of the MOST-RECENT message + the message count.
       // Computed from the SAME transient per-message { direction, sentAt } that fed the synthesizer
       // (synthesisInput), then the raw goes out of scope. The result is a direction enum + an integer,
-      // never a body / subject / name, so it is allowed durable (database rules section 3). The
+      // never a body / subject / name, so it is allowed durable (database rules section 2). The
       // last message is the one with the greatest sentAt (ties / null sentAt fall back to thread
       // order, last element). messageCount counts the messages the thread fetch returned.
       const messageCount = synthesisInput.length;

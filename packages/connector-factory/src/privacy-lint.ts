@@ -63,7 +63,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "occurredAt",
   "participantsHash",
   // M4 derived thread metadata: a direction enum and a count, never bodies / names. Allowed durable
-  // (database rules section 3). Kept in the allowlist so the lint does not flag them as unexpected.
+  // (database rules section 2). Kept in the allowlist so the lint does not flag them as unexpected.
   "lastMessageDirection",
   "messageCount",
 ]);

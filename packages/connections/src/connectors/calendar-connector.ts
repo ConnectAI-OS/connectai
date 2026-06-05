@@ -144,11 +144,11 @@ function attendeeHashIdentifiers(value: unknown): string[] {
 // attendeeHashIdentifiers, which flattens email AND displayName into the hash set): it feeds the
 // activity-graph edges where one attendee/organizer must become exactly one ParticipantRef. Unlike
 // the old email-only collapse, it carries BOTH the email (the stable handle input) AND the
-// displayName (the per-person display LABEL, the carve-out: database rules section 3), so the label
+// displayName (the per-person display LABEL, the carve-out: database rules section 2), so the label
 // is no longer dropped before buildCalendarParticipantRefs. When only a displayName is present it is
 // both the identifier and the label. The raw values are consumed transiently inside the builder
 // (hashParticipant / matchesIdentity / extractParticipantLabel) and only the opaque handle + derived
-// label survive onto the LakeRecord (database rules section 2/3).
+// label survive onto the LakeRecord (database rules section 2).
 function personSource(value: unknown): CalendarParticipantSource {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
@@ -278,7 +278,7 @@ export class CalendarConnector implements Connector {
       // RAW + TRANSIENT: the per-person organizer / attendee SOURCES feed the activity-graph edges
       // below (hashParticipant / matchesIdentity / extractParticipantLabel) and are then discarded.
       // The raw email + displayName never reach the LakeRecord as such; only the opaque handle plus
-      // the derived display label survive (the carve-out: database rules section 3). One source per
+      // the derived display label survive (the carve-out: database rules section 2). One source per
       // object so each person becomes exactly one ParticipantRef.
       const rawOrganizer = personSource(event["organizer"]);
       const rawAttendeePeople = attendeePersonSources(event["attendees"]);
@@ -305,7 +305,7 @@ export class CalendarConnector implements Connector {
       // Per-person activity-graph edges: organizer -> ORIGINATOR, each attendee -> PARTICIPANT. The
       // raw organizer / attendee identifiers feed hashParticipant / matchesIdentity inside the helper
       // and go out of scope here; only opaque handles + role + isOwnerSide reach the LakeRecord
-      // (database rules section 2/3). Attached ONLY when non-empty (mirrors participantsHash).
+      // (database rules section 2). Attached ONLY when non-empty (mirrors participantsHash).
       const participants = buildCalendarParticipantRefs(
         rawOrganizer,
         rawAttendeePeople,

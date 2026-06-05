@@ -67,9 +67,13 @@ cross-source structured filters.
   are connected.
 
 **Binding constraints (non-negotiable).**
-- Privacy rule (`.claude/rules/database.md`, derived-durable / raw-ephemeral): the query layer
-  reads only derived text, metadata, opaque handles, and breadcrumbs. Human-readable identity is
-  enrichment-on-read via breadcrumb, never durable.
+- Privacy rule (`.claude/rules/database.md`, GOVERNED-RAW DEFAULT, superseding the prior
+  derived-durable / raw-ephemeral posture, see REFACTOR_PLAN_v3): the query layer reads the
+  governed-durable substrate. Chunked raw provider content (`Chunk.rawText`) IS durable, encrypted
+  at rest in the key-separated zone (database.md section 2), and display labels ARE durable under
+  the section 2 participant display-label carve-out, alongside derived text, metadata, opaque
+  handles, and breadcrumbs. The earlier "identity is enrichment-on-read via breadcrumb, never
+  durable" framing is superseded by governed-raw.
 - Multi-tenancy: every path fails closed on workspace scope.
 
 **Relationship to the engineering roadmap.** `ENGINEERING_ROADMAP.md` ED-18 made typed tools a

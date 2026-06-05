@@ -69,7 +69,7 @@ function decodeEncodedWord(token: string): string | undefined {
 }
 
 // Extract a per-person DISPLAY LABEL from the same raw "Name <email>" identifier the builders
-// already consume (the participant display-label carve-out, database rules section 3, founder
+// already consume (the participant display-label carve-out, database rules section 2, founder
 // decision 2026-06-04). Scope is strict: the returned value is ONLY the display-name token or the
 // email token from the identifier, never a raw body / subject. Rules:
 //   "Jane Doe <jane@acme.com>"  -> "Jane Doe"      (display-name token, angle-stripped, unquoted)
@@ -134,7 +134,7 @@ function normalizeName(name: string): string {
 // CLEARLY-AUTOMATED local-part patterns. A sender whose email local-part matches one of these (or a
 // "+"-tagged list address, or a "via" relay name) is a non-person automated / no-reply sender and
 // must NEVER merge with anything: it gets its own handle-keyed bucket and is excluded from the human
-// ranking (database.md section 3 person-merge; IDENTITY_LABELS_FOLLOWUP.md Phase 2 case 1).
+// ranking (database.md section 2 person-merge; IDENTITY_LABELS_FOLLOWUP.md Phase 2 case 1).
 // DELIBERATELY NOT INCLUDED: ambiguous human aliases (support, help, info, hello, team). At a small
 // business (the target segment) these are common REAL-PERSON shared inboxes, so excluding them would
 // wrongly drop a real top contact from "who emails me most". Only unambiguous machine senders below.
@@ -199,7 +199,7 @@ function looksBulk(raw: string, label: string | undefined): boolean {
 //
 // The "name:" / "handle:" prefixes keep the two keyspaces disjoint so a normalized name can never
 // collide with a hex handle. The raw value is consumed here and dropped; only the derived key (a
-// normalized name token or the opaque handle) survives (database rules section 2/3).
+// normalized name token or the opaque handle) survives (database rules section 2).
 export function deriveMergeKey(
   raw: string | null | undefined,
   handle: string,

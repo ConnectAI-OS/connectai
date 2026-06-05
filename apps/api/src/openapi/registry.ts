@@ -909,7 +909,7 @@ registry.registerPath({
 // same typed tool body the loop reads); the list + summaries are thin scoped
 // reads (no tool exists for a list).
 //
-// PRIVACY (database.md section 3): derived entity labels (entityKey is the
+// PRIVACY (database.md section 2): derived entity labels (entityKey is the
 // opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
 // breadcrumbs only. NO raw body / subject / name / address.
 // ---------------------------------------------------------------------------

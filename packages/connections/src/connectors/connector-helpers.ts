@@ -83,7 +83,7 @@ function isNameLabel(label: string | undefined, handle: string): boolean {
 // The shared dedupe/precedence kernel for both builders. Hashes `raw` to an opaque handle (skips when
 // it hashes to undefined: blank / whitespace), computes isOwnerSide via matchesIdentity when an owner
 // identity is supplied (else false), derives the display label from the SAME raw identifier
-// (extractParticipantLabel, the carve-out: database rules section 3), builds the ParticipantRef, and
+// (extractParticipantLabel, the carve-out: database rules section 2), builds the ParticipantRef, and
 // on a handle collision keeps the higher-precedence role (ROLE_PRECEDENCE; a `>=` tie keeps the
 // FIRST-seen ref). The raw value is consumed here and dropped; only the derived label survives.
 //
@@ -179,7 +179,7 @@ export function buildParticipantRefs(
 // the Gmail path uses. The bare-string form is the legacy email-only identifier (kept for
 // backwards-compatibility); its label is then the email itself (the carve-out: the email IS the
 // label when no name is present). Both raw values are consumed and dropped; only the derived label
-// survives (database rules section 2/3).
+// survives (database rules section 2).
 export type CalendarParticipantSource =
   | string
   | { identifier: string | null | undefined; label?: string | null }
@@ -210,8 +210,8 @@ function calendarSourceToRaw(source: CalendarParticipantSource): string | null |
 // deduped by handle, keeping the highest-precedence role (ORIGINATOR > PARTICIPANT). isOwnerSide is
 // matchesIdentity(raw, ownerIdentity) when an owner identity is supplied, else false. Each source
 // may carry a separate displayName, threaded through as the per-person display LABEL (the carve-out:
-// database rules section 3). Output is sorted by handle so callers (and tests) see a deterministic
-// order (database rules section 2/3).
+// database rules section 2). Output is sorted by handle so callers (and tests) see a deterministic
+// order (database rules section 2).
 export function buildCalendarParticipantRefs(
   organizer: CalendarParticipantSource,
   attendees: ReadonlyArray<CalendarParticipantSource>,

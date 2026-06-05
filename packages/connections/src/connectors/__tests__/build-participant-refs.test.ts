@@ -45,7 +45,7 @@ describe("buildParticipantRefs", () => {
     expect(to.isOwnerSide).toBe(false);
 
     // Every handle is a 64-char hex digest and none leaks the raw identity. Under the display-label
-    // carve-out (database rules section 3) a bare-email identifier may appear as the ref.label (the
+    // carve-out (database rules section 2) a bare-email identifier may appear as the ref.label (the
     // email IS the label here), but it must NEVER leak into the opaque handle.
     for (const ref of refs) {
       expect(ref.handle).toMatch(/^[a-f0-9]{64}$/);
@@ -155,7 +155,7 @@ describe("buildParticipantRefs", () => {
     expect(refs[0]!.role).toBe("RECIPIENT");
   });
 
-  // The participant display-label carve-out (database rules section 3): the builder attaches a
+  // The participant display-label carve-out (database rules section 2): the builder attaches a
   // derived display label per person, extracted from the same raw header it already consumes.
   it("attaches the display-name label for 'Name <email>' and the email for a bare address", () => {
     const messages: MsgLike[] = [
@@ -237,7 +237,7 @@ describe("buildCalendarParticipantRefs", () => {
     expect(bob.isOwnerSide).toBe(false);
 
     // Every handle is a 64-char hex digest and none leaks the raw identity into the opaque handle.
-    // The bare-email identifier may surface ONLY as the carve-out label (database rules section 3).
+    // The bare-email identifier may surface ONLY as the carve-out label (database rules section 2).
     for (const ref of refs) {
       expect(ref.handle).toMatch(/^[a-f0-9]{64}$/);
       expect(ref.handle).not.toContain("jane");
@@ -276,7 +276,7 @@ describe("buildCalendarParticipantRefs", () => {
     expect([...handles].sort()).toEqual(handles);
   });
 
-  // The participant display-label carve-out (database rules section 3): the calendar de-collapse
+  // The participant display-label carve-out (database rules section 2): the calendar de-collapse
   // now carries BOTH the email (the handle input) AND the displayName (the label) per person, so a
   // calendar source object { identifier, label } yields a labelled ParticipantRef.
   it("attaches the organizer + attendee displayName as the label (no longer dropped)", () => {

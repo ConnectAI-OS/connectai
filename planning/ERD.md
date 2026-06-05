@@ -445,7 +445,7 @@ The connector-agnostic **activity-graph edge**: one row per participant per `Epi
 | `id` | id | Stable identifier. |
 | `workspaceId` | fk Workspace | Tenant scope. |
 | `episodeId` | fk Episode | The episode this participation edge belongs to. |
-| `participantHandle` | string | **Opaque one-way digest of the participant. Never a display name or email address** (privacy section 2; `.claude/rules/database.md` section 3 allowed handles). The entity-resolution and activity-graph key. |
+| `participantHandle` | string | **Opaque one-way digest of the participant. Never a display name or email address** (privacy section 2; `.claude/rules/database.md` section 2 allowed handles). The entity-resolution and activity-graph key. |
 | `participantEntityId` | fk DerivedEntity? | Optional future link to a resolved `DerivedEntity`. **Null at this stage** (written before resolution); set once entity resolution maps the handle. The bridge from the activity graph into the derived entity graph. |
 | `role` | enum | `EpisodeParticipantRole`: `ORIGINATOR` / `RECIPIENT` / `PARTICIPANT` / `MENTIONED` / `REACTOR`. |
 | `isOwnerSide` | bool | True when this participant is the workspace owner's own connected identity (so owner-vs-other-party queries do not need name matching). Defaults false. |

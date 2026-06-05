@@ -8,10 +8,14 @@
 //
 // This is the TDD anchor for S1: it inserts a Chunk carrying the five new
 // columns and an EntityEdge carrying the two new columns, reads them back, and
-// asserts the values round-trip. It ALSO asserts tenancy scoping: the rows are
-// scoped to their workspace and a second workspace does not see them. Before the
-// schema change this FAILS (the columns do not exist); after the additive
-// migration it PASSES.
+// asserts the values round-trip. It ALSO asserts APP-LEVEL workspace-scoped
+// filtering of the new columns: a query scoped with `where: { workspaceId }`
+// returns only the owning workspace's rows. This is application-level filtering,
+// NOT Postgres row-level security: it does not prove RLS isolation of rawText.
+// True RLS isolation (a least-privilege role + RLS policies enforcing the
+// per-tenant boundary on the raw zone) is covered when raw writing lands in S2.
+// Before the schema change this FAILS (the columns do not exist); after the
+// additive migration it PASSES.
 //
 // It additionally proves the new GIN FTS index over Chunk.rawText is actually
 // used (Bitmap Index Scan via the index, not a seq scan) on a seeded table.
@@ -189,7 +193,11 @@ describe("governed-raw additive schema (S1)", () => {
     expect(bareRead.lastReinforcedAt).toBeNull();
   });
 
-  it("tenancy: a second workspace does not see the first workspace's raw chunk", async () => {
+  // App-level workspace-scoped filtering of the new raw column (NOT RLS). Asserts that a query
+  // scoped with `where: { workspaceId }` returns only the owning workspace's chunk and never the
+  // other workspace's row. This proves application-level filtering of rawText, not Postgres
+  // row-level-security isolation; RLS isolation of rawText is covered when raw writing lands in S2.
+  it("workspace-scoped filtering: a query for one workspace does not return the other workspace's raw chunk (app-level, not RLS)", async () => {
     const a = await seedGraph(prisma, "gr-tenant-a");
     const b = await seedGraph(prisma, "gr-tenant-b");
 
