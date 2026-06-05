@@ -12,9 +12,18 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { governedRawEnabled } from "@connectai/inference";
-import { liveEmbedRaw, liveEmbedRawIfEnabled } from "../../src/sync/live.js";
+import { liveEmbedRaw, liveEmbedRawIfEnabled, buildLiveSyncEffects } from "../../src/sync/live.js";
+import { resolveEffects } from "../../src/handlers.js";
+
+// Mock ONLY buildLiveSyncEffects (the DB-touching dependency) so resolveEffects runs hermetically;
+// liveEmbedRawIfEnabled stays REAL so the env flag genuinely drives it through the real call site.
+// This makes the test fail if someone deletes the flag-gated embedRaw spread in resolveEffects.
+vi.mock("../../src/sync/live.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/sync/live.js")>();
+  return { ...actual, buildLiveSyncEffects: vi.fn() };
+});
 
 const FLAG = "COBRAIN_GOVERNED_RAW";
 
@@ -80,5 +89,39 @@ describe("liveEmbedRawIfEnabled (the composition gate handlers.resolveEffects us
     // ingestGmailBrain takes the derived-only path (no Chunk.rawText written).
     const effects = { ...(embedRaw ? { embedRaw } : {}) };
     expect("embedRaw" in effects).toBe(false);
+  });
+});
+
+// Drive the REAL composition root (handlers.resolveEffects), not a re-implemented spread. This is the
+// regression guard the prior review asked for: if someone deletes the flag-gated embedRaw spread in
+// resolveEffects, these assertions fail. buildLiveSyncEffects is mocked so no DB is needed.
+describe("resolveEffects (real composition root) threads embedRaw under the flag", () => {
+  let prior: string | undefined;
+  beforeEach(() => {
+    prior = process.env[FLAG];
+    vi.mocked(buildLiveSyncEffects).mockResolvedValue({
+      ok: true,
+      data: { read: {} as never, sinks: {} as never },
+    } as never);
+  });
+  afterEach(() => {
+    if (prior === undefined) delete process.env[FLAG];
+    else process.env[FLAG] = prior;
+    vi.clearAllMocks();
+  });
+
+  it("includes embedRaw in the resolved effects when the flag is ON", async () => {
+    process.env[FLAG] = "1";
+    const effects = await resolveEffects({} as never, "ws-1", "conn-1");
+    expect(effects).not.toBeNull();
+    expect("embedRaw" in (effects as object)).toBe(true);
+    expect(effects?.embedRaw).toBe(liveEmbedRaw);
+  });
+
+  it("omits embedRaw from the resolved effects when the flag is OFF (derived-only)", async () => {
+    delete process.env[FLAG];
+    const effects = await resolveEffects({} as never, "ws-1", "conn-1");
+    expect(effects).not.toBeNull();
+    expect("embedRaw" in (effects as object)).toBe(false);
   });
 });

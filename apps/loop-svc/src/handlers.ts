@@ -65,7 +65,10 @@ function info(message: string): void {
 }
 
 // Assemble the full effects bundle (live read + sinks + repo) for a connection sync.
-async function resolveEffects(
+// Exported so the governed-raw wiring test can drive the REAL composition root (it mocks
+// buildLiveSyncEffects and asserts embedRaw is spread in only when the flag is on), so a deletion
+// of the flag-gated spread below is caught by a test (S2 review follow-up).
+export async function resolveEffects(
   prisma: PrismaClient,
   workspaceId: string,
   connectionId: string,
