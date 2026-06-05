@@ -2,12 +2,11 @@ import { useEffect, useRef } from "react";
 import { Link } from "react-router-dom";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
-import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-import connectaiMark from "@/assets/connectai-mark-paper.svg";
+import connectaiMark from "@/assets/connectai-mark.svg";
 import { readStoredMode } from "@/context/ThemeModeContext";
 
-gsap.registerPlugin(ScrollTrigger, useGSAP);
+gsap.registerPlugin(useGSAP);
 
 const recentQueries = [
   ["What changed this week?", "Today"],
@@ -21,24 +20,6 @@ const suggestions = [
   "What changed this week?",
   "Which leads need a reply?",
   "What should I approve next?",
-];
-
-const proofCards = [
-  {
-    title: "Ask from the company brain",
-    body: "Query across approved sources, open Signals, facts, policies, and past decisions from one familiar prompt.",
-    className: "query-proof-card is-large",
-  },
-  {
-    title: "Grounded replies",
-    body: "Answers show sources, freshness, and where coverage is thin.",
-    className: "query-proof-card",
-  },
-  {
-    title: "Actions wait",
-    body: "ConnectAI can draft the next move, but you approve before anything leaves.",
-    className: "query-proof-card",
-  },
 ];
 
 function ArrowIcon() {
@@ -117,7 +98,7 @@ export default function MarketingPage() {
 
   useEffect(() => {
     document.documentElement.dataset.page = "marketing";
-    document.documentElement.dataset.theme = "dark";
+    document.documentElement.dataset.theme = "light";
 
     return () => {
       delete document.documentElement.dataset.page;
@@ -147,24 +128,6 @@ export default function MarketingPage() {
         { y: 0, opacity: 1, scale: 1, duration: 0.9, ease: "power3.out" },
       );
 
-      gsap.utils.toArray<HTMLElement>(".query-proof-card, .query-governance-item").forEach((item) => {
-        gsap.fromTo(
-          item,
-          { y: 26, opacity: 0.55, scale: 0.98 },
-          {
-            y: 0,
-            opacity: 1,
-            scale: 1,
-            ease: "power3.out",
-            scrollTrigger: {
-              trigger: item,
-              start: "top 86%",
-              end: "bottom 58%",
-              scrub: true,
-            },
-          },
-        );
-      });
     },
     { scope: pageRef },
   );
@@ -179,8 +142,6 @@ export default function MarketingPage() {
           </span>
         </a>
         <div className="query-marketing-links" aria-label="Page sections">
-          <a href="#proof">How it works</a>
-          <a href="#governance">Governance</a>
           <a href="#access">Access</a>
         </div>
         <Link className="query-nav-button" to="/signup">
@@ -191,10 +152,11 @@ export default function MarketingPage() {
       <section className="query-hero" id="top">
         <div className="query-marketing-wrap">
           <div className="query-hero-copy">
-            <h1>Ask your company what changed.</h1>
+            <h1>Make your company queryable.</h1>
             <p>
-              ConnectAI reads the tools your business already uses, builds a durable company
-              brain, and turns scattered context into grounded answers and proposed actions.
+              ConnectAI connects the tools your business already uses, builds a durable
+              company brain, and gives you one place to ask what changed, what matters,
+              and what needs approval.
             </p>
             <div className="query-hero-actions">
               <Link className="query-primary-button" to="/signup">
@@ -211,70 +173,18 @@ export default function MarketingPage() {
       </section>
 
       <section className="query-tool-strip" aria-label="Connected tools">
-        <div className="query-tool-track">
-          {[...connectedTools, ...connectedTools].map((tool, index) => (
-            <strong key={`${tool}-${index}`}>{tool}</strong>
+        <div className="query-tool-list">
+          {connectedTools.map((tool) => (
+            <strong key={tool}>{tool}</strong>
           ))}
-        </div>
-      </section>
-
-      <section className="query-proof-section" id="proof">
-        <div className="query-marketing-wrap">
-          <div className="query-section-copy">
-            <h2>One query surface for the operating picture.</h2>
-            <p>
-              The page is intentionally close to the product: a prompt, recent context,
-              source-aware replies, and clear ownership of every action.
-            </p>
-          </div>
-
-          <div className="query-proof-grid">
-            {proofCards.map((card) => (
-              <article className={card.className} key={card.title}>
-                <h3>{card.title}</h3>
-                <p>{card.body}</p>
-              </article>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      <section className="query-governance-section" id="governance">
-        <div className="query-marketing-wrap query-governance-grid">
-          <div className="query-section-copy">
-            <h2>The brain learns only when you allow it.</h2>
-            <p>
-              ConnectAI records what it noticed, what it proposed, what you decided,
-              and which learning diffs became durable company memory.
-            </p>
-          </div>
-
-          <div className="query-governance-list">
-            <article className="query-governance-item">
-              <span>Signal</span>
-              <strong>Proposed action with evidence</strong>
-            </article>
-            <article className="query-governance-item">
-              <span>Owner</span>
-              <strong>Approve, edit, reject, or snooze</strong>
-            </article>
-            <article className="query-governance-item">
-              <span>Brain</span>
-              <strong>Accept or deny the learning diff</strong>
-            </article>
-            <article className="query-governance-item">
-              <span>Ledger</span>
-              <strong>Read the full record later</strong>
-            </article>
-          </div>
         </div>
       </section>
 
       <footer className="query-marketing-footer" id="access">
         <div className="query-marketing-wrap">
           <div>
-            <h2>Make the business queryable.</h2>
-            <p>Connect the tools, ask the company brain, approve what should happen next.</p>
+            <h2>Ask from real business context.</h2>
+            <p>Connect sources, query the brain, and approve the next action from one focused surface.</p>
           </div>
           <Link className="query-primary-button" to="/signup">
             Start free trial
