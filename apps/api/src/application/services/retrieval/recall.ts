@@ -50,6 +50,12 @@ export async function recall(
 ): Promise<RetrievedPassage[]> {
   const topK = args.topK ?? 8;
 
+  // NOTE(S3): the over-fetch window is topK*3 and ACT-R then slices the top topK.
+  // This CAN drop a cold top-similarity chunk if enough frequently-accessed
+  // near-cutoff chunks (within the topK*3 window) outscore it on the blended
+  // 0.7*sim + 0.3*sigma(B) score. That is BY DESIGN: ACT-R deliberately reorders
+  // near-equal-similarity candidates by recency/frequency, and the effect is bounded
+  // by the over-fetch window (a chunk far below the window was never a candidate).
   // 1. Hybrid raw retrieval (over-fetch a little so ACT-R has room to reorder).
   const hybrid = await hybridSearch(
     workspaceId,
@@ -79,8 +85,17 @@ export async function recall(
     });
 
   // ACT-R access write-back on the surfaced chunks (best-effort, workspace-scoped).
+  // FIRE-AND-FORGET (S3 perf): the ACT-R counter is a SOFT signal, so we do NOT
+  // await it on the read path (awaiting added a write round-trip to read p50).
+  // recordChunkAccess already swallows its own errors (try/catch), but we also
+  // attach a .catch() so an unhandled rejection from the floating promise can never
+  // crash the process or trip the no-floating-promise lint. Eventual is fine.
   if (!opts.disableWriteBack) {
-    await recordChunkAccess(client, workspaceId, direct.map((p) => p.chunkId), now);
+    void recordChunkAccess(client, workspaceId, direct.map((p) => p.chunkId), now).catch(
+      () => {
+        /* soft signal: a write-back failure must never affect the read */
+      },
+    );
   }
 
   // 3. Spreading activation: pull in graph-linked raw chunks below the cutoff.

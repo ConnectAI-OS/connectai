@@ -268,8 +268,15 @@ describe("S3 ACT-R re-rank", () => {
     // ACT-R lifts the recent/frequent chunk above the cold one.
     expect(ids.indexOf(hotId)).toBeLessThan(ids.indexOf(coldId));
 
-    // accessCount write-back incremented on the surfaced chunks.
-    const after = await recordChunkAccessCounts(ws.workspaceId);
+    // accessCount write-back incremented on the surfaced chunks. The write-back is
+    // FIRE-AND-FORGET (S3 perf: not awaited on the read path), so poll briefly for
+    // the eventual increment rather than reading synchronously.
+    const after = await waitForAccessCounts(
+      ws.workspaceId,
+      (m) =>
+        m.get(hotId) === (before.get(hotId) ?? 0) + 1 &&
+        m.get(coldId) === (before.get(coldId) ?? 0) + 1,
+    );
     expect(after.get(hotId)!).toBe((before.get(hotId) ?? 0) + 1);
     expect(after.get(coldId)!).toBe((before.get(coldId) ?? 0) + 1);
   });
@@ -278,6 +285,22 @@ describe("S3 ACT-R re-rank", () => {
 async function recordChunkAccessCounts(workspaceId: string): Promise<Map<string, number>> {
   const rows = await prisma.chunk.findMany({ where: { workspaceId }, select: { id: true, accessCount: true } });
   return new Map(rows.map((r) => [r.id, r.accessCount]));
+}
+
+/** Poll the access counts until `predicate` holds or a short deadline elapses. The
+ * ACT-R write-back is fire-and-forget (S3), so the increment lands shortly AFTER
+ * recall() returns; this waits for the eventual write without flaking. */
+async function waitForAccessCounts(
+  workspaceId: string,
+  predicate: (m: Map<string, number>) => boolean,
+): Promise<Map<string, number>> {
+  const deadline = Date.now() + 5_000;
+  let last = await recordChunkAccessCounts(workspaceId);
+  while (!predicate(last) && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 50));
+    last = await recordChunkAccessCounts(workspaceId);
+  }
+  return last;
 }
 
 describe("S3 FTS uses the rawText GIN index (no seq scan)", () => {
@@ -346,6 +369,53 @@ describe("S3 spreading activation", () => {
     const linkedIds = linked.map((c) => c.chunkId);
     expect(linkedIds).toContain(linkedChunkId);
     expect(linkedIds).not.toContain(unlinkedChunkId);
+  });
+
+  it("DEDUP REGRESSION: a multi-chunk seed that is ALSO a 2-hop neighbor contributes AT MOST ONE passage across direct + supplements", async () => {
+    // The bug this pins: spreading seeds the direct-hit EPISODES, then walks the
+    // graph. A seed episode E linked to neighbor N by a MUTUAL shared participant is
+    // reached E -> N (hop 1) then N -> E (hop 2). If `activated` only excluded the
+    // seeds by hop (hop >= 1) and not by id, E re-enters as a graph supplement and
+    // its OTHER chunks surface, re-introducing the N-fold-per-episode weight that
+    // hybrid-search's per-episode dedup removed. With the seed-id exclusion in the
+    // `activated` CTE, the seed episode contributes EXACTLY ONE passage (its direct
+    // hit) and ZERO supplements.
+    const ws = await seedWs("dedup-regression");
+
+    // SEED episode with TWO shipping chunks (hybrid dedupes to one direct hit).
+    const seedEp = await seedEpisode(ws, "dr-seed", new Date("2026-05-10T00:00:00Z"));
+    await seedRawChunk(ws, seedEp, "dr-seed", "Shipping delays chunk one of the seed thread.", "shipping", 51);
+    await seedRawChunk(ws, seedEp, "dr-seed", "Shipping delays chunk two of the seed thread.", "shipping", 52);
+
+    // NEIGHBOR episode sharing a participant (MUTUAL edge) with the seed. Its chunk
+    // is on an unrelated theme so it only arrives via the graph (hop 1).
+    const neighborEp = await seedEpisode(ws, "dr-neighbor", new Date("2026-05-09T00:00:00Z"));
+    await seedRawChunk(ws, neighborEp, "dr-neighbor", "An unrelated note about the office coffee rota.", "unrelated", 53);
+
+    // The MUTUAL shared participant: seed + neighbor share personKey 'person:dr'.
+    // This is the exact 2-hop-back vector (seed -> neighbor -> seed).
+    await prisma.episodeParticipant.createMany({
+      data: [
+        { workspaceId: ws.workspaceId, episodeId: seedEp, participantHandle: "h-dr", personKey: "person:dr", role: "ORIGINATOR", provider: "GMAIL", occurredAt: new Date("2026-05-10T00:00:00Z") },
+        { workspaceId: ws.workspaceId, episodeId: neighborEp, participantHandle: "h-dr", personKey: "person:dr", role: "RECIPIENT", provider: "GMAIL", occurredAt: new Date("2026-05-09T00:00:00Z") },
+      ],
+    });
+
+    // Run the FULL recall (direct hits + ACT-R + spreading supplements).
+    const passages = await runWithWorkspace(ws.workspaceId, () =>
+      recall(ws.workspaceId, { query: "shipping delays logistics", topK: 8 }, prisma, seedEmbedder, {}, new Date("2026-06-05T12:00:00Z")),
+    );
+
+    // The seed episode appears AT MOST ONCE across the whole result (direct +
+    // supplement). Without the fix, the seed's second chunk re-enters as a supplement
+    // and this count is 2.
+    const fromSeed = passages.filter((p) => p.episodeId === seedEp);
+    expect(fromSeed.length).toBeLessThanOrEqual(1);
+    // And specifically: it is present as exactly one direct hit (its hybrid match).
+    expect(fromSeed.length).toBe(1);
+    // The neighbor still arrives via the graph (the fix excludes the SEED, not real
+    // neighbors), proving the exclusion did not over-prune.
+    expect(passages.some((p) => p.episodeId === neighborEp)).toBe(true);
   });
 });
 

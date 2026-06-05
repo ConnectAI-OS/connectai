@@ -207,13 +207,16 @@ export async function hybridSearch(
   const whereShared = Prisma.join(shared, " AND ");
 
   // ---- DENSE leg: embed the query through the chokepoint, then HNSW cosine.
+  // The embedding must complete before the dense SQL (it supplies the query vector),
+  // but the LEXICAL leg only needs the query string, so the two $queryRaw legs are
+  // INDEPENDENT and run concurrently (Promise.all) to halve retrieval-leg latency.
   const queryVector = await embedder(workspaceId, args.query);
   const vectorLiteral = toVectorLiteral(queryVector);
 
   // GOVERNED-RAW: filter to embeddingSource='raw' so the dense leg runs over the
   // raw substrate only (a 'derived' embedding is excluded; it is not a retrieval
   // source). The passage is Chunk.rawText.
-  const denseRowsRaw = await client.$queryRaw<DenseLegRow[]>(Prisma.sql`
+  const densePromise = client.$queryRaw<DenseLegRow[]>(Prisma.sql`
     SELECT
       "Chunk"."id"          AS "chunkId",
       "Chunk"."episodeId"   AS "episodeId",
@@ -230,11 +233,6 @@ export async function hybridSearch(
     ORDER BY "Embedding"."vector" <=> ${vectorLiteral}::vector
     LIMIT ${PER_LEG_CANDIDATES}
   `);
-  // Apply the relevance floor: drop dense candidates beyond the cosine-distance
-  // ceiling so an off-topic query produces an empty dense leg (ground-or-decline).
-  const denseRows: LegRow[] = denseRowsRaw.filter(
-    (r) => Number(r.distance) <= DENSE_DISTANCE_CEILING,
-  );
 
   // ---- LEXICAL leg: ts_rank over the raw-text FTS index, same shared predicates.
   // The to_tsvector expression is BYTE-EXACT to the S1 GIN index
@@ -242,7 +240,7 @@ export async function hybridSearch(
   // Any drift (a different language config, a missing coalesce) makes the planner
   // seq-scan instead of using the index, which still passes a naive proof. The
   // raw-embedding join keeps the leg raw-only and consistent with the dense leg.
-  const lexicalRows = await client.$queryRaw<LegRow[]>(Prisma.sql`
+  const lexicalPromise = client.$queryRaw<LegRow[]>(Prisma.sql`
     SELECT
       "Chunk"."id"          AS "chunkId",
       "Chunk"."episodeId"   AS "episodeId",
@@ -259,6 +257,15 @@ export async function hybridSearch(
     ORDER BY ts_rank(to_tsvector('english', coalesce("Chunk"."rawText", '')), plainto_tsquery('english', ${args.query})) DESC
     LIMIT ${PER_LEG_CANDIDATES}
   `);
+
+  // Run the two independent legs concurrently.
+  const [denseRowsRaw, lexicalRows] = await Promise.all([densePromise, lexicalPromise]);
+
+  // Apply the relevance floor: drop dense candidates beyond the cosine-distance
+  // ceiling so an off-topic query produces an empty dense leg (ground-or-decline).
+  const denseRows: LegRow[] = denseRowsRaw.filter(
+    (r) => Number(r.distance) <= DENSE_DISTANCE_CEILING,
+  );
 
   // ---- FUSE with RRF (rank-based; no score normalization across the legs).
   const denseRanked = denseRows.map((r) => r.chunkId);

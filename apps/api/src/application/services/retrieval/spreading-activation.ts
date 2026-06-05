@@ -44,8 +44,13 @@ export const HOP_LIMIT = 2;
 /** Lateral inhibition: keep only this many top-activated episodes per hop. */
 export const INHIBITION_KEEP = 7;
 /**
- * Hard fan-out cap per node per hop (DoS bound) BEFORE inhibition, so a pathological
- * hub cannot make the recursive frontier explode mid-query.
+ * ENFORCED per-frontier-row materialization cap (DoS bound). Applied as a
+ * `LIMIT FAN_OUT_CAP` on the UNORDERED candidate union (both bridges) for each
+ * frontier row, BEFORE the lateral-inhibition `ORDER BY ... LIMIT INHIBITION_KEEP`.
+ * It hard-caps how many neighbor rows a single frontier episode can MATERIALIZE
+ * before the inhibition sort, so a pathological hub (fat personKey / hub entity)
+ * cannot blow up the recursive working set. With it, total recursive work is bounded
+ * by seeds * FAN_OUT_CAP materialized candidates per frontier row over HOP_LIMIT hops.
  */
 export const FAN_OUT_CAP = 50;
 /** The seed activation each seed episode starts with. */
@@ -103,6 +108,11 @@ function buildReachableCte(workspaceId: string, seeds: readonly string[]): Prism
 
       -- RECURSIVE: from each frontier episode, reach neighbor episodes via the two
       -- bridges, then keep only the top INHIBITION_KEEP by attenuated activation.
+      -- NOTE(S3): fan in the dampening below is the SOURCE episode's participant
+      -- COUNT, an intentional PROXY for the true reachable fan-out (bounded, monotone
+      -- in connectivity, and always >= 1 so 1/ln(fan+e) never divides by zero). An
+      -- exact reachable-neighbor count is a deferred refinement; the proxy is the S3
+      -- choice (cheap, hub-dampening, no div-by-zero).
       SELECT
         nbr."episodeId",
         nbr."activation",
@@ -165,6 +175,18 @@ function buildReachableCte(workspaceId: string, seeds: readonly string[]): Prism
           WHERE pe3."workspaceId" = ${workspaceId}
             AND pe3."episodeId" = r."episodeId"
             AND pe3."participantEntityId" IS NOT NULL
+          -- FAN_OUT_CAP: hard-cap the candidate rows MATERIALIZED per frontier row
+          -- BEFORE the inhibition sort. Without this, a hub entity / fat personKey
+          -- materializes its entire neighbor frontier (the UNION ALL of both
+          -- bridges) and only THEN the outer ORDER BY ... LIMIT INHIBITION_KEEP
+          -- trims it, so the pre-sort working set is unbounded (a DoS surface).
+          -- This LIMIT is intentionally on the UNORDERED union (any FAN_OUT_CAP
+          -- rows): its job is to bound per-frontier-row materialization, not to
+          -- pick the best ones (the outer ORDER BY ... LIMIT INHIBITION_KEEP does
+          -- the winner-take-most selection). Total recursive work is then bounded by
+          -- seeds * FAN_OUT_CAP candidates materialized per frontier row, over at
+          -- most HOP_LIMIT hops.
+          LIMIT ${FAN_OUT_CAP}
         ) cand
         WHERE cand."activation" >= ${ACTIVATION_FLOOR}
         ORDER BY cand."activation" DESC
@@ -208,10 +230,17 @@ export async function spreadingActivation(
   const rows = await client.$queryRaw<SpreadRow[]>(Prisma.sql`
     ${cte},
     -- Collapse multiple reach-paths to one episode: keep its MAX activation.
+    -- DEDUP CORRECTNESS (S3 fix): a seed episode E can be RE-REACHED at hop >= 1
+    -- (E -> neighbor N at hop 1, N -> E at hop 2 over the same mutual edge), so
+    -- hop >= 1 alone is not enough to exclude the seeds. We also drop any episode
+    -- in the seed set, so a seed's OTHER chunks never re-enter as graph supplements
+    -- (which would re-introduce the N-fold-per-episode weight that hybrid-search's
+    -- per-episode dedup removed). The seed ids are bound as parameters.
     activated AS (
       SELECT "episodeId", max("activation") AS "activation"
       FROM reachable
-      WHERE "hop" >= 1            -- exclude the seeds themselves
+      WHERE "hop" >= 1            -- exclude the seeds at hop 0
+        AND "episodeId" NOT IN (${Prisma.join(seeds)})  -- and any seed re-reached at hop >= 1
       GROUP BY "episodeId"
     )
     SELECT
@@ -242,10 +271,12 @@ export async function spreadingActivation(
   }));
 }
 
-// NOTE(S3): the FAN_OUT_CAP constant is the documented DoS ceiling; the per-hop
-// LATERAL ... LIMIT ${INHIBITION_KEEP} already bounds the surviving frontier below
-// it, so the cap is the conservative upper bound (INHIBITION_KEEP <= FAN_OUT_CAP).
-// A hard mid-CTE row budget (a global LIMIT on the recursive working table) is a
+// NOTE(S3): FAN_OUT_CAP is now ENFORCED as a `LIMIT ${FAN_OUT_CAP}` on the
+// per-frontier-row candidate union (inside buildReachableCte), BEFORE the
+// lateral-inhibition ORDER BY ... LIMIT ${INHIBITION_KEEP}. So the pre-inhibition
+// working set materialized per frontier row is hard-capped (the DoS bound the
+// constant always documented). INHIBITION_KEEP (<= FAN_OUT_CAP) then trims the
+// survivors. A further global LIMIT on the whole recursive working table is a
 // deferred hardening beyond S3 scope.
 export const __SPREAD_FANOUT_CAP = FAN_OUT_CAP;
 
