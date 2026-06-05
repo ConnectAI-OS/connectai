@@ -82,6 +82,50 @@ async function seedEpisode(
   });
 }
 
+// Seed one ORIGINATOR (not owner-side) participant edge with an optional display label, on a
+// fresh episode. The label is the database.md section 3 carve-out (a name or bare email).
+async function seedParticipant(
+  workspaceId: string,
+  connectionId: string,
+  externalId: string,
+  handle: string,
+  label: string | null,
+): Promise<void> {
+  // Dated in 2024 so these participant-carrier episodes do NOT collide with the 2026-GMAIL
+  // count fixtures above (the ranking query is date-agnostic, so the year is free here).
+  const occurredAt = new Date("2024-03-15T10:00:00Z");
+  const ep = await prisma.episode.create({
+    data: {
+      workspaceId,
+      connectionId,
+      provider: "GMAIL",
+      externalId,
+      kind: "EMAIL_THREAD",
+      occurredAt,
+      breadcrumb: { provider: "GMAIL", externalId, permalink: `https://x/${externalId}` },
+    },
+  });
+  await prisma.episodeParticipant.create({
+    data: {
+      workspaceId,
+      episodeId: ep.id,
+      participantHandle: handle,
+      role: "ORIGINATOR",
+      isOwnerSide: false,
+      label,
+      provider: "GMAIL",
+      occurredAt,
+    },
+  });
+}
+
+// Stable opaque handles for the ranking test (mimic the 64-hex participantHandle shape).
+const H1 = "11111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const H2 = "22222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const H3 = "33333333cccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+// H4 carries BOTH a "Jane Doe" name row and a bare-email row: the name-over-email preference.
+const H4 = "44444444dddddddddddddddddddddddddddddddddddddddddddddddddddddddd";
+
 beforeAll(async () => {
   sh(
     `docker run --rm -d --name ${CONTAINER_NAME} ` +
@@ -151,6 +195,20 @@ beforeAll(async () => {
       breadcrumb: {},
     },
   });
+
+  // wsA participant ranking fixtures (the "who emails me most" path):
+  //   H1: "Jane Doe" label x2 (a real name)        -> "Jane Doe: 2".
+  //   H2: a bare-email label x1                     -> "bob@acme.com: 1".
+  //   H3: NO label x1                               -> short-handle fallback.
+  //   H4: ONE "Jane Doe" row AND TWO bare-email rows (count 3) -> name-over-email preference,
+  //       and the count 3 keeps it distinct from H1's "Jane Doe: 2".
+  await seedParticipant(wsA, connA.id, "p-h1-a", H1, "Jane Doe");
+  await seedParticipant(wsA, connA.id, "p-h1-b", H1, "Jane Doe");
+  await seedParticipant(wsA, connA.id, "p-h2-a", H2, "bob@acme.com");
+  await seedParticipant(wsA, connA.id, "p-h3-a", H3, null);
+  await seedParticipant(wsA, connA.id, "p-h4-name", H4, "Jane Doe");
+  await seedParticipant(wsA, connA.id, "p-h4-email1", H4, "jane.h4@acme.com");
+  await seedParticipant(wsA, connA.id, "p-h4-email2", H4, "jane.h4@acme.com");
 }, 180_000);
 
 afterAll(async () => {
@@ -315,5 +373,79 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     expect(String(d["detail"])).not.toContain("not_a_real_column");
     expect(Array.isArray(d["citations"])).toBe(true);
     expect((d["citations"] as unknown[]).length).toBe(0);
+  });
+
+  // The participant-handle ranking ("who emails me most"). The citation must render the
+  // representative LABEL per handle (label-first), with the opaque handle only as a fallback.
+  function rankParticipants() {
+    return dispatchQueryTool(makeCtx(wsA), "structured_query", {
+      source: "participants",
+      filters: [
+        { field: "role", op: "eq", value: "ORIGINATOR" },
+        { field: "isOwnerSide", op: "eq", value: false },
+      ],
+      groupBy: ["participantHandle"],
+      aggregate: { fn: "count" },
+      orderBy: [{ key: "agg", dir: "desc" }],
+      limit: 10,
+    });
+  }
+
+  it("renders the ranking LABEL-FIRST: a name, a bare email, and a short-handle fallback", async () => {
+    const result = await rankParticipants();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const d = result.data as Record<string, unknown>;
+    expect(d["declined"]).not.toBe(true);
+    const citations = (d["citations"] as { id: string; statement: string }[]) ?? [];
+
+    const statements = citations.map((c) => c.statement);
+    // H1 -> "Jane Doe: 2" (a real name, count unchanged).
+    expect(statements).toContain("Jane Doe: 2");
+    // H2 -> the bare email (the only label) with its count.
+    expect(statements).toContain("bob@acme.com: 1");
+    // H3 -> NO label, so the SHORT handle fallback ("33333333...: 1"), never the full handle.
+    expect(statements).toContain(`${H3.slice(0, 8)}...: 1`);
+    // The full opaque handle must NOT appear anywhere when a label exists.
+    expect(JSON.stringify(statements)).not.toContain(H1);
+    expect(JSON.stringify(statements)).not.toContain(H2);
+    // The cited ids are still sq_row_N (the router faithfulness gate).
+    for (const c of citations) expect(c.id).toMatch(/^sq_row_\d+$/);
+  });
+
+  it("prefers a real name over a bare-email label for the SAME handle", async () => {
+    const result = await rankParticipants();
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const d = result.data as Record<string, unknown>;
+    const statements = ((d["citations"] as { statement: string }[]) ?? []).map(
+      (c) => c.statement,
+    );
+    // H4 has BOTH "Jane Doe" and (twice) "jane.h4@acme.com": the name wins even though the
+    // email label is the more frequent. Count 3 keeps it distinct from H1's "Jane Doe: 2".
+    expect(statements).toContain("Jane Doe: 3");
+    expect(JSON.stringify(statements)).not.toContain("jane.h4@acme.com");
+  });
+
+  it("leaves a NON-participant grouping UNCHANGED (no label lookup, generic group render)", async () => {
+    // Group episodes by provider: this is NOT a participant-handle ranking, so the statement
+    // must be the generic context-rich render, byte-identical to pre-label behavior.
+    const result = await dispatchQueryTool(makeCtx(wsA), "structured_query", {
+      source: "episodes",
+      groupBy: ["provider"],
+      aggregate: { fn: "count" },
+      orderBy: [{ key: "agg", dir: "desc" }],
+      limit: 10,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const d = result.data as Record<string, unknown>;
+    const citations = (d["citations"] as { id: string; statement: string }[]) ?? [];
+    const gmail = citations.find((c) => c.statement.includes("provider = GMAIL"));
+    expect(gmail).toBeDefined();
+    // The generic grouped render: "episodes, grouped by provider = GMAIL: count <n>".
+    expect(gmail!.statement).toMatch(
+      /^episodes, grouped by provider = GMAIL: count \d+$/,
+    );
   });
 });

@@ -37,9 +37,15 @@ CREATE OR REPLACE VIEW q_episodes AS
   FROM "Episode"
   WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
+-- "label" is the participant display-name/email carve-out (database.md section 3, founder
+-- decision 2026-06-04). It is exposed here so the structured_query tool can render a
+-- representative label per result group (label-first ranking), never to be GROUPED by (grouping
+-- by label would split one person whose name renders differently across emails). It is a DISPLAY
+-- LABEL only; every other forbidden value (raw bodies, subjects, transcripts, per-message ids)
+-- stays out of this allowlist.
 CREATE OR REPLACE VIEW q_participants AS
   SELECT "workspaceId", "id", "episodeId", "participantHandle", "participantEntityId",
-         "role", "isOwnerSide", "rawRoleTag", "provider", "occurredAt", "createdAt"
+         "role", "isOwnerSide", "rawRoleTag", "label", "provider", "occurredAt", "createdAt"
   FROM "EpisodeParticipant"
   WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
