@@ -8,9 +8,14 @@
 // $extends backstop sees the context. The embedding write is raw SQL, so it
 // hand-scopes workspaceId in insertEmbedding (the $extends does not cover it).
 //
-// PRIVACY (.claude/rules/database.md): only derived text + hashed handles +
-// breadcrumbs are written. EpisodeRaw is written-then-dropped. Embeddings are
-// over Chunk.derivedText only. DerivedEntity.attributes is generic + no-PII.
+// PRIVACY (.claude/rules/database.md, GOVERNED-RAW): under governed-raw (section 2,
+// allowed durable: chunked raw provider content) Chunk.rawText durably holds the
+// token-windowed raw substrate and the embedding is computed over THAT raw text
+// (the recall substrate). Derived text + hashed handles + breadcrumbs are also
+// written (derived is additive enrichment). The raw zone is encrypted at rest with
+// key separation (SR-10); encryption infra is a PROD-DEPLOY precondition, DEFERRED
+// off the dev code path (S2-verification.md). DerivedEntity.attributes is generic +
+// no-PII. EpisodeRaw is still written-then-dropped (its removal is DEFERRED).
 
 import type { PrismaClient } from "@connectai/database";
 import type { ReadQuery } from "@connectai/connectors-core";
@@ -235,6 +240,13 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           workspaceId,
           episodeId: chunk.episodeId,
           derivedText: chunk.derivedText,
+          // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content).
+          // The durable raw retrieval substrate. Null on the legacy derived-only path; set when the
+          // connector emitted rawChunks and the raw embedder is wired. This is the FIRST durable raw
+          // write. NOTE (DEFERRED, S2-verification.md): encryption-at-rest of this zone with key
+          // separation (SR-10) is a PROD-DEPLOY precondition for the first PRODUCTION durable-raw
+          // write; it is documented and gated there, not on the dev code path.
+          ...(chunk.rawText !== undefined ? { rawText: chunk.rawText } : {}),
           breadcrumb: chunk.breadcrumb,
           tokenCount: chunk.tokenCount,
         },

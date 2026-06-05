@@ -40,6 +40,7 @@ export {
 // exported here; tests import them from ./embed.js directly.
 export {
   embed,
+  embedRaw,
   ERROR_EMBEDDING_INFERENCE,
   ERROR_EMBEDDING_DIMENSION_MISMATCH,
   ERROR_EMBEDDING_INPUT_REJECTED,

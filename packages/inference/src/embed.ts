@@ -20,13 +20,21 @@
 // confined to gateway.ts. The eslint chokepoint `ignores` lists this file for
 // the `ai` restriction.
 //
-// PRIVACY (.claude/rules/database.md, load-bearing): embeddings are computed
-// over DERIVED text ONLY (the caller passes Chunk.derivedText, post-synthesis
-// + post-stripEmails). embed() never sees a raw provider body. The input is a
-// plain `readonly string[]` of already-derived passages; embed() does not read
-// any provider message, subject, or body. As defense in depth embed() rejects
-// empty input and (in non-prod) asserts no email address survives in any input
-// text, so a future caller cannot accidentally pass an un-stripped body.
+// PRIVACY (.claude/rules/database.md, load-bearing): the DEFAULT (query + derived)
+// path embeds DERIVED / query text ONLY (Chunk.derivedText, post-synthesis +
+// post-stripEmails, or a user query). On that path embed() rejects empty input
+// and (in non-prod) asserts no email address survives in any input text, so a
+// future caller cannot accidentally pass an un-stripped body. That global guard
+// stays live for every default-path caller (including hybrid-search.ts).
+//
+// GOVERNED-RAW (database rules section 2, allowed durable: embeddings over raw):
+// the OPT-IN `raw: true` branch (embedRaw()) embeds token-windowed RAW chunk text
+// (Chunk.rawText) for the recall substrate. On that branch ONLY the non-prod
+// email tripwire is skipped (raw legitimately carries addresses; that is the
+// point of governed-raw lexical recall). EVERYTHING else still applies on the raw
+// branch: the empty-input reject, the budget gate, the audit hooks, the hard
+// timeout, and the 1024-dim fail-closed assertion. The relaxation is scoped to the
+// raw branch and never global (S2-verification.md, the scoped guard relaxation).
 // ---------------------------------------------------------------------------
 
 import { embedMany } from "ai";
@@ -94,6 +102,15 @@ export interface EmbedInput {
   readonly texts: readonly string[];
   /** Optional model override: a catalog key (`OLLAMA_EMBED`) or a raw modelId. */
   readonly model?: string;
+  /**
+   * GOVERNED-RAW opt-in (database rules section 2). When true the input is
+   * token-windowed RAW chunk text (Chunk.rawText), so the non-prod email
+   * tripwire is SKIPPED (raw legitimately carries addresses; stripping defeats
+   * lexical recall). The budget gate, audit, hard timeout, and 1024-dim
+   * fail-closed assertion STILL apply. Defaults to false (the derived/query
+   * path keeps the full guard). Prefer the embedRaw() sibling export.
+   */
+  readonly raw?: boolean;
   /** Pre-call (phase-1) audit hook. Default no-op. */
   readonly onCall?: OnCallHook;
   /** Post-call (phase-2) audit hook. Default no-op. Runs on every exit. */
@@ -277,12 +294,17 @@ export async function embed(input: EmbedInput): Promise<AppResult<EmbedOutput>> 
         statusHint: 400,
       });
     }
-    if (isNonProd() && EMAIL_RE.test(text)) {
+    // GOVERNED-RAW: the email tripwire is the derived/query-path guard only. On the
+    // opt-in raw branch (input.raw === true) it is SKIPPED, because raw chunk text
+    // legitimately carries addresses (the lexical recall substrate). The relaxation
+    // is scoped to this branch; the default path keeps the full guard.
+    if (!input.raw && isNonProd() && EMAIL_RE.test(text)) {
       return err({
         code: ERROR_EMBEDDING_INPUT_REJECTED,
         message:
-          "embed() input contains an email address; embeddings are over derived, " +
-          "stripEmails-guarded text only (a raw body must never reach the embed path)",
+          "embed() input contains an email address; embeddings on the default " +
+          "(derived/query) path are over derived, stripEmails-guarded text only " +
+          "(use embedRaw() / raw:true for governed raw chunk text)",
         statusHint: 400,
       });
     }
@@ -345,6 +367,21 @@ export async function embed(input: EmbedInput): Promise<AppResult<EmbedOutput>> 
   }
 
   return result;
+}
+
+/**
+ * GOVERNED-RAW embed (database rules section 2, allowed durable: embeddings over
+ * raw). A thin sibling of embed() that sets raw:true, so token-windowed raw chunk
+ * text (Chunk.rawText) is embedded for the recall substrate WITHOUT the non-prod
+ * email tripwire (raw legitimately carries addresses). Every other guard (empty
+ * reject, budget gate, audit hooks, hard timeout, 1024-dim fail-closed assertion)
+ * is identical to embed(). Use this for the ingest raw-embedding path; keep
+ * embed() for the derived / query path so the email guard stays live there.
+ */
+export async function embedRaw(
+  input: Omit<EmbedInput, "raw">,
+): Promise<AppResult<EmbedOutput>> {
+  return embed({ ...input, raw: true });
 }
 
 async function runEmbedOnce(
