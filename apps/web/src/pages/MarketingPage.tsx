@@ -55,7 +55,32 @@ const mockConversations: MockConversation[] = [
   },
 ];
 
-const connectedTools = ["Gmail", "Calendar", "Slack", "Granola", "Notion", "HubSpot"];
+const connectionRows = [
+  [
+    "Gmail",
+    "Calendar",
+    "Slack",
+    "Granola",
+    "Notion",
+    "HubSpot",
+    "Salesforce",
+    "Google Drive",
+    "SharePoint",
+    "Outlook",
+  ],
+  [
+    "Calendly",
+    "Zoom",
+    "GitHub",
+    "Linear",
+    "Jira",
+    "Stripe",
+    "QuickBooks",
+    "Intercom",
+    "Attio",
+    "Microsoft Teams",
+  ],
+];
 
 const suggestions = mockConversations.map((conversation) => conversation.question);
 
@@ -308,10 +333,16 @@ export default function MarketingPage() {
         </div>
       </section>
 
-      <section className="query-tool-strip" aria-label="Connected tools">
-        <div className="query-tool-list">
-          {connectedTools.map((tool) => (
-            <strong key={tool}>{tool}</strong>
+      <section className="query-tool-strip" aria-label="Connected and upcoming tools">
+        <div className="query-tool-carousel">
+          {connectionRows.map((row, rowIndex) => (
+            <div className={`query-tool-track row-${rowIndex + 1}`} key={`row-${rowIndex + 1}`}>
+              {[...row, ...row].map((tool, index) => (
+                <strong aria-hidden={index >= row.length} key={`${tool}-${index}`}>
+                  {tool}
+                </strong>
+              ))}
+            </div>
           ))}
         </div>
       </section>

@@ -3835,21 +3835,34 @@ button:disabled {
 }
 
 .query-tool-strip {
+  overflow: hidden;
   border-block: 1px solid rgba(23, 32, 27, 0.1);
   background: rgba(255, 255, 255, 0.42);
 }
 
-.query-tool-list {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+.query-tool-carousel {
+  display: grid;
   gap: 10px;
-  width: min(760px, calc(100% - 36px));
-  margin: 0 auto;
+  width: 100%;
   padding: 18px 0;
+  mask-image: linear-gradient(90deg, transparent, #000 10%, #000 90%, transparent);
 }
 
-.query-tool-list strong {
+.query-tool-track {
+  display: flex;
+  width: max-content;
+  gap: 10px;
+  padding-left: max(18px, calc((100vw - 960px) / 2));
+  animation: query-tools-marquee 34s linear infinite;
+  will-change: transform;
+}
+
+.query-tool-track.row-2 {
+  animation-duration: 42s;
+  animation-direction: reverse;
+}
+
+.query-tool-track strong {
   display: inline-flex;
   align-items: center;
   min-height: 34px;
@@ -3861,6 +3874,15 @@ button:disabled {
   font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+@keyframes query-tools-marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
 }
 
 .query-marketing-footer h2 {
@@ -3972,6 +3994,18 @@ button:disabled {
   .query-user-turn {
     max-width: 94%;
   }
+
+  .query-tool-carousel {
+    gap: 8px;
+  }
+
+  .query-tool-track {
+    animation-duration: 28s;
+  }
+
+  .query-tool-track.row-2 {
+    animation-duration: 36s;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -3986,6 +4020,11 @@ button:disabled {
 
   .marketing-loop-row,
   .marketing-loop-row.is-active {
+    transform: none !important;
+  }
+
+  .query-tool-track {
+    animation: none !important;
     transform: none !important;
   }
 
