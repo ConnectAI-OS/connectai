@@ -354,7 +354,13 @@ export default function ConnectionsPage() {
                 <Icon name={p.icon} size={18} stroke={1.8} />
               </div>
               <div className="conn-copy">
-                <div className="nm">{p.label}</div>
+                <div className="conn-title">
+                  <div className="nm">{p.label}</div>
+                  <span className={`st ${view.cls}`}>
+                    <span className="dot" />
+                    {view.label}
+                  </span>
+                </div>
                 <p className="desc">{p.description}</p>
                 {connected && row ? (
                   <div className="conn-meta">
@@ -364,10 +370,6 @@ export default function ConnectionsPage() {
                   </div>
                 ) : null}
               </div>
-              <span className={`st ${view.cls}`}>
-                <span className="dot" />
-                {view.label}
-              </span>
 
               <div className="conn-actions">
                 {connected ? (
