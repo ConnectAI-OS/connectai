@@ -1,203 +1,129 @@
-# Identity-Label Resolution (connector-agnostic)
+# Identity Labels (store-at-ingest)
 
-> Execution-ready design for turning opaque participant handles into human display
-> labels for person-centric answers ("who emails me most", "who do I meet with most",
-> "who messages me most on Slack"), across EVERY connector, WITHOUT ever storing a name.
+> Make person-centric answers usable ("who emails me most" -> "Jane Doe (jane@acme.com), 42").
+> Founder decision 2026-06-04: RELAX the no-durable-names privacy guarantee for participant
+> DISPLAY LABELS, so labels are stored once at ingest and rendered directly at query time. This
+> supersedes the live-re-fetch design, which an adversarial review found non-viable (the opaque
+> hash is a one-way function, so query-time resolution forces a full provider-directory scan for
+> Slack, ~15-35s queries, silent re-hash mismatches, and the names leaked to the hosted compose
+> model / logs / response body anyway, so the no-storage benefit was largely illusory).
 >
-> Supersedes the earlier Gmail-shaped draft. The activity graph and `structured_query`
-> ranking are connector-agnostic (they rank over `EpisodeParticipant` edges regardless of
-> source); label resolution MUST be connector-agnostic too, or it re-introduces the
-> email-centric coupling the data layer deliberately avoided.
->
-> No em dashes (CLAUDE.md). Privacy posture is BINDING and UNCHANGED: derived-durable,
-> raw-ephemeral (.claude/rules/database.md section 2). This design adds NO durable names.
+> No em dashes (CLAUDE.md).
 
-## 1. The problem
+## 1. The decision and what it changes
 
-`structured_query` ranking returns rows keyed by `participantHandle` (an opaque sha256 from
-`hashParticipant`) or `participantEntityId` (an opaque resolved entity). By binding rule
-section 2 the durable store has NO display names or addresses, by design. So the answer today
-is "the participant with handle 53010bc6... sent you 6 emails", which is technically correct
-and operationally useless.
+The binding rule (`.claude/rules/database.md` section 2) forbids participant display names and
+addresses in any durable table. That posture was set for RAW BODIES; person labels are a
+different data class, and without them the brain cannot answer the most demo-critical question
+("who contacts me most") with anything a human can read. We are making the deliberate,
+separately-approved change the rule itself contemplates (section 1): a SCOPED relaxation.
 
-We want "Jane Doe sent you 6 emails" without persisting "Jane Doe" anywhere durable, and it
-has to work for Gmail, Calendar, Slack, Granola, Notion, and every future connector, not one.
+**Amendment to database.md (the exact change):**
+- ALLOWED durable, NEW: a participant DISPLAY LABEL (name and/or email address) on the
+  per-person identity, in the encrypted, key-separated derived zone (same SR-10 key separation as
+  facts/embeddings). This is the contact's human label, nothing more.
+- STILL FORBIDDEN, UNCHANGED: raw provider message bodies, subjects/snippets/previews, raw event
+  descriptions / transcripts / document bodies, per-message provider ids. The relaxation is
+  labels only, not raw content.
 
-## 2. Why a single-connector approach does not generalize
+This must be recorded as a founder decision in database.md (a dated section 2 carve-out) as part
+of this work, so the posture stays the single source of truth.
 
-The "participant -> label" step diverges by provider. There are two shapes:
+## 2. The design (store the label at ingest, render it at query)
 
-| Shape | Connectors | Where the label lives |
-|-------|-----------|------------------------|
-| A: label is in the unit | Gmail, Google Calendar, Granola, Zoom | re-fetch the thread/event; the name is in the headers / attendee list |
-| B: label needs a directory lookup | Slack, Notion, Jira, Stripe, Intercom, HubSpot | re-fetch yields an opaque id (U0123, a Notion user id, a customer id); a SECOND lookup resolves the name |
+The connector already extracts raw participants during `read()` (From/To/Cc, organizer/attendees)
+and today hashes-and-discards them. The only change: it ALSO carries a display label, which we
+persist once.
 
-A resolver that hard-codes "re-fetch the thread, read From/To" (Shape A) breaks for half the
-roadmap. The mechanism therefore cannot live in the resolver. It must live behind a uniform
-contract that each connector implements its own way.
+1. **Connector (ingest):** `ParticipantRef` gains an optional `label?: string` (the display name,
+   else the email, else null). `buildParticipantRefs` / `buildCalendarParticipantRefs` already
+   parse the raw identifier; they set `label` from the same parse (the raw value is still consumed
+   transiently and dropped; only the derived label persists).
+2. **Storage:** persist the label on a deduplicated identity, not on every edge. Add a
+   `ParticipantIdentity` row keyed by `(workspaceId, handle)` carrying `{ handle, label,
+   provider, lastSeenAt }`, upserted at ingest (latest non-null label wins). `EpisodeParticipant`
+   keeps only the opaque `participantHandle` (the edge stays lean; the label lives once per
+   person). This is the encrypted key-separated zone the amendment names.
+3. **Query (render):** the `who emails me most` ranking joins `q_participants` to the identity by
+   handle and selects the label. The `structured_query` result carries the label so the citation
+   reads "Jane Doe (jane@acme.com): 42" instead of "participantHandle = 53010bc6...: 42". No
+   resolver service, no connector re-fetch, no live latency. The handle remains the stable join
+   key and the fallback when a label is null.
 
-## 3. Design principles
+This is connector-agnostic BY CONSTRUCTION: any connector that emits `{ handle, label }`
+participant refs at ingest is labeled for free; the storage and the query path are generic and
+never branch on provider.
 
-1. **Privacy-preserving (unchanged posture).** Raw names/addresses are obtained live and held
-   only transiently inside the connector call; they are rendered into the composed answer
-   string and NEVER written to any durable column. This is the section 6 "grounding degrades
-   honestly" path applied to identity (DESIGN.md section 2c, section 6).
-2. **Connector-agnostic.** The orchestrator never branches on provider beyond a registry
-   dispatch. Every provider-specific detail (how to re-fetch, how to hash, how to label) lives
-   inside the connector behind one contract method.
-3. **Graceful degradation is first-class.** A connector that has not implemented the capability,
-   or a re-fetch that 404s / is throttled / changed, yields the dead-breadcrumb label
-   ("a contact (source no longer available)"). The COUNT is always correct; only the NAME
-   degrades. The feature ships connector-by-connector with nothing broken in between.
+## 3. Keying: handle now, entity later (the one correctness caveat)
 
-## 4. The contract capability (the connector-agnostic seam)
+Ranking groups by `participantHandle`, so one person with two addresses (work + personal) is two
+handles = two rows = a split count. For the demo segment (solo founders / small teams, usually one
+address per contact) this is fine and ships fast. The correct-at-person-level version groups by
+the RESOLVED ENTITY (`participantEntityId`, and the M1 `DerivedEntity`/`entityKey` machinery that
+already exists), merging a person's addresses, and labels the entity. That is a fast-follow once
+entity-resolution quality is confirmed on real data; it reuses this same label storage (the label
+moves from per-handle to per-entity). Ship handle-keyed for the aha moment; layer entity-keyed
+merge after.
 
-Add ONE optional method to the `Connector` interface (`packages/connectors-core/src/types.ts`,
-alongside `capabilities/read/act/healthCheck`):
+## 4. Coverage: which connectors light up
 
-```ts
-// Resolve opaque participant handles to TRANSIENT human labels. The connector owns every
-// provider-specific detail: how it recovers raw identifiers (re-fetch a unit named by a
-// breadcrumb, or scan its user directory), how it hashes them (the SAME hashParticipant input
-// it used at ingest, so handles match), and how it extracts a display label. The raw
-// identifiers/names exist ONLY inside this call; the returned labels are derived display text
-// for the owner, never persisted (database.md section 2/6). Optional: a connector that does not
-// implement it signals so, and the resolver degrades those handles to a dead-breadcrumb label.
-resolveParticipantLabels?(
-  input: {
-    // The handles the caller wants labeled (already capped to top-N by the resolver).
-    handles: readonly string[];
-    // Representative breadcrumbs for those handles (most-recent unit each handle appeared in),
-    // for connectors that resolve via a per-unit re-fetch (Shape A). Directory-scan connectors
-    // (Shape B) may ignore these and enumerate their user directory instead.
-    breadcrumbs: readonly { provider: string; externalId: string; permalink?: string }[];
-  },
-): Promise<AppResult<ParticipantLabel[]>>;
+The storage + query are generic; a connector lights up when its ingest emits per-person
+`ParticipantRef[]` WITH a label:
+- **Gmail (demo target):** already emits per-person refs (`buildParticipantRefs`); add `label`. Done first, proves the path end to end on real prod Gmail.
+- **Google Calendar:** already emits per-person refs (`buildCalendarParticipantRefs`); add `label`.
+- **Slack / Granola / Notion:** today emit only the set-level hash, no per-person refs. They need per-person participant extraction at ingest FIRST (separate connector work), then a label drops in for free. Not required for the demo; tracked as the per-connector rollout.
 
-// label is a DISPLAY string only (name, or email local-part, or "@handle"); never returned past
-// the resolver into any durable sink. `handle` matches the input handles via the connector's own
-// hashParticipant, so the resolver does no provider-specific hashing.
-interface ParticipantLabel { handle: string; label: string }
-```
+## 5. The data is forward-only; re-sync to populate
 
-Notes:
-- It is OPTIONAL on the interface. `capabilities()` should advertise whether a connector supports
-  it (add a `resolvesParticipantLabels: boolean` to `CapabilityDescriptor`) so the resolver can
-  skip a provider cheaply.
-- The connector reuses the EXISTING `hashParticipant` (`connector-helpers.ts`) so a re-hash of a
-  live raw identifier matches the durable handle. This is the load-bearing invariant: same hash
-  input at ingest and at resolve time.
+Existing episodes were ingested without labels. Labels populate on NEW ingests. For the demo:
+re-sync the connected Gmail (a fresh `read()` re-extracts participants and upserts identities) so
+the existing mailbox gets labeled. A backfill job (re-derive labels for already-ingested episodes
+from a single representative re-fetch) is possible but NOT needed for the demo and carries the
+same re-fetch fragility we just rejected; prefer forward-only + re-sync.
 
-## 5. The two resolution strategies (connector picks; contract is the same)
+## 6. Privacy items we are deliberately deferring (and must not forget)
 
-- **Shape A, breadcrumb re-fetch.** Gmail/Calendar reuse their existing single-unit fetch
-  (`fetchGmailConversation` in `gmail/thread.ts`; the calendar event fetch) to pull the unit named
-  by a representative breadcrumb, extract its raw participants (From/To/Cc, organizer/attendees),
-  `hashParticipant` each, and pair the matching handle with the header display name.
-- **Shape B, directory scan.** Slack/Notion ignore the breadcrumbs and make ONE directory call
-  (`users.list`, Notion users) to enumerate the workspace's users, `hashParticipant` each id, and
-  return handle->label for every requested handle in a single pass (more efficient than N
-  re-fetches, and resilient to deleted messages).
+Dropping the durable-name guarantee does NOT make these go away; the founder is deferring them
+"for now," and they are real for production:
+- **Names reach the hosted compose model in prod.** The composed answer now contains real
+  third-party names and, in prod, dispatches to the hosted model (Vercel AI Gateway -> Anthropic),
+  whose DPA / no-retention (engineering SR-8) is unresolved. Local demos use Ollama, so this does
+  not bite the demo. Flag: before prod, either route named-answer compose through the local model
+  or resolve SR-8.
+- **Log / response leakage.** Fastify is `{ logger: true }` with no redact; the HTTP response and
+  proxy/CDN logs carry the named answer. Add pino `redact` for `statement`/`label`/response body,
+  and keep the label out of the citation `statement` field (label in the answer prose only) before
+  prod. Not a demo blocker.
+- **Third-party consent.** These are the names of people who contacted the owner, surfaced to the
+  owner (who already sees them in their own inbox). Acceptable for the owner-facing surface;
+  revisit if labels are ever shared beyond the owner.
 
-The contract method is identical; only the body differs. The resolver does not know or care which
-strategy a connector uses.
+## 7. What has to be built
 
-## 6. The generic resolver service
+1. Amend `.claude/rules/database.md` (the scoped labels carve-out, section 1).
+2. `ParticipantRef.label?` on the connector contract; set it in `buildParticipantRefs` and
+   `buildCalendarParticipantRefs` from the already-parsed raw identifier (raw still dropped).
+3. `ParticipantIdentity` table `(workspaceId, handle) -> { label, provider, lastSeenAt }`,
+   encrypted/key-separated zone; upsert at ingest (in the same transaction as the participant
+   edges). Schema + migration + the prisma manual-views/RLS additions if it is queryable.
+4. Expose the label to `structured_query`: a `q_participant_identities` view (or extend
+   `q_participants`), add the label column to the compiler allowlist, and render it in the ranking
+   citation statement (label-first, handle fallback).
+5. Wire Gmail labels end to end; re-sync; prove on real prod Gmail.
+6. Tests: identity upsert (latest-label-wins, null handling), the query render (label-first,
+   handle fallback when null), and a privacy test asserting raw bodies/subjects are STILL never
+   durable (the relaxation is labels only).
 
-`apps/api`: `resolveHandleLabels(workspaceId, handles[], opts) -> Map<handle, { label, dead }>`.
-Provider-blind beyond registry dispatch:
+## 8. Verification / proof
 
-1. Cap the requested handles to top-N (default 10; the answer only surfaces the top ranks).
-2. For each handle, find a representative breadcrumb: `EpisodeParticipant where participantHandle
-   = X` (workspace-scoped, owner-side excluded) -> most-recent `episodeId` -> `Episode.breadcrumb`.
-   Group handles by `breadcrumb.provider`.
-3. Map `breadcrumb.provider` (e.g. "GMAIL", "GOOGLE_CALENDAR", "SLACK") to a connector-id and
-   resolve the workspace's connected, healthy Connector for it from the registry (reuse the
-   existing provider->id mapping in `server-connectors.ts`; centralize it as a shared map). Skip a
-   provider with no connected connector or no `resolvesParticipantLabels` capability: its handles
-   degrade to dead.
-4. Call each provider's connector ONCE with its `{ handles, breadcrumbs }`. Bounded parallelism
-   across providers; a per-provider timeout. Any thrown/failed call -> those handles degrade to
-   dead, never an error (best-effort).
-5. Merge into `Map<handle, { label, dead }>`. Unresolved handles get
-   `{ label: "a contact (source no longer available)", dead: true }`.
+Prove on real prod Gmail (the original context): re-sync, ask "who emails me most", observe real
+names + counts render in the UI, cross-check the top contact + count against an independent query.
+Capture before (handles) and after (names). A wrong name or count is a finding, not hidden.
 
-The resolver depends on: the connection layer (registry + vault creds to instantiate a workspace
-Connector), the query prisma (the breadcrumb lookup), and nothing provider-specific.
+## 9. Non-goals
 
-## 7. Where it wires into the answer
-
-A POST-EXECUTION step in the query router (`routeAndAnswer`, `apps/api/.../query/router.ts`), NOT
-inside the `structured_query` tool body. Rationale: the resolver needs the connector registry +
-vault (the connection layer), which the tool-bus tool body should not depend on; the router
-already orchestrates in `apps/api` and owns the compose step.
-
-Flow: when a `structured_query` result is a ranking grouped by `participantHandle` (or
-`participantEntityId`), the router extracts the top-N handles from the `sq_row_*` citations, calls
-`resolveHandleLabels`, and rewrites each citation statement to lead with the label, keeping the
-handle as a parenthetical fallback and the count intact:
-
-- before: `participants where role = ORIGINATOR, ..., grouped by participantHandle = 53010bc6...: count 6`
-- after:  `Jane Doe (handle 53010bc6...) sent 6` or, when dead: `a contact (source no longer available, handle 53010bc6...) sent 6`
-
-Gate it: only for participant-keyed groupings, only top-N, only when a connector for the
-breadcrumb provider is connected + healthy. The cited id (`sq_row_0`) is unchanged, so the
-faithfulness gate still holds.
-
-## 8. Per-connector rollout (architecture general from day one)
-
-The contract + resolver + degradation ship first and make EVERY connector's handles degrade
-honestly. Implementations land incrementally without breaking anything:
-
-1. Gmail (Shape A): reuse `fetchGmailConversation`. First, validates the whole path.
-2. Google Calendar (Shape A): organizer/attendee extraction.
-3. Slack (Shape B): `users.list` directory scan.
-4. Notion / future Shape B connectors: directory lookup.
-5. Connectors with no meaningful person identity (Stripe payments, etc.): no implementation;
-   their handles degrade. That is correct, not a gap.
-
-## 9. Privacy guarantees (and the guard)
-
-- Raw names/addresses live ONLY inside the connector `resolveParticipantLabels` call and the
-  transient `ParticipantLabel.label` it returns. They are rendered into the composed answer string
-  (shown to the owner, about the owner's own contacts) and written to NO durable column.
-- The action ledger / logs record the resolution as metadata only (counts, dead/alive), never the
-  label text (database.md section 4).
-- **Guard test (required):** a resolver-level test that runs the full path with a stub connector
-  returning a known label and asserts (a) the label reaches the composed answer, and (b) no durable
-  write (Episode/EpisodeParticipant/BrainFact/DerivedEntity/Chunk/Summary) contains the label
-  string. Extend the existing durable-write/no-PII assertions.
-
-## 10. What has to be built
-
-1. `CapabilityDescriptor.resolvesParticipantLabels: boolean` + optional `resolveParticipantLabels`
-   on `Connector` (`packages/connectors-core`), plus `ParticipantLabel`.
-2. A shared `provider -> connector-id` map (centralize the inline mapping in `server-connectors.ts`).
-3. `resolveHandleLabels` resolver service (`apps/api`), provider-blind, with breadcrumb lookup,
-   registry/vault dispatch, bounded parallelism, per-provider timeout, dead-breadcrumb fallback.
-4. Gmail `resolveParticipantLabels` (Shape A, reuse `fetchGmailConversation` + `hashParticipant`).
-5. Router post-step: detect participant-keyed `structured_query` rankings, resolve top-N, rewrite
-   citation statements label-first, keep the handle fallback + the cited id.
-6. The privacy guard test (section 9) + unit tests for the resolver (dispatch, degradation,
-   timeout, dead-breadcrumb) and the statement rewrite.
-
-## 11. Verification / proof plan
-
-The synthetic e2e seed CANNOT prove labels (its handles are hashed from `person-a/b/c` with fake
-`mail.example` breadcrumbs; a re-fetch 404s -> dead). Proof is therefore: build + ship the PR, then
-prove against REAL prod Gmail (the original context where this surfaced): connect Gmail, ingest,
-ask "who emails me most", and observe real names render in the answer, with an independent check
-that the same query degrades honestly when the connector is not healthy. Capture the before
-(dead/handle) and after (named) states; a misroute or a wrong name is a finding, not hidden.
-
-## 12. Non-goals / out of scope
-
-- **Cross-provider identity merge** (the same human as a Gmail sender AND a Slack user AND a
-  Calendar attendee under one person). That is ENTITY RESOLUTION (`participantEntityId` /
-  `DerivedEntity`), a separate, harder, deferred piece. Labels here are per-handle, per-provider:
-  "who emails me most" ranks Gmail handles and labels them from Gmail. Unifying a person across
-  providers is future work and does not block this.
-- **Durable name storage / caching.** Explicitly rejected (founder decision: live re-fetch, no
-  storage). Every ranking query re-resolves the top-N live; the cost is bounded to N and accepted
-  as the price of never persisting a name. If latency becomes a problem, a short-TTL cache is a
-  separately-approved privacy-rule change, not this design.
+- Cross-provider person merge (the same human across Gmail + Slack + Calendar) stays entity
+  resolution, deferred. Labels here are per-handle (or per-entity within a provider).
+- Raw content storage. The amendment is labels only; bodies/subjects/transcripts stay forbidden.
+- The deferred prod privacy items in section 6 (hosted-model exfiltration, log redaction) are
+  tracked, not built here, per the founder's "for now."
