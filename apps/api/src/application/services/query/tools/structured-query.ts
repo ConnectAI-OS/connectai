@@ -20,6 +20,8 @@ import { getQueryPrisma, getReadOnlyQueryPrisma } from "./runtime-deps.js";
 import {
   compileStructuredQuery,
   type SqSpec,
+  type SqOp,
+  type SqFilter,
 } from "./compile-structured-query.js";
 import { structuredQuerySchema, QUERY_AUDIT, BRAIN_READ } from "./schemas.js";
 import type { ToolCitation } from "./result-types.js";
@@ -48,6 +50,74 @@ function renderRow(row: Record<string, unknown>): string {
   return Object.entries(row)
     .map(([k, v]) => `${k}=${String(safeValue(v))}`)
     .join(", ");
+}
+
+// A bare aggregate or grouped count is meaningless to the compose model without the
+// QUERY CONTEXT: "[sq_agg] episodes count: 12" reads as cryptic and a local model
+// abstains or hedges. Folding the filters + timeRange into the citation statement
+// ("count of episodes where provider = GMAIL, occurredAt on or after 2026-01-01: 12")
+// lets the model map a precomputed result to the owner's question (provider=GMAIL ->
+// emails) and answer consistently. It stays SOURCE-AGNOSTIC (no hardcoded email/sender
+// vocabulary) and PII-SAFE: every value is an allowlisted q_* column (providers, kinds,
+// enums, confidences, opaque participant handles, dates), never a name/address/body.
+const OP_TEXT: Record<SqOp, string> = {
+  eq: "=",
+  neq: "!=",
+  gt: ">",
+  gte: ">=",
+  lt: "<",
+  lte: "<=",
+  in: "in",
+};
+
+function describeFilter(f: SqFilter): string {
+  const v = Array.isArray(f.value) ? `(${f.value.join(", ")})` : String(f.value);
+  return `${f.field} ${OP_TEXT[f.op]} ${v}`;
+}
+
+/** The WHERE context (filters + timeRange) as a readable, leading-space clause, or "". */
+function describeContext(spec: SqSpec): string {
+  const parts: string[] = [];
+  for (const f of spec.filters ?? []) parts.push(describeFilter(f));
+  if (spec.timeRange?.from) {
+    parts.push(`${spec.timeRange.field} on or after ${spec.timeRange.from}`);
+  }
+  if (spec.timeRange?.to) {
+    parts.push(`${spec.timeRange.field} on or before ${spec.timeRange.to}`);
+  }
+  return parts.length > 0 ? ` where ${parts.join(", ")}` : "";
+}
+
+/** "count of episodes" / "sum of messageCount over episodes" / "count of distinct ...". */
+function aggregateHead(spec: SqSpec): string {
+  const a = spec.aggregate!;
+  const distinct = a.distinct ? "distinct " : "";
+  return a.field
+    ? `${a.fn} of ${distinct}${a.field} over ${spec.source}`
+    : `${a.fn} of ${distinct}${spec.source}`;
+}
+
+/**
+ * A bare aggregate's citation statement: the aggregate head + WHERE context + value,
+ * e.g. "count of episodes where provider = GMAIL, occurredAt on or after 2026-01-01: 12".
+ * Exported for deterministic unit coverage (no DB).
+ */
+export function renderAggregateStatement(spec: SqSpec, aggValue: unknown): string {
+  return `${aggregateHead(spec)}${describeContext(spec)}: ${String(safeValue(aggValue))}`;
+}
+
+/**
+ * A grouped row's citation statement: the groupBy values + the aggregate, with the shared
+ * WHERE context, e.g. "participants where role = ORIGINATOR, grouped by participantHandle =
+ * abc: count 6". Exported for deterministic unit coverage (no DB).
+ */
+export function renderGroupedRow(spec: SqSpec, row: Record<string, unknown>): string {
+  const groupParts = (spec.groupBy ?? []).map(
+    (g) => `${g} = ${String(safeValue(row[g]))}`,
+  );
+  const aggVal = String(safeValue(row["agg"]));
+  const grouped = groupParts.length > 0 ? `, grouped by ${groupParts.join(", ")}` : "";
+  return `${spec.source}${describeContext(spec)}${grouped}: ${spec.aggregate!.fn} ${aggVal}`;
 }
 
 export const structuredQueryToolBody: ToolMetadata = defineTool({
@@ -142,23 +212,28 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
 
     let citations: ToolCitation[];
     if (isBareAggregate) {
-      // Exactly one row, one aggregate column aliased "agg". One citation.
+      // Exactly one row, one aggregate column aliased "agg". One citation, with the
+      // query context folded in so the compose model can map it to the question.
       const row = rows[0] ?? {};
-      const aggValue = safeValue((row as Record<string, unknown>)["agg"]);
-      const label = `${spec.source} ${spec.aggregate!.fn}`;
+      const aggValue = (row as Record<string, unknown>)["agg"];
       citations = [
         {
           id: "sq_agg",
-          statement: `${label}: ${String(aggValue)}`,
+          statement: renderAggregateStatement(spec, aggValue),
           breadcrumb: null,
         },
       ];
     } else {
-      // Grouped / rows: one citation per row, capped to the requested limit.
+      // Grouped / rows: one citation per row, capped to the requested limit. Grouped
+      // aggregates (groupBy / timeBucket) get the context-rich rendering; a plain row
+      // SELECT (no aggregate) falls back to the compact column dump.
       const cap = spec.limit ?? 100;
+      const hasAggregate = spec.aggregate != null;
       citations = rows.slice(0, cap).map((row, i) => ({
         id: `sq_row_${i}`,
-        statement: renderRow(row as Record<string, unknown>),
+        statement: hasAggregate
+          ? renderGroupedRow(spec, row as Record<string, unknown>)
+          : renderRow(row as Record<string, unknown>),
         breadcrumb: null,
       }));
     }

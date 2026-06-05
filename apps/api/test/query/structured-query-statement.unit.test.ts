@@ -1,0 +1,92 @@
+// Unit: the structured_query citation STATEMENT rendering. A bare "[sq_agg] episodes
+// count: 12" is too cryptic for a local compose model: a live-Ollama probe found qwen3.5
+// either abstains (INSUFFICIENT_EVIDENCE) or hedges, because nothing in the statement
+// connects "episodes" to the owner's "emails" question. Folding the query CONTEXT
+// (filters + timeRange + groupBy) into the statement lets the model map a precomputed
+// count/ranking to the question (provider=GMAIL -> emails) and answer consistently. These
+// deterministic assertions lock that rendering. It stays SOURCE-AGNOSTIC (no hardcoded
+// email/sender words) and PII-SAFE (only allowlisted q_* columns: providers, enums,
+// opaque handles, dates). No DB, no model. No em dashes (CLAUDE.md).
+
+import { describe, expect, it } from "vitest";
+import {
+  renderAggregateStatement,
+  renderGroupedRow,
+} from "../../src/application/services/query/tools/structured-query.js";
+import type { SqSpec } from "../../src/application/services/query/tools/compile-structured-query.js";
+
+describe("structured_query citation statement rendering", () => {
+  it("a bare count folds the provider filter + timeRange into a readable statement", () => {
+    const spec: SqSpec = {
+      source: "episodes",
+      filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+      timeRange: { field: "occurredAt", from: "2026-01-01" },
+      aggregate: { fn: "count" },
+    };
+    const s = renderAggregateStatement(spec, 12);
+    expect(s).toBe(
+      "count of episodes where provider = GMAIL, occurredAt on or after 2026-01-01: 12",
+    );
+    // The load-bearing bits the compose model needs: the source, the GMAIL bridge, the value.
+    expect(s).toContain("provider = GMAIL");
+    expect(s).toMatch(/:\s*12$/);
+  });
+
+  it("a count with no filters and no timeRange has no WHERE clause", () => {
+    const spec: SqSpec = { source: "facts", aggregate: { fn: "count" } };
+    expect(renderAggregateStatement(spec, 7)).toBe("count of facts: 7");
+  });
+
+  it("renders both timeRange bounds (from and to) as on-or-after / on-or-before", () => {
+    const spec: SqSpec = {
+      source: "episodes",
+      aggregate: { fn: "count" },
+      timeRange: { field: "occurredAt", from: "2026-01-01", to: "2026-06-04" },
+    };
+    expect(renderAggregateStatement(spec, 10)).toBe(
+      "count of episodes where occurredAt on or after 2026-01-01, occurredAt on or before 2026-06-04: 10",
+    );
+  });
+
+  it("an aggregate with a field reads 'fn of field over source'", () => {
+    const spec: SqSpec = {
+      source: "episodes",
+      aggregate: { fn: "sum", field: "messageCount" },
+      filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+    };
+    expect(renderAggregateStatement(spec, 42)).toBe(
+      "sum of messageCount over episodes where provider = GMAIL: 42",
+    );
+  });
+
+  it("an `in` filter renders the value list", () => {
+    const spec: SqSpec = {
+      source: "episodes",
+      aggregate: { fn: "count" },
+      filters: [{ field: "kind", op: "in", value: ["EMAIL_THREAD", "CHAT_THREAD"] }],
+    };
+    expect(renderAggregateStatement(spec, 3)).toBe(
+      "count of episodes where kind in (EMAIL_THREAD, CHAT_THREAD): 3",
+    );
+  });
+
+  it("a grouped row carries the groupBy value + the shared WHERE context + the count", () => {
+    const spec: SqSpec = {
+      source: "participants",
+      filters: [
+        { field: "role", op: "eq", value: "ORIGINATOR" },
+        { field: "isOwnerSide", op: "eq", value: false },
+      ],
+      groupBy: ["participantHandle"],
+      aggregate: { fn: "count" },
+      orderBy: [{ key: "agg", dir: "desc" }],
+      limit: 10,
+    };
+    const s = renderGroupedRow(spec, { participantHandle: "abc123", agg: 6 });
+    expect(s).toBe(
+      "participants where role = ORIGINATOR, isOwnerSide = false, grouped by participantHandle = abc123: count 6",
+    );
+    expect(s).toContain("grouped by participantHandle = abc123");
+    expect(s).toContain("count 6");
+  });
+});

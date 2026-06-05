@@ -160,12 +160,13 @@ const CLASSIFIER_SYSTEM =
   "structured_query ARGS MUST use EXACTLY this shape (an off-schema arg is rejected): " +
   "source is ONE of: episodes, participants, facts, entities, entity_edges, summaries, insights, policies. " +
   "An EMAIL question uses source=episodes with a filter {field:'provider',op:'eq',value:'GMAIL'}; a MEETING or calendar question uses source=episodes with {field:'provider',op:'eq',value:'GOOGLE_CALENDAR'} (filter on provider, NOT on kind). " +
+  "Counting emails (including 'received', 'got', 'incoming', 'sent', 'outgoing') filters ONLY on provider=GMAIL: do NOT add a role or direction filter on episodes. episodes has NO role column; role and RECIPIENT/ORIGINATOR live ONLY on source=participants. A {field:'role',...} filter on source=episodes is invalid and will be rejected. " +
   "A RANKING question (who/which contact ... MOST / TOP / most often) MUST use source=participants (NOT episodes), because per-person rows live in participants. " +
   "filters is an array of {field,op,value}; op is ONE of eq,neq,gt,gte,lt,lte,in. " +
   "timeRange is {field,from,to} with ISO-8601 dates; for 'this year' use {field:'occurredAt',from:'<Jan 1 of the current year>'}; compute 'last month' / 'last week' bounds from today's date below. " +
   "aggregate is {fn,field?} with fn ONE of count,sum,avg,min,max (count needs no field). groupBy and the orderBy key 'agg' (the aggregate) drive ranking. " +
   "Allowed fields per source: episodes(provider,kind,occurredAt,messageCount); participants(role,isOwnerSide,provider,occurredAt,participantHandle,participantEntityId); facts(factKey,kind,status,confidence,validFrom); insights(insightType,confidence). " +
-  "'who emails/contacts me most' uses source=participants, filters [{field:'role',op:'eq',value:'ORIGINATOR'},{field:'isOwnerSide',op:'eq',value:false}], groupBy:['participantEntityId'], aggregate:{fn:'count'}, orderBy:[{key:'agg',dir:'desc'}], limit:10. " +
+  "'who emails/contacts me most' uses source=participants, filters [{field:'role',op:'eq',value:'ORIGINATOR'},{field:'isOwnerSide',op:'eq',value:false}], groupBy:['participantHandle'], aggregate:{fn:'count'}, orderBy:[{key:'agg',dir:'desc'}], limit:10. Group by participantHandle (the stable opaque per-person handle), NOT participantEntityId: entity resolution is a later step, so participantEntityId is usually null and grouping by it collapses everyone into one bucket. The ranked result is opaque handles plus counts (human-readable labels are a deferred follow-up). " +
   'EXAMPLE: "how many emails did I receive this year" -> {"intent":"trivial","steps":[{"tool":"structured_query","args":{"source":"episodes","filters":[{"field":"provider","op":"eq","value":"GMAIL"}],"timeRange":{"field":"occurredAt","from":"<Jan 1 of this year as ISO>"},"aggregate":{"fn":"count"}}}]}. ' +
   "Use structured_query ONLY for a quantitative question (a COUNT, SUM, AVERAGE, RANKING, or time-bucket: 'how many', 'how often', 'who/which most'). A question asking for THEMES, TOPICS, a SUMMARY, WHAT something is about, or any natural-language content recall uses semantic_search, NOT structured_query. " +
   "NEVER invent a tool name outside the vocabulary. NEVER emit SQL. " +
@@ -333,12 +334,19 @@ const COMPOSE_SYSTEM =
   "You are ConnectAI. Answer the owner's question using ONLY the numbered EVIDENCE provided " +
   "(each line is a derived company fact with an id in square brackets). Do NOT use any outside " +
   "knowledge. After each sentence that relies on evidence, cite the id(s) you used in square " +
-  "brackets, e.g. [fct_123]. If the evidence does not contain the answer, reply EXACTLY: " +
-  "INSUFFICIENT_EVIDENCE. Be concise.";
+  "brackets, e.g. [fct_123]. " +
+  "Some evidence is a precomputed count, aggregate, or ranking: a line like '[sq_agg] episodes count: 12' " +
+  "IS the answer to a 'how many / how often' question (here: 12), and lines like '[sq_row_0] participantHandle abc..., count 6' " +
+  "ARE the answer to a 'who / which most' ranking question (list the top entries with their counts). " +
+  "Treat such a line as sufficient: state the number or ranking in plain language and cite its id. " +
+  "Only reply EXACTLY INSUFFICIENT_EVIDENCE when the evidence genuinely does not address the question. Be concise.";
 
 function buildComposeUser(question: string, evidence: string): string {
   return `EVIDENCE:\n${evidence}\n\nQuestion: ${question}\n\nAnswer (cite ids):`;
 }
+
+/** Test-only handle on the compose prompt (asserts the numeric/aggregate guidance). */
+export const __COMPOSE_SYSTEM_FOR_TESTS = COMPOSE_SYSTEM;
 
 /**
  * DETERMINISTIC faithfulness self-check (no judge model). The compose prompt is

@@ -40,9 +40,8 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   getQueryPrisma: () => ({}),
 }));
 
-const { routeAndAnswer } = await import(
-  "../../src/application/services/query/router.js"
-);
+const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =
+  await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 
 const CTX = {
@@ -210,5 +209,36 @@ describe("classifier prompt: structured_query arg schema + injected date", () =>
     expect(capturedSystem).toContain('"tool":"structured_query"');
     // The server clock is injected so the model can resolve "this year" into a timeRange.
     expect(capturedUser).toContain("Today's date is 2026-06-02");
+  });
+});
+
+// Live-Ollama probes against the seeded dev stack surfaced three classifier/compose
+// failure modes a hermetic regex test misses. These deterministic assertions lock the
+// fixes so a prompt edit cannot silently regress them.
+describe("classifier prompt: live-model failure-mode guards", () => {
+  it("ranks by participantHandle, NOT participantEntityId (entity resolution is deferred)", () => {
+    // participantEntityId is usually null pre-resolution, so grouping by it collapses
+    // every sender into one bucket. The who-most ranking must group by participantHandle.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    expect(sys).toContain("groupBy:['participantHandle']");
+    expect(sys).not.toContain("groupBy:['participantEntityId']");
+    expect(sys).toMatch(/NOT participantEntityId/i);
+  });
+
+  it("forbids a role/direction filter on source=episodes ('received' must not become role=RECIPIENT)", () => {
+    // A live model read "received" as {role:'RECIPIENT'} on episodes, which has no role
+    // column, so the compiler rejected it and the count declined. The prompt forbids it.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    expect(sys).toMatch(/episodes has NO role column/i);
+    expect(sys).toMatch(/received/i);
+  });
+
+  it("compose prompt treats a precomputed count/ranking as a sufficient answer", () => {
+    // Without this, qwen3.5 abstained (INSUFFICIENT_EVIDENCE) on '[sq_agg] ... count: 12'
+    // because the cryptic line did not read as 'the answer'.
+    const sys = __COMPOSE_SYSTEM_FOR_TESTS;
+    expect(sys).toContain("sq_agg");
+    expect(sys).toMatch(/precomputed count, aggregate, or ranking/i);
+    expect(sys).toMatch(/Treat such a line as sufficient/i);
   });
 });
