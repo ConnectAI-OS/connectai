@@ -43,9 +43,15 @@ CREATE OR REPLACE VIEW q_episodes AS
 -- by label would split one person whose name renders differently across emails). It is a DISPLAY
 -- LABEL only; every other forbidden value (raw bodies, subjects, transcripts, per-message ids)
 -- stays out of this allowlist.
+-- "personKey" + "isBulk" are the DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2): the
+-- ranking GROUPS BY personKey (merging a person's addresses into one row) and FILTERS isBulk=false
+-- (excluding automated/no-reply senders). Both are derived grouping tokens / flags, not raw content.
+-- They are appended at the END of the SELECT so CREATE OR REPLACE VIEW can add them without a DROP
+-- (Postgres forbids reordering/inserting existing view columns under CREATE OR REPLACE).
 CREATE OR REPLACE VIEW q_participants AS
   SELECT "workspaceId", "id", "episodeId", "participantHandle", "participantEntityId",
-         "role", "isOwnerSide", "rawRoleTag", "label", "provider", "occurredAt", "createdAt"
+         "role", "isOwnerSide", "rawRoleTag", "label", "provider", "occurredAt", "createdAt",
+         "personKey", "isBulk"
   FROM "EpisodeParticipant"
   WHERE "workspaceId" = current_setting('app.workspace_id', true);
 

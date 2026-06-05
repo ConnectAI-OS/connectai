@@ -527,6 +527,15 @@ model EpisodeParticipant {
   // The carve-out display label (a name/email), nullable. Permitted on the participant edge under
   // database.md section 3 (founder decision 2026-06-04); never a raw body/subject/transcript.
   label               String?
+  // DENORMALIZED person-merge key (IDENTITY_LABELS_FOLLOWUP.md Phase 2). Lets the ranking GROUP BY a
+  // single column on this edge (the compiler cannot group by a join column). Address-anchored,
+  // bulk-excluded, conservative: two addresses sharing one clean display name share a personKey
+  // ("name:<normalized>"); otherwise the key is the email-stable opaque handle ("handle:<handle>").
+  // A derived grouping token (normalized name OR opaque handle), never a raw body/subject.
+  personKey           String?
+  // True for a bulk/role/no-reply sender (notifications, support, mailing list). Such senders never
+  // merge and are EXCLUDED from the human "who emails me most" ranking. Derived flag, non-PII.
+  isBulk              Boolean                @default(false)
   provider            String
   // Mirrors the parent Episode.occurredAt at write time (denormalized for activity-graph queries
   // that rank/filter participants by time without joining Episode).
