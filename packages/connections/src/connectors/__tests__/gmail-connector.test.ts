@@ -121,7 +121,7 @@ describe("GmailConnector.read (privacy)", () => {
     // provider PII survives anywhere in it.
     // Raw bodies / subjects / emails / per-message ids stay forbidden EVERYWHERE (database rules
     // section 2). The sender display NAME may now surface ONLY as a participants[].label (the
-    // carve-out, section 3); Gmail's "Name <email>" form means the email stays absent (the name is
+    // carve-out, section 2); Gmail's "Name <email>" form means the email stays absent (the name is
     // the label, never the address).
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_BODY_SECRET);
@@ -223,7 +223,7 @@ describe("GmailConnector.read (participants)", () => {
 
     // THE LOAD-BEARING ASSERTION over the WHOLE record. Raw bodies / subjects / EMAILS / per-message
     // ids stay forbidden everywhere (database rules section 2). Display NAMES may surface ONLY as the
-    // carve-out participants[].label (section 3): Gmail's "Name <email>" form keeps the email absent.
+    // carve-out participants[].label (section 2): Gmail's "Name <email>" form keeps the email absent.
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_BODY_SECRET);
     expect(serialized).not.toContain(RAW_SUBJECT);
