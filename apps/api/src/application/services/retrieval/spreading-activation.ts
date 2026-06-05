@@ -175,17 +175,18 @@ function buildReachableCte(workspaceId: string, seeds: readonly string[]): Prism
           WHERE pe3."workspaceId" = ${workspaceId}
             AND pe3."episodeId" = r."episodeId"
             AND pe3."participantEntityId" IS NOT NULL
-          -- FAN_OUT_CAP: hard-cap the candidate rows MATERIALIZED per frontier row
-          -- BEFORE the inhibition sort. Without this, a hub entity / fat personKey
-          -- materializes its entire neighbor frontier (the UNION ALL of both
-          -- bridges) and only THEN the outer ORDER BY ... LIMIT INHIBITION_KEEP
-          -- trims it, so the pre-sort working set is unbounded (a DoS surface).
-          -- This LIMIT is intentionally on the UNORDERED union (any FAN_OUT_CAP
-          -- rows): its job is to bound per-frontier-row materialization, not to
-          -- pick the best ones (the outer ORDER BY ... LIMIT INHIBITION_KEEP does
-          -- the winner-take-most selection). Total recursive work is then bounded by
-          -- seeds * FAN_OUT_CAP candidates materialized per frontier row, over at
-          -- most HOP_LIMIT hops.
+          -- FAN_OUT_CAP: cap the candidate rows MATERIALIZED per frontier row to the
+          -- top FAN_OUT_CAP BY ACTIVATION, before the inhibition sort. Without a cap a
+          -- hub entity / fat personKey materializes its entire neighbor frontier (the
+          -- UNION ALL of both bridges) and only THEN the outer inhibition trims it, so
+          -- the pre-sort working set is unbounded (a DoS surface). The ORDER BY here is
+          -- load-bearing: it makes the cap drop only the WEAKEST neighbors, so a hub's
+          -- highest-activation (high edge-weight bridge-2) neighbors are NOT lost to an
+          -- arbitrary truncation, and the outer inhibition (ORDER BY activation DESC
+          -- LIMIT INHIBITION_KEEP) always selects from the true top-activation set.
+          -- Total recursive work stays bounded by seeds * FAN_OUT_CAP candidates
+          -- materialized per frontier row, over at most HOP_LIMIT hops.
+          ORDER BY "activation" DESC
           LIMIT ${FAN_OUT_CAP}
         ) cand
         WHERE cand."activation" >= ${ACTIVATION_FLOOR}
