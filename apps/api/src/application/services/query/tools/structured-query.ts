@@ -61,9 +61,12 @@ function renderRow(row: Record<string, unknown>): string {
 // vocabulary) and PII-SAFE: every value is an allowlisted q_* column (providers, kinds,
 // enums, confidences, opaque participant handles, dates), never a name/address/body.
 // OP_TEXT is the HUMAN-READABLE op map for citation text. It is deliberately distinct
-// from the compiler's SCALAR_OP_SQL (compile-structured-query.ts), which maps the same
-// SqOp to SQL operators (e.g. neq -> "<>"): this one is reader-facing prose, that one is
-// SQL. Both are Record<SqOp, string>, so a new op is a compile error in each.
+// from the compiler's SCALAR_OP_SQL (compile-structured-query.ts), which maps ops to SQL
+// operators (e.g. neq -> "<>"): this one is reader-facing prose, that one is SQL. The key
+// domains also differ: OP_TEXT is Record<SqOp, string> (covers every op, incl. `in`),
+// while SCALAR_OP_SQL is Record<Exclude<SqOp, "in">, string> because the compiler handles
+// `in` on a separate ANY(...) path. A new SCALAR op is therefore a compile error in BOTH
+// maps; a new non-scalar (in-like) op needs wiring in the compiler's special path and here.
 const OP_TEXT: Record<SqOp, string> = {
   eq: "=",
   neq: "!=",
