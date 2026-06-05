@@ -369,10 +369,14 @@ function QuerySection() {
                   <span className="dot" />
                   {declined ? "declined" : "grounded"}
                 </span>
-                <span>{answer.freshness.label}</span>
+                {/* D1: freshness-stamp testid for founder-loop parity (the Brain
+                    Query is now the canonical ask surface; /ask is retired). */}
+                <span data-testid="freshness-stamp">{answer.freshness.label}</span>
               </div>
               {declined ? (
-                <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
+                <p data-testid="answer-declined" data-reason={declined}>
+                  {declineText(declined, hasConnectedSources(answer))}
+                </p>
               ) : (
                 <p data-testid="answer-grounded">{answer.answer}</p>
               )}

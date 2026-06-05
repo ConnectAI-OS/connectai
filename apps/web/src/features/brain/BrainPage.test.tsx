@@ -14,7 +14,7 @@ import { MemoryRouter } from "react-router-dom";
 
 import BrainPage from "@/features/brain/BrainPage";
 import type { QueryAnswer } from "@/services/generated/api-types";
-import { renderWithProviders } from "@/test/render";
+import { renderWithProviders, assertNoForbiddenFieldInDom } from "@/test/render";
 import theme from "@/theme";
 
 const decidePolicy = vi.fn();
@@ -266,7 +266,7 @@ describe("BrainPage decline copy (#93)", () => {
   it("no-grounding does NOT say 'nothing connected' when a source is connected", async () => {
     answerQuestion.mockResolvedValueOnce(declinedAnswer(true));
     await askOnBrain();
-    const el = await screen.findByTestId("decline-no-grounding");
+    const el = await screen.findByTestId("answer-declined");
     expect(el).toHaveTextContent(/connected data/i);
     expect(el).not.toHaveTextContent(/nothing is connected/i);
     expect(el).not.toHaveTextContent(/anything connected/i);
@@ -275,7 +275,49 @@ describe("BrainPage decline copy (#93)", () => {
   it("no-grounding prompts to connect when NO source is connected", async () => {
     answerQuestion.mockResolvedValueOnce(declinedAnswer(false));
     await askOnBrain();
-    const el = await screen.findByTestId("decline-no-grounding");
+    const el = await screen.findByTestId("answer-declined");
     expect(el).toHaveTextContent(/connect a source/i);
+  });
+});
+
+// The grounded path (moved here from the retired AnswerView when /ask was folded
+// into Brain): a grounded answer renders its text, the freshness stamp, and a
+// citation with a working view-source link.
+describe("BrainPage grounded answer + citations", () => {
+  beforeEach(() => {
+    listPolicies.mockResolvedValue({ policies: [] });
+  });
+
+  function groundedAnswer(): QueryAnswer {
+    return {
+      answer: "We renew Acme in Q4; the owner confirmed the date last week.",
+      citations: [
+        { statement: "Acme renews in Q4.", breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://mail.example/t1" } },
+      ],
+      freshness: {
+        label: "as of last sync just now",
+        pending: false,
+        asOfClock: "2026-06-04T00:00:00.000Z",
+        perSource: [{ provider: "GMAIL", status: "READY", lastSyncedAt: "2026-06-04T00:00:00.000Z", actionRequired: false, stale: false }],
+      },
+      coverage: { earliestCovered: "2026-01-01T00:00:00.000Z", backfilling: false },
+      declined: false,
+      reason: null,
+    } as QueryAnswer;
+  }
+
+  it("renders the grounded answer, the freshness stamp, and a citation view-source link", async () => {
+    answerQuestion.mockResolvedValueOnce(groundedAnswer());
+    await askOnBrain();
+    const grounded = await screen.findByTestId("answer-grounded");
+    expect(grounded).toHaveTextContent(/renew Acme in Q4/);
+    expect(screen.getByTestId("freshness-stamp")).toHaveTextContent(/as of last sync/i);
+    // The citation renders a live view-source link (the breadcrumb has a permalink).
+    const cite = screen.getByTestId("brain-cite-0");
+    expect(cite).toHaveAttribute("href", "https://mail.example/t1");
+    // Privacy backstop (database.md section 2): the rendered answer surface carries
+    // only derived text + breadcrumb labels, never a raw address (this guard moved
+    // here from the retired AnswerView test).
+    assertNoForbiddenFieldInDom(document.body, { addresses: ["dana@acme.com"] });
   });
 });

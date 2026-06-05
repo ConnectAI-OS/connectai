@@ -47,12 +47,16 @@ test("capture authed surfaces with real data", async ({ page }) => {
   await page.waitForTimeout(800);
   await shoot(page, "feed");
 
-  // ask -> a grounded/declined answer (real ollama synthesis over seeded facts).
-  // Ask is reached by URL until it merges into Brain as a Query segment.
-  await page.goto("/ask");
-  await page.waitForURL(`${WEB_BASE}/ask`, { timeout: 10_000 }).catch(() => {});
-  await page.getByTestId("ask-input").fill("What do you know about the board prep?");
-  await page.getByTestId("ask-submit").click();
+  // brain -> the Query segment is now the canonical ask surface (/ask retired, D1).
+  await page.getByRole("link", { name: "Brain" }).click();
+  await page.waitForURL(`${WEB_BASE}/brain`, { timeout: 10_000 }).catch(() => {});
+  await page.waitForTimeout(800);
+  await shoot(page, "brain");
+
+  // ask on the Brain Query -> a grounded/declined answer (real ollama synthesis).
+  await page.getByTestId("brain-seg-query").click();
+  await page.getByTestId("brain-ask-input").fill("What do you know about the board prep?");
+  await page.getByTestId("brain-ask-submit").click();
   await page
     .getByTestId("answer-grounded")
     .or(page.getByTestId("answer-declined"))
@@ -60,13 +64,7 @@ test("capture authed surfaces with real data", async ({ page }) => {
     .waitFor({ state: "visible", timeout: 45_000 })
     .catch(() => {});
   await page.waitForTimeout(500);
-  await shoot(page, "ask-answer");
-
-  // brain
-  await page.getByRole("link", { name: "Brain" }).click();
-  await page.waitForURL(`${WEB_BASE}/brain`, { timeout: 10_000 }).catch(() => {});
-  await page.waitForTimeout(1000);
-  await shoot(page, "brain");
+  await shoot(page, "brain-query-answer");
 
   // connections
   await page.getByRole("link", { name: "Connections" }).click();

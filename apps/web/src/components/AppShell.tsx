@@ -5,10 +5,10 @@
  * main column (a topbar with the surface title + a "sensing" pulse over a
  * scrolling outlet).
  *
- * The nav is the handoff's three surfaces (Feed / Brain / Connections). Ask is
- * reached at /ask until it merges into Brain as a Query segment (Phase 3). The
- * topbar quick-ask box and the Brain Workbench overlay are retired here and
- * reconciled later.
+ * The nav is the handoff's three surfaces (Feed / Brain / Connections). Ask has
+ * been retired: the Query surface now lives inside Brain as a segment, and /ask
+ * redirects there. The topbar quick-ask box and the Brain Workbench overlay are
+ * retired too.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -36,7 +36,6 @@ const NAV: ReadonlyArray<NavItem> = [
 // Topbar title + mono subtitle per surface (handoff copy).
 const TITLES: Record<string, { h: string; s: string }> = {
   "/dashboard": { h: "Take-action feed", s: "what i noticed and what i'd do" },
-  "/ask": { h: "Ask", s: "query and reflection" },
   "/brain": { h: "Brain", s: "knowledge bank and query" },
   "/connections": { h: "Connections", s: "tool health" },
   "/billing": { h: "Billing", s: "subscription" },

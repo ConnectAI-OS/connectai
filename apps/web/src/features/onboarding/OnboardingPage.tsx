@@ -11,10 +11,12 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { Icon, type IconName } from "@/components/icons";
+import { useAuth } from "@/context/AuthContext";
 import { useAsync } from "@/hooks/useAsync";
 import { apiBaseUrl } from "@/services/api";
 import { listConnections } from "@/services/generated/api-client";
@@ -33,17 +35,55 @@ function authorizeUrl(slug: string): string {
 
 export default function OnboardingPage() {
   const navigate = useNavigate();
-  // Full-screen top-level route (no app shell). Auth is enforced by the API:
-  // listConnections 401s if unauthenticated, and the global handler routes to
-  // /login. We deliberately do NOT redirect on a transient unauthenticated
-  // status here (it would race a page reload while Firebase restores the
-  // session and bounce an authed user to /login then /dashboard).
-  const { data } = useAsync((signal) => listConnections({ signal }), []);
+  const { status } = useAuth();
+
+  // D3: flow trigger. This screen is shown POST-SIGNUP only (SignupPage navigates
+  // here after provisioning). We deliberately do NOT auto-redirect a returning,
+  // unconnected workspace here: a login always lands on /dashboard, and the
+  // owner reaches connect management via /connections. Forcing onboarding on
+  // every unconnected login would annoy returning users and add a redirect race.
+  //
+  // D3: hard-reload race hardening. A hard reload of /onboarding restores the
+  // Firebase session asynchronously (status starts "loading"). We GATE the
+  // listConnections fetch on an authenticated status so a token-less call cannot
+  // 401 and bounce the owner through /login -> /dashboard, losing this screen.
+  // Once auth settles unauthenticated, we route to /login explicitly.
+  useEffect(() => {
+    if (status === "unauthenticated") navigate("/login", { replace: true });
+  }, [status, navigate]);
+
+  const { data, error } = useAsync(
+    (signal) => (status === "authenticated" ? listConnections({ signal }) : Promise.resolve(null)),
+    [status],
+  );
   const statusByProvider = new Map((data?.connections ?? []).map((c) => [c.provider, c.status]));
   const isConnected = (p: Provider) => statusByProvider.get(p) === "READY";
 
+  // While the session restores (hard reload), hold a deterministic, capturable
+  // loading state instead of flashing the connect rows or racing a redirect. Gate
+  // on `!data && !error` (not `loading`): there is a one-render window on the
+  // loading -> authenticated transition where useAsync's loading is briefly false
+  // before the effect re-runs, which would flash the connect rows. Holding until
+  // data arrives closes that flash, and falling through on error still degrades to
+  // the (correct, all-unconnected) rows rather than hanging.
+  if (status === "loading" || (status === "authenticated" && !data && !error)) {
+    return (
+      <div className="onb" data-testid="onboarding-loading">
+        <div className="onb-card">
+          <div className="onb-brand">
+            <img src={connectaiMark} alt="" />
+            <span className="wm">
+              Connect<b>AI</b>
+            </span>
+          </div>
+          <p className="lead">Getting your workspace ready...</p>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="onb">
+    <div className="onb" data-testid="onboarding-screen">
       <div className="onb-card">
         <div className="onb-brand">
           <img src={connectaiMark} alt="" />
