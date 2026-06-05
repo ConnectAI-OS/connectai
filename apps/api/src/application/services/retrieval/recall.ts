@@ -25,6 +25,7 @@ import {
 } from "./hybrid-search.js";
 import { actrRerank, loadActrMeta, recordChunkAccess } from "./actr-rerank.js";
 import { spreadingActivation } from "./spreading-activation.js";
+import { reinforceEdges, traversedEdgeIds } from "./edge-reinforce.js";
 
 const defaultQueryEmbedderUnset = undefined;
 
@@ -33,6 +34,8 @@ export interface RecallOptions {
   readonly disableSpreading?: boolean;
   /** Disable the ACT-R access write-back (e.g. a read-only probe). */
   readonly disableWriteBack?: boolean;
+  /** Disable the S4 EntityEdge reinforce write-back (e.g. a read-only probe). */
+  readonly disableReinforce?: boolean;
 }
 
 /**
@@ -121,6 +124,30 @@ export async function recall(
       episodeId: l.episodeId,
       sim: 0,
     }));
+
+  // S4 EDGE REINFORCE (the graph self-tunes). The supplements above were pulled in
+  // by spreading activation; the entity-bridge (bridge-2) edges that bridged a seed
+  // episode to a surfaced linked episode are exactly the links this recall TRAVERSED.
+  // Reinforce them: bump weight (bounded) + stamp lastReinforcedAt, so the next
+  // spreading activation reads a stronger conductance on the links the loop uses
+  // (Hebbian: edges that fire together wire together). Hooked here, AFTER the result
+  // is assembled, so it never gates the returned passages.
+  //
+  // FIRE-AND-FORGET (S4 perf, mirrors the S3 accessCount write-back at recordChunkAccess
+  // above): the reinforce is a SOFT learning signal, so we do NOT await it on the read
+  // path (awaiting would add a discover + write round-trip to recall p50). The whole
+  // void chain attaches a .catch() so a floating-promise rejection can never crash the
+  // process or trip the no-floating-promise lint. Eventual is fine.
+  if (!opts.disableReinforce && supplements.length > 0) {
+    const linkedEpisodeIds = Array.from(new Set(supplements.map((s) => s.episodeId)));
+    void traversedEdgeIds(client, workspaceId, seedEpisodeIds, linkedEpisodeIds)
+      .then((edgeIds) =>
+        edgeIds.length > 0 ? reinforceEdges(client, workspaceId, edgeIds, now) : 0,
+      )
+      .catch(() => {
+        /* soft signal: a reinforce failure must never affect the read */
+      });
+  }
 
   return [...direct, ...supplements];
 }
