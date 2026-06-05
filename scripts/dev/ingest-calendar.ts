@@ -51,7 +51,12 @@ async function main(): Promise<void> {
   const { readSecret } = await import("@connectai/vault");
   const { buildServerConnectors, createCalendarTransport, refreshGoogleAccessToken } =
     await import("@connectai/connections");
-  const { dispatchLLMCall, embed: inferenceEmbed } = await import("@connectai/inference");
+  const {
+    dispatchLLMCall,
+    embed: inferenceEmbed,
+    embedRaw: inferenceEmbedRaw,
+    governedRawEnabled,
+  } = await import("@connectai/inference");
   const { buildBrainSinks } = await import(
     "../../apps/api/src/application/services/ingest/brain-sinks.js"
   );
@@ -175,6 +180,14 @@ async function main(): Promise<void> {
       records: read.data.records,
       dispatch: (input) => dispatchLLMCall(input),
       embed: (input) => inferenceEmbed({ workspaceId: input.workspaceId, texts: input.texts }),
+      // GOVERNED-RAW: thread the raw embedder so Calendar rawChunks land as durable Chunk.rawText
+      // (default-on flag). Without this the dev ingest would be derived-only and not raw-queryable.
+      ...(governedRawEnabled()
+        ? {
+            embedRaw: (input) =>
+              inferenceEmbedRaw({ workspaceId: input.workspaceId, texts: input.texts }),
+          }
+        : {}),
       sinks,
       onWarn: (m) => console.warn(`[ingest-calendar] WARN ${m}`),
     }),

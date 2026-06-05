@@ -23,6 +23,7 @@ import {
   buildSyncStateRepo,
   liveDispatch,
   liveEmbed,
+  liveEmbedRawIfEnabled,
   buildLiveSyncEffects,
 } from "../../apps/loop-svc/src/sync/live.js";
 import type { SyncPhase } from "../../apps/loop-svc/src/sync/phases.js";
@@ -43,10 +44,12 @@ async function syncOne(
     console.error(`[sync-tick] effects ${connectionId}: ${built.error.code}: ${built.error.message}`);
     return;
   }
+  const embedRaw = liveEmbedRawIfEnabled();
   const effects: SyncConnectionEffects = {
     read: built.data.read,
     dispatch: liveDispatch,
     embed: liveEmbed,
+    ...(embedRaw ? { embedRaw } : {}),
     sinks: built.data.sinks,
     repo: buildSyncStateRepo(prisma),
     onWarn: (m) => console.warn(`[sync-tick] WARN ${m}`),
