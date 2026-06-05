@@ -366,28 +366,38 @@ describe("M5b read routes (integration)", () => {
     expect(res.payload).not.toContain(RAW_ADDRESS);
   });
 
-  it("GET /connections returns episodeCount summed across the provider's connections (B2)", async () => {
-    // Seed 3 episode units on the gmail brain Connection (a count of synthesized
-    // units, never raw content). episodeCount must fold them into the per-provider
-    // total for GMAIL, and stay 0 for a provider with no episodes.
-    for (const externalId of ["ep-a", "ep-b", "ep-c"]) {
-      await prisma.episode.create({
-        data: {
-          workspaceId,
-          connectionId: brainConnId,
-          provider: "GMAIL",
-          externalId,
-          kind: "EMAIL_THREAD",
-          occurredAt: new Date("2026-05-30T00:00:00.000Z"),
-          breadcrumb: { provider: "gmail", externalId, permalink: `https://mail.example/${externalId}` },
-        },
-      });
-    }
+  it("GET /connections SUMS episodeCount across multiple connections of one provider (B2)", async () => {
+    // Two gmail brain Connections (same connectorType), 3 episodes on the first and
+    // 2 on a second, prove the per-provider fold ACCUMULATES (5) rather than picking
+    // a single connection. A count of synthesized units, never raw content.
+    const gmailCt = await prisma.connectorType.findFirstOrThrow({ where: { key: "gmail" } });
+    const secondGmailConn = await prisma.connection.create({
+      data: { workspaceId, connectorTypeId: gmailCt.id, status: "READY", config: {} },
+    });
+    const seedEpisodes = async (connectionId: string, ids: string[]) => {
+      for (const externalId of ids) {
+        await prisma.episode.create({
+          data: {
+            workspaceId,
+            connectionId,
+            provider: "GMAIL",
+            externalId,
+            kind: "EMAIL_THREAD",
+            occurredAt: new Date("2026-05-30T00:00:00.000Z"),
+            breadcrumb: { provider: "gmail", externalId, permalink: `https://mail.example/${externalId}` },
+          },
+        });
+      }
+    };
+    await seedEpisodes(brainConnId, ["ep-a", "ep-b", "ep-c"]);
+    await seedEpisodes(secondGmailConn.id, ["ep-d", "ep-e"]);
+
     const res = await authed("GET", "/connections");
     expect(res.statusCode).toBe(200);
     const conns = res.json().data.connections as Array<Record<string, unknown>>;
     const gmail = conns.find((c) => c["provider"] === "GMAIL")!;
-    expect(gmail["episodeCount"]).toBe(3);
+    // 3 + 2 across the two gmail connections: the fold sums, it does not pick one.
+    expect(gmail["episodeCount"]).toBe(5);
     // A provider with no brain connection / no episodes folds to 0.
     const calendar = conns.find((c) => c["provider"] === "GOOGLE_CALENDAR");
     if (calendar) expect(calendar["episodeCount"]).toBe(0);
