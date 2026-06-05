@@ -51,6 +51,24 @@ export type { SlackTransportOptions } from "./slack/transport.js";
 export { buildSlackConnector } from "./slack/server.js";
 export type { BuildSlackConnectorResult } from "./slack/server.js";
 
+export {
+  CalendlyConnector,
+  CALENDLY_CONNECTOR_SCOPES,
+} from "./calendly-connector.js";
+export type {
+  CalendlyConnectorDeps,
+  CalendlyClient,
+  CalendlyScheduledEvent,
+  CalendlyInvitee,
+  CalendlySynthesize,
+} from "./calendly-connector.js";
+
+export { createCalendlyTransport } from "./calendly/transport.js";
+export type { CalendlyTransportOptions } from "./calendly/transport.js";
+
+export { buildCalendlyConnector } from "./calendly/server.js";
+export type { BuildCalendlyConnectorResult } from "./calendly/server.js";
+
 export { NotionConnector } from "./notion-connector.js";
 export type {
   NotionConnectorDeps,

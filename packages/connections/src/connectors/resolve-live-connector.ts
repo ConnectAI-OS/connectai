@@ -17,8 +17,10 @@ import { buildServerConnectors } from "./server-connectors.js";
 import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
+import { buildCalendlyConnector } from "./calendly/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
+import type { CalendlySynthesize } from "./calendly-connector.js";
 
 // raw -> derived text synthesizer shared by the connector-platform connectors (Granola / Slack /
 // Notion). Assignable to each connector's `{ text } => string | Promise<string>` Synthesize type.
@@ -27,6 +29,7 @@ export type TextSynthesize = (input: { text: string }) => Promise<string>;
 export type LiveConnectorSynthesizers = {
   gmailSynthesize?: GmailSynthesize;
   calendarSynthesize?: CalendarSynthesize;
+  calendlySynthesize?: CalendlySynthesize;
   textSynthesize?: TextSynthesize;
 };
 
@@ -91,6 +94,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "notion", readKind: "document", connector: built.data.notion });
+    }
+    case "CALENDLY": {
+      const built = await buildCalendlyConnector({
+        ...base,
+        ...(synth.calendlySynthesize ? { synthesize: synth.calendlySynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "calendly", readKind: "calendar.event", connector: built.data.calendly });
     }
     default:
       return err({
