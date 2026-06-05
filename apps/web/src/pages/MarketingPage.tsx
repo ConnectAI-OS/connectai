@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -8,19 +8,56 @@ import { readStoredMode } from "@/context/ThemeModeContext";
 
 gsap.registerPlugin(useGSAP);
 
-const recentQueries = [
-  ["What changed this week?", "Today"],
-  ["Where are we blocked?", "Yesterday"],
-  ["Draft investor follow-up", "Mon"],
+type MockConversation = {
+  id: string;
+  title: string;
+  stamp: string;
+  question: string;
+  preview: string;
+  answer: string;
+  sources: string[];
+  action: string;
+};
+
+const mockConversations: MockConversation[] = [
+  {
+    id: "weekly-change",
+    title: "Weekly change review",
+    stamp: "Today",
+    question: "What changed this week?",
+    preview: "Pipeline moved, one renewal is at risk, and Slack needs attention.",
+    answer:
+      "Three things changed at Northwind Studio: Acme moved from proposal to legal review, Brightline asked for renewal terms two weeks early, and the Slack connector has not synced since Tuesday. The highest leverage move is a founder-written renewal note to Brightline today.",
+    sources: ["Gmail", "Calendar", "Ledger"],
+    action: "Draft Brightline renewal reply",
+  },
+  {
+    id: "blocked-work",
+    title: "Blocked work",
+    stamp: "Yesterday",
+    question: "Where are we blocked?",
+    preview: "Two deals are waiting on the same pricing approval.",
+    answer:
+      "The main block is pricing approval. Acme and Harbor both asked for annual terms above the current discount threshold, and both threads are waiting on you. ConnectAI would group these as one approval decision before drafting either reply.",
+    sources: ["Gmail", "Brain", "Policy"],
+    action: "Review annual discount threshold",
+  },
+  {
+    id: "investor-follow-up",
+    title: "Investor follow-up",
+    stamp: "Mon",
+    question: "Draft investor follow-up",
+    preview: "Dana has the latest metric, but not the calendar slot.",
+    answer:
+      "Dana from Sequoia has the May growth metric, but the thread does not include a next meeting option. Friday at 11:30 AM is still open. A concise follow-up should reference the 18 percent qualified-pipeline lift and offer that time.",
+    sources: ["Gmail", "Calendar", "Brain"],
+    action: "Prepare follow-up in founder voice",
+  },
 ];
 
 const connectedTools = ["Gmail", "Calendar", "Slack", "Granola", "Notion", "HubSpot"];
 
-const suggestions = [
-  "What changed this week?",
-  "Which leads need a reply?",
-  "What should I approve next?",
-];
+const suggestions = mockConversations.map((conversation) => conversation.question);
 
 function ArrowIcon() {
   return (
@@ -41,54 +78,154 @@ function BrainIcon() {
   );
 }
 
+function ClockIcon() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </svg>
+  );
+}
+
+function XIcon() {
+  return (
+    <svg aria-hidden="true" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path d="M18 6 6 18" />
+      <path d="m6 6 12 12" />
+    </svg>
+  );
+}
+
 function QueryPreview() {
+  const [activeId, setActiveId] = useState(mockConversations[0].id);
+  const [railOpen, setRailOpen] = useState(false);
+  const activeConversation = useMemo(
+    () => mockConversations.find((conversation) => conversation.id === activeId) ?? mockConversations[0],
+    [activeId],
+  );
+
+  const selectConversation = (id: string) => {
+    setActiveId(id);
+    setRailOpen(false);
+  };
+
   return (
     <section className="query-preview" aria-label="ConnectAI query preview">
-      <aside className="query-preview-rail" aria-label="Recent queries">
-        <button className="query-new-button" type="button">
-          + New query
-        </button>
-        <span>Recent</span>
-        <div className="query-recent-list">
-          {recentQueries.map(([title, time], index) => (
-            <button
-              className={`query-recent-item${index === 0 ? " is-active" : ""}`}
-              key={title}
-              type="button"
-            >
-              <BrainIcon />
-              <span>
-                <strong>{title}</strong>
-                <small>{time}</small>
-              </span>
-            </button>
-          ))}
-        </div>
-      </aside>
-
       <div className="query-preview-main">
-        <div className="query-preview-title">
-          <span>Query and reflection</span>
-          <h2>
-            Ask your company <em>anything.</em>
-          </h2>
+        <div className="query-preview-top">
+          <div className="query-preview-title">
+            <span>Query and reflection</span>
+            <h2>
+              Ask your company <em>anything.</em>
+            </h2>
+          </div>
+          <button
+            className="query-history-button"
+            type="button"
+            aria-expanded={railOpen}
+            aria-controls="marketing-past-chat-rail"
+            onClick={() => setRailOpen((open) => !open)}
+          >
+            <ClockIcon />
+            Past chats
+          </button>
         </div>
 
-        <form className="query-composer" aria-label="Example company query">
-          <input aria-label="Ask your company anything" placeholder="What changed this week?" />
+        <form
+          className="query-composer"
+          aria-label="Example company query"
+          onSubmit={(event) => {
+            event.preventDefault();
+            selectConversation("weekly-change");
+          }}
+        >
+          <input
+            aria-label="Ask your company anything"
+            value={activeConversation.question}
+            readOnly
+          />
           <button type="button" aria-label="Ask ConnectAI">
             <ArrowIcon />
           </button>
         </form>
 
         <div className="query-suggestions" aria-label="Example questions">
-          {suggestions.map((suggestion) => (
-            <button key={suggestion} type="button">
+          {suggestions.map((suggestion) => {
+            const conversation = mockConversations.find((item) => item.question === suggestion) ?? mockConversations[0];
+            return (
+            <button
+              className={conversation.id === activeConversation.id ? "is-active" : ""}
+              key={suggestion}
+              type="button"
+              onClick={() => selectConversation(conversation.id)}
+            >
               {suggestion}
+            </button>
+            );
+          })}
+        </div>
+
+        <div className="query-preview-thread" aria-live="polite">
+          <div className="query-user-turn">{activeConversation.question}</div>
+          <article className="query-answer-card">
+            <div className="query-answer-byline">
+              <BrainIcon />
+              <span>ConnectAI</span>
+            </div>
+            <p>{activeConversation.answer}</p>
+            <div className="query-source-row" aria-label="Sources">
+              {activeConversation.sources.map((source) => (
+                <span key={source}>{source}</span>
+              ))}
+            </div>
+            <div className="query-proposed-action">
+              <span>Proposed action</span>
+              <strong>{activeConversation.action}</strong>
+            </div>
+          </article>
+        </div>
+      </div>
+
+      {railOpen ? (
+        <button
+          className="query-past-scrim"
+          type="button"
+          aria-label="Close past chats"
+          onClick={() => setRailOpen(false)}
+        />
+      ) : null}
+      <aside
+        className={`query-past-rail${railOpen ? " open" : ""}`}
+        id="marketing-past-chat-rail"
+        aria-hidden={!railOpen}
+      >
+        <div className="query-past-rail-head">
+          <div>
+            <strong>Past chats</strong>
+            <span>{mockConversations.length} saved queries</span>
+          </div>
+          <button type="button" onClick={() => setRailOpen(false)} aria-label="Close past chats">
+            <XIcon />
+          </button>
+        </div>
+        <div className="query-past-list">
+          {mockConversations.map((conversation) => (
+            <button
+              className={conversation.id === activeConversation.id ? "active" : ""}
+              key={conversation.id}
+              type="button"
+              onClick={() => selectConversation(conversation.id)}
+            >
+              <span>
+                <ClockIcon />
+                {conversation.stamp}
+              </span>
+              <strong>{conversation.title}</strong>
+              <small>{conversation.preview}</small>
             </button>
           ))}
         </div>
-      </div>
+      </aside>
     </section>
   );
 }
@@ -127,7 +264,6 @@ export default function MarketingPage() {
         { y: 24, opacity: 0.82, scale: 0.96 },
         { y: 0, opacity: 1, scale: 1, duration: 0.9, ease: "power3.out" },
       );
-
     },
     { scope: pageRef },
   );
