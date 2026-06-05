@@ -209,6 +209,12 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
 
   // 8b. EpisodeParticipant (Task 4): opaque per-person handle + role-tag + provider. NO name/address
   //     may appear in participantHandle / rawRoleTag / provider (database rules section 2/3).
+  //     NOTE: EpisodeParticipant.label is the permitted display-label carve-out (database.md
+  //     section 3, founder decision 2026-06-04): it legitimately holds a name/email, so it is
+  //     intentionally NOT scanned here. EpisodeParticipant.personKey is part of the same carve-out
+  //     (a DERIVED grouping token that may hold a normalized display name, "name:<normalized>"), so
+  //     it is also intentionally NOT scanned. isBulk is a derived boolean. Only handle/rawRoleTag/
+  //     provider must stay PII-free.
   const participants = await prisma.episodeParticipant.findMany({
     where: { workspaceId },
     select: { id: true, participantHandle: true, rawRoleTag: true, provider: true },

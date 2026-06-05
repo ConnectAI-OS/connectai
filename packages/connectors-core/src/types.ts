@@ -43,6 +43,30 @@ export interface ParticipantRef {
   role: ParticipantRole;
   /** True when this participant is the workspace owner's own connected identity. */
   isOwnerSide: boolean;
+  /**
+   * Optional per-person DISPLAY LABEL (the participant display-label carve-out, database rules
+   * section 3, founder decision 2026-06-04). A derived display name or email address for this
+   * person, extracted from the same raw participant header the connector already consumes, so
+   * person-centric answers ("who emails me most") can render a name instead of an opaque handle.
+   * Scope is strict: a display label only (a name and/or email), NEVER a raw body / subject /
+   * snippet / per-message id (those stay forbidden, section 2). Omitted when the raw header is blank.
+   */
+  label?: string;
+  /**
+   * Optional per-person MERGE KEY (the person-merge of IDENTITY_LABELS_FOLLOWUP.md Phase 2). A
+   * DENORMALIZED grouping key so the ranking can GROUP BY a single column on the edge (the compiler
+   * cannot group by a join column). Derived from the same raw identifier + label the connector
+   * already consumes (privacy.deriveMergeKey): address-anchored, bulk-excluded, conservative. Two
+   * addresses sharing one clean display name share a personKey ("name:<normalized>"); otherwise the
+   * key is the email-stable opaque handle ("handle:<handle>"). NEVER a raw body / subject.
+   */
+  personKey?: string;
+  /**
+   * Optional bulk/role/no-reply flag (set alongside personKey by deriveMergeKey). True for an
+   * automated sender (noreply, notifications, support, mailing list); such senders NEVER merge and
+   * are excluded from the human "who emails me most" ranking. Derived boolean, non-PII.
+   */
+  isBulk?: boolean;
   /** Optional opaque connector-native role label (e.g. "cc", "reviewer"). Derived, non-PII. */
   rawRoleTag?: string;
 }

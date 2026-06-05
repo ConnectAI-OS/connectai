@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { buildParticipantRefs } from "../connector-helpers.js";
+import {
+  buildParticipantRefs,
+  buildCalendarParticipantRefs,
+} from "../connector-helpers.js";
 import { hashParticipant } from "../privacy.js";
 
 // Raw identities that MUST NOT survive onto a ParticipantRef (only opaque handles + role do).
@@ -41,14 +44,20 @@ describe("buildParticipantRefs", () => {
     expect(to.role).toBe("RECIPIENT");
     expect(to.isOwnerSide).toBe(false);
 
-    // Every handle is a 64-char hex digest and none leaks the raw identity.
-    const serialized = JSON.stringify(refs);
+    // Every handle is a 64-char hex digest and none leaks the raw identity. Under the display-label
+    // carve-out (database rules section 3) a bare-email identifier may appear as the ref.label (the
+    // email IS the label here), but it must NEVER leak into the opaque handle.
     for (const ref of refs) {
       expect(ref.handle).toMatch(/^[a-f0-9]{64}$/);
+      expect(ref.handle).not.toContain("jane");
+      expect(ref.handle).not.toContain("bob");
+      expect(ref.handle).not.toContain("me@");
     }
-    expect(serialized).not.toContain("jane");
-    expect(serialized).not.toContain("bob");
-    expect(serialized).not.toContain("me@");
+    // The only place a raw identity may surface is the carve-out label; assert each ref's label is
+    // exactly its own email (these sources are bare emails), never a body/subject.
+    expect(refs.find((r) => r.handle === hashParticipant(JANE)!)!.label).toBe(JANE);
+    expect(refs.find((r) => r.handle === hashParticipant(BOB)!)!.label).toBe(BOB);
+    expect(refs.find((r) => r.isOwnerSide)!.label).toBe(OWNER);
   });
 
   it("keeps the highest-precedence role per handle when precedence and message-order diverge", () => {
@@ -144,5 +153,157 @@ describe("buildParticipantRefs", () => {
     const refs = buildParticipantRefs(messages, undefined);
     expect(refs).toHaveLength(1);
     expect(refs[0]!.role).toBe("RECIPIENT");
+  });
+
+  // The participant display-label carve-out (database rules section 3): the builder attaches a
+  // derived display label per person, extracted from the same raw header it already consumes.
+  it("attaches the display-name label for 'Name <email>' and the email for a bare address", () => {
+    const messages: MsgLike[] = [
+      { transientFrom: "Jane Doe <jane@acme.com>", transientTo: [BOB], transientCc: [] },
+    ];
+    const refs = buildParticipantRefs(messages, undefined);
+
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.label).toBe("Jane Doe");
+
+    // The bare-email To carries the email as its label (the email IS the label).
+    const bob = refs.find((r) => r.handle === hashParticipant(BOB)!)!;
+    expect(bob.label).toBe(BOB);
+  });
+
+  it("prefers a NAME label over a bare-email label when a person appears both ways in a thread", () => {
+    // Jane is seen first as a bare email (To), then later with her name (From). The deduped ref must
+    // keep the NAME label, not let the earlier bare-email occurrence (or a later one) win.
+    const nameFirst: MsgLike[] = [
+      { transientFrom: "Jane Doe <jane@acme.com>", transientTo: [], transientCc: [] },
+      { transientFrom: BOB, transientTo: [JANE], transientCc: [] },
+    ];
+    const a = buildParticipantRefs(nameFirst, undefined);
+    expect(a.find((r) => r.handle === hashParticipant(JANE)!)!.label).toBe("Jane Doe");
+
+    // Same thread, other order: bare-email occurrence first, name later. Still prefer the name.
+    const emailFirst: MsgLike[] = [
+      { transientFrom: BOB, transientTo: [JANE], transientCc: [] },
+      { transientFrom: "Jane Doe <jane@acme.com>", transientTo: [], transientCc: [] },
+    ];
+    const b = buildParticipantRefs(emailFirst, undefined);
+    expect(b.find((r) => r.handle === hashParticipant(JANE)!)!.label).toBe("Jane Doe");
+  });
+
+  it("carries the DENORMALIZED person-merge key + bulk flag on each ref (Phase 2)", () => {
+    // A named sender gets a "name:<norm>" merge key; a bare-email sender keys on "handle:<handle>";
+    // both non-bulk. The merge key follows the kept name when a person appears both ways.
+    const messages: MsgLike[] = [
+      { transientFrom: "Jane Doe <jane@acme.com>", transientTo: [BOB], transientCc: [] },
+    ];
+    const refs = buildParticipantRefs(messages, undefined);
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.personKey).toBe("name:jane doe");
+    expect(jane.isBulk).toBe(false);
+    const bob = refs.find((r) => r.handle === hashParticipant(BOB)!)!;
+    expect(bob.personKey).toBe(`handle:${hashParticipant(BOB)}`);
+    expect(bob.isBulk).toBe(false);
+  });
+
+  it("flags a no-reply / notifications sender as isBulk (never a merge target)", () => {
+    const messages: MsgLike[] = [
+      { transientFrom: "GitHub <notifications@github.com>", transientTo: [BOB], transientCc: [] },
+    ];
+    const refs = buildParticipantRefs(messages, undefined);
+    const gh = refs.find(
+      (r) => r.handle === hashParticipant("notifications@github.com")!,
+    )!;
+    expect(gh.isBulk).toBe(true);
+    // Its merge key is its OWN opaque handle, NOT a shared "name:github" bucket.
+    expect(gh.personKey).toBe(hashParticipant("notifications@github.com"));
+  });
+});
+
+describe("buildCalendarParticipantRefs", () => {
+  it("maps organizer -> ORIGINATOR and each attendee -> PARTICIPANT with owner-side flag", () => {
+    const refs = buildCalendarParticipantRefs(OWNER, [JANE, BOB], OWNER);
+    expect(refs).toHaveLength(3);
+
+    const owner = refs.find((r) => r.role === "ORIGINATOR")!;
+    expect(owner.role).toBe("ORIGINATOR");
+    expect(owner.isOwnerSide).toBe(true);
+
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.role).toBe("PARTICIPANT");
+    expect(jane.isOwnerSide).toBe(false);
+
+    const bob = refs.find((r) => r.handle === hashParticipant(BOB)!)!;
+    expect(bob.role).toBe("PARTICIPANT");
+    expect(bob.isOwnerSide).toBe(false);
+
+    // Every handle is a 64-char hex digest and none leaks the raw identity into the opaque handle.
+    // The bare-email identifier may surface ONLY as the carve-out label (database rules section 3).
+    for (const ref of refs) {
+      expect(ref.handle).toMatch(/^[a-f0-9]{64}$/);
+      expect(ref.handle).not.toContain("jane");
+      expect(ref.handle).not.toContain("bob");
+      expect(ref.handle).not.toContain("owner@");
+    }
+    expect(refs.find((r) => r.handle === hashParticipant(JANE)!)!.label).toBe(JANE);
+    expect(refs.find((r) => r.handle === hashParticipant(BOB)!)!.label).toBe(BOB);
+  });
+
+  it("dedupes an attendee who is also the organizer, keeping ORIGINATOR", () => {
+    // OWNER is BOTH the organizer AND listed as an attendee. The higher-precedence
+    // ORIGINATOR role must win, and the person must appear exactly once.
+    const refs = buildCalendarParticipantRefs(OWNER, [OWNER, JANE], OWNER);
+    const ownerHandle = hashParticipant(OWNER)!;
+    const ownerRefs = refs.filter((r) => r.handle === ownerHandle);
+    expect(ownerRefs).toHaveLength(1);
+    expect(ownerRefs[0]!.role).toBe("ORIGINATOR");
+    expect(ownerRefs[0]!.isOwnerSide).toBe(true);
+    // jane is still a PARTICIPANT.
+    expect(refs.find((r) => r.handle === hashParticipant(JANE)!)!.role).toBe(
+      "PARTICIPANT",
+    );
+  });
+
+  it("sets isOwnerSide false for everyone when ownerIdentity is undefined", () => {
+    const refs = buildCalendarParticipantRefs(OWNER, [JANE, BOB], undefined);
+    expect(refs.every((r) => r.isOwnerSide === false)).toBe(true);
+  });
+
+  it("skips a null organizer and blank attendees, and produces deterministic sorted order", () => {
+    const refs = buildCalendarParticipantRefs(null, [JANE, "", "   ", BOB]);
+    expect(refs).toHaveLength(2);
+    expect(refs.every((r) => r.role === "PARTICIPANT")).toBe(true);
+    const handles = refs.map((r) => r.handle);
+    expect([...handles].sort()).toEqual(handles);
+  });
+
+  // The participant display-label carve-out (database rules section 3): the calendar de-collapse
+  // now carries BOTH the email (the handle input) AND the displayName (the label) per person, so a
+  // calendar source object { identifier, label } yields a labelled ParticipantRef.
+  it("attaches the organizer + attendee displayName as the label (no longer dropped)", () => {
+    const refs = buildCalendarParticipantRefs(
+      { identifier: OWNER, label: "Owner Person" },
+      [
+        { identifier: JANE, label: "Jane Doe" },
+        { identifier: BOB, label: BOB },
+      ],
+      OWNER,
+    );
+
+    const owner = refs.find((r) => r.handle === hashParticipant(OWNER)!)!;
+    expect(owner.role).toBe("ORIGINATOR");
+    expect(owner.label).toBe("Owner Person");
+
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.label).toBe("Jane Doe");
+
+    // A bare-email attendee (no displayName) carries the email as the label.
+    const bob = refs.find((r) => r.handle === hashParticipant(BOB)!)!;
+    expect(bob.label).toBe(BOB);
+  });
+
+  it("still accepts bare-string sources (backwards-compatible) and labels them by the email", () => {
+    const refs = buildCalendarParticipantRefs(OWNER, [JANE], undefined);
+    expect(refs.find((r) => r.handle === hashParticipant(OWNER)!)!.label).toBe(OWNER);
+    expect(refs.find((r) => r.handle === hashParticipant(JANE)!)!.label).toBe(JANE);
   });
 });

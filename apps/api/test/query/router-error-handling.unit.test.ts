@@ -40,10 +40,10 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   getQueryPrisma: () => ({}),
 }));
 
-const { routeAndAnswer } = await import(
-  "../../src/application/services/query/router.js"
-);
+const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =
+  await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 
 const CTX = {
   requestId: "req_m8",
@@ -167,5 +167,125 @@ describe("query router error handling (M8-1)", () => {
     expect(r.citations.length).toBeGreaterThanOrEqual(1);
     expect(r.citations[0]?.statement).toContain("2FA");
     expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
+  });
+});
+
+// The classifier prompt must TEACH the structured_query arg schema and inject the
+// server date. A live-Ollama probe found that without this a real model routes to
+// structured_query but emits off-schema args (source "emails", op "operator") that
+// fail validation and DECLINE. These deterministic assertions lock the fix shape.
+describe("classifier prompt: structured_query arg schema + injected date", () => {
+  it("teaches the structured_query arg schema and injects today's date into the classifier call", async () => {
+    let capturedSystem = "";
+    let capturedUser = "";
+    const deps: RouterDeps = {
+      dispatchLLM: async (input) => {
+        if (input.system.includes("query ROUTER")) {
+          capturedSystem = input.system;
+          capturedUser = input.messages.map((m) => m.content).join("\n");
+          return {
+            ok: true,
+            data: {
+              finalText: JSON.stringify({ intent: "trivial", steps: [{ tool: "semantic_search", args: {} }] }),
+              finishReason: "end_turn",
+              contractOk: true,
+              contractRetries: 0,
+            },
+          };
+        }
+        return {
+          ok: true,
+          data: { finalText: "INSUFFICIENT_EVIDENCE", finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+        };
+      },
+    };
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [] } });
+
+    await routeAndAnswer(CTX, "how many emails did I receive this year", deps);
+
+    // The arg schema is taught (source enum + the email->episodes mapping + the worked example),
+    // so a real model emits valid args instead of guessing "emails"/"operator".
+    expect(capturedSystem).toMatch(/structured_query ARGS MUST/i);
+    expect(capturedSystem).toContain("source=episodes");
+    expect(capturedSystem).toContain('"tool":"structured_query"');
+    // The server clock is injected so the model can resolve "this year" into a timeRange.
+    expect(capturedUser).toContain("Today's date is 2026-06-02");
+  });
+});
+
+// Live-Ollama probes against the seeded dev stack surfaced three classifier/compose
+// failure modes a hermetic regex test misses. These assertions are intentionally
+// WORDING-COUPLED smoke checks: they pin the exact prompt fragments that encode each
+// fix, so an edit that drops the guidance fails CI. They cannot confirm a live model
+// still routes correctly (only the live probe can); they are the cheap regression net
+// for the prompt SHAPE. Reword the prompt -> update these on purpose.
+describe("classifier prompt: live-model failure-mode guards", () => {
+  it("ranks by personKey (person-merge), NOT participantHandle or participantEntityId", () => {
+    // Phase 2 person-merge: the who-most ranking groups by personKey (the DENORMALIZED merge key that
+    // collapses a person's addresses into one row), NOT participantHandle (which splits a person
+    // across addresses) and NOT participantEntityId (usually null pre-resolution). It also FILTERS
+    // isBulk=false so the ranking is human contacts, not no-reply / notification senders.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    expect(sys).toContain("groupBy:['personKey']");
+    expect(sys).not.toContain("groupBy:['participantHandle']");
+    expect(sys).not.toContain("groupBy:['participantEntityId']");
+    expect(sys).toMatch(/NOT participantHandle/i);
+    expect(sys).toContain("{field:'isBulk',op:'eq',value:false}");
+  });
+
+  it("forbids a role/direction filter on source=episodes ('received' must not become role=RECIPIENT)", () => {
+    // A live model read "received" as {role:'RECIPIENT'} on episodes, which has no role
+    // column, so the compiler rejected it and the count declined. The prompt forbids it.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    expect(sys).toMatch(/episodes has NO role column/i);
+    expect(sys).toMatch(/received/i);
+  });
+
+  it("compose prompt treats a precomputed count/ranking as a sufficient answer", () => {
+    // Without this, qwen3.5 abstained (INSUFFICIENT_EVIDENCE) on '[sq_agg] ... count: 12'
+    // because the cryptic line did not read as 'the answer'.
+    const sys = __COMPOSE_SYSTEM_FOR_TESTS;
+    expect(sys).toContain("sq_agg");
+    expect(sys).toMatch(/precomputed count, aggregate, or ranking/i);
+    expect(sys).toMatch(/Treat such a line as sufficient/i);
+  });
+});
+
+// The classifier prompt hand-lists the source enum and the per-source allowed fields,
+// which RESTATE the compiler's COLUMNS allowlist. Without a guard the two drift silently:
+// add/rename a queryable column in COLUMNS and the prompt keeps teaching the stale field
+// set with no compile error and no test failure. This test fails CI on drift, so the
+// prompt and the compiler stay in sync (the maintainability fix for the duplication).
+describe("classifier prompt stays in sync with the compiler COLUMNS allowlist", () => {
+  it("every source named in the prompt's source enum is a real compiler source", () => {
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    const m = /source is ONE of:\s*([^.]+)\./.exec(sys);
+    expect(m).not.toBeNull();
+    const named = m![1].split(",").map((s) => s.trim());
+    const real = new Set(Object.keys(COLUMNS));
+    for (const src of named) {
+      expect(real.has(src), `prompt names source "${src}" not in COLUMNS`).toBe(true);
+    }
+    // And the prompt enumerates ALL sources (no source silently undocumented).
+    expect(named.sort()).toEqual([...real].sort());
+  });
+
+  it("every (source: field) the prompt teaches exists in COLUMNS[source]", () => {
+    // Parse "Allowed fields per source: episodes(provider,kind,...); participants(...); ..."
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    const block = /Allowed fields per source:\s*(.+?)\.\s/.exec(sys);
+    expect(block).not.toBeNull();
+    const groups = block![1].matchAll(/(\w+)\(([^)]*)\)/g);
+    let checked = 0;
+    for (const g of groups) {
+      const source = g[1] as keyof typeof COLUMNS;
+      expect(COLUMNS[source], `prompt teaches unknown source "${source}"`).toBeDefined();
+      const allowed = new Set(COLUMNS[source]);
+      for (const field of g[2].split(",").map((s) => s.trim()).filter(Boolean)) {
+        expect(allowed.has(field), `prompt teaches ${source}.${field} not in COLUMNS`).toBe(true);
+        checked++;
+      }
+    }
+    expect(checked).toBeGreaterThan(0);
   });
 });

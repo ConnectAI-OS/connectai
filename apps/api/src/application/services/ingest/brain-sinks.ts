@@ -86,8 +86,10 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
   // Persist the per-person activity-graph edges for an episode (Task 4). IDEMPOTENT: delete the
   // existing EpisodeParticipant rows for this episode, then createMany the new set, so a re-sync of
   // the same thread replaces (never duplicates) the edges. Runs on BOTH the new and re-sync paths.
-  // occurredAt is denormalized from the parent Episode at write time. Opaque handles + role +
-  // isOwnerSide only (database rules section 2/3), never a name/address. Takes the transaction
+  // occurredAt is denormalized from the parent Episode at write time. The handle/rawRoleTag/provider
+  // stay non-PII (opaque handle, opaque role tag, coarse provider). The label MAY carry a display
+  // name/email under the carve-out (database.md section 3, founder decision 2026-06-04); raw bodies /
+  // subjects / transcripts stay forbidden. role + isOwnerSide are derived enums/flags. Takes the transaction
   // client (tx) so the delete-then-insert shares the persistEpisode transaction: never half-written.
   const persistParticipants = async (
     tx: Prisma.TransactionClient,
@@ -106,6 +108,13 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         role: EpisodeParticipantRole[p.role],
         isOwnerSide: p.isOwnerSide,
         rawRoleTag: p.rawRoleTag ?? null,
+        label: p.label ?? null,
+        // The DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2), computed at the connector
+        // seam (deriveMergeKey) where the raw identifier is available, mapped straight through here.
+        // deriveMergeKey always sets personKey; the `handle:` fallback guarantees a non-null grouping
+        // key so the ranking never produces a NULL bucket (the q_participants view needs no COALESCE).
+        personKey: p.personKey ?? `handle:${p.handle}`,
+        isBulk: p.isBulk ?? false,
         provider: episode.provider,
         occurredAt,
       })),

@@ -70,16 +70,152 @@ describe("CalendarConnector.read (privacy)", () => {
     expect(record.breadcrumb.permalink).toBe(HTML_LINK);
     expect(record.occurredAt).toBeInstanceOf(Date);
 
+    // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The attendee
+    // displayName may now surface ONLY as the carve-out participants[].label (section 3); the email
+    // is NOT the label here (a displayName is present) so it stays absent entirely.
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_DESCRIPTION);
     expect(serialized).not.toContain(RAW_TITLE);
     expect(serialized).not.toContain(ATTENDEE_EMAIL);
-    expect(serialized).not.toContain(ATTENDEE_NAME);
+    // The display name is confined to the carve-out label; it must not appear in derived / breadcrumb.
+    expect(record.derived).not.toContain(ATTENDEE_NAME);
+    expect(JSON.stringify(record.breadcrumb)).not.toContain(ATTENDEE_NAME);
+    const attendeeRef = (record.participants ?? []).find((p) => p.label === ATTENDEE_NAME);
+    expect(attendeeRef?.label).toBe(ATTENDEE_NAME);
 
     expect(record.derived.length).toBeGreaterThan(0);
     if (record.participantsHash) {
       expect(record.participantsHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(record.participantsHash).not.toContain(ATTENDEE_NAME);
     }
+  });
+});
+
+describe("CalendarConnector.read (participants)", () => {
+  it("emits organizer ORIGINATOR + attendee PARTICIPANT edges with owner-side flag and no raw PII", async () => {
+    const ORGANIZER_EMAIL = "owner@cobrain.example";
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: EVENT_ID,
+              summary: RAW_TITLE,
+              description: RAW_DESCRIPTION,
+              htmlLink: HTML_LINK,
+              start: { dateTime: "2026-06-15T15:00:00Z" },
+              end: { dateTime: "2026-06-15T16:00:00Z" },
+              organizer: { email: ORGANIZER_EMAIL, displayName: "Owner Person" },
+              attendees: [
+                { email: ATTENDEE_EMAIL, displayName: ATTENDEE_NAME },
+                { email: "bob.attendee@example.com" },
+                // The organizer is also listed as an attendee: must dedupe to ORIGINATOR.
+                { email: ORGANIZER_EMAIL },
+              ],
+            },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+      resolveOwnerIdentity: async () => ORGANIZER_EMAIL,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    const participants = record.participants ?? [];
+
+    // organizer -> ORIGINATOR, owner-side true; deduped (the organizer-as-attendee collapses).
+    const originators = participants.filter((p) => p.role === "ORIGINATOR");
+    expect(originators).toHaveLength(1);
+    expect(originators[0]!.isOwnerSide).toBe(true);
+
+    // the two non-owner attendees -> PARTICIPANT, owner-side false.
+    const attendees = participants.filter((p) => p.role === "PARTICIPANT");
+    expect(attendees).toHaveLength(2);
+    expect(attendees.every((p) => p.isOwnerSide === false)).toBe(true);
+
+    for (const p of participants) {
+      expect(p.handle).toMatch(/^[a-f0-9]{64}$/);
+      // The opaque handle never leaks a raw identity (database rules section 2).
+      expect(p.handle).not.toContain(ATTENDEE_EMAIL);
+      expect(p.handle).not.toContain(ATTENDEE_NAME);
+      expect(p.handle).not.toContain(ORGANIZER_EMAIL);
+    }
+
+    // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The display-label
+    // carve-out (section 3) permits a name OR a bare email ONLY as participants[].label: here the
+    // organizer + named attendee surface their displayName, and the bare-email attendee surfaces the
+    // email as its label (the email IS the label when no displayName is present).
+    const serialized = JSON.stringify(record);
+    expect(serialized).not.toContain(RAW_DESCRIPTION);
+    expect(serialized).not.toContain(RAW_TITLE);
+    // Emails carried alongside a displayName are NOT the label and must stay absent entirely.
+    expect(serialized).not.toContain(ATTENDEE_EMAIL);
+    expect(serialized).not.toContain(ORGANIZER_EMAIL);
+    // Names / the bare email may surface ONLY inside a participants[].label, never in derived /
+    // breadcrumb / participantsHash.
+    const labels = participants.map((p) => p.label);
+    expect(labels).toContain(ATTENDEE_NAME);
+    expect(labels).toContain("Owner Person");
+    expect(labels).toContain("bob.attendee@example.com");
+    expect(record.derived).not.toContain(ATTENDEE_NAME);
+    expect(record.derived).not.toContain("Owner Person");
+    expect(record.derived).not.toContain("bob.attendee");
+    expect(JSON.stringify(record.breadcrumb)).not.toContain(ATTENDEE_NAME);
+    if (record.participantsHash) {
+      expect(record.participantsHash).not.toContain(ATTENDEE_NAME);
+      expect(record.participantsHash).not.toContain("bob.attendee");
+    }
+  });
+
+  it("marks no participant owner-side when no resolveOwnerIdentity hook is wired", async () => {
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-no-owner",
+              summary: "Sync",
+              start: { dateTime: "2026-06-15T15:00:00Z" },
+              end: { dateTime: "2026-06-15T16:00:00Z" },
+              organizer: { email: "someone@example.com" },
+              attendees: [{ email: "other@example.com" }],
+            },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport,
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const participants = result.data.records[0]!.participants ?? [];
+    expect(participants.length).toBeGreaterThan(0);
+    expect(participants.every((p) => p.isOwnerSide === false)).toBe(true);
   });
 });
 
