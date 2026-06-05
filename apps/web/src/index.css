@@ -3422,8 +3422,8 @@ button:disabled {
 }
 
 .query-marketing-page > .query-hero {
-  min-height: calc(100svh - 68px);
-  padding: clamp(64px, 8vw, 112px) 0 clamp(46px, 6vw, 84px);
+  min-height: calc(100svh - 148px);
+  padding: clamp(52px, 6vw, 88px) 0 clamp(34px, 4vw, 54px);
   display: grid;
   align-items: center;
   max-width: none;

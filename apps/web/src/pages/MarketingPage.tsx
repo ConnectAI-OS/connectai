@@ -107,7 +107,7 @@ export default function MarketingPage() {
         </div>
       </section>
 
-      <section className="query-tool-strip" aria-label="Connected and upcoming tools">
+      <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
         <div className="query-tool-carousel">
           <div className="query-tool-track">
             {[...connectionTools, ...connectionTools, ...connectionTools].map((tool, index) => (
@@ -119,7 +119,7 @@ export default function MarketingPage() {
         </div>
       </section>
 
-      <footer className="query-marketing-footer" id="access">
+      <footer className="query-marketing-footer">
         <div className="query-marketing-wrap">
           <div>
             <h2>Ask from real business context.</h2>
