@@ -31,14 +31,16 @@ describe("ConnectionsPage", () => {
     });
   });
 
-  it("shows source-specific copy, reconnection metadata, and a data range", async () => {
+  it("shows source-specific copy and connected-only date metadata", async () => {
     renderWithProviders(<ConnectionsPage />);
 
     expect(await screen.findByText("Gmail")).toBeInTheDocument();
-    expect(screen.getByText("Reads customer threads, founder replies, and follow-up context from email.")).toBeInTheDocument();
+    expect(screen.getByText("Finds customer email context and follow-ups.")).toBeInTheDocument();
     expect(screen.getByText("Reconnected Jun 1, 2026")).toBeInTheDocument();
-    expect(screen.getByText("Data range: earliest record pending to Jun 1, 2026")).toBeInTheDocument();
-    expect(screen.getByText("Turns meeting notes into searchable decisions, objections, and next steps.")).toBeInTheDocument();
+    expect(screen.getByText("Data through Jun 1, 2026")).toBeInTheDocument();
+    expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
+    expect(screen.getByTestId("sync-gmail")).toBeInTheDocument();
+    expect(screen.queryByTestId("sync-granola")).not.toBeInTheDocument();
   });
 
   it("refreshes connection health from the Sync now control", async () => {
@@ -48,5 +50,16 @@ describe("ConnectionsPage", () => {
     fireEvent.click(sync);
 
     await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
+  });
+
+  it("filters tools by search", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByText("Gmail")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "notes" } });
+
+    expect(screen.queryByText("Gmail")).not.toBeInTheDocument();
+    expect(screen.getByText("Granola")).toBeInTheDocument();
+    expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
   });
 });

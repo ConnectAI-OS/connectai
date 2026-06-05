@@ -63,7 +63,6 @@ const PROVIDERS: ReadonlyArray<{
   icon: IconName;
   mechanism: "oauth" | "key";
   description: string;
-  pendingRange: string;
 }> = [
   {
     slug: "gmail",
@@ -71,8 +70,7 @@ const PROVIDERS: ReadonlyArray<{
     label: "Gmail",
     icon: "mail",
     mechanism: "oauth",
-    description: "Reads customer threads, founder replies, and follow-up context from email.",
-    pendingRange: "Data range appears after the first mailbox sync.",
+    description: "Finds customer email context and follow-ups.",
   },
   {
     slug: "google-calendar",
@@ -80,8 +78,7 @@ const PROVIDERS: ReadonlyArray<{
     label: "Google Calendar",
     icon: "calendar",
     mechanism: "oauth",
-    description: "Adds meeting timing, attendees, and schedule changes to company context.",
-    pendingRange: "Data range appears after the first calendar sync.",
+    description: "Adds meetings, attendees, and schedule changes.",
   },
   {
     slug: "granola",
@@ -89,8 +86,7 @@ const PROVIDERS: ReadonlyArray<{
     label: "Granola",
     icon: "mic",
     mechanism: "key",
-    description: "Turns meeting notes into searchable decisions, objections, and next steps.",
-    pendingRange: "Data range appears after the first notes sync.",
+    description: "Indexes meeting notes, decisions, and next steps.",
   },
   {
     slug: "slack",
@@ -98,8 +94,7 @@ const PROVIDERS: ReadonlyArray<{
     label: "Slack",
     icon: "slack",
     mechanism: "oauth",
-    description: "Pulls channel decisions, blockers, and customer mentions into the brain.",
-    pendingRange: "Data range appears after the first workspace sync.",
+    description: "Captures decisions, blockers, and customer mentions.",
   },
   {
     slug: "notion",
@@ -107,8 +102,7 @@ const PROVIDERS: ReadonlyArray<{
     label: "Notion",
     icon: "file",
     mechanism: "oauth",
-    description: "Brings docs, policies, and operating notes into durable company memory.",
-    pendingRange: "Data range appears after the first docs sync.",
+    description: "Reads docs, policies, and operating notes.",
   },
   {
     slug: "calendly",
@@ -116,8 +110,7 @@ const PROVIDERS: ReadonlyArray<{
     label: "Calendly",
     icon: "calendar",
     mechanism: "oauth",
-    description: "Tracks booking activity, scheduling changes, and customer meeting context.",
-    pendingRange: "Data range appears after the first booking sync.",
+    description: "Adds bookings and customer meeting context.",
   },
 ];
 
@@ -157,19 +150,14 @@ function formatDate(iso: string | null): string | null {
   }).format(date);
 }
 
-function reconnectCopy(row: ConnectionRow | undefined): string {
+function reconnectCopy(row: ConnectionRow): string {
   const date = formatDate(row?.lastSyncedAt ?? null);
-  if (row?.status === "READY" && date) return `Reconnected ${date}`;
-  if (row?.status === "ACTION_REQUIRED" && date) return `Reconnect needed since ${date}`;
-  if (row?.status === "PENDING") return "Reconnection in progress";
-  return "Reconnect after authorization";
+  return date ? `Reconnected ${date}` : "Reconnected";
 }
 
-function dataRangeCopy(row: ConnectionRow | undefined, pendingRange: string): string {
+function dataRangeCopy(row: ConnectionRow): string | null {
   const date = formatDate(row?.lastSyncedAt ?? null);
-  if (row?.status === "READY" && date) return `Data range: earliest record pending to ${date}`;
-  if (row?.status === "ACTION_REQUIRED" && date) return `Data range: earliest record pending to ${date}`;
-  return pendingRange;
+  return date ? `Data through ${date}` : null;
 }
 
 function statusView(row: ConnectionRow | undefined): { cls: "ok" | "warn" | "idle"; label: string; sub: string } {
@@ -258,6 +246,7 @@ export default function ConnectionsPage() {
   const [outcome, setOutcome] = useState<OauthOutcome | null>(null);
   const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
   const [syncingProvider, setSyncingProvider] = useState<Provider | null>(null);
+  const [toolSearch, setToolSearch] = useState("");
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -279,6 +268,14 @@ export default function ConnectionsPage() {
     for (const c of data?.connections ?? []) map.set(c.provider, c);
     return map;
   }, [data]);
+
+  const filteredProviders = useMemo(() => {
+    const query = toolSearch.trim().toLowerCase();
+    if (!query) return PROVIDERS;
+    return PROVIDERS.filter((p) => {
+      return `${p.label} ${p.description} ${p.slug}`.toLowerCase().includes(query);
+    });
+  }, [toolSearch]);
 
   async function disconnect(provider: "GMAIL" | "GOOGLE_CALENDAR") {
     setBusyProvider(provider);
@@ -319,6 +316,16 @@ export default function ConnectionsPage() {
         </p>
       </div>
 
+      <label className="conn-search" aria-label="Search tools">
+        <Icon name="search" size={16} stroke={1.9} />
+        <input
+          type="search"
+          value={toolSearch}
+          onChange={(e) => setToolSearch(e.target.value)}
+          placeholder="Search tools"
+        />
+      </label>
+
       {outcome ? (
         <div
           className="pending"
@@ -333,12 +340,14 @@ export default function ConnectionsPage() {
       ) : null}
 
       <div className="conn-list">
-        {PROVIDERS.map((p) => {
+        {filteredProviders.map((p) => {
           const row = rowByProvider.get(p.provider);
           const view = statusView(row);
           const status = row?.status ?? "NOT_CONNECTED";
+          const connected = status === "READY";
           const disconnectable = p.provider === "GMAIL" || p.provider === "GOOGLE_CALENDAR";
           const syncing = syncingProvider === p.provider;
+          const range = connected && row ? dataRangeCopy(row) : null;
           return (
             <div className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
               <div className="ic">
@@ -347,11 +356,13 @@ export default function ConnectionsPage() {
               <div className="conn-copy">
                 <div className="nm">{p.label}</div>
                 <p className="desc">{p.description}</p>
-                <div className="conn-meta">
-                  <span>{loading ? "Checking status" : view.sub}</span>
-                  <span>{reconnectCopy(row)}</span>
-                  <span>{dataRangeCopy(row, p.pendingRange)}</span>
-                </div>
+                {connected && row ? (
+                  <div className="conn-meta">
+                    <span>{loading ? "Checking" : view.sub}</span>
+                    <span>{reconnectCopy(row)}</span>
+                    {range ? <span>{range}</span> : null}
+                  </div>
+                ) : null}
               </div>
               <span className={`st ${view.cls}`}>
                 <span className="dot" />
@@ -359,16 +370,18 @@ export default function ConnectionsPage() {
               </span>
 
               <div className="conn-actions">
-                <button
-                  className={`conn-sync${syncing ? " is-syncing" : ""}`}
-                  data-testid={`sync-${p.slug}`}
-                  disabled={loading || syncing}
-                  onClick={() => syncNow(p.provider)}
-                  type="button"
-                >
-                  <Icon name="refresh" size={16} stroke={1.9} />
-                  Sync now
-                </button>
+                {connected ? (
+                  <button
+                    className={`conn-sync${syncing ? " is-syncing" : ""}`}
+                    data-testid={`sync-${p.slug}`}
+                    disabled={loading || syncing}
+                    onClick={() => syncNow(p.provider)}
+                    type="button"
+                  >
+                    <Icon name="refresh" size={16} stroke={1.9} />
+                    Sync now
+                  </button>
+                ) : null}
 
                 {status === "ACTION_REQUIRED" ? (
                   <button
@@ -407,6 +420,11 @@ export default function ConnectionsPage() {
             </div>
           );
         })}
+        {filteredProviders.length === 0 ? (
+          <div className="conn-empty" role="status">
+            No tools match that search.
+          </div>
+        ) : null}
       </div>
     </div>
   );
