@@ -238,6 +238,58 @@ describe("governed-raw ingest (S2 integration)", () => {
     expect(emb!.embeddingSource).toBe("raw");
   });
 
+  it("stamps a 0-based, gapless, document-ordered Chunk.seq across a multi-chunk episode (S7 parent-retrieval order)", async () => {
+    // PARENT RETRIEVAL (S7): a multi-chunk raw body must persist a contiguous seq 0..N-1 in
+    // document order, so recall can reassemble the parent episode and never lose the answer span
+    // to per-episode dedupe. Three distinct, ordered raw chunks; the planted markers let us assert
+    // the stored seq order equals the source order (and reassembly by seq reconstructs the body).
+    const markers = ["ALPHA_first_segment", "BRAVO_middle_segment", "CHARLIE_last_segment"];
+    const record: LakeRecord = {
+      connectorId: "gmail",
+      kind: "email.thread",
+      derived: "A multi-segment thread (body-free derived summary).",
+      breadcrumb: {
+        provider: "GMAIL",
+        externalId: "raw-thread-seq",
+        permalink: "https://mail.google.com/mail/u/0/#all/raw-thread-seq",
+      },
+      occurredAt: new Date("2026-05-29T10:00:00Z"),
+      participantsHash: "ph_opaque_seq",
+      rawChunks: markers.map((m, i) => ({
+        text: `${m} body line for segment ${i}.`,
+        seq: i,
+        startOffset: 0,
+        endOffset: 0,
+      })),
+    };
+    const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
+    const result = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({ statement: "Segments discussed.", kind: "DECISION", confidence: 0.9 }),
+      embed: stubEmbed,
+      embedRaw: stubEmbedRaw,
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "raw-thread-seq" },
+      select: { id: true },
+    });
+    const ordered = await prisma.chunk.findMany({
+      where: { workspaceId, episodeId: episode.id },
+      orderBy: { seq: "asc" },
+      select: { seq: true, rawText: true },
+    });
+    expect(ordered.length).toBe(markers.length);
+    // Gapless 0-based run.
+    expect(ordered.map((c) => c.seq)).toEqual([0, 1, 2]);
+    // Stored seq order equals source document order (each marker lands at its source index).
+    ordered.forEach((c, i) => expect(c.rawText ?? "").toContain(markers[i]!));
+  });
+
   it("derived-only ingest (no embedRaw wired) writes Chunk.rawText null and Embedding.embeddingSource 'derived'", async () => {
     // FIX-1 (composition) + FIX-2 (discriminator): with NO embedRaw wired (the live loop's flag-OFF
     // default), the same governed-raw record (it DOES carry rawChunks) must fall back to the
