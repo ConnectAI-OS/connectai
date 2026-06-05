@@ -59,6 +59,16 @@ describe("structured_query citation statement rendering", () => {
     );
   });
 
+  it("a distinct count renders the 'distinct' qualifier", () => {
+    const spec: SqSpec = {
+      source: "participants",
+      aggregate: { fn: "count", field: "participantHandle", distinct: true },
+    };
+    expect(renderAggregateStatement(spec, 3)).toBe(
+      "count of distinct participantHandle over participants: 3",
+    );
+  });
+
   it("an `in` filter renders the value list", () => {
     const spec: SqSpec = {
       source: "episodes",
