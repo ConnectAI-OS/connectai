@@ -5,8 +5,8 @@
  * main column (a topbar with the surface title + a "sensing" pulse over a
  * scrolling outlet).
  *
- * The nav intentionally exposes only the query surface for this redesign.
- * Past chats live in the Brain page rail instead of the shell.
+ * The shell uses a collapsed rail that expands on hover/focus. Past chats live
+ * in the Brain page rail instead of the shell.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -23,14 +23,15 @@ type NavItem = { to: string; label: string; icon: IconName; end?: boolean };
 
 const NAV: ReadonlyArray<NavItem> = [
   { to: "/brain", label: "Query", icon: "brain" },
+  { to: "/connections", label: "Connections", icon: "plug" },
 ];
 
 // Topbar title + mono subtitle per surface (handoff copy).
 const TITLES: Record<string, { h: string; s: string }> = {
-  "/dashboard": { h: "Query", s: "grounded company answers" },
-  "/ask": { h: "Query", s: "grounded company answers" },
-  "/brain": { h: "Query", s: "grounded company answers" },
-  "/connections": { h: "Query", s: "grounded company answers" },
+  "/dashboard": { h: "Query", s: "" },
+  "/ask": { h: "Query", s: "" },
+  "/brain": { h: "Query", s: "" },
+  "/connections": { h: "Connections", s: "tool health" },
   "/billing": { h: "Billing", s: "subscription" },
 };
 

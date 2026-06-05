@@ -7,6 +7,7 @@ import LoginPage from "@/features/auth/LoginPage";
 import SignupPage from "@/features/auth/SignupPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
+import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import OnboardingPage from "@/features/onboarding/OnboardingPage";
 
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
@@ -72,7 +73,7 @@ export const router = createBrowserRouter([
           { path: "/dashboard", element: <Navigate to="/brain" replace /> },
           { path: "/ask", element: <Navigate to="/brain" replace /> },
           { path: "/brain", element: <BrainPage /> },
-          { path: "/connections", element: <Navigate to="/brain" replace /> },
+          { path: "/connections", element: <ConnectionsPage /> },
         ],
       },
     ],

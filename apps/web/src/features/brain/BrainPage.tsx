@@ -13,7 +13,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 
 import { Icon } from "@/components/icons";
-import ViewSourceLink from "@/components/ViewSourceLink";
 import { ApiError } from "@/services/api";
 import { answerQuestion } from "@/services/generated/api-client";
 import type { QueryAnswer } from "@/services/generated/api-types";
@@ -55,29 +54,6 @@ const STARTER_CHATS: Conversation[] = [
   },
 ];
 
-const EVIDENCE_CARDS = [
-  {
-    title: "Freshness",
-    body: "Every answer shows the sync window before it asks you to trust the result.",
-    tone: "accent",
-  },
-  {
-    title: "Coverage",
-    body: "ConnectAI says when the brain is still backfilling instead of pretending the record is complete.",
-    tone: "slate",
-  },
-  {
-    title: "Sources",
-    body: "Citations stay one click away from the source breadcrumb and the derived statement.",
-    tone: "gold",
-  },
-  {
-    title: "Governance",
-    body: "Suggested actions remain proposals. You decide what changes outside the product.",
-    tone: "clay",
-  },
-];
-
 function makeConversation(question: string, answer: QueryAnswer): Conversation {
   return {
     id: `${Date.now()}`,
@@ -94,34 +70,11 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
 
   return (
     <section className="query-answer-card" data-testid={declined ? "answer-declined" : "answer-grounded"}>
-      <div className="query-answer-meta">
-        <span className={`fresh${declined ? " declined" : ""}`}>
-          <span className="dot" />
-          {declined ? "declined" : "grounded"}
-        </span>
-        <span>{answer.freshness.label}</span>
-        <span>{answer.coverage.backfilling ? "coverage backfilling" : "coverage ready"}</span>
-      </div>
-
       {declined ? (
         <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
       ) : (
         <p>{answer.answer}</p>
       )}
-
-      {answer.citations.length > 0 ? (
-        <div className="query-citation-grid" data-testid="answer-citations">
-          {answer.citations.map((citation, index) => (
-            <article className="query-citation" key={index} data-testid={`citation-${index}`}>
-              <div>
-                <Icon name="file" size={14} stroke={1.8} />
-                <strong>{citation.statement}</strong>
-              </div>
-              <ViewSourceLink breadcrumb={citation.breadcrumb} testId={`citation-source-${index}`} />
-            </article>
-          ))}
-        </div>
-      ) : null}
     </section>
   );
 }
@@ -152,11 +105,6 @@ export default function BrainPage() {
         { opacity: 0.22, y: 8 },
         { opacity: 1, y: 0, stagger: 0.045, duration: 0.48, ease: "power3.out" },
       );
-      gsap.fromTo(
-        ".query-evidence-card",
-        { opacity: 0.7, scale: 0.96, y: 10 },
-        { opacity: 1, scale: 1, y: 0, stagger: 0.06, duration: 0.52, ease: "power3.out", delay: 0.12 },
-      );
     }, pageRef);
 
     return () => ctx.revert();
@@ -185,40 +133,29 @@ export default function BrainPage() {
 
   return (
     <div className="query-workbench" ref={pageRef}>
-      <header className="query-nav">
-        <div className="query-nav-copy">
-          <span className="query-nav-mark" aria-hidden="true" />
-          <div>
-            <strong>Brain query</strong>
-            <span>Grounded answers from the company brain</span>
-          </div>
-        </div>
-        <button
-          className="query-history-button"
-          type="button"
-          aria-expanded={railOpen}
-          aria-controls="past-chat-rail"
-          onClick={() => setRailOpen((open) => !open)}
-          data-testid="past-chat-rail-toggle"
-        >
-          <Icon name="clock" size={16} stroke={1.9} />
-          Past chats
-        </button>
-      </header>
-
-      <main className="query-stage" aria-label="Brain query">
+      <main className="query-stage" aria-label="Query">
         <section className="query-hero">
-          <div className="query-copy">
-            <h2>
-              <span className="query-reveal-word">Ask</span>{" "}
-              <span className="query-reveal-word">your</span>{" "}
-              <span className="query-reveal-word">company</span>{" "}
-              <span className="query-reveal-word">anything.</span>
-            </h2>
-            <p>
-              Query the brain across connected tools, with freshness, coverage, and source breadcrumbs visible before
-              you act on an answer.
-            </p>
+          <div className="query-hero-top">
+            <div className="query-copy">
+              <h2>
+                <span className="query-reveal-word">Ask</span>{" "}
+                <span className="query-reveal-word">your</span>{" "}
+                <span className="query-reveal-word">company</span>{" "}
+                <span className="query-reveal-word">anything.</span>
+              </h2>
+              <p>Ask across connected tools and get a plain-language answer.</p>
+            </div>
+            <button
+              className="query-history-button"
+              type="button"
+              aria-expanded={railOpen}
+              aria-controls="past-chat-rail"
+              onClick={() => setRailOpen((open) => !open)}
+              data-testid="past-chat-rail-toggle"
+            >
+              <Icon name="clock" size={16} stroke={1.9} />
+              Past chats
+            </button>
           </div>
 
           <form
@@ -278,16 +215,7 @@ export default function BrainPage() {
             </div>
             <AnswerPanel answer={activeConversation.answer} />
           </div>
-        ) : (
-          <section className="query-evidence-bento" aria-label="Answer safeguards">
-            {EVIDENCE_CARDS.map((card) => (
-              <article className={`query-evidence-card ${card.tone}`} key={card.title}>
-                <strong>{card.title}</strong>
-                <p>{card.body}</p>
-              </article>
-            ))}
-          </section>
-        )}
+        ) : null}
       </main>
 
       <aside
