@@ -9,6 +9,7 @@ import type {
   ParticipantRole,
 } from "@connectai/connectors-core";
 import {
+  deriveMergeKey,
   extractParticipantLabel,
   hashParticipant,
   matchesIdentity,
@@ -106,27 +107,39 @@ function upsertByPrecedence(
   if (handle === undefined) return; // blank / whitespace-only: skip.
   const isOwnerSide = ownerIdentity ? matchesIdentity(raw, ownerIdentity) : false;
   const label = extractParticipantLabel(raw);
+  // The DENORMALIZED person-merge key + bulk flag for this sighting (FOLLOWUP Phase 2). Computed from
+  // the SAME raw the label is, so a name-bearing sighting yields a "name:<norm>" merge key (and a
+  // bare-email / null one a "handle:<handle>" key). It tracks the kept label below: a sighting whose
+  // label we keep also sets the merge key, so the key never drifts from the rendered name.
+  const merge = deriveMergeKey(raw, handle);
   const existing = byHandle.get(handle);
   if (existing && ROLE_PRECEDENCE[existing.ref.role] >= ROLE_PRECEDENCE[role]) {
     // The already-kept role wins (or ties to the first seen); keep it. Still prefer a NAME label
-    // over the kept ref's bare-email label so a later good name is not discarded.
+    // over the kept ref's bare-email label so a later good name is not discarded; when we upgrade the
+    // label, upgrade the merge key in lockstep so the grouping key matches the rendered name.
     if (isNameLabel(label, handle) && !isNameLabel(existing.ref.label, handle)) {
       existing.ref.label = label;
+      existing.ref.personKey = merge.personKey;
+      existing.ref.isBulk = merge.isBulk;
     }
     return;
   }
   const fromCc = opts?.rawRoleTag === "cc";
   // When replacing the kept ref with a higher-precedence role, keep whichever label is the better
-  // (name over bare-email): a higher-precedence sighting must not downgrade a good name.
-  const keptLabel =
-    existing && isNameLabel(existing.ref.label, handle) && !isNameLabel(label, handle)
-      ? existing.ref.label
-      : label;
+  // (name over bare-email): a higher-precedence sighting must not downgrade a good name. The merge
+  // key follows the kept label (re-derive from the kept ref's identity when we keep the old name).
+  const keepExistingName =
+    existing && isNameLabel(existing.ref.label, handle) && !isNameLabel(label, handle);
+  const keptLabel = keepExistingName ? existing!.ref.label : label;
+  const keptPersonKey = keepExistingName ? existing!.ref.personKey ?? merge.personKey : merge.personKey;
+  const keptIsBulk = keepExistingName ? existing!.ref.isBulk ?? merge.isBulk : merge.isBulk;
   const ref: ParticipantRef = {
     handle,
     role,
     isOwnerSide,
     ...(keptLabel ? { label: keptLabel } : {}),
+    personKey: keptPersonKey,
+    isBulk: keptIsBulk,
     ...(fromCc ? { rawRoleTag: "cc" } : {}),
   };
   byHandle.set(handle, { ref, fromCc });

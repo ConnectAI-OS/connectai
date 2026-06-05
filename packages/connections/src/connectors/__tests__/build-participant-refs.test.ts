@@ -189,6 +189,34 @@ describe("buildParticipantRefs", () => {
     const b = buildParticipantRefs(emailFirst, undefined);
     expect(b.find((r) => r.handle === hashParticipant(JANE)!)!.label).toBe("Jane Doe");
   });
+
+  it("carries the DENORMALIZED person-merge key + bulk flag on each ref (Phase 2)", () => {
+    // A named sender gets a "name:<norm>" merge key; a bare-email sender keys on "handle:<handle>";
+    // both non-bulk. The merge key follows the kept name when a person appears both ways.
+    const messages: MsgLike[] = [
+      { transientFrom: "Jane Doe <jane@acme.com>", transientTo: [BOB], transientCc: [] },
+    ];
+    const refs = buildParticipantRefs(messages, undefined);
+    const jane = refs.find((r) => r.handle === hashParticipant(JANE)!)!;
+    expect(jane.personKey).toBe("name:jane doe");
+    expect(jane.isBulk).toBe(false);
+    const bob = refs.find((r) => r.handle === hashParticipant(BOB)!)!;
+    expect(bob.personKey).toBe(`handle:${hashParticipant(BOB)}`);
+    expect(bob.isBulk).toBe(false);
+  });
+
+  it("flags a no-reply / notifications sender as isBulk (never a merge target)", () => {
+    const messages: MsgLike[] = [
+      { transientFrom: "GitHub <notifications@github.com>", transientTo: [BOB], transientCc: [] },
+    ];
+    const refs = buildParticipantRefs(messages, undefined);
+    const gh = refs.find(
+      (r) => r.handle === hashParticipant("notifications@github.com")!,
+    )!;
+    expect(gh.isBulk).toBe(true);
+    // Its merge key is its OWN opaque handle, NOT a shared "name:github" bucket.
+    expect(gh.personKey).toBe(hashParticipant("notifications@github.com"));
+  });
 });
 
 describe("buildCalendarParticipantRefs", () => {

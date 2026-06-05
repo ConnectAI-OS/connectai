@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  deriveMergeKey,
   extractParticipantLabel,
   hashParticipant,
   hashParticipants,
@@ -142,5 +143,91 @@ describe("extractParticipantLabel (display-label carve-out)", () => {
     // email token, never a raw body / subject smuggled alongside.
     expect(extractParticipantLabel("Jane Doe <jane@acme.com>")).toBe("Jane Doe");
     expect(extractParticipantLabel("jane@acme.com")).toBe("jane@acme.com");
+  });
+});
+
+// deriveMergeKey is the person-merge key for the activity-graph edge (IDENTITY_LABELS_FOLLOWUP.md
+// Phase 2). It is address-anchored, bulk-excluded, and CONSERVATIVE: two addresses merge ONLY when
+// they share a clean display name and neither is a bulk/role sender; otherwise each stays its own
+// handle-keyed bucket. These are the hostile-panel's exact cases, asserted so the behavior (the
+// merges AND the deliberate non-merges) is intentional, not accidental.
+describe("deriveMergeKey (address-anchored person merge)", () => {
+  it("merges two addresses that share a clean display name (SAME personKey, not bulk)", () => {
+    // Jane uses two different addresses but the same name: ONE ranked person.
+    const work = deriveMergeKey("Jane Doe <jane@work.com>", hashParticipant("jane@work.com")!);
+    const home = deriveMergeKey("Jane Doe <jane@home.com>", hashParticipant("jane@home.com")!);
+    expect(work.isBulk).toBe(false);
+    expect(home.isBulk).toBe(false);
+    expect(work.personKey).toBe(home.personKey);
+    expect(work.personKey).toBe("name:jane doe");
+  });
+
+  it("flags bulk/role senders as isBulk with a handle-keyed personKey (never merges)", () => {
+    // A GitHub notification sender and a generic noreply are bulk: each keyed on its OWN opaque
+    // handle, so they can NEVER collapse into one fabricated notification super-contact, and they
+    // are excluded from the human ranking.
+    const gh = deriveMergeKey(
+      "GitHub <notifications@github.com>",
+      hashParticipant("notifications@github.com")!,
+    );
+    const noreply = deriveMergeKey("noreply@x.com", hashParticipant("noreply@x.com")!);
+    expect(gh.isBulk).toBe(true);
+    expect(noreply.isBulk).toBe(true);
+    // Each bulk personKey is its own opaque handle (NOT a shared name bucket), so they never merge.
+    expect(gh.personKey).toBe(hashParticipant("notifications@github.com"));
+    expect(noreply.personKey).toBe(hashParticipant("noreply@x.com"));
+    expect(gh.personKey).not.toBe(noreply.personKey);
+    // A bulk sender keyed on a name MUST NOT collide with a real person named "GitHub".
+    const githubPerson = deriveMergeKey("GitHub <hi@github-the-human.com>", hashParticipant("hi@github-the-human.com")!);
+    expect(githubPerson.personKey).not.toBe(gh.personKey);
+  });
+
+  it("MERGES two distinct same-name people (documented, accepted demo-segment limit)", () => {
+    // The address-anchored design accepts that two DIFFERENT humans who share a name collapse into
+    // one ranked person. This is asserted so the merge is an INTENTIONAL trade-off, not an accident:
+    // a small founder inbox rarely has two same-name humans, and a fabricated notification
+    // super-contact (prevented by the bulk case) is the worse error.
+    const a = deriveMergeKey("John Smith <john@companya.com>", hashParticipant("john@companya.com")!);
+    const b = deriveMergeKey("John Smith <john@companyb.com>", hashParticipant("john@companyb.com")!);
+    expect(a.personKey).toBe(b.personKey);
+    expect(a.personKey).toBe("name:john smith");
+    expect(a.isBulk).toBe(false);
+  });
+
+  it("splits a named occurrence from a bare-address occurrence (intentional non-merge)", () => {
+    // Some of a person's mail carries a name; some addresses arrive bare (no name). The NAMED ones
+    // share a personKey; the bare one keys on its OWN handle (no corroborating name signal -> do NOT
+    // merge). Under-merge is the smaller, conservative error.
+    const named1 = deriveMergeKey("Jane Doe <jane@work.com>", hashParticipant("jane@work.com")!);
+    const named2 = deriveMergeKey("Jane Doe <jane@home.com>", hashParticipant("jane@home.com")!);
+    const bare = deriveMergeKey("jane@other.com", hashParticipant("jane@other.com")!);
+    // The two NAMED addresses merge.
+    expect(named1.personKey).toBe(named2.personKey);
+    // The bare address does NOT join them: it keys on its own handle.
+    expect(bare.personKey).not.toBe(named1.personKey);
+    expect(bare.personKey).toBe(`handle:${hashParticipant("jane@other.com")}`);
+    expect(bare.isBulk).toBe(false);
+  });
+
+  it("keys a bare email / null label on 'handle:' + the opaque handle", () => {
+    const handle = hashParticipant("bob@acme.com")!;
+    expect(deriveMergeKey("bob@acme.com", handle).personKey).toBe(`handle:${handle}`);
+    // A null/blank raw still yields a handle-keyed bucket (no name signal).
+    const h2 = hashParticipant("x@y.com")!;
+    expect(deriveMergeKey(null, h2).personKey).toBe(`handle:${h2}`);
+    expect(deriveMergeKey(null, h2).isBulk).toBe(false);
+  });
+
+  it("normalizes the name (whitespace, case, surrounding punctuation) so name-forms merge", () => {
+    const a = deriveMergeKey('"Doe, Jane" <jane@work.com>', hashParticipant("jane@work.com")!);
+    const b = deriveMergeKey("  doe, jane   <jane@home.com>", hashParticipant("jane@home.com")!);
+    expect(a.personKey).toBe(b.personKey);
+  });
+
+  it("treats a '+'-tagged list address and 'via' relay as bulk", () => {
+    const plus = deriveMergeKey("List <bounce+123@lists.example.com>", hashParticipant("bounce+123@lists.example.com")!);
+    expect(plus.isBulk).toBe(true);
+    const via = deriveMergeKey("GitHub via <relay@sendgrid.net>", hashParticipant("relay@sendgrid.net")!);
+    expect(via.isBulk).toBe(true);
   });
 });
