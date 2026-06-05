@@ -3971,11 +3971,14 @@ button:disabled {
   }
 
   .query-marketing-links {
-    display: none;
+    order: initial;
+    width: auto;
+    margin-left: auto;
+    overflow: visible;
   }
 
   .query-nav-button {
-    margin-left: auto;
+    margin-left: 0;
   }
 
   .query-marketing-page > .query-hero {
