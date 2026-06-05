@@ -301,7 +301,7 @@
 }
 
 .query-history-button:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .query-stage {
@@ -495,6 +495,8 @@
   inset: 0;
   z-index: 30;
   background: rgba(0, 0, 0, 0.26);
+  animation: past-chat-scrim-in 180ms var(--ease-out);
+  cursor: default;
 }
 
 .past-chat-rail {
@@ -509,12 +511,17 @@
   border-left: 1px solid var(--line);
   background: var(--surface);
   box-shadow: var(--shadow-pop);
-  transform: translateX(104%);
-  transition: transform 260ms var(--ease);
+  opacity: 0.96;
+  transform: translate3d(104%, 0, 0);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 300ms var(--ease-drawer);
+  will-change: transform, opacity;
 }
 
 .past-chat-rail.open {
-  transform: translateX(0);
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
 }
 
 .past-chat-rail-head {
@@ -522,6 +529,16 @@
   gap: 14px;
   padding: 18px;
   border-bottom: 1px solid var(--line);
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity 180ms var(--ease-out) 70ms,
+    transform 220ms var(--ease-out) 70ms;
+
+  @starting-style {
+    opacity: 0;
+    transform: translateX(8px);
+  }
 }
 
 .past-chat-rail-head button {
@@ -557,11 +574,28 @@
   color: var(--fg-muted);
   background: var(--panel);
   text-align: left;
+  animation: past-chat-item-in 220ms var(--ease-out) both;
   transition:
     transform var(--dur-fast) var(--ease),
     border-color var(--dur-base) var(--ease),
     background var(--dur-base) var(--ease),
     color var(--dur-base) var(--ease);
+}
+
+.past-chat-list button:nth-child(1) {
+  animation-delay: 90ms;
+}
+
+.past-chat-list button:nth-child(2) {
+  animation-delay: 120ms;
+}
+
+.past-chat-list button:nth-child(3) {
+  animation-delay: 150ms;
+}
+
+.past-chat-list button:nth-child(n + 4) {
+  animation-delay: 180ms;
 }
 
 .past-chat-list button:hover,
@@ -602,14 +636,30 @@
   -webkit-line-clamp: 2;
 }
 
+@keyframes past-chat-scrim-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes past-chat-item-in {
+  from {
+    opacity: 0;
+    transform: translateX(10px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .query-history-button,
   .query-submit,
   .query-suggestions button,
+  .past-chat-scrim,
+  .past-chat-rail-head,
   .past-chat-rail,
   .past-chat-list button,
   .app .sidebar {
     transition-duration: 1ms;
+    animation-duration: 1ms;
   }
 }
 
