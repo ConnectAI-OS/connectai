@@ -49,18 +49,13 @@ CREATE OR REPLACE VIEW q_episodes AS
 -- They are appended at the END of the SELECT (with "label") so CREATE OR REPLACE VIEW can add them
 -- without a DROP (Postgres forbids reordering/inserting existing view columns under CREATE OR
 -- REPLACE, so every NEW column must trail the prior column list).
--- personKey is COALESCEd to a per-handle bucket for LEGACY rows: this is the FORWARD-ONLY degrade.
--- A row whose "personKey" is NULL (ingested before the merge-key seam) ranks under its OWN per-handle
--- bucket ('handle:' || participantHandle), so legacy rows never collapse into one shared NULL bucket
--- and never FALSELY merge (e.g. a "GitHub" bulk sender cannot retro-merge into a human). Legacy rows
--- do NOT retro-merge a person's multiple addresses (that is the safe, un-merged Phase-1 behavior);
--- only NEW ingests, which carry a real personKey ("name:..." or "handle:..."), participate in merge.
+-- personKey is always set at ingest (deriveMergeKey at the connector seam, with a `handle:` fallback
+-- in persistParticipants), so the ranking groups by it directly: no NULL bucket can occur, hence no
+-- COALESCE / degrade.
 CREATE OR REPLACE VIEW q_participants AS
   SELECT "workspaceId", "id", "episodeId", "participantHandle", "participantEntityId",
          "role", "isOwnerSide", "rawRoleTag", "provider", "occurredAt", "createdAt",
-         "label",
-         COALESCE("personKey", 'handle:' || "participantHandle") AS "personKey",
-         "isBulk"
+         "label", "personKey", "isBulk"
   FROM "EpisodeParticipant"
   WHERE "workspaceId" = current_setting('app.workspace_id', true);
 

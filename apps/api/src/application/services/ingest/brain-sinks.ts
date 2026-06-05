@@ -111,7 +111,9 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         label: p.label ?? null,
         // The DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2), computed at the connector
         // seam (deriveMergeKey) where the raw identifier is available, mapped straight through here.
-        personKey: p.personKey ?? null,
+        // deriveMergeKey always sets personKey; the `handle:` fallback guarantees a non-null grouping
+        // key so the ranking never produces a NULL bucket (the q_participants view needs no COALESCE).
+        personKey: p.personKey ?? `handle:${p.handle}`,
         isBulk: p.isBulk ?? false,
         provider: episode.provider,
         occurredAt,

@@ -140,29 +140,24 @@ name alone:
 The label for a merged person is chosen deterministically (most-recent non-null by event time, not
 "whichever upsert committed last").
 
-### 2.3 Storage + population (FORWARD-ONLY, no backfill)
+### 2.3 Storage + population (set at ingest, no backfill)
 - Populate the denormalized merge key (`personKey` + `isBulk`) on `EpisodeParticipant` at ingest,
-  from the SAME raw identifier the label is derived from (`deriveMergeKey`). New ingests carry a real
-  `personKey` ("name:..." or "handle:...") and participate in merge.
-- NO BACKFILL of legacy edges. A backfill would have to recompute the key from the STORED LABEL alone
-  (the raw identifier is gone, raw-ephemeral), which mis-keys named BULK senders: a "GitHub"
+  from the SAME raw identifier the label is derived from (`deriveMergeKey`). `deriveMergeKey` ALWAYS
+  returns a key ("name:..." or "handle:..."), and `persistParticipants` adds a `handle:` fallback, so
+  every edge carries a non-null `personKey`. The ranking groups by it directly (no NULL bucket).
+- NO BACKFILL of pre-existing edges. A backfill would have to recompute the key from the STORED LABEL
+  alone (the raw identifier is gone, raw-ephemeral), which mis-keys named BULK senders: a "GitHub"
   notification whose stored label is just "GitHub" looks like a clean human name and would backfill as
-  a merged human contact (the exact fabricated super-contact case 2.1 forbids). So legacy rows are
-  NOT retro-keyed.
-- Legacy edges (`personKey IS NULL`) DEGRADE GRACEFULLY AT THE VIEW instead: `q_participants` exposes
-  `COALESCE("personKey", 'handle:' || "participantHandle") AS "personKey"`, so a NULL-key legacy row
-  ranks under its OWN per-handle bucket. It never collapses into one shared NULL bucket and never
-  falsely merges; it simply stays un-merged (the safe Phase-1 behavior) until re-ingested. This is the
-  forward-only degrade: correctness for new data, honest non-merge for old data, no fragile backfill.
+  a merged human contact (the exact fabricated super-contact case 2.1 forbids). There is no prod data
+  to retro-key, so the merge is simply set-at-ingest forward; any pre-Phase-2 rows are re-seeded.
 - If a deduplicated person row is wanted for the label, it is OPTIONAL and must not reintroduce the
   joined-table grouping the compiler cannot do; the ranking groups on the edge's denormalized key.
 
 ### 2.4 Stage 2 build list
 1. Per-person merge-key derivation (address-anchored, bulk-excluded) + the entity linkage.
 2. Denormalize the merge key onto `EpisodeParticipant` (column + migration + ingest population).
-   NO backfill of existing edges: legacy rows (`personKey IS NULL`) degrade to a per-handle bucket
-   AT THE VIEW (`COALESCE("personKey", 'handle:' || "participantHandle")` in `q_participants`), so
-   they stay un-merged and never falsely merge. Forward-only; new ingests carry the key.
+   `deriveMergeKey` + the `persistParticipants` `handle:` fallback guarantee a non-null `personKey`,
+   so the view groups by it directly. No backfill (no prod data; pre-Phase-2 rows are re-seeded).
 3. `mergeKey` in `q_participants` + `COLUMNS`; switch the ranking group-by from `participantHandle`
    to the merge key; render the merged label.
 4. Tests for the panel's exact cases: name-form variation does NOT split; named-vs-bare merges;
