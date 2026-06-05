@@ -1,10 +1,10 @@
-// GOVERNED-RAW live-write WIRING test (S2 FIX-1, fail-closed).
+// GOVERNED-RAW live-write WIRING test (default ON, opt-out kill-switch).
 //
 // The S2 reviewers found the PRODUCTION loop never wired embedRaw, so the live loop wrote NO durable
 // raw (the integration test injected a stub directly, bypassing the real composition root). These
-// tests pin the composition: the live raw embedder is included in the effects bundle ONLY when
-// COBRAIN_GOVERNED_RAW is "1"/"true", and is undefined otherwise (fail-closed). A test must fail if
-// someone removes the wiring again.
+// tests pin the composition: governed-raw is the DEFAULT substrate, so the live raw embedder is
+// included in the effects bundle by default, and is omitted ONLY when COBRAIN_GOVERNED_RAW is an
+// explicit disable value ("0"/"false"/"off"). A test must fail if someone removes the wiring again.
 //
 // This is the COMPOSITION-level assertion (over governedRawEnabled() + liveEmbedRawIfEnabled(), the
 // exact functions handlers.resolveEffects uses to decide inclusion). The write-path-with-embedRaw
@@ -27,7 +27,7 @@ vi.mock("../../src/sync/live.js", async (importOriginal) => {
 
 const FLAG = "COBRAIN_GOVERNED_RAW";
 
-describe("governed-raw flag (fail-closed)", () => {
+describe("governed-raw flag (default on, opt-out kill-switch)", () => {
   let prior: string | undefined;
   beforeEach(() => {
     prior = process.env[FLAG];
@@ -38,24 +38,24 @@ describe("governed-raw flag (fail-closed)", () => {
     else process.env[FLAG] = prior;
   });
 
-  it("defaults OFF when the flag is absent", () => {
+  it("defaults ON when the flag is absent (governed-raw is the default substrate)", () => {
     delete process.env[FLAG];
-    expect(governedRawEnabled()).toBe(false);
+    expect(governedRawEnabled()).toBe(true);
   });
 
-  it.each(["1", "true", "TRUE", "True", " true ", " 1 "])(
-    "is ON for the explicit opt-in value %j",
-    (value) => {
-      process.env[FLAG] = value;
-      expect(governedRawEnabled()).toBe(true);
-    },
-  );
-
-  it.each(["0", "false", "", "yes", "on", "2", "enabled", "off"])(
-    "is OFF (fail-closed) for non-opt-in value %j",
+  it.each(["0", "false", "off", "FALSE", "Off", " 0 ", " false "])(
+    "is OFF only for an explicit disable value %j (the kill-switch)",
     (value) => {
       process.env[FLAG] = value;
       expect(governedRawEnabled()).toBe(false);
+    },
+  );
+
+  it.each(["1", "true", "TRUE", "", "yes", "on", "2", "enabled", " true "])(
+    "stays ON (default) for any non-disable value %j",
+    (value) => {
+      process.env[FLAG] = value;
+      expect(governedRawEnabled()).toBe(true);
     },
   );
 });
@@ -70,8 +70,8 @@ describe("liveEmbedRawIfEnabled (the composition gate handlers.resolveEffects us
     else process.env[FLAG] = prior;
   });
 
-  it("includes the live raw embedder in the effects when the flag is ON", () => {
-    process.env[FLAG] = "1";
+  it("includes the live raw embedder in the effects by default (flag absent, governed-raw on)", () => {
+    delete process.env[FLAG];
     const embedRaw = liveEmbedRawIfEnabled();
     expect(embedRaw).toBeDefined();
     // It is exactly the live raw embedder (the real capability, not a stub).
@@ -81,8 +81,8 @@ describe("liveEmbedRawIfEnabled (the composition gate handlers.resolveEffects us
     expect("embedRaw" in effects).toBe(true);
   });
 
-  it("leaves embedRaw undefined (derived-only) when the flag is OFF / absent", () => {
-    delete process.env[FLAG];
+  it("leaves embedRaw undefined (derived-only) only when the kill-switch disables it", () => {
+    process.env[FLAG] = "0";
     const embedRaw = liveEmbedRawIfEnabled();
     expect(embedRaw).toBeUndefined();
     // The effects bundle, composed the way handlers.resolveEffects does, omits embedRaw entirely, so
@@ -110,16 +110,16 @@ describe("resolveEffects (real composition root) threads embedRaw under the flag
     vi.clearAllMocks();
   });
 
-  it("includes embedRaw in the resolved effects when the flag is ON", async () => {
-    process.env[FLAG] = "1";
+  it("includes embedRaw in the resolved effects by default (flag absent, governed-raw on)", async () => {
+    delete process.env[FLAG];
     const effects = await resolveEffects({} as never, "ws-1", "conn-1");
     expect(effects).not.toBeNull();
     expect("embedRaw" in (effects as object)).toBe(true);
     expect(effects?.embedRaw).toBe(liveEmbedRaw);
   });
 
-  it("omits embedRaw from the resolved effects when the flag is OFF (derived-only)", async () => {
-    delete process.env[FLAG];
+  it("omits embedRaw from the resolved effects only when the kill-switch disables it", async () => {
+    process.env[FLAG] = "0";
     const effects = await resolveEffects({} as never, "ws-1", "conn-1");
     expect(effects).not.toBeNull();
     expect("embedRaw" in (effects as object)).toBe(false);

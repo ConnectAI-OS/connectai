@@ -56,22 +56,21 @@ export const liveEmbed: IngestEmbed = (input) =>
 // GOVERNED-RAW (.claude/rules/database.md section 2). The live raw-chunk embedder: routes through the
 // inference chokepoint's embedRaw (same dim assertion / budget gate / audit as embed, but the non-prod
 // email tripwire is skipped because raw chunk text legitimately carries addresses). This embedder is
-// the live capability; whether it is actually wired into the effects bundle is decided by
-// liveEmbedRawIfEnabled() below (flag-gated, fail-closed).
+// the live capability; whether it is wired into the effects bundle is decided by
+// liveEmbedRawIfEnabled() below (default on, opt-out kill-switch).
 export const liveEmbedRaw: IngestEmbedRaw = (input) =>
   inferenceEmbedRaw({ workspaceId: input.workspaceId, texts: input.texts });
 
-// GOVERNED-RAW LIVE WRITE, FLAG-GATED OFF BY DEFAULT.
+// GOVERNED-RAW LIVE WRITE, DEFAULT ON (raw is the default substrate).
 //
-// NOTE (deferral made explicit, not a silent no-op): the governed-raw durable-write path is wired
-// into the production loop, but activating it requires BOTH preconditions:
-//   (a) encryption-at-rest of the raw zone with key separation (the PROD precondition;
-//       .claude/rules/database.md sections 5 and 7), AND
-//   (b) COBRAIN_GOVERNED_RAW=1 (the fail-closed env flag; governedRawEnabled()).
-// Until (a) is met in production we keep the flag OFF, so live ingest stays derived-only (no durable
-// raw write). When governedRawEnabled() is false this returns undefined, and ingestGmailBrain takes
-// the derived-only path (Chunk.rawText stays null). Returning the live embedder here, gated on the
-// flag, is what makes the capability REAL and activatable instead of a removed / inert code path.
+// The governed-raw durable-write path is wired into the production loop and ENABLED BY DEFAULT:
+// governedRawEnabled() returns true unless the COBRAIN_GOVERNED_RAW kill-switch explicitly disables
+// it (0/false/off). So by default this returns the live raw embedder and ingestGmailBrain writes
+// durable Chunk.rawText + a raw embedding. PROD PRECONDITION (ops, not a code default): the raw zone
+// must be encrypted at rest with key separation (.claude/rules/database.md sections 5 and 7) before
+// real-user production go-live; that is enforced at the deploy layer, not by defaulting the feature
+// off. When the kill-switch disables governed-raw this returns undefined and ingestGmailBrain takes
+// the derived-only path (Chunk.rawText stays null).
 export function liveEmbedRawIfEnabled(): IngestEmbedRaw | undefined {
   return governedRawEnabled() ? liveEmbedRaw : undefined;
 }

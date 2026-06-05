@@ -45,11 +45,11 @@ export async function ingestRecords(args: {
    * GOVERNED-RAW (.claude/rules/database.md section 2). The raw-chunk embedder. Optional + additive:
    * forwarded to ingestGmailBrain so a connector-agnostic ingest can take the durable-raw path when a
    * caller supplies it AND the records carry rawChunks. When omitted, ingest stays derived-only (no
-   * Chunk.rawText). The caller (the live loop composition root) supplies it ONLY when the governed-raw
-   * flag is on (fail-closed); previously this module dropped it, which forced derived-only even when a
-   * caller wanted the raw path. NOTE: governed-raw live write is flag-gated OFF by default; activation
-   * requires (a) encryption-at-rest of the raw zone (the PROD precondition, database.md sections 5/7)
-   * AND (b) COBRAIN_GOVERNED_RAW=1.
+   * Chunk.rawText). The caller (the live loop composition root) supplies it by DEFAULT (governed-raw
+   * is the default substrate); previously this module dropped it, which forced derived-only even when
+   * a caller wanted the raw path. NOTE: governed-raw live write is DEFAULT ON (opt-out kill-switch
+   * COBRAIN_GOVERNED_RAW=0/false/off); encryption-at-rest of the raw zone (database.md sections 5/7)
+   * is a PROD-DEPLOY precondition enforced at the deploy layer before real-user go-live.
    */
   embedRaw?: IngestEmbedRaw;
   sinks: BrainPersistSinks;

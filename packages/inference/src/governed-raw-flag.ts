@@ -1,30 +1,31 @@
-// GOVERNED-RAW live-write feature flag (fail-closed).
+// GOVERNED-RAW live-write posture (DEFAULT ON, opt-out kill-switch).
 //
-// The governed-raw durable-write capability (LakeRecord.rawChunks -> Chunk.rawText + an embedding
-// over raw) is wired into the PRODUCTION loop, but it stays OFF by default. The reason is a hard
-// precondition, not a code gap: the governed-raw zone must be encrypted at rest with key separation
-// (.claude/rules/database.md sections 5 and 7) BEFORE any durable raw is written in production.
-// Until that PROD precondition is met, writing raw unconditionally would land plaintext raw bodies
-// (and plaintext ANN vectors over them) in an un-encrypted zone.
+// Governed-raw is the DEFAULT substrate (founder decision: raw is the default, not derived). Every
+// live ingest writes the durable-raw path (LakeRecord.rawChunks -> Chunk.rawText + an embedding over
+// raw), and retrieval is raw-based. This flag is an OPT-OUT kill-switch for operations / rollback,
+// not an opt-in: governed-raw is enabled unless an operator explicitly disables it.
 //
-// So the capability is real and activatable, not a silent no-op: the live composition root (live.ts)
-// includes the embedRaw effect ONLY when this flag is true. Activation in production requires BOTH
-// (a) encryption-at-rest of the raw zone (the PROD precondition) AND (b) COBRAIN_GOVERNED_RAW=1.
+// PROD PRECONDITION (ops, not a code default): the governed-raw zone must be encrypted at rest with
+// key separation (.claude/rules/database.md sections 5 and 7) BEFORE real-user production go-live,
+// since durable raw bodies (and plaintext ANN vectors over them) concentrate the most sensitive data.
+// This is enforced at the deploy layer (the prod DB / zone must be encrypted before go-live), NOT by
+// defaulting the feature off. The kill-switch below exists so an operator can disable raw writes if
+// needed (e.g. an incident), not as the normal path.
 //
-// FAIL-CLOSED: absent, empty, or any value other than "1" / "true" (case-insensitive) returns false.
-// No em dashes (CLAUDE.md); use commas, colons, periods, or parentheses.
+// KILL-SWITCH: set COBRAIN_GOVERNED_RAW to "0" / "false" / "off" (case-insensitive) to DISABLE the
+// live durable-raw write (the loop falls back to derived-only). Absent / unset / anything else keeps
+// governed-raw ON (the default). No em dashes (CLAUDE.md); use commas, colons, periods, parentheses.
 
 /**
- * Whether the governed-raw live durable-write path is enabled.
+ * Whether the governed-raw live durable-write path is enabled. DEFAULT ON.
  *
- * Returns true ONLY when `process.env.COBRAIN_GOVERNED_RAW` is exactly "1" or "true"
- * (case-insensitive, trimmed). Absent / unset / "0" / "false" / anything else returns false. This is
- * fail-closed by design: the safe default (no durable raw write) holds unless an operator explicitly
- * opts in, and only after the encryption-at-rest PROD precondition is met.
+ * Returns false ONLY when `process.env.COBRAIN_GOVERNED_RAW` is an explicit disable value
+ * ("0" / "false" / "off", case-insensitive, trimmed). Absent / unset / "1" / "true" / anything else
+ * returns true. Governed-raw is the default substrate; this is an opt-out kill-switch.
  */
 export function governedRawEnabled(): boolean {
   const raw = process.env["COBRAIN_GOVERNED_RAW"];
-  if (typeof raw !== "string") return false;
+  if (typeof raw !== "string") return true;
   const v = raw.trim().toLowerCase();
-  return v === "1" || v === "true";
+  return !(v === "0" || v === "false" || v === "off");
 }

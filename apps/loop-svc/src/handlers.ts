@@ -80,11 +80,13 @@ export async function resolveEffects(
     );
     return null;
   }
-  // GOVERNED-RAW LIVE WRITE, FLAG-GATED OFF BY DEFAULT (.claude/rules/database.md sections 5 and 7).
-  // liveEmbedRawIfEnabled() returns the live raw embedder ONLY when COBRAIN_GOVERNED_RAW=1; otherwise
-  // it returns undefined and the spread below adds nothing, so the live loop stays derived-only (no
-  // durable Chunk.rawText write). Activation in production additionally requires encryption-at-rest of
-  // the raw zone (the PROD precondition), which is why the flag defaults OFF.
+  // GOVERNED-RAW LIVE WRITE, DEFAULT ON (raw is the default substrate; .claude/rules/database.md).
+  // liveEmbedRawIfEnabled() returns the live raw embedder by default (governedRawEnabled()), so the
+  // live loop writes durable Chunk.rawText + a raw embedding. It returns undefined ONLY when the
+  // COBRAIN_GOVERNED_RAW kill-switch is set to disable (0/false/off), in which case the spread below
+  // adds nothing and ingest falls back to derived-only. Encryption-at-rest of the raw zone (sections
+  // 5 and 7) is a PROD-DEPLOY precondition enforced at the deploy layer before real-user go-live, not
+  // a code default-off.
   const embedRaw = liveEmbedRawIfEnabled();
   return {
     read: built.data.read,
