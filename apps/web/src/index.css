@@ -3509,13 +3509,13 @@ button:disabled {
   min-height: 76px;
   padding-left: 22px;
   border-radius: 22px;
-  box-shadow:
-    0 1px 0 rgba(255, 255, 255, 0.7) inset,
-    0 20px 52px rgba(23, 32, 27, 0.14);
+  box-shadow: none;
 }
 
 .query-preview .query-suggestions button {
-  background: rgba(255, 255, 255, 0.56);
+  border-color: rgba(23, 32, 27, 0.14);
+  background: rgba(255, 255, 255, 0.34);
+  box-shadow: none;
 }
 
 .query-preview-legacy .query-preview-title span {
