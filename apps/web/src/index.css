@@ -2052,10 +2052,6 @@ button:disabled {
   color: var(--fg-strong);
 }
 
-:root[data-theme='light'] .marketing-access-proof strong {
-  color: var(--fg-muted);
-}
-
 :root[data-theme='light'] .marketing-footer p {
   color: var(--fg-subtle);
 }
@@ -2084,10 +2080,6 @@ button:disabled {
   .marketing-governed-system,
   .marketing-governed-proof {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .marketing-access-path {
-    min-height: 0;
   }
 }
 
@@ -2244,10 +2236,6 @@ button:disabled {
     transform: none;
   }
 
-  .marketing-access-path {
-    min-height: 0;
-  }
-
   .marketing-launch-row {
     grid-template-columns: 1fr;
   }
@@ -2374,20 +2362,6 @@ button:disabled {
 
   .marketing-decision-card p {
     font-size: 11px;
-  }
-
-  .marketing-access-step {
-    grid-template-columns: 44px minmax(0, 1fr);
-    gap: 12px;
-  }
-
-  .marketing-access-step::before {
-    left: 34px;
-  }
-
-  .marketing-access-proof {
-    grid-template-columns: 1fr;
-    gap: 8px;
   }
 
   .marketing-loop-row {
