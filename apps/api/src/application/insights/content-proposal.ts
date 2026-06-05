@@ -31,13 +31,11 @@
 //     re-run over the same grounded evidence is a DB-enforced no-op (no duplicate, no
 //     unique-violation race).
 //
-// INSIGHTTYPE REUSED (S4 review note): the Insight is written with insightType
-// "unanswered_email", the closest EXISTING actionable insightType (the only member of
-// the controller's ACTIONABLE_INSIGHT_TYPES, so the existing draft flow accepts the
-// card). No new insightType enum / migration is added in S4 (insightType is a free
-// String column; this is a value choice, not a schema change). A dedicated
-// "content_proposal" actionable type is a thin, additive follow-up (add it to
-// ACTIONABLE_INSIGHT_TYPES) but is out of S4 scope.
+// INSIGHTTYPE (S4): the Insight is written with its own honest insightType
+// "content_proposal" (CONTENT_PROPOSAL_INSIGHT_TYPE), added to the controller's
+// ACTIONABLE_INSIGHT_TYPES so the existing draft flow (POST /insights/:id/draft ->
+// draft_and_send_email) accepts the card. insightType is a free String column (each
+// detector uses its own value), so this is a value choice, not a schema migration.
 //
 // MINIMAL + GATED by design (per S4 scope): this is NOT a free-form generator. It
 // emits at most one Insight per pass, the nudge body is short, and the gate is the
