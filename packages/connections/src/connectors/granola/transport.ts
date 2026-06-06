@@ -14,6 +14,17 @@ import type { GranolaClient, GranolaNote } from "../granola-connector.js";
 const GRANOLA_API_BASE = "https://public-api.granola.ai/v1";
 
 type Fetcher = typeof fetch;
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+}
+
+function stringField(value: unknown, key: string): string | undefined {
+  const record = asRecord(value);
+  const field = record?.[key];
+  return typeof field === "string" && field.length > 0 ? field : undefined;
+}
 
 function authHeaders(apiKey: string): Record<string, string> {
   return { authorization: `Bearer ${apiKey}`, accept: "application/json" };
@@ -25,9 +36,9 @@ export function createGranolaTransport(args: { apiKey: string; fetcher?: Fetcher
 
   // A thin { ok, status, data } fetch wrapper, matching the Gmail transport's discipline. `data` is the
   // parsed provider JSON (untyped at the boundary, exactly like the lifted Gmail transports).
-  async function getJson(path: string): Promise<{ ok: boolean; status: number; data: any }> {
+  async function getJson(path: string): Promise<{ ok: boolean; status: number; data: unknown }> {
     const response = await fetcher(`${apiBase}${path}`, { headers: authHeaders(args.apiKey) });
-    const data = await response.json().catch(() => null);
+    const data: unknown = await response.json().catch(() => null);
     return { ok: response.ok, status: response.status, data };
   }
 
@@ -77,32 +88,30 @@ export function createGranolaTransport(args: { apiKey: string; fetcher?: Fetcher
           });
         }
 
-        const notes: any[] = Array.isArray(page.data?.notes)
-          ? page.data.notes
+        const pageRecord = asRecord(page.data);
+        const notes: unknown[] = Array.isArray(pageRecord?.["notes"])
+          ? pageRecord["notes"]
           : Array.isArray(page.data)
             ? page.data
             : [];
 
         for (const note of notes) {
-          const noteId = String(note?.id ?? "");
+          const noteId = stringField(note, "id") ?? "";
           if (!noteId) continue;
           // The list endpoint omits the transcript; fetch it per note.
           const detail = await getJson(`/notes/${encodeURIComponent(noteId)}?include=transcript`);
-          const d: any = detail.ok ? detail.data : note;
-          const turns: any[] = Array.isArray(d?.transcript) ? d.transcript : [];
-          const summary: string = typeof d?.summary === "string" ? d.summary : "";
+          const d = detail.ok ? detail.data : note;
+          const dRecord = asRecord(d);
+          const noteRecord = asRecord(note);
+          const turns: unknown[] = Array.isArray(dRecord?.["transcript"]) ? dRecord["transcript"] : [];
+          const summary = stringField(d, "summary") ?? "";
           const transcriptText = turns
-            .map((t) => (typeof t?.text === "string" ? t.text : ""))
+            .map((t) => stringField(t, "text") ?? "")
             .join("\n");
           const participantHandles = Array.from(
-            new Set(turns.map((t) => String(t?.speaker ?? "")).filter((s) => s.length > 0)),
+            new Set(turns.map((t) => stringField(t, "speaker") ?? "").filter((s) => s.length > 0)),
           );
-          const createdAt: string | undefined =
-            typeof d?.created_at === "string"
-              ? d.created_at
-              : typeof note?.created_at === "string"
-                ? note.created_at
-                : undefined;
+          const createdAt = stringField(dRecord, "created_at") ?? stringField(noteRecord, "created_at");
 
           items.push({
             externalId: noteId,
@@ -118,8 +127,8 @@ export function createGranolaTransport(args: { apiKey: string; fetcher?: Fetcher
         }
 
         if (cap && items.length >= cap) break;
-        const hasMore = Boolean(page.data?.hasMore);
-        cursor = typeof page.data?.cursor === "string" ? page.data.cursor : undefined;
+        const hasMore = Boolean(pageRecord?.["hasMore"]);
+        cursor = stringField(pageRecord, "cursor");
         if (!hasMore || !cursor) break;
       }
 

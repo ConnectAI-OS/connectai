@@ -29,6 +29,23 @@ const DEFAULT_PAGE_LIMIT = 15;
 const REAUTH_ERRORS = new Set(["invalid_auth", "token_revoked", "account_inactive", "not_authed"]);
 
 type Fetcher = typeof fetch;
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+}
+
+function stringField(value: unknown, key: string): string | undefined {
+  const record = asRecord(value);
+  const field = record?.[key];
+  return typeof field === "string" && field.length > 0 ? field : undefined;
+}
+
+function numberField(value: unknown, key: string): number | undefined {
+  const record = asRecord(value);
+  const field = record?.[key];
+  return typeof field === "number" ? field : undefined;
+}
 
 // The per-channel ts watermark map serialized into / out of the M3 cursor (SLACK_CONNECTOR.md
 // section 7). Shape: { channels: { "C0123": { lastTs: "1717300000.000100" } } }.
@@ -78,7 +95,7 @@ export function createSlackTransport(args: {
   async function call(
     method: string,
     params: Record<string, string>,
-  ): Promise<{ ok: boolean; status: number; data: any; error?: string; retryAfter?: number }> {
+  ): Promise<{ ok: boolean; status: number; data: unknown; error?: string; retryAfter?: number }> {
     const query = new URLSearchParams(params).toString();
     const response = await fetcher(`${apiBase}/${method}${query ? `?${query}` : ""}`, {
       headers: authHeaders(args.token),
@@ -87,9 +104,10 @@ export function createSlackTransport(args: {
       const retryAfter = Number(response.headers.get("retry-after") ?? "1");
       return { ok: false, status: 429, data: null, error: "ratelimited", retryAfter };
     }
-    const data: any = await response.json().catch(() => null);
-    const okFlag = response.ok && Boolean(data?.ok);
-    return { ok: okFlag, status: response.status, data, error: data?.error };
+    const data: unknown = await response.json().catch(() => null);
+    const record = asRecord(data);
+    const okFlag = response.ok && record?.["ok"] === true;
+    return { ok: okFlag, status: response.status, data, error: stringField(record, "error") };
   }
 
   function classify(error: string | undefined): string {
@@ -103,7 +121,7 @@ export function createSlackTransport(args: {
   // breadcrumb degrades honestly).
   async function getPermalink(channel: string, messageTs: string): Promise<string> {
     const res = await call("chat.getPermalink", { channel, message_ts: messageTs });
-    return res.ok && typeof res.data?.permalink === "string" ? res.data.permalink : "";
+    return res.ok ? stringField(res.data, "permalink") ?? "" : "";
   }
 
   // Walk one channel's history within the window, expanding each thread root into its full reply
@@ -132,13 +150,15 @@ export function createSlackTransport(args: {
         return { items, lastTs: watermark };
       }
 
-      const messages: any[] = Array.isArray(page.data?.messages) ? page.data.messages : [];
+      const pageData = asRecord(page.data);
+      const messages: unknown[] = Array.isArray(pageData?.["messages"]) ? pageData["messages"] : [];
       for (const message of messages) {
-        const ts: string = typeof message?.ts === "string" ? message.ts : "";
+        const messageRecord = asRecord(message);
+        const ts = stringField(messageRecord, "ts") ?? "";
         if (!ts) continue;
-        const threadTs: string = typeof message?.thread_ts === "string" ? message.thread_ts : ts;
+        const threadTs = stringField(messageRecord, "thread_ts") ?? ts;
         // Only materialize a thread once, from its root (thread_ts === ts), or a standalone message.
-        if (message?.thread_ts && message.thread_ts !== ts) continue;
+        if (messageRecord?.["thread_ts"] && messageRecord["thread_ts"] !== ts) continue;
 
         const { rawText, handles } = await readThread(channelId, threadTs, message);
         const permalink = await getPermalink(channelId, threadTs);
@@ -155,10 +175,9 @@ export function createSlackTransport(args: {
       }
 
       const nextCursor: string =
-        typeof page.data?.response_metadata?.next_cursor === "string"
-          ? page.data.response_metadata.next_cursor
-          : "";
-      if (!nextCursor || page.data?.has_more === false) break;
+        stringField(asRecord(pageData?.["response_metadata"]), "next_cursor") ??
+        "";
+      if (!nextCursor || pageData?.["has_more"] === false) break;
       cursor = nextCursor;
     }
 
@@ -170,19 +189,21 @@ export function createSlackTransport(args: {
   async function readThread(
     channelId: string,
     threadTs: string,
-    root: any,
+    root: unknown,
   ): Promise<{ rawText: string; handles: string[] }> {
     const texts: string[] = [];
     const handleSet = new Set<string>();
 
-    const collect = (message: any): void => {
-      if (typeof message?.text === "string" && message.text.length > 0) texts.push(message.text);
-      const userId = typeof message?.user === "string" ? message.user : "";
+    const collect = (message: unknown): void => {
+      const text = stringField(message, "text");
+      if (text) texts.push(text);
+      const userId = stringField(message, "user") ?? "";
       if (userId) handleSet.add(userId);
     };
 
     // A threaded root: pull the whole chain. A standalone message: just the message.
-    if (root?.thread_ts === threadTs || (root?.reply_count && root.reply_count > 0)) {
+    const rootRecord = asRecord(root);
+    if (rootRecord?.["thread_ts"] === threadTs || (numberField(rootRecord, "reply_count") ?? 0) > 0) {
       let cursor: string | undefined;
       for (;;) {
         const params: Record<string, string> = {
@@ -193,13 +214,12 @@ export function createSlackTransport(args: {
         if (cursor) params["cursor"] = cursor;
         const replies = await call("conversations.replies", params);
         if (!replies.ok) break;
-        const messages: any[] = Array.isArray(replies.data?.messages) ? replies.data.messages : [];
+        const repliesData = asRecord(replies.data);
+        const messages: unknown[] = Array.isArray(repliesData?.["messages"]) ? repliesData["messages"] : [];
         for (const message of messages) collect(message);
         const nextCursor: string =
-          typeof replies.data?.response_metadata?.next_cursor === "string"
-            ? replies.data.response_metadata.next_cursor
-            : "";
-        if (!nextCursor || replies.data?.has_more === false) break;
+          stringField(asRecord(repliesData?.["response_metadata"]), "next_cursor") ?? "";
+        if (!nextCursor || repliesData?.["has_more"] === false) break;
         cursor = nextCursor;
       }
     } else {
@@ -228,17 +248,17 @@ export function createSlackTransport(args: {
           statusHint: page.status,
         });
       }
-      const channels: any[] = Array.isArray(page.data?.channels) ? page.data.channels : [];
+      const pageData = asRecord(page.data);
+      const channels: unknown[] = Array.isArray(pageData?.["channels"]) ? pageData["channels"] : [];
       for (const channel of channels) {
-        const id = typeof channel?.id === "string" ? channel.id : "";
+        const channelRecord = asRecord(channel);
+        const id = stringField(channelRecord, "id") ?? "";
         // Only ingest channels the token is a member of (a public channel can be listed without
         // membership; conversations.history would then return not_in_channel).
-        if (id && (channel?.is_member !== false || conversationTypes.includes("im"))) channelIds.push(id);
+        if (id && (channelRecord?.["is_member"] !== false || conversationTypes.includes("im"))) channelIds.push(id);
       }
       const nextCursor: string =
-        typeof page.data?.response_metadata?.next_cursor === "string"
-          ? page.data.response_metadata.next_cursor
-          : "";
+        stringField(asRecord(pageData?.["response_metadata"]), "next_cursor") ?? "";
       if (!nextCursor) break;
       cursor = nextCursor;
     }
@@ -255,7 +275,7 @@ export function createSlackTransport(args: {
           statusHint: res.status,
         });
       }
-      const teamId = typeof res.data?.team_id === "string" ? res.data.team_id : "slack";
+      const teamId = stringField(res.data, "team_id") ?? "slack";
       return ok(teamId);
     },
 

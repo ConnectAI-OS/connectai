@@ -32,6 +32,17 @@ export const DEFAULT_NOTION_VERSION = "2025-09-03";
 const PAGE_SIZE = 100;
 
 type Fetcher = typeof fetch;
+type JsonRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): JsonRecord | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : null;
+}
+
+function stringField(value: unknown, key: string): string | undefined {
+  const record = asRecord(value);
+  const field = record?.[key];
+  return typeof field === "string" && field.length > 0 ? field : undefined;
+}
 
 function authHeaders(token: string, notionVersion: string): Record<string, string> {
   return {
@@ -64,7 +75,7 @@ export function createNotionTransport(args: {
     method: "GET" | "POST",
     path: string,
     body?: unknown,
-  ): Promise<{ ok: boolean; status: number; data: any; code?: string; retryAfter?: number }> {
+  ): Promise<{ ok: boolean; status: number; data: unknown; code?: string; retryAfter?: number }> {
     const response = await fetcher(`${apiBase}${path}`, {
       method,
       headers: authHeaders(args.token, notionVersion),
@@ -74,8 +85,8 @@ export function createNotionTransport(args: {
       const retryAfter = Number(response.headers.get("retry-after") ?? "1");
       return { ok: false, status: 429, data: null, code: "rate_limited", retryAfter };
     }
-    const data: any = await response.json().catch(() => null);
-    return { ok: response.ok, status: response.status, data, code: data?.code };
+    const data: unknown = await response.json().catch(() => null);
+    return { ok: response.ok, status: response.status, data, code: stringField(data, "code") };
   }
 
   // Map a Notion error response to a stable connector error code. 401 (token revoked / integration
@@ -100,24 +111,26 @@ export function createNotionTransport(args: {
       if (cursor) params.set("start_cursor", cursor);
       const res = await call("GET", `/v1/blocks/${encodeURIComponent(pageId)}/children?${params.toString()}`);
       if (!res.ok) break;
-      const results: any[] = Array.isArray(res.data?.results) ? res.data.results : [];
+      const resData = asRecord(res.data);
+      const results: unknown[] = Array.isArray(resData?.["results"]) ? resData["results"] : [];
       for (const block of results) {
-        const blockType: string = typeof block?.type === "string" ? block.type : "";
-        const payload: any = blockType ? block[blockType] : undefined;
-        const richText: any[] = Array.isArray(payload?.rich_text) ? payload.rich_text : [];
+        const blockRecord = asRecord(block);
+        const blockType = stringField(blockRecord, "type") ?? "";
+        const payload = blockType ? asRecord(blockRecord?.[blockType]) : null;
+        const richText: unknown[] = Array.isArray(payload?.["rich_text"]) ? payload["rich_text"] : [];
         for (const span of richText) {
-          const plain = typeof span?.plain_text === "string" ? span.plain_text : "";
+          const plain = stringField(span, "plain_text") ?? "";
           if (plain) texts.push(plain);
         }
         // Recurse into nested children (toggles, list items, nested blocks) within a small depth bound.
-        if (block?.has_children === true && typeof block?.id === "string") {
-          const nested = await readBlockText(block.id, depth + 1);
+        const blockId = stringField(blockRecord, "id");
+        if (blockRecord?.["has_children"] === true && blockId) {
+          const nested = await readBlockText(blockId, depth + 1);
           if (nested) texts.push(nested);
         }
       }
-      const next: string | undefined =
-        typeof res.data?.next_cursor === "string" ? res.data.next_cursor : undefined;
-      if (res.data?.has_more !== true || !next) break;
+      const next = stringField(resData, "next_cursor");
+      if (resData?.["has_more"] !== true || !next) break;
       cursor = next;
     }
     return texts.join("\n");
@@ -125,14 +138,14 @@ export function createNotionTransport(args: {
 
   // Extract the page title (transient: synthesized then dropped, never durable). Notion exposes the
   // title as a title-typed property whose value is a rich-text array.
-  function extractTitle(pageObject: any): string {
-    const properties: any = pageObject?.properties;
+  function extractTitle(pageObject: unknown): string {
+    const properties = asRecord(asRecord(pageObject)?.["properties"]);
     if (!properties || typeof properties !== "object") return "";
     for (const key of Object.keys(properties)) {
-      const prop: any = properties[key];
-      if (prop?.type === "title" && Array.isArray(prop.title)) {
-        return prop.title
-          .map((span: any) => (typeof span?.plain_text === "string" ? span.plain_text : ""))
+      const prop = asRecord(properties[key]);
+      if (prop?.["type"] === "title" && Array.isArray(prop["title"])) {
+        return prop["title"]
+          .map((span) => stringField(span, "plain_text") ?? "")
           .join("");
       }
     }
@@ -142,19 +155,21 @@ export function createNotionTransport(args: {
   // Collect the page actor user IDS for hashing: created_by.id, last_edited_by.id, plus any
   // People-property user ids (database rows). IDS ONLY: never a name, never an email (the no-email
   // capability means person.email is absent anyway).
-  function extractActorIds(pageObject: any): string[] {
+  function extractActorIds(pageObject: unknown): string[] {
     const ids = new Set<string>();
-    const createdBy = pageObject?.created_by?.id;
-    if (typeof createdBy === "string" && createdBy) ids.add(createdBy);
-    const lastEditedBy = pageObject?.last_edited_by?.id;
-    if (typeof lastEditedBy === "string" && lastEditedBy) ids.add(lastEditedBy);
-    const properties: any = pageObject?.properties;
+    const pageRecord = asRecord(pageObject);
+    const createdBy = stringField(asRecord(pageRecord?.["created_by"]), "id");
+    if (createdBy) ids.add(createdBy);
+    const lastEditedBy = stringField(asRecord(pageRecord?.["last_edited_by"]), "id");
+    if (lastEditedBy) ids.add(lastEditedBy);
+    const properties = asRecord(pageRecord?.["properties"]);
     if (properties && typeof properties === "object") {
       for (const key of Object.keys(properties)) {
-        const prop: any = properties[key];
-        if (prop?.type === "people" && Array.isArray(prop.people)) {
-          for (const person of prop.people) {
-            if (typeof person?.id === "string" && person.id) ids.add(person.id);
+        const prop = asRecord(properties[key]);
+        if (prop?.["type"] === "people" && Array.isArray(prop["people"])) {
+          for (const person of prop["people"]) {
+            const id = stringField(person, "id");
+            if (id) ids.add(id);
           }
         }
       }
@@ -162,8 +177,9 @@ export function createNotionTransport(args: {
     return Array.from(ids);
   }
 
-  function buildPermalink(pageObject: any, pageId: string): string {
-    if (typeof pageObject?.url === "string" && pageObject.url) return pageObject.url;
+  function buildPermalink(pageObject: unknown, pageId: string): string {
+    const url = stringField(pageObject, "url");
+    if (url) return url;
     return `https://www.notion.so/${pageId.replace(/-/g, "")}`;
   }
 
@@ -177,8 +193,12 @@ export function createNotionTransport(args: {
           statusHint: res.status,
         });
       }
-      const botId = typeof res.data?.bot?.workspace_name === "string" ? res.data.id : res.data?.id;
-      return ok(typeof botId === "string" && botId ? botId : "notion-bot");
+      const resData = asRecord(res.data);
+      const botId =
+        typeof asRecord(resData?.["bot"])?.["workspace_name"] === "string"
+          ? stringField(resData, "id")
+          : stringField(resData, "id");
+      return ok(botId ?? "notion-bot");
     },
 
     async listPages({
@@ -219,13 +239,14 @@ export function createNotionTransport(args: {
           });
         }
 
-        const results: any[] = Array.isArray(res.data?.results) ? res.data.results : [];
+        const resData = asRecord(res.data);
+        const results: unknown[] = Array.isArray(resData?.["results"]) ? resData["results"] : [];
         for (const pageObject of results) {
-          if (pageObject?.object !== "page") continue;
-          const pageId: string = typeof pageObject?.id === "string" ? pageObject.id : "";
+          const pageRecord = asRecord(pageObject);
+          if (pageRecord?.["object"] !== "page") continue;
+          const pageId = stringField(pageRecord, "id") ?? "";
           if (!pageId) continue;
-          const lastEditedRaw: string =
-            typeof pageObject?.last_edited_time === "string" ? pageObject.last_edited_time : "";
+          const lastEditedRaw = stringField(pageRecord, "last_edited_time") ?? "";
           const lastEdited = lastEditedRaw ? new Date(lastEditedRaw) : null;
 
           // Lower-bound stop: results are descending, so once we hit at/below the watermark we are done.
@@ -253,9 +274,8 @@ export function createNotionTransport(args: {
           if (cap && items.length >= cap) break outer;
         }
 
-        const next: string | undefined =
-          typeof res.data?.next_cursor === "string" ? res.data.next_cursor : undefined;
-        if (res.data?.has_more !== true || !next) break;
+        const next = stringField(resData, "next_cursor");
+        if (resData?.["has_more"] !== true || !next) break;
         cursor = next;
       }
 
