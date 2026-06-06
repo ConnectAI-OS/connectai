@@ -166,7 +166,8 @@ type ConnectorPlatformProvider =
   | "LINEAR"
   | "GITHUB"
   | "INTERCOM"
-  | "QUICKBOOKS_ONLINE";
+  | "QUICKBOOKS_ONLINE"
+  | "JIRA";
 
 const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
   granola: "GRANOLA",
@@ -177,6 +178,7 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> =
   github: "GITHUB",
   intercom: "INTERCOM",
   quickbooks_online: "QUICKBOOKS_ONLINE",
+  jira: "JIRA",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is

@@ -42,6 +42,7 @@ export type FixtureTheme =
   | "refund_policy"
   | "board_offsite"
   | "github_issue_signal"
+  | "jira_checkout_blocker"
   | "vendor_contract"
   | "lead_followup"
   | "support_ticket"
@@ -58,7 +59,8 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   lead_followup: 6,
   support_ticket: 7,
   cashflow_signal: 8,
-  unrelated: 9,
+  jira_checkout_blocker: 9,
+  unrelated: 10,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -79,6 +81,9 @@ export function embedFixtureQuery(query: string): number[] {
   }
   if (/github|issue|pull request|review load|tracker/.test(q)) {
     return fixtureThemeVector("github_issue_signal");
+  }
+  if (/jira|issue|epic|sprint|blocker|checkout|payment|gateway|release|beta/.test(q)) {
+    return fixtureThemeVector("jira_checkout_blocker");
   }
   if (/logistic|shipping|delay|frustrat|unhappy|delivery|parcel/.test(q)) {
     return fixtureThemeVector("shipping_complaint");
@@ -140,6 +145,7 @@ export interface FixtureWorkspace {
   calendarConnectionId: string;
   githubConnectionId: string;
   intercomConnectionId: string;
+  jiraConnectionId: string;
 }
 
 export interface FixtureBrain {
@@ -165,6 +171,10 @@ export interface FixtureBrain {
     refundPolicyId: string;
     // A calendar-derived fact (point-in-time / cross-source).
     offsiteCalendarFactId: string;
+    // Jira mock connector data for source-filtered and mixed-source query proofs.
+    jiraBlockerChunkId: string;
+    jiraSprintChunkId: string;
+    jiraBlockerFactId: string;
   };
   globex: FixtureWorkspace & {
     // The cross-tenant NEAR-MATCHES (one per primitive).
@@ -191,6 +201,7 @@ async function seedConnections(
   calendarTypeId: string,
   githubTypeId: string,
   intercomTypeId: string,
+  jiraTypeId: string,
 ): Promise<FixtureWorkspace> {
   const ws = await client.workspace.create({ data: { name } });
   // Both connections carry a REAL lastSyncAt (M6: the fixture proves the freshness
@@ -231,34 +242,51 @@ async function seedConnections(
       config: {},
     },
   });
+  const jira = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId: jiraTypeId,
+      status: "READY",
+      lastSyncAt: new Date("2026-06-03T19:00:00Z"),
+      config: { source: "mock-dev-fixture" },
+    },
+  });
   return {
     workspaceId: ws.id,
     gmailConnectionId: gmail.id,
     calendarConnectionId: calendar.id,
     githubConnectionId: github.id,
     intercomConnectionId: intercom.id,
+    jiraConnectionId: jira.id,
   };
 }
 
-type FixtureProvider = "GMAIL" | "GOOGLE_CALENDAR" | "GITHUB" | "INTERCOM";
+type FixtureProvider =
+  | "GMAIL"
+  | "GOOGLE_CALENDAR"
+  | "GITHUB"
+  | "INTERCOM"
+  | "QUICKBOOKS_ONLINE"
+  | "JIRA";
 
 async function seedEpisode(
   client: PrismaClient,
   workspaceId: string,
   connectionId: string,
   provider: FixtureProvider,
-  provider: "GMAIL" | "GOOGLE_CALENDAR" | "QUICKBOOKS_ONLINE",
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
   const kind =
     provider === "GOOGLE_CALENDAR"
       ? "CALENDAR_EVENT"
-      : provider === "GITHUB"
+      : provider === "GITHUB" || provider === "JIRA"
         ? "ISSUE_TRACKER_ITEM"
-      : provider === "QUICKBOOKS_ONLINE"
-        ? "PAYMENT"
-        : "EMAIL_THREAD";
+        : provider === "QUICKBOOKS_ONLINE"
+          ? "PAYMENT"
+          : provider === "INTERCOM"
+            ? "SUPPORT_TICKET"
+            : "EMAIL_THREAD";
   const ep = await client.episode.create({
     data: {
       workspaceId,
@@ -266,12 +294,6 @@ async function seedEpisode(
       provider,
       externalId,
       kind,
-      kind:
-        provider === "GOOGLE_CALENDAR"
-          ? "CALENDAR_EVENT"
-          : provider === "INTERCOM"
-            ? "SUPPORT_TICKET"
-            : "EMAIL_THREAD",
       occurredAt,
       breadcrumb: breadcrumb(provider, externalId),
       coverageState: "RECENT_WINDOW",
@@ -288,9 +310,7 @@ async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR" | "GITHUB",
   provider: FixtureProvider,
-  provider: "GMAIL" | "GOOGLE_CALENDAR" | "QUICKBOOKS_ONLINE",
   externalId: string,
   text: string,
   theme: FixtureTheme,
@@ -364,8 +384,18 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     },
   });
 
-  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, githubType.id, intercomType.id);
-  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, githubType.id, intercomType.id);
+  const jiraType = await client.connectorType.create({
+    data: {
+      key: "jira",
+      mechanism: "API",
+      capabilities: { read: ["issue_item"], act: [] },
+      tosRisk: "LOW",
+      displayName: "Jira",
+    },
+  });
+
+  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, githubType.id, intercomType.id, jiraType.id);
+  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, githubType.id, intercomType.id, jiraType.id);
   const acmeQuickBooks = await client.connection.create({
     data: {
       workspaceId: acme.workspaceId,
@@ -527,6 +557,73 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       derivedEntityId: acmeQuickBooksEntity.id,
       episodeId: acmeQuickBooksInvoiceEp.id,
       breadcrumb: breadcrumb("QUICKBOOKS_ONLINE", "Invoice:9001"),
+    },
+  });
+
+  // --- Jira mock connector data: derived-only issue tracker records, enough to
+  // prove source-filtered issue queries and mixed-source answers without live
+  // Atlassian credentials.
+  const acmeJiraBlockerEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.jiraConnectionId,
+    "JIRA",
+    "jira-cloud-1:10042",
+    new Date("2026-06-03T18:20:00Z"),
+  );
+  const acmeJiraBlockerChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeJiraBlockerEp,
+    "JIRA",
+    "jira-cloud-1:10042",
+    "A Jira issue item says checkout beta release work is blocked by a payment gateway validation failure. Status category IN_PROGRESS, priority band BLOCKER, sprint state ACTIVE, issue type BUG, epic context PAY-7, and the durable decision fact is that release remains frozen until gateway validation passes.",
+    "jira_checkout_blocker",
+    1,
+  );
+  const acmeJiraSprintEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.jiraConnectionId,
+    "JIRA",
+    "jira-cloud-1:10043",
+    new Date("2026-06-03T18:40:00Z"),
+  );
+  const acmeJiraSprintChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeJiraSprintEp,
+    "JIRA",
+    "jira-cloud-1:10043",
+    "A Jira issue item says the checkout reliability epic has an active sprint task to verify payment gateway recovery, with priority band HIGH, status category IN_PROGRESS, epic context PAY-7, and no durable raw description or comment text.",
+    "jira_checkout_blocker",
+    2,
+  );
+  const acmeJiraEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      entityKey: "checkout-reliability",
+      kind: "PROJECT",
+      attributes: { topic: "checkout reliability", source: "jira" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("JIRA", "jira-cloud-1:10042"),
+    },
+  });
+  const acmeJiraBlockerFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "jira:checkout:blocker",
+      kind: "DECISION",
+      statement: "Jira shows checkout beta release work is blocked by payment gateway validation and remains frozen until validation passes.",
+      confidence: 0.93,
+      validFrom: new Date("2026-06-03T18:20:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2026-06-03T19:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: acmeJiraEntity.id,
+      episodeId: acmeJiraBlockerEp.id,
+      breadcrumb: breadcrumb("JIRA", "jira-cloud-1:10042"),
     },
   });
 
@@ -782,6 +879,9 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       personEntityId: acmePersonEntity.id,
       refundPolicyId: acmePolicy.id,
       offsiteCalendarFactId: acmeOffsiteFact.id,
+      jiraBlockerChunkId: acmeJiraBlockerChunkId,
+      jiraSprintChunkId: acmeJiraSprintChunkId,
+      jiraBlockerFactId: acmeJiraBlockerFact.id,
     },
     globex: {
       ...globex,

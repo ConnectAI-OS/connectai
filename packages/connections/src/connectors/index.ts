@@ -153,6 +153,22 @@ export type { QuickBooksOnlineTransportOptions } from "./quickbooks-online/trans
 export { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
 export type { BuildQuickBooksOnlineConnectorResult } from "./quickbooks-online/server.js";
 
+export { JiraConnector, JIRA_DEFAULT_SCOPES } from "./jira-connector.js";
+export type {
+  JiraConnectorDeps,
+  JiraClient,
+  JiraIssue,
+  JiraIssueFacts,
+  JiraSynthesize,
+  JiraParticipantsResolver,
+} from "./jira-connector.js";
+
+export { createJiraTransport } from "./jira/transport.js";
+export type { JiraTransportOptions } from "./jira/transport.js";
+
+export { buildJiraConnector } from "./jira/server.js";
+export type { BuildJiraConnectorResult } from "./jira/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

@@ -41,6 +41,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   GITHUB: "github",
   INTERCOM: "intercom",
   QUICKBOOKS_ONLINE: "quickbooks-online",
+  JIRA: "jira",
 };
 
 const RETURN_TO_PATH = "/connections";

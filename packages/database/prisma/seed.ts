@@ -159,10 +159,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Jira (connector-platform): read-only issue tracker items, OAuth API mechanism.
+  const jira = await prisma.connectorType.upsert({
+    where: { key: 'jira' },
+    update: { displayName: 'Jira', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'jira',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['issue_item'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Jira',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key],
   })
 }
 

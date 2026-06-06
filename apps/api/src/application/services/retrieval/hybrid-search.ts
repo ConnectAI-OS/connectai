@@ -84,7 +84,8 @@ export type RetrievalSourceType =
   | "GRANOLA"
   | "GITHUB"
   | "INTERCOM"
-  | "QUICKBOOKS_ONLINE";
+  | "QUICKBOOKS_ONLINE"
+  | "JIRA";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */

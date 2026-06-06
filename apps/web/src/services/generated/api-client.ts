@@ -94,7 +94,7 @@ export async function connectGitHub(body: { "installationId": string; }, options
   });
 }
 
-export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
+export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",
     authRequired: true,

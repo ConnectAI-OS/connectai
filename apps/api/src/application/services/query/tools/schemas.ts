@@ -28,6 +28,7 @@ export const SOURCE_TYPE = z.enum([
   "GITHUB",
   "INTERCOM",
   "QUICKBOOKS_ONLINE",
+  "JIRA",
 ]);
 export const ENTITY_TYPE = z.enum([
   "PERSON",

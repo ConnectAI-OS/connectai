@@ -101,3 +101,91 @@ export async function refreshGoogleAccessToken({
     ).toISOString(),
   });
 }
+
+const AtlassianRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type AtlassianAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: string;
+};
+
+export async function refreshAtlassianAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<AtlassianAccessTokenRefresh>> {
+  const config = getOAuthConfig("jira");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for jira",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "JIRA_CLIENT_ID / JIRA_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        grant_type: "refresh_token",
+        client_id: env.clientId,
+        client_secret: env.clientSecret,
+        refresh_token: refreshToken,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Jira OAuth refresh failed with HTTP ${response.status}.`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof AtlassianRefreshResponseSchema>;
+  try {
+    parsed = AtlassianRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 3600) * 1_000,
+    ).toISOString(),
+  });
+}

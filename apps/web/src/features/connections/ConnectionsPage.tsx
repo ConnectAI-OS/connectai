@@ -50,6 +50,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "github", provider: "GITHUB", label: "GitHub", icon: "plug", mechanism: "installation" },
   { slug: "intercom", provider: "INTERCOM", label: "Intercom", icon: "user", mechanism: "oauth" },
   { slug: "quickbooks-online", provider: "QUICKBOOKS_ONLINE", label: "QuickBooks Online", icon: "file", mechanism: "oauth" },
+  { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";

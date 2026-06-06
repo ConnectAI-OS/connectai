@@ -27,6 +27,7 @@ const SOURCE_TYPE = z.enum([
   "GITHUB",
   "INTERCOM",
   "QUICKBOOKS_ONLINE",
+  "JIRA",
 ]);
 const ENTITY_TYPE = z.enum(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
 

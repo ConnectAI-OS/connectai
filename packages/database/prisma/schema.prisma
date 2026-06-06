@@ -177,6 +177,8 @@ enum ExternalProvider {
   INTERCOM
   // QuickBooks Online (connector-platform): an OAuth API connector over the Accounting API.
   QUICKBOOKS_ONLINE
+  // Jira (connector-platform): an Atlassian OAuth API connector for issue tracker items.
+  JIRA
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -193,6 +195,7 @@ enum ProviderAccountKind {
   LINEAR_WORKSPACE
   GITHUB_INSTALLATION
   QUICKBOOKS_ONLINE_COMPANY
+  JIRA_SITE
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -223,6 +226,8 @@ enum CredentialType {
   INTERCOM_OAUTH
   // QuickBooks Online OAuth refresh token. Vault payload: `{ provider, refreshToken, realmId, scopes }`.
   QUICKBOOKS_ONLINE_OAUTH
+  // Atlassian Jira OAuth refresh token. Vault payload: `{ provider, refreshToken, cloudId, siteUrl?, scopes }`.
+  JIRA_OAUTH
 }
 
 // ---------------------------------------------------------------------------

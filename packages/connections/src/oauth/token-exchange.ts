@@ -971,3 +971,132 @@ export async function refreshQuickBooksOnlineAccessToken({
       : {}),
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// Jira OAuth 2.0 3LO token exchange. Atlassian issues an access token plus a rotating refresh token
+// when offline_access is requested. After exchanging the authorization code, resolve the Jira Cloud
+// site cloudId through accessible-resources. The access token is not persisted.
+// ---------------------------------------------------------------------------
+
+const JiraTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const JiraAccessibleResourceSchema = z
+  .object({
+    id: z.string().min(1),
+    url: z.string().url().optional(),
+    name: z.string().optional(),
+    scopes: z.array(z.string()).optional(),
+  })
+  .passthrough();
+
+export type JiraTokenExchangeResult = {
+  refreshToken: string;
+  accessToken: string;
+  cloudId: string;
+  siteUrl?: string;
+  expiresAt: string;
+  scopes: string[];
+};
+
+function hasJiraScope(resource: z.infer<typeof JiraAccessibleResourceSchema>): boolean {
+  return (resource.scopes ?? []).some((scope) => scope.includes(":jira"));
+}
+
+export async function exchangeJiraCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<JiraTokenExchangeResult>> {
+  const config = getOAuthConfig("jira");
+  if (!config) {
+    return err({ code: "CONFIG_MISSING", message: "OAuth provider config missing for jira", statusHint: 500 });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({ code: "CONFIG_MISSING", message: "JIRA_CLIENT_ID / JIRA_CLIENT_SECRET not configured", statusHint: 500 });
+  }
+
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+        client_id: env.clientId,
+        client_secret: env.clientSecret,
+      }),
+    });
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: cause instanceof Error ? cause.message : "token exchange fetch failed", statusHint: 502 });
+  }
+  if (!tokenResponse.ok) {
+    return err({ code: "OAUTH_TOKEN_EXCHANGE_FAILED", message: `Jira OAuth token exchange failed with HTTP ${tokenResponse.status}.`, statusHint: 502 });
+  }
+
+  let parsed: z.infer<typeof JiraTokenResponseSchema>;
+  try {
+    parsed = JiraTokenResponseSchema.parse(await tokenResponse.json());
+  } catch (cause) {
+    return err({ code: "OAUTH_TOKEN_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed token response", statusHint: 502 });
+  }
+  if (!parsed.refresh_token) {
+    return err({ code: "OAUTH_REFRESH_TOKEN_MISSING", message: "Jira did not return a refresh_token; ensure offline_access is requested.", statusHint: 502 });
+  }
+
+  let resourcesResponse: Response;
+  try {
+    resourcesResponse = await fetcher(env.profileUrl, {
+      headers: { authorization: `Bearer ${parsed.access_token}`, accept: "application/json" },
+    });
+  } catch (cause) {
+    return err({ code: "JIRA_ACCESSIBLE_RESOURCES_FAILED", message: cause instanceof Error ? cause.message : "accessible-resources fetch failed", statusHint: 502 });
+  }
+  if (!resourcesResponse.ok) {
+    return err({ code: "JIRA_ACCESSIBLE_RESOURCES_FAILED", message: `Jira accessible-resources request failed with HTTP ${resourcesResponse.status}.`, statusHint: 502 });
+  }
+
+  let resources: Array<z.infer<typeof JiraAccessibleResourceSchema>>;
+  try {
+    const raw = await resourcesResponse.json();
+    resources = z.array(JiraAccessibleResourceSchema).parse(raw);
+  } catch (cause) {
+    return err({ code: "JIRA_ACCESSIBLE_RESOURCES_MALFORMED", message: cause instanceof Error ? cause.message : "malformed accessible-resources response", statusHint: 502 });
+  }
+  const resource = resources.find(hasJiraScope) ?? resources[0];
+  if (!resource) {
+    return err({ code: "JIRA_CLOUD_ID_MISSING", message: "Jira OAuth grant did not expose an accessible Jira Cloud site.", statusHint: 502 });
+  }
+
+  const scopes =
+    typeof parsed.scope === "string" && parsed.scope.length > 0
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [...config.scopes];
+  const expiresAt = new Date(
+    Date.now() + (parsed.expires_in ?? 3600) * 1_000,
+  ).toISOString();
+
+  return ok({
+    refreshToken: parsed.refresh_token,
+    accessToken: parsed.access_token,
+    cloudId: resource.id,
+    ...(resource.url ? { siteUrl: resource.url } : {}),
+    expiresAt,
+    scopes,
+  });
+}

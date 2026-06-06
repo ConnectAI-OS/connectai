@@ -5,7 +5,9 @@ import {
   exchangeNotionCode,
   exchangeCalendlyCode,
   exchangeIntercomCode,
+  exchangeJiraCode,
 } from "../src/oauth/token-exchange.js";
+import { refreshAtlassianAccessToken } from "../src/oauth/refresh.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
 // here with a fake fetcher (no network, no env-conditional branch).
@@ -28,6 +30,8 @@ const prev = {
   linearSecret: process.env["LINEAR_CLIENT_SECRET"],
   intercomId: process.env["INTERCOM_CLIENT_ID"],
   intercomSecret: process.env["INTERCOM_CLIENT_SECRET"],
+  jiraId: process.env["JIRA_CLIENT_ID"],
+  jiraSecret: process.env["JIRA_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -41,6 +45,8 @@ beforeEach(() => {
   process.env["LINEAR_CLIENT_SECRET"] = "linear-secret";
   process.env["INTERCOM_CLIENT_ID"] = "intercom-id";
   process.env["INTERCOM_CLIENT_SECRET"] = "intercom-secret";
+  process.env["JIRA_CLIENT_ID"] = "jira-id";
+  process.env["JIRA_CLIENT_SECRET"] = "jira-secret";
 });
 
 afterEach(() => {
@@ -58,6 +64,8 @@ afterEach(() => {
   restore("LINEAR_CLIENT_SECRET", prev.linearSecret);
   restore("INTERCOM_CLIENT_ID", prev.intercomId);
   restore("INTERCOM_CLIENT_SECRET", prev.intercomSecret);
+  restore("JIRA_CLIENT_ID", prev.jiraId);
+  restore("JIRA_CLIENT_SECRET", prev.jiraSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -334,6 +342,113 @@ describe("exchangeIntercomCode", () => {
       expect(r.error.message).toBe("Intercom /me returned HTTP 500");
       expect(r.error.message).not.toContain("admin@acme.example");
       expect(r.error.message).not.toContain("intercom-profile-token");
+    }
+  });
+});
+
+describe("exchangeJiraCode", () => {
+  it("returns refresh token, cloudId, siteUrl, and scopes after accessible-resources", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      if (url.includes("/oauth/token/accessible-resources")) {
+        return jsonResponse([
+          {
+            id: "cloud-123",
+            url: "https://acme.atlassian.net",
+            name: "Acme Jira",
+            scopes: ["read:issue-details:jira"],
+          },
+        ]);
+      }
+      return jsonResponse({
+        access_token: "fixture-access",
+        refresh_token: "fixture-refresh",
+        expires_in: 3600,
+        scope: "offline_access read:issue-details:jira",
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.accessToken).toBe("fixture-access");
+      expect(r.data.refreshToken).toBe("fixture-refresh");
+      expect(r.data.cloudId).toBe("cloud-123");
+      expect(r.data.siteUrl).toBe("https://acme.atlassian.net");
+      expect(r.data.scopes).toEqual(["offline_access", "read:issue-details:jira"]);
+    }
+    expect(calls.some((url) => url.includes("/oauth/token/accessible-resources"))).toBe(true);
+  });
+
+  it("errors when accessible-resources has no Jira site", async () => {
+    const fetcher = (async (url: string) => {
+      if (url.includes("/oauth/token/accessible-resources")) return jsonResponse([]);
+      return jsonResponse({ access_token: "fixture-access", refresh_token: "fixture-refresh" });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("JIRA_CLOUD_ID_MISSING");
+  });
+
+  it("redacts raw Atlassian token error bodies", async () => {
+    const sensitiveBody = {
+      error: "invalid_grant",
+      detail: "owner dana@acme.example token atlassian-token-should-not-leak",
+    };
+    const fetcher = (async () => jsonResponse(sensitiveBody, 400)) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Jira OAuth token exchange failed with HTTP 400.");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
+    }
+  });
+
+  it("redacts raw Atlassian accessible-resources error bodies", async () => {
+    const fetcher = (async (url: string) => {
+      if (url.includes("/oauth/token/accessible-resources")) {
+        return jsonResponse(
+          {
+            error: "forbidden",
+            detail: "site owner dana@acme.example token atlassian-token-should-not-leak",
+          },
+          403,
+        );
+      }
+      return jsonResponse({ access_token: "fixture-access", refresh_token: "fixture-refresh" });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeJiraCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Jira accessible-resources request failed with HTTP 403.");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
+    }
+  });
+});
+
+describe("refreshAtlassianAccessToken", () => {
+  it("redacts raw Atlassian refresh error bodies", async () => {
+    const fetcher = (async () =>
+      jsonResponse(
+        {
+          error: "invalid_grant",
+          detail: "owner dana@acme.example token atlassian-token-should-not-leak",
+        },
+        401,
+      )) as unknown as typeof fetch;
+
+    const r = await refreshAtlassianAccessToken({ refreshToken: "fixture-refresh", fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Jira OAuth refresh failed with HTTP 401.");
+      expect(r.error.message).not.toContain("dana@acme.example");
+      expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
     }
   });
 });

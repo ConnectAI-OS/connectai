@@ -31,6 +31,7 @@ export {
   exchangeIntercomCode,
   exchangeQuickBooksOnlineCode,
   refreshQuickBooksOnlineAccessToken,
+  exchangeJiraCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -41,10 +42,11 @@ export type {
   IntercomTokenExchangeResult,
   QuickBooksOnlineTokenExchangeResult,
   QuickBooksOnlineAccessTokenRefresh,
+  JiraTokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshAtlassianAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh } from "./refresh.js";
 
 export { revokeGoogleToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";

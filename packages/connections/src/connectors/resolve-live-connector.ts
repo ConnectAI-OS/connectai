@@ -22,6 +22,7 @@ import { buildLinearConnector } from "./linear/server.js";
 import { buildGitHubConnector } from "./github/server.js";
 import { buildIntercomConnector } from "./intercom/server.js";
 import { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
+import { buildJiraConnector } from "./jira/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -181,6 +182,24 @@ export async function resolveLiveConnector(args: {
         readKind: "payment",
         connector: built.data.quickbooksOnline,
       });
+    }
+    case "JIRA": {
+      const built = await buildJiraConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: ({ rawText, facts, issueKey }) => synth.textSynthesize!({
+          text: [
+            rawText,
+            `issue=${issueKey}`,
+            `status=${facts.statusCategory}`,
+            `priority=${facts.priorityBand}`,
+            `blocker=${facts.blocker}`,
+            facts.sprintState ? `sprint=${facts.sprintState}` : "",
+            facts.epicExternalId ? `epic=${facts.epicExternalId}` : "",
+          ].filter(Boolean).join("\n"),
+        }) } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "jira", readKind: "issue.item", connector: built.data.jira });
     }
     default:
       return err({

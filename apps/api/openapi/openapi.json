@@ -274,7 +274,8 @@
                     "LINEAR",
                     "GITHUB",
                     "INTERCOM",
-                    "QUICKBOOKS_ONLINE"
+                    "QUICKBOOKS_ONLINE",
+                    "JIRA"
                   ]
                 },
                 "status": {
@@ -387,7 +388,8 @@
               "LINEAR",
               "GITHUB",
               "INTERCOM",
-              "QUICKBOOKS_ONLINE"
+              "QUICKBOOKS_ONLINE",
+              "JIRA"
             ]
           },
           "status": {
@@ -1615,7 +1617,8 @@
                 "LINEAR",
                 "GITHUB",
                 "INTERCOM",
-                "QUICKBOOKS_ONLINE"
+                "QUICKBOOKS_ONLINE",
+                "JIRA"
               ]
             },
             "required": true,

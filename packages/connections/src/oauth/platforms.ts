@@ -20,7 +20,8 @@ export type OAuthProvider =
   | "calendly"
   | "linear"
   | "intercom"
-  | "quickbooks-online";
+  | "quickbooks-online"
+  | "jira";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -33,6 +34,22 @@ const SLACK_SCOPES = [
 ] as const;
 
 const CALENDLY_SCOPES = ["scheduled_events:read", "users:read"] as const;
+const JIRA_SCOPES = [
+  "offline_access",
+  "read:issue-details:jira",
+  "read:comment:jira",
+  "read:comment.property:jira",
+  "read:project:jira",
+  "read:project-role:jira",
+  "read:group:jira",
+  "read:field.default-value:jira",
+  "read:field.option:jira",
+  "read:field:jira",
+  "read:board-scope:jira-software",
+  "read:sprint:jira-software",
+  "read:epic:jira-software",
+  "read:jql:jira",
+] as const;
 
 export type OAuthProviderConfig = {
   provider: OAuthProvider;
@@ -207,6 +224,24 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "QUICKBOOKS_ONLINE_OAUTH_TOKEN_URL",
     profileUrlEnv: "QUICKBOOKS_ONLINE_API_URL",
     authorizationParams: { response_type: "code" },
+  },
+  jira: {
+    provider: "jira",
+    authorizationUrl: "https://auth.atlassian.com/authorize",
+    tokenUrl: "https://auth.atlassian.com/oauth/token",
+    // Reference only: the callback resolves cloudId through accessible-resources.
+    profileUrl: "https://api.atlassian.com/oauth/token/accessible-resources",
+    sendUrl: "https://api.atlassian.com/ex/jira/{cloudId}/rest/api/3/issue",
+    scopes: [...JIRA_SCOPES],
+    clientIdEnv: "JIRA_CLIENT_ID",
+    clientSecretEnv: "JIRA_CLIENT_SECRET",
+    authorizationUrlEnv: "JIRA_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "JIRA_OAUTH_TOKEN_URL",
+    profileUrlEnv: "JIRA_ACCESSIBLE_RESOURCES_URL",
+    authorizationParams: {
+      audience: "api.atlassian.com",
+      prompt: "consent",
+    },
   },
 };
 
