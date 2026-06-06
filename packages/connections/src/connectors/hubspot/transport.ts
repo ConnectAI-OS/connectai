@@ -221,6 +221,8 @@ export function createHubSpotTransport(args: {
       recentEngagementSignal !== "recent" &&
       (close === "overdue" || close === "next_30_days") &&
       stage !== null;
+    const rawText = assembleRawText(properties);
+    const permalink = buildPermalink(dealObject, externalId);
 
     return {
       externalId,
@@ -244,8 +246,8 @@ export function createHubSpotTransport(args: {
         ...companyIds.map((id) => `company:${id}`),
         ...contactIds.map((id) => `contact:${id}`),
       ],
-      ...(assembleRawText(properties) ? { rawText: assembleRawText(properties) } : {}),
-      ...(buildPermalink(dealObject, externalId) ? { permalink: buildPermalink(dealObject, externalId) } : {}),
+      ...(rawText ? { rawText } : {}),
+      ...(permalink ? { permalink } : {}),
     };
   }
 
