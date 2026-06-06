@@ -158,18 +158,21 @@ function locationKind(location: CalendlyLocation | null | undefined): string | n
   return typeof kind === "string" && kind.length > 0 ? kind : null;
 }
 
-// Human-readable free-text fields on a Calendly location object (physical address, dial-in / join
-// instructions, extra notes). These are GOVERNED-RAW substrate, so they belong on rawChunks. The
-// `type`/`kind` discriminator is NOT free text (it is captured derived via locationKind), so it is
-// excluded here to avoid duplicating a non-raw token into the raw window.
-const LOCATION_TEXT_KEYS = [
-  "location",
-  "join_url",
-  "additional_info",
-  "data",
-  "text",
-  "notes",
-] as const;
+// Human-readable free-text fields on a Calendly location object (physical address / phone / custom
+// location text, plus the host's extra free-text instructions). These are GOVERNED-RAW substrate, so
+// they belong on rawChunks. Two deliberate EXCLUSIONS:
+//   1. `type`/`kind` discriminator: NOT free text (captured derived via locationKind); excluding it
+//      avoids duplicating a non-raw token into the raw window.
+//   2. `join_url` and `data`: a conferencing join_url is a bearer CAPABILITY URL, and for Zoom it embeds
+//      an access secret in the query string (e.g. `?pwd=<token>`); Calendly's integration `data` blob is
+//      a structured object that can carry that same password. This is the secret-bearing-URL hazard the
+//      Stripe-receipt-URL review flagged. We cannot prove a join_url carries no secret, so per the
+//      governed-raw default we EXCLUDE secret-bearing URL components from rawChunks: only the
+//      human-recall location text is durable. The fact that the meeting was a Zoom/Meet/Teams call is
+//      already captured non-secretly by locationKind. (`data` is an object anyway, so the typeof-string
+//      guard in locationText would skip it; it is omitted from the key list to make the exclusion
+//      explicit and robust to a provider sending a stringified blob.)
+const LOCATION_TEXT_KEYS = ["location", "additional_info"] as const;
 
 function locationText(location: CalendlyLocation | null | undefined): string[] {
   if (!location) return [];

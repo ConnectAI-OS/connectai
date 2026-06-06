@@ -7,9 +7,11 @@
 // one. GET /scheduled_events pulls scheduled events for that user (or an explicitly configured
 // organization URI), then GET /scheduled_events/{uuid}/invitees pulls invitee context per event.
 //
-// PRIVACY: this transport returns provider-shaped events and invitees to CalendlyConnector.read().
-// The connector synthesizes-and-discards raw event names, emails, question answers, and user IDs
-// before returning LakeRecords.
+// PRIVACY (GOVERNED-RAW, database rules section 2): this transport returns provider-shaped events and
+// invitees to CalendlyConnector.read(). The connector windows the human-readable raw (event name,
+// invitee question/answer free text, human-readable location text) onto the durable rawChunks carrier,
+// feeds emails / names / user URIs only to the opaque participantsHash and the synthesizer, and never
+// puts a join_url / per-record id / timestamp on rawChunks. The transport itself never logs the token.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type { ReadWindow } from "@connectai/connectors-core";
@@ -34,8 +36,28 @@ export interface CalendlyTransportOptions {
 }
 
 type CalendlyCallResult =
-  | { ok: true; status: number; data: any }
-  | { ok: false; status: number; data: any; code: string; retryAfter?: number };
+  | { ok: true; status: number; data: unknown }
+  | { ok: false; status: number; data: unknown; code: string; retryAfter?: number };
+
+// Narrow an unknown JSON value to a string-keyed record for safe field access.
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+// A Calendly list endpoint returns `{ collection: [...], pagination: { next_page_token } }`. Extract the
+// array and the next page token defensively from the unknown JSON body.
+function collectionOf(data: unknown): unknown[] {
+  const collection = asRecord(data)["collection"];
+  return Array.isArray(collection) ? collection : [];
+}
+
+function nextPageTokenOf(data: unknown): string | undefined {
+  return asString(asRecord(asRecord(data)["pagination"])["next_page_token"]);
+}
 
 type CurrentUser = {
   userUri?: string;
@@ -66,16 +88,10 @@ function uuidFromEventUri(eventUri: string): string | undefined {
   return uuid && uuid.length > 0 ? uuid : undefined;
 }
 
-function classify(status: number, data: any): string {
-  const code =
-    typeof data?.error === "string"
-      ? data.error
-      : typeof data?.code === "string"
-        ? data.code
-        : typeof data?.title === "string"
-          ? data.title
-          : "";
-  const message = typeof data?.message === "string" ? data.message : "";
+function classify(status: number, data: unknown): string {
+  const body = asRecord(data);
+  const code = asString(body["error"]) ?? asString(body["code"]) ?? asString(body["title"]) ?? "";
+  const message = asString(body["message"]) ?? "";
   const combined = `${code} ${message}`.toLowerCase();
   if (status === 401) return "CALENDLY_UNAUTHORIZED";
   if (status === 403 && combined.includes("scope")) return "CALENDLY_MISSING_SCOPE";
@@ -116,7 +132,7 @@ export function createCalendlyTransport(args: {
     });
     if (response.status === 429) {
       const retryAfter = Number(response.headers.get("retry-after") ?? "1");
-      const data: any = await response.json().catch(() => null);
+      const data: unknown = await response.json().catch(() => null);
       return {
         ok: false,
         status: 429,
@@ -125,7 +141,7 @@ export function createCalendlyTransport(args: {
         retryAfter: Number.isFinite(retryAfter) ? retryAfter : 1,
       };
     }
-    const data: any = await response.json().catch(() => null);
+    const data: unknown = await response.json().catch(() => null);
     if (!response.ok) {
       return { ok: false, status: response.status, data, code: classify(response.status, data) };
     }
@@ -136,10 +152,10 @@ export function createCalendlyTransport(args: {
     if (cachedCurrentUser) return ok(cachedCurrentUser);
     const res = await call("/users/me");
     if (!res.ok) return toError("Calendly /users/me", res);
-    const resource = res.data?.resource ?? res.data;
-    const userUri = typeof resource?.uri === "string" ? resource.uri : undefined;
-    const organizationUri =
-      typeof resource?.current_organization === "string" ? resource.current_organization : undefined;
+    const body = asRecord(res.data);
+    const resource = asRecord(body["resource"] ?? res.data);
+    const userUri = asString(resource["uri"]);
+    const organizationUri = asString(resource["current_organization"]);
     cachedCurrentUser = {
       ...(userUri ? { userUri } : {}),
       ...(organizationUri ? { organizationUri } : {}),
@@ -198,10 +214,9 @@ export function createCalendlyTransport(args: {
         });
         if (!res.ok) return toError("Calendly scheduled_events", res);
 
-        const collection: any[] = Array.isArray(res.data?.collection) ? res.data.collection : [];
-        for (const event of collection) {
+        for (const event of collectionOf(res.data)) {
           items.push(event as CalendlyScheduledEvent);
-          const eventStart = validDate(typeof event?.start_time === "string" ? event.start_time : undefined);
+          const eventStart = validDate(asString(asRecord(event)["start_time"]));
           if (eventStart && (!watermark || eventStart.getTime() > watermark.getTime())) {
             watermark = eventStart;
           }
@@ -209,10 +224,7 @@ export function createCalendlyTransport(args: {
         }
 
         if (cap && items.length >= cap) break;
-        const nextPageToken =
-          typeof res.data?.pagination?.next_page_token === "string"
-            ? res.data.pagination.next_page_token
-            : undefined;
+        const nextPageToken = nextPageTokenOf(res.data);
         if (!nextPageToken) break;
         pageToken = nextPageToken;
       }
@@ -246,13 +258,9 @@ export function createCalendlyTransport(args: {
         });
         if (!res.ok) return toError("Calendly scheduled_event invitees", res);
 
-        const collection: any[] = Array.isArray(res.data?.collection) ? res.data.collection : [];
-        for (const invitee of collection) items.push(invitee as CalendlyInvitee);
+        for (const invitee of collectionOf(res.data)) items.push(invitee as CalendlyInvitee);
 
-        const nextPageToken =
-          typeof res.data?.pagination?.next_page_token === "string"
-            ? res.data.pagination.next_page_token
-            : undefined;
+        const nextPageToken = nextPageTokenOf(res.data);
         if (!nextPageToken) break;
         pageToken = nextPageToken;
       }

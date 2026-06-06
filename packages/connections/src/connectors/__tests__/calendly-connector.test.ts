@@ -21,6 +21,9 @@ const RAW_INVITEE_EMAIL = "jordan.lee@globex.example";
 const RAW_GUEST_EMAIL = "procurement@globex.example";
 const RAW_HOST_URI = "https://api.calendly.com/users/AAAAAAAAAAAAAAAA";
 const RAW_ANSWER = "Budget discussion for the south-region rollout.";
+// A Zoom join_url carrying an access secret in the query string: the secret-bearing-URL hazard (the
+// Stripe-receipt-URL analogue). It must NOT reach rawChunks or any other field.
+const RAW_JOIN_URL = "https://zoom.example/j/8675309?pwd=SUPERSECRETtoken123";
 const EVENT_UUID = "11111111-2222-3333-4444-555555555555";
 const EVENT_URI = `https://api.calendly.com/scheduled_events/${EVENT_UUID}`;
 const EVENT_START = "2026-06-20T16:00:00.000000Z";
@@ -37,7 +40,7 @@ const fixtureEvent: CalendlyScheduledEvent = {
   event_type: "https://api.calendly.com/event_types/AAAAAAAAAAAAAAAA",
   event_memberships: [{ user: RAW_HOST_URI }],
   event_guests: [{ email: RAW_GUEST_EMAIL }],
-  location: { type: "zoom_conference", join_url: "https://zoom.example/redacted" },
+  location: { type: "zoom_conference", join_url: RAW_JOIN_URL },
   invitees_counter: { total: 1, active: 1, limit: 1 },
   calendar_event: { kind: "google", external_id: "redacted-calendar-event-id" },
 };
@@ -96,6 +99,7 @@ runConnectorContractTests({
         RAW_GUEST_EMAIL,
         RAW_HOST_URI,
         RAW_ANSWER,
+        RAW_JOIN_URL,
       ],
       minRecords: 1,
     },
@@ -184,6 +188,108 @@ describe("CalendlyConnector.read", () => {
     expect(reconstructed).not.toContain(RAW_INVITEE_NAME);
     expect(reconstructed).not.toContain(RAW_GUEST_EMAIL);
     expect(reconstructed).not.toContain(RAW_HOST_URI);
+
+    // The Zoom join_url is a bearer capability URL carrying an access secret (`?pwd=...`); it must NOT
+    // appear on rawChunks NOR anywhere else on the record (the Stripe-receipt-URL exclusion).
+    expect(reconstructed).not.toContain(RAW_JOIN_URL);
+    expect(reconstructed).not.toContain("pwd=");
+    expect(serializedNonRaw).not.toContain(RAW_JOIN_URL);
+  });
+
+  it("windows human-readable location text (physical address + additional_info) but never a join_url/data secret", async () => {
+    const PHYSICAL_ADDRESS = "Globex HQ, 500 Market St, Suite 1200, San Francisco";
+    const ADDITIONAL_INFO = "Park in lot B and ask reception for the demo room.";
+    const SECRET_PWD = "https://meet.example/abc?authuser=0&secret=DONOTLEAK";
+    const client: CalendlyClient = {
+      async listScheduledEvents() {
+        return ok({
+          items: [
+            {
+              uri: EVENT_URI,
+              uuid: EVENT_UUID,
+              name: RAW_EVENT_NAME,
+              status: "active",
+              start_time: EVENT_START,
+              // A custom/physical location object: human text in `location` + `additional_info` (durable),
+              // but ALSO a join_url and a `data` blob with a password (must be excluded).
+              location: {
+                type: "physical",
+                location: PHYSICAL_ADDRESS,
+                additional_info: ADDITIONAL_INFO,
+                join_url: SECRET_PWD,
+                data: { password: "PLAINTEXTPW" },
+              },
+            },
+          ],
+        });
+      },
+      async listEventInvitees() {
+        return ok({ items: [] });
+      },
+      async getCurrentUser() {
+        return ok(RAW_HOST_URI);
+      },
+    };
+
+    const connector = new CalendlyConnector({ client, synthesize });
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    const reconstructed = (record.rawChunks ?? []).map((c) => c.text).join("");
+
+    // Human-readable location free text is durable on rawChunks.
+    expect(reconstructed).toContain(PHYSICAL_ADDRESS);
+    expect(reconstructed).toContain(ADDITIONAL_INFO);
+    expect(reconstructed).toContain(RAW_EVENT_NAME);
+    // The join_url and the data-blob password are NOT on rawChunks (nor anywhere on the record).
+    expect(reconstructed).not.toContain(SECRET_PWD);
+    expect(reconstructed).not.toContain("secret=");
+    expect(reconstructed).not.toContain("PLAINTEXTPW");
+    expect(JSON.stringify(record)).not.toContain(SECRET_PWD);
+    expect(JSON.stringify(record)).not.toContain("PLAINTEXTPW");
+  });
+
+  it("omits the rawChunks key entirely for an event with no human-readable text", async () => {
+    const client: CalendlyClient = {
+      async listScheduledEvents() {
+        return ok({
+          items: [
+            {
+              // No name, only an integration location (join_url only), no QA: nothing recall-bearing.
+              uri: EVENT_URI,
+              uuid: EVENT_UUID,
+              status: "active",
+              start_time: EVENT_START,
+              location: { type: "zoom_conference", join_url: RAW_JOIN_URL },
+            },
+          ],
+        });
+      },
+      async listEventInvitees() {
+        return ok({ items: [{ uri: `${EVENT_URI}/invitees/x`, status: "active" }] });
+      },
+      async getCurrentUser() {
+        return ok(RAW_HOST_URI);
+      },
+    };
+
+    const connector = new CalendlyConnector({ client, synthesize });
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    // Empty-event: the rawChunks key is OMITTED (not an empty array), and the join_url did not sneak in.
+    expect("rawChunks" in record).toBe(false);
+    expect(JSON.stringify(record)).not.toContain(RAW_JOIN_URL);
   });
 
   it("passes the source-agnostic read window through to the Calendly client", async () => {

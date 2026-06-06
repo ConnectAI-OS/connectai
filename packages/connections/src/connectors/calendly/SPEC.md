@@ -72,20 +72,31 @@ ingestion orchestrator, not by the connector.
   `scheduled_event.uri`.
 - occurredAt: `scheduled_event.start_time`, parsed as a `Date`.
 - participantsHash basis: Calendly host user URI, event guest emails, invitee URIs, invitee names, and
-  invitee emails feed `hashParticipants()` transiently. No names, emails, or user URIs are durable.
+  invitee emails feed `hashParticipants()`. They are NOT durable as plaintext outside the hash (and are
+  never placed on rawChunks).
 - breadcrumb: `{ provider: 'CALENDLY', externalId: scheduled_event.uuid, permalink:
   scheduled_event.uri }`
 - derived text: constrained scheduled-event summary from event status, start/end time, location kind,
   invitee count, active invitee count, and synthesized non-verbatim invitee context.
 
-## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+## 6. Privacy mapping (governed-raw) -- BINDING
+Posture is GOVERNED-RAW DEFAULT (`.claude/rules/database.md` section 2): chunked raw provider content is
+durable, but ONLY on the `rawChunks` carrier, and ONLY the human-readable, recall-bearing free text.
 - Derived durably (in `derived`): meeting cadence facts such as scheduled or canceled status,
-  non-verbatim relationship signal, invitee count, and scheduling context.
-- Dropped after synthesis (raw zone only): event name/title, invitee names, invitee emails, event guest
-  emails, host display names or emails when present, question answers, raw location join URLs, raw
-  calendar event ids, and verbatim invitee notes.
+  non-verbatim relationship signal, invitee count, and scheduling context. No raw verbatim.
+- Durable raw (on `rawChunks` only, token-windowed via `windowRawText`): the event name/title, invitee
+  question/answer free text, and the human-readable location text (physical / phone / custom `location`
+  string and the host's `additional_info`).
+- NEVER on rawChunks (or any other field): invitee names, invitee emails, event guest emails, host
+  display names / emails / user URIs (these feed only `participantsHash` + the synthesizer); per-record
+  ids / URIs; timestamps; counters; statuses; and the conferencing `join_url` / integration `data` blob.
+  EXCLUSION rationale for join_url/data: a Zoom/Meet/Teams `join_url` is a bearer capability URL and
+  Zoom embeds an access password in it (`?pwd=<token>`); the integration `data` object can carry that
+  same password. That is the secret-bearing-URL hazard (the Stripe-receipt-URL analogue), so URL
+  components are excluded; the meeting kind is still captured non-secretly via `locationKind` in derived.
 - Confirm: the emitted LakeRecord passes the privacy lint with `knownForbiddenStrings` covering event
-  names, invitee names, invitee emails, guest emails, host URIs, and question answers.
+  names, invitee names, invitee emails, guest emails, host URIs, and question answers; and a dedicated
+  test asserts a `join_url` does not reach rawChunks while the location text does.
 
 ## 7. Sync / backfill
 - incremental delta: the live client should map `query.window.sinceCursor` to the provider cursor or
