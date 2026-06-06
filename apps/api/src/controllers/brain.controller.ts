@@ -8,7 +8,7 @@
 // the summaries list are thin workspace-scoped reads (no list tool exists; a thin
 // read controller is acceptable per the M5 doc).
 //
-// PRIVACY (BINDING, database.md section 3): derived entity labels (entityKey is
+// PRIVACY (BINDING, database.md section 2): derived entity labels (entityKey is
 // the opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
 // breadcrumbs only. NO raw body / subject / name / address.
 

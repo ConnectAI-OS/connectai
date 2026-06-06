@@ -71,7 +71,7 @@ enum EpisodeKind {
 // body / subject / name) of the most-recent message in a thread Episode, durable so
 // the M4 deterministic detectors (unanswered-email / quiet-thread) can read it
 // without re-deriving from raw. INBOUND = the other party sent last; OUTBOUND = the
-// owner sent last. Allowed durable (database.md section 3: derived metadata, no PII).
+// owner sent last. Allowed durable (database.md section 2: derived metadata, no PII).
 enum EpisodeDirection {
   INBOUND
   OUTBOUND
@@ -84,7 +84,7 @@ enum CoverageState {
 }
 
 // Activity-graph edge participant role. One row per participant per Episode.
-// Privacy: opaque handles only (database rules section 3), never names or addresses.
+// Privacy: opaque handles only (database rules section 2), never names or addresses.
 enum EpisodeParticipantRole {
   ORIGINATOR
   RECIPIENT
@@ -510,8 +510,9 @@ model Episode {
 
 // ---------------------------------------------------------------------------
 // EpisodeParticipant: connector-agnostic activity-graph edge. One row per participant
-// per Episode. Privacy: opaque handles only (database rules section 3), never
-// names or addresses. participantEntityId is an optional future link to a resolved
+// per Episode. Privacy: opaque handles (database rules section 2, allowed durable:
+// participant handles and identity labels); display labels are permitted only under
+// the identity-labels carve-out. participantEntityId is an optional future link to a resolved
 // DerivedEntity; null at this stage.
 // ---------------------------------------------------------------------------
 
@@ -525,7 +526,7 @@ model EpisodeParticipant {
   isOwnerSide         Boolean                @default(false)
   rawRoleTag          String?
   // The carve-out display label (a name/email), nullable. Permitted on the participant edge under
-  // database.md section 3 (founder decision 2026-06-04); never a raw body/subject/transcript.
+  // database.md section 2 (founder decision 2026-06-04); never a raw body/subject/transcript.
   label               String?
   // DENORMALIZED person-merge key (IDENTITY_LABELS_FOLLOWUP.md Phase 2). Lets the ranking GROUP BY a
   // single column on this edge (the compiler cannot group by a join column). Address-anchored,
@@ -576,18 +577,29 @@ model EpisodeRaw {
 }
 
 // ---------------------------------------------------------------------------
-// 4.8 Chunk: durable, DERIVED text only (never a raw provider body). The keyword /
-// full-text side of hybrid retrieval (engineering.md ADR-6, ADR-2).
+// 4.8 Chunk: durable retrieval substrate. Under governed-raw (database rules
+// section 2), Chunk.rawText holds token-windowed raw provider content (the
+// encrypted-at-rest, key-separated, RLS-scoped retrieval substrate); derivedText
+// remains an optional enrichment distillation. rawText is nullable here because
+// S1 is additive: population lands in S2. The keyword / full-text side of hybrid
+// retrieval (engineering.md ADR-6, ADR-2). Retention (expiresAt, purgedAt) and
+// the ACT-R recency counters (lastAccessedAt, accessCount) per database rules
+// section 3 (retention and purge) + section 2 (ACT-R / graph metadata).
 // ---------------------------------------------------------------------------
 
 model Chunk {
-  id          String   @id @default(cuid())
-  workspaceId String
-  episodeId   String
-  derivedText String
-  breadcrumb  Json
-  tokenCount  Int?
-  createdAt   DateTime @default(now())
+  id             String    @id @default(cuid())
+  workspaceId    String
+  episodeId      String
+  derivedText    String
+  rawText        String?
+  breadcrumb     Json
+  tokenCount     Int?
+  expiresAt      DateTime?
+  purgedAt       DateTime?
+  lastAccessedAt DateTime?
+  accessCount    Int       @default(0)
+  createdAt      DateTime  @default(now())
 
   workspace Workspace  @relation(fields: [workspaceId], references: [id])
   episode   Episode    @relation(fields: [episodeId], references: [id])
@@ -883,12 +895,17 @@ model LearningSignal {
 // ---------------------------------------------------------------------------
 
 model EntityEdge {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   workspaceId  String
   fromEntityId String
   toEntityId   String
   kind         String
-  createdAt    DateTime @default(now())
+  // Prism link-graph metadata (database rules section 2, ACT-R / graph metadata):
+  // weight is edge conductance for spreading activation; lastReinforcedAt tracks the
+  // most recent reinforce so the decay/prune pass can age unreinforced edges.
+  weight           Float     @default(1)
+  lastReinforcedAt DateTime?
+  createdAt    DateTime  @default(now())
 
   workspace  Workspace     @relation(fields: [workspaceId], references: [id])
   fromEntity DerivedEntity @relation("EntityEdgeFrom", fields: [fromEntityId], references: [id])

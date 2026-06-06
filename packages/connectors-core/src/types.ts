@@ -2,11 +2,14 @@
 // a connection: it resolves a Connector by id from the registry and calls these four methods. An
 // ApiConnector (Gmail, Calendar) and a future BrowserConnector both satisfy this shape.
 //
-// PRIVACY (database rules section 2, the load-bearing constraint): a LakeRecord returned by read()
-// carries ONLY derived/synthesized text plus a { provider, externalId, permalink } breadcrumb plus
-// an opaque participantsHash. Raw provider bodies, subjects, snippets, sender/attendee display names
-// and email addresses, and per-message provider ids MUST NEVER appear in a LakeRecord. The raw body
-// extracted during read() is synthesize-and-discard: used transiently, never returned or persisted.
+// PRIVACY (the load-bearing connector-contract constraint, pre-governed-raw-ingest): a LakeRecord
+// returned by read() carries ONLY derived/synthesized text plus a { provider, externalId, permalink }
+// breadcrumb (database rules section 2, breadcrumbs) plus an opaque participantsHash (section 2,
+// participant handles). Raw provider bodies, subjects, snippets, sender/attendee display names and
+// email addresses, and per-message provider ids do NOT appear on a LakeRecord at this stage: the raw
+// body extracted during read() is still synthesize-and-discard here. (Governed-raw, section 2, makes
+// chunked raw durable, but via a dedicated raw-carrying field threaded through the connector boundary
+// in S2; it does not relax this contract field-by-field.)
 
 import type { AppResult } from "@connectai/result";
 
@@ -34,7 +37,8 @@ export interface CapabilityDescriptor {
 
 // Connector-agnostic activity-graph participation. A connector emits one ParticipantRef per
 // person/actor on an episode unit, mapping its native concept onto a stable normalized role.
-// PRIVACY: `handle` is a one-way per-person digest (database rules section 3); never a name/address.
+// PRIVACY: `handle` is a one-way per-person digest (database rules section 2, allowed durable:
+// participant handles); never a name/address.
 export type ParticipantRole = "ORIGINATOR" | "RECIPIENT" | "PARTICIPANT" | "MENTIONED" | "REACTOR";
 
 export interface ParticipantRef {
@@ -45,7 +49,7 @@ export interface ParticipantRef {
   isOwnerSide: boolean;
   /**
    * Optional per-person DISPLAY LABEL (the participant display-label carve-out, database rules
-   * section 3, founder decision 2026-06-04). A derived display name or email address for this
+   * section 2, founder decision 2026-06-04). A derived display name or email address for this
    * person, extracted from the same raw participant header the connector already consumes, so
    * person-centric answers ("who emails me most") can render a name instead of an opaque handle.
    * Scope is strict: a display label only (a name and/or email), NEVER a raw body / subject /
@@ -72,12 +76,14 @@ export interface ParticipantRef {
 }
 
 // The single durable shape read() returns. Derived text + breadcrumb + opaque participants handle
-// only (database rules section 3). Construct this ONLY from synthesized text, never from a raw body.
+// (database rules section 2, allowed durable). At this stage construct this ONLY from synthesized
+// text, never from a raw body (durable raw lands via a dedicated raw field in S2, not here).
 export interface LakeRecord {
   connectorId: string;
   // 'email.thread' | 'calendar.event' | ...
   kind: string;
-  // SYNTHESIZED text only. Never a raw provider body / subject / snippet (database rules section 2).
+  // SYNTHESIZED text (database rules section 2, allowed durable: derived / synthesized text). Not a
+  // raw provider body at this stage; durable raw is carried separately starting in S2.
   derived: string;
   // Re-fetch breadcrumb. externalId is the episode-unit id (threadId / eventId), never a per-message
   // provider id. permalink lets an agent open the live original.
@@ -91,12 +97,12 @@ export interface LakeRecord {
   participantsHash?: string;
   // Decomposed, durable-safe per-person participation edges (the activity graph). The set-level
   // participantsHash stays as a cheap dedupe key; this is the rankable per-person form. Opaque
-  // handles only (database rules section 2/3), never names/addresses.
+  // handles (database rules section 2, allowed durable: participant handles), never names/addresses.
   participants?: ParticipantRef[];
   // DERIVED thread metadata (M4): the direction of the most-recent message in the episode unit
   // (INBOUND = the other party sent last, OUTBOUND = the owner sent last) and the message count
   // (so "previously active" = > 1). These are direction enums / counts, NOT bodies / subjects /
-  // names, so they are allowed durable (database rules section 3). The connector derives them from
+  // names, so they are allowed durable (database rules section 2). The connector derives them from
   // the same transient per-message direction/sentAt it feeds the synthesizer, then drops the raw.
   lastMessageDirection?: "INBOUND" | "OUTBOUND";
   messageCount?: number;

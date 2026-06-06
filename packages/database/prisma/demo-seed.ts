@@ -325,7 +325,7 @@ function crumb(provider: string, externalId: string): { provider: string; extern
 
 // Brain content for the knowledge bank: DerivedEntity rows (Entities) +
 // ProceduralRecord rows keyed by prefix (voice. / policy. / playbook.). All
-// derived/demo statements, never raw provider bodies (database.md section 3).
+// derived/demo statements, never raw provider bodies (database.md section 2).
 async function seedBrain(): Promise<void> {
   const entities: ReadonlyArray<{ id: string; entityKey: string; kind: DerivedEntityKind }> = [
     { id: 'den_demo_acme', entityKey: 'Acme Corp', kind: DerivedEntityKind.CUSTOMER },

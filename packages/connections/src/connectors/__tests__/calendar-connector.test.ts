@@ -71,7 +71,7 @@ describe("CalendarConnector.read (privacy)", () => {
     expect(record.occurredAt).toBeInstanceOf(Date);
 
     // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The attendee
-    // displayName may now surface ONLY as the carve-out participants[].label (section 3); the email
+    // displayName may now surface ONLY as the carve-out participants[].label (section 2); the email
     // is NOT the label here (a displayName is present) so it stays absent entirely.
     const serialized = JSON.stringify(record);
     expect(serialized).not.toContain(RAW_DESCRIPTION);
@@ -156,7 +156,7 @@ describe("CalendarConnector.read (participants)", () => {
     }
 
     // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The display-label
-    // carve-out (section 3) permits a name OR a bare email ONLY as participants[].label: here the
+    // carve-out (section 2) permits a name OR a bare email ONLY as participants[].label: here the
     // organizer + named attendee surface their displayName, and the bare-email attendee surfaces the
     // email as its label (the email IS the label when no displayName is present).
     const serialized = JSON.stringify(record);

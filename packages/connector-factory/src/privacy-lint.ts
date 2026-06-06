@@ -1,5 +1,5 @@
 // The privacy tripwire over LakeRecords. It enforces the binding posture (.claude/rules/database.md
-// section 2 and section 3) at the connector boundary: a LakeRecord returned by read() may carry ONLY
+// section 2, allowed durable) at the connector boundary: a LakeRecord returned by read() may carry ONLY
 // derived/synthesized text plus a { provider, externalId, permalink } breadcrumb plus a single opaque
 // participantsHash. Raw provider bodies, subjects, snippets, sender/attendee display names and email
 // addresses, and per-message provider ids must NEVER appear.
@@ -14,7 +14,7 @@
 // replace it. The /buildConnector self-merge gate trusts this lint, so it is deliberately fail-closed
 // (a non-string derived, a nested structure, an unexpected key all produce violations) rather than
 // silently skipping. A new durable field is a reviewed privacy-rule change (.claude/rules/database.md
-// section 3), not a connector-local override.
+// section 2, the allowed-durable set), not a connector-local override.
 
 import type { LakeRecord } from "@connectai/connectors-core";
 
@@ -63,7 +63,7 @@ const ALLOWED_TOP_KEYS = new Set([
   "occurredAt",
   "participantsHash",
   // M4 derived thread metadata: a direction enum and a count, never bodies / names. Allowed durable
-  // (database rules section 3). Kept in the allowlist so the lint does not flag them as unexpected.
+  // (database rules section 2). Kept in the allowlist so the lint does not flag them as unexpected.
   "lastMessageDirection",
   "messageCount",
 ]);

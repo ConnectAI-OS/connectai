@@ -194,7 +194,7 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
     // output now carries participant display LABELS (citations like "Jane Doe:
     // 6") and name-token personKeys ("name:jane doe") in `rows`, none of which
     // may persist in the action ledger (.claude/rules/database.md section 4:
-    // the ledger stores redacted sentinels, the label carve-out in section 3
+    // the ledger stores redacted sentinels, the label carve-out in section 2
     // does NOT extend to this durable sink). Return a LABEL-FREE, count-only
     // sentinel: just the row count and the decline flag, no rows, no citations,
     // no labels. A fresh allow-listed object (no spread).

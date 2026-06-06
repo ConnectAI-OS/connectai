@@ -7,7 +7,7 @@
 // 0..3 ATOMIC, durable facts as DERIVED statements, then writes each as a
 // BrainFact (and a per-thread Episode) for the workspace.
 //
-// PRIVACY (.claude/rules/database.md sections 2/3): the ONLY input to the
+// PRIVACY (.claude/rules/database.md section 2): the ONLY input to the
 // extractor is the connector's already-derived `record.derived` summary. Raw
 // bodies / subjects / sender names / email addresses NEVER reach this module
 // (they were synthesize-and-discarded inside GmailConnector.read). The system
@@ -88,7 +88,7 @@ export interface EpisodeToPersist {
   readonly messageCount?: number;
   // Per-person activity-graph edges (Task 4): opaque role-tagged handles for this episode unit. The
   // sink persists each as an EpisodeParticipant row (delete-then-insert per episode, so a re-sync does
-  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2/3), never a
+  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2), never a
   // name/address. Optional + additive: when omitted the sink writes no participant rows.
   readonly participants?: ParticipantRef[];
 }

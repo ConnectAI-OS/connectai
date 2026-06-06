@@ -337,7 +337,7 @@ describe("M1 synthesis pipeline (integration)", () => {
     expect(originators[0]!.isOwnerSide).toBe(true);
     expect(recipients.every((r) => r.isOwnerSide === false)).toBe(true);
 
-    // 3b. The carve-out display label (database.md section 3) is PERSISTED on the edge. The fixture
+    // 3b. The carve-out display label (database.md section 2) is PERSISTED on the edge. The fixture
     //     supplies "Owner <...>" / "Jane Doe <...>" so buildParticipantRefs derives name labels; the
     //     bare-email cc party yields its address as the label. Every ref here carries a label, so the
     //     persisted rows must too (the label column maps p.label, not dropped).
