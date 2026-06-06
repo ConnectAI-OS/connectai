@@ -18,6 +18,7 @@ import { publicBase, webBase } from "../../oauth/request-origin.js";
 import { isNonProdEnv } from "../../../lib/env-mode.js";
 import { MCP_SCOPE, mcpResourceUri } from "./tokens.js";
 import { createAuthCode } from "./codes.js";
+import { URL_ENCODED, urlEncodedParser } from "./form.js";
 
 interface McpClient {
   clientId: string;
@@ -248,17 +249,7 @@ export function registerAuthorizeRoutes(app: FastifyInstance, prisma: PrismaClie
   // POST /mcp/oauth/consent, inside an encapsulated child plugin that parses the
   // url-encoded form body (the rest of the app uses JSON; this stays scoped).
   void app.register(async (consent) => {
-    consent.addContentTypeParser(
-      "application/x-www-form-urlencoded",
-      { parseAs: "string" },
-      (_req, body, done) => {
-        try {
-          done(null, Object.fromEntries(new URLSearchParams(body as string)));
-        } catch (err) {
-          done(err as Error);
-        }
-      },
-    );
+    consent.addContentTypeParser(URL_ENCODED, { parseAs: "string" }, urlEncodedParser);
 
     consent.post("/mcp/oauth/consent", { config: { authRequired: false } }, async (request, reply) => {
       const body = (request.body ?? {}) as Record<string, unknown>;
