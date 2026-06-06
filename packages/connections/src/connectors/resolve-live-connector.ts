@@ -260,16 +260,12 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       // MS365 is the one suite connector that advertises FOUR read kinds (capabilities().reads =
-      // email.thread / calendar.event / document / chat.thread). resolveLiveConnector, however,
-      // returns a SINGLE `readKind` because the M3 sync loop (buildLiveSyncEffects -> live.ts) builds
-      // exactly one WindowedRead per connection and calls connector.read({ kind: readKind }) with it.
-      // Per-record EpisodeKind is already derived from each LakeRecord's own `kind`
-      // (episodeKindForReadKind in brain-sinks.ts), so the persistence layer is multi-kind-ready; the
-      // gap is purely that the sync drives one kind per pass. The minimal correct handling here is to
-      // return `email.thread` as the PRIMARY read kind so the existing single-kind sync + health pass
-      // work unchanged. Driving all four surfaces (iterating capabilities().reads, one WindowedRead per
-      // kind) is a sync-loop change deliberately left out of this transport PR; the connector + transport
-      // fully support every kind today, so that follow-up is purely orchestration. Flagged in the report.
+      // email.thread / calendar.event / document / chat.thread). resolveLiveConnector returns
+      // `email.thread` as the NOMINAL/PRIMARY readKind (used by the health pass), while live.ts drives
+      // ALL capabilities().reads surfaces via the multi-kind composite-cursor path (buildLiveSyncEffects
+      // builds one WindowedRead per read kind and persists each with its own per-kind cursor).
+      // Per-record EpisodeKind is derived from each LakeRecord's own `kind` (episodeKindForReadKind in
+      // brain-sinks.ts), so the persistence layer is multi-kind throughout.
       return ok({
         connectorId: "microsoft-365",
         readKind: "email.thread",

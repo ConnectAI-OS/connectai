@@ -187,6 +187,76 @@ describe("createMicrosoft365Transport.listMailThreads", () => {
     expect(res.data.items.map((i) => i.externalId).sort()).toEqual(["conv-1", "conv-2"]);
   });
 
+  it("caps to the NEWEST threads and the watermark covers only the returned set (no thread skipped)", async () => {
+    // Three conversations are emitted in an order that is NOT newest-first. `threads` is a Map in
+    // this conversation-arrival order, so a raw slice would keep arbitrary threads. Here conv-old
+    // and conv-mid arrive BEFORE conv-new, so a buggy `slice(0, cap)` over insertion order would
+    // keep {conv-old, conv-mid} and DROP the newest conv-new, while advancing the watermark over the
+    // FULL set (max = conv-new at 18:00). On the next incremental read with that 18:00 cursor as the
+    // lower bound, the dropped-yet-newest conv-new and the returned conv-old/conv-mid (all <= 18:00)
+    // would be permanently skipped: conv-new is lost forever. The fix sorts by `latest` desc, keeps
+    // the newest `cap`, and advances the watermark over ONLY the returned set.
+    const { transport } = makeTransport((p) => {
+      if (p.pathname.endsWith("/me/messages")) {
+        return jsonResponse({
+          value: [
+            {
+              id: "old",
+              conversationId: "conv-old",
+              subject: "old",
+              receivedDateTime: "2026-06-04T06:00:00Z",
+              from: { emailAddress: { address: "old@x.example" } },
+              body: { contentType: "text", content: "old body" },
+            },
+            {
+              id: "mid",
+              conversationId: "conv-mid",
+              subject: "mid",
+              receivedDateTime: "2026-06-04T12:00:00Z",
+              from: { emailAddress: { address: "mid@x.example" } },
+              body: { contentType: "text", content: "mid body" },
+            },
+            {
+              id: "new",
+              conversationId: "conv-new",
+              subject: "new",
+              receivedDateTime: "2026-06-04T18:00:00Z",
+              from: { emailAddress: { address: "new@x.example" } },
+              body: { contentType: "text", content: "new body" },
+            },
+          ],
+        });
+      }
+      return undefined;
+    });
+
+    // cap of 2, smaller than the 3 gathered conversations.
+    const res = await transport.listMailThreads({ window: { limit: 2 } });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+
+    // (a) exactly `cap` threads returned.
+    expect(res.data.items).toHaveLength(2);
+    // (b) the returned threads are the NEWEST ones, newest-first (NOT the insertion-order slice,
+    //     which would have kept conv-old/conv-mid and dropped the newest conv-new).
+    expect(res.data.items.map((i) => i.externalId)).toEqual(["conv-new", "conv-mid"]);
+    // (c) nextCursor covers ONLY the returned set: it equals the newest returned thread's watermark
+    //     (= advance/max over the returned threads), and it is bounded by what was returned, so no
+    //     returned thread sits above the cursor and the dropped thread (conv-old, the oldest) sits
+    //     strictly below every returned one. Pre-fix the cursor was the global max AND the returned
+    //     set was the wrong (insertion-order) threads, skipping the newest conv-new permanently.
+    const returnedWatermarks = res.data.items
+      .map((i) => i.occurredAt?.getTime() ?? 0)
+      .sort((a, b) => a - b);
+    const newestReturned = returnedWatermarks[returnedWatermarks.length - 1]!;
+    expect(new Date(res.data.nextCursor!).getTime()).toBe(newestReturned);
+    expect(res.data.nextCursor).toBe("2026-06-04T18:00:00.000Z");
+    // The dropped thread (conv-old) is older than the oldest RETURNED thread, so the cap only ever
+    // drops threads older than the returned set, never a newer one: nothing returnable is skipped.
+    const oldestReturned = returnedWatermarks[0]!;
+    expect(oldestReturned).toBeGreaterThan(new Date("2026-06-04T06:00:00Z").getTime());
+  });
+
   it("filters by window lower bound (sinceCursor precedence)", async () => {
     const { transport } = makeTransport((p) => {
       if (p.pathname.endsWith("/me/messages")) {

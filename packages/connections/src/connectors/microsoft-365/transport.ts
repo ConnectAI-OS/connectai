@@ -271,8 +271,21 @@ export function createMicrosoft365Transport(args: {
         }
       }
 
+      // `threads` is a Map in conversation-arrival order, NOT newest-first, so slicing it raw would
+      // keep arbitrary threads while the watermark (advanced over the full set) ran past threads the
+      // slice dropped. Sort by `latest` descending FIRST, then slice to `cap`, then advance the
+      // watermark over ONLY the returned (capped) set. This makes the watermark cover exactly the
+      // returned threads and never a gathered-but-dropped one, matching the safe pattern of the other
+      // three surfaces (which advance only over kept items and stop paging at the cap). Because the
+      // kept set is the newest `cap`, every dropped thread is strictly older than the watermark; the
+      // next incremental read (resolveBounds uses the cursor as the lower bound) resumes from the
+      // newest-returned watermark and so never skips a thread that this pass actually returned.
+      const sorted = Array.from(threads.values()).sort(
+        (a, b) => (b.latest?.getTime() ?? 0) - (a.latest?.getTime() ?? 0),
+      );
+      const capped = cap ? sorted.slice(0, cap) : sorted;
       const items: Microsoft365Record[] = [];
-      for (const acc of threads.values()) {
+      for (const acc of capped) {
         const occurredAt = acc.latest;
         watermark = advance(watermark, occurredAt);
         const handles = Array.from(acc.handles);
@@ -286,8 +299,7 @@ export function createMicrosoft365Transport(args: {
           ...(acc.lastDirection ? { lastMessageDirection: acc.lastDirection } : {}),
         });
       }
-      const capped = cap ? items.slice(0, cap) : items;
-      return ok({ items: capped, ...(watermark ? { nextCursor: watermark } : {}) });
+      return ok({ items, ...(watermark ? { nextCursor: watermark } : {}) });
     },
 
     async listCalendarEvents({

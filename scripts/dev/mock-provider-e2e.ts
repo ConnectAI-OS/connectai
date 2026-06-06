@@ -67,7 +67,6 @@ const require = createRequire(import.meta.url);
 const gmailFixtures = require(join(__dirname, "..", "test", "mock-fixtures", "gmail.js")) as {
   ACCOUNT_EMAIL: string;
   RAW_ONLY_TOKEN: string;
-  KNOWN_FORBIDDEN: string[];
 };
 
 const ACCOUNT_EMAIL = gmailFixtures.ACCOUNT_EMAIL;
@@ -175,7 +174,7 @@ async function ollamaSynthesize(rawText: string): Promise<string> {
   let out = (data.message?.content ?? "").trim();
   // Strip any <think>...</think> the model may emit, then defense-in-depth strip emails.
   out = out.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
-  out = out.replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, "[redacted-email]");
+  out = out.replace(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi, "[redacted-email]");
   return out;
 }
 
