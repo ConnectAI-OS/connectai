@@ -58,12 +58,72 @@ function maxDate(a: Date | null, b: Date | null): Date | null {
   return a.getTime() >= b.getTime() ? a : b;
 }
 
-function stableJson(value: unknown): string {
-  try {
-    return JSON.stringify(value);
-  } catch {
-    return "";
-  }
+// A UUID-shaped token: an Attio record/object/attribute/actor/status id, never human-readable content.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// Keys whose VALUES are pure identifiers / system slugs, never free text the recall layer should index.
+// These name an entity rather than carry its content, so they are skipped from the durable raw substrate.
+const ID_ONLY_KEYS = new Set<string>([
+  "id",
+  "record_id",
+  "object_id",
+  "attribute_id",
+  "status_id",
+  "list_id",
+  "entry_id",
+  "target_record_id",
+  "referenced_record_id",
+  "referenced_actor_id",
+  "target_object_id",
+  "workspace_id",
+  "actor_type",
+  "attribute_type",
+  "active_from",
+  "active_until",
+  "created_at",
+  "web_url",
+]);
+
+// GOVERNED-RAW (database rules section 2): assemble the HUMAN-READABLE free text out of an Attio record's
+// `values` tree, so it can be token-windowed onto LakeRecord.rawChunks. We walk the value tree and keep
+// genuine text content (names, notes, email addresses, titles, statuses) while skipping pure id / slug /
+// timestamp fields (ID_ONLY_KEYS) and UUID-shaped strings: ids name an entity, they are not its content,
+// and indexing them only adds noise to lexical recall. Exact emails / invoice numbers / SKUs are KEPT
+// (no email stripping; the windower cleans the text downstream). De-duplicates repeated values (Attio
+// echoes the same value across attribute history) so the substrate stays compact.
+function collectRawText(values: unknown): string {
+  const seen = new Set<string>();
+  const parts: string[] = [];
+
+  const consider = (text: string): void => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) return;
+    if (UUID_RE.test(trimmed)) return;
+    if (seen.has(trimmed)) return;
+    seen.add(trimmed);
+    parts.push(trimmed);
+  };
+
+  const visit = (node: unknown, keyOfNode?: string): void => {
+    if (typeof node === "string") {
+      if (keyOfNode && ID_ONLY_KEYS.has(keyOfNode)) return;
+      consider(node);
+      return;
+    }
+    if (typeof node === "number" || typeof node === "boolean") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, keyOfNode);
+      return;
+    }
+    const rec = asRecord(node);
+    for (const [childKey, childValue] of Object.entries(rec)) {
+      if (ID_ONLY_KEYS.has(childKey)) continue;
+      visit(childValue, childKey);
+    }
+  };
+
+  visit(values);
+  return parts.join("\n\n");
 }
 
 function classify(status: number, code: string | undefined): string {
@@ -246,7 +306,9 @@ export function createAttioTransport(args: {
       ...(objectId ? { objectId } : {}),
       recordId,
       occurredAt,
-      rawText: stableJson(values),
+      // GOVERNED-RAW: the human-readable free text of the record values (names, notes, emails, titles,
+      // statuses), skipping pure ids / slugs / timestamps. The connector windows this onto rawChunks.
+      rawText: collectRawText(values),
       participantHandles: Array.from(handles),
       permalink,
       statusValueCount: facts.statusValueCount,

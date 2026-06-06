@@ -2,8 +2,10 @@
 // fixture raw record values include names, emails, phone numbers, addresses, and notes, all listed in
 // knownForbiddenStrings so the harness proves synthesize-and-discard.
 
+import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { AttioConnector, type AttioClient } from "../attio-connector.js";
 
 const DEAL_RECORD_ID = "bf071e1f-6035-429d-b874-d83ea64ea13b";
@@ -104,4 +106,56 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+// GOVERNED-RAW (database rules section 2): the record's human-readable raw must reach the durable
+// retrieval substrate via, and ONLY via, LakeRecord.rawChunks. These assertions follow the canonical
+// rawChunks pattern brief: rawChunks present and recoverable, seq contiguous from 0, and no raw body /
+// email / id leaking onto any NON-rawChunks field.
+describe("attio connector: governed-raw rawChunks", () => {
+  it("emits the record raw onto rawChunks and keeps it off every other field", async () => {
+    const connector = new AttioConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "crm.record",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const record = result.data.records[0];
+    expect(record).toBeDefined();
+    if (!record) return;
+
+    // (1) rawChunks present and non-empty.
+    const chunks = record.rawChunks;
+    expect(chunks).toBeDefined();
+    expect(chunks!.length).toBeGreaterThanOrEqual(1);
+
+    // (2) the planted raw substrings are recoverable from the reassembled rawChunks.
+    const reconstructed = chunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_DEAL_NAME);
+    expect(reconstructed).toContain(RAW_EMAIL);
+    expect(reconstructed).toContain(RAW_NOTE);
+
+    // (3) seq is contiguous from 0.
+    chunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // (4) NEGATIVE: with rawChunks removed, no raw body / email / id appears on any other field.
+    const { rawChunks, ...nonRaw } = record;
+    void rawChunks;
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RAW_DEAL_NAME);
+    expect(serializedNonRaw).not.toContain(RAW_PERSON_NAME);
+    expect(serializedNonRaw).not.toContain(RAW_EMAIL);
+    expect(serializedNonRaw).not.toContain(RAW_PHONE);
+    expect(serializedNonRaw).not.toContain(RAW_ADDRESS);
+    expect(serializedNonRaw).not.toContain(RAW_NOTE);
+
+    // (5) the privacy lint stays green: raw confined to rawChunks is allowed, leaks elsewhere are not.
+    const violations = lintLakeRecords([record], {
+      knownForbiddenStrings: [RAW_DEAL_NAME, RAW_PERSON_NAME, RAW_EMAIL, RAW_PHONE, RAW_ADDRESS, RAW_NOTE],
+    });
+    expect(violations, JSON.stringify(violations, null, 2)).toHaveLength(0);
+  });
 });

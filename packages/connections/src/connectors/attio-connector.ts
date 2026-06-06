@@ -2,10 +2,13 @@
 // sanctioned REST API, so this is an API connector over https://api.attio.com/v2. The connector reads
 // CRM records, deals, companies, people, and list membership context into crm.record LakeRecords.
 //
-// PRIVACY: read() synthesizes from transient Attio record values, then discards them. Returned
-// LakeRecords carry only derived pipeline/relationship/status/count facts, a breadcrumb, timestamps,
-// and a single participantsHash over opaque Attio actor/record ids. Raw record values, names, emails,
-// phone numbers, addresses, notes, snippets, and provider text never appear on a LakeRecord.
+// PRIVACY (GOVERNED-RAW, database rules section 2): read() synthesizes a derived line from the Attio
+// record values AND emits the human-readable raw (note bodies, free-text record properties: names,
+// emails, statuses) onto the dedicated `rawChunks` field, the durable retrieval substrate, token-windowed
+// via the shared windowRawText. Raw is allowed THERE and ONLY there: every NON-rawChunks field stays
+// derived/handle-only. The derived line is synthesized, the breadcrumb is { provider, externalId,
+// permalink }, and participantsHash is a one-way digest over opaque Attio actor/record ids. Pure ids /
+// slugs / timestamps are excluded from rawChunks upstream (transport.collectRawText).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -20,6 +23,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import { ATTIO_REQUIRED_READ_SCOPES } from "./attio/scopes.js";
 
 const ATTIO_CONNECTOR_ID = "attio";
@@ -32,7 +36,10 @@ export interface AttioCrmRecord {
   objectId?: string;
   recordId: string;
   occurredAt: Date | null;
-  // Transient raw provider material for a caller-supplied synthesizer. Never copied to LakeRecord.
+  // GOVERNED-RAW (database rules section 2): the human-readable free text of the record values (note
+  // bodies, names, emails, statuses, titles), assembled by the transport with pure ids / slugs /
+  // timestamps excluded. Feeds the synthesizer AND the durable rawChunks substrate. Carried verbatim
+  // ONLY on LakeRecord.rawChunks, never on any other field.
   rawText: string;
   // Opaque Attio actor ids / record ids for hashing. Never names or emails.
   participantHandles: string[];
@@ -131,10 +138,13 @@ export class AttioConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const crmRecord of listed.data.items) {
-      // SYNTHESIZE-AND-DISCARD: crmRecord.rawText may contain names, emails, phone numbers, freeform
-      // notes, and provider text. It is available only to the synthesizer and is never copied into the
-      // LakeRecord. The default synthesizer ignores it and emits constrained derived facts.
+      // GOVERNED-RAW: crmRecord.rawText is the record's human-readable free text (note bodies, names,
+      // emails, statuses). It feeds the synthesizer AND the durable rawChunks substrate below. It stays
+      // out of every NON-rawChunks field; the derived line is synthesized.
       const derived = await synthesize({ record: crmRecord });
+      // The record rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
+      // chunked raw provider content) via the shared windowRawText. Omitted when the record has no text.
+      const rawChunks = windowRawText(crmRecord.rawText);
       const participantsHash = hashParticipants(crmRecord.participantHandles);
 
       records.push({
@@ -148,6 +158,7 @@ export class AttioConnector implements Connector {
         },
         occurredAt: crmRecord.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
