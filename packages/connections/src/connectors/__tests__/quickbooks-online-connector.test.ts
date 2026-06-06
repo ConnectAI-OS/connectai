@@ -11,6 +11,7 @@ import { runConnectorContractTests } from "@connectai/connector-factory/harness"
 import { lintLakeRecords } from "@connectai/connector-factory";
 import {
   QuickBooksOnlineConnector,
+  amountClass,
   type QuickBooksOnlineClient,
 } from "../quickbooks-online-connector.js";
 
@@ -79,6 +80,13 @@ runConnectorContractTests({
         "Supply Co",
         "payee@example.com",
         "account ending 1111",
+        // GOVERNED-RAW (database rules section 2): the EXACT amount and open balance are sensitive and
+        // must NOT appear verbatim in derived (or any non-rawChunks field). The default synth buckets
+        // them to a CLASS; these literals (and the .toFixed(2) renderings of the same figures) must
+        // never surface. This case fails red if the pre-fix literal-amount synth returns.
+        "1200.50",
+        "450.25",
+        "1200.5",
       ],
       minRecords: 2,
     },
@@ -138,6 +146,49 @@ describe("QuickBooksOnlineConnector.read (governed raw)", () => {
     const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [INVOICE_MEMO] });
     expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
     expect(violations.some((v) => v.field === "derived")).toBe(true);
+  });
+
+  it("DEFAULT synthesize (the shipped live path) buckets the exact amount and balance out of derived", async () => {
+    // The live factory (quickbooks-online/server.ts) and resolve-live-connector.ts QUICKBOOKS_ONLINE
+    // branch wire the connector with NO injected synthesize, so production runs defaultSynthesize.
+    // This proves the SHIPPED default path satisfies the governed-raw guarantee: the exact amount
+    // (1200.50) and open balance (450.25) never reach the durable `derived` line (or any non-rawChunks
+    // field); they are bucketed to an amount CLASS, and the exact figures live only on the structured
+    // numeric fields for a future injected model synth. Fails red if the literal-amount synth returns.
+    const connector = new QuickBooksOnlineConnector({ client: fixtureClient() }); // no synthesize -> default
+    const result = await connector.read({
+      kind: "payment",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const invoice = result.data.records[0]!;
+
+    // The exact amount / balance are bucketed, not emitted verbatim, ANYWHERE on the record.
+    const nonRaw = { ...invoice, rawChunks: undefined };
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    for (const literal of ["1200.50", "1200.5", "450.25"]) {
+      expect(serializedNonRaw).not.toContain(literal);
+      expect(invoice.derived).not.toContain(literal);
+    }
+    // No full ISO timestamp leaks into derived either (LOW finding): only the YYYY-MM-DD date line.
+    expect(invoice.derived).not.toContain("2026-05-16T12:00:00.000Z");
+
+    // ...and the default line is still a coherent synthesized summary that carries the amount CLASS
+    // (1200.50 >= 1000 => large; 450.25 < 1000 => standard) plus the transaction signals.
+    expect(invoice.derived).toMatch(/^QuickBooks Online Invoice; /);
+    expect(invoice.derived).toContain("status OPEN");
+    expect(invoice.derived).toContain(`amount ${amountClass(1200.5)} (USD)`); // large (USD)
+    expect(invoice.derived).toContain(`open balance ${amountClass(450.25)} (USD)`); // standard (USD)
+    expect(invoice.derived).toContain("transaction date 2026-05-15");
+  });
+
+  it("amountClass buckets at the documented 1000 boundary", () => {
+    expect(amountClass(999.99)).toBe("standard");
+    expect(amountClass(1000)).toBe("large");
+    expect(amountClass(1200.5)).toBe("large");
+    expect(amountClass(-2000)).toBe("large"); // magnitude-based (refunds / negative lines)
   });
 
   it("omits the rawChunks key entirely for a transaction with no human-readable text", async () => {

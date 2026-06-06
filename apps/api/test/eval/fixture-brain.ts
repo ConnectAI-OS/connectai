@@ -236,13 +236,17 @@ async function seedChunk(
   text: string,
   theme: FixtureTheme,
   jitter: number,
+  // GOVERNED-RAW (database rules section 2): exact monetary figures may live in rawText (the durable
+  // retrieval substrate) but NOT in the derived layer. When a chunk's raw carries exact figures, pass a
+  // class-bucketed derivedText so the derived field mirrors the connector's class-bucketed output.
+  derivedText: string = text,
 ): Promise<string> {
   const chunk = await client.chunk.create({
     data: {
       workspaceId,
       episodeId,
       rawText: text,
-      derivedText: text,
+      derivedText,
       breadcrumb: breadcrumb(provider, externalId),
       tokenCount: text.split(/\s+/).length,
     },
@@ -352,8 +356,10 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     },
   });
 
-  // --- QuickBooks Online mock accounting signal. These rows are derived-only
-  // financial facts and deliberately omit customer/vendor names, emails,
+  // --- QuickBooks Online mock accounting signal. GOVERNED-RAW (database rules section 2): exact
+  // figures live in the rawText chunk substrate (allowed durable raw); the derived layer (chunk
+  // derivedText + BrainFact.statement) carries only the amount CLASS, mirroring the connector's
+  // class-bucketed derived line. These rows deliberately omit customer/vendor names, emails,
   // addresses, memo text, line descriptions, tax ids, and payment instruments.
   const acmeQuickBooksInvoiceEp = await seedEpisode(
     client,
@@ -369,9 +375,12 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     acmeQuickBooksInvoiceEp,
     "QUICKBOOKS_ONLINE",
     "Invoice:9001",
+    // rawText: the durable retrieval substrate may carry the exact figures (governed-raw, section 2).
     "QuickBooks Online invoice signal: open accounts receivable is 1200.50 USD with 450.25 USD outstanding on 2026-05-15.",
     "cashflow_signal",
     1,
+    // derivedText: class-bucketed, mirroring the connector's class-bucketed derived line (no exact figure).
+    "QuickBooks Online invoice signal: a large open accounts receivable (USD) with a standard open balance (USD) outstanding on 2026-05-15.",
   );
   const acmeQuickBooksBillEp = await seedEpisode(
     client,
@@ -387,9 +396,12 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     acmeQuickBooksBillEp,
     "QUICKBOOKS_ONLINE",
     "BillPayment:9002",
+    // rawText: durable substrate may carry the exact figure (governed-raw, section 2).
     "QuickBooks Online bill payment signal: accounts payable cash outflow of 300.00 USD is marked paid on 2026-05-18.",
     "cashflow_signal",
     2,
+    // derivedText: class-bucketed (no exact figure).
+    "QuickBooks Online bill payment signal: a standard accounts payable cash outflow (USD) is marked paid on 2026-05-18.",
   );
   const acmeQuickBooksEntity = await client.derivedEntity.create({
     data: {
@@ -406,8 +418,10 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       workspaceId: acme.workspaceId,
       factKey: "quickbooks:cash:may-signal",
       kind: "CONTEXT",
+      // GOVERNED-RAW (database rules section 2): BrainFact.statement is a derived field; it carries the
+      // amount CLASS, never the exact figure (which lives only on the rawText chunk / numeric fields).
       statement:
-        "QuickBooks Online shows 450.25 USD open accounts receivable and 300.00 USD paid cash outflow in May.",
+        "QuickBooks Online shows a standard open accounts receivable (USD) and a standard paid cash outflow (USD) in May.",
       confidence: 0.92,
       validFrom: new Date("2026-05-22T00:00:00Z"),
       validTo: null,

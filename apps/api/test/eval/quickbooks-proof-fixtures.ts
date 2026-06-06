@@ -20,26 +20,30 @@ export interface ProofValidation {
 }
 
 export const quickBooksProofRecords = {
+  // GOVERNED-RAW (database rules section 2): these model the DERIVED company-brain layer the proof
+  // queries over, so they mirror the connector's class-bucketed derived line (amount CLASS, never the
+  // exact figure). The exact monetary amounts live only on the structured numeric fields / rawChunks,
+  // never in derived text.
   invoice: {
     provider: "QUICKBOOKS_ONLINE",
     externalId: "Invoice:9001",
     citationId: "QUICKBOOKS_ONLINE:Invoice:9001",
     text:
-      "QuickBooks Online invoice signal: open accounts receivable is 1200.50 USD with 450.25 USD outstanding on 2026-05-15.",
+      "QuickBooks Online invoice signal: open accounts receivable is a large amount (USD) with a standard open balance (USD) outstanding on 2026-05-15.",
   },
   billPayment: {
     provider: "QUICKBOOKS_ONLINE",
     externalId: "BillPayment:9002",
     citationId: "QUICKBOOKS_ONLINE:BillPayment:9002",
     text:
-      "QuickBooks Online bill payment signal: accounts payable cash outflow of 300.00 USD is marked paid on 2026-05-18.",
+      "QuickBooks Online bill payment signal: a standard accounts payable cash outflow (USD) is marked paid on 2026-05-18.",
   },
   cashFact: {
     provider: "QUICKBOOKS_ONLINE",
     externalId: "Fact:quickbooks-cash-may-signal",
     citationId: "QUICKBOOKS_ONLINE:Fact:quickbooks-cash-may-signal",
     text:
-      "QuickBooks Online shows 450.25 USD open accounts receivable and 300.00 USD paid cash outflow in May.",
+      "QuickBooks Online shows a standard open accounts receivable (USD) and a standard paid cash outflow (USD) in May.",
   },
   offsiteEmail: {
     provider: "GMAIL",
@@ -100,6 +104,12 @@ export const quickBooksKnownForbiddenStrings = [
   "Supply Co",
   "payee@example.com",
   "account ending 1111",
+  // GOVERNED-RAW (database rules section 2): the EXACT monetary figures must NOT appear in the derived
+  // fixture text; the derived layer carries the amount CLASS only. Guards against a regression to
+  // literal amounts in the proof's derived records.
+  "1200.50",
+  "450.25",
+  "300.00",
 ];
 
 export function validateQuickBooksProofAnswer(

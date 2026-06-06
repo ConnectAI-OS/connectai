@@ -5,6 +5,10 @@
 // shared windowRawText. Pure numeric amounts / balances / account ledger codes / provider ids stay off
 // rawChunks; raw stays off every NON-rawChunks field (the derived line is synthesized from the raw-free
 // transaction view, breadcrumb is provider + externalId, participants are opaque ref handles + hash).
+// The EXACT monetary amount and open balance are sensitive: they live ONLY on the structured numeric
+// fields (transaction.amount / transaction.balance, for any future injected model synth) and are
+// NEVER emitted verbatim into the durable `derived` line; the default synthesizer buckets them to a
+// coarse amount CLASS (mirror of the Stripe fix, commit b413dd9).
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
   ActionOutcome,
@@ -78,22 +82,29 @@ export type QuickBooksOnlineSynthesize = (input: {
   transaction: QuickBooksOnlineSynthesisTransaction;
 }) => string | Promise<string>;
 
+// GOVERNED-RAW (database rules section 2): the EXACT monetary amount and open balance are sensitive
+// and are NEVER emitted verbatim into the durable `derived` line. The default synthesizer (the one the
+// live factory ships when no model-backed synthesize is injected, see quickbooks-online/server.ts and
+// resolve-live-connector.ts QUICKBOOKS_ONLINE) buckets a money figure into a coarse amount CLASS
+// (large/standard, mirroring the Stripe class boundary in commit b413dd9; large => >= 1000 in the
+// transaction currency's major unit). The literal figures stay on the structured numeric fields only.
+export function amountClass(value: number): "large" | "standard" {
+  return Math.abs(value) >= 1000 ? "large" : "standard";
+}
+
 const defaultSynthesize: QuickBooksOnlineSynthesize = ({ transaction }) => {
   const facts = [
     `QuickBooks Online ${transaction.transactionType}`,
     `status ${transaction.status || "UNKNOWN"}`,
   ];
   if (typeof transaction.amount === "number") {
-    facts.push(`amount ${formatMoney(transaction.amount, transaction.currency)}`);
+    facts.push(`amount ${classifyMoney(transaction.amount, transaction.currency)}`);
   }
   if (typeof transaction.balance === "number") {
-    facts.push(`open balance ${formatMoney(transaction.balance, transaction.currency)}`);
+    facts.push(`open balance ${classifyMoney(transaction.balance, transaction.currency)}`);
   }
   if (transaction.occurredAt) {
     facts.push(`transaction date ${transaction.occurredAt.toISOString().slice(0, 10)}`);
-  }
-  if (transaction.updatedAt) {
-    facts.push(`updated ${transaction.updatedAt.toISOString()}`);
   }
   return `${facts.join("; ")}.`;
 };
@@ -104,9 +115,11 @@ export type QuickBooksOnlineConnectorDeps = {
   synthesize?: QuickBooksOnlineSynthesize;
 };
 
-function formatMoney(amount: number, currency: string | undefined): string {
-  const formatted = Number.isFinite(amount) ? amount.toFixed(2) : "0.00";
-  return currency ? `${formatted} ${currency}` : formatted;
+// Emit the coarse amount CLASS (never the literal figure) for the durable derived line. The currency
+// code is non-sensitive metadata; the magnitude is bucketed by amountClass.
+function classifyMoney(amount: number, currency: string | undefined): string {
+  const klass = Number.isFinite(amount) ? amountClass(amount) : "standard";
+  return currency ? `${klass} (${currency})` : klass;
 }
 
 function notIntegrated(operation: string): AppResult<never> {
