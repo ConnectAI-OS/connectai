@@ -10,9 +10,11 @@
     "build": "tsc -p tsconfig.json",
     "openapi:generate": "tsx src/openapi/generate.ts",
     "openapi:generate:check": "tsx src/openapi/generate.ts --check",
+    "proof:quickbooks-ollama": "tsx scripts/quickbooks-online-ollama-proof.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
-    "test": "vitest run"
+    "test": "vitest run",
+    "proof:zoom": "tsx scripts/zoom-query-proof.ts"
   },
   "dependencies": {
     "@asteasolutions/zod-to-openapi": "^8.4.0",

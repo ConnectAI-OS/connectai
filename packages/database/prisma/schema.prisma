@@ -167,6 +167,32 @@ enum ExternalProvider {
   SLACK
   // Notion (connector-platform): an OAuth public-integration API connector (bot access token).
   NOTION
+  // Calendly (connector-platform): an OAuth scheduling connector over API v2 scheduled events.
+  CALENDLY
+  // Linear (connector-platform): an OAuth API connector over the sanctioned GraphQL API.
+  LINEAR
+  // GitHub (connector-platform): a GitHub App installation API connector.
+  GITHUB
+  // Intercom (connector-platform): an OAuth API connector for support and sales conversations.
+  INTERCOM
+  // QuickBooks Online (connector-platform): an OAuth API connector over the Accounting API.
+  QUICKBOOKS_ONLINE
+  // Jira (connector-platform): an Atlassian OAuth API connector for issue tracker items.
+  JIRA
+  // Zoom (connector-platform): OAuth API connector for cloud recording transcripts.
+  ZOOM
+  // Stripe (connector-platform): a Stripe Apps OAuth API connector for payment signals.
+  STRIPE
+  // Attio (connector-platform): an OAuth API connector for startup-native CRM records.
+  ATTIO
+  // HubSpot (connector-platform): an OAuth public-app API connector for read-only CRM deal records.
+  HUBSPOT
+  // Discord (connector-platform): a read-only bot-token API connector. Discord user OAuth cannot read
+  // channel message history over REST, so the connector authenticates as a Bot and reads message
+  // history from the channels the bot can access (Message Content intent required).
+  DISCORD
+  // Microsoft 365 (connector-platform): delegated OAuth read-only Microsoft Graph connector.
+  MICROSOFT_365
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -177,7 +203,22 @@ enum ProviderAccountKind {
   GOOGLE_CALENDAR
   SLACK_CHANNEL
   NOTION_WORKSPACE
+  INTERCOM_WORKSPACE
+  ATTIO_WORKSPACE
   GRANOLA_NOTES
+  CALENDLY_USER
+  LINEAR_WORKSPACE
+  GITHUB_INSTALLATION
+  QUICKBOOKS_ONLINE_COMPANY
+  JIRA_SITE
+  ZOOM_USER
+  STRIPE_ACCOUNT
+  HUBSPOT_CRM
+  // DISCORD_USER is retained for the superseded user-OAuth model; the bot-token connector provisions
+  // a DISCORD_BOT account instead.
+  DISCORD_USER
+  DISCORD_BOT
+  MICROSOFT_365_USER
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -198,6 +239,34 @@ enum CredentialType {
   SLACK_OAUTH
   // Notion OAuth bot access token (connector-platform). Vault payload: `{ provider, accessToken, botId?, scopes }`.
   NOTION_OAUTH
+  // Calendly OAuth token (connector-platform). Vault payload: `{ provider, accessToken, refreshToken?, expiresAt, userUri, organizationUri?, scopes }`.
+  CALENDLY_OAUTH
+  // Linear OAuth tokens (connector-platform). Vault payload: `{ provider, accessToken, refreshToken, expiresAt, scopes, organizationId }`.
+  LINEAR_OAUTH
+  // GitHub App installation credential. Vault payload: `{ provider, installationId, scopes }`.
+  GITHUB_APP
+  // Intercom OAuth bearer token (connector-platform). Vault payload: `{ provider, accessToken, scopes }`.
+  INTERCOM_OAUTH
+  // QuickBooks Online OAuth refresh token. Vault payload: `{ provider, refreshToken, realmId, scopes }`.
+  QUICKBOOKS_ONLINE_OAUTH
+  // Atlassian Jira OAuth refresh token. Vault payload: `{ provider, refreshToken, cloudId, siteUrl?, scopes }`.
+  JIRA_OAUTH
+  // Zoom OAuth refresh token (connector-platform). Vault payload: `{ provider, refreshToken, userId, accountId?, scopes }`.
+  ZOOM_OAUTH
+  // Stripe Apps OAuth access + refresh token (connector-platform). Vault payload: `{ provider, accessToken, refreshToken, stripeAccountId, livemode, scopes }`.
+  STRIPE_OAUTH
+  // Attio OAuth access token (connector-platform). Vault payload: `{ provider, accessToken, workspaceId?, scopes }`.
+  ATTIO_OAUTH
+  // HubSpot OAuth refresh token (connector-platform). Vault payload: `{ provider, refreshToken, hubId?, scopes }`.
+  HUBSPOT_OAUTH
+  // Discord user OAuth token (connector-platform, SUPERSEDED by the bot-token model). Vault payload:
+  // `{ provider, accessToken, refreshToken?, expiresAt, scopes }`.
+  DISCORD_OAUTH
+  // Discord bot token (connector-platform). The bot reads channel message history over Discord REST.
+  // Vault payload: `{ provider: 'discord', botToken, guildIds?, channelIds? }`.
+  DISCORD_BOT
+  // Microsoft 365 delegated OAuth refresh token. Vault payload: `{ provider, refreshToken, expiresAt, scopes }`.
+  MICROSOFT_365_OAUTH
 }
 
 // ---------------------------------------------------------------------------
@@ -211,27 +280,27 @@ model Workspace {
   dailySynthesisBudget Int?
   createdAt            DateTime @default(now())
 
-  users              User[]
-  connections        Connection[]
-  episodes           Episode[]
-  episodeRaws        EpisodeRaw[]
-  chunks             Chunk[]
-  embeddings         Embedding[]
-  derivedEntities    DerivedEntity[]
-  brainFacts         BrainFact[]
-  proceduralRecords  ProceduralRecord[]
-  summaries          Summary[]
-  insights           Insight[]
-  proposedActions    ProposedAction[]
+  users               User[]
+  connections         Connection[]
+  episodes            Episode[]
+  episodeRaws         EpisodeRaw[]
+  chunks              Chunk[]
+  embeddings          Embedding[]
+  derivedEntities     DerivedEntity[]
+  brainFacts          BrainFact[]
+  proceduralRecords   ProceduralRecord[]
+  summaries           Summary[]
+  insights            Insight[]
+  proposedActions     ProposedAction[]
   actionLedgerEntries ActionLedgerEntry[]
-  learningSignals    LearningSignal[]
-  entityEdges        EntityEdge[]
-  credentials           Credential[]
-  providerConnections   ProviderConnection[]
-  providerAccounts      ProviderAccount[]
-  subscription          Subscription?
-  subscriptionEvents    SubscriptionEvent[]
-  episodeParticipants   EpisodeParticipant[]
+  learningSignals     LearningSignal[]
+  entityEdges         EntityEdge[]
+  credentials         Credential[]
+  providerConnections ProviderConnection[]
+  providerAccounts    ProviderAccount[]
+  subscription        Subscription?
+  subscriptionEvents  SubscriptionEvent[]
+  episodeParticipants EpisodeParticipant[]
 }
 
 // ---------------------------------------------------------------------------
@@ -247,10 +316,10 @@ model User {
   role          UserRole @default(OWNER)
   createdAt     DateTime @default(now())
 
-  workspace          Workspace           @relation(fields: [workspaceId], references: [id])
-  approvedActions    ProposedAction[]    @relation("ProposedActionApprover")
-  approvedLedger     ActionLedgerEntry[] @relation("LedgerApprover")
-  decidedSignals     LearningSignal[]    @relation("LearningDecider")
+  workspace       Workspace           @relation(fields: [workspaceId], references: [id])
+  approvedActions ProposedAction[]    @relation("ProposedActionApprover")
+  approvedLedger  ActionLedgerEntry[] @relation("LedgerApprover")
+  decidedSignals  LearningSignal[]    @relation("LearningDecider")
 
   // F1 defense-in-depth: the composite unique backs the default-deny scoped lookup
   // (where: { id, workspaceId }) with an index and makes a cross-tenant id collision
@@ -294,12 +363,12 @@ model Credential {
 // ---------------------------------------------------------------------------
 
 model ConnectorType {
-  id          String             @id @default(cuid())
-  key         String             @unique
-  mechanism   ConnectorMechanism
+  id           String             @id @default(cuid())
+  key          String             @unique
+  mechanism    ConnectorMechanism
   capabilities Json
-  tosRisk     TosRisk
-  displayName String
+  tosRisk      TosRisk
+  displayName  String
 
   connections Connection[]
 }
@@ -321,12 +390,12 @@ model Connection {
   config              Json
   createdAt           DateTime         @default(now())
 
-  workspace          Workspace           @relation(fields: [workspaceId], references: [id])
-  connectorType      ConnectorType       @relation(fields: [connectorTypeId], references: [id])
-  activeSession      ConnectionSession?  @relation("ActiveSession", fields: [activeSessionId], references: [id])
-  sessions           ConnectionSession[] @relation("ConnectionSessions")
-  episodes           Episode[]
-  proposedActions    ProposedAction[]
+  workspace           Workspace           @relation(fields: [workspaceId], references: [id])
+  connectorType       ConnectorType       @relation(fields: [connectorTypeId], references: [id])
+  activeSession       ConnectionSession?  @relation("ActiveSession", fields: [activeSessionId], references: [id])
+  sessions            ConnectionSession[] @relation("ConnectionSessions")
+  episodes            Episode[]
+  proposedActions     ProposedAction[]
   actionLedgerEntries ActionLedgerEntry[]
 
   @@index([workspaceId])
@@ -377,7 +446,7 @@ model ConnectionSession {
   revokedAt    DateTime?
   createdAt    DateTime              @default(now())
 
-  connection      Connection  @relation("ConnectionSessions", fields: [connectionId], references: [id])
+  connection          Connection  @relation("ConnectionSessions", fields: [connectionId], references: [id])
   activeForConnection Connection? @relation("ActiveSession")
 
   @@index([connectionId])
@@ -475,25 +544,25 @@ model ProviderAccount {
 // ---------------------------------------------------------------------------
 
 model Episode {
-  id              String        @id @default(cuid())
-  workspaceId     String
-  connectionId    String
-  provider        String
-  externalId      String
-  kind            EpisodeKind
-  occurredAt      DateTime
-  participantsHash Json?
-  breadcrumb      Json
-  rawRef          String?
-  synthesizedAt   DateTime?
-  coverageState   CoverageState @default(RECENT_WINDOW)
+  id                   String            @id @default(cuid())
+  workspaceId          String
+  connectionId         String
+  provider             String
+  externalId           String
+  kind                 EpisodeKind
+  occurredAt           DateTime
+  participantsHash     Json?
+  breadcrumb           Json
+  rawRef               String?
+  synthesizedAt        DateTime?
+  coverageState        CoverageState     @default(RECENT_WINDOW)
   // M4 (additive, nullable): thread-level last-message DIRECTION + message COUNT,
   // derived metadata for the proffered-insight detectors. lastMessageAt is NOT a new
   // column: occurredAt already carries the most-recent-message timestamp for a thread
   // Episode (see brain-sinks.persistEpisode). No raw subject/body/name is added.
   lastMessageDirection EpisodeDirection?
-  messageCount    Int?
-  createdAt       DateTime      @default(now())
+  messageCount         Int?
+  createdAt            DateTime          @default(now())
 
   workspace           Workspace            @relation(fields: [workspaceId], references: [id])
   connection          Connection           @relation(fields: [connectionId], references: [id])
@@ -632,9 +701,9 @@ model Chunk {
 // ---------------------------------------------------------------------------
 
 model Embedding {
-  id          String                       @id @default(cuid())
+  id          String                      @id @default(cuid())
   workspaceId String
-  chunkId     String                       @unique
+  chunkId     String                      @unique
   vector      Unsupported("vector(1024)")
   model       String
   // GOVERNED-RAW (.claude/rules/database.md section 2). Discriminates the substrate the vector was
@@ -669,8 +738,8 @@ model DerivedEntity {
   breadcrumb   Json
   createdAt    DateTime          @default(now())
 
-  workspace  Workspace      @relation(fields: [workspaceId], references: [id])
-  supersedes DerivedEntity? @relation("DerivedEntitySupersession", fields: [supersedesId], references: [id])
+  workspace    Workspace      @relation(fields: [workspaceId], references: [id])
+  supersedes   DerivedEntity? @relation("DerivedEntitySupersession", fields: [supersedesId], references: [id])
   supersededBy DerivedEntity? @relation("DerivedEntitySupersession")
 
   brainFacts          BrainFact[]
@@ -782,7 +851,7 @@ model Summary {
 // ---------------------------------------------------------------------------
 
 model Insight {
-  id                String   @id @default(cuid())
+  id                String    @id @default(cuid())
   workspaceId       String
   observation       String
   rationale         String
@@ -800,7 +869,7 @@ model Insight {
   // the founder dismisses the card from the feed. A UI flag, NOT brain learning:
   // it filters GET /insights?status=open and never mutates the derived brain.
   dismissedAt       DateTime?
-  createdAt         DateTime @default(now())
+  createdAt         DateTime  @default(now())
 
   workspace       Workspace        @relation(fields: [workspaceId], references: [id])
   relatedEntity   DerivedEntity?   @relation(fields: [relatedEntityId], references: [id])
@@ -833,13 +902,13 @@ model ProposedAction {
   actionLedgerEntryId String?             @unique
   createdAt           DateTime            @default(now())
 
-  workspace            Workspace           @relation(fields: [workspaceId], references: [id])
-  insight              Insight             @relation(fields: [insightId], references: [id])
-  connection           Connection          @relation(fields: [connectionId], references: [id])
-  approvedByUser       User?               @relation("ProposedActionApprover", fields: [approvedByUserId], references: [id])
-  actionLedgerEntry    ActionLedgerEntry?  @relation("ProposalExecution", fields: [actionLedgerEntryId], references: [id])
-  drivenLedgerEntries  ActionLedgerEntry[] @relation("LedgerDrivingProposal")
-  learningSignals      LearningSignal[]
+  workspace           Workspace           @relation(fields: [workspaceId], references: [id])
+  insight             Insight             @relation(fields: [insightId], references: [id])
+  connection          Connection          @relation(fields: [connectionId], references: [id])
+  approvedByUser      User?               @relation("ProposedActionApprover", fields: [approvedByUserId], references: [id])
+  actionLedgerEntry   ActionLedgerEntry?  @relation("ProposalExecution", fields: [actionLedgerEntryId], references: [id])
+  drivenLedgerEntries ActionLedgerEntry[] @relation("LedgerDrivingProposal")
+  learningSignals     LearningSignal[]
 
   @@index([workspaceId])
   @@index([connectionId])
@@ -868,12 +937,12 @@ model ActionLedgerEntry {
   integrityHash    String
   createdAt        DateTime      @default(now())
 
-  workspace      Workspace        @relation(fields: [workspaceId], references: [id])
-  connection     Connection       @relation(fields: [connectionId], references: [id])
-  approvedByUser User             @relation("LedgerApprover", fields: [approvedByUserId], references: [id])
-  proposedAction ProposedAction?  @relation("LedgerDrivingProposal", fields: [proposedActionId], references: [id], onDelete: SetNull)
-  executedProposal ProposedAction? @relation("ProposalExecution")
-  learningSignals LearningSignal[]
+  workspace        Workspace        @relation(fields: [workspaceId], references: [id])
+  connection       Connection       @relation(fields: [connectionId], references: [id])
+  approvedByUser   User             @relation("LedgerApprover", fields: [approvedByUserId], references: [id])
+  proposedAction   ProposedAction?  @relation("LedgerDrivingProposal", fields: [proposedActionId], references: [id], onDelete: SetNull)
+  executedProposal ProposedAction?  @relation("ProposalExecution")
+  learningSignals  LearningSignal[]
 
   @@index([workspaceId])
   @@index([connectionId])

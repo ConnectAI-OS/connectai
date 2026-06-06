@@ -40,6 +40,7 @@ import {
   type RouterDeps,
 } from "../../src/application/services/query/router.js";
 import { dispatchLLMCall } from "@connectai/inference";
+import { hybridSearch } from "../../src/application/services/retrieval/hybrid-search.js";
 
 const CONTAINER_NAME = `connectai-m6eval-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 57000 + Math.floor(Math.random() * 1500);
@@ -134,8 +135,9 @@ describe("eval harness (the CI quality gate)", () => {
     expect(comp.byFlavor.positive).toBeGreaterThan(0);
     expect(comp.byFlavor.decline).toBeGreaterThan(0);
     expect(comp.byFlavor.cross_workspace).toBeGreaterThan(0);
-    // Calendar-source + cross-source rows are in the gate.
+    // Calendar-source, GitHub-source, and cross-source rows are in the gate.
     expect(comp.calendarRows).toBeGreaterThan(0);
+    expect(comp.githubRows).toBeGreaterThan(0);
     expect(comp.crossSourceRows).toBeGreaterThan(0);
   });
 
@@ -217,6 +219,30 @@ describe("eval harness (the CI quality gate)", () => {
     if (!ragas.contextRecallAboveTarget) {
       console.warn(`[ragas] WARN context-recall ${ragas.contextRecall} below tracked target ${ragas.contextRecallTarget}`);
     }
+  });
+
+  it("semantic_search source filters include Gmail, Google Calendar, and GitHub evidence together", async () => {
+    const passages = await runWithWorkspace(fixture.acme.workspaceId, () =>
+      hybridSearch(
+        fixture.acme.workspaceId,
+        {
+          query: "Q3 board offsite",
+          topK: 10,
+          sourceTypes: ["GMAIL", "CALENDAR", "GITHUB"],
+        },
+        prisma,
+        (_ws, query) => Promise.resolve(embedFixtureQuery(query)),
+      ),
+    );
+
+    const ids = passages.map((p) => p.chunkId);
+    expect(ids).toContain(fixture.acme.offsiteGmailChunkId);
+    expect(ids).toContain(fixture.acme.offsiteCalendarChunkId);
+    expect(ids).toContain(fixture.acme.offsiteGitHubChunkId);
+    const providers = new Set(passages.map((p) => p.sourceType));
+    expect(providers.has("GMAIL")).toBe(true);
+    expect(providers.has("GOOGLE_CALENDAR")).toBe(true);
+    expect(providers.has("GITHUB")).toBe(true);
   });
 
   it("intentRoutingGate has TEETH: a wrong bound arg the router executes FAILS the gate", async () => {

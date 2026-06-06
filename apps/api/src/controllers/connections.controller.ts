@@ -17,21 +17,23 @@
 // x@y.com"), so it is DELIBERATELY excluded from the select and the payload. No
 // mailbox address, no display name, ever crosses to the SPA.
 
-import type { PrismaClient } from "@connectai/database";
-import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import type { PrismaClient } from '@connectai/database';
+import type { ApiRequest, ApiResponse } from '../transport/types.js';
 import type {
   GetConnectionsSchema,
   DeleteConnectionSchema,
   PostConnectGranolaSchema,
+  PostConnectGitHubSchema,
+  PostConnectDiscordSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
+import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
+import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
-    async list(
-      req: ApiRequest<GetConnectionsSchema>,
-    ): Promise<ApiResponse<GetConnectionsSchema>> {
+    async list(req: ApiRequest<GetConnectionsSchema>): Promise<ApiResponse<GetConnectionsSchema>> {
       // The where scopes to the session's workspace (SR-1 + SR-2 default-deny).
       // The select is the privacy chokepoint: provider + status only, NEVER
       // accountLabel / accountUrl / credentialId / metadata (any of which could
@@ -39,7 +41,7 @@ export function createConnectionsController(prisma: PrismaClient) {
       const rows = await prisma.providerConnection.findMany({
         where: { workspaceId: req.workspaceId },
         select: { provider: true, status: true },
-        orderBy: { provider: "asc" },
+        orderBy: { provider: 'asc' },
       });
 
       // M5b: deepen with lastSyncedAt + freshness. The OAuth-side
@@ -69,6 +71,17 @@ export function createConnectionsController(prisma: PrismaClient) {
         GRANOLA: "granola",
         SLACK: "slack",
         NOTION: "notion",
+        CALENDLY: "calendly",
+        LINEAR: "linear",
+        GITHUB: "github",
+        INTERCOM: "intercom",
+        QUICKBOOKS_ONLINE: "quickbooks_online",
+        JIRA: "jira",
+        ZOOM: "zoom",
+        STRIPE: "stripe",
+        ATTIO: "attio",
+        HUBSPOT: "hubspot",
+        DISCORD: "discord",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -90,10 +103,10 @@ export function createConnectionsController(prisma: PrismaClient) {
       const freshnessOf = (
         status: string,
         lastSyncedAt: Date | null,
-      ): "fresh" | "pending" | "stale" => {
-        if (status === "ACTION_REQUIRED") return "stale";
-        if (status !== "READY") return "pending";
-        return lastSyncedAt ? "fresh" : "pending";
+      ): 'fresh' | 'pending' | 'stale' => {
+        if (status === 'ACTION_REQUIRED') return 'stale';
+        if (status !== 'READY') return 'pending';
+        return lastSyncedAt ? 'fresh' : 'pending';
       };
 
       return {
@@ -154,6 +167,56 @@ export function createConnectionsController(prisma: PrismaClient) {
       const result = await connectGranolaWithKey(prisma, {
         workspaceId: req.workspaceId,
         apiKey: req.body.apiKey,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/github: GitHub App installation onboarding.
+    // Validates the installation id using the platform App secret, vaults only
+    // the installation id, and creates the READY connection + brain Connection.
+    async connectGitHub(
+      req: ApiRequest<PostConnectGitHubSchema>,
+    ): Promise<ApiResponse<PostConnectGitHubSchema>> {
+      const result = await connectGitHubInstallation(prisma, {
+        workspaceId: req.workspaceId,
+        installationId: req.body.installationId,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/discord: bot-token onboarding for the Discord connector.
+    // Validates the bot token (live /users/@me ping), vaults it (+ optional
+    // guild/channel allowlist), and creates the READY connection + brain
+    // Connection. workspaceId is session-bound (req.workspaceId, SR-1), never from
+    // the body; the token is request-only and never echoed back.
+    async connectDiscord(
+      req: ApiRequest<PostConnectDiscordSchema>,
+    ): Promise<ApiResponse<PostConnectDiscordSchema>> {
+      const result = await connectDiscordWithBotToken(prisma, {
+        workspaceId: req.workspaceId,
+        botToken: req.body.botToken,
+        ...(req.body.guildIds ? { guildIds: req.body.guildIds } : {}),
+        ...(req.body.channelIds ? { channelIds: req.body.channelIds } : {}),
       });
       if (!result.ok) {
         return {

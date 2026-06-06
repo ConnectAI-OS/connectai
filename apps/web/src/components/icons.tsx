@@ -36,6 +36,7 @@ export type IconName =
   | "google"
   | "clock"
   | "search"
+  | "video"
   | "chevron";
 
 const PATHS: Record<IconName, JSX.Element> = {
@@ -108,6 +109,12 @@ const PATHS: Record<IconName, JSX.Element> = {
     <>
       <rect x="9" y="2" width="6" height="11" rx="3" />
       <path d="M5 10a7 7 0 0 0 14 0M12 17v4" />
+    </>
+  ),
+  video: (
+    <>
+      <rect x="2" y="6" width="14" height="12" rx="2" />
+      <path d="m22 8-6 4 6 4z" />
     </>
   ),
   file: (
