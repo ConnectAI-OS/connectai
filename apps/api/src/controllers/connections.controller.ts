@@ -23,9 +23,11 @@ import type {
   GetConnectionsSchema,
   DeleteConnectionSchema,
   PostConnectGranolaSchema,
+  PostConnectGitHubSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
+import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
@@ -71,6 +73,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         NOTION: "notion",
         CALENDLY: "calendly",
         LINEAR: "linear",
+        GITHUB: "github",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -156,6 +159,29 @@ export function createConnectionsController(prisma: PrismaClient) {
       const result = await connectGranolaWithKey(prisma, {
         workspaceId: req.workspaceId,
         apiKey: req.body.apiKey,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/github: GitHub App installation onboarding.
+    // Validates the installation id using the platform App secret, vaults only
+    // the installation id, and creates the READY connection + brain Connection.
+    async connectGitHub(
+      req: ApiRequest<PostConnectGitHubSchema>,
+    ): Promise<ApiResponse<PostConnectGitHubSchema>> {
+      const result = await connectGitHubInstallation(prisma, {
+        workspaceId: req.workspaceId,
+        installationId: req.body.installationId,
       });
       if (!result.ok) {
         return {

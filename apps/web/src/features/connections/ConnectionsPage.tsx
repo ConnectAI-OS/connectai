@@ -19,6 +19,7 @@ import { apiBaseUrl } from "@/services/api";
 import {
   listConnections,
   connectGranola,
+  connectGitHub,
   disconnectConnection,
 } from "@/services/generated/api-client";
 import type { Connections } from "@/services/generated/api-types";
@@ -27,12 +28,17 @@ type Provider = Connections["connections"][number]["provider"];
 type Status = Connections["connections"][number]["status"];
 type ConnectionRow = Connections["connections"][number];
 
+// The provider catalog. The slug is the F4 :provider path segment; provider is
+// the ExternalProvider enum GET /connections returns. mechanism distinguishes the
+// connect affordance: "oauth" providers redirect to the F4 authorize route;
+// "key" providers (Granola) take a pasted API key submitted to a POST route;
+// "installation" providers (GitHub) take a provider App installation id.
 const PROVIDERS: ReadonlyArray<{
   slug: string;
   provider: Provider;
   label: string;
   icon: IconName;
-  mechanism: "oauth" | "key";
+  mechanism: "oauth" | "key" | "installation";
 }> = [
   { slug: "gmail", provider: "GMAIL", label: "Gmail", icon: "mail", mechanism: "oauth" },
   { slug: "google-calendar", provider: "GOOGLE_CALENDAR", label: "Google Calendar", icon: "calendar", mechanism: "oauth" },
@@ -41,6 +47,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth" },
   { slug: "calendly", provider: "CALENDLY", label: "Calendly", icon: "clock", mechanism: "oauth" },
   { slug: "linear", provider: "LINEAR", label: "Linear", icon: "file", mechanism: "oauth" },
+  { slug: "github", provider: "GITHUB", label: "GitHub", icon: "plug", mechanism: "installation" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
@@ -149,6 +156,76 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   );
 }
 
+function GitHubInstallationConnect({ onConnected }: { onConnected: () => void }) {
+  const [installationId, setInstallationId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const id = installationId.trim();
+    if (!/^\d+$/.test(id)) {
+      setError("Paste the numeric GitHub App installation id first.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await connectGitHub({ installationId: id });
+      setInstallationId("");
+      onConnected();
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Could not connect GitHub. Check the installation and try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ marginLeft: 12, display: "flex", gap: 8, alignItems: "center" }}>
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="12345678"
+        value={installationId}
+        onChange={(e) => setInstallationId(e.target.value)}
+        disabled={submitting}
+        data-testid="github-installation-input"
+        aria-label="GitHub installation id"
+        aria-invalid={Boolean(error)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void submit();
+        }}
+        style={{
+          height: 34,
+          padding: "0 10px",
+          border: "1px solid var(--line-strong)",
+          borderRadius: "var(--radius-md)",
+          background: "var(--panel)",
+          color: "var(--fg)",
+          fontFamily: "var(--font-mono)",
+          fontSize: 12,
+        }}
+      />
+      <button
+        className="btn btn-primary"
+        disabled={submitting}
+        data-testid="connect-github"
+        onClick={() => void submit()}
+        type="button"
+      >
+        {submitting ? "..." : "Connect"}
+      </button>
+      {error ? (
+        <span style={{ color: "var(--alert)", fontSize: 11 }}>{error}</span>
+      ) : null}
+    </div>
+  );
+}
+
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
   const [outcome, setOutcome] = useState<OauthOutcome | null>(null);
@@ -252,6 +329,8 @@ export default function ConnectionsPage() {
               ) : status === "NOT_CONNECTED" ? (
                 p.mechanism === "key" ? (
                   <GranolaConnect onConnected={reload} />
+                ) : p.mechanism === "installation" ? (
+                  <GitHubInstallationConnect onConnected={reload} />
                 ) : (
                   <button
                     className="btn btn-secondary"

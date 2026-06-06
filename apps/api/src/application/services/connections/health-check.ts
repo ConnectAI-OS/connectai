@@ -180,7 +180,7 @@ export async function runConnectionHealthPass(
   for (const pc of providerConnections) {
     const account = await runWithWorkspace(workspaceId, () =>
       client.providerAccount.findFirst({
-        where: { workspaceId, connectionId: pc.id, provider: pc.provider },
+        where: { workspaceId, connectionId: pc.id, provider: pc.provider, status: "READY" },
         select: { id: true },
         orderBy: { createdAt: "desc" },
       }),
@@ -264,6 +264,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "calendly";
     case "LINEAR":
       return "linear";
+    case "GITHUB":
+      return "github";
     case "GMAIL":
     default:
       return "gmail";
@@ -289,6 +291,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "calendly";
     case "LINEAR":
       return "linear";
+    case "GITHUB":
+      return "github";
     case "GMAIL":
     default:
       return "gmail";

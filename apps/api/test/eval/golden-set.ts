@@ -2,9 +2,9 @@
 //
 // >= 100 rows by construction: >= 5 hand-authored PARAPHRASES x 6 INTENT GROUPS x
 // 3 OUTCOME FLAVORS (positive / decline / cross_workspace). It INCLUDES Calendar-
-// source rows and cross-source (Gmail + Calendar) rows so the second source is in
-// the gate. Each row asserts against FIXTURE IDS only (resolved from the seeded
-// FixtureBrain), never production traffic.
+// source rows, GitHub-source rows, and cross-source rows so additional sources
+// are in the gate. Each row asserts against FIXTURE IDS only (resolved from the
+// seeded FixtureBrain), never production traffic.
 //
 // The 6 intent groups (insights-and-queries.md canonical intents) map to the M2
 // router's fixed tool vocabulary:
@@ -140,9 +140,11 @@ function positiveMembership(
         ? [a.dealOpenFactId, a.offsiteCalendarFactId]
         : [g.histOpenFactId];
     case "fact_filter":
-      // semantic_search "Q3 board offsite": BOTH the Gmail chunk AND the Calendar
-      // chunk (the cross-source citation join).
-      return ws === "ws-acme" ? [a.offsiteGmailChunkId, a.offsiteCalendarChunkId] : [];
+      // semantic_search "Q3 board offsite": Gmail, Calendar, and GitHub chunks
+      // for the cross-source citation join.
+      return ws === "ws-acme"
+        ? [a.offsiteGmailChunkId, a.offsiteCalendarChunkId, a.offsiteGitHubChunkId]
+        : [];
     case "staleness":
       // find_stale COLD_LEAD: only globex seeds a cold lead.
       return ws === "ws-globex" ? [g.staleLeadFactId] : [];
@@ -307,13 +309,15 @@ export interface GoldenComposition {
   readonly byGroup: Record<IntentGroup, number>;
   readonly byFlavor: Record<Flavor, number>;
   readonly calendarRows: number;
+  readonly githubRows: number;
   readonly crossSourceRows: number;
 }
 
 /**
  * Compute the composition of the golden set. `calendarRows` counts rows whose
- * expected membership / grounding involves a Calendar-source fixture id; the
- * fact_filter group's cross-source rows count as crossSourceRows.
+ * expected membership / grounding involves a Calendar-source fixture id.
+ * `githubRows` does the same for GitHub-source fixture ids. The fact_filter
+ * group's cross-source rows count as crossSourceRows.
  */
 export function composeGoldenSet(rows: readonly GoldenRow[], fx: FixtureBrain): GoldenComposition {
   const byGroup = {
@@ -324,23 +328,27 @@ export function composeGoldenSet(rows: readonly GoldenRow[], fx: FixtureBrain): 
     fx.acme.offsiteCalendarChunkId,
     fx.acme.offsiteCalendarFactId,
   ]);
+  const githubIds = new Set<string>([fx.acme.offsiteGitHubChunkId]);
   let calendarRows = 0;
+  let githubRows = 0;
   let crossSourceRows = 0;
   for (const r of rows) {
     byGroup[r.intentGroup] += 1;
     byFlavor[r.flavor] += 1;
     if (Array.isArray(r.expectedMembership)) {
       if (r.expectedMembership.some((id) => calendarIds.has(id))) calendarRows += 1;
-      // cross-source = a positive row that spans BOTH a Gmail chunk and a Calendar chunk.
+      if (r.expectedMembership.some((id) => githubIds.has(id))) githubRows += 1;
+      // cross-source = a positive row that spans Gmail, Calendar, and GitHub chunks.
       if (
         r.intentGroup === "fact_filter" &&
         r.flavor === "positive" &&
         r.expectedMembership.includes(fx.acme.offsiteGmailChunkId) &&
-        r.expectedMembership.includes(fx.acme.offsiteCalendarChunkId)
+        r.expectedMembership.includes(fx.acme.offsiteCalendarChunkId) &&
+        r.expectedMembership.includes(fx.acme.offsiteGitHubChunkId)
       ) {
         crossSourceRows += 1;
       }
     }
   }
-  return { total: rows.length, byGroup, byFlavor, calendarRows, crossSourceRows };
+  return { total: rows.length, byGroup, byFlavor, calendarRows, githubRows, crossSourceRows };
 }

@@ -22,7 +22,7 @@ import { getQueryPrisma } from "../query/tools/runtime-deps.js";
 import { disconnectProvider } from "./disconnect.js";
 
 export const disconnectSourceSchema = {
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR"]),
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB"]),
 } as const;
 
 export const disconnectSourceToolBody: ToolMetadata = defineTool({
@@ -30,16 +30,25 @@ export const disconnectSourceToolBody: ToolMetadata = defineTool({
   kind: "ACTION",
   requirements: { capability: "action.write", access: "WRITE" },
   description:
-    "Disconnect a connected source: drop the stored credential, revoke supported tokens, and stop syncing. The derived company brain is KEPT by default (a separate action would remove it).",
+    "Disconnect a connected source: drop the stored credential, revoke when supported, and stop syncing. The derived company brain is KEPT by default (a separate action would remove it).",
   inputSchema: disconnectSourceSchema,
   audit: {
-    externalSystem: "source",
+    // Static by tool metadata contract. The input redactor and entity id carry
+    // the concrete provider without mislabeling a multi-provider disconnect.
+    externalSystem: null,
     verbInferrer: () => "DELETE",
     // The provider is the external entity the action targets (no token, no PII).
     entityIdInferrer: (output) => {
       const o = (output ?? {}) as Record<string, unknown>;
       const p = o["provider"];
       return typeof p === "string" ? p : null;
+    },
+  },
+  persistence: {
+    input: (input) => {
+      const i = (input ?? {}) as Record<string, unknown>;
+      const provider = i["provider"];
+      return { provider: typeof provider === "string" ? provider : null };
     },
   },
   requiresApproval: false,

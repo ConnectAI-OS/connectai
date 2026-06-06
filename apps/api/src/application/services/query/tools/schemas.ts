@@ -19,7 +19,14 @@
 
 import { z } from "zod";
 
-export const SOURCE_TYPE = z.enum(["GMAIL", "CALENDAR", "SLACK", "GRANOLA"]);
+export const SOURCE_TYPE = z.enum([
+  "GMAIL",
+  "CALENDAR",
+  "GOOGLE_CALENDAR",
+  "SLACK",
+  "GRANOLA",
+  "GITHUB",
+]);
 export const ENTITY_TYPE = z.enum([
   "PERSON",
   "COMPANY",

@@ -75,8 +75,14 @@ export async function defaultQueryEmbedder(
   return v;
 }
 
-/** The four ingest source types (matches the `semantic_search` tool schema). */
-export type RetrievalSourceType = "GMAIL" | "CALENDAR" | "SLACK" | "GRANOLA";
+/** The ingest source types (matches the `semantic_search` tool schema). */
+export type RetrievalSourceType =
+  | "GMAIL"
+  | "CALENDAR"
+  | "GOOGLE_CALENDAR"
+  | "SLACK"
+  | "GRANOLA"
+  | "GITHUB";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */
@@ -146,6 +152,10 @@ const PER_LEG_CANDIDATES = 50;
 // stays a flagged follow-on).
 const DENSE_DISTANCE_CEILING = 0.6;
 
+function normalizeSourceType(sourceType: RetrievalSourceType): string {
+  return sourceType === "CALENDAR" ? "GOOGLE_CALENDAR" : sourceType;
+}
+
 /**
  * Build the shared filter predicates that apply identically to BOTH legs:
  * the mandatory workspace scope, plus the optional provider / date-window
@@ -163,8 +173,9 @@ function sharedPredicates(
   ];
 
   if (args.sourceTypes && args.sourceTypes.length > 0) {
+    const sourceTypes = [...new Set(args.sourceTypes.map(normalizeSourceType))];
     preds.push(
-      Prisma.sql`"Episode"."provider" IN (${Prisma.join(args.sourceTypes)})`,
+      Prisma.sql`"Episode"."provider" IN (${Prisma.join(sourceTypes)})`,
     );
   }
   if (args.dateFrom) {

@@ -154,11 +154,11 @@ async function resolveGmailProviderAccount(
 }
 
 // The connector-activation keystone. Brain ConnectorType.key -> the external provider for the
-// connector-platform connectors (Granola / Slack / Notion / Linear). Gmail / Calendar are intentionally NOT
-// here: they keep the existing Google path below unchanged. The provider -> wired-connector dispatch
-// itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
+// connector-platform connectors (Granola / Slack / Notion / Calendly / Linear / GitHub). Gmail / Calendar are
+// intentionally NOT here: they keep the existing Google path below unchanged. The provider -> wired-connector
+// dispatch itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
 // brain-key -> provider lookup.
-type ConnectorPlatformProvider = "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR";
+type ConnectorPlatformProvider = "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB";
 
 const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
   granola: "GRANOLA",
@@ -166,15 +166,15 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> =
   notion: "NOTION",
   calendly: "CALENDLY",
   linear: "LINEAR",
+  github: "GITHUB",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
-// 1:1 with the connector here (GRANOLA / SLACK / NOTION / LINEAR), so provider + status is sufficient scope.
+// 1:1 with the connector here (GRANOLA / SLACK / NOTION / CALENDLY / LINEAR / GITHUB), so provider + status is sufficient scope.
 async function resolveProviderAccountId(
   prisma: PrismaClient,
   workspaceId: string,
   provider: ConnectorPlatformProvider,
-  provider: "GRANOLA" | "SLACK" | "NOTION" | "LINEAR",
 ): Promise<AppResult<string>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
@@ -194,9 +194,10 @@ async function resolveProviderAccountId(
 }
 
 // Build the live windowed read + M1 sinks for a connection. Returns the effect bundle the core
-// consumes. For Gmail the synthesizer is the Ollama-backed raw->derived summarizer; for the
-// connector-platform connectors the connector's own synthesizer runs (synthesize-and-discard either
-// way, so the connector drops the raw bodies and only the derived text reaches the LakeRecord).
+// consumes. For Gmail the synthesizer is the Ollama-backed raw->derived summarizer. Granola, Slack,
+// and Notion also receive the local text summarizer. GitHub stays on its connector-owned reduced
+// signal reducer so issue and PR titles, bodies, comments, reviews, and diffs never feed durable
+// output.
 export async function buildLiveSyncEffects(args: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -242,6 +243,9 @@ export async function buildLiveSyncEffects(args: {
               dispatch: liveDispatch,
             }),
           };
+    // The local-model raw->derived summarizer (same chokepoint as Gmail). GitHub deliberately ignores
+    // this injection in resolveLiveConnector and uses its reduced-signal default.
+    const textSynthesize = makeOllamaTextSynthesize({ workspaceId, dispatch: liveDispatch });
     const resolved = await resolveLiveConnector({
       workspaceId,
       providerAccountId: accountId.data,

@@ -19,6 +19,7 @@ import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
 import { buildCalendlyConnector } from "./calendly/server.js";
 import { buildLinearConnector } from "./linear/server.js";
+import { buildGitHubConnector } from "./github/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -154,6 +155,13 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "linear", readKind: "issue.item", connector: built.data.linear });
+    }
+    case "GITHUB": {
+      const built = await buildGitHubConnector({
+        ...base,
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "github", readKind: "issue.item", connector: built.data.github });
     }
     default:
       return err({

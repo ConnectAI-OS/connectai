@@ -38,6 +38,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   NOTION: "notion",
   CALENDLY: "calendly",
   LINEAR: "linear",
+  GITHUB: "github",
 };
 
 const RETURN_TO_PATH = "/connections";

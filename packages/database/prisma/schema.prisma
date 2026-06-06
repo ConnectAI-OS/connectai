@@ -171,6 +171,8 @@ enum ExternalProvider {
   CALENDLY
   // Linear (connector-platform): an OAuth API connector over the sanctioned GraphQL API.
   LINEAR
+  // GitHub (connector-platform): a GitHub App installation API connector.
+  GITHUB
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -184,6 +186,7 @@ enum ProviderAccountKind {
   GRANOLA_NOTES
   CALENDLY_USER
   LINEAR_WORKSPACE
+  GITHUB_INSTALLATION
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -208,6 +211,8 @@ enum CredentialType {
   CALENDLY_OAUTH
   // Linear OAuth tokens (connector-platform). Vault payload: `{ provider, accessToken, refreshToken, expiresAt, scopes, organizationId }`.
   LINEAR_OAUTH
+  // GitHub App installation credential. Vault payload: `{ provider, installationId, scopes }`.
+  GITHUB_APP
 }
 
 // ---------------------------------------------------------------------------

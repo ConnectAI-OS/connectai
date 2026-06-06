@@ -2,14 +2,16 @@
 // (ws-acme + ws-globex) the golden set + the tenancy regression assert against.
 //
 // It extends the M2 brain-seed concept with:
-//   - TWO sources per workspace: a Gmail Connection AND a Google Calendar Connection
+//   - THREE sources per workspace: Gmail, Google Calendar, and GitHub
 //     (so provider filtering + per-source freshness are real, and a cross-source
-//     answer can cite BOTH GMAIL and GOOGLE_CALENDAR breadcrumbs).
+//     answer can cite GMAIL, GOOGLE_CALENDAR, and GITHUB breadcrumbs).
 //   - CALENDAR-source rows: Episodes (provider GOOGLE_CALENDAR, kind CALENDAR_EVENT)
 //     with derived Chunks + Embeddings + a calendar-derived BrainFact.
-//   - CROSS-SOURCE content: a "Q3 board offsite" topic that appears in BOTH a Gmail
-//     thread chunk AND a Calendar event chunk in ws-acme, so a semantic query
-//     returns passages from both providers (the cross-source citation join).
+//   - GITHUB-source rows: Episodes (provider GITHUB, kind ISSUE_TRACKER_ITEM)
+//     with derived issue-tracker signal Chunks.
+//   - CROSS-SOURCE content: a "Q3 board offsite" topic that appears in a Gmail
+//     thread chunk, a Calendar event chunk, and a GitHub issue chunk in ws-acme, so a
+//     semantic query returns passages from all three providers.
 //   - A per-PRIMITIVE cross-tenant NEAR-MATCH so the zero-result tenancy assertion is
 //     NON-VACUOUS (the row exists and WOULD match if the workspace filter were
 //     absent), for all FOUR primitives: hybrid (theme vector + keyword), edge-CTE
@@ -35,6 +37,7 @@ export type FixtureTheme =
   | "deal_stage"
   | "refund_policy"
   | "board_offsite"
+  | "github_issue_signal"
   | "vendor_contract"
   | "lead_followup"
   | "unrelated";
@@ -44,9 +47,10 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   deal_stage: 1,
   refund_policy: 2,
   board_offsite: 3,
-  vendor_contract: 4,
-  lead_followup: 5,
-  unrelated: 6,
+  github_issue_signal: 4,
+  vendor_contract: 5,
+  lead_followup: 6,
+  unrelated: 7,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -64,6 +68,9 @@ export function embedFixtureQuery(query: string): number[] {
   const q = query.toLowerCase();
   if (/board|offsite|off-site|q3 planning|leadership retreat/.test(q)) {
     return fixtureThemeVector("board_offsite");
+  }
+  if (/github|issue|pull request|review load|tracker/.test(q)) {
+    return fixtureThemeVector("github_issue_signal");
   }
   if (/logistic|shipping|delay|frustrat|unhappy|delivery|parcel/.test(q)) {
     return fixtureThemeVector("shipping_complaint");
@@ -117,6 +124,7 @@ export interface FixtureWorkspace {
   workspaceId: string;
   gmailConnectionId: string;
   calendarConnectionId: string;
+  githubConnectionId: string;
 }
 
 export interface FixtureBrain {
@@ -125,6 +133,7 @@ export interface FixtureBrain {
     shippingChunkId: string;
     offsiteGmailChunkId: string;
     offsiteCalendarChunkId: string;
+    offsiteGitHubChunkId: string;
     // Bi-temporal deal chain.
     dealEntityId: string;
     dealClosedFactId: string;
@@ -159,6 +168,7 @@ async function seedConnections(
   name: string,
   gmailTypeId: string,
   calendarTypeId: string,
+  githubTypeId: string,
 ): Promise<FixtureWorkspace> {
   const ws = await client.workspace.create({ data: { name } });
   // Both connections carry a REAL lastSyncAt (M6: the fixture proves the freshness
@@ -181,24 +191,44 @@ async function seedConnections(
       config: {},
     },
   });
-  return { workspaceId: ws.id, gmailConnectionId: gmail.id, calendarConnectionId: calendar.id };
+  const github = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId: githubTypeId,
+      status: "READY",
+      lastSyncAt: new Date("2026-05-22T00:00:00Z"),
+      config: {},
+    },
+  });
+  return {
+    workspaceId: ws.id,
+    gmailConnectionId: gmail.id,
+    calendarConnectionId: calendar.id,
+    githubConnectionId: github.id,
+  };
 }
 
 async function seedEpisode(
   client: PrismaClient,
   workspaceId: string,
   connectionId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "GITHUB",
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
+  const kind =
+    provider === "GOOGLE_CALENDAR"
+      ? "CALENDAR_EVENT"
+      : provider === "GITHUB"
+        ? "ISSUE_TRACKER_ITEM"
+        : "EMAIL_THREAD";
   const ep = await client.episode.create({
     data: {
       workspaceId,
       connectionId,
       provider,
       externalId,
-      kind: provider === "GOOGLE_CALENDAR" ? "CALENDAR_EVENT" : "EMAIL_THREAD",
+      kind,
       occurredAt,
       breadcrumb: breadcrumb(provider, externalId),
       coverageState: "RECENT_WINDOW",
@@ -215,7 +245,7 @@ async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
-  provider: "GMAIL" | "GOOGLE_CALENDAR",
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "GITHUB",
   externalId: string,
   text: string,
   theme: FixtureTheme,
@@ -255,9 +285,18 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       displayName: "Google Calendar",
     },
   });
+  const githubType = await client.connectorType.create({
+    data: {
+      key: "github",
+      mechanism: "API",
+      capabilities: {},
+      tosRisk: "LOW",
+      displayName: "GitHub",
+    },
+  });
 
-  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id);
-  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id);
+  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, githubType.id);
+  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, githubType.id);
 
   const beforeTransition = new Date("2026-04-15T00:00:00Z");
   const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
@@ -274,9 +313,8 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     "shipping_complaint", 1,
   );
 
-  // --- CROSS-SOURCE: the "Q3 board offsite" topic appears in BOTH a Gmail thread
-  // AND a Calendar event, so a semantic query for it returns passages from both
-  // providers (the cross-source citation join the acceptance proves).
+  // --- CROSS-SOURCE: the "Q3 board offsite" topic appears in Gmail, Calendar,
+  // and GitHub, so a semantic query returns passages from all three providers.
   const acmeOffsiteGmailEp = await seedEpisode(client, acme.workspaceId, acme.gmailConnectionId, "GMAIL", "acme-thread-offsite", new Date("2026-05-15T09:00:00Z"));
   const acmeOffsiteGmailChunkId = await seedChunk(
     client, acme.workspaceId, acmeOffsiteGmailEp, "GMAIL", "acme-thread-offsite",
@@ -288,6 +326,12 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     client, acme.workspaceId, acmeOffsiteCalEp, "GOOGLE_CALENDAR", "acme-event-offsite",
     "A calendar event for the Q3 board offsite is scheduled, a leadership planning session with several attendees.",
     "board_offsite", 2,
+  );
+  const acmeOffsiteGitHubEp = await seedEpisode(client, acme.workspaceId, acme.githubConnectionId, "GITHUB", "acme-github-offsite-issue", new Date("2026-05-22T12:00:00Z"));
+  const acmeOffsiteGitHubChunkId = await seedChunk(
+    client, acme.workspaceId, acmeOffsiteGitHubEp, "GITHUB", "acme-github-offsite-issue",
+    "GitHub issue tracker signal: the Q3 board offsite planning item is open with active review load and medium priority.",
+    "board_offsite", 3,
   );
   // A calendar-derived BrainFact (so as_of / query_facts can ground on a calendar source).
   const acmeOffsiteEntity = await client.derivedEntity.create({
@@ -413,13 +457,19 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     "A buyer expressed dissatisfaction about late shipment of their parcel and shipping delays.",
     "shipping_complaint", 2,
   );
-  // A globex cross-source offsite near-match too (board_offsite theme), so the
-  // cross-source semantic gate is non-vacuous across tenants.
+  // A globex offsite near-match too (board_offsite theme), so the cross-source
+  // semantic gate is non-vacuous across tenants.
   const globexOffsiteCalEp = await seedEpisode(client, globex.workspaceId, globex.calendarConnectionId, "GOOGLE_CALENDAR", "globex-event-offsite", new Date("2026-07-12T16:00:00Z"));
   await seedChunk(
     client, globex.workspaceId, globexOffsiteCalEp, "GOOGLE_CALENDAR", "globex-event-offsite",
     "A calendar event for a board offsite planning session is scheduled with several attendees.",
     "board_offsite", 3,
+  );
+  const globexOffsiteGitHubEp = await seedEpisode(client, globex.workspaceId, globex.githubConnectionId, "GITHUB", "globex-github-offsite-issue", new Date("2026-07-13T16:00:00Z"));
+  await seedChunk(
+    client, globex.workspaceId, globexOffsiteGitHubEp, "GITHUB", "globex-github-offsite-issue",
+    "GitHub issue tracker signal: a board offsite planning item is open with active review load.",
+    "board_offsite", 4,
   );
 
   // Procedural near-match (a current refund-ish policy only in globex).
@@ -552,6 +602,7 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       shippingChunkId: acmeShippingChunkId,
       offsiteGmailChunkId: acmeOffsiteGmailChunkId,
       offsiteCalendarChunkId: acmeOffsiteCalChunkId,
+      offsiteGitHubChunkId: acmeOffsiteGitHubChunkId,
       dealEntityId: acmeDealEntity.id,
       dealClosedFactId: acmeClosedFact.id,
       dealOpenFactId: acmeOpenFact.id,
