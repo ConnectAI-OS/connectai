@@ -9,6 +9,8 @@ import {
   resolvePatPrincipal,
   listPats,
   revokePat,
+  MAX_ACTIVE_PATS,
+  PatLimitError,
 } from "../../../src/routes/mcp/oauth/pat.js";
 import type { PrismaClient } from "@connectai/database";
 
@@ -27,7 +29,8 @@ describe("generatePat / looksLikePat", () => {
 describe("mintPat", () => {
   it("stores only the HASH and returns the plaintext once", async () => {
     const create = vi.fn().mockResolvedValue({ id: "pat_1" });
-    const prisma = { mcpAccessToken: { create } } as unknown as PrismaClient;
+    const count = vi.fn().mockResolvedValue(0);
+    const prisma = { mcpAccessToken: { create, count } } as unknown as PrismaClient;
     const { id, token } = await mintPat(prisma, { workspaceId: "ws", userId: "u", label: "cli" });
     expect(id).toBe("pat_1");
     expect(token.startsWith("cmcp_")).toBe(true);
@@ -35,6 +38,16 @@ describe("mintPat", () => {
     expect(data["tokenHash"]).toBe(hash(token));
     expect(Object.values(data)).not.toContain(token); // plaintext never stored
     expect(data["label"]).toBe("cli");
+    // The cap counts only this (workspace, user)'s active (non-revoked) tokens.
+    expect(count.mock.calls[0]![0].where).toEqual({ workspaceId: "ws", userId: "u", revokedAt: null });
+  });
+
+  it("throws PatLimitError (without creating) once the active-PAT cap is reached", async () => {
+    const create = vi.fn();
+    const count = vi.fn().mockResolvedValue(MAX_ACTIVE_PATS);
+    const prisma = { mcpAccessToken: { create, count } } as unknown as PrismaClient;
+    await expect(mintPat(prisma, { workspaceId: "ws", userId: "u", label: "cli" })).rejects.toBeInstanceOf(PatLimitError);
+    expect(create).not.toHaveBeenCalled();
   });
 });
 

@@ -41,4 +41,23 @@ describe("ConnectAssistantPage", () => {
     // The mint POST carried the label.
     expect(apiRequest).toHaveBeenCalledWith("/access-tokens", { method: "POST", body: { label: "my-cli" } });
   });
+
+  it("surfaces an error (does not fail silently) when revoking a token fails", async () => {
+    // A token exists; its revoke POST rejects. The owner must see the failure,
+    // not a silently-dead button (a security action that quietly no-ops is worse
+    // than a visible error).
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET")
+        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, createdAt: "2026-06-06", revokedAt: null }] };
+      if (path === "/connected-agents") return { agents: [] };
+      if (path === "/access-tokens/p1/revoke") throw new Error("revoke boom");
+      return {};
+    });
+
+    renderWithProviders(<ConnectAssistantPage />);
+    await waitFor(() => expect(screen.getByText("my-cli")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole("button", { name: /revoke/i }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("revoke boom"));
+  });
 });

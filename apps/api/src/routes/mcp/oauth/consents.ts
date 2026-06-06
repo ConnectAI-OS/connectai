@@ -8,9 +8,9 @@
 // the entitlement gate so a lapsed owner can still revoke). No em dashes
 // (CLAUDE.md).
 
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
-import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../../constants.js";
+import { replyUnauthorized } from "./app-reply.js";
 
 export interface ConnectedAgent {
   clientId: string;
@@ -92,18 +92,12 @@ export async function revokeConsent(
 }
 
 export function registerConnectedAgentsRoutes(app: FastifyInstance, prisma: PrismaClient): void {
-  const unauthorized = (reply: FastifyReply): void => {
-    void reply
-      .code(STATUS.unauthorized)
-      .send({ ok: false, error: { code: ERROR_CODE.unauthorized, message: ERROR_MESSAGE.unauthorized } });
-  };
-
   // GET /connected-agents: the workspace's connected agents (authRequired:true).
   app.get("/connected-agents", async (request, reply) => {
     // request.auth is guaranteed by the authRequired-default auth hook; this
     // narrows the optional type (the hook owns the real 401).
     const workspaceId = request.auth?.workspaceId;
-    if (!workspaceId) return unauthorized(reply);
+    if (!workspaceId) return replyUnauthorized(reply);
     const agents = await listConsents(prisma, workspaceId);
     void reply.send({ ok: true, data: { agents } });
   });
@@ -111,7 +105,7 @@ export function registerConnectedAgentsRoutes(app: FastifyInstance, prisma: Pris
   // POST /connected-agents/:clientId/revoke: revoke a client + its refresh tokens.
   app.post<{ Params: { clientId: string } }>("/connected-agents/:clientId/revoke", async (request, reply) => {
     const workspaceId = request.auth?.workspaceId;
-    if (!workspaceId) return unauthorized(reply);
+    if (!workspaceId) return replyUnauthorized(reply);
     const revoked = await revokeConsent(prisma, workspaceId, request.params.clientId);
     void reply.send({ ok: true, data: { revoked: revoked > 0 } });
   });

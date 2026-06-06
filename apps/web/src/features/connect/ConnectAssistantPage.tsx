@@ -97,13 +97,23 @@ export default function ConnectAssistantPage() {
   };
 
   const revokeToken = async (id: string) => {
-    await apiRequest(`/access-tokens/${id}/revoke`, { method: "POST" });
-    await reload();
+    setError(null);
+    try {
+      await apiRequest(`/access-tokens/${id}/revoke`, { method: "POST" });
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to revoke token");
+    }
   };
 
   const revokeAgent = async (clientId: string) => {
-    await apiRequest(`/connected-agents/${encodeURIComponent(clientId)}/revoke`, { method: "POST" });
-    await reload();
+    setError(null);
+    try {
+      await apiRequest(`/connected-agents/${encodeURIComponent(clientId)}/revoke`, { method: "POST" });
+      await reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to revoke agent");
+    }
   };
 
   const remoteSnippet = `{
