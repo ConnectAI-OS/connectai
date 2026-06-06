@@ -235,6 +235,46 @@ it('emits durable governed-raw on rawChunks (and ONLY there)', async () => {
   expect(nonRawJson).not.toContain('125000');
 });
 
+it('DEFAULT synthesize (the shipped live path) buckets the exact amount out of derived', async () => {
+  // The live factory (stripe/server.ts) and resolveLiveConnector wire Stripe with NO
+  // injected synthesize, so production runs defaultSynthesize. This proves the SHIPPED
+  // default path satisfies the governed-raw guarantee: the exact minor-unit amount
+  // (125000) never reaches the durable `derived` line; it is bucketed to an amount CLASS.
+  const connector = new StripeConnector({ client: fixtureClient() }); // no synthesize -> default
+  const result = await connector.read({
+    kind: 'payment',
+    workspaceId: 'w1',
+    providerAccountId: 'a1',
+    window: { limit: 10 },
+  });
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.data.records).toHaveLength(2);
+
+  for (const record of result.data.records) {
+    // The exact amount is bucketed, not emitted verbatim, anywhere on the record.
+    const nonRaw = { ...record, rawChunks: undefined };
+    expect(JSON.stringify(nonRaw)).not.toContain('125000');
+    expect(record.derived).not.toContain('125000');
+
+    // ...and the default line is still a coherent synthesized Stripe summary that
+    // carries the amount CLASS plus the payment signals (not a body-free placeholder).
+    expect(record.derived).toMatch(/^Stripe (invoice|subscription) is /);
+    expect(record.derived).toMatch(/\b(large|standard)\b/);
+    expect(record.derived).toContain('failure signal');
+    expect(record.derived).toContain('churn signal');
+
+    // Raw free text still never crosses into derived on the default path either.
+    expect(record.derived).not.toContain(RAW_CUSTOMER_NAME);
+    expect(record.derived).not.toContain(RAW_CUSTOMER_EMAIL);
+    expect(record.derived).not.toContain(RAW_INVOICE_LINE);
+  }
+
+  // The 125000 invoice (> 100000) buckets to 'large'; assert the class boundary holds.
+  expect(result.data.records[0]!.derived).toContain('large');
+});
+
 it('maps revoked Stripe OAuth tokens to ACTION_REQUIRED', async () => {
   const connector = new StripeConnector({
     client: {

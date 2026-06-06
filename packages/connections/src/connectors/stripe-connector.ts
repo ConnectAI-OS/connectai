@@ -12,9 +12,11 @@
 // dedicated `rawChunks` field, token-windowed via the shared windowRawText. Raw is
 // allowed THERE and ONLY there: it stays off `derived`, the breadcrumb, and every
 // other non-rawChunks field. Pure numeric amounts and Stripe object ids are NOT
-// raw text: amounts flow into the reduced signals, ids flow into the single opaque
-// participantsHash. The breadcrumb carries only { provider: 'STRIPE', externalId,
-// permalink }.
+// raw text: the EXACT minor-unit amount flows into the reduced signals only and is
+// bucketed to a coarse amount CLASS (never emitted verbatim) by the synthesizer
+// before it reaches the durable `derived` line; Stripe ids flow into the single
+// opaque participantsHash. The breadcrumb carries only { provider: 'STRIPE',
+// externalId, permalink }.
 
 import { err, ok, type AppResult } from '@connectai/result';
 import type {
@@ -112,9 +114,20 @@ export type StripeSynthesize = (input: {
   signals: StripePaymentSignals;
 }) => string | Promise<string>;
 
+// GOVERNED-RAW (database rules section 2): the EXACT monetary amount is sensitive
+// and is NEVER emitted verbatim into the durable `derived` line. The default
+// synthesizer (the one the live factory ships when no model-backed synthesize is
+// injected) buckets `amountMinor` into a coarse amount CLASS, mirroring the class
+// boundary the contract tests assert (amountMinor > 100000 => large). The literal
+// minor-unit amount stays in the reduced signals only and is excluded from
+// rawChunks by the transport; it must not appear anywhere durable.
+export function amountClass(amountMinor: number): 'large' | 'standard' {
+  return amountMinor > 100000 ? 'large' : 'standard';
+}
+
 const defaultSynthesize: StripeSynthesize = ({ signals }) => {
-  const amount = `${signals.amountMinor} ${signals.currency.toUpperCase()}`;
-  return `Stripe ${signals.objectType} is ${signals.status} for ${amount}; billing reason ${signals.billingReason}, subscription status ${signals.subscriptionStatus}, payment status ${signals.paymentIntentStatus}, failure signal ${signals.failureSignal}, churn signal ${signals.churnSignal}.`;
+  const amount = `${amountClass(signals.amountMinor)} (${signals.currency.toUpperCase()})`;
+  return `Stripe ${signals.objectType} is ${signals.status} for a ${amount} amount; billing reason ${signals.billingReason}, subscription status ${signals.subscriptionStatus}, payment status ${signals.paymentIntentStatus}, failure signal ${signals.failureSignal}, churn signal ${signals.churnSignal}.`;
 };
 
 export type StripeConnectorDeps = {
