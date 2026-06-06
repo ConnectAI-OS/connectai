@@ -1,7 +1,10 @@
 // Calendly connector contract test: the golden harness plus an offline fixture client. No network.
 // The fixture's event title, invitee names, emails, and question answers are listed in
-// knownForbiddenStrings, so the harness proves synthesize-and-discard discarded them from returned
-// LakeRecords.
+// knownForbiddenStrings, so the harness proves none of them leak into any NON-rawChunks field. Under
+// GOVERNED-RAW (database rules section 2) the event NAME, the invitee question/answer free text, and the
+// human-readable location text legitimately persist on the durable rawChunks carrier; the harness and
+// the negative whole-record check both exempt the rawChunks subtree, and a dedicated test below proves
+// the event name + answer are recoverable from rawChunks while still absent from every other field.
 
 import { describe, expect, it, vi } from "vitest";
 import { ok } from "@connectai/result";
@@ -152,12 +155,35 @@ describe("CalendlyConnector.read", () => {
     expect(record.occurredAt?.toISOString()).toBe("2026-06-20T16:00:00.000Z");
     expect(record.participantsHash).toMatch(/^[a-f0-9]{64}$/);
 
-    const serialized = JSON.stringify(record);
-    expect(serialized).not.toContain(RAW_EVENT_NAME);
-    expect(serialized).not.toContain(RAW_INVITEE_NAME);
-    expect(serialized).not.toContain(RAW_INVITEE_EMAIL);
-    expect(serialized).not.toContain(RAW_GUEST_EMAIL);
-    expect(serialized).not.toContain(RAW_ANSWER);
+    // GOVERNED-RAW: the event name + invitee question/answer free text persist ONLY on rawChunks.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+
+    // The raw event name and the invitee answer are recoverable from the windowed rawChunks substrate.
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_EVENT_NAME);
+    expect(reconstructed).toContain(RAW_ANSWER);
+
+    // seq is contiguous from 0.
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // Negative: NO raw name / answer / email / invitee name appears in ANY non-rawChunks field. The
+    // host URI is also a per-record identifier that must never leak outside rawChunks.
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RAW_EVENT_NAME);
+    expect(serializedNonRaw).not.toContain(RAW_INVITEE_NAME);
+    expect(serializedNonRaw).not.toContain(RAW_INVITEE_EMAIL);
+    expect(serializedNonRaw).not.toContain(RAW_GUEST_EMAIL);
+    expect(serializedNonRaw).not.toContain(RAW_HOST_URI);
+    expect(serializedNonRaw).not.toContain(RAW_ANSWER);
+
+    // The invitee email / name and host URI are also NOT in rawChunks (rawChunks carries event name +
+    // QA free text + location text only, never participant identifiers).
+    expect(reconstructed).not.toContain(RAW_INVITEE_EMAIL);
+    expect(reconstructed).not.toContain(RAW_INVITEE_NAME);
+    expect(reconstructed).not.toContain(RAW_GUEST_EMAIL);
+    expect(reconstructed).not.toContain(RAW_HOST_URI);
   });
 
   it("passes the source-agnostic read window through to the Calendly client", async () => {

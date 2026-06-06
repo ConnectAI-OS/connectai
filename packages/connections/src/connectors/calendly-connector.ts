@@ -1,10 +1,14 @@
 // CalendlyConnector: read-only Calendly scheduled-event source satisfying the generic Connector
 // contract. A scheduled event plus invitee context maps to the existing calendar.event read kind.
 //
-// PRIVACY (database rules section 2): event names, invitee names, invitee emails, event guest emails,
-// question answers, and host/user identifiers are transient. read() passes them only to the
-// synthesizer and participants hash, then drops them. Returned LakeRecords carry only derived text,
-// a CALENDLY breadcrumb, occurredAt, and a single opaque participantsHash.
+// PRIVACY (GOVERNED-RAW, database rules section 2): the human-readable raw text of a scheduled event
+// (the event name, the invitee question/answer free text, and the human-readable location text) is the
+// durable retrieval substrate and is carried verbatim ONLY on the LakeRecord `rawChunks` field,
+// token-windowed via the shared windowRawText. Invitee names, invitee emails, event guest emails, and
+// host/user identifiers feed only the synthesizer and the opaque participantsHash; they never appear in
+// any NON-rawChunks field. The `derived` line is synthesized (no raw), and the breadcrumb is
+// {provider, externalId, permalink} only. Pure ids / timestamps / counters are NOT raw and stay off
+// rawChunks.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -20,6 +24,7 @@ import type {
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
 import { normalizeGrantedScopes } from "./connector-helpers.js";
+import { windowRawText } from "./raw-window.js";
 
 const CALENDLY_CONNECTOR_ID = "calendly";
 const CALENDLY_PROVIDER = "CALENDLY";
@@ -151,6 +156,53 @@ function locationKind(location: CalendlyLocation | null | undefined): string | n
   if (!location) return null;
   const kind = location["type"] ?? location["kind"];
   return typeof kind === "string" && kind.length > 0 ? kind : null;
+}
+
+// Human-readable free-text fields on a Calendly location object (physical address, dial-in / join
+// instructions, extra notes). These are GOVERNED-RAW substrate, so they belong on rawChunks. The
+// `type`/`kind` discriminator is NOT free text (it is captured derived via locationKind), so it is
+// excluded here to avoid duplicating a non-raw token into the raw window.
+const LOCATION_TEXT_KEYS = [
+  "location",
+  "join_url",
+  "additional_info",
+  "data",
+  "text",
+  "notes",
+] as const;
+
+function locationText(location: CalendlyLocation | null | undefined): string[] {
+  if (!location) return [];
+  const parts: string[] = [];
+  for (const key of LOCATION_TEXT_KEYS) {
+    const value = location[key];
+    if (typeof value === "string" && value.trim().length > 0) parts.push(value);
+  }
+  return parts;
+}
+
+// Assemble the human-readable RAW text the connector already holds for one scheduled event: the event
+// NAME, the invitee question/answer free text, and the human-readable location text. This is the only
+// place raw is gathered for rawChunks. Pure ids / URIs / timestamps / counters / statuses are NOT raw
+// and are deliberately excluded (they are not retrieval-bearing free text). The assembled string is
+// passed straight to windowRawText (which cleans + windows it); do NOT pre-clean here.
+function rawTextForEvent(
+  event: CalendlyScheduledEvent,
+  invitees: CalendlyInvitee[],
+): string {
+  const blocks: string[] = [];
+  const name = safeString(event.name);
+  if (name.trim().length > 0) blocks.push(name);
+  for (const part of locationText(event.location)) blocks.push(part);
+  for (const invitee of invitees) {
+    for (const qa of invitee.questions_and_answers ?? []) {
+      const question = safeString(qa.question);
+      const answer = safeString(qa.answer);
+      const line = [question, answer].filter((s) => s.trim().length > 0).join("\n");
+      if (line.trim().length > 0) blocks.push(line);
+    }
+  }
+  return blocks.join("\n\n");
 }
 
 function queryWindow(query: Extract<ReadQuery, { kind: "calendar.event" }>): ReadWindow | undefined {
@@ -302,6 +354,13 @@ export class CalendlyConnector implements Connector {
         participantIdentifiers({ event, invitees: invitees.data.items }),
       );
 
+      // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). The
+      // event name + invitee question/answer free text + human-readable location text are token-windowed
+      // onto rawChunks via the shared windowRawText, the ONLY field carrying raw. windowRawText cleans
+      // the assembled text internally, so it is passed in uncleaned. Omitted when the event has no
+      // human-readable text (e.g. an unnamed event with no QAs and no free-text location).
+      const rawChunks = windowRawText(rawTextForEvent(event, invitees.data.items));
+
       records.push({
         connectorId: CALENDLY_CONNECTOR_ID,
         kind: "calendar.event",
@@ -313,6 +372,7 @@ export class CalendlyConnector implements Connector {
         },
         occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
