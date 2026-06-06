@@ -1,6 +1,7 @@
 // S9 embed-fit: unit tests for the retry-with-truncation backstop. No DB, no Ollama.
 import { describe, expect, it, vi } from "vitest";
 import { ok, err } from "@connectai/result";
+import { ERROR_EMBEDDING_CONTEXT_OVERFLOW } from "@connectai/inference";
 import {
   embedRawFitting,
   isContextLengthError,
@@ -10,14 +11,15 @@ import {
 const DIM = 1024;
 const vec = () => Array.from({ length: DIM }, () => 0.1);
 
-/** A mock embedder that 500s with a context-length error when the input exceeds `limit` chars. */
+/** A mock embedder that returns the structured context-overflow code when the input exceeds `limit`
+ * chars (mirroring what the real embed() chokepoint now emits via ERROR_EMBEDDING_CONTEXT_OVERFLOW). */
 function embedderWithLimit(limit: number) {
   return vi.fn(async (input: { workspaceId: string; texts: readonly string[] }) => {
     const text = input.texts[0] ?? "";
     if (text.length > limit) {
       return err({
-        code: "EMBEDDING_INFERENCE_FAILED",
-        message: 'embedding call failed: Ollama /api/embeddings returned HTTP 500: {"error":"the input length exceeds the context length"}',
+        code: ERROR_EMBEDDING_CONTEXT_OVERFLOW,
+        message: "embedding input exceeded the model context window",
         statusHint: 502,
       });
     }
@@ -26,11 +28,12 @@ function embedderWithLimit(limit: number) {
 }
 
 describe("isContextLengthError", () => {
-  it("matches the Ollama overflow message and not a generic failure", () => {
-    expect(isContextLengthError({ code: "X", message: "the input length exceeds the context length" })).toBe(true);
-    expect(isContextLengthError({ code: "X", message: "maximum context reached" })).toBe(true);
-    expect(isContextLengthError({ code: "X", message: "connection refused" })).toBe(false);
-    expect(isContextLengthError({ code: "X" })).toBe(false);
+  it("keys on the structured overflow code, not the message text", () => {
+    expect(isContextLengthError({ code: ERROR_EMBEDDING_CONTEXT_OVERFLOW })).toBe(true);
+    // A generic embed failure (even one whose MESSAGE mentions context) is NOT an overflow: detection
+    // is centralized at the chokepoint, so downstream only trusts the code.
+    expect(isContextLengthError({ code: "EMBEDDING_INFERENCE_FAILED", message: "exceeds the context length" })).toBe(false);
+    expect(isContextLengthError({ code: "EMBEDDING_BUDGET_EXCEEDED" })).toBe(false);
   });
 });
 

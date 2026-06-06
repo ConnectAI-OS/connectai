@@ -68,6 +68,31 @@ import { gatewayProvider } from "./gateway.js";
 
 /** Embedding-specific inference failure (mirrors ERROR_LLM_INFERENCE for the text path). */
 export const ERROR_EMBEDDING_INFERENCE = "EMBEDDING_INFERENCE_FAILED";
+/**
+ * The input text exceeded the embedding model's context window. A DEDICATED, structured code (vs the
+ * generic EMBEDDING_INFERENCE_FAILED) so callers can detect a context overflow WITHOUT substring-matching
+ * the provider's message: the overflow is detected ONCE here, at the chokepoint where the provider error
+ * is freshest, and the governed-raw embed-fit backstop keys on this stable code. The provider-message
+ * detection lives only in `isEmbeddingContextOverflowMessage` below.
+ */
+export const ERROR_EMBEDDING_CONTEXT_OVERFLOW = "EMBEDDING_CONTEXT_OVERFLOW";
+
+/**
+ * Detect a context-window overflow from a provider error message. The embedding providers do not return
+ * a structured overflow signal, so this is the SINGLE place we key on message text; `embed()` maps a
+ * match to the dedicated ERROR_EMBEDDING_CONTEXT_OVERFLOW code. If a provider wording changes, only this
+ * one function needs updating (and a wording drift surfaces as a rise in generic embed failures).
+ */
+export function isEmbeddingContextOverflowMessage(message: string): boolean {
+  const m = message.toLowerCase();
+  return (
+    m.includes("context length") ||
+    m.includes("input length") ||
+    m.includes("exceeds the context") ||
+    m.includes("maximum context") ||
+    m.includes("too long")
+  );
+}
 /** The returned vectors did not match the catalog's pinned `dimensions`. */
 export const ERROR_EMBEDDING_DIMENSION_MISMATCH = "EMBEDDING_DIMENSION_MISMATCH";
 /** embed() was handed input that is not safe to embed (empty, or a leaked address in non-prod). */
@@ -436,6 +461,13 @@ async function runEmbedOnce(
         code: ERROR_LLM_PROVIDER_UNREACHABLE,
         message: e.message,
         statusHint: 503,
+      });
+    }
+    if (isEmbeddingContextOverflowMessage(msg)) {
+      return err({
+        code: ERROR_EMBEDDING_CONTEXT_OVERFLOW,
+        message: `embedding input exceeded the model context window: ${msg}`,
+        statusHint: 502,
       });
     }
     return err({

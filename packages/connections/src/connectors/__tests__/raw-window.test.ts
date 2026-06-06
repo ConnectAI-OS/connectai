@@ -35,23 +35,63 @@ describe("windowRawText (cleans before windowing)", () => {
     expect(chunks[0]!.text).toBe(clean);
   });
 
-  it("windows a long body into multiple ordered, overlapping chunks cutting on whitespace (tst-1)", () => {
-    // 30 words of ~9 chars each; force a small window so the loop splits into several chunks.
-    const body = Array.from({ length: 30 }, (_, i) => `word${String(i).padStart(4, "0")}`).join(" ");
-    const chunks = windowRawText(body, { maxChars: 40, overlapChars: 8 });
+  it("windows a long body into multiple ordered TOKEN chunks preserving ALL content (tst-0/tst-1)", () => {
+    const words = Array.from({ length: 400 }, (_, i) => `word${String(i).padStart(4, "0")}`);
+    const body = words.join(" ");
+    const chunks = windowRawText(body, { maxTokens: 50, overlapTokens: 10 });
     expect(chunks.length).toBeGreaterThanOrEqual(3);
     // seq is a gapless 0-based run.
     expect(chunks.map((c) => c.seq)).toEqual(chunks.map((_, i) => i));
-    for (const [i, c] of chunks.entries()) {
-      expect(c.text.length).toBeLessThanOrEqual(40);
-      expect(c.endOffset!).toBeGreaterThan(c.startOffset!);
-      // Overlap: each chunk starts before the previous one ended (forward progress + small overlap).
-      if (i > 0) expect(c.startOffset!).toBeLessThan(chunks[i - 1]!.endOffset!);
-    }
-    // First and last words are present across the reconstructed coverage.
+    // FULL-CONTENT reconstruction: EVERY word survives across the windows (no interior loss).
     const joined = chunks.map((c) => c.text).join(" ");
-    expect(joined).toContain("word0000");
-    expect(joined).toContain("word0029");
+    for (const w of words) expect(joined).toContain(w);
+  });
+
+  it("overlaps adjacent chunks (a boundary fact is not split out of both) and never loops (tst-1)", () => {
+    const body = Array.from({ length: 300 }, (_, i) => `tok${i}`).join(" ");
+    const chunks = windowRawText(body, { maxTokens: 40, overlapTokens: 12 });
+    expect(chunks.length).toBeGreaterThanOrEqual(3);
+    // Adjacent chunks share text at the boundary: some trailing word of chunk N reappears in chunk N+1.
+    let sawOverlap = false;
+    for (let i = 1; i < chunks.length; i++) {
+      const prevWords = chunks[i - 1]!.text.split(/\s+/).filter(Boolean);
+      const tail = prevWords.slice(-3);
+      if (tail.some((w) => chunks[i]!.text.includes(w))) sawOverlap = true;
+    }
+    expect(sawOverlap).toBe(true);
+    // Forward progress even when overlap >= maxTokens: the call terminates and still splits.
+    const degenerate = windowRawText(body, { maxTokens: 20, overlapTokens: 1000 });
+    expect(degenerate.length).toBeGreaterThan(1);
+    expect(degenerate.map((c) => c.seq)).toEqual(degenerate.map((_, i) => i));
+  });
+
+  it("does not write a U+FFFD replacement char when a window boundary splits a multi-byte char (cor-0)", () => {
+    // Emoji (multi-token, multi-byte) + CJK interleaved with words so a small-token window boundary lands
+    // mid-character. No chunk may store the replacement char, and the content must survive (via overlap).
+    const piece = "alpha \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} 你好世界 beta ";
+    const body = piece.repeat(40);
+    const chunks = windowRawText(body, { maxTokens: 12, overlapTokens: 4 });
+    expect(chunks.length).toBeGreaterThan(3);
+    const REPLACEMENT_CHAR = String.fromCharCode(0xfffd);
+    for (const c of chunks) expect(c.text).not.toContain(REPLACEMENT_CHAR);
+    // The CJK + the words survive somewhere across the windows.
+    const joined = chunks.map((c) => c.text).join("");
+    expect(joined).toContain("你好世界");
+    expect(joined).toContain("alpha");
+    expect(joined).toContain("beta");
+  });
+
+  it("splits token-DENSE content into more chunks than equal-length prose (the embed-drop fix)", () => {
+    // Same char length, very different token counts: a no-whitespace base64-like run tokenizes far
+    // denser than prose, so it must produce MORE chunks. The old fixed-char window treated them the same
+    // and overflowed the embedding context on the dense one (the S9 drop); token-aware windowing fixes it.
+    const prose = "the quick brown fox jumps over the lazy dog ".repeat(120);
+    const dense = "aGVsbG8gd29ybGQgYmFzZTY0IGVuY29kZWQgc3RyaW5n".repeat(120);
+    expect(prose.length).toBeGreaterThan(4000);
+    expect(Math.abs(prose.length - dense.length)).toBeLessThan(prose.length); // comparable char length
+    const proseChunks = windowRawText(prose);
+    const denseChunks = windowRawText(dense);
+    expect(denseChunks.length).toBeGreaterThan(proseChunks.length);
   });
 
   it("returns an empty array for empty / whitespace-only / cleaned-to-nothing input (tst-2)", () => {

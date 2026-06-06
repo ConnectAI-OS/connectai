@@ -21,6 +21,9 @@ import {
   embedRaw,
   ERROR_EMBEDDING_DIMENSION_MISMATCH,
   ERROR_EMBEDDING_INPUT_REJECTED,
+  ERROR_EMBEDDING_CONTEXT_OVERFLOW,
+  ERROR_EMBEDDING_INFERENCE,
+  isEmbeddingContextOverflowMessage,
 } from "../embed.js";
 import { __setEmbedRunnerForTests } from "../embed.js";
 import { COBRAIN_EMBEDDING_DIM } from "../models.js";
@@ -92,6 +95,29 @@ describe("embed() fail-closed envelope", () => {
     if (result.ok) return;
     expect(result.error.code).toBe(ERROR_LLM_PROVIDER_UNREACHABLE);
     delete process.env["OLLAMA_BASE_URL"];
+  });
+
+  it("maps a context-overflow runner throw to the structured ERROR_EMBEDDING_CONTEXT_OVERFLOW (S10)", async () => {
+    noLimitWorkspace();
+    __setEmbedRunnerForTests(async () => {
+      throw new Error('Ollama /api/embeddings returned HTTP 500: {"error":"the input length exceeds the context length"}');
+    });
+    const result = await embed({ workspaceId: "ws_1", texts: ["x".repeat(10000)] });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    // The overflow gets its OWN code so the embed-fit backstop need not substring-match downstream.
+    expect(result.error.code).toBe(ERROR_EMBEDDING_CONTEXT_OVERFLOW);
+  });
+
+  it("maps a NON-overflow runner throw to the generic ERROR_EMBEDDING_INFERENCE (S10)", async () => {
+    noLimitWorkspace();
+    __setEmbedRunnerForTests(async () => {
+      throw new Error("Ollama /api/embeddings: malformed response");
+    });
+    const result = await embed({ workspaceId: "ws_1", texts: ["a short body"] });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe(ERROR_EMBEDDING_INFERENCE);
   });
 
   it("denies an over-budget workspace before any runner call (budget gate)", async () => {
@@ -197,5 +223,18 @@ describe("embedRaw() governed-raw path (database rules section 2)", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error.code).toBe(ERROR_EMBEDDING_INPUT_REJECTED);
+  });
+});
+
+describe("isEmbeddingContextOverflowMessage (single source of truth for overflow detection)", () => {
+  it("matches the known overflow phrasings, case-insensitively", () => {
+    expect(isEmbeddingContextOverflowMessage("the input length exceeds the context length")).toBe(true);
+    expect(isEmbeddingContextOverflowMessage("Maximum context reached")).toBe(true);
+    expect(isEmbeddingContextOverflowMessage("prompt is TOO LONG for this model")).toBe(true);
+  });
+  it("does not match a generic / unrelated failure", () => {
+    expect(isEmbeddingContextOverflowMessage("connection refused")).toBe(false);
+    expect(isEmbeddingContextOverflowMessage("malformed response")).toBe(false);
+    expect(isEmbeddingContextOverflowMessage("")).toBe(false);
   });
 });
