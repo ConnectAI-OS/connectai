@@ -76,23 +76,23 @@ Persisted LakeRecord fields:
 - `breadcrumb`: `{ "provider": "HUBSPOT", "externalId": "<deal-id>", "permalink": "<optional-live-url>" }`.
 - `occurredAt`: HubSpot `hs_lastmodifieddate` or object `updatedAt`.
 - `participantsHash`: optional opaque hash over owner id, associated company ids, and associated contact ids.
+- `rawChunks`: GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). Token-windowed raw of the deal's human-readable free text (deal name + description / note body), assembled by the transport into a `rawText` blob and windowed via the shared `windowRawText`. This is the durable retrieval substrate. Raw is carried ONLY here; it is omitted when the deal has no free text.
 
-Dropped raw fields:
+Raw fields carried ONLY on `rawChunks` (never on any other LakeRecord field):
 
 - deal names
-- contact names
-- company names
-- emails
-- notes
-- descriptions
-- snippets
-- body text
-- exact amount values
-- raw custom property text
+- notes / descriptions / body text
+- free-text property values that the transport assembles into `rawText`
+
+Excluded from `rawText` (skip numeric/id-only fields):
+
+- exact amount values (the derived signal carries amount CLASS, not the figure)
+- pure object/owner/company/contact ids (kept only as opaque participant handles)
+- raw custom property text (custom-property handling stays disabled; see Custom Properties below)
 
 ## Signal Mapping
 
-The transport requests only default deal metadata and association IDs. It reduces the raw response into:
+The transport requests default deal metadata, the deal's free-text properties (`dealname`, `description`), and association IDs. The free-text feeds `rawChunks` only (see Read Contract); the metadata is reduced into the derived signal:
 
 - deal stage id
 - pipeline id

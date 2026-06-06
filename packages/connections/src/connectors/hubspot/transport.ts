@@ -1,7 +1,11 @@
 // Live HubSpot CRM transport over the sanctioned HubSpot REST APIs. It searches deal records by
-// hs_lastmodifieddate, fetches association IDs for each deal, and returns only reduced CRM signal
-// objects. Raw deal names, contact/company names, emails, notes, descriptions, and exact amounts are
-// not returned by this module.
+// hs_lastmodifieddate, fetches association IDs for each deal, and returns reduced CRM signal objects.
+//
+// GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content): each deal
+// also carries a `rawText` blob assembled from its human-readable free-text fields (deal name,
+// description / note body). That blob is the durable retrieval substrate; the connector token-windows
+// it onto LakeRecord.rawChunks and nowhere else. Pure ids and exact amounts are deliberately excluded
+// from rawText (skip numeric/id-only fields); the derived signal carries amount CLASS, not the figure.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type { ReadWindow } from "@connectai/connectors-core";
@@ -30,6 +34,10 @@ const DEAL_PROPERTIES = [
   "num_notes",
   "hs_last_activity_date",
   "engagements_last_meeting_booked",
+  // GOVERNED-RAW free-text properties: the deal's human-readable text, assembled into rawText for the
+  // durable rawChunks substrate (NOT used for any derived signal). Names/bodies, no ids, no amounts.
+  "dealname",
+  "description",
 ] as const;
 
 type Fetcher = typeof fetch;
@@ -177,6 +185,21 @@ export function createHubSpotTransport(args: {
     return `https://app.hubspot.com/contacts/${encodeURIComponent(hubId)}/record/0-3/${encodeURIComponent(dealId)}`;
   }
 
+  // GOVERNED-RAW: assemble the deal's human-readable free text into a single blob for token-windowing
+  // onto rawChunks. Only free-text fields (deal name, description / note body) are joined; pure ids and
+  // exact amounts are intentionally excluded (skip numeric/id-only fields, brief: CRM guidance). The
+  // assembled text is passed straight to windowRawText downstream (no pre-cleaning here).
+  function assembleRawText(properties: Record<string, unknown>): string | undefined {
+    const dealName = readProp(properties, "dealname");
+    const description = readProp(properties, "description");
+    const parts = [
+      dealName ? `Deal: ${dealName}` : null,
+      description ? `Notes: ${description}` : null,
+    ].filter((part): part is string => Boolean(part));
+    if (parts.length === 0) return undefined;
+    return parts.join("\n\n");
+  }
+
   function toDeal(dealObject: any): HubSpotDeal | null {
     const externalId = typeof dealObject?.id === "string" ? dealObject.id : "";
     if (!externalId) return null;
@@ -221,6 +244,7 @@ export function createHubSpotTransport(args: {
         ...companyIds.map((id) => `company:${id}`),
         ...contactIds.map((id) => `contact:${id}`),
       ],
+      ...(assembleRawText(properties) ? { rawText: assembleRawText(properties) } : {}),
       ...(buildPermalink(dealObject, externalId) ? { permalink: buildPermalink(dealObject, externalId) } : {}),
     };
   }

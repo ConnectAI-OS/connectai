@@ -1,9 +1,13 @@
 // HubSpotConnector: a read-only CRM source that turns HubSpot deals into crm.record LakeRecords.
 //
-// PRIVACY: the live transport reduces HubSpot deal JSON to safe CRM signal fields before this
-// connector sees it. read() persists only derived text, a HUBSPOT breadcrumb, occurredAt, and an
-// opaque participantsHash over provider ids. Deal names, contact/company names, emails, notes,
-// descriptions, snippets, and exact amounts never appear on LakeRecords.
+// GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). The live
+// transport returns reduced CRM signal fields for the derived line PLUS a `rawText` blob assembled
+// from the deal's human-readable free text (deal name, description, note bodies). read() token-windows
+// that rawText onto the dedicated `rawChunks` field, the durable retrieval substrate. Raw is allowed
+// THERE and ONLY there: the derived text stays synthesized signal, the breadcrumb is
+// {provider, externalId, permalink}, and participantsHash is an opaque digest over provider ids. Deal
+// names, note/description bodies, and free-text never appear on any NON-rawChunks field. Pure ids and
+// exact amounts are excluded from rawText (skip numeric/id-only fields, brief: CRM guidance).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -19,6 +23,7 @@ import type {
 } from "@connectai/connectors-core";
 import { normalizeGrantedScopes, refreshProbeToStatus } from "./connector-helpers.js";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 export const HUBSPOT_CONNECTOR_ID = "hubspot";
 export const HUBSPOT_PROVIDER = "HUBSPOT";
@@ -62,6 +67,10 @@ export interface HubSpotDeal {
   occurredAt: Date | null;
   signal: HubSpotDealSignal;
   participantHandles: string[];
+  // GOVERNED-RAW substrate: the deal's human-readable free text (deal name, description, note bodies)
+  // joined for token-windowing onto rawChunks. Assembled from free-text fields only, never from pure
+  // ids or exact amounts. Carried verbatim ONLY onto rawChunks (never any other LakeRecord field).
+  rawText?: string;
   permalink?: string;
 }
 
@@ -151,6 +160,11 @@ export class HubSpotConnector implements Connector {
     for (const deal of listed.data.items) {
       const derived = await synthesize({ deal: deal.signal });
       const participantsHash = hashParticipants(deal.participantHandles);
+      // GOVERNED-RAW: the deal's free-text (name, description, note bodies) is token-windowed onto the
+      // dedicated rawChunks substrate (database rules section 2, allowed durable: chunked raw provider
+      // content) via the shared windowRawText. It stays OFF every NON-rawChunks field; the derived line
+      // is synthesized signal. Omitted when the deal carries no free text.
+      const rawChunks = windowRawText(deal.rawText ?? "");
       records.push({
         connectorId: HUBSPOT_CONNECTOR_ID,
         kind: HUBSPOT_CRM_RECORD_KIND,
@@ -162,6 +176,7 @@ export class HubSpotConnector implements Connector {
         },
         occurredAt: deal.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

@@ -31,6 +31,9 @@ const fixtureDeal: HubSpotDeal = {
     updatedAt: new Date("2026-05-20T12:00:00.000Z"),
   },
   participantHandles: ["owner:42", "company:77", "contact:88", "contact:99"],
+  // GOVERNED-RAW substrate: the deal's free text. Carries the planted raw values; these are allowed
+  // durable ONLY on the rawChunks the connector windows from this, never on any other LakeRecord field.
+  rawText: `Deal: ${RAW_DEAL_NAME}\n\nNotes: ${RAW_NOTE_TEXT} (${RAW_CONTACT_EMAIL}, ${RAW_COMPANY_NAME})`,
   permalink: "https://app.hubspot.com/contacts/555/record/0-3/123456789",
 };
 
@@ -122,7 +125,7 @@ describe("HubSpotConnector", () => {
 });
 
 describe("createHubSpotTransport", () => {
-  it("reduces raw HubSpot deal JSON to safe signal data", async () => {
+  it("assembles deal free text into rawText and keeps amounts/ids out of it", async () => {
     const fetcher = async (url: string | URL | Request, init?: RequestInit): Promise<Response> => {
       const href = String(url);
       if (init?.method === "POST" && href.endsWith("/crm/objects/2026-03/deals/search")) {
@@ -171,22 +174,31 @@ describe("createHubSpotTransport", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.items).toHaveLength(1);
-    const serialized = JSON.stringify(result.data.items);
-    expect(serialized).not.toContain(RAW_DEAL_NAME);
-    expect(serialized).not.toContain(RAW_CONTACT_EMAIL);
-    expect(serialized).not.toContain(RAW_COMPANY_NAME);
-    expect(serialized).not.toContain(RAW_NOTE_TEXT);
-    expect(serialized).not.toContain("120000");
-    expect(result.data.items[0]?.signal.amountClass).toBe("large");
-    expect(result.data.items[0]?.participantHandles).toEqual([
+    const deal = result.data.items[0];
+    expect(deal).toBeDefined();
+
+    // GOVERNED-RAW: the deal's free text (name + description / note body) is assembled onto rawText, the
+    // durable retrieval substrate the connector windows onto rawChunks.
+    expect(deal?.rawText).toContain(RAW_DEAL_NAME);
+    expect(deal?.rawText).toContain(RAW_NOTE_TEXT);
+
+    // Pure ids and the exact amount must NOT enter rawText (skip numeric/id-only fields).
+    expect(deal?.rawText).not.toContain("120000");
+    expect(deal?.rawText).not.toContain("123456789");
+
+    // The signal still carries amount CLASS, not the figure, and ids stay opaque handles.
+    expect(deal?.signal.amountClass).toBe("large");
+    expect(deal?.participantHandles).toEqual([
       "owner:42",
       "company:77",
       "contact:88",
       "contact:99",
     ]);
+    // The amount figure never leaks into the signal object itself.
+    expect(JSON.stringify(deal?.signal)).not.toContain("120000");
   });
 
-  it("emits only privacy-safe LakeRecord fields after transport reduction", async () => {
+  it("keeps raw off every non-rawChunks LakeRecord field", async () => {
     const connector = new HubSpotConnector({ client: fixtureClient });
     const read = await connector.read(crmQuery);
     expect(read.ok).toBe(true);
@@ -195,6 +207,31 @@ describe("createHubSpotTransport", () => {
     expect(record).toBeDefined();
     expect(record?.breadcrumb.provider).toBe("HUBSPOT");
     expect(record?.participantsHash).toMatch(/^[a-f0-9]{64}$/);
-    expect(JSON.stringify(record)).not.toContain(RAW_CONTACT_EMAIL);
+    // The raw free-text lives ONLY on rawChunks: strip it and nothing else may echo any raw value.
+    const nonRaw: Partial<LakeRecord> = { ...(record as LakeRecord) };
+    delete nonRaw.rawChunks;
+    const nonRawJson = JSON.stringify(nonRaw);
+    expect(nonRawJson).not.toContain(RAW_DEAL_NAME);
+    expect(nonRawJson).not.toContain(RAW_NOTE_TEXT);
+    expect(nonRawJson).not.toContain(RAW_CONTACT_EMAIL);
+    expect(nonRawJson).not.toContain(RAW_COMPANY_NAME);
+  });
+
+  it("emits governed-raw rawChunks carrying the deal free text (database rules section 2)", async () => {
+    const connector = new HubSpotConnector({ client: fixtureClient });
+    const read = await connector.read(crmQuery);
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const record = read.data.records[0] as LakeRecord | undefined;
+    expect(record).toBeDefined();
+    const rawChunks = record?.rawChunks;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+    // seq is contiguous from 0.
+    rawChunks!.forEach((chunk, i) => expect(chunk.seq).toBe(i));
+    // The raw substrate reconstructs to the planted free text.
+    const reconstructed = rawChunks!.map((chunk) => chunk.text).join("");
+    expect(reconstructed).toContain(RAW_DEAL_NAME);
+    expect(reconstructed).toContain(RAW_NOTE_TEXT);
   });
 });
