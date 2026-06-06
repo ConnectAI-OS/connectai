@@ -49,10 +49,11 @@ import type {
   PostInsightDraftSchema,
 } from "../openapi/registry.js";
 
-// The insight types that get a "Draft a reply" affordance in the feed. Only an
-// unanswered_email is actionable in MVP-0 (the deterministic detector that maps
-// to a reply draft); a quiet_thread is read-only context.
-const ACTIONABLE_INSIGHT_TYPES = new Set(["unanswered_email"]);
+// The insight types that get a "Draft a reply" affordance in the feed. An
+// unanswered_email is the MVP-0 deterministic detector that maps to a reply draft;
+// a content_proposal is the S4 governed-raw grounded nudge (also actionable via the
+// same draft_and_send_email flow). A quiet_thread is read-only context.
+const ACTIONABLE_INSIGHT_TYPES = new Set(["unanswered_email", "content_proposal"]);
 
 // A SHORT derived reply subject. No raw subject is ever quoted (we never stored
 // it); this is a generic acknowledgement line.
