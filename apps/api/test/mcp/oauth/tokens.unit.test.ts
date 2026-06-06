@@ -93,4 +93,20 @@ describe("verify rejects bad tokens", () => {
     });
     expect(v.scopes).toEqual(["mcp:bank.read", "mcp:extra"]);
   });
+
+  it("rejects a token missing workspace_id even if otherwise valid", async () => {
+    // Mint a raw JWT (via the lib) with the right aud/iss/scope but no workspace_id.
+    const { SignJWT } = await import("jose");
+    const token = await new SignJWT({ scope: MCP_SCOPE, client_id: "c" })
+      .setProtectedHeader({ alg: "ES256", kid: "k1" })
+      .setIssuer(ISSUER)
+      .setAudience(mcpResourceUri(ISSUER))
+      .setSubject("user_1")
+      .setIssuedAt()
+      .setExpirationTime("10m")
+      .sign(privateKey);
+    await expect(verifyAccessToken({ publicKey, issuer: ISSUER, token })).rejects.toThrow(
+      /workspace_id/,
+    );
+  });
 });

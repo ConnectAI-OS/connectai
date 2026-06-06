@@ -7,6 +7,7 @@ import {
   markAuthCodeConsumed,
   createRefreshToken,
   rotateRefreshToken,
+  isConsentActive,
   hashToken,
   REFRESH_TTL_SEC,
 } from "../../../src/routes/mcp/oauth/codes.js";
@@ -106,5 +107,26 @@ describe("rotateRefreshToken", () => {
     });
     expect(await rotateRefreshToken(prisma, "old", NOW)).toBeNull();
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("isConsentActive", () => {
+  it("is true only for a present, non-revoked consent", async () => {
+    const active = prismaWith({ mcpConsent: { findUnique: vi.fn().mockResolvedValue({ revokedAt: null }) } });
+    expect(await isConsentActive(active, "ws", "u", "c")).toBe(true);
+
+    const revoked = prismaWith({ mcpConsent: { findUnique: vi.fn().mockResolvedValue({ revokedAt: new Date(NOW) }) } });
+    expect(await isConsentActive(revoked, "ws", "u", "c")).toBe(false);
+
+    const missing = prismaWith({ mcpConsent: { findUnique: vi.fn().mockResolvedValue(null) } });
+    expect(await isConsentActive(missing, "ws", "u", "c")).toBe(false);
+  });
+
+  it("looks up by the composite (workspaceId, userId, clientId) key", async () => {
+    const findUnique = vi.fn().mockResolvedValue({ revokedAt: null });
+    await isConsentActive(prismaWith({ mcpConsent: { findUnique } }), "ws", "u", "c");
+    expect(findUnique.mock.calls[0]![0].where).toEqual({
+      workspaceId_userId_clientId: { workspaceId: "ws", userId: "u", clientId: "c" },
+    });
   });
 });

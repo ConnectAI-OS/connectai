@@ -108,6 +108,26 @@ export async function markAuthCodeConsumed(
   return res.count === 1;
 }
 
+/**
+ * True iff a non-revoked consent exists for (workspace, user, client). Token
+ * issuance (both the auth-code mint and every refresh) gates on this, so revoking
+ * consent (McpConsent.revokedAt, the M5 surface) immediately cuts off access
+ * rather than letting a 30-day refresh token outlive the revocation. The consent
+ * screen's "revoke at any time" promise rests on this check.
+ */
+export async function isConsentActive(
+  prisma: PrismaClient,
+  workspaceId: string,
+  userId: string,
+  clientId: string,
+): Promise<boolean> {
+  const consent = await prisma.mcpConsent.findUnique({
+    where: { workspaceId_userId_clientId: { workspaceId, userId, clientId } },
+    select: { revokedAt: true },
+  });
+  return consent !== null && consent.revokedAt === null;
+}
+
 export interface CreateRefreshParams {
   clientId: string;
   workspaceId: string;

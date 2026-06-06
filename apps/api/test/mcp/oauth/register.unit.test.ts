@@ -5,6 +5,8 @@ import {
   validateDcrRequest,
   isValidRedirectUri,
   MAX_REDIRECT_URIS,
+  MAX_REDIRECT_URI_LEN,
+  MAX_CLIENT_NAME_LEN,
 } from "../../../src/routes/mcp/oauth/register.js";
 
 const gen = (): string => "mcp_test";
@@ -17,6 +19,13 @@ describe("isValidRedirectUri", () => {
     expect(isValidRedirectUri("http://evil.example/cb")).toBe(false);
     expect(isValidRedirectUri("ftp://x/cb")).toBe(false);
     expect(isValidRedirectUri("not a url")).toBe(false);
+  });
+
+  it("is not fooled by a loopback-looking host embedded in userinfo or a subdomain", () => {
+    // hostname is evil.example / 127.0.0.1.evil.example, not loopback.
+    expect(isValidRedirectUri("http://localhost@evil.example/cb")).toBe(false);
+    expect(isValidRedirectUri("http://127.0.0.1.evil.example/cb")).toBe(false);
+    expect(isValidRedirectUri("javascript:alert(1)")).toBe(false);
   });
 });
 
@@ -66,6 +75,20 @@ describe("validateDcrRequest", () => {
       ok: false,
       error: "invalid_redirect_uri",
     });
+  });
+
+  it("rejects an over-long redirect_uri or client_name", () => {
+    const longUri = `https://a/${"x".repeat(MAX_REDIRECT_URI_LEN)}`;
+    expect(validateDcrRequest({ redirect_uris: [longUri] }, gen)).toMatchObject({
+      ok: false,
+      error: "invalid_redirect_uri",
+    });
+    expect(
+      validateDcrRequest(
+        { redirect_uris: ["https://a/cb"], client_name: "x".repeat(MAX_CLIENT_NAME_LEN + 1) },
+        gen,
+      ),
+    ).toMatchObject({ ok: false, error: "invalid_client_metadata" });
   });
 
   it("rejects unsupported grant_types and accepts the allowed subset", () => {

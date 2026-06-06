@@ -18,12 +18,13 @@ import { publicBase, webBase } from "../../oauth/request-origin.js";
 import { isNonProdEnv } from "../../../lib/env-mode.js";
 import { MCP_SCOPE, mcpResourceUri } from "./tokens.js";
 import { createAuthCode } from "./codes.js";
-import { URL_ENCODED, urlEncodedParser } from "./form.js";
+import { URL_ENCODED, urlEncodedParser, str } from "./form.js";
 
 interface McpClient {
   clientId: string;
   clientName: string | null;
   redirectUris: string[];
+  grantTypes: string[];
 }
 
 export interface AuthorizeParams {
@@ -39,10 +40,6 @@ export type AuthorizeValidation =
   | { ok: true; params: AuthorizeParams }
   | { ok: false; error: string; description: string };
 
-function str(v: unknown): string | undefined {
-  return typeof v === "string" && v.length > 0 ? v : undefined;
-}
-
 /**
  * Validate the authorize request against the registered client + expected
  * resource. Pure (the client + expectedResource are passed in) so it is unit
@@ -55,6 +52,13 @@ export function validateAuthorizeParams(
 ): AuthorizeValidation {
   if (str(query["response_type"]) !== "code") {
     return { ok: false, error: "unsupported_response_type", description: "response_type must be code" };
+  }
+  if (!client.grantTypes.includes("authorization_code")) {
+    return {
+      ok: false,
+      error: "unauthorized_client",
+      description: "client is not registered for the authorization_code grant",
+    };
   }
   const redirectUri = str(query["redirect_uri"]);
   if (!redirectUri || !client.redirectUris.includes(redirectUri)) {
@@ -171,7 +175,7 @@ async function findClient(prisma: PrismaClient, clientId: string | undefined): P
   if (!clientId) return null;
   return prisma.mcpOAuthClient.findUnique({
     where: { clientId },
-    select: { clientId: true, clientName: true, redirectUris: true },
+    select: { clientId: true, clientName: true, redirectUris: true, grantTypes: true },
   });
 }
 

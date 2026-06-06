@@ -12,6 +12,7 @@ const client = {
   clientId: "mcp_abc",
   clientName: "Claude Desktop",
   redirectUris: ["https://claude.ai/cb", "http://localhost:6274/cb"],
+  grantTypes: ["authorization_code", "refresh_token"],
 };
 
 function base(overrides: Record<string, unknown> = {}): Record<string, unknown> {
@@ -91,6 +92,14 @@ describe("validateAuthorizeParams", () => {
   it("treats state as optional passthrough", () => {
     const v = validateAuthorizeParams(base({ state: undefined }), client, RESOURCE);
     expect(v.ok && v.params.state).toBeUndefined();
+  });
+
+  it("rejects a client not registered for the authorization_code grant", () => {
+    const refreshOnly = { ...client, grantTypes: ["refresh_token"] };
+    expect(validateAuthorizeParams(base(), refreshOnly, RESOURCE)).toMatchObject({
+      ok: false,
+      error: "unauthorized_client",
+    });
   });
 });
 

@@ -14,6 +14,8 @@ import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
 
 export const MAX_REDIRECT_URIS = 10;
+export const MAX_REDIRECT_URI_LEN = 2048;
+export const MAX_CLIENT_NAME_LEN = 256;
 const ALLOWED_GRANTS = ["authorization_code", "refresh_token"] as const;
 
 export interface DcrClientRecord {
@@ -63,11 +65,11 @@ export function validateDcrRequest(body: unknown, genClientId: () => string): Dc
     };
   }
   for (const u of uris) {
-    if (typeof u !== "string" || !isValidRedirectUri(u)) {
+    if (typeof u !== "string" || u.length > MAX_REDIRECT_URI_LEN || !isValidRedirectUri(u)) {
       return {
         ok: false,
         error: "invalid_redirect_uri",
-        description: "each redirect_uri must be https (or http on loopback)",
+        description: "each redirect_uri must be https (or http on loopback) and within the length limit",
       };
     }
   }
@@ -89,7 +91,11 @@ export function validateDcrRequest(body: unknown, genClientId: () => string): Dc
     grantTypes = g as string[];
   }
 
-  const clientName = typeof b["client_name"] === "string" ? (b["client_name"] as string) : null;
+  const clientNameRaw = b["client_name"];
+  if (clientNameRaw !== undefined && typeof clientNameRaw === "string" && clientNameRaw.length > MAX_CLIENT_NAME_LEN) {
+    return { ok: false, error: "invalid_client_metadata", description: "client_name is too long" };
+  }
+  const clientName = typeof clientNameRaw === "string" ? clientNameRaw : null;
 
   return {
     ok: true,

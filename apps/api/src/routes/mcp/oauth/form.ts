@@ -7,6 +7,11 @@ import type { FastifyRequest } from "fastify";
 
 export const URL_ENCODED = "application/x-www-form-urlencoded";
 
+/** Narrow an unknown (a query/body field) to a non-empty string, else undefined. */
+export function str(v: unknown): string | undefined {
+  return typeof v === "string" && v.length > 0 ? v : undefined;
+}
+
 export function urlEncodedParser(
   _req: FastifyRequest,
   body: string,

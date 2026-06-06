@@ -95,9 +95,9 @@ describe("MCP OAuth discovery (kill-switch OFF)", () => {
     const res = await app.inject({ method: "GET", url: "/.well-known/oauth-protected-resource" });
     // The route is not registered; the request falls through to the global notFound
     // path (which the auth hook answers with 401). The contract is: NOT served as
-    // metadata.
+    // metadata. (Do not assume the fallthrough body is JSON.)
     expect(res.statusCode).not.toBe(200);
-    expect(res.json().resource).toBeUndefined();
+    expect(res.payload).not.toContain('"resource"');
   });
 
   it("a 401 from /mcp omits resource_metadata when OAuth is off", async () => {
