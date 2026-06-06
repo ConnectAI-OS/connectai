@@ -552,6 +552,11 @@ model EpisodeParticipant {
   @@index([workspaceId])
   @@index([workspaceId, role, participantHandle])
   @@index([workspaceId, personKey])
+  // Spreading-activation bridge-2 reverse join: the recursive CTE joins
+  // EpisodeParticipant by (workspaceId, participantEntityId) to walk an entity back
+  // to its episodes. Without this index that join is a seq scan inside the recursion
+  // (S3 recall perf fix).
+  @@index([workspaceId, participantEntityId])
   @@index([episodeId])
 }
 

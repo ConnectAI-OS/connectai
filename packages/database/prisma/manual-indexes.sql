@@ -24,6 +24,16 @@ CREATE EXTENSION IF NOT EXISTS "vector";
 DROP INDEX IF EXISTS "embedding_vector_hnsw";
 CREATE INDEX "embedding_vector_hnsw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops);
 
+-- S3 governed-raw: PARTIAL HNSW index over RAW vectors only. The dense recall leg
+-- filters `WHERE "embeddingSource" = 'raw'`; on the full index that is a post-filter
+-- over a graph containing derived vectors too (an over-scan, since recall walks raw
+-- only). This partial index contains ONLY raw vectors, so the raw-only ANN query
+-- traverses a graph with no derived nodes. The full index above is kept (harmless;
+-- a future derived-vector ANN path would use it). Idempotent + re-runnable.
+DROP INDEX IF EXISTS "embedding_vector_hnsw_raw";
+CREATE INDEX "embedding_vector_hnsw_raw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops)
+  WHERE "embeddingSource" = 'raw';
+
 -- Keyword / BM25-style full-text GIN index over derived chunk text (hybrid retrieval, ADR-6).
 CREATE INDEX IF NOT EXISTS "chunk_derivedtext_fts" ON "Chunk" USING gin (to_tsvector('english', "derivedText"));
 
