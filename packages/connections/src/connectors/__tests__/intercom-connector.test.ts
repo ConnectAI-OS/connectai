@@ -1,9 +1,12 @@
 // Intercom connector contract test: golden harness plus an offline fixture client. The fixture's raw
 // message text, subject, names, emails, and participant ids are listed in knownForbiddenStrings, so the
-// harness proves synthesize-and-discard actually discarded them from returned LakeRecords.
+// harness proves none of them leak into a NON-rawChunks field. The governed-raw block below proves the
+// SAME conversation text IS durably carried on rawChunks (database rules section 2): chunked, seq-ordered,
+// reconstructable, and excluded from every other field.
 
 import { ok } from "@connectai/result";
 import { describe, expect, it } from "vitest";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { IntercomConnector, type IntercomClient } from "../intercom-connector.js";
 import { createIntercomTransport } from "../intercom/transport.js";
@@ -87,6 +90,55 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("IntercomConnector governed-raw rawChunks", () => {
+  async function readFirst() {
+    const connector = new IntercomConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "support.ticket",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("read failed");
+    const record = result.data.records[0]!;
+    return record;
+  }
+
+  it("emits rawChunks carrying the conversation message text", async () => {
+    const record = await readFirst();
+    expect(record.rawChunks).toBeDefined();
+    expect(record.rawChunks!.length).toBeGreaterThanOrEqual(1);
+
+    const reconstructed = record.rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain("CSV exports fail when the date filter is empty");
+    expect(reconstructed).toContain(RAW_SUBJECT);
+  });
+
+  it("numbers rawChunks contiguously from 0", async () => {
+    const record = await readFirst();
+    record.rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+  });
+
+  it("keeps raw bodies, subject, email, and ids OFF every non-rawChunks field", async () => {
+    const record = await readFirst();
+    const { rawChunks, ...nonRaw } = record;
+    void rawChunks;
+    const serialized = JSON.stringify(nonRaw);
+    for (const forbidden of [RAW_SUBJECT, RAW_BODY, RAW_PART, CONTACT_EMAIL, CONTACT_ID, ADMIN_ID]) {
+      expect(serialized).not.toContain(forbidden);
+    }
+  });
+
+  it("passes the privacy lint with the raw text as knownForbiddenStrings", async () => {
+    const record = await readFirst();
+    // The raw IS durable on rawChunks (lint skips that subtree); it must not appear anywhere else.
+    const violations = lintLakeRecords([record], {
+      knownForbiddenStrings: [RAW_SUBJECT, RAW_BODY, RAW_PART, CONTACT_EMAIL, CONTACT_ID, ADMIN_ID],
+    });
+    expect(violations, JSON.stringify(violations, null, 2)).toHaveLength(0);
+  });
 });
 
 function intercomJson(body: unknown, status = 200): Response {

@@ -2,11 +2,14 @@
 // OAuth-token backed and shaped like the Slack / Notion connector-platform implementations, with the
 // provider transport injected so tests stay offline.
 //
-// PRIVACY: read() synthesizes from transient conversation source and part text, then discards it. The
-// returned LakeRecord carries only derived support-ticket text, a breadcrumb, and a single opaque
-// participantsHash. Raw bodies, subjects, snippets, names, emails, company names, custom attributes,
-// per-message ids, attachment names/URLs, email history, and transcript text never appear in a
-// LakeRecord.
+// PRIVACY (GOVERNED-RAW DEFAULT, database rules section 2): read() synthesizes derived support-ticket
+// text from the conversation source + part text, AND token-windows that same human-readable raw onto the
+// LakeRecord `rawChunks` field, the durable retrieval substrate. Raw conversation/note bodies and subjects
+// are allowed THERE (and only there). Every NON-rawChunks field stays handle-only: the breadcrumb is
+// {provider, externalId}, participantsHash is an opaque digest, and the derived line carries no verbatim
+// body. Names, emails, company names, custom attributes, per-message part ids, attachment names/URLs, and
+// email history never enter any field, including rawChunks (the transport assembles rawText from subject +
+// body + conversation-part bodies only).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -21,6 +24,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const INTERCOM_CONNECTOR_ID = "intercom";
 const INTERCOM_PROVIDER = "INTERCOM";
@@ -30,7 +34,8 @@ export interface IntercomConversation {
   // The episode unit id: the Intercom conversation id. This is the only provider id persisted.
   externalId: string;
   occurredAt: Date | null;
-  // Transient source + conversation-part text. Synthesized then dropped inside read().
+  // Source + conversation-part text (human-readable message/note bodies). Feeds the synthesizer AND the
+  // durable rawChunks substrate; carried verbatim only on LakeRecord.rawChunks (database rules section 2).
   rawText: string;
   // Provider ids only: contacts, admins, teams, bots. Never names or emails.
   participantHandles: string[];
@@ -116,8 +121,9 @@ export class IntercomConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const conversation of listed.data.items) {
-      // SYNTHESIZE-AND-DISCARD: rawText is transient message material. Only the synthesizer output can
-      // cross into LakeRecord. The raw text goes out of scope at the end of this iteration.
+      // rawText is the conversation source + part bodies (human-readable message/note text) the transport
+      // assembled. It feeds the synthesizer AND the durable rawChunks substrate (GOVERNED-RAW, database
+      // rules section 2). It is carried verbatim ONLY on rawChunks; the derived line below is synthesized.
       const derived = await synthesize({
         text: conversation.rawText,
         status: conversation.status,
@@ -133,6 +139,10 @@ export class IntercomConnector implements Connector {
         : conversation.participantHandles;
       const participantsHash = hashParticipants(handles);
 
+      // The conversation rawText is token-windowed onto rawChunks (database rules section 2, allowed
+      // durable: chunked raw provider content) via the shared windowRawText. Omitted when empty.
+      const rawChunks = windowRawText(conversation.rawText);
+
       records.push({
         connectorId: INTERCOM_CONNECTOR_ID,
         kind: "support.ticket",
@@ -143,6 +153,7 @@ export class IntercomConnector implements Connector {
         },
         occurredAt: conversation.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
