@@ -93,4 +93,14 @@ describe("toSearchToolResult", () => {
     expect(content).toHaveLength(1); // summary only
     expect(String(content[0]!["text"])).toContain("Found 0 passages");
   });
+
+  it("does not throw on a malformed ok-result (null data / non-array passages)", () => {
+    const nullData = toSearchToolResult("x", { ok: true, data: undefined as unknown });
+    expect(nullData.isError).toBeFalsy();
+    expect((nullData.structuredContent as { passages: unknown[] }).passages).toHaveLength(0);
+
+    const badPassages = toSearchToolResult("x", { ok: true, data: { passages: "nope", freshness } as unknown });
+    expect(badPassages.isError).toBeFalsy();
+    expect((badPassages.structuredContent as { passages: unknown[] }).passages).toHaveLength(0);
+  });
 });

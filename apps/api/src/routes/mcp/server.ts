@@ -17,14 +17,17 @@ import {
   searchDescription,
   type QueryDispatch,
 } from "./search-tool.js";
+import type { AppLogger } from "../../application/context.js";
 import type { McpPrincipal } from "./dev-principal.js";
 
-export const MCP_SERVER_NAME = "connectai-bank";
-export const MCP_SERVER_VERSION = "0.1.0";
+const MCP_SERVER_NAME = "connectai-bank";
+const MCP_SERVER_VERSION = "0.1.0";
 
 export interface BuildMcpServerOptions {
   /** Injectable query dispatch (defaults to the real tool-bus binding). */
   dispatch?: QueryDispatch;
+  /** Optional logger threaded into the tool handlers (a thrown dispatch is logged). */
+  logger?: AppLogger;
 }
 
 /** Construct the MCP server for one request, with tools bound to the principal. */
@@ -45,7 +48,7 @@ export function buildMcpServer(
       inputSchema: searchInputSchema,
       annotations: searchAnnotations,
     },
-    makeSearchHandler(principal, opts.dispatch),
+    makeSearchHandler(principal, opts.dispatch, opts.logger),
   );
 
   return server;

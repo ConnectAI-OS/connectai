@@ -15,10 +15,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import type { AppContext } from "../../application/context.js";
+import type { AppContext, AppLogger } from "../../application/context.js";
 import type { AppResult } from "../../application/result.js";
 import { dispatchQueryTool } from "../../application/services/query/tool-bus-binding.js";
-import { toSearchToolResult } from "./search-result.js";
+import { toSearchToolResult, searchUnavailableResult } from "./search-result.js";
 import type { McpPrincipal } from "./dev-principal.js";
 
 /** Provider source types the substrate can be filtered to (mirrors the bus). */
@@ -75,25 +75,36 @@ export type QueryDispatch = (
 /**
  * Build the `search` tool callback bound to a principal. The workspace + user are
  * taken from the principal (SR-1); the clock is server-bound (ctx.now). The
- * dispatch defaults to dispatchQueryTool and is injectable for unit tests.
+ * dispatch defaults to dispatchQueryTool and is injectable for unit tests. An
+ * optional logger surfaces a thrown dispatch server-side.
  */
 export function makeSearchHandler(
   principal: McpPrincipal,
   dispatch: QueryDispatch = dispatchQueryTool,
+  logger?: AppLogger,
 ) {
   return async function searchHandler(args: SearchArgs): Promise<CallToolResult> {
     const ctx: AppContext = {
       requestId: randomUUID(),
       actor: { userId: principal.userId, workspaceId: principal.workspaceId },
       now: new Date(),
+      ...(logger ? { logger } : {}),
     };
-    const result = await dispatch(ctx, "semantic_search", {
-      query: args.query,
-      ...(args.topK !== undefined ? { topK: args.topK } : {}),
-      ...(args.sourceTypes !== undefined ? { sourceTypes: args.sourceTypes } : {}),
-      ...(args.dateFrom !== undefined ? { dateFrom: args.dateFrom } : {}),
-      ...(args.dateTo !== undefined ? { dateTo: args.dateTo } : {}),
-    });
-    return toSearchToolResult(args.query, result);
+    try {
+      const result = await dispatch(ctx, "semantic_search", {
+        query: args.query,
+        ...(args.topK !== undefined ? { topK: args.topK } : {}),
+        ...(args.sourceTypes !== undefined ? { sourceTypes: args.sourceTypes } : {}),
+        ...(args.dateFrom !== undefined ? { dateFrom: args.dateFrom } : {}),
+        ...(args.dateTo !== undefined ? { dateTo: args.dateTo } : {}),
+      });
+      return toSearchToolResult(args.query, result);
+    } catch (err) {
+      // The tool-bus dispatch already fails closed to an AppResult, so a THROW here
+      // is unexpected. Enforce the boundary guarantee anyway: never let an internal
+      // error message reach the model/client; log it server-side and clean-decline.
+      logger?.error({ err }, "mcp search dispatch threw");
+      return searchUnavailableResult();
+    }
   };
 }

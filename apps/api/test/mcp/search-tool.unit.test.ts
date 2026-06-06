@@ -41,6 +41,20 @@ describe("makeSearchHandler", () => {
     expect(dispatch.mock.calls[0]![2]).toEqual({ query: "only query" });
   });
 
+  it("forwards the date-range args verbatim", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({
+      ok: true,
+      data: { passages: [], freshness: {} as never },
+    }));
+    const handler = makeSearchHandler(principal, dispatch);
+    await handler({ query: "q", dateFrom: "2026-01-01", dateTo: "2026-02-01" });
+    expect(dispatch.mock.calls[0]![2]).toEqual({
+      query: "q",
+      dateFrom: "2026-01-01",
+      dateTo: "2026-02-01",
+    });
+  });
+
   it("returns the mapped CallToolResult on success", async () => {
     const dispatch = async (): Promise<AppResult<unknown>> => ({
       ok: true,
@@ -72,5 +86,20 @@ describe("makeSearchHandler", () => {
     const handler = makeSearchHandler(principal, dispatch);
     const r = await handler({ query: "x" });
     expect(r.isError).toBe(true);
+  });
+
+  it("a THROWN dispatch is caught: generic clean-decline, no internal leak, logged", async () => {
+    const logger = { error: vi.fn() };
+    const dispatch = async (): Promise<AppResult<unknown>> => {
+      throw new Error("boom-internal-secret at 10.0.0.5:5432");
+    };
+    const handler = makeSearchHandler(principal, dispatch, logger);
+    const r = await handler({ query: "x" });
+    expect(r.isError).toBe(true);
+    const blob = JSON.stringify(r);
+    expect(blob).not.toContain("boom-internal-secret");
+    expect(blob).not.toContain("10.0.0.5");
+    // The error is surfaced server-side (not to the client).
+    expect(logger.error).toHaveBeenCalledTimes(1);
   });
 });

@@ -180,6 +180,7 @@ afterAll(async () => {
   try { sh(`docker stop ${CONTAINER_NAME}`); } catch { /* ignore */ }
   delete process.env["MCP_DEV_TOKEN"];
   delete process.env["MCP_DEV_WORKSPACE_ID"];
+  delete process.env["WEB_ORIGIN"];
 });
 
 describe("M1 MCP route (integration)", () => {

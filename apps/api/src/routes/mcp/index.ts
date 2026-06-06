@@ -17,9 +17,11 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { runWithWorkspace, type PrismaClient } from "@connectai/database";
+import { extractBearerToken } from "../../middleware/auth.js";
 import { resolveDevPrincipal } from "./dev-principal.js";
 import { buildMcpServer } from "./server.js";
 import { isMcpOriginAllowed } from "./origin.js";
+import { rpcError, writeRawRpcError } from "./rpc.js";
 import type { QueryDispatch } from "./search-tool.js";
 
 export interface RegisterMcpRoutesOptions {
@@ -32,27 +34,17 @@ export interface RegisterMcpRoutesOptions {
   dispatch?: QueryDispatch;
 }
 
-const BEARER_PREFIX = "Bearer ";
 const MCP_PATH = "/mcp";
 
-function extractBearer(authorization: string | undefined): string | undefined {
-  if (!authorization || !authorization.startsWith(BEARER_PREFIX)) return undefined;
-  const token = authorization.slice(BEARER_PREFIX.length).trim();
-  return token || undefined;
-}
-
-function sendUnauthorized(reply: FastifyReply, hadBearer: boolean): void {
+function sendMcpUnauthorized(reply: FastifyReply, hadBearer: boolean): void {
+  // The RS-unauthorized challenge (the JSON-RPC error shape, not the app envelope).
   const challenge = hadBearer
     ? 'Bearer realm="mcp", error="invalid_token"'
     : 'Bearer realm="mcp"';
   void reply
     .code(401)
     .header("WWW-Authenticate", challenge)
-    .send({
-      jsonrpc: "2.0",
-      error: { code: -32001, message: "Unauthorized" },
-      id: null,
-    });
+    .send(rpcError(-32001, "Unauthorized"));
 }
 
 async function handleMcpPost(
@@ -64,19 +56,17 @@ async function handleMcpPost(
   // 1. DNS-rebinding guard: a present-but-disallowed Origin is rejected (a native
   // client sends none, which is allowed).
   if (!isMcpOriginAllowed(request.headers.origin)) {
-    void reply.code(403).send({
-      jsonrpc: "2.0",
-      error: { code: -32003, message: "Forbidden origin" },
-      id: null,
-    });
+    void reply.code(403).send(rpcError(-32003, "Forbidden origin"));
     return;
   }
 
-  // 2. Auth (M1: the dev bearer). On failure, the RS-unauthorized challenge.
-  const bearer = extractBearer(request.headers.authorization);
+  // 2. Auth (M1: the dev bearer). On failure, the RS-unauthorized challenge. The
+  // Bearer extractor is shared with the Firebase auth hook so the parsing rule has
+  // one definition (extractBearerToken returns null; we normalize to undefined).
+  const bearer = extractBearerToken(request.headers.authorization) ?? undefined;
   const principal = await resolveDevPrincipal(prisma, bearer);
   if (!principal) {
-    sendUnauthorized(reply, Boolean(bearer));
+    sendMcpUnauthorized(reply, Boolean(bearer));
     return;
   }
 
@@ -86,13 +76,18 @@ async function handleMcpPost(
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  const server = buildMcpServer(principal, { dispatch });
+  const server = buildMcpServer(principal, { dispatch, logger: request.log });
 
+  // Close the per-request server + transport exactly once, when the request
+  // settles. Run in `finally` (not on reply.raw "close") so cleanup never fires
+  // mid-dispatch on an early client disconnect, and never double-closes.
+  let cleanedUp = false;
   const cleanup = (): void => {
+    if (cleanedUp) return;
+    cleanedUp = true;
     void transport.close();
     void server.close();
   };
-  reply.raw.on("close", cleanup);
 
   // Hand the raw Node req/res to the transport. Fastify already parsed the JSON
   // body, so pass it as the pre-parsed body (the transport must not re-read the
@@ -105,18 +100,9 @@ async function handleMcpPost(
     );
   } catch (err) {
     request.log.error({ err }, "mcp request handling failed");
-    if (!reply.raw.headersSent) {
-      reply.raw.writeHead(500, { "content-type": "application/json" });
-      reply.raw.end(
-        JSON.stringify({
-          jsonrpc: "2.0",
-          error: { code: -32603, message: "Internal error" },
-          id: null,
-        }),
-      );
-    } else {
-      reply.raw.end();
-    }
+    writeRawRpcError(reply.raw, 500, -32603, "Internal error");
+  } finally {
+    cleanup();
   }
 }
 
@@ -137,10 +123,6 @@ export function registerMcpRoutes(
     void reply
       .code(405)
       .header("Allow", "POST")
-      .send({
-        jsonrpc: "2.0",
-        error: { code: -32000, message: "Method Not Allowed" },
-        id: null,
-      });
+      .send(rpcError(-32000, "Method Not Allowed"));
   });
 }

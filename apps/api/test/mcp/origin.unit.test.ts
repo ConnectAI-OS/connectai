@@ -1,16 +1,15 @@
 // isMcpOriginAllowed: the MCP endpoint's DNS-rebinding Origin guard.
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isMcpOriginAllowed } from "../../src/routes/mcp/origin.js";
 
 beforeEach(() => {
-  process.env["NODE_ENV"] = "test";
-  process.env["WEB_ORIGIN"] = "https://app.connai.dev,https://www.connai.dev";
+  vi.stubEnv("NODE_ENV", "test");
+  vi.stubEnv("WEB_ORIGIN", "https://app.connai.dev,https://www.connai.dev");
 });
 
 afterEach(() => {
-  delete process.env["WEB_ORIGIN"];
-  process.env["NODE_ENV"] = "test";
+  vi.unstubAllEnvs();
 });
 
 describe("isMcpOriginAllowed", () => {
@@ -34,7 +33,7 @@ describe("isMcpOriginAllowed", () => {
   });
 
   it("rejects loopback origins in production (default-deny)", () => {
-    process.env["NODE_ENV"] = "production";
+    vi.stubEnv("NODE_ENV", "production");
     expect(isMcpOriginAllowed("http://localhost:6274")).toBe(false);
     expect(isMcpOriginAllowed("http://127.0.0.1:5173")).toBe(false);
   });

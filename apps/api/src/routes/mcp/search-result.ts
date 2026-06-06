@@ -38,12 +38,30 @@ interface SearchPassage {
 }
 
 /** The semantic_search tool-body success payload. */
-export interface SemanticSearchData {
+interface SemanticSearchData {
   passages: SearchPassage[];
   freshness: Freshness;
 }
 
 const MAX_DESCRIPTION = 140;
+
+/**
+ * The generic in-band tool error: no internal message / code / details cross the
+ * boundary (mirrors router.ts's clean-decline posture). Shared by the dispatch-err
+ * branch here and the dispatch-throw catch in the search handler, so the
+ * "no internal error leaks" guarantee is enforced at one place.
+ */
+export function searchUnavailableResult(): CallToolResult {
+  return {
+    content: [
+      {
+        type: "text",
+        text: "Search is temporarily unavailable for this workspace. Please try again.",
+      },
+    ],
+    isError: true,
+  };
+}
 
 function asBreadcrumb(value: unknown): Breadcrumb {
   if (typeof value !== "object" || value === null) return {};
@@ -83,18 +101,12 @@ export function toSearchToolResult(
 ): CallToolResult {
   if (!result.ok) {
     // In-band tool error: no internal message/details cross the boundary.
-    return {
-      content: [
-        {
-          type: "text",
-          text: "Search is temporarily unavailable for this workspace. Please try again.",
-        },
-      ],
-      isError: true,
-    };
+    return searchUnavailableResult();
   }
 
-  const data = result.data as SemanticSearchData;
+  // Guard the cast: the only caller (semantic_search) always returns a populated
+  // object, but defaulting to {} keeps the mapper total over AppResult<unknown>.
+  const data = (result.data ?? {}) as Partial<SemanticSearchData>;
   const passages = Array.isArray(data.passages) ? data.passages : [];
 
   const summary = {
@@ -133,7 +145,7 @@ export function toSearchToolResult(
         occurredAt: toIso(p.occurredAt),
         breadcrumb: asBreadcrumb(p.citation),
       })),
-      freshness: data.freshness,
+      freshness: data.freshness ?? null,
     },
   };
 }
