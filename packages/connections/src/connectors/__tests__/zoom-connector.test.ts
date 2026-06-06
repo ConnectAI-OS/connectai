@@ -133,6 +133,63 @@ describe("ZoomConnector governed-raw rawChunks", () => {
       }),
     ).toHaveLength(0);
   });
+
+  it("omits the rawChunks key entirely when the transcript is empty", async () => {
+    const emptyClient: ZoomClient = {
+      async listTranscripts() {
+        return ok({
+          items: [
+            {
+              externalId: "meeting-empty",
+              occurredAt: new Date("2026-05-04T18:30:00.000Z"),
+              rawText: "   \n  ",
+              participantHandles: [],
+              permalink: "https://zoom.us/rec/share/empty",
+            },
+          ],
+        });
+      },
+      async ping() {
+        return ok("zoom-token-valid");
+      },
+    };
+    const connector = new ZoomConnector({ client: emptyClient, synthesize });
+    const result = await connector.read({
+      kind: "meeting.transcript",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0];
+    expect(record).toBeDefined();
+    if (!record) return;
+    // No durable raw to carry, so the rawChunks key is absent (not an empty array).
+    expect("rawChunks" in record).toBe(false);
+  });
+});
+
+describe("ZoomConnector governed-raw negative control", () => {
+  it("the rawChunks assertion would fail if raw were emitted on a NON-rawChunks field", () => {
+    // Trip-wire: prove the leak detector is real, not tautological. A record that (incorrectly) places
+    // the raw transcript on `derived` must be caught by the privacy lint as a VERBATIM_LEAK.
+    const leaky = {
+      connectorId: "zoom",
+      kind: "meeting.transcript",
+      derived: `summary including the raw line: ${RAW_TRANSCRIPT}`,
+      breadcrumb: {
+        provider: "ZOOM",
+        externalId: "meeting-uuid-1",
+      },
+      occurredAt: null,
+    } as const;
+    const violations = lintLakeRecords([leaky], {
+      knownForbiddenStrings: [RAW_TRANSCRIPT],
+    });
+    expect(violations.length).toBeGreaterThanOrEqual(1);
+    expect(violations.some((v) => v.rule === "VERBATIM_LEAK")).toBe(true);
+  });
 });
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -143,7 +200,7 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 describe("createZoomTransport", () => {
-  it("lists recordings, downloads VTT transcripts, and returns raw text transiently", async () => {
+  it("lists recordings, downloads VTT transcripts, and returns raw transcript text for windowing", async () => {
     const requests: string[] = [];
     const fetcher = (async (url: string, init?: RequestInit) => {
       requests.push(url);

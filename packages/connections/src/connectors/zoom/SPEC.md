@@ -1,10 +1,12 @@
 # Connector Spec: Zoom
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
-with derived `LakeRecord[]`, never raw transcript text. `read()` honors `query.window` and returns an
-advanced `nextCursor` watermark. The dotted read kind maps to `EpisodeKind.MEETING_TRANSCRIPT` at the
-persistence boundary.
+Conforms to `@connectai/connectors-core`. `read()` returns a `ReadResult` with `LakeRecord[]`: each
+record carries a synthesized `derived` line plus the durable raw transcript substrate on `rawChunks`
+(GOVERNED-RAW, database rules section 2, allowed durable: chunked raw provider content). Raw transcript
+text never appears in any NON-`rawChunks` field. `read()` honors `query.window` and returns an advanced
+`nextCursor` watermark. The dotted read kind maps to `EpisodeKind.MEETING_TRANSCRIPT` at the persistence
+boundary.
 
 ## 1. Identity
 - connectorId: `zoom`
@@ -61,21 +63,30 @@ persistence boundary.
 - kind: `meeting.transcript`
 - externalId RULE: the Zoom meeting instance UUID, or the meeting id when UUID is absent.
 - occurredAt: Zoom transcript created time when present, otherwise meeting start time.
-- participantsHash basis: transient VTT speaker labels plus host id. No labels, names, or emails are
-  durable.
+- participantsHash basis: VTT speaker labels plus host id, collapsed into one opaque digest. Those
+  labels/names/emails do not appear in any NON-`rawChunks` field (they live verbatim only on the durable
+  raw transcript carried by `rawChunks`).
 - breadcrumb: `{ provider: "ZOOM", externalId, permalink }`, where permalink is a sanitized Zoom
   `share_url` or recording play URL when available. Query strings and fragments are dropped before
-  persistence so passcodes or access parameters do not become durable.
+  persistence so passcodes or access parameters never become durable.
+- rawChunks: the cleaned, token-windowed raw transcript (meeting topic + diarized VTT turns) emitted via
+  the shared `windowRawText`. This is the durable recall substrate; it is the ONLY field carrying raw.
 - derived text: synthesized meeting decisions, action items, customer context, and follow-ups. It must
   not echo transcript text, meeting topic, names, emails, or snippets.
 
-## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+## 6. Privacy mapping (GOVERNED-RAW) -- BINDING
 - Derived durably (in `derived`): non-verbatim decisions, action items, sales call context, objections,
   commitments, and follow-up state.
-- Dropped after synthesis (raw zone only): transcript VTT text, meeting topics, host ids, speaker
-  labels, display names, emails, recording file ids, passcodes, snippets, and Zoom OAuth tokens.
-- Confirm: the emitted LakeRecord passes the privacy lint, including known forbidden raw strings and a
-  negative privacy case.
+- Durable raw (on `rawChunks` only): the cleaned, token-windowed transcript VTT text and meeting topic.
+  This is the governed retrieval substrate (database rules section 2): encrypted at rest, workspace-RLS
+  isolated, never trained on, retention-controlled, one-tap purgeable. Speaker labels / display names /
+  emails appearing inside the transcript are carried here too (as part of the raw body), never copied
+  into a NON-`rawChunks` field.
+- Never durable anywhere: the Zoom OAuth access/refresh token, the secret-bearing `download_url`, and
+  recording-share passcodes (stripped from the permalink). These are used in-transport only.
+- Confirm: the emitted LakeRecord passes the privacy lint (which exempts the `rawChunks` subtree),
+  including known forbidden raw strings and a negative privacy case, plus a rawChunks reconstruction
+  assertion and an empty-transcript omission case.
 
 ## 7. Sync / backfill
 - incremental delta: `window.sinceCursor` is treated as an opaque Zoom cursor. The cursor contains a
