@@ -291,6 +291,12 @@ export function isPersistableStatement(statement: string): boolean {
 export interface ChunkWithEmbedding extends ChunkToPersist {
   readonly breadcrumb: LakeRecord["breadcrumb"];
   /**
+   * PARENT RETRIEVAL (S7): 0-based order of this chunk within its parent Episode's reconstructed
+   * raw (from the shared windower's RawChunkRef.seq on the raw path, or the chunk-loop ordinal on
+   * the legacy derived path). Persisted to Chunk.seq so recall can reassemble the parent in order.
+   */
+  readonly seq: number;
+  /**
    * GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider
    * content). The raw chunk text persisted to Chunk.rawText (the retrieval
    * substrate). Optional + additive: a derived-only ingest (a connector that has
@@ -482,6 +488,8 @@ export async function ingestGmailBrain(args: {
               derivedText: record.derived,
               rawText: rawChunk.rawText,
               tokenCount: rawChunk.tokenCount,
+              // PARENT RETRIEVAL (S7): the windower's authoritative 0-based order within the episode.
+              seq: rawChunk.seq,
               breadcrumb: record.breadcrumb,
               vector,
               embeddingModel: embedded.data.model,
@@ -513,6 +521,8 @@ export async function ingestGmailBrain(args: {
             }
             await args.sinks.persistChunk({
               ...chunk,
+              // PARENT RETRIEVAL (S7): the derived-chunk loop ordinal is the in-episode order here.
+              seq: ordinal,
               breadcrumb: record.breadcrumb,
               vector,
               embeddingModel: embedded.data.model,

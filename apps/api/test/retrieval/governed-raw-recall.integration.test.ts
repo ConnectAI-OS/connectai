@@ -21,6 +21,8 @@ import {
   type QueryEmbedder,
 } from "../../src/application/services/retrieval/hybrid-search.js";
 import { recall } from "../../src/application/services/retrieval/recall.js";
+import { expandPassagesToParent } from "../../src/application/services/retrieval/parent-expand.js";
+import type { RetrievedPassage } from "../../src/application/services/retrieval/hybrid-search.js";
 import {
   spreadingActivation,
   __reachableEpisodesForTest,
@@ -120,12 +122,15 @@ async function seedRawChunk(
   rawText: string,
   theme: Theme,
   jitter: number,
-  opts?: { accessCount?: number; lastAccessedAt?: Date },
+  opts?: { accessCount?: number; lastAccessedAt?: Date; seq?: number },
 ): Promise<string> {
   const chunk = await prisma.chunk.create({
     data: {
       workspaceId: ws.workspaceId,
       episodeId,
+      // S7 parent-retrieval order (0-based within the episode). Defaults to 0 where a test does
+      // not care about order; set explicitly when asserting reassembly.
+      seq: opts?.seq ?? 0,
       rawText,
       derivedText: rawText,
       breadcrumb: breadcrumb(externalId),
@@ -416,6 +421,103 @@ describe("S3 spreading activation", () => {
     // The neighbor still arrives via the graph (the fix excludes the SEED, not real
     // neighbors), proving the exclusion did not over-prune.
     expect(passages.some((p) => p.episodeId === neighborEp)).toBe(true);
+  });
+});
+
+describe("S8 parent retrieval", () => {
+  it("expandPassagesToParent pulls a far sibling's answer into the passage via the real distance query, preserving the anchor", async () => {
+    // The cramps bug, in miniature: the matched (anchor) chunk at seq 5 does NOT contain the answer; a
+    // sibling at seq 0 does. expandPassagesToParent must reassemble the parent so the answer token is in
+    // the passage text WHILE keeping the matched chunkId as the citation anchor. Tested DIRECTLY (not
+    // through hybrid) so it is deterministic: the anchor is the passage we hand in, not a dense-tie pick.
+    const ws = await seedWs("parent-expand");
+    const ep = await seedEpisode(ws, "pe-ep", new Date("2026-05-12T00:00:00Z"));
+    const anchorId = await seedRawChunk(
+      ws, ep, "pe-ep", "General shipping status overview for the order.", "shipping", 1, { seq: 5 },
+    );
+    await seedRawChunk(
+      ws, ep, "pe-ep", "The tracking number is ZZ-999 for your shipment.", "shipping", 3, { seq: 0 },
+    );
+
+    const queryVector = await seedEmbedder(ws.workspaceId, "shipping status logistics");
+    const anchorPassage: RetrievedPassage = {
+      chunkId: anchorId,
+      text: "General shipping status overview for the order.",
+      score: 1,
+      sim: 0.9,
+      sourceType: "GMAIL",
+      occurredAt: new Date("2026-05-12T00:00:00Z"),
+      citation: breadcrumb("pe-ep"),
+      episodeId: ep,
+    };
+    const [expanded] = await runWithWorkspace(ws.workspaceId, () =>
+      expandPassagesToParent(prisma, ws.workspaceId, [anchorPassage], queryVector),
+    );
+    // Anchor preserved: only the text grows; chunkId / episodeId / citation are unchanged.
+    expect(expanded!.chunkId).toBe(anchorId);
+    expect(expanded!.episodeId).toBe(ep);
+    expect(expanded!.citation).toEqual(breadcrumb("pe-ep"));
+    // The far sibling's answer token is now in the reassembled parent text, in seq order.
+    expect(expanded!.text).toContain("ZZ-999");
+    expect(expanded!.text).toContain("General shipping status");
+    expect(expanded!.text.indexOf("ZZ-999")).toBeLessThan(expanded!.text.indexOf("General shipping"));
+  });
+
+  it("recall() wires parent expansion: the matched episode's passage grows to include a far sibling", async () => {
+    // Deterministic anchor: the answer sibling is on a DIFFERENT theme so the shipping query
+    // unambiguously matches the shipping chunk as the direct hit (no dense tie), while expansion (which
+    // fetches by episode, not similarity) still pulls the sibling in.
+    const ws = await seedWs("parent-expand-recall");
+    const ep = await seedEpisode(ws, "per-ep", new Date("2026-05-12T00:00:00Z"));
+    const anchorId = await seedRawChunk(
+      ws, ep, "per-ep", "Shipping logistics status for the main order.", "shipping", 1, { seq: 4 },
+    );
+    await seedRawChunk(
+      ws, ep, "per-ep", "Separately, the tracking code QX-777 was issued.", "billing", 2, { seq: 0 },
+    );
+    const now = new Date("2026-06-05T12:00:00Z");
+    const expanded = await runWithWorkspace(ws.workspaceId, () =>
+      recall(ws.workspaceId, { query: "shipping logistics status", topK: 8 }, prisma, seedEmbedder, { disableWriteBack: true }, now),
+    );
+    const passage = expanded.find((p) => p.episodeId === ep);
+    expect(passage).toBeDefined();
+    expect(passage!.chunkId).toBe(anchorId);
+    expect(passage!.text).toContain("QX-777");
+
+    // Control: with expansion OFF the passage is the anchor chunk only.
+    const plain = await runWithWorkspace(ws.workspaceId, () =>
+      recall(ws.workspaceId, { query: "shipping logistics status", topK: 8 }, prisma, seedEmbedder, { disableWriteBack: true, disableParentExpand: true }, now),
+    );
+    expect(plain.find((p) => p.episodeId === ep)!.text).not.toContain("QX-777");
+  });
+
+  it("caps the combined result at topK so spreading-activation supplements never flood (drops a real supplement)", async () => {
+    const ws = await seedWs("topk-cap");
+    // topK direct shipping hits (each its own episode) so `direct` fills the budget.
+    const TOPK = 8;
+    const directEps: string[] = [];
+    for (let i = 0; i < TOPK; i++) {
+      const ep = await seedEpisode(ws, `tc-direct-${i}`, new Date(2026, 4, 10, 0, i, 0));
+      await seedRawChunk(ws, ep, `tc-direct-${i}`, `Shipping delays note number ${i}.`, "shipping", 60 + i);
+      directEps.push(ep);
+    }
+    // A neighbor linked (shared participant) to one direct hit, on an unrelated theme, so it would be
+    // pulled in ONLY as a spreading-activation supplement.
+    const neighborEp = await seedEpisode(ws, "tc-neighbor", new Date("2026-05-08T00:00:00Z"));
+    await seedRawChunk(ws, neighborEp, "tc-neighbor", "An unrelated note about the office coffee rota.", "unrelated", 80);
+    await prisma.episodeParticipant.createMany({
+      data: [
+        { workspaceId: ws.workspaceId, episodeId: directEps[0]!, participantHandle: "h-tc", personKey: "person:tc", role: "ORIGINATOR", provider: "GMAIL", occurredAt: new Date("2026-05-10T00:00:00Z") },
+        { workspaceId: ws.workspaceId, episodeId: neighborEp, participantHandle: "h-tc", personKey: "person:tc", role: "RECIPIENT", provider: "GMAIL", occurredAt: new Date("2026-05-08T00:00:00Z") },
+      ],
+    });
+
+    const passages = await runWithWorkspace(ws.workspaceId, () =>
+      recall(ws.workspaceId, { query: "shipping delays logistics", topK: TOPK }, prisma, seedEmbedder, { disableWriteBack: true }, new Date("2026-06-05T12:00:00Z")),
+    );
+    // The combined result is capped at topK: the supplement is sliced off even though it linked in.
+    expect(passages.length).toBe(TOPK);
+    expect(passages.some((p) => p.episodeId === neighborEp)).toBe(false);
   });
 });
 

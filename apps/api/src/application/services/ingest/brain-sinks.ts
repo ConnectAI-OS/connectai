@@ -239,6 +239,10 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         data: {
           workspaceId,
           episodeId: chunk.episodeId,
+          // PARENT RETRIEVAL (S7): the 0-based in-episode order, so recall can reassemble the parent
+          // episode in document order (search small, answer big) instead of losing the answer span to
+          // per-episode dedupe. Stamped from the shared windower on the raw path.
+          seq: chunk.seq,
           derivedText: chunk.derivedText,
           // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content).
           // The durable raw retrieval substrate. Null on the legacy derived-only path; set when the

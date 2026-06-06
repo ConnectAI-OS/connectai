@@ -596,6 +596,11 @@ model Chunk {
   id             String    @id @default(cuid())
   workspaceId    String
   episodeId      String
+  // 0-based order of this chunk within its parent Episode's reconstructed raw, stamped from the
+  // shared windower (RawChunkRef.seq). PARENT RETRIEVAL (S7/S8): recall expands a matched chunk to
+  // its parent episode reassembled in seq order, so the answer span is never lost to per-episode
+  // dedupe. Default 0 keeps raw-SQL fixtures valid; the ingest path always sets the real value.
+  seq            Int       @default(0)
   derivedText    String
   rawText        String?
   breadcrumb     Json
@@ -612,6 +617,8 @@ model Chunk {
 
   @@index([workspaceId])
   @@index([episodeId])
+  // Ordered parent reassembly: fetch an episode's chunks by seq for parent-retrieval expansion.
+  @@index([episodeId, seq])
 }
 
 // ---------------------------------------------------------------------------
