@@ -756,3 +756,218 @@ export async function exchangeIntercomCode({
     scopes: [...config.scopes],
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// QuickBooks Online OAuth token exchange and refresh. Intuit returns the realmId on the callback URL,
+// not in the token body. Access tokens are short-lived and refresh tokens can rotate, so the live
+// factory writes a returned replacement refresh token back to the vault.
+// ---------------------------------------------------------------------------
+
+const QuickBooksOnlineTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    x_refresh_token_expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type QuickBooksOnlineTokenExchangeResult = {
+  accessToken: string;
+  refreshToken: string;
+  realmId: string;
+  expiresAt: string;
+  xRefreshTokenExpiresAt?: string;
+  scopes: string[];
+};
+
+export type QuickBooksOnlineAccessTokenRefresh = {
+  accessToken: string;
+  expiresAt: string;
+  refreshToken?: string;
+  xRefreshTokenExpiresAt?: string;
+};
+
+function quickBooksOnlineBasicAuth(): AppResult<string> {
+  const config = getOAuthConfig("quickbooks-online");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for quickbooks-online",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "INTUIT_CLIENT_ID / INTUIT_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+  return ok(Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64"));
+}
+
+function quickBooksOnlineTokenUrl(): AppResult<string> {
+  const config = getOAuthConfig("quickbooks-online");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for quickbooks-online",
+      statusHint: 500,
+    });
+  }
+  return ok(getOAuthEnv(config).tokenUrl);
+}
+
+function expiresAt(seconds: number | undefined): string {
+  return new Date(Date.now() + (seconds ?? 3600) * 1_000).toISOString();
+}
+
+function scopesFrom(scope: string | undefined): string[] {
+  return scope && scope.length > 0
+    ? scope.split(/\s+/).filter(Boolean)
+    : ["com.intuit.quickbooks.accounting"];
+}
+
+export async function exchangeQuickBooksOnlineCode({
+  code,
+  redirectUri,
+  realmId,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  realmId?: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<QuickBooksOnlineTokenExchangeResult>> {
+  if (!realmId) {
+    return err({
+      code: "QUICKBOOKS_REALM_ID_MISSING",
+      message: "QuickBooks Online callback did not include a realmId.",
+      statusHint: 400,
+    });
+  }
+  const basic = quickBooksOnlineBasicAuth();
+  if (!basic.ok) return basic;
+  const tokenUrl = quickBooksOnlineTokenUrl();
+  if (!tokenUrl.ok) return tokenUrl;
+
+  let response: Response;
+  try {
+    response = await fetcher(tokenUrl.data, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic.data}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_TOKEN_EXCHANGE_FAILED",
+      message: cause instanceof Error ? cause.message : "token exchange fetch failed",
+      statusHint: 502,
+    });
+  }
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_TOKEN_EXCHANGE_FAILED",
+      message: `QuickBooks Online token endpoint returned HTTP ${response.status}`,
+      statusHint: 502,
+    });
+  }
+  let parsed: z.infer<typeof QuickBooksOnlineTokenResponseSchema>;
+  try {
+    parsed = QuickBooksOnlineTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_TOKEN_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed token response",
+      statusHint: 502,
+    });
+  }
+  if (!parsed.refresh_token) {
+    return err({
+      code: "OAUTH_REFRESH_TOKEN_MISSING",
+      message: "QuickBooks Online did not return a refresh_token.",
+      statusHint: 502,
+    });
+  }
+  return ok({
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+    realmId,
+    expiresAt: expiresAt(parsed.expires_in),
+    ...(parsed.x_refresh_token_expires_in
+      ? { xRefreshTokenExpiresAt: expiresAt(parsed.x_refresh_token_expires_in) }
+      : {}),
+    scopes: scopesFrom(parsed.scope),
+  });
+}
+
+export async function refreshQuickBooksOnlineAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<QuickBooksOnlineAccessTokenRefresh>> {
+  const basic = quickBooksOnlineBasicAuth();
+  if (!basic.ok) return basic;
+  const tokenUrl = quickBooksOnlineTokenUrl();
+  if (!tokenUrl.ok) return tokenUrl;
+
+  let response: Response;
+  try {
+    response = await fetcher(tokenUrl.data, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic.data}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `QuickBooks Online token endpoint returned HTTP ${response.status}`,
+      statusHint: 502,
+    });
+  }
+  let parsed: z.infer<typeof QuickBooksOnlineTokenResponseSchema>;
+  try {
+    parsed = QuickBooksOnlineTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed refresh response",
+      statusHint: 502,
+    });
+  }
+  return ok({
+    accessToken: parsed.access_token,
+    expiresAt: expiresAt(parsed.expires_in),
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    ...(parsed.x_refresh_token_expires_in
+      ? { xRefreshTokenExpiresAt: expiresAt(parsed.x_refresh_token_expires_in) }
+      : {}),
+  });
+}

@@ -23,7 +23,8 @@ echo "=== files still containing markers (HAND-RESOLVE) ==="
 HAND=0
 for f in "${CONFLICTS[@]}"; do
   [[ "$f" =~ $GEN_RE ]] && continue
-  m=$(grep -c '^<<<<<<<\|^=======\|^>>>>>>>' "$f" 2>/dev/null || echo 0)
-  if [ "$m" != "0" ]; then echo "  $f ($((m/3)) conflict-ish blocks)"; HAND=1; fi
+  m=$(grep -c '^<<<<<<<' "$f" 2>/dev/null)
+  [ -z "$m" ] && m=0
+  if [ "$m" -ne 0 ]; then echo "  $f ($m conflict block(s))"; HAND=1; fi
 done
 [ "$HAND" = "0" ] && echo "  (none)"

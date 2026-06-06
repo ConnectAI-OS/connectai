@@ -175,6 +175,8 @@ enum ExternalProvider {
   GITHUB
   // Intercom (connector-platform): an OAuth API connector for support and sales conversations.
   INTERCOM
+  // QuickBooks Online (connector-platform): an OAuth API connector over the Accounting API.
+  QUICKBOOKS_ONLINE
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -190,6 +192,7 @@ enum ProviderAccountKind {
   CALENDLY_USER
   LINEAR_WORKSPACE
   GITHUB_INSTALLATION
+  QUICKBOOKS_ONLINE_COMPANY
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -218,6 +221,8 @@ enum CredentialType {
   GITHUB_APP
   // Intercom OAuth bearer token (connector-platform). Vault payload: `{ provider, accessToken, scopes }`.
   INTERCOM_OAUTH
+  // QuickBooks Online OAuth refresh token. Vault payload: `{ provider, refreshToken, realmId, scopes }`.
+  QUICKBOOKS_ONLINE_OAUTH
 }
 
 // ---------------------------------------------------------------------------

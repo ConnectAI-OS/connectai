@@ -21,6 +21,7 @@ import { buildCalendlyConnector } from "./calendly/server.js";
 import { buildLinearConnector } from "./linear/server.js";
 import { buildGitHubConnector } from "./github/server.js";
 import { buildIntercomConnector } from "./intercom/server.js";
+import { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -171,6 +172,15 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "intercom", readKind: "support.ticket", connector: built.data.intercom });
+    }
+    case "QUICKBOOKS_ONLINE": {
+      const built = await buildQuickBooksOnlineConnector(base);
+      if (!built.ok) return built;
+      return ok({
+        connectorId: "quickbooks-online",
+        readKind: "payment",
+        connector: built.data.quickbooksOnline,
+      });
     }
     default:
       return err({

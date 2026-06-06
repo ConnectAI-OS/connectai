@@ -146,10 +146,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // QuickBooks Online (connector-platform): read-only accounting payments and transactions.
+  const quickbooksOnline = await prisma.connectorType.upsert({
+    where: { key: 'quickbooks_online' },
+    update: { displayName: 'QuickBooks Online', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'quickbooks_online',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['payment'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'QuickBooks Online',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key],
   })
 }
 

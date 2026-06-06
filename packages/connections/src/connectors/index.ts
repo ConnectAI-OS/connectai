@@ -135,6 +135,24 @@ export type { IntercomTransportOptions } from "./intercom/transport.js";
 export { buildIntercomConnector } from "./intercom/server.js";
 export type { BuildIntercomConnectorResult } from "./intercom/server.js";
 
+export {
+  QuickBooksOnlineConnector,
+  QUICKBOOKS_ONLINE_ACCOUNTING_SCOPES,
+} from "./quickbooks-online-connector.js";
+export type {
+  QuickBooksOnlineConnectorDeps,
+  QuickBooksOnlineClient,
+  QuickBooksOnlineTransaction,
+  QuickBooksOnlineTransactionType,
+  QuickBooksOnlineSynthesize,
+} from "./quickbooks-online-connector.js";
+
+export { createQuickBooksOnlineTransport } from "./quickbooks-online/transport.js";
+export type { QuickBooksOnlineTransportOptions } from "./quickbooks-online/transport.js";
+
+export { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
+export type { BuildQuickBooksOnlineConnectorResult } from "./quickbooks-online/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

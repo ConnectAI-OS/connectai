@@ -273,7 +273,8 @@
                     "CALENDLY",
                     "LINEAR",
                     "GITHUB",
-                    "INTERCOM"
+                    "INTERCOM",
+                    "QUICKBOOKS_ONLINE"
                   ]
                 },
                 "status": {
@@ -385,7 +386,8 @@
               "CALENDLY",
               "LINEAR",
               "GITHUB",
-              "INTERCOM"
+              "INTERCOM",
+              "QUICKBOOKS_ONLINE"
             ]
           },
           "status": {
@@ -1612,7 +1614,8 @@
                 "CALENDLY",
                 "LINEAR",
                 "GITHUB",
-                "INTERCOM"
+                "INTERCOM",
+                "QUICKBOOKS_ONLINE"
               ]
             },
             "required": true,

@@ -158,7 +158,15 @@ async function resolveGmailProviderAccount(
 // intentionally NOT here: they keep the existing Google path below unchanged. The provider -> wired-connector
 // dispatch itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
 // brain-key -> provider lookup.
-type ConnectorPlatformProvider = "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM";
+type ConnectorPlatformProvider =
+  | "GRANOLA"
+  | "SLACK"
+  | "NOTION"
+  | "CALENDLY"
+  | "LINEAR"
+  | "GITHUB"
+  | "INTERCOM"
+  | "QUICKBOOKS_ONLINE";
 
 const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
   granola: "GRANOLA",
@@ -168,6 +176,7 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> =
   linear: "LINEAR",
   github: "GITHUB",
   intercom: "INTERCOM",
+  quickbooks_online: "QUICKBOOKS_ONLINE",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is

@@ -45,6 +45,7 @@ export type FixtureTheme =
   | "vendor_contract"
   | "lead_followup"
   | "support_ticket"
+  | "cashflow_signal"
   | "unrelated";
 
 const THEME_INDEX: Record<FixtureTheme, number> = {
@@ -55,10 +56,9 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   github_issue_signal: 4,
   vendor_contract: 5,
   lead_followup: 6,
-  vendor_contract: 4,
-  lead_followup: 5,
-  support_ticket: 6,
-  unrelated: 7,
+  support_ticket: 7,
+  cashflow_signal: 8,
+  unrelated: 9,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -97,6 +97,9 @@ export function embedFixtureQuery(query: string): number[] {
   }
   if (/support|ticket|billing|export|date.?filter|intercom/.test(q)) {
     return fixtureThemeVector("support_ticket");
+  }
+  if (/quickbooks|invoice|bill|payment|cash|cashflow|cash flow|accounts receivable|accounts payable|\bar\b|\bap\b|runway/.test(q)) {
+    return fixtureThemeVector("cashflow_signal");
   }
   return fixtureThemeVector("unrelated");
 }
@@ -141,12 +144,17 @@ export interface FixtureWorkspace {
 
 export interface FixtureBrain {
   acme: FixtureWorkspace & {
+    quickBooksConnectionId: string;
     // Hybrid (shipping) chunk + the cross-source offsite chunks (gmail + calendar).
     shippingChunkId: string;
     offsiteGmailChunkId: string;
     offsiteCalendarChunkId: string;
     offsiteGitHubChunkId: string;
     intercomTicketChunkId: string;
+    // QuickBooks Online mock accounting records for local query proof.
+    quickBooksInvoiceChunkId: string;
+    quickBooksBillChunkId: string;
+    quickBooksCashFactId: string;
     // Bi-temporal deal chain.
     dealEntityId: string;
     dealClosedFactId: string;
@@ -239,6 +247,7 @@ async function seedEpisode(
   workspaceId: string,
   connectionId: string,
   provider: FixtureProvider,
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "QUICKBOOKS_ONLINE",
   externalId: string,
   occurredAt: Date,
 ): Promise<string> {
@@ -247,6 +256,8 @@ async function seedEpisode(
       ? "CALENDAR_EVENT"
       : provider === "GITHUB"
         ? "ISSUE_TRACKER_ITEM"
+      : provider === "QUICKBOOKS_ONLINE"
+        ? "PAYMENT"
         : "EMAIL_THREAD";
   const ep = await client.episode.create({
     data: {
@@ -279,17 +290,22 @@ async function seedChunk(
   episodeId: string,
   provider: "GMAIL" | "GOOGLE_CALENDAR" | "GITHUB",
   provider: FixtureProvider,
+  provider: "GMAIL" | "GOOGLE_CALENDAR" | "QUICKBOOKS_ONLINE",
   externalId: string,
   text: string,
   theme: FixtureTheme,
   jitter: number,
+  // GOVERNED-RAW (database rules section 2): exact monetary figures may live in rawText (the durable
+  // retrieval substrate) but NOT in the derived layer. When a chunk's raw carries exact figures, pass a
+  // class-bucketed derivedText so the derived field mirrors the connector's class-bucketed output.
+  derivedText: string = text,
 ): Promise<string> {
   const chunk = await client.chunk.create({
     data: {
       workspaceId,
       episodeId,
       rawText: text,
-      derivedText: text,
+      derivedText,
       breadcrumb: breadcrumb(provider, externalId),
       tokenCount: text.split(/\s+/).length,
     },
@@ -338,8 +354,27 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     },
   });
 
+  const quickBooksType = await client.connectorType.create({
+    data: {
+      key: "quickbooks_online",
+      mechanism: "API",
+      capabilities: { read: ["payment"], act: [] },
+      tosRisk: "LOW",
+      displayName: "QuickBooks Online",
+    },
+  });
+
   const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, githubType.id, intercomType.id);
   const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, githubType.id, intercomType.id);
+  const acmeQuickBooks = await client.connection.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      connectorTypeId: quickBooksType.id,
+      status: "READY",
+      lastSyncAt: new Date("2026-05-22T00:00:00Z"),
+      config: {},
+    },
+  });
 
   const beforeTransition = new Date("2026-04-15T00:00:00Z");
   const dealTransitionAt = new Date("2026-05-01T00:00:00Z");
@@ -414,6 +449,84 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       derivedEntityId: acmeOffsiteEntity.id,
       episodeId: acmeOffsiteCalEp.id,
       breadcrumb: breadcrumb("GOOGLE_CALENDAR", "acme-event-offsite"),
+    },
+  });
+
+  // --- QuickBooks Online mock accounting signal. GOVERNED-RAW (database rules section 2): exact
+  // figures live in the rawText chunk substrate (allowed durable raw); the derived layer (chunk
+  // derivedText + BrainFact.statement) carries only the amount CLASS, mirroring the connector's
+  // class-bucketed derived line. These rows deliberately omit customer/vendor names, emails,
+  // addresses, memo text, line descriptions, tax ids, and payment instruments.
+  const acmeQuickBooksInvoiceEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acmeQuickBooks.id,
+    "QUICKBOOKS_ONLINE",
+    "Invoice:9001",
+    new Date("2026-05-15T00:00:00Z"),
+  );
+  const acmeQuickBooksInvoiceChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeQuickBooksInvoiceEp,
+    "QUICKBOOKS_ONLINE",
+    "Invoice:9001",
+    // rawText: the durable retrieval substrate may carry the exact figures (governed-raw, section 2).
+    "QuickBooks Online invoice signal: open accounts receivable is 1200.50 USD with 450.25 USD outstanding on 2026-05-15.",
+    "cashflow_signal",
+    1,
+    // derivedText: class-bucketed, mirroring the connector's class-bucketed derived line (no exact figure).
+    "QuickBooks Online invoice signal: a large open accounts receivable (USD) with a standard open balance (USD) outstanding on 2026-05-15.",
+  );
+  const acmeQuickBooksBillEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acmeQuickBooks.id,
+    "QUICKBOOKS_ONLINE",
+    "BillPayment:9002",
+    new Date("2026-05-18T00:00:00Z"),
+  );
+  const acmeQuickBooksBillChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeQuickBooksBillEp,
+    "QUICKBOOKS_ONLINE",
+    "BillPayment:9002",
+    // rawText: durable substrate may carry the exact figure (governed-raw, section 2).
+    "QuickBooks Online bill payment signal: accounts payable cash outflow of 300.00 USD is marked paid on 2026-05-18.",
+    "cashflow_signal",
+    2,
+    // derivedText: class-bucketed (no exact figure).
+    "QuickBooks Online bill payment signal: a standard accounts payable cash outflow (USD) is marked paid on 2026-05-18.",
+  );
+  const acmeQuickBooksEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      entityKey: "quickbooks-cash-signals",
+      kind: "INVOICE",
+      attributes: { topic: "derived cash signals" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("QUICKBOOKS_ONLINE", "Invoice:9001"),
+    },
+  });
+  const acmeQuickBooksCashFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "quickbooks:cash:may-signal",
+      kind: "CONTEXT",
+      // GOVERNED-RAW (database rules section 2): BrainFact.statement is a derived field; it carries the
+      // amount CLASS, never the exact figure (which lives only on the rawText chunk / numeric fields).
+      statement:
+        "QuickBooks Online shows a standard open accounts receivable (USD) and a standard paid cash outflow (USD) in May.",
+      confidence: 0.92,
+      validFrom: new Date("2026-05-22T00:00:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2026-05-22T00:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: acmeQuickBooksEntity.id,
+      episodeId: acmeQuickBooksInvoiceEp.id,
+      breadcrumb: breadcrumb("QUICKBOOKS_ONLINE", "Invoice:9001"),
     },
   });
 
@@ -654,11 +767,15 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   return {
     acme: {
       ...acme,
+      quickBooksConnectionId: acmeQuickBooks.id,
       shippingChunkId: acmeShippingChunkId,
       offsiteGmailChunkId: acmeOffsiteGmailChunkId,
       offsiteCalendarChunkId: acmeOffsiteCalChunkId,
       offsiteGitHubChunkId: acmeOffsiteGitHubChunkId,
       intercomTicketChunkId: acmeIntercomTicketChunkId,
+      quickBooksInvoiceChunkId: acmeQuickBooksInvoiceChunkId,
+      quickBooksBillChunkId: acmeQuickBooksBillChunkId,
+      quickBooksCashFactId: acmeQuickBooksCashFact.id,
       dealEntityId: acmeDealEntity.id,
       dealClosedFactId: acmeClosedFact.id,
       dealOpenFactId: acmeOpenFact.id,

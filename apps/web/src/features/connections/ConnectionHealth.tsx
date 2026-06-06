@@ -40,6 +40,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   LINEAR: "linear",
   GITHUB: "github",
   INTERCOM: "intercom",
+  QUICKBOOKS_ONLINE: "quickbooks-online",
 };
 
 const RETURN_TO_PATH = "/connections";

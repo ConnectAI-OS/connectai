@@ -83,7 +83,8 @@ export type RetrievalSourceType =
   | "SLACK"
   | "GRANOLA"
   | "GITHUB"
-  | "INTERCOM";
+  | "INTERCOM"
+  | "QUICKBOOKS_ONLINE";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */

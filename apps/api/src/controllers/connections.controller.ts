@@ -75,6 +75,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         LINEAR: "linear",
         GITHUB: "github",
         INTERCOM: "intercom",
+        QUICKBOOKS_ONLINE: "quickbooks_online",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];

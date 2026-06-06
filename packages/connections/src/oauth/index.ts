@@ -29,6 +29,8 @@ export {
   exchangeCalendlyCode,
   exchangeLinearCode,
   exchangeIntercomCode,
+  exchangeQuickBooksOnlineCode,
+  refreshQuickBooksOnlineAccessToken,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -37,6 +39,8 @@ export type {
   CalendlyTokenExchangeResult,
   LinearTokenExchangeResult,
   IntercomTokenExchangeResult,
+  QuickBooksOnlineTokenExchangeResult,
+  QuickBooksOnlineAccessTokenRefresh,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken } from "./refresh.js";

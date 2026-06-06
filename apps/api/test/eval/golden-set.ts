@@ -212,6 +212,49 @@ export function buildGoldenSet(fx: FixtureBrain): GoldenRow[] {
       });
     });
   }
+  rows.push({
+    id: "quickbooks-positive-0",
+    intentGroup: "fact_filter",
+    flavor: "positive",
+    phrasing: "What does QuickBooks show about AR, AP, and cash signals?",
+    workspace: "ws-acme",
+    expectedTools: [
+      {
+        name: "semantic_search",
+        args: {
+          query: "QuickBooks accounts receivable accounts payable cashflow",
+          topK: 10,
+          sourceTypes: ["QUICKBOOKS_ONLINE"],
+        },
+      },
+    ],
+    expectedMembership: [
+      fx.acme.quickBooksInvoiceChunkId,
+      fx.acme.quickBooksBillChunkId,
+    ],
+  });
+  rows.push({
+    id: "quickbooks-mixed-positive-0",
+    intentGroup: "fact_filter",
+    flavor: "positive",
+    phrasing: "What do we know about the Q3 board offsite and QuickBooks cash signals?",
+    workspace: "ws-acme",
+    expectedTools: [
+      {
+        name: "semantic_search",
+        args: {
+          query: "Q3 board offsite QuickBooks cashflow",
+          topK: 10,
+        },
+      },
+    ],
+    expectedMembership: [
+      fx.acme.offsiteGmailChunkId,
+      fx.acme.offsiteCalendarChunkId,
+      fx.acme.quickBooksInvoiceChunkId,
+      fx.acme.quickBooksBillChunkId,
+    ],
+  });
   return rows;
 }
 
@@ -310,6 +353,7 @@ export interface GoldenComposition {
   readonly byFlavor: Record<Flavor, number>;
   readonly calendarRows: number;
   readonly githubRows: number;
+  readonly quickBooksRows: number;
   readonly crossSourceRows: number;
 }
 
@@ -329,8 +373,14 @@ export function composeGoldenSet(rows: readonly GoldenRow[], fx: FixtureBrain): 
     fx.acme.offsiteCalendarFactId,
   ]);
   const githubIds = new Set<string>([fx.acme.offsiteGitHubChunkId]);
+  const quickBooksIds = new Set<string>([
+    fx.acme.quickBooksInvoiceChunkId,
+    fx.acme.quickBooksBillChunkId,
+    fx.acme.quickBooksCashFactId,
+  ]);
   let calendarRows = 0;
   let githubRows = 0;
+  let quickBooksRows = 0;
   let crossSourceRows = 0;
   for (const r of rows) {
     byGroup[r.intentGroup] += 1;
@@ -339,6 +389,8 @@ export function composeGoldenSet(rows: readonly GoldenRow[], fx: FixtureBrain): 
       if (r.expectedMembership.some((id) => calendarIds.has(id))) calendarRows += 1;
       if (r.expectedMembership.some((id) => githubIds.has(id))) githubRows += 1;
       // cross-source = a positive row that spans Gmail, Calendar, and GitHub chunks.
+      if (r.expectedMembership.some((id) => quickBooksIds.has(id))) quickBooksRows += 1;
+      // cross-source = a positive row that spans BOTH a Gmail chunk and a Calendar chunk.
       if (
         r.intentGroup === "fact_filter" &&
         r.flavor === "positive" &&
@@ -350,5 +402,5 @@ export function composeGoldenSet(rows: readonly GoldenRow[], fx: FixtureBrain): 
       }
     }
   }
-  return { total: rows.length, byGroup, byFlavor, calendarRows, githubRows, crossSourceRows };
+  return { total: rows.length, byGroup, byFlavor, calendarRows, githubRows, quickBooksRows, crossSourceRows };
 }

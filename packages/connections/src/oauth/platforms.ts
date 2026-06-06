@@ -8,11 +8,19 @@
 //   - The Stafr `CredentialType` import coupling is dropped; the route layer decides the credential
 //     type (GMAIL_OAUTH) from the provider, not this registry.
 //
-// Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly' | 'linear' | 'intercom'.
+// Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly' | 'linear' | 'intercom' | 'quickbooks-online'.
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "calendly" | "linear" | "intercom";
+export type OAuthProvider =
+  | "gmail"
+  | "google-calendar"
+  | "slack"
+  | "notion"
+  | "calendly"
+  | "linear"
+  | "intercom"
+  | "quickbooks-online";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -185,6 +193,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "INTERCOM_OAUTH_TOKEN_URL",
     profileUrlEnv: "INTERCOM_ME_URL",
     omitScopeParam: true,
+  },
+  "quickbooks-online": {
+    provider: "quickbooks-online",
+    authorizationUrl: "https://appcenter.intuit.com/connect/oauth2",
+    tokenUrl: "https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer",
+    profileUrl: "https://quickbooks.api.intuit.com/v3/company",
+    sendUrl: "https://quickbooks.api.intuit.com/v3/company",
+    scopes: ["com.intuit.quickbooks.accounting"],
+    clientIdEnv: "INTUIT_CLIENT_ID",
+    clientSecretEnv: "INTUIT_CLIENT_SECRET",
+    authorizationUrlEnv: "QUICKBOOKS_ONLINE_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "QUICKBOOKS_ONLINE_OAUTH_TOKEN_URL",
+    profileUrlEnv: "QUICKBOOKS_ONLINE_API_URL",
+    authorizationParams: { response_type: "code" },
   },
 };
 

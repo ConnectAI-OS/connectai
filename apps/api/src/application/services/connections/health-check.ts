@@ -268,6 +268,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "github";
     case "INTERCOM":
       return "intercom";
+    case "QUICKBOOKS_ONLINE":
+      return "quickbooks-online";
     case "GMAIL":
     default:
       return "gmail";
@@ -297,6 +299,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "github";
     case "INTERCOM":
       return "intercom";
+    case "QUICKBOOKS_ONLINE":
+      return "quickbooks_online";
     case "GMAIL":
     default:
       return "gmail";
