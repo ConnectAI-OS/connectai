@@ -84,13 +84,18 @@ export function makeSearchHandler(
   logger?: AppLogger,
 ) {
   return async function searchHandler(args: SearchArgs): Promise<CallToolResult> {
-    const ctx: AppContext = {
-      requestId: randomUUID(),
-      actor: { userId: principal.userId, workspaceId: principal.workspaceId },
-      now: new Date(),
-      ...(logger ? { logger } : {}),
-    };
+    // EVERYTHING the handler does is inside the try, so the no-internal-leak
+    // guarantee is structural, not just behavioral: the MCP SDK serializes any
+    // thrown error.message verbatim into the tool result, so a throw anywhere here
+    // (ctx construction, dispatch, mapping) must be caught and clean-declined. Any
+    // future MCP tool MUST follow this same catch-and-clean-decline pattern.
     try {
+      const ctx: AppContext = {
+        requestId: randomUUID(),
+        actor: { userId: principal.userId, workspaceId: principal.workspaceId },
+        now: new Date(),
+        ...(logger ? { logger } : {}),
+      };
       const result = await dispatch(ctx, "semantic_search", {
         query: args.query,
         ...(args.topK !== undefined ? { topK: args.topK } : {}),

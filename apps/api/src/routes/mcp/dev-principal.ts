@@ -27,14 +27,13 @@ export interface McpPrincipal {
   workspaceId: string;
 }
 
-/** Constant-time string compare that never short-circuits on length. */
+/** Constant-time compare of equal-length tokens (length guard first). */
 function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a, "utf8");
   const bb = Buffer.from(b, "utf8");
-  // timingSafeEqual throws on length mismatch; compare against a fixed-length
-  // digest-like buffer would leak nothing extra, but the simplest constant-time
-  // guard is to require equal length first (the length of a secret is not itself
-  // a useful oracle here) and then compare.
+  // timingSafeEqual requires equal-length buffers (it throws otherwise), so guard
+  // length first. The token length is not a useful oracle here, and the byte
+  // comparison itself stays constant-time.
   if (ab.length !== bb.length) return false;
   return timingSafeEqual(ab, bb);
 }

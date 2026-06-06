@@ -98,6 +98,8 @@ describe("toSearchToolResult", () => {
     const nullData = toSearchToolResult("x", { ok: true, data: undefined as unknown });
     expect(nullData.isError).toBeFalsy();
     expect((nullData.structuredContent as { passages: unknown[] }).passages).toHaveLength(0);
+    // freshness falls back to null when data is absent.
+    expect((nullData.structuredContent as { freshness: unknown }).freshness).toBeNull();
 
     const badPassages = toSearchToolResult("x", { ok: true, data: { passages: "nope", freshness } as unknown });
     expect(badPassages.isError).toBeFalsy();
