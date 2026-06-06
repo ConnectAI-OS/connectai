@@ -158,6 +158,58 @@ describe("JiraConnector.read (governed raw)", () => {
     expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
 
+  it("the SHIPPED default synthesize (no injected synthesize) emits a raw-free derived line", async () => {
+    // Every other test injects a custom synthesize, so defaultSynthesize (jira-connector.ts) was never
+    // exercised. This drives the connector with NO synthesize, so the shipped default path runs over a
+    // fixture whose rawText carries known summary / description / comment substrings, and asserts the
+    // derived contains NONE of them. (Same class as the Stripe/QuickBooks amount-in-derived bug: prove
+    // the default path is raw-free. Jira has no amounts; the leak surface is body text.)
+    const connector = new JiraConnector({ client: fixtureClient() });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // The default-synthesized derived is non-empty and uses only the issue key + facts enums/counts.
+    expect(record.derived.length).toBeGreaterThan(0);
+    expect(record.derived).toContain(ISSUE_KEY);
+    expect(record.derived).toContain(facts.statusCategory);
+    expect(record.derived).toContain(facts.priorityBand);
+
+    // ...and carries NONE of the raw body substrings (summary / description / comment / names / emails).
+    for (const raw of [
+      RAW_SUMMARY,
+      RAW_DESCRIPTION,
+      RAW_COMMENT,
+      DISPLAY_NAME_A,
+      DISPLAY_NAME_B,
+      EMAIL_A,
+      EMAIL_B,
+      ACCOUNT_A,
+      ACCOUNT_B,
+    ]) {
+      expect(record.derived).not.toContain(raw);
+    }
+
+    // The raw body is still carried durably, but ONLY on rawChunks (governed-raw invariant holds on
+    // the default path too); the lint passes the default-synthesized record.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.map((c) => c.text).join("")).toContain(RAW_SUMMARY);
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    for (const raw of [RAW_SUMMARY, RAW_DESCRIPTION, RAW_COMMENT, EMAIL_A, ACCOUNT_A]) {
+      expect(serializedNonRaw).not.toContain(raw);
+    }
+    const clean = lintLakeRecords([record], {
+      knownForbiddenStrings: [RAW_SUMMARY, RAW_DESCRIPTION, RAW_COMMENT, EMAIL_A, ACCOUNT_A],
+    });
+    expect(clean).toHaveLength(0);
+  });
+
   it("omits the rawChunks key entirely for an issue with no body text (no empty carrier)", async () => {
     const emptyIssueClient: JiraClient = {
       async listIssues() {
