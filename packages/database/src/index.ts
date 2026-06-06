@@ -62,6 +62,7 @@ const NON_TENANT_MODELS = new Set<Prisma.ModelName>([
   "ConnectorType", // global connector catalog
   "ConnectionSession", // scoped via parent connectionId, no workspaceId column
   "ToolRequest", // public marketing lead-capture; no workspaceId (not tenant-owned)
+  "McpOAuthClient", // M2 OAuth client registry; global (registered pre-login, no workspaceId)
 ]);
 
 // Operations that accept a `where` filter and read/write existing rows. `create` and

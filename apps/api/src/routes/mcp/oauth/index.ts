@@ -9,9 +9,11 @@
 // /.well-known and /mcp prefixes. No em dashes (CLAUDE.md).
 
 import type { FastifyInstance } from "fastify";
+import type { PrismaClient } from "@connectai/database";
 import { publicBase } from "../../oauth/request-origin.js";
 import { getSigningKey } from "./keys.js";
 import { protectedResourceMetadata, authServerMetadata } from "./metadata.js";
+import { registerDcrRoute } from "./register.js";
 
 /** The AS surface ships dark: enabled only when MCP_OAUTH_ENABLED is exactly "true". */
 export function isMcpOAuthEnabled(): boolean {
@@ -20,9 +22,7 @@ export function isMcpOAuthEnabled(): boolean {
 
 const NO_AUTH = { config: { authRequired: false } } as const;
 
-// Slice 2 mounts discovery only; later slices (DCR/authorize/token) will take a
-// PrismaClient. The registrar signature stays (app) until those land.
-export function registerMcpOAuthRoutes(app: FastifyInstance): void {
+export function registerMcpOAuthRoutes(app: FastifyInstance, prisma: PrismaClient): void {
   if (!isMcpOAuthEnabled()) return;
 
   // RFC 9728 Protected Resource Metadata.
@@ -40,4 +40,7 @@ export function registerMcpOAuthRoutes(app: FastifyInstance): void {
     const key = await getSigningKey();
     void reply.send({ keys: [key.publicJwk] });
   });
+
+  // RFC 7591 Dynamic Client Registration.
+  registerDcrRoute(app, prisma);
 }

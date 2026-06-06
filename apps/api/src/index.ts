@@ -164,7 +164,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // M2 (MCP OAuth AS): discovery (.well-known) + register/authorize/token, gated by
   // the MCP_OAUTH_ENABLED kill-switch (ships dark). Raw routes, authRequired:false;
   // /.well-known is allowlisted in the entitlement hook.
-  registerMcpOAuthRoutes(app);
+  registerMcpOAuthRoutes(app, prisma);
 
   // Billing: the Stripe webhook receiver (authRequired:false). Registered directly
   // in its own encapsulated child plugin so it gets a raw-buffer body parser for
