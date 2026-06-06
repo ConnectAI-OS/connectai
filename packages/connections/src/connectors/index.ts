@@ -189,6 +189,22 @@ export type { ServerConnectorsResult } from "./server-connectors.js";
 export { buildGranolaConnector } from "./granola/server.js";
 export type { BuildGranolaConnectorResult } from "./granola/server.js";
 
+export { ZoomConnector, ZOOM_REQUIRED_SCOPES } from "./zoom-connector.js";
+export type {
+  ZoomConnectorDeps,
+  ZoomClient,
+  ZoomTranscript,
+  ZoomSynthesize,
+} from "./zoom-connector.js";
+
+export { createZoomTransport } from "./zoom/transport.js";
+export type {
+  ZoomAccessTokenProvider,
+} from "./zoom/transport.js";
+
+export { buildZoomConnector } from "./zoom/server.js";
+export type { BuildZoomConnectorResult } from "./zoom/server.js";
+
 export {
   normalizeGrantedScopes,
   refreshProbeToStatus,

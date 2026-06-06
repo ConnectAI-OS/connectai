@@ -32,6 +32,7 @@ export {
   exchangeQuickBooksOnlineCode,
   refreshQuickBooksOnlineAccessToken,
   exchangeJiraCode,
+  exchangeZoomCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -43,12 +44,13 @@ export type {
   QuickBooksOnlineTokenExchangeResult,
   QuickBooksOnlineAccessTokenRefresh,
   JiraTokenExchangeResult,
+  ZoomTokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken, refreshAtlassianAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh } from "./refresh.js";
 
-export { revokeGoogleToken } from "./revoke.js";
+export { revokeGoogleToken, revokeZoomToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";
 
 export { buildRfc822Message, sendGmailMessage } from "./transport.js";

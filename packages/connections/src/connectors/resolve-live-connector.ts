@@ -23,6 +23,7 @@ import { buildGitHubConnector } from "./github/server.js";
 import { buildIntercomConnector } from "./intercom/server.js";
 import { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
 import { buildJiraConnector } from "./jira/server.js";
+import { buildZoomConnector } from "./zoom/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -200,6 +201,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "jira", readKind: "issue.item", connector: built.data.jira });
+    }
+    case "ZOOM": {
+      const built = await buildZoomConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "zoom", readKind: "meeting.transcript", connector: built.data.zoom });
     }
     default:
       return err({

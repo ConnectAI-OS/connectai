@@ -85,7 +85,8 @@ export type RetrievalSourceType =
   | "GITHUB"
   | "INTERCOM"
   | "QUICKBOOKS_ONLINE"
-  | "JIRA";
+  | "JIRA"
+  | "ZOOM";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */

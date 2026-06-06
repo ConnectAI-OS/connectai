@@ -275,7 +275,8 @@
                     "GITHUB",
                     "INTERCOM",
                     "QUICKBOOKS_ONLINE",
-                    "JIRA"
+                    "JIRA",
+                    "ZOOM"
                   ]
                 },
                 "status": {
@@ -389,7 +390,8 @@
               "GITHUB",
               "INTERCOM",
               "QUICKBOOKS_ONLINE",
-              "JIRA"
+              "JIRA",
+              "ZOOM"
             ]
           },
           "status": {
@@ -1618,7 +1620,8 @@
                 "GITHUB",
                 "INTERCOM",
                 "QUICKBOOKS_ONLINE",
-                "JIRA"
+                "JIRA",
+                "ZOOM"
               ]
             },
             "required": true,

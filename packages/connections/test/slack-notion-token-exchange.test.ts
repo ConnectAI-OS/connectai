@@ -6,8 +6,9 @@ import {
   exchangeCalendlyCode,
   exchangeIntercomCode,
   exchangeJiraCode,
+  exchangeZoomCode,
 } from "../src/oauth/token-exchange.js";
-import { refreshAtlassianAccessToken } from "../src/oauth/refresh.js";
+import { refreshAtlassianAccessToken, refreshZoomAccessToken } from "../src/oauth/refresh.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
 // here with a fake fetcher (no network, no env-conditional branch).
@@ -32,6 +33,8 @@ const prev = {
   intercomSecret: process.env["INTERCOM_CLIENT_SECRET"],
   jiraId: process.env["JIRA_CLIENT_ID"],
   jiraSecret: process.env["JIRA_CLIENT_SECRET"],
+  zoomId: process.env["ZOOM_CLIENT_ID"],
+  zoomSecret: process.env["ZOOM_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -47,6 +50,8 @@ beforeEach(() => {
   process.env["INTERCOM_CLIENT_SECRET"] = "intercom-secret";
   process.env["JIRA_CLIENT_ID"] = "jira-id";
   process.env["JIRA_CLIENT_SECRET"] = "jira-secret";
+  process.env["ZOOM_CLIENT_ID"] = "zoom-id";
+  process.env["ZOOM_CLIENT_SECRET"] = "zoom-secret";
 });
 
 afterEach(() => {
@@ -66,6 +71,8 @@ afterEach(() => {
   restore("INTERCOM_CLIENT_SECRET", prev.intercomSecret);
   restore("JIRA_CLIENT_ID", prev.jiraId);
   restore("JIRA_CLIENT_SECRET", prev.jiraSecret);
+  restore("ZOOM_CLIENT_ID", prev.zoomId);
+  restore("ZOOM_CLIENT_SECRET", prev.zoomSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -449,6 +456,119 @@ describe("refreshAtlassianAccessToken", () => {
       expect(r.error.message).toBe("Jira OAuth refresh failed with HTTP 401.");
       expect(r.error.message).not.toContain("dana@acme.example");
       expect(r.error.message).not.toContain("atlassian-token-should-not-leak");
+    }
+  });
+});
+
+
+describe("exchangeZoomCode", () => {
+  it("returns refresh token, user id, account id, and scopes from Zoom OAuth plus /users/me", async () => {
+    const requests: string[] = [];
+    const fetcher = (async (url: string, init: { headers?: Record<string, string> }) => {
+      requests.push(url);
+      if (url === "https://zoom.us/oauth/token") {
+        expect(init.headers?.["authorization"]).toBe(
+          `Basic ${Buffer.from("zoom-id:zoom-secret").toString("base64")}`,
+        );
+        return jsonResponse({
+          access_token: "zoom-access",
+          refresh_token: "zoom-refresh",
+          expires_in: 3600,
+          scope:
+            "user:read:user cloud_recording:read:list_user_recordings cloud_recording:read:meeting_transcript",
+        });
+      }
+      if (url === "https://api.zoom.us/v2/users/me") {
+        expect(init.headers?.["authorization"]).toBe("Bearer zoom-access");
+        return jsonResponse({
+          id: "zoom-user-1",
+          account_id: "zoom-account-1",
+          email: "owner@example.invalid",
+        });
+      }
+      return jsonResponse({ error: "unexpected" }, 500);
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeZoomCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.refreshToken).toBe("zoom-refresh");
+      expect(r.data.userId).toBe("zoom-user-1");
+      expect(r.data.accountId).toBe("zoom-account-1");
+      expect("emailAddress" in r.data).toBe(false);
+      expect(r.data.scopes).toContain("cloud_recording:read:meeting_transcript");
+    }
+    expect(requests).toEqual([
+      "https://zoom.us/oauth/token",
+      "https://api.zoom.us/v2/users/me",
+    ]);
+  });
+
+  it("redacts Zoom token endpoint error bodies", async () => {
+    const leakedEmail = "owner@example.invalid";
+    const leakedToken = "zmu_secret_refresh_token_123";
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ error: "invalid_grant", leakedEmail, leakedToken }), {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+
+    const r = await exchangeZoomCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Zoom token endpoint returned HTTP 400.");
+      expect(r.error.message).not.toContain(leakedEmail);
+      expect(r.error.message).not.toContain(leakedToken);
+      expect(r.error.message).not.toContain("invalid_grant");
+    }
+  });
+
+  it("redacts Zoom profile endpoint error bodies", async () => {
+    const leakedEmail = "profile@example.invalid";
+    const leakedToken = "zoom_access_token_secret_456";
+    const fetcher = (async (url: string) => {
+      if (url === "https://zoom.us/oauth/token") {
+        return jsonResponse({
+          access_token: "zoom-access",
+          refresh_token: "zoom-refresh",
+          expires_in: 3600,
+        });
+      }
+      return new Response(JSON.stringify({ leakedEmail, leakedToken }), {
+        status: 403,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeZoomCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Zoom profile endpoint returned HTTP 403.");
+      expect(r.error.message).not.toContain(leakedEmail);
+      expect(r.error.message).not.toContain(leakedToken);
+    }
+  });
+});
+
+describe("refreshZoomAccessToken", () => {
+  it("redacts Zoom refresh endpoint error bodies", async () => {
+    const leakedEmail = "refresh@example.invalid";
+    const leakedToken = "zoom_refresh_token_secret_789";
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ leakedEmail, leakedToken }), {
+        status: 401,
+        headers: { "content-type": "application/json" },
+      })) as unknown as typeof fetch;
+
+    const r = await refreshZoomAccessToken({ refreshToken: "refresh", fetcher });
+
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.message).toBe("Zoom token endpoint returned HTTP 401.");
+      expect(r.error.message).not.toContain(leakedEmail);
+      expect(r.error.message).not.toContain(leakedToken);
     }
   });
 });

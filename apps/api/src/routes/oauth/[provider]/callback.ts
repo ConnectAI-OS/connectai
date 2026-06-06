@@ -39,6 +39,7 @@ import {
   exchangeIntercomCode,
   exchangeQuickBooksOnlineCode,
   exchangeJiraCode,
+  exchangeZoomCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -91,7 +92,7 @@ function providerShape(
 // vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
 // testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -257,6 +258,26 @@ async function resolveGrant(
       scopes: t.data.scopes,
     });
   }
+  if (provider === "zoom") {
+    const t = await exchangeZoomCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "ZOOM_OAUTH",
+      vaultPayload: {
+        provider: "zoom",
+        refreshToken: t.data.refreshToken,
+        userId: t.data.userId,
+        ...(t.data.accountId ? { accountId: t.data.accountId } : {}),
+        scopes: t.data.scopes,
+      },
+      externalProvider: "ZOOM",
+      kind: "ZOOM_USER",
+      externalAccountId: t.data.userId,
+      accountUrl: "https://zoom.us/profile",
+      displayName: "Zoom account",
+      scopes: t.data.scopes,
+    });
+  }
   // Google (gmail / google-calendar): the existing id_token-email path.
   const t = await exchangeGoogleCode({ provider, code, redirectUri });
   if (!t.ok) return t;
@@ -382,6 +403,10 @@ export function registerOAuthCallbackRoute(
       // Aliases so the credential + row creation below stays provider-neutral. scopes + shape are the
       // per-provider account shape resolved in resolveGrant.
       const externalAccountId = grant.externalAccountId;
+      // Aliases so the credential + row creation below stays provider-neutral. externalAccountId is
+      // the mailbox email (Google), the Slack team id, the Notion workspace id, or the Zoom user id;
+      // scopes + shape are the per-provider account shape resolved in resolveGrant.
+      const emailAddress = grant.externalAccountId;
       const scopes = grant.scopes;
       const shape = {
         externalProvider: grant.externalProvider,

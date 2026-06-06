@@ -172,10 +172,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Zoom (connector-platform): read-only cloud recording transcripts, OAuth API mechanism.
+  const zoom = await prisma.connectorType.upsert({
+    where: { key: 'zoom' },
+    update: { displayName: 'Zoom', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'zoom',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['meeting_transcript'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Zoom',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key],
   })
 }
 

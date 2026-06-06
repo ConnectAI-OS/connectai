@@ -56,7 +56,7 @@ import {
   runWithWorkspace,
 } from "@connectai/database";
 import { readSecret, deleteSecret } from "@connectai/vault";
-import { revokeGoogleToken } from "@connectai/connections";
+import { revokeGoogleToken, revokeZoomToken } from "@connectai/connections";
 
 export interface DisconnectResult {
   readonly provider: ExternalProvider;
@@ -123,7 +123,7 @@ export async function disconnectProvider(
   if (pc.credentialId) credentialIds.add(pc.credentialId);
   for (const a of accounts) if (a.credentialId) credentialIds.add(a.credentialId);
 
-  // Best-effort revoke at Google BEFORE dropping the vault secret (we need the
+  // Best-effort provider revoke BEFORE dropping the vault secret (we need the
   // refresh token, which lives in the vault). Read transiently, never log it.
   // Non-Google providers can also carry refreshToken fields; do not send those to
   // Google's revoke endpoint.
@@ -131,25 +131,30 @@ export async function disconnectProvider(
   // the refresh token, which lives in the vault). Non-Google OAuth providers are disconnected by
   // dropping vault custody; provider-specific revoke endpoints can be added later per provider.
   let tokenRevoked = false;
-  if (provider === "GMAIL" || provider === "GOOGLE_CALENDAR") {
-    for (const credId of credentialIds) {
-      let refreshToken = "";
-      try {
-        const raw = await readSecret(`cred_${credId}`);
-        const parsed = JSON.parse(raw) as { refreshToken?: unknown };
-        if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
-      } catch {
-        // No secret / unreadable: nothing to revoke for this credential. The
-        // mandatory drop below still runs.
-      }
-      if (refreshToken) {
-        const revoked = await revokeGoogleToken({ token: refreshToken });
-        if (revoked.ok) {
-          tokenRevoked = tokenRevoked || revoked.data.acknowledged;
-        } else {
-          // Degrade honestly: log a soft warning (code + status only) and proceed.
-          onWarn(`disconnect: best-effort token revoke failed for ${provider} (${revoked.error.code})`);
-        }
+  for (const credId of credentialIds) {
+    let refreshToken = "";
+    let secretProvider = "";
+    try {
+      const raw = await readSecret(`cred_${credId}`);
+      const parsed = JSON.parse(raw) as { provider?: unknown; refreshToken?: unknown };
+      if (typeof parsed.refreshToken === "string") refreshToken = parsed.refreshToken;
+      if (typeof parsed.provider === "string") secretProvider = parsed.provider;
+    } catch {
+      // No secret / unreadable: nothing to revoke for this credential. The
+      // mandatory drop below still runs.
+    }
+    if (refreshToken) {
+      const revoked =
+        secretProvider === "zoom"
+          ? await revokeZoomToken({ token: refreshToken })
+          : provider === "GMAIL" || provider === "GOOGLE_CALENDAR"
+            ? await revokeGoogleToken({ token: refreshToken })
+            : ok({ acknowledged: false, httpStatus: 0 });
+      if (revoked.ok) {
+        tokenRevoked = tokenRevoked || revoked.data.acknowledged;
+      } else {
+        // Degrade honestly: log a soft warning (code + status only) and proceed.
+        onWarn(`disconnect: best-effort token revoke failed for ${provider} (${revoked.error.code})`);
       }
     }
   }

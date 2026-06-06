@@ -51,6 +51,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "intercom", provider: "INTERCOM", label: "Intercom", icon: "user", mechanism: "oauth" },
   { slug: "quickbooks-online", provider: "QUICKBOOKS_ONLINE", label: "QuickBooks Online", icon: "file", mechanism: "oauth" },
   { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth" },
+  { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";

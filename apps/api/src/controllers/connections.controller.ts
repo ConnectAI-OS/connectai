@@ -77,6 +77,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         INTERCOM: "intercom",
         QUICKBOOKS_ONLINE: "quickbooks_online",
         JIRA: "jira",
+        ZOOM: "zoom",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];

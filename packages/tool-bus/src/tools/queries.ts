@@ -28,6 +28,7 @@ const SOURCE_TYPE = z.enum([
   "INTERCOM",
   "QUICKBOOKS_ONLINE",
   "JIRA",
+  "ZOOM",
 ]);
 const ENTITY_TYPE = z.enum(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
 

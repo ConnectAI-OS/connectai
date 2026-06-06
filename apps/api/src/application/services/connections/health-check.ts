@@ -272,6 +272,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "quickbooks-online";
     case "JIRA":
       return "jira";
+    case "ZOOM":
+      return "zoom";
     case "GMAIL":
     default:
       return "gmail";
@@ -305,6 +307,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "quickbooks_online";
     case "JIRA":
       return "jira";
+    case "ZOOM":
+      return "zoom";
     case "GMAIL":
     default:
       return "gmail";

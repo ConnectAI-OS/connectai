@@ -21,7 +21,8 @@ export type OAuthProvider =
   | "linear"
   | "intercom"
   | "quickbooks-online"
-  | "jira";
+  | "jira"
+  | "zoom";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -82,6 +83,12 @@ const GOOGLE_CALENDAR_SCOPES = [
   "openid",
   "email",
   "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
+
+const ZOOM_SCOPES = [
+  "user:read:user",
+  "cloud_recording:read:list_user_recordings",
+  "cloud_recording:read:meeting_transcript",
 ] as const;
 
 export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
@@ -242,6 +249,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
       audience: "api.atlassian.com",
       prompt: "consent",
     },
+  },
+  zoom: {
+    provider: "zoom",
+    authorizationUrl: "https://zoom.us/oauth/authorize",
+    tokenUrl: "https://zoom.us/oauth/token",
+    profileUrl: "https://api.zoom.us/v2/users/me",
+    // Zoom connector is read-only. The config shape requires this field, but no send endpoint is used.
+    sendUrl: "https://api.zoom.us/v2/users/me",
+    scopes: [...ZOOM_SCOPES],
+    clientIdEnv: "ZOOM_CLIENT_ID",
+    clientSecretEnv: "ZOOM_CLIENT_SECRET",
+    authorizationUrlEnv: "ZOOM_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "ZOOM_OAUTH_TOKEN_URL",
+    profileUrlEnv: "ZOOM_PROFILE_URL",
   },
 };
 

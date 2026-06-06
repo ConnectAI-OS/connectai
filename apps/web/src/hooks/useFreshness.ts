@@ -45,6 +45,7 @@ export function providerLabel(provider: string): string {
   if (provider === "GOOGLE_CALENDAR") return "Google Calendar";
   if (provider === "INTERCOM") return "Intercom";
   if (provider === "QUICKBOOKS_ONLINE") return "QuickBooks Online";
+  if (provider === "ZOOM") return "Zoom";
   return provider;
 }
 

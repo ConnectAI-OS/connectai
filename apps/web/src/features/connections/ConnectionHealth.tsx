@@ -42,6 +42,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   INTERCOM: "intercom",
   QUICKBOOKS_ONLINE: "quickbooks-online",
   JIRA: "jira",
+  ZOOM: "zoom",
 };
 
 const RETURN_TO_PATH = "/connections";
