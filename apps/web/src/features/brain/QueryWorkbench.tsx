@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 
 import { Icon } from "@/components/icons";
 import { ApiError } from "@/services/api";
-import { answerQuestion } from "@/services/generated/api-client";
-import type { QueryAnswer } from "@/services/generated/api-types";
+import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
+import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
 import { declineText, hasConnectedSources } from "@/lib/declineText";
 
 type Conversation = {
@@ -12,8 +12,12 @@ type Conversation = {
   title: string;
   stamp: string;
   preview: string;
-  question?: string;
-  answer?: QueryAnswer;
+  turns: ConversationTurn[];
+};
+
+type ConversationTurn = {
+  question: string;
+  answer: QueryAnswer;
 };
 
 const SUGGESTIONS = [
@@ -22,36 +26,40 @@ const SUGGESTIONS = [
   "What do we know about the board prep?",
 ];
 
-const STARTER_CHATS: Conversation[] = [
-  {
-    id: "weekly-change",
-    title: "Weekly change review",
-    stamp: "Today",
-    preview: "New sales activity, stale Slack source, and one policy gap.",
-  },
-  {
-    id: "refund-policy",
-    title: "Refund policy",
-    stamp: "Yesterday",
-    preview: "Approved policy context from customer support notes.",
-  },
-  {
-    id: "board-prep",
-    title: "Board prep",
-    stamp: "Mon",
-    preview: "Open investor thread, calendar context, and recent pipeline facts.",
-  },
-];
-
-function makeConversation(question: string, answer: QueryAnswer): Conversation {
+function makeSummaryConversation(chat: ChatSummary): Conversation {
   return {
-    id: `${Date.now()}`,
-    title: question.length > 42 ? `${question.slice(0, 39)}...` : question,
-    stamp: "Now",
-    preview: answer.declined ? "ConnectAI declined without enough grounding." : answer.answer,
-    question,
-    answer,
+    id: chat.id,
+    title: chat.title,
+    stamp: stampFromDate(chat.updatedAt),
+    preview: chat.preview,
+    turns: [],
   };
+}
+
+function makeDetailConversation(chat: ChatDetail): Conversation {
+  const turns: ConversationTurn[] = [];
+  for (let index = 0; index < chat.messages.length; index += 1) {
+    const message = chat.messages[index];
+    if (message?.role !== "USER") continue;
+    const answer = chat.messages.slice(index + 1).find((candidate) => candidate.role === "ASSISTANT");
+    if (!answer?.answerSnapshot) continue;
+    turns.push({ question: message.content, answer: answer.answerSnapshot });
+  }
+  return {
+    id: chat.id,
+    title: chat.title,
+    stamp: stampFromDate(chat.updatedAt),
+    preview: chat.preview,
+    turns,
+  };
+}
+
+function stampFromDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const today = new Date();
+  if (date.toDateString() === today.toDateString()) return "Today";
+  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
 function AnswerPanel({ answer }: { answer: QueryAnswer }) {
@@ -59,6 +67,10 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
 
   return (
     <section className="query-answer-card" data-testid={declined ? "answer-declined" : "answer-grounded"}>
+      <div className="query-answer-brand">
+        <Icon name="spark" size={14} stroke={1.8} />
+        ConnectAI
+      </div>
       {declined ? (
         <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
       ) : (
@@ -87,14 +99,33 @@ export default function QueryWorkbench({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [railOpen, setRailOpen] = useState(false);
-  const [conversations, setConversations] = useState<Conversation[]>(STARTER_CHATS);
+  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const composerRef = useRef<HTMLFormElement | null>(null);
+  const composerPreviousTopRef = useRef<number | null>(null);
 
   const activeConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === activeId) ?? null,
     [activeId, conversations],
   );
+  const hasSavedChats = conversations.length > 0;
+
+  useEffect(() => {
+    if (!showHistory || submitTo) return;
+    let cancelled = false;
+    void listChats()
+      .then((result) => {
+        if (!cancelled) setConversations(result.chats.map(makeSummaryConversation));
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(err instanceof ApiError ? err.message : "Could not load chats.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [showHistory, submitTo]);
 
   useEffect(() => {
     if (!showIntro) return;
@@ -114,9 +145,59 @@ export default function QueryWorkbench({
     return () => ctx.revert();
   }, [showIntro]);
 
+  useLayoutEffect(() => {
+    if (!composerRef.current) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      composerPreviousTopRef.current = null;
+      return;
+    }
+
+    const previousTop = composerPreviousTopRef.current;
+    composerPreviousTopRef.current = null;
+    if (previousTop === null) return;
+
+    const nextTop = composerRef.current.getBoundingClientRect().top;
+    const delta = previousTop - nextTop;
+    if (Math.abs(delta) < 1) return;
+
+    gsap.fromTo(
+      composerRef.current,
+      { y: delta },
+      { y: 0, duration: 0.24, ease: "power3.out", overwrite: "auto" },
+    );
+  }, [activeId]);
+
+  useEffect(() => {
+    if (!activeId) return;
+    if (!pageRef.current) return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const thread = pageRef.current.querySelector(".query-thread");
+    if (!thread) return;
+    gsap.fromTo(
+      thread,
+      { opacity: 0, y: 10, filter: "blur(2px)" },
+      { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.22, ease: "power3.out", overwrite: "auto" },
+    );
+  }, [activeId]);
+
+  function captureComposerPosition(): void {
+    composerPreviousTopRef.current = composerRef.current?.getBoundingClientRect().top ?? null;
+  }
+
+  function startNewChat(): void {
+    captureComposerPosition();
+    setActiveId(null);
+    setQuestion("");
+    setError(null);
+    setRailOpen(false);
+  }
+
   async function ask(text?: string): Promise<void> {
-    const trimmed = (text ?? question).trim();
-    if (!trimmed || busy) return;
+    const promptText = (text ?? question).trim();
+    if (!promptText || busy) return;
 
     if (submitTo) {
       window.location.assign(submitTo);
@@ -125,12 +206,15 @@ export default function QueryWorkbench({
 
     setBusy(true);
     setError(null);
-    setQuestion(trimmed);
+    setQuestion(promptText);
 
     try {
-      const result = await answerQuestion({ question: trimmed });
-      const next = makeConversation(trimmed, result);
-      setConversations((current) => [next, ...current]);
+      const result = activeId
+        ? await createChatMessage({ id: activeId }, { question: promptText })
+        : await createChat({ question: promptText });
+      const next = makeDetailConversation(result);
+      captureComposerPosition();
+      setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
       setActiveId(next.id);
       setQuestion("");
     } catch (err) {
@@ -140,8 +224,44 @@ export default function QueryWorkbench({
     }
   }
 
+  async function openConversation(id: string): Promise<void> {
+    captureComposerPosition();
+    try {
+      const detail = await getChat({ id });
+      const next = makeDetailConversation(detail);
+      setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
+      setActiveId(next.id);
+      setRailOpen(false);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not load that chat.");
+    }
+  }
+
+  async function removeConversation(id: string): Promise<void> {
+    try {
+      await deleteChat({ id });
+      captureComposerPosition();
+      setConversations((current) => {
+        const next = current.filter((conversation) => conversation.id !== id);
+        if (next.length === 0) setRailOpen(false);
+        return next;
+      });
+      if (activeId === id) {
+        setActiveId(null);
+        setQuestion("");
+      }
+      setError(null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete that chat.");
+    }
+  }
+
   return (
-    <div className={`query-workbench${className ? ` ${className}` : ""}`} ref={pageRef}>
+    <div
+      className={`query-workbench${activeConversation?.turns.length ? " has-thread" : ""}${className ? ` ${className}` : ""}`}
+      ref={pageRef}
+    >
       <main className="query-stage" aria-label="Query">
         <section className="query-hero">
           {showIntro || showHistory ? (
@@ -152,31 +272,62 @@ export default function QueryWorkbench({
                     <span className="query-reveal-word">Ask</span>{" "}
                     <span className="query-reveal-word">your</span>{" "}
                     <span className="query-reveal-word">company</span>{" "}
-                    <span className="query-reveal-word">anything.</span>
+                    <span className="query-reveal-word query-special-word">anything.</span>
                   </h2>
                   <p>Ask across connected tools and get a plain-language answer.</p>
                 </div>
               ) : (
                 <span aria-hidden="true" />
               )}
-              {showHistory ? (
-                <button
-                  className="query-history-button"
-                  type="button"
-                  aria-expanded={railOpen}
-                  aria-controls="past-chat-rail"
-                  onClick={() => setRailOpen((open) => !open)}
-                  data-testid="past-chat-rail-toggle"
-                >
-                  <Icon name="clock" size={16} stroke={1.9} />
-                  Past chats
-                </button>
+              {showHistory && hasSavedChats ? (
+                <div className="query-top-actions">
+                  <button
+                    className="query-history-button"
+                    type="button"
+                    aria-expanded={railOpen}
+                    aria-controls="past-chat-rail"
+                    onClick={() => setRailOpen((open) => !open)}
+                    data-testid="past-chat-rail-toggle"
+                  >
+                    <Icon name="clock" size={16} stroke={1.9} />
+                    Chats
+                  </button>
+                </div>
               ) : null}
             </div>
           ) : null}
 
+          {!activeConversation?.turns.length ? (
+            <div className="query-empty-brand" data-testid="query-empty-brand">
+              <div className="query-empty-mark">
+                <Icon name="spark" size={22} stroke={1.8} />
+              </div>
+              <strong>ConnectAI</strong>
+              <span>Ask across connected tools, then keep the conversation here.</span>
+            </div>
+          ) : null}
+
+          {activeConversation?.turns.length ? (
+            <div className="query-thread" key={activeConversation.id}>
+              {activeConversation.turns.map((turn, index) => (
+                <div className="query-turn" key={`${activeConversation.id}-${index}`}>
+                  <div className="query-user-turn" data-testid={`turn-question-${index}`}>
+                    <p>{turn.question}</p>
+                  </div>
+                  <AnswerPanel answer={turn.answer} />
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          <div className="query-compact-brand" aria-hidden={!activeConversation?.turns.length}>
+            <Icon name="spark" size={15} stroke={1.8} />
+            <span>ConnectAI</span>
+          </div>
+
           <form
             className="query-composer"
+            ref={composerRef}
             onSubmit={(event) => {
               event.preventDefault();
               void ask();
@@ -224,18 +375,9 @@ export default function QueryWorkbench({
             {error}
           </div>
         ) : null}
-
-        {activeConversation?.answer ? (
-          <div className="query-thread">
-            <div className="query-user-turn" data-testid="turn-question-0">
-              {activeConversation.question}
-            </div>
-            <AnswerPanel answer={activeConversation.answer} />
-          </div>
-        ) : null}
       </main>
 
-      {showHistory ? (
+      {showHistory && hasSavedChats ? (
         <>
           <aside
             className={`past-chat-rail${railOpen ? " open" : ""}`}
@@ -247,31 +389,50 @@ export default function QueryWorkbench({
               <>
                 <div className="past-chat-rail-head">
                   <div>
-                    <strong>Past chats</strong>
+                    <strong>Chats</strong>
                     <span>{conversations.length} saved queries</span>
                   </div>
-                  <button type="button" onClick={() => setRailOpen(false)} aria-label="Close past chats">
-                    <Icon name="x" size={16} stroke={1.9} />
-                  </button>
+                  <div className="past-chat-rail-controls">
+                    <button
+                      type="button"
+                      onClick={startNewChat}
+                      aria-label="New chat"
+                      data-testid="new-chat-button"
+                    >
+                      <Icon name="edit" size={16} stroke={1.9} />
+                    </button>
+                    <button type="button" onClick={() => setRailOpen(false)} aria-label="Close past chats">
+                      <Icon name="x" size={16} stroke={1.9} />
+                    </button>
+                  </div>
                 </div>
                 <div className="past-chat-list">
                   {conversations.map((conversation) => (
-                    <button
+                    <div
                       className={conversation.id === activeId ? "active" : ""}
                       key={conversation.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveId(conversation.id);
-                        setRailOpen(false);
-                      }}
                     >
-                      <span>
-                        <Icon name="clock" size={14} stroke={1.8} />
-                        {conversation.stamp}
-                      </span>
-                      <strong>{conversation.title}</strong>
-                      <small>{conversation.preview}</small>
-                    </button>
+                      <button
+                        type="button"
+                        aria-label={`Open ${conversation.title}`}
+                        onClick={() => void openConversation(conversation.id)}
+                      >
+                        <span>
+                          <Icon name="clock" size={14} stroke={1.8} />
+                          {conversation.stamp}
+                        </span>
+                        <strong>{conversation.title}</strong>
+                        <small>{conversation.preview}</small>
+                      </button>
+                      <button
+                        className="past-chat-delete"
+                        type="button"
+                        aria-label={`Delete ${conversation.title}`}
+                        onClick={() => void removeConversation(conversation.id)}
+                      >
+                        <Icon name="x" size={14} stroke={1.9} />
+                      </button>
+                    </div>
                   ))}
                 </div>
               </>

@@ -484,6 +484,241 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Chats: persisted workspace-scoped Brain chat transcripts. Answer generation
+// still routes through the existing query router; these routes add persistence.
+// ---------------------------------------------------------------------------
+
+export const ChatParamsSchema = z.object({
+  id: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/, "id must not contain whitespace")
+    .openapi({ param: { name: "id", in: "path" } }),
+});
+
+export const ChatMessageDataSchema = registry.register(
+  "ChatMessage",
+  z.object({
+    id: z.string(),
+    role: z.enum(["USER", "ASSISTANT"]),
+    content: z.string(),
+    answerSnapshot: QueryDataSchema.nullable(),
+    createdAt: z.string(),
+  }),
+);
+
+export const ChatSummaryDataSchema = registry.register(
+  "ChatSummary",
+  z.object({
+    id: z.string(),
+    title: z.string(),
+    preview: z.string(),
+    createdAt: z.string(),
+    updatedAt: z.string(),
+  }),
+);
+
+export const ChatDetailDataSchema = registry.register(
+  "ChatDetail",
+  ChatSummaryDataSchema.extend({
+    messages: z.array(ChatMessageDataSchema),
+  }),
+);
+
+export const ChatsDataSchema = registry.register(
+  "Chats",
+  z.object({
+    chats: z.array(ChatSummaryDataSchema),
+  }),
+);
+
+export const DeleteChatDataSchema = registry.register(
+  "DeleteChat",
+  z.object({
+    id: z.string(),
+    deletedAt: z.string(),
+  }),
+);
+
+export const GetChatsSchema = {
+  response: ChatsDataSchema,
+} satisfies RouteSchema;
+export type GetChatsSchema = typeof GetChatsSchema;
+
+export const PostChatSchema = {
+  body: QueryBodySchema,
+  response: ChatDetailDataSchema,
+} satisfies RouteSchema;
+export type PostChatSchema = typeof PostChatSchema;
+
+export const GetChatSchema = {
+  params: ChatParamsSchema,
+  response: ChatDetailDataSchema,
+} satisfies RouteSchema;
+export type GetChatSchema = typeof GetChatSchema;
+
+export const PostChatMessageSchema = {
+  params: ChatParamsSchema,
+  body: QueryBodySchema,
+  response: ChatDetailDataSchema,
+} satisfies RouteSchema;
+export type PostChatMessageSchema = typeof PostChatMessageSchema;
+
+export const DeleteChatSchema = {
+  params: ChatParamsSchema,
+  response: DeleteChatDataSchema,
+} satisfies RouteSchema;
+export type DeleteChatSchema = typeof DeleteChatSchema;
+
+registry.registerPath({
+  method: "get",
+  path: "/chats",
+  operationId: "listChats",
+  tags: ["chats"],
+  summary: "List persisted workspace chats",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "Persisted chats",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ChatsDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/chats",
+  operationId: "createChat",
+  tags: ["chats"],
+  summary: "Create a chat from the first question",
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: QueryBodySchema },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Created chat transcript",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ChatDetailDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/chats/{id}",
+  operationId: "getChat",
+  tags: ["chats"],
+  summary: "Get a persisted chat transcript",
+  security: bearerSecurity,
+  request: {
+    params: ChatParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Chat transcript",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ChatDetailDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+    404: {
+      description: "Chat not found",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/chats/{id}/messages",
+  operationId: "createChatMessage",
+  tags: ["chats"],
+  summary: "Append a question and answer to a chat",
+  security: bearerSecurity,
+  request: {
+    params: ChatParamsSchema,
+    body: {
+      content: {
+        "application/json": { schema: QueryBodySchema },
+      },
+    },
+  },
+  responses: {
+    201: {
+      description: "Updated chat transcript",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ChatDetailDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+    404: {
+      description: "Chat not found",
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/chats/{id}",
+  operationId: "deleteChat",
+  tags: ["chats"],
+  summary: "Soft-delete a chat",
+  security: bearerSecurity,
+  request: {
+    params: ChatParamsSchema,
+  },
+  responses: {
+    200: {
+      description: "Deleted chat id",
+      content: {
+        "application/json": {
+          schema: okEnvelope(DeleteChatDataSchema),
+        },
+      },
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+    404: {
+      description: "Chat not found",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Connections (M5a): the read-only connection-status surface. GET /connections
 // lists the workspace's ProviderConnection rows so the UI can render which
 // providers are connected (and at what status). authRequired:true; session-
