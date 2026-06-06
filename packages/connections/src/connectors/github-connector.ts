@@ -2,14 +2,16 @@
 // mechanism over GitHub REST, authenticated by GitHub App installation tokens.
 // Same DI shape as Slack and Notion: the live transport is injected as `client`.
 //
-// PRIVACY (database rules section 2): read() fetches GitHub issues and pull
-// requests, reduces them to API metadata signals, then discards the raw. The
-// returned LakeRecord carries ONLY the
-// synthesized text plus a { provider: 'GITHUB', externalId } breadcrumb plus a
-// single opaque participantsHash over GitHub node ids. Raw
-// issue titles, PR titles, descriptions, comments, review text, code snippets,
-// commit messages, author logins, display names and emails never appear on a
-// LakeRecord.
+// PRIVACY (GOVERNED-RAW, database rules section 2): read() fetches GitHub issues
+// and pull requests. The human-readable text (issue/PR title + body, plus any
+// comment/review bodies the transport carries) feeds the synthesizer AND the
+// durable rawChunks substrate (allowed durable: chunked raw provider content),
+// token-windowed via the shared windowRawText. Raw lives ONLY on rawChunks.
+// Every NON-rawChunks field stays derived/handle-only: derived is synthesized,
+// the breadcrumb is { provider, externalId } (permalink omitted), and a single
+// opaque participantsHash digests GitHub node ids. Raw titles, bodies, comments,
+// review text, author logins, display names, emails, and per-item provider ids
+// never appear on any NON-rawChunks field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -24,6 +26,7 @@ import type {
   ReadWindow,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const GITHUB_CONNECTOR_ID = "github";
 const GITHUB_PROVIDER = "GITHUB";
@@ -57,9 +60,11 @@ export interface GitHubIssueItem {
   externalId: string;
   occurredAt: Date | null;
   updatedAt: Date | null;
-  // Transient title/body/comment/review material retained only for offline
-  // privacy fixtures and raw-zone compatibility. GitHub V1 synthesis receives
-  // reduced signals only, never this text.
+  // The human-readable text the connector holds for this item: issue/PR title +
+  // body (and any comment/review bodies the transport carries). Under governed-raw
+  // this is token-windowed onto the LakeRecord rawChunks substrate (database rules
+  // section 2). It is carried verbatim ONLY on rawChunks, never on a NON-rawChunks
+  // field. Pure ids/sha/status-only fields are excluded from this text.
   rawText: string;
   // GitHub node ids or numeric ids only. These feed hashParticipants() and are
   // discarded before returning.
@@ -136,11 +141,15 @@ export class GitHubConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const item of listed.data.items) {
-      // REDUCE-AND-DISCARD: rawText remains out of the synthesizer. Only the
-      // reduced issue and PR signals can shape durable text.
+      // The derived line is synthesized from reduced signals only, never the raw
+      // text. The raw issue/PR title + body (+ comment/review bodies the transport
+      // carries) is token-windowed onto rawChunks below (GOVERNED-RAW, database
+      // rules section 2, allowed durable: chunked raw provider content) and stays
+      // OFF every NON-rawChunks field. Omitted when the item has no raw text.
       const derived = await synthesize({
         signals: item.signals,
       });
+      const rawChunks = windowRawText(item.rawText);
       const participantsHash = hashParticipants(item.participantHandles);
 
       records.push({
@@ -154,6 +163,7 @@ export class GitHubConnector implements Connector {
         occurredAt: item.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
         messageCount: Math.max(1, item.signals.commentCount),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

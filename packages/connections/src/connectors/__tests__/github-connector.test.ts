@@ -1,10 +1,14 @@
 // GitHub connector contract test: the golden harness plus an offline fixture
-// client. No network. The fixture's raw issue title, PR title, bodies, comments,
-// review text, code diff, commit message, names, emails, and participant handles
-// are listed in knownForbiddenStrings, so the harness proves reduce-and-discard.
+// client. No network. Under GOVERNED-RAW (database rules section 2) the raw
+// issue/PR text is durable on the LakeRecord rawChunks substrate, so the test
+// proves (a) rawChunks reconstruct a planted raw substring with a contiguous
+// seq, and (b) the raw NEVER appears on any NON-rawChunks field. Participant
+// node-id handles and the raw email stay in knownForbiddenStrings: a hash
+// digests handles, and an email may only ever live inside rawChunks, never in
+// derived / breadcrumb / participantsHash.
 
 import { err, ok } from "@connectai/result";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import {
   GitHubConnector,
@@ -169,6 +173,76 @@ runConnectorContractTests({
       knownForbiddenStrings: [RAW_ISSUE_TITLE],
     },
   ],
+});
+
+describe("governed-raw rawChunks (database rules section 2)", () => {
+  it("emits durable rawChunks that reconstruct the planted raw with a contiguous seq", async () => {
+    const connector = new GitHubConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+      window: { limit: 10 },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.records).toHaveLength(2);
+
+    for (const record of result.data.records) {
+      expect(record.rawChunks).toBeDefined();
+      expect(record.rawChunks!.length).toBeGreaterThanOrEqual(1);
+      // seq is contiguous from 0.
+      record.rawChunks!.forEach((chunk, i) => expect(chunk.seq).toBe(i));
+    }
+
+    const [issueRecord, prRecord] = result.data.records;
+    const issueRaw = issueRecord.rawChunks!.map((c) => c.text).join("");
+    const prRaw = prRecord.rawChunks!.map((c) => c.text).join("");
+    // The raw issue title / body / comment are recoverable from rawChunks.
+    expect(issueRaw).toContain(RAW_ISSUE_TITLE);
+    expect(issueRaw).toContain(RAW_ISSUE_COMMENT);
+    // The raw PR title / body / review text are recoverable from rawChunks.
+    expect(prRaw).toContain(RAW_PR_TITLE);
+    expect(prRaw).toContain(RAW_REVIEW_TEXT);
+  });
+
+  it("keeps the raw body, login handles, and email OFF every non-rawChunks field", async () => {
+    const connector = new GitHubConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+      window: { limit: 10 },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    for (const record of result.data.records) {
+      // Serialize every field EXCEPT the sanctioned raw carrier; everything else
+      // (derived, breadcrumb, participantsHash) must hold no raw. The episode-unit
+      // externalId in the breadcrumb is the ONLY allowed id (database rules
+      // section 2) and is not checked here; per-item titles/bodies/comments/
+      // logins/emails are.
+      const serialized = JSON.stringify(record, (key, value) =>
+        key === "rawChunks" ? undefined : value,
+      );
+      for (const forbidden of [
+        RAW_ISSUE_TITLE,
+        RAW_ISSUE_BODY,
+        RAW_ISSUE_COMMENT,
+        RAW_PR_TITLE,
+        RAW_PR_BODY,
+        RAW_REVIEW_TEXT,
+        RAW_EMAIL,
+        ISSUE_AUTHOR_HANDLE,
+        PR_AUTHOR_HANDLE,
+      ]) {
+        expect(serialized).not.toContain(forbidden);
+      }
+    }
+  });
 });
 
 it("omits GitHub permalinks from durable breadcrumbs", async () => {
