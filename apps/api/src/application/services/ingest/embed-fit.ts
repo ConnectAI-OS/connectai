@@ -13,6 +13,7 @@
 // No em dashes (CLAUDE.md).
 
 import { ok, err, type AppResult } from "@connectai/result";
+import { ERROR_EMBEDDING_CONTEXT_OVERFLOW } from "@connectai/inference";
 import type { IngestEmbedRaw } from "./ingest-gmail.js";
 
 /** The smallest prefix we will try before giving up (a chunk that cannot embed even this short is a
@@ -30,24 +31,12 @@ export interface EmbedFitResult {
   readonly embeddedChars: number;
 }
 
-/** A context-window overflow is identified by the provider message (the error CODE is the generic
- * EMBEDDING_INFERENCE_FAILED for all embed failures, so we key on the message substring).
- *
- * RESIDUAL RISK (accepted, tracked): substring matching is brittle across provider/model wording
- * changes. A future provider whose overflow message uses different words would be misclassified as a
- * non-overflow failure and the chunk dropped (the very regression S9 prevents), silently. The proper
- * fix is a STRUCTURED overflow error code from the embed chokepoint (so detection is not string-based);
- * until then, an alert on a sustained rise in non-truncation embedRaw failures during ingest surfaces a
- * wording drift as a metric. The DEFERRED token-aware windowing (S9-embed-fit.md) also removes the
- * reliance on this path. Acceptable for the current Ollama dev model. */
+/** A context-window overflow is identified by the STRUCTURED error code the embed chokepoint now emits
+ * (ERROR_EMBEDDING_CONTEXT_OVERFLOW, S10). The provider-message detection lives in ONE place
+ * (isEmbeddingContextOverflowMessage in @connectai/inference); here we only check the stable code, so a
+ * provider wording change is handled at the chokepoint, not duplicated downstream. */
 export function isContextLengthError(error: { code: string; message?: string }): boolean {
-  const m = `${error.message ?? ""}`.toLowerCase();
-  return (
-    m.includes("context length") ||
-    m.includes("input length") ||
-    m.includes("exceeds the context") ||
-    m.includes("maximum context")
-  );
+  return error.code === ERROR_EMBEDDING_CONTEXT_OVERFLOW;
 }
 
 /**

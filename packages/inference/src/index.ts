@@ -42,8 +42,10 @@ export {
   embed,
   embedRaw,
   ERROR_EMBEDDING_INFERENCE,
+  ERROR_EMBEDDING_CONTEXT_OVERFLOW,
   ERROR_EMBEDDING_DIMENSION_MISMATCH,
   ERROR_EMBEDDING_INPUT_REJECTED,
+  isEmbeddingContextOverflowMessage,
   type EmbedInput,
   type EmbedOutput,
 } from "./embed.js";

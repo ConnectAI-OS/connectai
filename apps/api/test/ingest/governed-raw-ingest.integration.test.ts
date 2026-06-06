@@ -23,6 +23,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { ok, err, type AppResult } from "@connectai/result";
+import { ERROR_EMBEDDING_CONTEXT_OVERFLOW } from "@connectai/inference";
 import type { LakeRecord } from "@connectai/connectors-core";
 import {
   ingestGmailBrain,
@@ -298,8 +299,8 @@ describe("governed-raw ingest (S2 integration)", () => {
       const text = input.texts[0] ?? "";
       if (text.length > 1000) {
         return err({
-          code: "EMBEDDING_INFERENCE_FAILED",
-          message: 'Ollama /api/embeddings returned HTTP 500: {"error":"the input length exceeds the context length"}',
+          code: ERROR_EMBEDDING_CONTEXT_OVERFLOW,
+          message: "embedding input exceeded the model context window",
           statusHint: 502,
         });
       }
@@ -395,7 +396,7 @@ describe("governed-raw ingest (S2 integration)", () => {
     const floorFailEmbedRaw: IngestEmbedRaw = async (input) => {
       const text = input.texts[0] ?? "";
       if (text.includes("OVERFLOW_EVERYWHERE")) {
-        return err({ code: "EMBEDDING_INFERENCE_FAILED", message: 'HTTP 500: {"error":"the input length exceeds the context length"}', statusHint: 502 });
+        return err({ code: ERROR_EMBEDDING_CONTEXT_OVERFLOW, message: "embedding input exceeded the model context window", statusHint: 502 });
       }
       return ok({ vectors: [deterministicVector(text)], model: "mxbai-embed-large", dimensions: EMBED_DIM });
     };
