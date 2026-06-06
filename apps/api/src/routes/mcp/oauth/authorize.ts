@@ -129,6 +129,7 @@ send your raw content to its own AI model provider, which is outside ConnectAI. 
 at any time.</p>
 <p>Redirect to: <code>${escapeHtml(opts.redirectUri)}</code></p>
 <form method="POST" action="/mcp/oauth/consent">
+${hidden("response_type", "code")}
 ${hidden("client_id", p.clientId)}
 ${hidden("redirect_uri", p.redirectUri)}
 ${hidden("code_challenge", p.codeChallenge)}

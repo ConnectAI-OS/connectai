@@ -125,6 +125,8 @@ describe("renderConsentHtml", () => {
     expect(html).toContain("mcp:bank.read");
     expect(html).toContain('name="csrf" value="csrf-tok"');
     expect(html).toContain('name="code_challenge" value="abc123"');
+    // response_type must be carried so the consent POST re-validation passes.
+    expect(html).toContain('name="response_type" value="code"');
     expect(html).toContain('action="/mcp/oauth/consent"');
     expect(html).toContain('value="approve"');
     expect(html).toContain('value="deny"');
