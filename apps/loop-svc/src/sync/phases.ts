@@ -78,3 +78,49 @@ export function parseSyncCursor(value: unknown): SyncCursor {
   if (typeof rec["lastReconcileAt"] === "string") out.lastReconcileAt = rec["lastReconcileAt"];
   return out;
 }
+
+// --- Composite per-kind cursor (multi-kind connectors, e.g. Microsoft 365) ---
+//
+// A connection has ONE opaque cursor string (the `sinceCursor` the orchestrator passes to read(), and
+// the `nextCursor` read() returns; persisted as SyncCursor.historyId). A multi-kind connector reads
+// SEVERAL surfaces per pass (MS365: email.thread / calendar.event / document / chat.thread), each with
+// its OWN provider watermark. We pack those per-kind watermarks into that single opaque string as a
+// JSON map under a versioned envelope, so the WHOLE composite still round-trips through
+// parseSyncCursor / SyncCursor.historyId (a plain string) WITHOUT any SyncCursor type change. The
+// envelope tag lets a reader distinguish a composite ("give kind K its sub-cursor") from a single-kind
+// opaque cursor (passed through verbatim). No raw / body / address ever enters this string: it carries
+// only opaque per-kind provider watermarks (database.md: cursor state is non-sensitive orchestration).
+const COMPOSITE_CURSOR_TAG = "cobrain.multikind.v1" as const;
+
+/** A decoded composite cursor: an opaque provider watermark per read kind. */
+export type CompositeCursor = Record<string, string>;
+
+/** Encode a per-kind watermark map into the single opaque cursor string. */
+export function encodeCompositeCursor(byKind: CompositeCursor): string {
+  return JSON.stringify({ __tag: COMPOSITE_CURSOR_TAG, byKind });
+}
+
+/**
+ * Decode a single opaque cursor string into its per-kind watermark map. Returns null when the string
+ * is absent or is NOT a composite envelope (a single-kind opaque cursor), so callers can pass a
+ * single-kind cursor through verbatim. Never throws.
+ */
+export function decodeCompositeCursor(value: string | undefined): CompositeCursor | null {
+  if (!value) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(value);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const rec = parsed as Record<string, unknown>;
+  if (rec["__tag"] !== COMPOSITE_CURSOR_TAG) return null;
+  const byKind = rec["byKind"];
+  if (!byKind || typeof byKind !== "object") return null;
+  const out: CompositeCursor = {};
+  for (const [k, v] of Object.entries(byKind as Record<string, unknown>)) {
+    if (typeof v === "string") out[k] = v;
+  }
+  return out;
+}

@@ -249,10 +249,25 @@ async function main(): Promise<void> {
     },
   })
 
+  // Microsoft 365 (connector-platform): one suite connector over Microsoft Graph that reads four
+  // surfaces (Outlook mail, Outlook calendar, OneDrive/SharePoint documents, Teams chat), read-only,
+  // OAuth API mechanism.
+  const microsoft365 = await prisma.connectorType.upsert({
+    where: { key: 'microsoft_365' },
+    update: { displayName: 'Microsoft 365', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'microsoft_365',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['email_thread', 'calendar_event', 'document', 'chat_thread'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Microsoft 365',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key, stripe.key, attio.key, hubspot.key, discord.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key, stripe.key, attio.key, hubspot.key, discord.key, microsoft365.key],
   })
 }
 

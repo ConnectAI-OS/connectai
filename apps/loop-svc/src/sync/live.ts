@@ -11,7 +11,7 @@
 // cross-tenant write is impossible.
 
 import { ok, err, type AppResult } from '@connectai/result';
-import type { ReadQuery, ReadResult, ReadWindow } from '@connectai/connectors-core';
+import type { LakeRecord, ReadQuery, ReadResult, ReadWindow } from '@connectai/connectors-core';
 import type { PrismaClient } from '@connectai/database';
 import { runWithWorkspace, type Prisma } from '@connectai/database';
 import {
@@ -38,7 +38,12 @@ import {
   type SyncStateRepo,
   type WindowedRead,
 } from "./sync-connection.js";
-import { parseSyncCursor, type SyncCursor } from "./phases.js";
+import {
+  decodeCompositeCursor,
+  encodeCompositeCursor,
+  parseSyncCursor,
+  type SyncCursor,
+} from "./phases.js";
 
 // The F3 chokepoint dispatch + embed, adapted to the M1 ingest surface. No direct SDK import: all
 // LLM/embed routes through @connectai/inference (the chokepoint).
@@ -175,7 +180,12 @@ type ConnectorPlatformProvider =
   | "INTERCOM"
   | "QUICKBOOKS_ONLINE"
   | "JIRA"
-  | "STRIPE";
+  | "STRIPE"
+  | "ATTIO"
+  | "HUBSPOT"
+  | "ZOOM"
+  | "MICROSOFT_365"
+  | "DISCORD";
 
 const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
   granola: "GRANOLA",
@@ -188,6 +198,11 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> =
   quickbooks_online: "QUICKBOOKS_ONLINE",
   jira: "JIRA",
   stripe: "STRIPE",
+  attio: "ATTIO",
+  hubspot: "HUBSPOT",
+  zoom: "ZOOM",
+  microsoft_365: "MICROSOFT_365",
+  discord: "DISCORD",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
@@ -248,8 +263,23 @@ export async function buildLiveSyncEffects(args: {
     const accountId = await resolveProviderAccountId(prisma, workspaceId, newProvider);
     if (!accountId.ok) return accountId;
     // The local-model raw->derived summarizer (same chokepoint as Gmail), injected into the connector
-    // so read() returns real derived CONTENT, not the body-free default placeholder. Calendly has a
-    // structured event+invitee synthesizer, while Slack and Notion use the generic { text } shape.
+    // so read() returns real derived CONTENT, not the body-free default placeholder. Three intents:
+    //   - CALENDLY: a structured event+invitee synthesizer (calendlySynthesize).
+    //   - reduced-signal connectors (GITHUB, QUICKBOOKS_ONLINE, STRIPE, HUBSPOT): NO injected
+    //     synthesizer. Their read() never feeds a raw body to a synthesizer; they derive from a
+    //     reduced signal (titles / structured deal fields) via their connector-owned default. Passing
+    //     them a raw-feeding textSynthesize would be wrong (HubSpot's synthesize takes { deal }, not
+    //     { text }, and GitHub ignores the injection entirely), so we deliberately omit it to match
+    //     each connector's per-connector intent.
+    //   - everyone else (GRANOLA, SLACK, NOTION, LINEAR, INTERCOM, JIRA, ZOOM, ATTIO, MICROSOFT_365,
+    //     DISCORD): the generic { text } raw->derived summarizer (textSynthesize). resolveLiveConnector
+    //     adapts it to each connector's own synthesize shape.
+    const REDUCED_SIGNAL_PROVIDERS: ReadonlySet<ConnectorPlatformProvider> = new Set([
+      "GITHUB",
+      "QUICKBOOKS_ONLINE",
+      "STRIPE",
+      "HUBSPOT",
+    ]);
     const synthesizers =
       newProvider === "CALENDLY"
         ? {
@@ -258,15 +288,14 @@ export async function buildLiveSyncEffects(args: {
               dispatch: liveDispatch,
             }),
           }
-        : {
-            textSynthesize: makeOllamaTextSynthesize({
-              workspaceId,
-              dispatch: liveDispatch,
-            }),
-          };
-    // The local-model raw->derived summarizer (same chokepoint as Gmail). GitHub deliberately ignores
-    // this injection in resolveLiveConnector and uses its reduced-signal default.
-    const textSynthesize = makeOllamaTextSynthesize({ workspaceId, dispatch: liveDispatch });
+        : REDUCED_SIGNAL_PROVIDERS.has(newProvider)
+          ? {}
+          : {
+              textSynthesize: makeOllamaTextSynthesize({
+                workspaceId,
+                dispatch: liveDispatch,
+              }),
+            };
     const resolved = await resolveLiveConnector({
       workspaceId,
       providerAccountId: accountId.data,
@@ -275,6 +304,65 @@ export async function buildLiveSyncEffects(args: {
     });
     if (!resolved.ok) return resolved;
     const { connector, readKind } = resolved.data;
+
+    // MULTI-KIND READ. A connector that advertises MORE THAN ONE read kind (Microsoft 365:
+    // email.thread / calendar.event / document / chat.thread) must ingest EVERY advertised surface
+    // each pass, not just the single primary readKind resolveLiveConnector returns. We drive off
+    // connector.capabilities().reads (the authoritative per-connector surface list).
+    //
+    // CURSOR DESIGN (composite per-kind cursor): the connection holds ONE opaque cursor string
+    // (window.sinceCursor in, ReadResult.nextCursor out, persisted as SyncCursor.historyId). Each
+    // surface has its OWN provider watermark, so we PACK a per-kind watermark map into that single
+    // string via encode/decodeCompositeCursor (a versioned JSON envelope). Inbound: decode the
+    // composite and hand each kind its own sub-cursor as that kind's window.sinceCursor (a single-kind
+    // legacy cursor decodes to null, so the first multi-kind pass simply runs every kind unbounded
+    // by sinceCursor, seeding the composite on the way out). Outbound: collect each kind's returned
+    // nextCursor; a kind that returns no cursor KEEPS its prior watermark (no surface is reset); emit
+    // the re-encoded composite as the single nextCursor. The composite is a plain string, so it
+    // round-trips through parseSyncCursor / Connection.syncCursor without losing any surface. Records
+    // are concatenated; per-record EpisodeKind already derives from each LakeRecord.kind downstream,
+    // so the sinks need no change. cursorReset is OR-ed (any surface reset reconciles the whole pass).
+    const reads = connector.capabilities().reads;
+    if (reads.length > 1) {
+      const read: WindowedRead = async (
+        window: ReadWindow,
+      ): Promise<AppResult<ReadResult>> => {
+        const priorByKind = decodeCompositeCursor(window.sinceCursor) ?? {};
+        const nextByKind: Record<string, string> = { ...priorByKind };
+        const records: LakeRecord[] = [];
+        let cursorReset = false;
+        for (const kind of reads) {
+          // Each kind gets its OWN sub-cursor as its window.sinceCursor; the date bounds / limit are
+          // shared from the orchestrator window. A kind with no prior sub-cursor omits sinceCursor.
+          const priorSub = priorByKind[kind];
+          const kindWindow: ReadWindow = {
+            ...window,
+            ...(priorSub !== undefined ? { sinceCursor: priorSub } : { sinceCursor: undefined }),
+          };
+          if (kindWindow.sinceCursor === undefined) delete kindWindow.sinceCursor;
+          const result = await connector.read({
+            kind,
+            workspaceId,
+            providerAccountId: accountId.data,
+            window: kindWindow,
+          } as ReadQuery);
+          if (!result.ok) return result;
+          records.push(...result.data.records);
+          // A kind returning a fresh watermark advances ONLY its own slot; a kind returning none
+          // keeps its prior watermark (already copied into nextByKind), so no surface is skipped.
+          if (result.data.nextCursor !== undefined) nextByKind[kind] = result.data.nextCursor;
+          if (result.data.cursorReset === true) cursorReset = true;
+        }
+        return ok({
+          records,
+          nextCursor: encodeCompositeCursor(nextByKind),
+          ...(cursorReset ? { cursorReset: true } : {}),
+        });
+      };
+      return ok({ read, sinks });
+    }
+
+    // SINGLE-KIND READ (the 15 single-kind connectors): EXACT prior behavior, unchanged.
     const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
       connector.read({
         kind: readKind,
