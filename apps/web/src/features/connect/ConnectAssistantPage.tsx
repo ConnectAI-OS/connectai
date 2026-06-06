@@ -18,6 +18,7 @@ interface Pat {
   lastUsedAt: string | null;
   createdAt: string;
   revokedAt: string | null;
+  readCount: number;
 }
 
 interface Agent {
@@ -197,7 +198,7 @@ export default function ConnectAssistantPage() {
                 <span style={{ flex: 1 }}>
                   <strong>{t.label}</strong>
                   <small style={{ display: "block", color: "var(--fg-subtle)" }}>
-                    last used {when(t.lastUsedAt)}
+                    {t.readCount} read{t.readCount === 1 ? "" : "s"}, last used {when(t.lastUsedAt)}
                     {t.revokedAt ? " - revoked" : ""}
                   </small>
                 </span>

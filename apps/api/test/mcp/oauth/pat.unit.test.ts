@@ -83,16 +83,34 @@ describe("resolvePatPrincipal", () => {
 });
 
 describe("listPats / revokePat", () => {
-  it("lists without the hash and revokes scoped to the workspace", async () => {
-    const findMany = vi.fn().mockResolvedValue([{ id: "p1", label: "cli", lastUsedAt: null, createdAt: new Date(), revokedAt: null }]);
+  it("lists without the hash, enriches readCount from the audit log, and revokes scoped to (workspace, user)", async () => {
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([{ id: "p1", label: "cli", lastUsedAt: null, createdAt: new Date(), revokedAt: null }]);
+    // The PAT logs under clientId `pat:<id>`; readCount + a backstop lastUsedAt come from it.
+    const groupBy = vi.fn().mockResolvedValue([{ clientId: "pat:p1", _count: { _all: 4 }, _max: { occurredAt: new Date(500) } }]);
     const updateMany = vi.fn().mockResolvedValue({ count: 1 });
-    const prisma = { mcpAccessToken: { findMany, updateMany } } as unknown as PrismaClient;
+    const prisma = { mcpAccessToken: { findMany, updateMany }, mcpAccessLog: { groupBy } } as unknown as PrismaClient;
 
     const list = await listPats(prisma, "ws", "u");
     expect(findMany.mock.calls[0]![0].select).not.toHaveProperty("tokenHash");
     expect(list[0]!.label).toBe("cli");
+    expect(list[0]!.readCount).toBe(4);
+    // lastUsedAt was unset on the row; the audit max backstops it.
+    expect(list[0]!.lastUsedAt).toEqual(new Date(500));
+    // The groupBy is scoped to the workspace + the PAT's pat:<id> clientIds.
+    expect(groupBy.mock.calls[0]![0].where).toEqual({ workspaceId: "ws", clientId: { in: ["pat:p1"] } });
 
-    expect(await revokePat(prisma, "ws", "p1")).toBe(true);
-    expect(updateMany.mock.calls[0]![0].where).toEqual({ id: "p1", workspaceId: "ws", revokedAt: null });
+    expect(await revokePat(prisma, "ws", "u", "p1")).toBe(true);
+    // Personal token: revoke is scoped to (id, workspace, user), not just workspace.
+    expect(updateMany.mock.calls[0]![0].where).toEqual({ id: "p1", workspaceId: "ws", userId: "u", revokedAt: null });
+  });
+
+  it("does not query the audit log when the user has no tokens", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const groupBy = vi.fn();
+    const prisma = { mcpAccessToken: { findMany }, mcpAccessLog: { groupBy } } as unknown as PrismaClient;
+    expect(await listPats(prisma, "ws", "u")).toEqual([]);
+    expect(groupBy).not.toHaveBeenCalled();
   });
 });

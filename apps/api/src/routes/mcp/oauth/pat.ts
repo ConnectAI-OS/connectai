@@ -53,6 +53,11 @@ export interface MintPatParams {
  * the cap is reached (revoked tokens do not count).
  */
 export async function mintPat(prisma: PrismaClient, params: MintPatParams): Promise<{ id: string; token: string }> {
+  // Best-effort under concurrency: count-then-create is non-atomic, so N
+  // simultaneous mints by one owner could momentarily exceed MAX_ACTIVE_PATS. The
+  // cap is anti-flooding hygiene (not an authz boundary), and a single human owner
+  // does not race themselves, so a transaction / partial-unique constraint is not
+  // worth it here. Treat the cap as soft, not a hard invariant.
   const active = await prisma.mcpAccessToken.count({
     where: { workspaceId: params.workspaceId, userId: params.userId, revokedAt: null },
   });
@@ -89,19 +94,46 @@ export interface PatSummary {
   lastUsedAt: Date | null;
   createdAt: Date;
   revokedAt: Date | null;
+  /** How many MCP reads this PAT has made (from McpAccessLog, clientId pat:<id>). */
+  readCount: number;
 }
 
 export async function listPats(prisma: PrismaClient, workspaceId: string, userId: string): Promise<PatSummary[]> {
-  return prisma.mcpAccessToken.findMany({
+  const rows = await prisma.mcpAccessToken.findMany({
     where: { workspaceId, userId },
     select: { id: true, label: true, lastUsedAt: true, createdAt: true, revokedAt: true },
     orderBy: { createdAt: "desc" },
   });
+  // Enrich with read activity from the M4 audit log so a PAT's egress is visible
+  // on the status surface (not just the best-effort lastUsedAt stamp, which can
+  // silently fail). A PAT logs under clientId `pat:<id>`; the audit-derived
+  // lastUsedAt also backstops a stamp that failed to write.
+  const clientIds = rows.map((r) => `pat:${r.id}`);
+  const usage =
+    clientIds.length === 0
+      ? []
+      : await prisma.mcpAccessLog.groupBy({
+          by: ["clientId"],
+          where: { workspaceId, clientId: { in: clientIds } },
+          _count: { _all: true },
+          _max: { occurredAt: true },
+        });
+  const usageById = new Map(usage.map((u) => [u.clientId, u]));
+  return rows.map((r) => {
+    const u = usageById.get(`pat:${r.id}`);
+    return { ...r, lastUsedAt: r.lastUsedAt ?? u?._max.occurredAt ?? null, readCount: u?._count._all ?? 0 };
+  });
 }
 
-export async function revokePat(prisma: PrismaClient, workspaceId: string, id: string): Promise<boolean> {
+/**
+ * Revoke a PAT. Scoped to (id, workspaceId, userId): a PAT is a PERSONAL token, so
+ * its owner revokes it, matching listPats' (workspaceId, userId) scope. (The
+ * separate connected-agents revoke is workspace-scoped because the owner governs
+ * every OAuth agent; PATs are per-user, so the two surfaces differ on purpose.)
+ */
+export async function revokePat(prisma: PrismaClient, workspaceId: string, userId: string, id: string): Promise<boolean> {
   const r = await prisma.mcpAccessToken.updateMany({
-    where: { id, workspaceId, revokedAt: null },
+    where: { id, workspaceId, userId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
   return r.count > 0;
@@ -126,6 +158,11 @@ export function registerAccessTokenRoutes(app: FastifyInstance, prisma: PrismaCl
     // a lapsed owner can still LIST and REVOKE their tokens. Minting a NEW long-lived
     // credential is gated here, consistent with the /mcp read path (a lapsed
     // workspace cannot use a PAT, so it should not be able to create one either).
+    // The web connect page is itself behind RequireSubscription, so the only way to
+    // reach this 403 from the SPA is a mid-session lapse, where the shared
+    // subscription_required handler routes the owner to /billing (the intended
+    // belt-and-suspenders paywall behavior, not a dead-end). Direct API callers get
+    // a clean 403 they can act on.
     if (!(await isWorkspaceEntitled(prisma, auth.workspaceId))) {
       void reply
         .code(STATUS.forbidden)
@@ -158,7 +195,7 @@ export function registerAccessTokenRoutes(app: FastifyInstance, prisma: PrismaCl
   app.post<{ Params: { id: string } }>("/access-tokens/:id/revoke", async (request, reply) => {
     const auth = request.auth;
     if (!auth) return replyUnauthorized(reply);
-    const revoked = await revokePat(prisma, auth.workspaceId, request.params.id);
+    const revoked = await revokePat(prisma, auth.workspaceId, auth.userId, request.params.id);
     void reply.send({ ok: true, data: { revoked } });
   });
 }

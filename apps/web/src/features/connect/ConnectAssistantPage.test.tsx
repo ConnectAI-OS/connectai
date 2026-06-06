@@ -48,7 +48,7 @@ describe("ConnectAssistantPage", () => {
     // than a visible error).
     apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
       if (path === "/access-tokens" && opts.method === "GET")
-        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, createdAt: "2026-06-06", revokedAt: null }] };
+        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, createdAt: "2026-06-06", revokedAt: null, readCount: 0 }] };
       if (path === "/connected-agents") return { agents: [] };
       if (path === "/access-tokens/p1/revoke") throw new Error("revoke boom");
       return {};

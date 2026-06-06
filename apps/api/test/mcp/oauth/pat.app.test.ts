@@ -43,6 +43,9 @@ function makeFakePrisma() {
     subscription: {
       findUnique: async () => subscriptionRow,
     },
+    mcpAccessLog: {
+      groupBy: async () => [] as unknown[],
+    },
     mcpAccessToken: {
       count: async () => activeCount,
       create: async ({ data, select }: { data: Record<string, unknown>; select?: Record<string, true> }) => {
@@ -130,6 +133,7 @@ describe("M6 PAT routes (real HTTP, in-memory prisma)", () => {
     const listed = await list.json();
     expect(listed.data.tokens).toHaveLength(1);
     expect(listed.data.tokens[0]).not.toHaveProperty("tokenHash");
+    expect(listed.data.tokens[0].readCount).toBe(0); // no audit rows in the fake
 
     // Bodyless POST: send only the Bearer (no JSON content-type, no empty body).
     const revoke = await fetch(`${base}/access-tokens/${minted.data.id}/revoke`, {
@@ -161,22 +165,32 @@ describe("M6 PAT routes (real HTTP, in-memory prisma)", () => {
     expect(res.status).toBe(401);
   });
 
-  it("gates minting on entitlement: a lapsed workspace gets 403 subscription_required", async () => {
+  it("gates minting on entitlement but keeps LIST + REVOKE open for a lapsed workspace", async () => {
+    // Seed an existing token before the lapse so revoke has something to act on.
+    tokens.set("pat_seed", { id: "pat_seed", workspaceId: "ws_1", userId: "user_1", label: "old", revokedAt: null });
+
     vi.stubEnv("BILLING_ENABLED", "true");
     subscriptionRow = null; // no active subscription
     try {
-      const res = await fetch(`${base}/access-tokens`, {
+      const mint = await fetch(`${base}/access-tokens`, {
         method: "POST",
         headers: AUTH,
         body: JSON.stringify({ label: "lapsed" }),
       });
-      expect(res.status).toBe(403);
-      expect((await res.json()).error.code).toBe("subscription_required");
-      expect(tokens.size).toBe(0); // nothing minted
+      expect(mint.status).toBe(403);
+      expect((await mint.json()).error.code).toBe("subscription_required");
+      expect(tokens.size).toBe(1); // only the seed; nothing new minted
 
-      // ...but a lapsed owner can still LIST (for cleanup): the prefix stays open.
+      // ...but a lapsed owner can still LIST and REVOKE (cleanup): the prefix stays open.
       const list = await fetch(`${base}/access-tokens`, { headers: { authorization: BEARER } });
       expect(list.status).toBe(200);
+
+      const revoke = await fetch(`${base}/access-tokens/pat_seed/revoke`, {
+        method: "POST",
+        headers: { authorization: BEARER },
+      });
+      expect(revoke.status).toBe(200);
+      expect((await revoke.json()).data.revoked).toBe(true);
     } finally {
       vi.stubEnv("BILLING_ENABLED", "");
     }
