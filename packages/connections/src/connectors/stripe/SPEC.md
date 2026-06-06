@@ -70,15 +70,21 @@ kind `payment` maps to `EpisodeKind.PAYMENT` at the ingestion boundary.
 - derived text: reduced payment facts: object type, amount class, currency, status, billing reason,
   subscription status, payment status, failure signal, churn signal, and recurring signal.
 
-## 6. Privacy mapping
+## 6. Privacy mapping (GOVERNED-RAW, database rules section 2)
 
 - Derived durably: payment status facts, amount minor unit, currency, object status enums, billing
   reason enums, subscription status enums, payout status, recurring flag, failure signal, churn signal.
-- Dropped after reduction: customer names and emails, billing and shipping addresses, payment method
-  details, invoice line text, descriptions, receipt URLs, hosted invoice URLs, invoice PDFs, tax ids,
-  cancellation comments, and metadata.
+- Raw durably, ONLY on `rawChunks` (token-windowed via the shared windowRawText): the object's
+  human-readable free text. customer names and emails, descriptions, invoice line text, statement
+  descriptors, cancellation comments, free-text metadata. This is the recall substrate; it never
+  reaches `derived`, the breadcrumb, or any other non-rawChunks field.
+- Never collected as raw at all: exact numeric amounts and Stripe object ids (these are signals and
+  participantsHash), and navigational URLs (receipt URLs, hosted invoice URLs, invoice PDFs) because
+  they embed account ids / object secrets, carry no recall value, and the breadcrumb permalink already
+  handles navigation.
 - Confirm: connector tests include forbidden strings and negative privacy fixtures for email and invoice
-  line leaks.
+  line leaks, plus assertions that amounts, ids, and URLs are absent from rawText and from every
+  non-rawChunks field.
 
 ## 7. Sync / backfill
 

@@ -100,14 +100,16 @@ function collectRawText(obj: unknown): string {
   if (!obj || typeof obj !== 'object') return '';
   const o = obj as Record<string, unknown>;
   const values: string[] = [];
+  // Human-readable free text ONLY (governed-raw substrate). Deliberately excludes
+  // receipt_url / hosted_invoice_url / invoice_pdf: those are navigational URLs that
+  // embed Stripe account ids and object secrets (not raw substrate, no recall value),
+  // and the breadcrumb permalink already covers navigation. Pure numeric amounts and
+  // object ids are likewise never collected (they are signals / participantsHash).
   for (const key of [
     'customer_email',
     'customer_name',
     'customer_phone',
     'description',
-    'receipt_url',
-    'hosted_invoice_url',
-    'invoice_pdf',
     'statement_descriptor',
     'cancellation_details',
     'metadata',

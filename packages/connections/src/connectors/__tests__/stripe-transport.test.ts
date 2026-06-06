@@ -77,6 +77,17 @@ describe('Stripe transport', () => {
     const item = result.data.items[0]!;
     expect(item.externalId).toBe('invoice:in_test_123');
     expect(item.rawText).toContain('maria.lopez@example.com');
+    expect(item.rawText).toContain('Enterprise onboarding');
+    // Governed-raw: amounts and Stripe ids are NOT raw substrate. collectRawText
+    // pulls only human-readable free text, so the exact minor-unit amount and the
+    // customer/subscription/invoice ids must not appear in rawText.
+    expect(item.rawText).not.toContain('125000');
+    expect(item.rawText).not.toContain('cus_test_123');
+    expect(item.rawText).not.toContain('sub_test_123');
+    expect(item.rawText).not.toContain('in_test_123');
+    // Navigational URLs (which embed account ids / object secrets) are not raw substrate.
+    expect(item.rawText).not.toContain('hosted_invoice_url');
+    expect(item.rawText).not.toContain('https://pay.stripe.test/invoice');
     expect(item.signals).toMatchObject({
       objectType: 'invoice',
       amountMinor: 125000,

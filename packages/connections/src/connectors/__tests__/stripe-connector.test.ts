@@ -215,6 +215,13 @@ it('emits durable governed-raw on rawChunks (and ONLY there)', async () => {
   // seq is contiguous from 0.
   rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
 
+  // Amounts and Stripe ids are NOT raw text: they must not be in rawText either.
+  // The exact minor-unit amount (125000) flows into the reduced signals, never the
+  // raw substrate; the customer/subscription ids flow into participantsHash only.
+  expect(reconstructed).not.toContain('125000');
+  expect(reconstructed).not.toContain(CUSTOMER_ID);
+  expect(reconstructed).not.toContain(SUBSCRIPTION_ID);
+
   // Negative: the raw description / name / email / id appears NOWHERE outside rawChunks.
   const nonRawJson = JSON.stringify(nonRaw);
   expect(nonRawJson).not.toContain(RAW_INVOICE_LINE);
@@ -222,6 +229,10 @@ it('emits durable governed-raw on rawChunks (and ONLY there)', async () => {
   expect(nonRawJson).not.toContain(RAW_CUSTOMER_NAME);
   expect(nonRawJson).not.toContain(RAW_CUSTOMER_EMAIL);
   expect(nonRawJson).not.toContain(CUSTOMER_ID);
+  expect(nonRawJson).not.toContain(SUBSCRIPTION_ID);
+  // The exact minor-unit amount is excluded from every persisted field of this
+  // record: the custom synthesize emits an amount CLASS, not the literal amount.
+  expect(nonRawJson).not.toContain('125000');
 });
 
 it('maps revoked Stripe OAuth tokens to ACTION_REQUIRED', async () => {
