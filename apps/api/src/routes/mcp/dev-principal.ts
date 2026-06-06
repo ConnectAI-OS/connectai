@@ -25,6 +25,8 @@ import { isNonProdEnv } from "../../lib/env-mode.js";
 export interface McpPrincipal {
   userId: string;
   workspaceId: string;
+  /** The OAuth client this principal authenticated as (M4 audit). "dev-token" for the M1 path. */
+  clientId?: string;
 }
 
 /** Constant-time compare of equal-length tokens (length guard first). */
@@ -69,5 +71,5 @@ export async function resolveDevPrincipal(
   });
   if (!user) return null;
 
-  return { userId: user.id, workspaceId };
+  return { userId: user.id, workspaceId, clientId: "dev-token" };
 }
