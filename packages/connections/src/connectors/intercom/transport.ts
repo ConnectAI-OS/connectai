@@ -3,8 +3,10 @@
 //
 // It honors the read window by searching conversations updated after the cursor/date lower bound and
 // before the optional upper bound, then fetching each conversation to get the complete source and
-// conversation parts. Raw text and participant ids are returned only to IntercomConnector.read(), which
-// synthesizes and discards them before producing LakeRecords.
+// conversation parts. The assembled raw text (subject + body + part bodies) and the participant ids are
+// returned only to IntercomConnector.read(): under GOVERNED-RAW (database rules section 2) read() windows
+// that raw onto the durable LakeRecord.rawChunks substrate and hashes the ids into an opaque
+// participantsHash. Raw provider text reaches no other LakeRecord field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type { ReadWindow } from "@connectai/connectors-core";

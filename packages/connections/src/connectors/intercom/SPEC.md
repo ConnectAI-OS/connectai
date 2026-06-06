@@ -1,9 +1,11 @@
 # Connector Spec: Intercom
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
-(`{ records, nextCursor }`) carrying derived `LakeRecord[]` entries. Each record is derived text,
-breadcrumb, and one opaque `participantsHash`, never raw bodies. `read()` honors
+Conforms to `@connectai/connectors-core`. `read()` returns a `ReadResult`
+(`{ records, nextCursor }`) carrying `LakeRecord[]` entries. Under GOVERNED-RAW (database rules section 2)
+each record is derived text, a breadcrumb, one opaque `participantsHash`, and the durable `rawChunks`
+substrate (the token-windowed conversation subject + body + part bodies). Raw provider text persists ONLY
+on `rawChunks`; every other field stays synthesized or handle-only (no raw body in `derived`). `read()` honors
 `query.window` (`{ sinceCursor, after, before, limit }`) and returns the advanced `nextCursor`, which the
 orchestrator persists. The read kind `support.ticket` maps to `EpisodeKind.SUPPORT_TICKET` at the
 persistence boundary.
@@ -76,18 +78,22 @@ Research notes from official Intercom docs, checked 2026-06-04:
   hash.
 - breadcrumb: `{ provider: 'INTERCOM', externalId: conversation.id }`. No permalink is emitted until a
   stable workspace URL template is provisioned.
-- derived text: constrained support-ticket synthesis from transient source and conversation-part text,
+- derived text: constrained support-ticket synthesis over the conversation source and conversation-part text,
   plus non-PII status metadata such as open/closed/snoozed, priority, SLA state, first response timing,
   AI resolution state, and sales outcome.
 
-## 6. Privacy mapping (synthesized vs dropped) -- BINDING
-- Derived durably (in `derived`): pain point, product gap, resolution, ticket status, non-PII timing
-  and outcome categories.
-- Dropped after synthesis (raw zone only): conversation source body, conversation part bodies, email
-  subjects, snippets, contact/admin/team names, emails, company names, custom attributes, per-message
-  ids, attachment names/URLs, email history, and transcript text.
-- Confirm: emitted LakeRecords pass the privacy lint: no forbidden fields, no email in derived, no raw
-  fixture strings, and an opaque `participantsHash`.
+## 6. Privacy mapping (governed-raw) -- BINDING
+- Synthesized (in `derived`): pain point, product gap, resolution, ticket status, non-PII timing
+  and outcome categories. No raw bodies.
+- Durable on `rawChunks` ONLY (the governed-raw substrate, database rules section 2): the conversation
+  source subject + body and the conversation-part bodies, token-windowed via the shared `windowRawText`
+  (HTML/quoted-printable cleaned, no email stripping for lexical recall).
+- Never emitted on ANY field, including `rawChunks`: contact/admin/team names, emails, company names,
+  custom attributes, per-message part ids, attachment names/URLs, and email history (the transport
+  assembles `rawText` from subject + body + part bodies only; ids are hashed into `participantsHash`).
+- Confirm: emitted LakeRecords pass the privacy lint (no email in `derived`, no raw fixture strings on a
+  non-`rawChunks` field, an opaque `participantsHash`), AND the same conversation text is reconstructable
+  from `rawChunks` (chunked, seq-contiguous from 0).
 
 ## 7. Sync / backfill
 - incremental delta: search conversations by `updated_at` greater than `window.sinceCursor`.

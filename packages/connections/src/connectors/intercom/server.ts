@@ -3,8 +3,9 @@
 // `intercom`.
 //
 // PRIVACY: the access token is read from the vault only, never from the DB, and is never logged. The
-// DB row holds only credential metadata. Raw Intercom conversation text is fetched by the transport
-// and immediately synthesized and discarded by IntercomConnector.read().
+// DB row holds only credential metadata. Raw Intercom conversation text is fetched by the transport and,
+// under GOVERNED-RAW (database rules section 2), windowed by IntercomConnector.read() onto the durable
+// LakeRecord.rawChunks substrate; every other emitted field stays synthesized or handle-only.
 
 import { z } from "zod";
 import { err, ok, type AppResult } from "@connectai/result";

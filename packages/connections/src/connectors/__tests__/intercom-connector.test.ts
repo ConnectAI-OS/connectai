@@ -131,6 +131,39 @@ describe("IntercomConnector governed-raw rawChunks", () => {
     }
   });
 
+  it("omits the rawChunks key entirely for an empty conversation", async () => {
+    const emptyClient: IntercomClient = {
+      async listConversations() {
+        return ok({
+          items: [
+            {
+              externalId: "empty-1",
+              occurredAt: new Date(UPDATED_AT),
+              rawText: "   \n  ",
+              participantHandles: [CONTACT_ID],
+              status: "closed",
+            },
+          ],
+        });
+      },
+      async identify() {
+        return ok("abc123");
+      },
+    };
+    const connector = new IntercomConnector({ client: emptyClient, synthesize });
+    const result = await connector.read({
+      kind: "support.ticket",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error("read failed");
+    const record = result.data.records[0]!;
+    // windowRawText returns [] for whitespace-only raw, so the connector must omit the key (not emit []).
+    expect("rawChunks" in record).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(false);
+  });
+
   it("passes the privacy lint with the raw text as knownForbiddenStrings", async () => {
     const record = await readFirst();
     // The raw IS durable on rawChunks (lint skips that subtree); it must not appear anywhere else.
