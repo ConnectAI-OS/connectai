@@ -37,9 +37,10 @@ type BuildLinearConnectorArgs = {
   }) => Promise<string>;
 };
 
-const buildLinearConnector = vi.fn(async (_args: BuildLinearConnectorArgs) =>
-  ok({ registry: {}, linear: linearConnector }),
-);
+const buildLinearConnector = vi.fn(async (args: BuildLinearConnectorArgs) => {
+  void args;
+  return ok({ registry: {}, linear: linearConnector });
+});
 
 vi.mock("../linear/server.js", () => ({ buildLinearConnector }));
 

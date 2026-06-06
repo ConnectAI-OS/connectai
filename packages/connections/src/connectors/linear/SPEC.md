@@ -1,11 +1,14 @@
 # Connector Spec: Linear
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
-(`{ records, nextCursor }`) carrying derived `LakeRecord[]` only. Each record carries derived text,
-`breadcrumb`, and a single opaque `participantsHash`. Raw Linear issue titles, descriptions, comments,
-labels, team/user/project/cycle names, and URLs other than the issue breadcrumb permalink are transient
-input only and are discarded before returning.
+Conforms to `@connectai/connectors-core`. `read()` returns a `ReadResult` (`{ records, nextCursor }`) of
+`LakeRecord[]`. Posture is GOVERNED-RAW (database rules section 2): each record carries synthesized
+derived text, a `breadcrumb`, a single opaque `participantsHash`, AND the human-readable raw (issue
+title + description + comment bodies) token-windowed onto `rawChunks`, the durable retrieval substrate.
+Raw is allowed THERE and nowhere else: every NON-`rawChunks` field stays derived / handle-only. Raw
+Linear labels, team/user/project/cycle names, per-comment ids, user display names / emails, and URLs
+other than the issue breadcrumb permalink never appear on any field (they are transient synthesizer
+context only and are excluded from `rawText` as well as from non-`rawChunks` fields).
 
 `read()` honors `query.window` (`sinceCursor`, `after`, `before`, `limit`) and returns an updated-at
 watermark as `nextCursor`. The dotted read kind `issue.item` maps to
@@ -69,13 +72,19 @@ connector. This branch depends on PR #72 for that foundation.
 - derived text: non-verbatim synthesis of issue status, priority, project/cycle context, blocker/risk
   signals, and discussion state.
 
-## 6. Privacy mapping
+## 6. Privacy mapping (GOVERNED-RAW, database rules section 2)
 - Derived durably: synthesized status/progress/risk/blocker summary, priority/estimate class, and
   project/cycle/team relationship in non-name form.
-- Dropped after synthesis: raw issue title, description, comments, label names, team/project/cycle names,
-  user names, user emails, comment ids, and any verbatim issue/comment text.
-- Confirm: golden harness fixtures include forbidden raw strings and a negative privacy case. Returned
-  `LakeRecord`s carry only derived text, breadcrumb, occurredAt, and one opaque participants hash.
+- Durable raw (on `rawChunks` ONLY): the human-readable issue title, description, and comment bodies,
+  cleaned + token-windowed via the shared `windowRawText` (allowed durable: chunked raw provider
+  content). This is the retrieval substrate, not a non-`rawChunks` field.
+- Never persisted on any field: label names, team/project/cycle names, user names, user emails, per-
+  comment ids, and any verbatim issue/comment text outside `rawChunks`. These stay transient synthesizer
+  context and are excluded from `rawText` as well.
+- Confirm: golden harness fixtures include forbidden raw strings and a negative privacy case. The
+  governed-raw test proves the title + description + comment bodies reconstruct from `rawChunks` (seq
+  contiguous from 0) yet appear on no non-`rawChunks` field, and the transport-to-connector test proves
+  the real GraphQL assembler (not an injected `rawText`) feeds those recoverable chunks.
 
 ## 7. Sync / backfill
 - incremental delta: query `issues(orderBy: updatedAt, filter: { updatedAt: { gt: sinceCursor } })`.
@@ -122,9 +131,15 @@ connector. This branch depends on PR #72 for that foundation.
   `packages/connections/src/connectors/__tests__/linear-connector.test.ts` and
   `linear-transport.test.ts`. No real provider data is committed.
 - golden read cases: `read({ kind: "issue.item", workspaceId, providerAccountId })` returns one
-  privacy-clean `LakeRecord` plus `nextCursor`.
-- knownForbiddenStrings: synthetic raw title, description, comment, label, user ids, names, and email.
-- negative privacy fixture: a derived string containing an email is rejected by the privacy lint.
+  governed-raw `LakeRecord` (raw title/description/comments on `rawChunks` only) plus `nextCursor`.
+- knownForbiddenStrings: synthetic raw label, user ids, names, and email (the title/description/comment
+  bodies are governed raw and are asserted recoverable from `rawChunks`, absent from non-`rawChunks`
+  fields, not blanket-forbidden).
+- negative privacy fixture: a derived string containing an email is rejected by the privacy lint, and a
+  raw comment planted into `derived` reds a `VERBATIM_LEAK`.
+- end-to-end fixture: the real GraphQL transport feeding the connector yields `rawChunks` from which the
+  fixture issue title + description + comment body reconstruct (proves the transport raw-assembler is
+  exercised, not bypassed by an injected `rawText`).
 
 ## 14. Open dependencies
 - Stacked on PR #72: requires `ReadQuery.kind = "issue.item"`, `EpisodeKind.ISSUE_TRACKER_ITEM`, and

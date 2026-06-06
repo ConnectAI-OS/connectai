@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { createLinearTransport } from "../linear/transport.js";
 
+// The GraphQL request body the transport POSTs: { query, variables }. variables is the only field the
+// assertions read, so it is typed loosely as a record (avoids `any` while staying fixture-flexible).
+type GraphQLRequestBody = { query: string; variables: Record<string, unknown> };
+
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -10,9 +14,9 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 describe("createLinearTransport", () => {
   it("lists updated issues with comments/context and returns an updatedAt watermark", async () => {
-    const requests: Array<{ url: string; init: RequestInit; body: any }> = [];
+    const requests: Array<{ url: string; init: RequestInit; body: GraphQLRequestBody }> = [];
     const fetcher = (async (url: string, init: RequestInit) => {
-      const body = JSON.parse(String(init.body));
+      const body = JSON.parse(String(init.body)) as GraphQLRequestBody;
       requests.push({ url, init, body });
       return jsonResponse({
         data: {
@@ -107,9 +111,9 @@ describe("createLinearTransport", () => {
   });
 
   it("uses sinceCursor as an exclusive updatedAt lower bound", async () => {
-    let variables: any = null;
+    let variables: Record<string, unknown> | null = null;
     const fetcher = (async (_url: string, init: RequestInit) => {
-      variables = JSON.parse(String(init.body)).variables;
+      variables = (JSON.parse(String(init.body)) as GraphQLRequestBody).variables;
       return jsonResponse({
         data: {
           issues: {
@@ -126,7 +130,8 @@ describe("createLinearTransport", () => {
     });
 
     expect(result.ok).toBe(true);
-    expect(variables.filter).toEqual({
+    expect(variables).not.toBeNull();
+    expect(variables!.filter).toEqual({
       updatedAt: { gt: "2026-06-02T12:30:00.000Z" },
     });
   });

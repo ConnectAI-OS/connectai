@@ -2,13 +2,17 @@
 // fixture's raw issue title / description / comments / labels / participant handles are listed in
 // knownForbiddenStrings, so the harness proves none of them leak into any NON-rawChunks field of the
 // returned LakeRecords. A separate governed-raw block proves the human-readable raw (title +
-// description + comment bodies) IS carried durably, but ONLY on rawChunks (database rules section 2).
+// description + comment bodies) IS carried durably, but ONLY on rawChunks (database rules section 2),
+// asserts the rawChunks key is OMITTED for an empty issue, and a final block drives the connector over
+// the REAL GraphQL transport (createLinearTransport over a fixture fetcher) to prove the transport
+// raw-assembler, not an injected rawText, populates the recoverable rawChunks.
 
 import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { lintLakeRecords } from "@connectai/connector-factory";
 import { LinearConnector, type LinearClient } from "../linear-connector.js";
+import { createLinearTransport } from "../linear/transport.js";
 
 // Raw values the connector consumes transiently. None may appear in any returned LakeRecord.
 const ISSUE_ID = "lin_issue_01HQ";
@@ -152,5 +156,130 @@ describe("LinearConnector.read (governed raw)", () => {
     const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [RAW_COMMENT] });
     expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
     expect(violations.some((v) => v.field === "derived")).toBe(true);
+  });
+
+  it("omits the rawChunks key entirely for an issue with no title/description/comment body", async () => {
+    // An empty issue (no human-readable raw) must NOT carry an empty rawChunks array; the key is absent.
+    const emptyClient: LinearClient = {
+      async listIssues() {
+        return ok({
+          items: [
+            {
+              externalId: "lin_empty_01",
+              identifier: "ENG-0",
+              occurredAt: new Date("2026-06-01T00:00:00.000Z"),
+              updatedAt: new Date("2026-06-01T00:00:00.000Z"),
+              rawTitle: "",
+              rawDescription: null,
+              rawComments: [],
+              rawContext: { priority: 0, stateType: "backlog", labelNames: [] },
+              participantHandles: ["usr_only"],
+              permalink: "https://linear.app/acme/issue/ENG-0/untitled",
+            },
+          ],
+        });
+      },
+      async viewer() {
+        return ok("usr_viewer");
+      },
+    };
+    const connector = new LinearConnector({ client: emptyClient, synthesize });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    expect("rawChunks" in record).toBe(false);
+    // The opaque participant digest still survives; no raw is fabricated.
+    expect(record.participantsHash).toBeDefined();
+  });
+});
+
+describe("LinearConnector.read over the real transport (rawChunks not bypassed)", () => {
+  it("the real GraphQL transport feeds recoverable rawChunks end to end", async () => {
+    // This proves the TRANSPORT raw-assembler (the GraphQL response -> LinearIssue mapping) is what
+    // populates rawChunks, not an injected rawText. The sibling-review class (zero coverage on the
+    // actual raw-extraction code, a fixture that fed synthetic rawText) is closed here: the connector
+    // consumes a LinearClient built by createLinearTransport over a fixture fetcher, and the planted
+    // title / description / comment body must reconstruct from rawChunks.
+    const RT_TITLE = "Transport assembled blocker title";
+    const RT_DESCRIPTION = "Transport assembled description that must reach rawChunks.";
+    const RT_COMMENT = "Transport assembled comment body with detail.";
+    const fetcher = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            issues: {
+              nodes: [
+                {
+                  id: "issue_rt_1",
+                  identifier: "ENG-900",
+                  title: RT_TITLE,
+                  description: RT_DESCRIPTION,
+                  createdAt: "2026-06-01T10:00:00.000Z",
+                  updatedAt: "2026-06-02T12:30:00.000Z",
+                  url: "https://linear.app/acme/issue/ENG-900/transport-assembled-blocker-title",
+                  priority: 2,
+                  priorityLabel: "High",
+                  estimate: 3,
+                  creator: { id: "usr_rt_creator" },
+                  assignee: { id: "usr_rt_assignee" },
+                  team: { id: "team_eng" },
+                  state: { id: "state_started", type: "started" },
+                  project: { id: "project_x", status: { type: "started" } },
+                  cycle: { id: "cycle_1", number: 7 },
+                  labels: { nodes: [{ name: "rt-escalation" }] },
+                  comments: {
+                    nodes: [{ body: RT_COMMENT, user: { id: "usr_rt_commenter" }, externalUser: null }],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              ],
+              pageInfo: { hasNextPage: false, endCursor: null },
+            },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      )) as unknown as typeof fetch;
+
+    const client = createLinearTransport({ accessToken: "lin-oauth-token", fetcher });
+    const connector = new LinearConnector({ client, synthesize });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    expect(record.rawChunks).toBeDefined();
+    expect(record.rawChunks!.length).toBeGreaterThanOrEqual(1);
+    const reconstructed = record.rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RT_TITLE);
+    expect(reconstructed).toContain(RT_DESCRIPTION);
+    expect(reconstructed).toContain(RT_COMMENT);
+    record.rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // The transport-sourced raw appears ONLY on rawChunks: not in derived/breadcrumb, and the
+    // participant ids / comment-author handle stay inside the opaque digest.
+    const { rawChunks, ...nonRaw } = record;
+    void rawChunks;
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RT_TITLE);
+    expect(serializedNonRaw).not.toContain(RT_DESCRIPTION);
+    expect(serializedNonRaw).not.toContain(RT_COMMENT);
+    expect(serializedNonRaw).not.toContain("usr_rt_creator");
+    expect(serializedNonRaw).not.toContain("usr_rt_commenter");
+    // The lint over the fully transport-built record stays green with the raw bodies as forbidden
+    // outside rawChunks.
+    expect(
+      lintLakeRecords([record], {
+        knownForbiddenStrings: [RT_TITLE, RT_DESCRIPTION, RT_COMMENT],
+      }),
+    ).toHaveLength(0);
   });
 });
