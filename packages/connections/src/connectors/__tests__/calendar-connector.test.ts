@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
 import { ok, err, type AppResult } from "@connectai/result";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { CalendarConnector } from "../calendar-connector.js";
 import type { CalendarTransport } from "../calendar/transport.js";
 
@@ -70,13 +71,18 @@ describe("CalendarConnector.read (privacy)", () => {
     expect(record.breadcrumb.permalink).toBe(HTML_LINK);
     expect(record.occurredAt).toBeInstanceOf(Date);
 
-    // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The attendee
-    // displayName may now surface ONLY as the carve-out participants[].label (section 2); the email
-    // is NOT the label here (a displayName is present) so it stays absent entirely.
-    const serialized = JSON.stringify(record);
+    // GOVERNED-RAW: the raw title + description ARE carried durably, but ONLY on rawChunks. So we scan
+    // the record with rawChunks EXCLUDED and confirm no raw survives in any NON-rawChunks field. The
+    // attendee displayName may surface ONLY as the carve-out participants[].label (section 2); the
+    // email is NOT the label here (a displayName is present) so it stays absent entirely.
+    const { rawChunks, ...nonRaw } = record;
+    const serialized = JSON.stringify(nonRaw);
     expect(serialized).not.toContain(RAW_DESCRIPTION);
     expect(serialized).not.toContain(RAW_TITLE);
     expect(serialized).not.toContain(ATTENDEE_EMAIL);
+    // The raw title + description ARE recoverable from the governed rawChunks carrier.
+    expect(JSON.stringify(rawChunks)).toContain(RAW_TITLE);
+    expect(JSON.stringify(rawChunks)).toContain(RAW_DESCRIPTION);
     // The display name is confined to the carve-out label; it must not appear in derived / breadcrumb.
     expect(record.derived).not.toContain(ATTENDEE_NAME);
     expect(JSON.stringify(record.breadcrumb)).not.toContain(ATTENDEE_NAME);
@@ -88,6 +94,99 @@ describe("CalendarConnector.read (privacy)", () => {
       expect(record.participantsHash).toMatch(/^[a-f0-9]{64}$/);
       expect(record.participantsHash).not.toContain(ATTENDEE_NAME);
     }
+  });
+});
+
+describe("CalendarConnector.read (governed raw)", () => {
+  it("emits the event title + description on rawChunks (recoverable) and NOWHERE else", async () => {
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport: mockListTransport(),
+    });
+
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // GOVERNED-RAW: the raw title + description ARE carried durably, but ONLY on rawChunks.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_TITLE);
+    expect(reconstructed).toContain(RAW_DESCRIPTION);
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // The raw title + description appear NOWHERE outside rawChunks (derived/breadcrumb/participants).
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RAW_DESCRIPTION);
+    expect(serializedNonRaw).not.toContain(RAW_TITLE);
+    expect(serializedNonRaw).not.toContain(ATTENDEE_EMAIL);
+  });
+
+  it("omits rawChunks when the event carries no title or description", async () => {
+    const transport: CalendarTransport = {
+      listEvents: async () => ({
+        ok: true,
+        status: 200,
+        data: {
+          items: [
+            {
+              id: "evt-bare",
+              // No summary, no description.
+              start: { dateTime: "2026-06-15T15:00:00Z" },
+              end: { dateTime: "2026-06-15T16:00:00Z" },
+            },
+          ],
+        },
+      }),
+      insertEvent: async () => ({ ok: true, status: 200, data: {} }),
+    };
+    const connector = new CalendarConnector({ repository: mockRepository(), transport });
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.records[0]!.rawChunks).toBeUndefined();
+  });
+
+  it("the privacy lint PASSES raw-in-rawChunks but REDS raw planted in derived (negative control)", async () => {
+    const connector = new CalendarConnector({
+      repository: mockRepository(),
+      transport: mockListTransport(),
+    });
+    const result = await connector.read({
+      kind: "calendar.event",
+      workspaceId: "ws-1",
+      providerAccountId: "pa-1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // The lint passes this governed-raw record (raw only in rawChunks) even with the raw description
+    // declared as a known-forbidden string. participants is out of the lint allowlist (S2 scope), so
+    // strip it to isolate the rawChunks-vs-derived control.
+    const lintable = { ...record };
+    delete lintable.participants;
+    const lint = lintLakeRecords([lintable], {
+      knownForbiddenStrings: [RAW_DESCRIPTION, RAW_TITLE],
+    });
+    expect(lint).toHaveLength(0);
+
+    // NEGATIVE CONTROL: plant the raw description into derived -> the lint reds derived.
+    const leaked = { ...lintable, derived: `Leaked: ${RAW_DESCRIPTION}` };
+    const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [RAW_DESCRIPTION] });
+    expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
+    expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
 });
 
@@ -155,13 +254,17 @@ describe("CalendarConnector.read (participants)", () => {
       expect(p.handle).not.toContain(ORGANIZER_EMAIL);
     }
 
-    // Raw bodies / subjects stay forbidden EVERYWHERE (database rules section 2). The display-label
-    // carve-out (section 2) permits a name OR a bare email ONLY as participants[].label: here the
-    // organizer + named attendee surface their displayName, and the bare-email attendee surfaces the
-    // email as its label (the email IS the label when no displayName is present).
-    const serialized = JSON.stringify(record);
+    // GOVERNED-RAW: raw title + description live ONLY in rawChunks. Scan the NON-rawChunks subtree for
+    // the leak controls. The display-label carve-out (section 2) permits a name OR a bare email ONLY as
+    // participants[].label: here the organizer + named attendee surface their displayName, and the
+    // bare-email attendee surfaces the email as its label (the email IS the label when no displayName).
+    const { rawChunks, ...nonRaw } = record;
+    const serialized = JSON.stringify(nonRaw);
     expect(serialized).not.toContain(RAW_DESCRIPTION);
     expect(serialized).not.toContain(RAW_TITLE);
+    // The raw title + description ARE recoverable from the governed rawChunks carrier.
+    expect(JSON.stringify(rawChunks)).toContain(RAW_TITLE);
+    expect(JSON.stringify(rawChunks)).toContain(RAW_DESCRIPTION);
     // Emails carried alongside a displayName are NOT the label and must stay absent entirely.
     expect(serialized).not.toContain(ATTENDEE_EMAIL);
     expect(serialized).not.toContain(ORGANIZER_EMAIL);

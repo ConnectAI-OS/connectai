@@ -3,11 +3,14 @@
 // API, authenticated by a static `grn_` key (key-paste, not OAuth). Same DI shape as the shipped
 // GmailConnector so it stays unit-testable without network: the live transport is injected as `client`.
 //
-// PRIVACY (database rules section 2): read() fetches each note, synthesizes derived text from the
-// transcript + summary, and DISCARDS the raw. The returned LakeRecord carries ONLY the synthesized
-// text + a { provider: 'GRANOLA', externalId: noteId, permalink } breadcrumb + a single opaque
-// participantsHash over the speaker handles. Raw transcript turns, the summary body, the note title,
-// and owner name / email never appear on a LakeRecord.
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() fetches each note, synthesizes derived text
+// from the transcript + summary, and (as of S5) ALSO emits that raw note text (diarized transcript +
+// summary) on the dedicated `rawChunks` field (the durable retrieval substrate, database rules section
+// 2, allowed durable: chunked raw provider content), token-windowed via the shared windowRawText. Raw
+// is allowed THERE and nowhere else: the returned LakeRecord's `derived` stays synthesized, the
+// breadcrumb is { provider: 'GRANOLA', externalId: noteId, permalink }, and participantsHash is a
+// single opaque digest over the speaker handles. Raw transcript turns, the summary body, the note
+// title, and owner name / email never appear in any NON-rawChunks field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -22,6 +25,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import { refreshProbeToStatus } from "./connector-helpers.js";
 
 const GRANOLA_CONNECTOR_ID = "granola";
@@ -31,8 +35,9 @@ const GRANOLA_PROVIDER = "GRANOLA";
 const GRANOLA_SCOPES = ["api_key"];
 
 // A Granola note reduced to what the connector needs. `rawText` (diarized transcript turns + the
-// generated summary) is the transient material the synthesizer consumes; it is NEVER placed on a
-// LakeRecord. `participantHandles` are speaker handles, hashed-and-discarded.
+// generated summary) feeds the synthesizer AND the durable rawChunks substrate (GOVERNED-RAW, database
+// rules section 2); it is carried verbatim ONLY on rawChunks, never on any other field.
+// `participantHandles` are speaker handles, hashed-and-discarded.
 export interface GranolaNote {
   externalId: string;
   occurredAt: Date | null;
@@ -105,9 +110,12 @@ export class GranolaConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const note of listed.data.items) {
-      // SYNTHESIZE-AND-DISCARD: rawText (transcript + summary) lives only inside this iteration; it is
-      // passed to the synthesizer and goes out of scope. It is NEVER placed on the LakeRecord.
+      // GOVERNED-RAW: rawText (transcript + summary) feeds the synthesizer AND the durable rawChunks
+      // substrate below. It stays out of every NON-rawChunks field; the derived line is synthesized.
       const derived = await synthesize({ text: note.rawText });
+      // The note rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
+      // chunked raw provider content) via the shared windowRawText. Omitted when the note is empty.
+      const rawChunks = windowRawText(note.rawText);
       // The speaker handles feed the one-way hash here, then are dropped. Granola's own diarization is
       // consumed, never re-derived (engineering ED-4).
       const participantsHash = hashParticipants(note.participantHandles);
@@ -123,6 +131,7 @@ export class GranolaConnector implements Connector {
         },
         occurredAt: note.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
