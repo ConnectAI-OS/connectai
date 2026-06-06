@@ -305,7 +305,6 @@ function collectRawText(raw: JsonObject | null): string[] {
     const salesItem = asObject(lineObject?.["SalesItemLineDetail"]);
     const expenseLine = asObject(lineObject?.["AccountBasedExpenseLineDetail"]);
     collect(lineObject?.["Description"]);
-    collect(lineObject?.["DetailType"]);
     collect(asObject(salesItem?.["ItemRef"])?.["name"]);
     collect(asObject(expenseLine?.["AccountRef"])?.["name"]);
   }

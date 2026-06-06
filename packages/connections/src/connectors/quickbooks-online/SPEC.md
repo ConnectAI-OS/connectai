@@ -1,9 +1,11 @@
 # Connector Spec: QuickBooks Online
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
-(`{ records, nextCursor }`) carrying the derived `LakeRecord[]` (each record is derived text plus
-breadcrumb plus a single opaque `participantsHash`), never raw provider bodies. `read()` honors the
+Conforms to `@connectai/connectors-core`. Posture is GOVERNED-RAW (`.claude/rules/database.md` section 2):
+`read()` returns a `ReadResult` (`{ records, nextCursor }`) carrying `LakeRecord[]` where each record is
+derived text plus breadcrumb plus a single opaque `participantsHash`, and the transaction's
+human-readable text is carried durably but ONLY token-windowed onto `rawChunks` (via the shared
+`windowRawText`). No raw provider body reaches any NON-`rawChunks` field. `read()` honors the
 optional `query.window` (`{ sinceCursor, after, before, limit }`) and returns the advanced
 `nextCursor` in the `ReadResult`, which the orchestrator persists. The dotted read `kind` is mapped to
 the `EpisodeKind` enum at the persistence boundary by the ingestion orchestrator, not by the connector.
@@ -69,22 +71,30 @@ the `EpisodeKind` enum at the persistence boundary by the ingestion orchestrator
 - externalId RULE: `<EntityName>:<QuickBooks Id>`, for example `Invoice:9001`.
 - occurredAt: provider `TxnDate`, falling back to `MetaData.CreateTime` when no transaction date is
   available.
-- participantsHash basis: transient QuickBooks reference ids only, such as `CustomerRef.value`,
-  `VendorRef.value`, or `EntityRef.value`. No names, emails, addresses, bank accounts, card data, or
-  payment method details are durable.
+- participantsHash basis: opaque QuickBooks reference ids only, such as `CustomerRef.value`,
+  `VendorRef.value`, or `EntityRef.value`. Names, emails, and addresses are carried durably only via
+  `rawChunks` (governed-raw), never on the participant handle / hash.
 - breadcrumb: `{ provider: QUICKBOOKS_ONLINE, externalId: <EntityName:Id> }`. No permalink is emitted
   until a documented, stable Intuit deep-link format is approved.
 - derived text: deterministic, non-verbatim financial facts: transaction type, status, amount,
   currency, open balance, transaction date, and update timestamp.
+- rawChunks: the transaction's human-readable text, token-windowed via `windowRawText`. Assembled from
+  `DocNumber`, `PrivateNote`, `CustomerMemo`, customer/vendor/entity/payment-method ref NAMES, billing /
+  shipping / vendor address lines, and per-line `Description` + item/account NAMES.
 
-## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+## 6. Privacy mapping (derived vs governed-raw) -- BINDING
 - Derived durably (in `derived`): transaction type/status, amount/currency, open balance, transaction
   date, update timestamp, and derived AR/AP/cash state implied by those facts.
-- Dropped after synthesis (raw zone only): customer/vendor names and emails, billing and shipping
-  addresses, invoice line text, item/service names, memos, descriptions, tax ids, bank/card/payment
-  instrument details, payment method labels, raw accounting notes, and raw provider payloads.
-- Confirm: the emitted LakeRecord passes the privacy lint, with known forbidden strings covering
-  names, emails, addresses, line text, memo text, tax ids, and card/instrument text.
+- Governed-raw durably (ONLY on `rawChunks`, never on any other field): customer/vendor/entity names,
+  billing and shipping addresses, invoice line descriptions, item/service names, account NAMES, memos,
+  private notes, customer memos, and the document number (kept for lexical recall of invoice numbers).
+- Excluded from `rawChunks` entirely (not human-readable substrate): exact monetary amounts
+  (`TotalAmt` / `Amount` / `Balance`), GL / account ledger CODES (ref `value`), and all provider ids.
+  Amounts/balances live only on the connector's numeric fields (synthesis input); ids live only on the
+  `externalId` / breadcrumb.
+- Confirm: the emitted LakeRecord passes the privacy lint with known forbidden strings covering names,
+  emails, addresses, line text, memo text, tax ids, and card/instrument text appearing OUTSIDE
+  `rawChunks`; a transport-level test asserts amounts/ids/ledger codes never enter `rawChunks`.
 
 ## 7. Sync / backfill
 - incremental delta: use QuickBooks Online CDC for `window.sinceCursor` when no explicit after/before
@@ -141,6 +151,11 @@ the `EpisodeKind` enum at the persistence boundary by the ingestion orchestrator
   card text, vendor name, vendor email, and bank account ending text.
 - negative privacy fixture: a record with a customer email in `derived`, asserted caught by
   `CONTAINS_EMAIL`.
+- governed-raw cases: the connector test asserts the transaction text is recoverable from `rawChunks`
+  (contiguous `seq`, absent from every other field) and omitted entirely for an amount-only
+  transaction; `quickbooks-online-transport.test.ts` drives a real-shape Intuit `QueryResponse` through
+  the extraction and asserts amounts / balances / provider ids / account ledger codes never enter
+  `rawChunks` while memo / note / names / line text / `DocNumber` do.
 
 ## 14. Open dependencies
 - Depends on PR #72 for `ReadQuery` kind `payment` and `EpisodeKind.PAYMENT` foundation. This branch

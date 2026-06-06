@@ -139,4 +139,43 @@ describe("QuickBooksOnlineConnector.read (governed raw)", () => {
     expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
     expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
+
+  it("omits the rawChunks key entirely for a transaction with no human-readable text", async () => {
+    const emptyRawClient: QuickBooksOnlineClient = {
+      async listTransactions() {
+        return ok({
+          items: [
+            {
+              externalId: "Payment:9100",
+              transactionType: "Payment",
+              status: "POSTED",
+              amount: 500,
+              currency: "USD",
+              occurredAt: new Date("2026-05-20T00:00:00.000Z"),
+              participantHandles: ["customer-ref-99"],
+              // No memo / note / names / line text: an amount-only payment.
+              rawText: "",
+            },
+          ],
+        });
+      },
+      async ping() {
+        return ok("realm-123");
+      },
+    };
+    const connector = new QuickBooksOnlineConnector({ client: emptyRawClient });
+    const result = await connector.read({
+      kind: "payment",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    // No human-readable text -> the rawChunks key is absent (not an empty array), so an amount-only
+    // transaction never adds an empty raw substrate row.
+    expect("rawChunks" in record).toBe(false);
+    // Derived synthesis still runs over the non-raw view (the amount-only fact survives).
+    expect(record.derived.length).toBeGreaterThan(0);
+  });
 });
