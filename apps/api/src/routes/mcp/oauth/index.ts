@@ -14,6 +14,7 @@ import { publicBase } from "../../oauth/request-origin.js";
 import { getSigningKey } from "./keys.js";
 import { protectedResourceMetadata, authServerMetadata } from "./metadata.js";
 import { registerDcrRoute } from "./register.js";
+import { registerAuthorizeRoutes } from "./authorize.js";
 
 /** The AS surface ships dark: enabled only when MCP_OAUTH_ENABLED is exactly "true". */
 export function isMcpOAuthEnabled(): boolean {
@@ -43,4 +44,7 @@ export function registerMcpOAuthRoutes(app: FastifyInstance, prisma: PrismaClien
 
   // RFC 7591 Dynamic Client Registration.
   registerDcrRoute(app, prisma);
+
+  // Authorize + consent (the interactive grant).
+  registerAuthorizeRoutes(app, prisma);
 }
