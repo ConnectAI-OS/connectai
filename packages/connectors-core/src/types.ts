@@ -2,14 +2,22 @@
 // a connection: it resolves a Connector by id from the registry and calls these four methods. An
 // ApiConnector (Gmail, Calendar) and a future BrowserConnector both satisfy this shape.
 //
-// PRIVACY (the load-bearing connector-contract constraint, pre-governed-raw-ingest): a LakeRecord
-// returned by read() carries ONLY derived/synthesized text plus a { provider, externalId, permalink }
-// breadcrumb (database rules section 2, breadcrumbs) plus an opaque participantsHash (section 2,
-// participant handles). Raw provider bodies, subjects, snippets, sender/attendee display names and
-// email addresses, and per-message provider ids do NOT appear on a LakeRecord at this stage: the raw
-// body extracted during read() is still synthesize-and-discard here. (Governed-raw, section 2, makes
-// chunked raw durable, but via a dedicated raw-carrying field threaded through the connector boundary
-// in S2; it does not relax this contract field-by-field.)
+// PRIVACY (the load-bearing connector-contract constraint, GOVERNED-RAW, database rules section 2):
+// a LakeRecord returned by read() carries derived/synthesized text plus a { provider, externalId,
+// permalink } breadcrumb (database rules section 2, breadcrumbs) plus an opaque participantsHash
+// (section 2, participant handles) plus optional opaque per-person participant edges. Under
+// governed-raw (founder decision 2026-06-05) raw provider content ALSO crosses the seam, but ONLY in
+// the dedicated `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed
+// durable: chunked raw provider content). Everywhere ELSE on a LakeRecord stays derived/handle-only:
+// raw provider bodies, subjects, snippets, sender/attendee display names and email addresses, and
+// per-message provider ids must NEVER appear in `derived`, `breadcrumb`, `participantsHash`, or any
+// other non-`rawChunks` field. This mirrors how #95 added `participants` as a new privacy-governed
+// field: a new durable carrier is added, the existing constraints are not relaxed field-by-field.
+//
+// S2 NOTE: S2 lands `rawChunks` on the Gmail seam only. Other connectors (Calendar, browser-agent,
+// Slack, Notion, Granola) keep synthesize-and-discard until they adopt the same pattern (DEFERRED,
+// S2-verification.md). Encryption-at-rest of the durable raw zone is a PROD-DEPLOY precondition for
+// the first production durable-raw write (DEFERRED to the encryption track, not the dev code path).
 
 import type { AppResult } from "@connectai/result";
 
@@ -75,9 +83,29 @@ export interface ParticipantRef {
   rawRoleTag?: string;
 }
 
+// A governed raw chunk carried across the connector seam (GOVERNED-RAW, database rules section 2,
+// allowed durable: chunked raw provider content). The ONLY field on a LakeRecord that may carry raw
+// provider content (bodies, subjects inline in the body text, transcript text). The connector emits
+// these in-process from the same raw it feeds the synthesizer; ingest persists each as a
+// Chunk.rawText row in the encrypted, key-separated zone and embeds + FTS-indexes over it. `text` is
+// the raw chunk content; `seq` is the 0-based order within the episode unit; the optional char
+// offsets locate the chunk in the reconstructed raw (for future highlight / citation spans). Raw is
+// allowed HERE and nowhere else on the record.
+export interface RawChunkRef {
+  /** The raw chunk content (a token-window of the raw provider body). The durable retrieval substrate. */
+  text: string;
+  /** 0-based order of this chunk within the episode unit's reconstructed raw. */
+  seq: number;
+  /** Optional inclusive start char offset of this chunk in the reconstructed raw text. */
+  startOffset?: number;
+  /** Optional exclusive end char offset of this chunk in the reconstructed raw text. */
+  endOffset?: number;
+}
+
 // The single durable shape read() returns. Derived text + breadcrumb + opaque participants handle
-// (database rules section 2, allowed durable). At this stage construct this ONLY from synthesized
-// text, never from a raw body (durable raw lands via a dedicated raw field in S2, not here).
+// (database rules section 2, allowed durable) PLUS, under governed-raw, an optional `rawChunks` raw
+// payload (the ONLY field that may carry raw provider content). Every OTHER field is constructed from
+// synthesized / opaque-handle material only, never a raw body.
 export interface LakeRecord {
   connectorId: string;
   // 'email.thread' | 'calendar.event' | ...
@@ -106,6 +134,12 @@ export interface LakeRecord {
   // the same transient per-message direction/sentAt it feeds the synthesizer, then drops the raw.
   lastMessageDirection?: "INBOUND" | "OUTBOUND";
   messageCount?: number;
+  // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). The
+  // token-windowed raw provider content for this episode unit, the ONLY LakeRecord field that may
+  // carry raw bodies. Ingest persists each as Chunk.rawText (encrypted, key-separated zone) and embeds
+  // + FTS-indexes over it (the recall substrate). Optional + additive: a connector that has not
+  // adopted governed-raw yet omits it (synthesize-and-discard), and ingest then stores derived-only.
+  rawChunks?: RawChunkRef[];
 }
 
 export interface ActionOutcome {

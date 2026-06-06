@@ -8,9 +8,14 @@
 // $extends backstop sees the context. The embedding write is raw SQL, so it
 // hand-scopes workspaceId in insertEmbedding (the $extends does not cover it).
 //
-// PRIVACY (.claude/rules/database.md): only derived text + hashed handles +
-// breadcrumbs are written. EpisodeRaw is written-then-dropped. Embeddings are
-// over Chunk.derivedText only. DerivedEntity.attributes is generic + no-PII.
+// PRIVACY (.claude/rules/database.md, GOVERNED-RAW): under governed-raw (section 2,
+// allowed durable: chunked raw provider content) Chunk.rawText durably holds the
+// token-windowed raw substrate and the embedding is computed over THAT raw text
+// (the recall substrate). Derived text + hashed handles + breadcrumbs are also
+// written (derived is additive enrichment). The raw zone is encrypted at rest with
+// key separation (SR-10); encryption infra is a PROD-DEPLOY precondition, DEFERRED
+// off the dev code path (S2-verification.md). DerivedEntity.attributes is generic +
+// no-PII. EpisodeRaw is still written-then-dropped (its removal is DEFERRED).
 
 import type { PrismaClient } from "@connectai/database";
 import type { ReadQuery } from "@connectai/connectors-core";
@@ -235,18 +240,36 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           workspaceId,
           episodeId: chunk.episodeId,
           derivedText: chunk.derivedText,
+          // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content).
+          // The durable raw retrieval substrate. Null on the legacy derived-only path; set when the
+          // connector emitted rawChunks and the raw embedder is wired. This is the FIRST durable raw
+          // write. NOTE (DEFERRED, S2-verification.md): encryption-at-rest of this zone with key
+          // separation (SR-10) is a PROD-DEPLOY precondition for the first PRODUCTION durable-raw
+          // write; it is documented and gated there, not on the dev code path.
+          //
+          // NOTE (purge ordering, DEFERRED): the right-to-delete / hard-purge endpoint (database.md
+          // section 3) must delete a purged chunk's Embedding rows (the inversion-surface raw vectors)
+          // BEFORE the Chunk rows: the Embedding.chunkId FK is ON DELETE RESTRICT, so deleting a Chunk
+          // with a surviving Embedding fails. Reuse the embeddings-then-chunks ordering already in
+          // clearEpisodeChunks (above).
+          ...(chunk.rawText !== undefined ? { rawText: chunk.rawText } : {}),
           breadcrumb: chunk.breadcrumb,
           tokenCount: chunk.tokenCount,
         },
         select: { id: true },
       });
       // Raw-SQL embedding write (hand-scoped workspaceId in insertEmbedding).
+      // GOVERNED-RAW (database rules section 2): the embedding-source discriminator. When this chunk
+      // carries rawText, the vector was computed over RAW (the substrate) via embedRaw, so it is
+      // tagged "raw"; otherwise it is over derivedText and tagged "derived". S3 retrieval filters on
+      // this so raw and derived vectors (which share one HNSW index) stay distinguishable.
       await insertEmbedding(
         {
           workspaceId,
           chunkId: created.id,
           vector: chunk.vector,
           model: chunk.embeddingModel,
+          embeddingSource: chunk.rawText !== undefined ? "raw" : "derived",
         },
         prisma,
       );

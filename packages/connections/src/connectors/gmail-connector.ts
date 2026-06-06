@@ -5,19 +5,27 @@
 // the four Connector methods; markRead / ensureWatch / webhook coupling and the Stafr
 // lead/contact/Instagram couplings are dropped.
 //
-// PRIVACY (database rules section 2, the load-bearing change): read() runs search + thread-fetch,
-// extracts each message body via the lifted extractBodyFromPayload mechanics, synthesizes derived
-// text from those bodies, and then DISCARDS the raw bodies. The returned LakeRecord carries ONLY
-// the synthesized text + a { provider: 'GMAIL', externalId: threadId } breadcrumb + an opaque
-// participantsHash. Raw bodies, subjects, snippets, sender/attendee display names and email
-// addresses, and per-message provider ids never appear in the returned record. Stafr's transient*
-// fields are dropped entirely.
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() runs search + thread-fetch, extracts each
+// message body via the lifted extractBodyFromPayload mechanics, and synthesizes derived text from
+// those bodies. Under governed-raw (founder decision 2026-06-05) it ALSO emits the raw thread text on
+// the dedicated `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed
+// durable: chunked raw provider content), token-windowed with NO email stripping (raw belongs there).
+// Everything else stays derived/handle-only: the returned LakeRecord's `derived` is synthesized text,
+// the breadcrumb is { provider: 'GMAIL', externalId: threadId }, participantsHash is opaque, and
+// participant labels follow the section-2 carve-out. Raw bodies, subjects, snippets, sender/attendee
+// display names and email addresses, and per-message provider ids never appear in any NON-rawChunks
+// field. Stafr's transient* fields are dropped entirely.
+//
+// S2 NOTE: only the Gmail seam emits rawChunks in S2; other connectors stay synthesize-and-discard
+// until they adopt the same pattern (DEFERRED, S2-verification.md). Encryption-at-rest of the durable
+// raw zone is a PROD-DEPLOY precondition for the first production durable-raw write (DEFERRED).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
   Connector,
   CapabilityDescriptor,
   LakeRecord,
+  RawChunkRef,
   ReadResult,
   ActionOutcome,
   ConnectionStatus,
@@ -85,6 +93,46 @@ const defaultSynthesize: GmailSynthesize = ({ messages }) => {
   const outbound = messages.filter((m) => m.direction === "OUTBOUND").length;
   return `Email thread with ${messages.length} message(s) (${inbound} inbound, ${outbound} outbound).`;
 };
+
+// GOVERNED-RAW raw windowing (database rules section 2, allowed durable: chunked raw provider
+// content). Token-window the raw thread text into ~512-token chunks with a small overlap, with NO
+// email stripping (raw is the durable substrate; stripping defeats lexical recall of exact addresses
+// / invoice numbers). The token estimate is the same 4-chars/token heuristic the derived chunker
+// uses, so ~512 tokens is ~2048 chars. Windowing on whitespace where possible keeps tokens intact.
+// The connector does the windowing in-process from the raw it already holds (the same bodies it feeds
+// the synthesizer), so raw is built and emitted on rawChunks without a separate fetch.
+const RAW_CHUNK_CHARS = 2048; // ~512 tokens at 4 chars/token
+const RAW_CHUNK_OVERLAP_CHARS = 200; // small overlap so a fact at a window boundary is not split out
+
+export function windowRawText(
+  raw: string,
+  opts: { maxChars?: number; overlapChars?: number } = {},
+): RawChunkRef[] {
+  const maxChars = opts.maxChars ?? RAW_CHUNK_CHARS;
+  const overlap = Math.min(opts.overlapChars ?? RAW_CHUNK_OVERLAP_CHARS, Math.floor(maxChars / 2));
+  const text = raw; // NO stripEmails: this is the governed raw path.
+  if (text.trim().length === 0) return [];
+  if (text.length <= maxChars) {
+    return [{ text, seq: 0, startOffset: 0, endOffset: text.length }];
+  }
+  const chunks: RawChunkRef[] = [];
+  let start = 0;
+  let seq = 0;
+  while (start < text.length) {
+    let end = Math.min(start + maxChars, text.length);
+    // Prefer to cut on whitespace within the window (avoid splitting a token) when not at the very end.
+    if (end < text.length) {
+      const ws = text.lastIndexOf(" ", end);
+      if (ws > start) end = ws;
+    }
+    const slice = text.slice(start, end);
+    chunks.push({ text: slice, seq: seq++, startOffset: start, endOffset: end });
+    if (end >= text.length) break;
+    // Advance with overlap, but always make forward progress.
+    start = Math.max(end - overlap, start + 1);
+  }
+  return chunks;
+}
 
 // Provider participant inputs that feed the opaque participantsHash. Resolving them is the host's
 // job (it has the live thread / repository); the connector hashes-and-discards them and never
@@ -301,6 +349,20 @@ export class GmailConnector implements Connector {
         messages: synthesisInput,
       });
 
+      // GOVERNED-RAW: reconstruct the raw thread text from the SAME transient bodies that fed the
+      // synthesizer and token-window it onto rawChunks (database rules section 2, allowed durable:
+      // chunked raw provider content). No stripEmails on this path: raw is the durable retrieval
+      // substrate, so exact addresses / invoice numbers / SKUs stay intact for lexical recall. The
+      // raw bodies still go out of scope at the end of this iteration for every OTHER field; only
+      // rawChunks carries them forward. The subject is intentionally NOT inlined here (it is not part
+      // of the message body substrate; the body is the recall surface), keeping the raw payload the
+      // message bodies the owner actually wrote/received.
+      const rawThreadText = synthesisInput
+        .map((m) => m.body.trim())
+        .filter((b) => b.length > 0)
+        .join("\n\n");
+      const rawChunks = windowRawText(rawThreadText);
+
       // The participants hash is built from raw labels the host resolves transiently, then dropped.
       // The Stafr transientParticipantLabels on the summary are deliberately NOT used as durable
       // output; they only feed the one-way hash here.
@@ -361,6 +423,7 @@ export class GmailConnector implements Connector {
         ...(participants.length > 0 ? { participants } : {}),
         ...(lastMessageDirection ? { lastMessageDirection } : {}),
         ...(messageCount > 0 ? { messageCount } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

@@ -35,7 +35,13 @@ import {
   releaseConnection,
   CONNECTION_BUSY,
 } from "./sync/claim.js";
-import { buildSyncStateRepo, liveDispatch, liveEmbed, buildLiveSyncEffects } from "./sync/live.js";
+import {
+  buildSyncStateRepo,
+  liveDispatch,
+  liveEmbed,
+  liveEmbedRawIfEnabled,
+  buildLiveSyncEffects,
+} from "./sync/live.js";
 import { getReplica } from "./sync/registry.js";
 import { enqueueInsightPass } from "./insight-pass.js";
 
@@ -59,7 +65,10 @@ function info(message: string): void {
 }
 
 // Assemble the full effects bundle (live read + sinks + repo) for a connection sync.
-async function resolveEffects(
+// Exported so the governed-raw wiring test can drive the REAL composition root (it mocks
+// buildLiveSyncEffects and asserts embedRaw is spread in only when the flag is on), so a deletion
+// of the flag-gated spread below is caught by a test (S2 review follow-up).
+export async function resolveEffects(
   prisma: PrismaClient,
   workspaceId: string,
   connectionId: string,
@@ -71,10 +80,19 @@ async function resolveEffects(
     );
     return null;
   }
+  // GOVERNED-RAW LIVE WRITE, DEFAULT ON (raw is the default substrate; .claude/rules/database.md).
+  // liveEmbedRawIfEnabled() returns the live raw embedder by default (governedRawEnabled()), so the
+  // live loop writes durable Chunk.rawText + a raw embedding. It returns undefined ONLY when the
+  // COBRAIN_GOVERNED_RAW kill-switch is set to disable (0/false/off), in which case the spread below
+  // adds nothing and ingest falls back to derived-only. Encryption-at-rest of the raw zone (sections
+  // 5 and 7) is a PROD-DEPLOY precondition enforced at the deploy layer before real-user go-live, not
+  // a code default-off.
+  const embedRaw = liveEmbedRawIfEnabled();
   return {
     read: built.data.read,
     dispatch: liveDispatch,
     embed: liveEmbed,
+    ...(embedRaw ? { embedRaw } : {}),
     sinks: built.data.sinks,
     repo: buildSyncStateRepo(prisma),
     onWarn: warn,

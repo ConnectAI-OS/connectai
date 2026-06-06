@@ -625,6 +625,13 @@ model Embedding {
   chunkId     String                       @unique
   vector      Unsupported("vector(1024)")
   model       String
+  // GOVERNED-RAW (.claude/rules/database.md section 2). Discriminates the substrate the vector was
+  // computed over: "raw" (over Chunk.rawText, the durable-raw recall substrate) or "derived" (over
+  // Chunk.derivedText, the legacy / enrichment path). Raw and derived vectors share one HNSW index, so
+  // without this column they are indistinguishable; S3 retrieval filters `WHERE embeddingSource =
+  // 'raw'` to run recall over the raw substrate. Defaulted to "derived" (a safe constant) so the
+  // additive migration is backfill-free and pre-existing rows read as derived.
+  embeddingSource String                   @default("derived")
   createdAt   DateTime                     @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id])

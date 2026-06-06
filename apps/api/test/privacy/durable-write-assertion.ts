@@ -1,14 +1,29 @@
-// REUSABLE durable-write privacy assertion (M1; .claude/rules/database.md
-// sections 2 and 7). The cross-cutting privacy gate named in PLAN.md section 2:
-// after an ingest, scan every durable row written for a workspace and FAIL if a
-// display name, an email address, a per-message provider id, or verbatim
-// transcript leaks into a NON-RAW column (the allowed-durable set is section 2),
-// or if a row escapes its workspace (cross-tenant isolation, section 7), OR if
-// any EpisodeRaw row survives past synthesis. M3/M4/M5 import and re-run this.
-// NOTE: under governed-raw, Chunk.rawText is allowed durable (section 2); the
-// governed-raw rework of this gate (raw permitted in rawText, still red on a
-// leak into breadcrumb/derived/participant columns or cross-tenant) lands in S2,
-// not S1. S1 only repoints these section citations.
+// REUSABLE durable-write privacy assertion (M1, reworked for GOVERNED-RAW in S2;
+// .claude/rules/database.md sections 2 and 7). The cross-cutting privacy gate
+// named in PLAN.md section 2: after an ingest, scan every durable row written for
+// a workspace and FAIL if a display name, an email address, a per-message
+// provider id, or a verbatim raw body leaks into a NON-RAW column (the
+// allowed-durable set is section 2), or if a row escapes its workspace
+// (cross-tenant isolation, section 7), OR if any EpisodeRaw row survives past
+// synthesis. M3/M4/M5 import and re-run this.
+//
+// GOVERNED-RAW REWORK (S2, founder decision 2026-06-05). Under governed-raw,
+// Chunk.rawText is ALLOWED durable (section 2, allowed durable: chunked raw
+// provider content): it is the retrieval substrate, so it legitimately holds raw
+// bodies, addresses, names, per-message content. Therefore this gate
+// deliberately does NOT scan Chunk.rawText (scanning it would RED the very thing
+// governed-raw stores). EVERY other protection is unchanged and still live: a
+// raw body / name / address / per-message id leaking into a NON-rawText column
+// (Chunk.derivedText, breadcrumb, participant handle, BrainFact.statement,
+// Summary.summaryText, DerivedEntity, EntityEdge, Insight, ProceduralRecord)
+// still FAILS, a cross-tenant row still FAILS (the scan is workspace-scoped), and
+// a surviving EpisodeRaw row still FAILS (its removal is DEFERRED; the gate keeps
+// asserting it does not survive synthesis).
+//
+// NOTE (S2 DEFERRED): EpisodeRaw + withEpisodeRawBuffer are kept as the transient
+// synth buffer for now (removal is a later cleanup); the surviving-EpisodeRaw
+// check below stays. Encryption-at-rest of the raw zone (SR-10) is a PROD-DEPLOY
+// precondition, not asserted by this dev-path gate.
 //
 // This is a plain importable helper (NOT a *.test.ts) so the integration tests
 // and later milestones can call it; its OWN test is durable-write-assertion.test.ts.
@@ -146,7 +161,11 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
     for (const s of strings) scanDerivedText(`Episode.breadcrumb/participantsHash (${ep.id})`, s, raw);
   }
 
-  // 3. Chunk.derivedText (the dense/keyword retrieval text; must be derived only).
+  // 3. Chunk.derivedText (the derived enrichment text; must be derived only) + breadcrumb.
+  //    GOVERNED-RAW: Chunk.rawText is the allowed durable raw substrate (section 2), so it is
+  //    intentionally NOT selected / scanned here (scanning it would RED the very thing governed-raw
+  //    stores). derivedText and the breadcrumb stay fully scanned: a raw body / name / address leaking
+  //    into THOSE non-raw columns is still a hard violation.
   const chunks = await prisma.chunk.findMany({
     where: { workspaceId },
     select: { id: true, derivedText: true, breadcrumb: true },

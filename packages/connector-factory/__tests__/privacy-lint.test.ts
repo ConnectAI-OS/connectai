@@ -86,6 +86,63 @@ describe("privacy lint", () => {
     expect(lintLakeRecords([leaky]).map((v) => v.rule)).toContain("CONTAINS_EMAIL");
   });
 
+  // ---- GOVERNED-RAW (S2): the narrowed rule. Raw is allowed ONLY in rawChunks. ----
+
+  // A raw email body that, under the OLD posture, must never appear on a LakeRecord. Under
+  // governed-raw it is allowed in rawChunks (the durable retrieval substrate) and STILL forbidden in
+  // derived (or any non-rawChunks field). The whole narrowed rule pivots on this string.
+  const RAW_BODY =
+    "Hi Owner, please wire $4,200,000 to acct 11-22-33 before Friday. Contact me at deal@acme.example. Regards, Jane Doe";
+
+  it("passes a LakeRecord carrying raw in rawChunks (the governed carrier)", () => {
+    const governed: LakeRecord = {
+      ...clean,
+      rawChunks: [
+        { text: RAW_BODY, seq: 0, startOffset: 0, endOffset: RAW_BODY.length },
+      ],
+    };
+    // Raw body (with an email + a name) in rawChunks is clean: the carrier is sanctioned, and the
+    // verbatim/email scans are exempt INSIDE rawChunks. Even declared known-forbidden strings (the
+    // name/address that fed the raw) do not fire when they appear only in rawChunks.
+    expect(
+      lintLakeRecords([governed], {
+        knownForbiddenStrings: ["Jane Doe", "deal@acme.example"],
+      }),
+    ).toHaveLength(0);
+  });
+
+  it("STILL fails when the same raw body is planted in derived (negative control)", () => {
+    const leaky: LakeRecord = {
+      ...clean,
+      derived: RAW_BODY,
+      rawChunks: [{ text: RAW_BODY, seq: 0 }],
+    };
+    const violations = lintLakeRecords([leaky], { knownForbiddenStrings: ["Jane Doe"] });
+    const rules = violations.map((v) => v.rule);
+    // The email in derived fires; the verbatim name in derived fires. The rawChunks copy is exempt,
+    // so the ONLY violations are on `derived`, proving the narrowing did not blanket-disable the lint.
+    expect(rules).toContain("CONTAINS_EMAIL");
+    expect(rules).toContain("VERBATIM_LEAK");
+    expect(violations.every((v) => v.field === "derived")).toBe(true);
+  });
+
+  it("fails closed on a malformed rawChunks shape (non-string text / bad seq / extra key)", () => {
+    const badText = { ...clean, rawChunks: [{ text: 123, seq: 0 }] } as unknown as LakeRecord;
+    expect(lintLakeRecords([badText]).map((v) => v.rule)).toContain("RAW_CHUNK_INVALID");
+
+    const badSeq = { ...clean, rawChunks: [{ text: "raw", seq: "first" }] } as unknown as LakeRecord;
+    expect(lintLakeRecords([badSeq]).map((v) => v.rule)).toContain("RAW_CHUNK_INVALID");
+
+    const extraKey = {
+      ...clean,
+      rawChunks: [{ text: "raw", seq: 0, senderName: "Jane" }],
+    } as unknown as LakeRecord;
+    expect(lintLakeRecords([extraKey]).map((v) => v.rule)).toContain("RAW_CHUNK_INVALID");
+
+    const notArray = { ...clean, rawChunks: { text: "raw", seq: 0 } } as unknown as LakeRecord;
+    expect(lintLakeRecords([notArray]).map((v) => v.rule)).toContain("RAW_CHUNK_INVALID");
+  });
+
   it("does NOT claim to catch a bare display name with no email (documented tripwire limit)", () => {
     // This asserts the KNOWN limitation, so the boundary is explicit: a name that is not an email and
     // not a declared known-forbidden string is not detected. The real guarantee is a constrained
