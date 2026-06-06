@@ -55,9 +55,14 @@ const BODY_REFUND =
 const BODY_POLICY =
   "Confirming our refund policy for the team: customers receive a full refund within 30 " +
   "days of purchase, no questions asked. After 30 days we offer account credit only.";
+// A COINED word that appears ONLY in this raw body, never in any plausible derived
+// summary. The governed-raw harness asserts it is FTS-recoverable from durable
+// Chunk.rawText yet ABSENT from the synthesized derivedText (raw confined to rawText).
+const RAW_ONLY_TOKEN = "zorptastic";
 const BODY_ACME =
   "Decision: we will renew the Acme annual contract at the standard rate of $48,000, " +
-  "effective the start of next quarter. Bob from Acme has signed off on the terms.";
+  `effective the start of next quarter (internal ref code ${RAW_ONLY_TOKEN}). ` +
+  "Bob from Acme has signed off on the terms.";
 
 // Every distinct forbidden raw string the privacy assertion scans durable columns for.
 // (ACCOUNT_EMAIL is intentionally NOT here: it is the account's own mailbox identity,
@@ -229,6 +234,7 @@ function historyResponse() {
 module.exports = {
   ACCOUNT_EMAIL,
   KNOWN_FORBIDDEN,
+  RAW_ONLY_TOKEN,
   threadsListResponse,
   threadResponse,
   profileResponse,

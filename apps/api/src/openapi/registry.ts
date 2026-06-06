@@ -692,6 +692,76 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Connect Discord (connector-platform activation): POST /connections/discord.
+// Discord USER OAuth cannot read channel message history over REST, so Discord is
+// a bot-token API connector: the owner creates a Discord app + bot, enables the
+// Message Content intent, invites the bot (Read Message History) to the server,
+// and pastes the BOT TOKEN. The handler validates it with a live /users/@me ping,
+// vaults the token (+ optional guild/channel allowlist), and creates the READY
+// connection + brain Connection. authRequired:true; workspaceId is session-bound
+// (SR-1), never from the body. The token is request-only and never echoed back.
+// ---------------------------------------------------------------------------
+
+export const ConnectDiscordBodySchema = z.object({
+  // The Discord bot token. Request-only: never stored in the DB (vault only), never returned.
+  botToken: z.string().min(1),
+  // Optional allowlists captured at connect time. When channelIds is set the bot reads exactly those
+  // channels; otherwise it enumerates the guilds it is in (optionally filtered to guildIds).
+  guildIds: z.array(z.string()).optional(),
+  channelIds: z.array(z.string()).optional(),
+});
+
+export const ConnectDiscordDataSchema = registry.register(
+  "ConnectDiscord",
+  z.object({
+    provider: z.literal("DISCORD"),
+    status: z.literal("READY"),
+    providerConnectionId: z.string(),
+    brainConnectionId: z.string(),
+  }),
+);
+
+export const PostConnectDiscordSchema = {
+  body: ConnectDiscordBodySchema,
+  response: ConnectDiscordDataSchema,
+} satisfies RouteSchema;
+export type PostConnectDiscordSchema = typeof PostConnectDiscordSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/discord",
+  operationId: "connectDiscord",
+  tags: ["connections"],
+  summary: "Connect Discord with a pasted bot token (validate, vault the token, create the connection)",
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: ConnectDiscordBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Discord connected (READY)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectDiscordDataSchema),
+        },
+      },
+    },
+    400: {
+      description: "Missing or invalid Discord bot token",
+      ...apiError,
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
 // a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
 // DROPS the vault credential (mandatory, no orphaned token), best-effort revokes

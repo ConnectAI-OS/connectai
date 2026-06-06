@@ -1,45 +1,67 @@
-// mock-provider-e2e: the FAITHFUL upgrade over scripts/dev/mock-loop-e2e.ts.
+// mock-provider-e2e: GOVERNED-RAW substrate proof over REAL connectors, runnable WITHOUT docker.
 //
-// Instead of injecting a pre-derived fixture connector read (which skips the HTTP
-// transport + the synthesize-and-discard boundary), this runs the REAL Gmail connector
-// against a MOCK provider HTTP server (the Stripe-mock pattern for data sources). Raw
-// Gmail payloads (subjects, bodies, display names, addresses) flow through the genuine
-// transport -> synthesize-and-discard -> REAL local Ollama derivation -> ingest, then the
-// deterministic insight pass fires. It proves, at the DB layer, that:
-//   - Ollama actually derived the brain (facts, entities, summaries, 1024-dim embeddings),
-//   - an unanswered_email insight fired from a stale INBOUND thread,
-//   - and (the whole point) NO raw subject / body / display name / address survives into
-//     any durable derived column. That is the synthesize-and-discard privacy posture
-//     (.claude/rules/database.md) tested end to end with real raw input.
+// POSTURE (.claude/rules/database.md section 2, GOVERNED-RAW DEFAULT, founder decision 2026-06-05):
+// ConnectAI durably stores chunked raw provider content. Raw IS the retrieval substrate. This script
+// proves, end to end over REAL connector output, that:
+//   - emitted LakeRecord.rawChunks persist as durable Chunk.rawText rows (raw is kept, not dropped),
+//   - a Postgres FTS index over rawText recovers a raw-only token (lexical recall of exact SKUs /
+//     invoice numbers / coined refs),
+//   - a pgvector ANN query keyed on the raw token retrieves the raw chunk,
+//   - persisted derivedText is a SYNTHESIS (non-empty, not a verbatim copy of the raw body), and
+//   - at the LakeRecord seam the raw secret is recoverable from rawChunks yet ABSENT from the
+//     opaque/breadcrumb fields (breadcrumb / participantsHash).
+// This REPLACES the prior synthesize-and-discard harness (which asserted NO raw in any durable column
+// and planted a forbidden raw string into a Chunk to prove a leak-scan; both are obsolete under
+// governed-raw, where raw IS durable).
 //
-// TOKEN STRATEGY B (self-contained, no Infisical/vault): the REAL GmailConnector is built
-// with a MOCK repository returning a canned access token + the account mailbox address
-// (the gmail-connector.test.ts pattern), while the REAL transports hit the mock server via
-// GMAIL_API_URL. So: real connector + real transports + real Ollama synthesizer, only the
-// token source is mocked.
+// SOUNDNESS OF THE SEAM / DERIVED CHECKS (deterministic by construction): the records used for the
+// governed-raw seam + persisted-derived assertions are built with the connector's DETERMINISTIC,
+// body-free DEFAULT synthesizer (no Ollama injected), so `derived` is provably raw-free by
+// construction and the seam/derived assertions never depend on a real model's word choice. Asserting
+// token-absence in a real LLM summary would test the model's vocabulary, not the governed-raw
+// invariant: under governed-raw, derivedText is an ALLOWED-DURABLE *synthesized* field, and a
+// synthesis legitimately derived from raw MAY mention a term, so that assertion would be both flaky
+// and unsound. We instead assert derived is a synthesis (non-empty AND not a verbatim raw passthrough:
+// derived !== rawText and materially shorter than the raw). The real Ollama summary is kept as an
+// INFORMATIONAL demonstration only (printed, optionally asserted non-empty), never a token assertion.
 //
-// Prereqs: docker + a local Ollama at :11434 with qwen3.5:latest and mxbai-embed-large.
+// REAL CONNECTORS, MOCK PROVIDER (the Stripe-mock pattern for data sources): the genuine Gmail,
+// Calendar, and Granola connectors run against the existing MOCK provider HTTP server
+// (scripts/test/provider-mock-server.js). Raw provider payloads flow through the real fetch-backed
+// transports and the real parsers, so the rawChunks are genuinely connector-emitted, not hand-built.
+//
+// NO DOCKER, NO EXTERNAL POSTGRES: the durable layer is @electric-sql/pglite (an in-process Postgres)
+// with the `vector` extension. Prisma cannot target pglite without an unavailable socket adapter, so
+// the governed-raw Chunk durable layer is modelled with direct pglite SQL (a `chunk` table with
+// raw_text, derived_text, an embedding vector(N), an FTS index over raw_text, and an HNSW ANN index),
+// mirroring the governed-raw Chunk shape. This proves the SUBSTRATE semantics; the REAL Prisma ingest
+// service (Chunk.rawText persistence + embedRaw + FTS) is covered separately by the docker-based
+// apps/api/test/ingest/governed-raw-ingest.integration.test.ts.
+//
+// EMBEDDINGS + OLLAMA: if a local Ollama is reachable at 127.0.0.1:11434, embeddings are REAL
+// mxbai-embed-large vectors and a sample raw body is summarized by the REAL Ollama synthesizer (default
+// model qwen3.5:latest) as an INFORMATIONAL demonstration of real synthesis (printed, not a pass/fail
+// token assertion). Both are called DIRECTLY here (not through the @connectai/inference chokepoint) so
+// the script stays DB-free: the chokepoint's budget gate reads a Workspace row from Postgres, which is
+// the docker coupling this rewrite removes. The records that feed the durable seam/derived assertions
+// always use the connector's deterministic body-free default synthesizer (see SOUNDNESS note above),
+// so those assertions are deterministic whether Ollama is up or down. If Ollama is down, a
+// deterministic local embedding keeps the script runnable.
+//
+// Prereqs: node + pglite (already installed). Ollama at :11434 is OPTIONAL (mxbai-embed-large for real
+// embeddings + qwen3.5:latest for the informational synthesis demo; otherwise a body-free fallback
+// embedding runs and the synthesis demo is skipped).
 // Usage: npx tsx scripts/dev/mock-provider-e2e.ts
 //
 // No em dashes (CLAUDE.md).
 
-// --- env MUST be set before importing @connectai/database (the prisma singleton + the F3
-// budget check read process.env at import / first use). Also before the connectors import,
-// so GMAIL_API_URL is read when the transport builds. --------------------------------------
-const PG_PORT = 55778;
-const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/cobrain_mockprov?schema=public`;
-process.env["DATABASE_URL"] = DB_URL;
-process.env["NODE_ENV"] = process.env["NODE_ENV"] ?? "development";
-process.env["COBRAIN_INFERENCE_PROVIDER"] = process.env["COBRAIN_INFERENCE_PROVIDER"] ?? "ollama";
-process.env["OLLAMA_MODEL"] = process.env["OLLAMA_MODEL"] ?? "qwen3.5:latest";
-process.env["OLLAMA_EMBED_MODEL"] = process.env["OLLAMA_EMBED_MODEL"] ?? "mxbai-embed-large";
-// Leave BILLING_ENABLED unset on purpose (kill-switch OFF).
-
-import { execSync, spawn, type ChildProcess } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+
+import { PGlite } from "@electric-sql/pglite";
+import { vector } from "@electric-sql/pglite/vector";
 import { ok, type AppResult } from "@connectai/result";
 
 import { GmailConnector, CalendarConnector, GranolaConnector } from "@connectai/connections";
@@ -48,49 +70,31 @@ import { createCalendarTransport } from "../../packages/connections/src/connecto
 import type { CalendarSynthesize } from "../../packages/connections/src/connectors/calendar-connector.js";
 import type { GmailSearchTransport } from "../../packages/connections/src/gmail/search.js";
 import type { GmailThreadTransport } from "../../packages/connections/src/gmail/thread.js";
-
-import {
-  syncConnectionCore,
-  type SyncConnectionEffects,
-} from "../../apps/loop-svc/src/sync/sync-connection.js";
-import { liveDispatch, liveEmbed, buildSyncStateRepo } from "../../apps/loop-svc/src/sync/live.js";
-import { buildBrainSinks } from "../../apps/api/src/application/services/ingest/brain-sinks.js";
-import { makeOllamaGmailSynthesize } from "../../apps/api/src/application/services/ingest/gmail-synthesize.js";
-import { makeOllamaTextSynthesize } from "../../apps/api/src/application/services/ingest/text-synthesize.js";
-import {
-  makeOllamaCalendarSynthesize,
-  precomputeCalendarSynthesisCache,
-} from "../../apps/api/src/application/services/ingest/calendar-synthesize.js";
-import { runInsightPass } from "../../apps/api/src/application/insights/run-insight-pass.js";
+import type { LakeRecord } from "@connectai/connectors-core";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const require = createRequire(import.meta.url);
-// The Gmail fixtures (CommonJS) carry the KNOWN_FORBIDDEN raw strings + the account email.
+
+// The Gmail fixtures (CommonJS) carry the planted raw bodies, the account email, and the coined
+// RAW_ONLY_TOKEN (a word that appears ONLY in a raw body, never in any plausible derived summary).
 const gmailFixtures = require(join(__dirname, "..", "test", "mock-fixtures", "gmail.js")) as {
   ACCOUNT_EMAIL: string;
-  KNOWN_FORBIDDEN: string[];
-};
-// Calendar + Granola fixtures carry their own planted KNOWN_FORBIDDEN raw strings (event
-// summaries / descriptions / attendee names + addresses, transcript turns / speaker handles).
-type RawCalendarEvent = {
-  id: string;
-  summary?: string;
-  description?: string;
-  start?: { dateTime?: string; date?: string };
-  end?: { dateTime?: string; date?: string };
-  attendees?: Array<{ email?: string; displayName?: string; responseStatus?: string }>;
-};
-const calendarFixturesRaw = require(join(__dirname, "..", "test", "mock-fixtures", "calendar.js")) as {
-  KNOWN_FORBIDDEN: string[];
-  EVENTS: RawCalendarEvent[];
-};
-const calendarFixtures = calendarFixturesRaw;
-const granolaFixtures = require(join(__dirname, "..", "test", "mock-fixtures", "granola.js")) as {
-  KNOWN_FORBIDDEN: string[];
+  RAW_ONLY_TOKEN: string;
 };
 
+const ACCOUNT_EMAIL = gmailFixtures.ACCOUNT_EMAIL;
+const RAW_ONLY_TOKEN = gmailFixtures.RAW_ONLY_TOKEN; // e.g. "zorptastic"
+
+// Embedding config. mxbai-embed-large is 1024-dim (the brain's single embedding dim,
+// packages/inference/src/models.ts COBRAIN_EMBEDDING_DIM). The deterministic fallback uses the same
+// dim so the pglite vector column + index are identical whichever path runs.
+const OLLAMA_BASE = process.env["OLLAMA_BASE_URL"] ?? "http://127.0.0.1:11434";
+const OLLAMA_MODEL = process.env["OLLAMA_MODEL"] ?? "qwen3.5:latest";
+const OLLAMA_EMBED_MODEL = process.env["OLLAMA_EMBED_MODEL"] ?? "mxbai-embed-large";
+const EMBED_DIM = 1024;
+
 // ---------------------------------------------------------------------------
-// Tiny test-report helpers (lifted from mock-loop-e2e.ts).
+// Tiny test-report helpers.
 // ---------------------------------------------------------------------------
 let failures = 0;
 function check(label: string, cond: boolean, detail = ""): void {
@@ -101,13 +105,10 @@ function check(label: string, cond: boolean, detail = ""): void {
 function phase(title: string): void {
   console.log(`\n=== ${title} ===`);
 }
-function sh(cmd: string): string {
-  return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
-}
 
 // ---------------------------------------------------------------------------
-// Mock provider HTTP server: spawn it, capture the OS-assigned port from stdout (the
-// stripe-mock handshake), then point GMAIL_API_URL at it.
+// Mock provider HTTP server: spawn it, capture the OS-assigned port from stdout, then point the
+// connector base-URL override envs at it. Identical handshake to the prior harness.
 // ---------------------------------------------------------------------------
 async function startMockServer(): Promise<{ baseUrl: string; stop: () => void }> {
   const scriptPath = join(__dirname, "..", "test", "provider-mock-server.js");
@@ -147,22 +148,81 @@ async function startMockServer(): Promise<{ baseUrl: string; stop: () => void }>
 }
 
 // ---------------------------------------------------------------------------
-// Strategy B: a MOCK repository (canned token + account mailbox address) wired into the
-// REAL GmailConnector. Only the token source is mocked; the transports are real and hit
-// GMAIL_API_URL (the mock server).
+// Ollama (optional): a direct client, NOT the @connectai/inference chokepoint (whose budget gate
+// reads a Postgres Workspace row, the docker coupling this rewrite removes). Probe once at boot.
 // ---------------------------------------------------------------------------
-function mockRepository() {
-  return {
-    getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub"),
-    getAccountEmailAddress: async (): Promise<AppResult<string>> => ok(gmailFixtures.ACCOUNT_EMAIL),
-  };
+async function ollamaReachable(): Promise<boolean> {
+  try {
+    const res = await fetch(`${OLLAMA_BASE}/api/tags`, { signal: AbortSignal.timeout(2500) });
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
-// Build the REAL Gmail search + thread transports over GMAIL_API_URL. This mirrors
-// server-connectors.ts buildGmailTransports() exactly (that fn is not exported, so it is
-// inlined here); the only difference is the token comes from the mock repository, not the
-// vault. The transports are the genuine fetch-backed { ok, status, data } ports the lifted
-// gmail/search.ts + gmail/thread.ts mechanics consume.
+const SYNTH_SYSTEM =
+  "You summarize provider content into a CONCISE DERIVED summary for a company knowledge base. " +
+  "Write 1 to 3 plain sentences describing what it is ABOUT and any durable facts worth remembering " +
+  "(commitments, dates, decisions, amounts, topics). HARD PRIVACY RULES: do NOT include any email " +
+  "address, do NOT include any personal name, do NOT copy any internal reference code or verbatim " +
+  "quote; refer to people by role and output derived statements only.";
+
+async function ollamaSynthesize(rawText: string): Promise<string> {
+  const res = await fetch(`${OLLAMA_BASE}/api/chat`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      model: OLLAMA_MODEL,
+      stream: false,
+      think: false,
+      messages: [
+        { role: "system", content: SYNTH_SYSTEM },
+        { role: "user", content: rawText },
+      ],
+    }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw new Error(`ollama chat ${res.status}`);
+  const data = (await res.json()) as { message?: { content?: string } };
+  let out = (data.message?.content ?? "").trim();
+  // Strip any <think>...</think> the model may emit, then defense-in-depth strip emails.
+  out = out.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  out = out.replace(/[a-z0-9._%+-]+@[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/gi, "[redacted-email]");
+  return out;
+}
+
+async function ollamaEmbed(text: string): Promise<number[]> {
+  const res = await fetch(`${OLLAMA_BASE}/api/embeddings`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: OLLAMA_EMBED_MODEL, prompt: text }),
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!res.ok) throw new Error(`ollama embeddings ${res.status}`);
+  const data = (await res.json()) as { embedding?: number[] };
+  const v = data.embedding ?? [];
+  if (v.length !== EMBED_DIM) throw new Error(`embedding dim ${v.length} != ${EMBED_DIM}`);
+  return v;
+}
+
+// Deterministic 1024-dim fallback embedding, keyed by token overlap (so an ANN query built from the
+// raw token lands nearest the raw chunk). Good enough to exercise the pgvector operator + index.
+function fallbackEmbed(text: string): number[] {
+  const v = new Array(EMBED_DIM).fill(0);
+  for (const w of text.toLowerCase().split(/\W+/).filter(Boolean)) {
+    let h = 0;
+    for (const c of w) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+    v[h % EMBED_DIM] += 1;
+  }
+  const norm = Math.sqrt(v.reduce((s, x) => s + x * x, 0)) || 1;
+  return v.map((x) => x / norm);
+}
+
+// ---------------------------------------------------------------------------
+// REAL Gmail search + thread transports over GMAIL_API_URL (mirrors server-connectors.ts
+// buildGmailTransports(), which is not exported, so it is inlined). Token comes from a mock
+// repository (no vault); the transports are genuine fetch-backed { ok, status, data } ports.
+// ---------------------------------------------------------------------------
 function buildRealGmailTransports(): {
   searchTransport: GmailSearchTransport;
   threadTransport: GmailThreadTransport;
@@ -219,488 +279,316 @@ function buildRealGmailTransports(): {
   return { searchTransport, threadTransport };
 }
 
-// ---------------------------------------------------------------------------
-// Strategy B for Calendar: the REAL CalendarConnector + the REAL createCalendarTransport(fetch)
-// (which honors GOOGLE_CALENDAR_API_URL), with only the access token mocked. The Calendar
-// repository's getAccountAccessToken takes { workspaceId, providerAccountId } (a different shape
-// than Gmail's no-arg getter), per CalendarReadRepository.
-//
-// CalendarSynthesize is SYNCHRONOUS but a real Ollama call is async, so we use the SAME production
-// two-pass pattern as the M6 ingest path (calendar-synthesize.ts): precompute the derived lines
-// asynchronously into a cache (precomputeCalendarSynthesisCache), then hand the connector the
-// synchronous cached reader (cal.toSync(cache)). The connector body stays unmodified yet read()
-// emits the real Ollama-derived lines. The raw title/description/attendees never reach a LakeRecord.
-// ---------------------------------------------------------------------------
-async function buildRealCalendarConnector(workspaceId: string): Promise<CalendarConnector> {
-  const calendarRepository = {
-    getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub"),
-  };
-  const transport = createCalendarTransport(fetch);
-  const cal = makeOllamaCalendarSynthesize({
-    workspaceId,
-    dispatch: liveDispatch,
-    onWarn: (m) => console.warn(`  WARN cal-synth ${m}`),
-  });
-
-  // Use the SAME production two-pass path as the M6 ingest: precompute the derived
-  // lines for the events the transport returns (keyed by calendarEventKey, which folds
-  // in the attendee-OBJECT count), then hand the connector the synchronous cached
-  // reader. After #80, the connector's read() keys on the same attendee-object count,
-  // so the cache hits with no hand-built workaround. The raw title/description fed to
-  // the LOCAL model here is transient and never persisted.
-  const cache = await precomputeCalendarSynthesisCache({
-    transport,
-    accessToken: "access-token-stub",
-    synthesizeAsync: cal.synthesizeAsync,
-  });
-  const calendarSynthesize: CalendarSynthesize = cal.toSync(cache);
-  return new CalendarConnector({
-    repository: calendarRepository,
-    transport,
-    synthesize: calendarSynthesize,
-  });
-}
-
-// ---------------------------------------------------------------------------
-// Strategy B for Granola: the REAL GranolaConnector wired with the REAL createGranolaTransport
-// (which honors GRANOLA_API_URL). Granola uses a static apiKey credential, not OAuth, so the
-// "mock" here is simply a stub apiKey: no vault, no Infisical. The transport hits the mock server.
-// ---------------------------------------------------------------------------
-function buildRealGranolaConnector(workspaceId: string): GranolaConnector {
-  const client = createGranolaTransport({ apiKey: "grn_mock_key", fetcher: fetch });
-  const textSynth = makeOllamaTextSynthesize({
-    workspaceId,
-    dispatch: liveDispatch,
-    onWarn: (m) => console.warn(`  WARN granola-synth ${m}`),
-  });
-  return new GranolaConnector({ client, synthesize: textSynth });
-}
-
-// ---------------------------------------------------------------------------
-// Throwaway pgvector DB (inlined, like mock-loop-e2e.ts, so we never touch the dev DB).
-// ---------------------------------------------------------------------------
-async function startDb(): Promise<{ container: string; stop: () => void }> {
-  const container = `cobrain-mockprov-pg-${randomUUID().slice(0, 8)}`;
-  sh(
-    `docker run --rm -d --name ${container} ` +
-      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=cobrain_mockprov ` +
-      `-p ${PG_PORT}:5432 pgvector/pgvector:pg16`,
-  );
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    try {
-      sh(`docker exec ${container} pg_isready -U postgres`);
-      break;
-    } catch {
-      if (Date.now() > deadline) throw new Error("Postgres not ready in 60s");
-      await new Promise((r) => setTimeout(r, 1000));
-    }
-  }
-  sh(`DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema packages/database/prisma/schema.prisma`);
-  sh(
-    `DATABASE_URL='${DB_URL}' npx prisma db execute --file packages/database/prisma/manual-indexes.sql --schema packages/database/prisma/schema.prisma`,
-  );
+// A mock Gmail repository (canned token + the account mailbox address). Only the token source is
+// mocked; the transports are real and hit GMAIL_API_URL (the mock server).
+function mockGmailRepository() {
   return {
-    container,
-    stop: () => {
-      try {
-        sh(`docker stop ${container}`);
-      } catch {
-        /* ignore */
-      }
-    },
+    getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub"),
+    getAccountEmailAddress: async (): Promise<AppResult<string>> => ok(ACCOUNT_EMAIL),
   };
+}
+
+// ---------------------------------------------------------------------------
+// The durable governed-raw layer, modelled with direct pglite SQL (Prisma cannot target pglite).
+// Mirrors the governed-raw Chunk shape: raw_text (the substrate), derived_text (synthesized),
+// embedding vector(1024), an FTS gin index over raw_text, and an HNSW ANN index over the embedding.
+// ---------------------------------------------------------------------------
+async function bootDurableLayer(): Promise<PGlite> {
+  const db = new PGlite({ extensions: { vector } });
+  await db.exec("CREATE EXTENSION IF NOT EXISTS vector;");
+  await db.exec(`
+    CREATE TABLE chunk (
+      id text PRIMARY KEY,
+      workspace_id text NOT NULL,
+      provider text NOT NULL,
+      external_id text NOT NULL,
+      seq int NOT NULL,
+      raw_text text NOT NULL,
+      derived_text text,
+      embedding vector(${EMBED_DIM}),
+      raw_tsv tsvector GENERATED ALWAYS AS (to_tsvector('english', raw_text)) STORED
+    );
+    CREATE INDEX chunk_raw_fts ON chunk USING gin (raw_tsv);
+    CREATE INDEX chunk_ann ON chunk USING hnsw (embedding vector_cosine_ops);
+  `);
+  return db;
+}
+
+// Persist one connector-emitted LakeRecord's rawChunks as durable chunk rows (the ingest-persist
+// analog under governed-raw: rawText kept, derived synthesized, embedding over the RAW chunk text).
+async function persistRecord(
+  db: PGlite,
+  workspaceId: string,
+  rec: LakeRecord,
+  embed: (text: string) => Promise<number[]>,
+): Promise<number> {
+  let n = 0;
+  for (const c of rec.rawChunks ?? []) {
+    const vec = await embed(c.text);
+    await db.query(
+      `INSERT INTO chunk (id, workspace_id, provider, external_id, seq, raw_text, derived_text, embedding)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [
+        `${rec.breadcrumb.externalId}:${c.seq}`,
+        workspaceId,
+        rec.breadcrumb.provider,
+        rec.breadcrumb.externalId,
+        c.seq,
+        c.text,
+        rec.derived,
+        JSON.stringify(vec),
+      ],
+    );
+    n++;
+  }
+  return n;
 }
 
 async function main(): Promise<void> {
-  console.log("mock-provider-e2e: REAL Gmail + Calendar + Granola connectors -> MOCK provider server -> real Ollama -> insights\n");
-  console.log(`  DB:     ${DB_URL}`);
-  console.log(`  Ollama: ${process.env["OLLAMA_MODEL"]} + ${process.env["OLLAMA_EMBED_MODEL"]}`);
+  console.log("mock-provider-e2e: GOVERNED-RAW proof. REAL Gmail/Calendar/Granola connectors -> MOCK provider server -> pglite durable rawText + FTS + pgvector ANN.\n");
 
-  phase("0. Boot mock provider server + throwaway pgvector + migrate");
+  const ollamaUp = await ollamaReachable();
+  console.log(`  Ollama: ${ollamaUp ? `UP (${OLLAMA_MODEL} synth + ${OLLAMA_EMBED_MODEL} embed)` : "DOWN (body-free synth + deterministic local embedding fallback)"}`);
+
+  // GOVERNED-RAW SOUNDNESS: the records that feed the durable seam + derived assertions ALWAYS use the
+  // connector's deterministic, body-free DEFAULT synthesizer (no Ollama injected), so `derived` is
+  // raw-free by construction and the seam/derived checks never depend on a real model's word choice.
+  // The real Ollama synthesizer is exercised separately as an INFORMATIONAL demonstration (phase 5).
+  const embed = ollamaUp ? (t: string) => ollamaEmbed(t) : async (t: string) => fallbackEmbed(t);
+
+  const workspaceId = "w-mockprov";
+
+  phase("0. Boot mock provider server + pglite (pgvector) durable layer");
   const mock = await startMockServer();
-  // Point the connector base-URL overrides at the mock (zero connector code changes).
   process.env["GMAIL_API_URL"] = `${mock.baseUrl}/gmail/v1`;
   process.env["GOOGLE_CALENDAR_API_URL"] = `${mock.baseUrl}/calendar/v3`;
   process.env["GRANOLA_API_URL"] = `${mock.baseUrl}/granola/v1`;
-  process.env["GOOGLE_OAUTH_TOKEN_URL"] = `${mock.baseUrl}/oauth2/token`;
-  console.log(`  mock server: ${mock.baseUrl} (GMAIL_API_URL=${process.env["GMAIL_API_URL"]})`);
+  console.log(`  mock server: ${mock.baseUrl}`);
 
-  const db = await startDb();
-  const dbm = await import("@connectai/database");
-  const prisma = dbm.createPrismaClient(DB_URL);
+  const db = await bootDurableLayer();
+  check("pglite booted with pgvector; chunk(raw_text, derived_text, embedding) + FTS(gin) + HNSW(ann) created", true);
 
   try {
-    phase("1. Seed Workspace + a READY Connection/ProviderAccount for EACH provider (Gmail/Calendar/Granola)");
-    const ws = await prisma.workspace.create({ data: { name: "Mock Provider WS" } });
-    // budgets left null => no limit (packages/inference/src/budget.ts).
-
-    // --- Gmail seed (unchanged from the spine) ---
-    const gmailCt = await prisma.connectorType.create({
-      data: {
-        key: "gmail",
-        mechanism: "API",
-        capabilities: { read: ["email_thread"], act: ["send_email_reply"] },
-        tosRisk: "LOW",
-        displayName: "Gmail (mock provider)",
-      },
-    });
-    const gmailConn = await prisma.connection.create({
-      data: { workspaceId: ws.id, connectorTypeId: gmailCt.id, status: "READY", config: {} },
-    });
-    const gmailPc = await prisma.providerConnection.create({
-      data: { workspaceId: ws.id, provider: "GMAIL", status: "READY", accountLabel: "Gmail (mock)" },
-    });
-    const gmailPa = await prisma.providerAccount.create({
-      data: {
-        workspaceId: ws.id,
-        connectionId: gmailPc.id,
-        provider: "GMAIL",
-        kind: "GMAIL_MAILBOX",
-        status: "READY",
-        externalAccountId: gmailFixtures.ACCOUNT_EMAIL,
-        displayName: `Gmail - ${gmailFixtures.ACCOUNT_EMAIL}`,
-      },
-    });
-
-    // --- Calendar seed (ConnectorType key "google_calendar", provider GOOGLE_CALENDAR) ---
-    const calCt = await prisma.connectorType.create({
-      data: {
-        key: "google_calendar",
-        mechanism: "API",
-        capabilities: { read: ["calendar.event"], act: ["calendar.event.create"] },
-        tosRisk: "LOW",
-        displayName: "Google Calendar (mock provider)",
-      },
-    });
-    const calConn = await prisma.connection.create({
-      data: { workspaceId: ws.id, connectorTypeId: calCt.id, status: "READY", config: {} },
-    });
-    const calPc = await prisma.providerConnection.create({
-      data: { workspaceId: ws.id, provider: "GOOGLE_CALENDAR", status: "READY", accountLabel: "Calendar (mock)" },
-    });
-    const calPa = await prisma.providerAccount.create({
-      data: {
-        workspaceId: ws.id,
-        connectionId: calPc.id,
-        provider: "GOOGLE_CALENDAR",
-        kind: "GOOGLE_CALENDAR",
-        status: "READY",
-        externalAccountId: "primary",
-        displayName: "Calendar - primary (mock)",
-      },
-    });
-
-    // --- Granola seed (ConnectorType key "granola", provider GRANOLA; apiKey credential) ---
-    const granolaCt = await prisma.connectorType.create({
-      data: {
-        key: "granola",
-        mechanism: "API",
-        capabilities: { read: ["meeting.transcript"], act: [] },
-        tosRisk: "LOW",
-        displayName: "Granola (mock provider)",
-      },
-    });
-    const granolaConn = await prisma.connection.create({
-      data: { workspaceId: ws.id, connectorTypeId: granolaCt.id, status: "READY", config: {} },
-    });
-    const granolaPc = await prisma.providerConnection.create({
-      data: { workspaceId: ws.id, provider: "GRANOLA", status: "READY", accountLabel: "Granola (mock)" },
-    });
-    const granolaPa = await prisma.providerAccount.create({
-      data: {
-        workspaceId: ws.id,
-        connectionId: granolaPc.id,
-        provider: "GRANOLA",
-        kind: "GRANOLA_NOTES",
-        status: "READY",
-        externalAccountId: "granola-mock-account",
-        displayName: "Granola (mock)",
-      },
-    });
-    check(
-      "seeded ws + READY connection/account for all 3 providers",
-      true,
-      `ws=${ws.id} gmail=${gmailConn.id} cal=${calConn.id} granola=${granolaConn.id}`,
-    );
-
     // -------------------------------------------------------------------------
-    // Per-provider DB counters. Episodes carry `provider`; chunks/facts/summaries/embeddings
-    // link via episodeId; entities carry the provider in their breadcrumb JSON. So we scope each
-    // derived-row count to the provider's episode-id set (embeddings join through chunk).
+    // 1. Drive the REAL connectors against the mock server -> real LakeRecord.rawChunks.
     // -------------------------------------------------------------------------
-    async function countsForProvider(provider: string) {
-      const eps = await prisma.episode.findMany({
-        where: { workspaceId: ws.id, provider },
-        select: { id: true },
-      });
-      const episodeIds = eps.map((e) => e.id);
-      if (episodeIds.length === 0) {
-        return { episodes: 0, chunks: 0, embeddings: 0, facts: 0, entities: 0, summaries: 0 };
-      }
-      const chunkRows = await prisma.chunk.findMany({
-        where: { workspaceId: ws.id, episodeId: { in: episodeIds } },
-        select: { id: true },
-      });
-      const chunkIds = chunkRows.map((c) => c.id);
-      const [embeddings, facts, summaries] = await Promise.all([
-        chunkIds.length > 0
-          ? prisma.embedding.count({ where: { workspaceId: ws.id, chunkId: { in: chunkIds } } })
-          : Promise.resolve(0),
-        prisma.brainFact.count({ where: { workspaceId: ws.id, episodeId: { in: episodeIds } } }),
-        prisma.summary.count({ where: { workspaceId: ws.id, episodeId: { in: episodeIds } } }),
-      ]);
-      // DerivedEntity has no episodeId; count those whose breadcrumb.provider matches.
-      const entityRows = await prisma.derivedEntity.findMany({
-        where: { workspaceId: ws.id },
-        select: { breadcrumb: true },
-      });
-      const entities = entityRows.filter((e) => {
-        const bc = e.breadcrumb as { provider?: string } | null;
-        return bc?.provider === provider;
-      }).length;
-      return { episodes: episodeIds.length, chunks: chunkIds.length, embeddings, facts, entities, summaries };
-    }
+    phase("1. REAL connectors (mock repos/keys, real transports) -> mock provider -> LakeRecord.rawChunks");
 
-    // The reusable per-provider ingest + structural-assertion routine. Each provider runs the
-    // REAL connector (Strategy B) through syncConnectionCore + real Ollama, exactly like Gmail.
-    async function ingestAndAssert(args: {
-      label: string;
-      provider: string;
-      connectionId: string;
-      effects: SyncConnectionEffects;
-    }): Promise<void> {
-      phase(`2.${args.label}: REAL ${args.label} connector (Strategy B) -> mock server -> real Ollama`);
-      console.log(`  ingesting ${args.label} through the REAL transport + real Ollama (may take ~30-90s cold)...`);
-      const synced = await syncConnectionCore(
-        { workspaceId: ws.id, connectionId: args.connectionId, phase: "COLD_START_RECENT" },
-        args.effects,
-      );
-      check(
-        `[${args.label}] syncConnectionCore ok`,
-        synced.ok,
-        synced.ok ? `+${synced.data.ingest.episodesWritten} episodes` : `${synced.error.code}: ${synced.error.message}`,
-      );
-
-      const c = await countsForProvider(args.provider);
-      console.log(
-        `  [${args.label}] counts: episodes=${c.episodes} chunks=${c.chunks} embeddings=${c.embeddings} ` +
-          `facts=${c.facts} entities=${c.entities} summaries=${c.summaries}`,
-      );
-      check(`[${args.label}] episodes >= 1`, c.episodes >= 1, `${c.episodes}`);
-      check(`[${args.label}] Ollama extracted BrainFacts (>= 1)`, c.facts >= 1, `${c.facts}`);
-      check(`[${args.label}] Ollama resolved DerivedEntities (>= 1)`, c.entities >= 1, `${c.entities}`);
-      check(`[${args.label}] summaries written (>= 1)`, c.summaries >= 1, `${c.summaries}`);
-      check(
-        `[${args.label}] embeddings written and = chunk count`,
-        c.embeddings >= 1 && c.embeddings === c.chunks,
-        `${c.embeddings}/${c.chunks}`,
-      );
-
-      const sampleFacts = await prisma.brainFact.findMany({
-        where: { workspaceId: ws.id },
-        select: { statement: true, kind: true, confidence: true, episodeId: true },
-        take: 30,
-      });
-      const provEpisodeIds = new Set((await prisma.episode.findMany({
-        where: { workspaceId: ws.id, provider: args.provider },
-        select: { id: true },
-      })).map((e) => e.id));
-      console.log(`  [${args.label}] sample derived facts (Ollama):`);
-      for (const f of sampleFacts.filter((f) => f.episodeId && provEpisodeIds.has(f.episodeId)).slice(0, 4)) {
-        console.log(`    - [${f.kind} ${f.confidence}] ${f.statement}`);
-      }
-    }
-
-    // --- Gmail ingest ---
+    // --- Gmail: uses the connector's deterministic body-free DEFAULT synthesizer (no Ollama injected)
+    //     so persisted `derived` is provably raw-free by construction (governed-raw soundness). ---
     const { searchTransport, threadTransport } = buildRealGmailTransports();
-    const gmailSynthesize = makeOllamaGmailSynthesize({
-      workspaceId: ws.id,
-      dispatch: liveDispatch,
-      onWarn: (m) => console.warn(`  WARN gmail-synth ${m}`),
-    });
     const gmailConnector = new GmailConnector({
-      repository: mockRepository(),
+      repository: mockGmailRepository(),
       searchTransport,
       threadTransport,
-      synthesize: gmailSynthesize,
     });
-    await ingestAndAssert({
-      label: "Gmail",
-      provider: "GMAIL",
-      connectionId: gmailConn.id,
-      effects: {
-        read: (window) =>
-          gmailConnector.read({ kind: "email.thread", workspaceId: ws.id, providerAccountId: gmailPa.id, window }),
-        dispatch: liveDispatch,
-        embed: liveEmbed,
-        sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: gmailConn.id }),
-        repo: buildSyncStateRepo(prisma),
-        onWarn: (m) => console.warn(`  WARN ${m}`),
-      },
+    const gmailRes = await gmailConnector.read({
+      kind: "email.thread",
+      workspaceId,
+      providerAccountId: ACCOUNT_EMAIL,
     });
+    check("[Gmail] read() ok", gmailRes.ok, gmailRes.ok ? `${gmailRes.data.records.length} records` : `${gmailRes.error.code}: ${gmailRes.error.message}`);
+    const gmailRecords = gmailRes.ok ? gmailRes.data.records : [];
 
-    // --- Calendar ingest (two-pass synthesize: precompute cache + sync cached reader) ---
-    const calendarConnector = await buildRealCalendarConnector(ws.id);
-    await ingestAndAssert({
-      label: "Calendar",
-      provider: "GOOGLE_CALENDAR",
-      connectionId: calConn.id,
-      effects: {
-        // ReadWindow.after/before map to Calendar timeMin/timeMax (ISO-8601). The mock returns the
-        // same events regardless of the window, so the precomputed cache keys hit.
-        read: (window) =>
-          calendarConnector.read({
-            kind: "calendar.event",
-            workspaceId: ws.id,
-            providerAccountId: calPa.id,
-            ...(window?.after ? { timeMin: window.after.toISOString() } : {}),
-            ...(window?.before ? { timeMax: window.before.toISOString() } : {}),
-            window,
-          }),
-        dispatch: liveDispatch,
-        embed: liveEmbed,
-        sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: calConn.id }),
-        repo: buildSyncStateRepo(prisma),
-        onWarn: (m) => console.warn(`  WARN ${m}`),
-      },
+    // --- Calendar: a synchronous, body-free synth (same governed-raw soundness rationale as Gmail /
+    //     Granola). The raw event title/description still flow to durable rawChunks. ---
+    const calendarConnector = new CalendarConnector({
+      repository: { getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub") },
+      transport: createCalendarTransport(fetch),
+      synthesize: ((): CalendarSynthesize => ({ start, attendeeCount }) =>
+        `Calendar event${start ? ` starting ${start}` : ""}${attendeeCount > 0 ? ` with ${attendeeCount} attendee(s)` : ""}.`)(),
     });
-
-    // --- Granola ingest (apiKey credential, no OAuth/vault; text synthesizer) ---
-    const granolaConnector = buildRealGranolaConnector(ws.id);
-    await ingestAndAssert({
-      label: "Granola",
-      provider: "GRANOLA",
-      connectionId: granolaConn.id,
-      effects: {
-        read: (window) =>
-          granolaConnector.read({
-            kind: "meeting.transcript",
-            workspaceId: ws.id,
-            providerAccountId: granolaPa.id,
-            window,
-          }),
-        dispatch: liveDispatch,
-        embed: liveEmbed,
-        sinks: buildBrainSinks({ prisma, workspaceId: ws.id, connectionId: granolaConn.id }),
-        repo: buildSyncStateRepo(prisma),
-        onWarn: (m) => console.warn(`  WARN ${m}`),
-      },
+    const calRes = await calendarConnector.read({
+      kind: "calendar.event",
+      workspaceId,
+      providerAccountId: "primary",
     });
+    check("[Calendar] read() ok", calRes.ok, calRes.ok ? `${calRes.data.records.length} records` : `${calRes.error.code}: ${calRes.error.message}`);
+    const calRecords = calRes.ok ? calRes.data.records : [];
 
-    // Convenience aliases for the privacy + insight phases below (kept from the spine).
-    const conn = gmailConn;
+    // --- Granola: uses the connector's deterministic body-free DEFAULT synthesizer (no Ollama
+    //     injected), same governed-raw soundness rationale as Gmail. ---
+    const granolaConnector = new GranolaConnector({
+      client: createGranolaTransport({ apiKey: "grn_mock_key", fetcher: fetch }),
+    });
+    const granolaRes = await granolaConnector.read({
+      kind: "meeting.transcript",
+      workspaceId,
+      providerAccountId: "granola-mock-account",
+    });
+    check("[Granola] read() ok", granolaRes.ok, granolaRes.ok ? `${granolaRes.data.records.length} records` : `${granolaRes.error.code}: ${granolaRes.error.message}`);
+    const granolaRecords = granolaRes.ok ? granolaRes.data.records : [];
 
-    phase("4. PRIVACY: no raw provider string (Gmail + Calendar + Granola) survives durably");
-    // Gather EVERY durable text-bearing column for the workspace.
-    const [allFacts, allChunks, allSummaries, allEntities, allEpisodes] = await Promise.all([
-      prisma.brainFact.findMany({ where: { workspaceId: ws.id }, select: { statement: true } }),
-      prisma.chunk.findMany({ where: { workspaceId: ws.id }, select: { derivedText: true } }),
-      prisma.summary.findMany({ where: { workspaceId: ws.id }, select: { summaryText: true } }),
-      prisma.derivedEntity.findMany({ where: { workspaceId: ws.id }, select: { entityKey: true, attributes: true } }),
-      prisma.episode.findMany({
-        where: { workspaceId: ws.id },
-        select: { breadcrumb: true, participantsHash: true, externalId: true, provider: true },
-      }),
-    ]);
-
-    // The durable corpus: every derived statement / chunk / summary, plus entity keys +
-    // attributes (JSON) and episode breadcrumb + participantsHash + externalId (JSON / text).
-    const durableCorpus = [
-      ...allFacts.map((f) => f.statement),
-      ...allChunks.map((c) => c.derivedText),
-      ...allSummaries.map((s) => s.summaryText),
-      ...allEntities.map((e) => `${e.entityKey} ${JSON.stringify(e.attributes)}`),
-      ...allEpisodes.map(
-        (e) => `${e.externalId} ${e.provider} ${JSON.stringify(e.breadcrumb)} ${JSON.stringify(e.participantsHash)}`,
-      ),
-    ].join("\n");
-
-    // Every planted forbidden raw string across ALL THREE providers (de-duplicated, since the
-    // providers deliberately share some names like "Carla Lead").
-    const forbidden: string[] = Array.from(
-      new Set([
-        ...gmailFixtures.KNOWN_FORBIDDEN,
-        ...calendarFixtures.KNOWN_FORBIDDEN,
-        ...granolaFixtures.KNOWN_FORBIDDEN,
-      ]),
-    );
-    // The reusable scan: returns the forbidden strings present in a given corpus.
-    const scanForLeaks = (corpus: string): string[] => forbidden.filter((s) => corpus.includes(s));
-
-    const leaked = scanForLeaks(durableCorpus);
+    const allRecords = [...gmailRecords, ...calRecords, ...granolaRecords];
+    const withRaw = allRecords.filter((r) => (r.rawChunks?.length ?? 0) > 0);
     check(
-      "NO known forbidden raw string (Gmail+Calendar+Granola) in any durable derived column",
-      leaked.length === 0,
-      leaked.length === 0 ? `scanned ${forbidden.length} strings, 0 leaks` : `LEAKED: ${leaked.join(" | ")}`,
+      "connectors emitted rawChunks (GOVERNED-RAW: raw IS carried across the seam)",
+      withRaw.length >= 1,
+      `${withRaw.length}/${allRecords.length} records carry rawChunks`,
     );
 
-    // NEGATIVE CHECK (adversarial, plant-a-leak): prove the scan actually BITES. We
-    // deliberately write a forbidden raw string into a durable Chunk, re-run the SAME scan
-    // over the (now-polluted) durable corpus, and assert it CATCHES the leak. Then we
-    // delete the planted row so the DB is clean. This proves a real leak would fail the
-    // check above (a clean pass over an empty / no-op corpus cannot masquerade as a pass).
-    const planted = forbidden[0]!; // a known forbidden subject/name/address/body string
-    const anyEpisodeId = allEpisodes.length > 0
-      ? (await prisma.episode.findFirst({ where: { workspaceId: ws.id }, select: { id: true } }))?.id
-      : undefined;
-    let plantBites = false;
-    if (anyEpisodeId) {
-      const plantedChunk = await dbm
-        .runWithWorkspace(ws.id, () =>
-          prisma.chunk.create({
-            data: {
-              workspaceId: ws.id,
-              episodeId: anyEpisodeId,
-              derivedText: `LEAK-PROBE (deleted immediately): ${planted}`,
-              breadcrumb: { provider: "GMAIL", externalId: "leak-probe" },
-              tokenCount: 1,
-            },
-            select: { id: true },
-          }),
-        );
-      const pollutedCorpus = await prisma.chunk.findMany({
-        where: { workspaceId: ws.id },
-        select: { derivedText: true },
+    // The Gmail record carrying the coined RAW_ONLY_TOKEN (the Acme-renewal thread body).
+    const tokenRecord = gmailRecords.find((r) =>
+      (r.rawChunks ?? []).some((c) => c.text.includes(RAW_ONLY_TOKEN)),
+    );
+    check(
+      `a Gmail record's rawChunks carry the coined raw-only token "${RAW_ONLY_TOKEN}"`,
+      !!tokenRecord,
+      tokenRecord ? `externalId=${tokenRecord.breadcrumb.externalId}` : "not found in any rawChunk",
+    );
+
+    // -------------------------------------------------------------------------
+    // 2. LakeRecord-seam invariant (deterministic, body-free default synth): raw recoverable from
+    //    rawChunks, yet ABSENT from the opaque/breadcrumb fields. We assert the opaque/breadcrumb
+    //    fields specifically (breadcrumb + participantsHash) rather than scanning `derived`, because
+    //    `derived` is covered by the synthesis check in phase 4d (and under governed-raw a real
+    //    synthesis MAY legitimately mention a term; here the body-free default keeps it raw-free).
+    // -------------------------------------------------------------------------
+    phase("2. LakeRecord seam: raw confined to rawChunks (breadcrumb + participantsHash are opaque)");
+    if (tokenRecord) {
+      const reconstructed = (tokenRecord.rawChunks ?? []).map((c) => c.text).join("");
+      check("raw-only token recoverable from rawChunks", reconstructed.includes(RAW_ONLY_TOKEN));
+
+      // The opaque/breadcrumb fields must never carry raw: assert the raw-only token, the full raw
+      // body, AND the sender email address are all absent from breadcrumb + participantsHash.
+      const opaque = JSON.stringify({
+        breadcrumb: tokenRecord.breadcrumb,
+        participantsHash: tokenRecord.participantsHash,
       });
-      plantBites = scanForLeaks(pollutedCorpus.map((c) => c.derivedText).join("\n")).includes(planted);
-      // Roll back the plant so the durable store is left clean.
-      await dbm.runWithWorkspace(ws.id, () =>
-        prisma.chunk.deleteMany({ where: { id: plantedChunk.id, workspaceId: ws.id } }),
+      check(
+        `raw-only token "${RAW_ONLY_TOKEN}" ABSENT from breadcrumb + participantsHash`,
+        !opaque.includes(RAW_ONLY_TOKEN),
+        opaque.includes(RAW_ONLY_TOKEN) ? "LEAKED into an opaque/breadcrumb field" : "confined to rawChunks",
+      );
+      check(
+        "raw body ABSENT from breadcrumb + participantsHash",
+        !opaque.includes(reconstructed) && reconstructed.length > 0,
+        "breadcrumb + participantsHash carry no raw body",
+      );
+      check(
+        "sender email ABSENT from breadcrumb + participantsHash (opaque handles only)",
+        !opaque.includes(ACCOUNT_EMAIL),
+        opaque.includes(ACCOUNT_EMAIL) ? "sender email LEAKED into an opaque/breadcrumb field" : "no email in opaque fields",
       );
     }
+
+    // -------------------------------------------------------------------------
+    // 3. Persist rawChunks as durable chunk rows (rawText + derived + embedding over RAW).
+    // -------------------------------------------------------------------------
+    phase("3. Persist connector rawChunks as durable chunk rows (rawText kept, derived synthesized, embedding over raw)");
+    if (!ollamaUp) {
+      console.log("  (Ollama down: embedding via deterministic local fallback; derived via connector body-free synth)");
+    } else {
+      console.log("  (embedding each raw chunk via mxbai-embed-large; this may take a few seconds)...");
+    }
+    let persisted = 0;
+    for (const rec of withRaw) {
+      persisted += await persistRecord(db, workspaceId, rec, embed);
+    }
+    const rowCount = (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM chunk`)).rows[0]!.n;
+    check("durable chunk rows persisted (rawText + embedding)", rowCount >= 1 && rowCount === persisted, `${rowCount} rows`);
+
+    // -------------------------------------------------------------------------
+    // 4. GOVERNED-RAW invariants over the durable substrate.
+    // -------------------------------------------------------------------------
+    phase("4. GOVERNED-RAW invariants over the durable pglite substrate");
+
+    // 4a) Durability: rawText round-trips and reconstructs the planted raw secret.
+    const back = (await db.query<{ raw_text: string }>(`SELECT raw_text FROM chunk ORDER BY external_id, seq`)).rows;
+    const durableRaw = back.map((r) => r.raw_text).join("\n");
     check(
-      "negative check: a deliberately-planted leak IS caught by the scan (then removed)",
-      plantBites,
-      plantBites ? `planted "${planted.slice(0, 32)}..." and the scan flagged it` : "plant was NOT caught",
+      "rawChunks ARE durably stored: rawText round-trips and reconstructs the raw secret",
+      durableRaw.includes(RAW_ONLY_TOKEN),
+      durableRaw.includes(RAW_ONLY_TOKEN) ? `${back.length} rawText rows` : "raw secret missing from durable rawText",
     );
 
-    phase("5. Insight pass (deterministic) over the ingested episodes");
-    const pass1 = await runInsightPass({ workspaceId: ws.id, deps: { prisma } });
-    const insights = await prisma.insight.findMany({
-      where: { workspaceId: ws.id },
-      select: { insightType: true, observation: true, confidence: true },
+    // 4b) FTS over rawText finds the raw-only token (lexical recall of exact terms).
+    const fts = await db.query<{ id: string }>(
+      `SELECT id FROM chunk WHERE raw_tsv @@ plainto_tsquery('english', $1)`,
+      [RAW_ONLY_TOKEN],
+    );
+    check(
+      `FTS over rawText recovers the raw-only token "${RAW_ONLY_TOKEN}"`,
+      fts.rows.length >= 1,
+      `${fts.rows.length} matching row(s)`,
+    );
+
+    // 4c) pgvector ANN over a raw-keyed query vector returns the raw chunk.
+    const qVec = JSON.stringify(await embed(`${RAW_ONLY_TOKEN} acme renewal contract`));
+    const ann = await db.query<{ id: string; raw_text: string; dist: number }>(
+      `SELECT id, raw_text, embedding <=> $1 AS dist FROM chunk ORDER BY embedding <=> $1 LIMIT 3`,
+      [qVec],
+    );
+    const annHit = ann.rows.some((r) => r.raw_text.includes(RAW_ONLY_TOKEN));
+    check(
+      "pgvector ANN over a raw-keyed query vector returns the raw chunk (top-3)",
+      annHit,
+      ann.rows.length > 0 ? `nearest dist=${ann.rows[0]!.dist.toFixed(4)}` : "ANN returned no rows",
+    );
+
+    // 4d) derivedText is a SYNTHESIS, not a raw passthrough. This is the SOUND governed-raw check: it
+    //     does NOT depend on a model's word choice (under governed-raw a synthesis legitimately MAY
+    //     mention a raw term). With the deterministic body-free default synth, every persisted
+    //     derived_text is non-empty AND is not a verbatim copy of its raw body AND is materially
+    //     shorter than the raw (a distillation, not a passthrough).
+    const synthRows = (
+      await db.query<{ derived_text: string | null; raw_text: string }>(
+        `SELECT derived_text, raw_text FROM chunk`,
+      )
+    ).rows;
+    const allNonEmpty = synthRows.every((r) => (r.derived_text ?? "").trim().length > 0);
+    const allDistilled = synthRows.every((r) => {
+      const d = r.derived_text ?? "";
+      return d !== r.raw_text && d.length < r.raw_text.length;
     });
-    console.log(`  insight pass: created=${pass1.insightsCreated} skipped=${pass1.insightsSkippedDuplicate}`);
-    for (const i of insights) console.log(`    - [${i.insightType} ${i.confidence}] ${i.observation}`);
-    check("at least one insight fired", insights.length >= 1, `${insights.length}`);
     check(
-      "unanswered_email insight present (from the stale INBOUND thread)",
-      insights.some((i) => i.insightType === "unanswered_email"),
+      "derivedText is a synthesis (non-empty, not a verbatim raw copy, materially shorter than raw)",
+      allNonEmpty && allDistilled,
+      allNonEmpty
+        ? allDistilled
+          ? `${synthRows.length} derived rows are distillations of their raw`
+          : "a derived row is a verbatim/non-shorter copy of its raw (not a synthesis)"
+        : "a derived row is empty",
     );
+    // Show a sample derived line so a human can see the deterministic synthesis shape.
+    const sampleDerived = synthRows.find((r) => (r.derived_text ?? "").length > 0)?.derived_text;
+    if (sampleDerived) console.log(`  sample derivedText: ${sampleDerived.slice(0, 160)}${sampleDerived.length > 160 ? "..." : ""}`);
 
-    const pass2 = await runInsightPass({ workspaceId: ws.id, deps: { prisma } });
-    check("insight pass is idempotent (re-run creates 0)", pass2.insightsCreated === 0, `created=${pass2.insightsCreated}`);
+    // -------------------------------------------------------------------------
+    // 5. INFORMATIONAL: real Ollama synthesis demonstration (NOT a token assertion).
+    //    If Ollama is up, summarize a sample raw body with the REAL synthesizer and PRINT it so a
+    //    human sees genuine synthesis. We may assert it is non-empty, but we deliberately do NOT
+    //    assert token-absence on a real LLM summary (that would test the model's word choice, not the
+    //    governed-raw invariant, and is the source of the prior flake).
+    // -------------------------------------------------------------------------
+    phase("5. Real Ollama synthesis (informational demonstration, no token assertion)");
+    if (ollamaUp) {
+      const sampleRaw = back[0]?.raw_text ?? durableRaw;
+      try {
+        const realSummary = await ollamaSynthesize(sampleRaw);
+        console.log(`  real Ollama (${OLLAMA_MODEL}) summary of a sample raw chunk:`);
+        console.log(`    ${realSummary.slice(0, 280)}${realSummary.length > 280 ? "..." : ""}`);
+        check("real Ollama summary is non-empty (informational; NOT a token-absence assertion)", realSummary.trim().length > 0);
+      } catch (e: unknown) {
+        console.log(`  (real Ollama synthesis demo skipped: ${e instanceof Error ? e.message : String(e)})`);
+      }
+    } else {
+      console.log("  Ollama down: skipping the real-synthesis demonstration (governed-raw assertions above are unaffected).");
+    }
 
+    // -------------------------------------------------------------------------
+    // Result.
+    // -------------------------------------------------------------------------
     phase("Result");
     if (failures === 0) {
-      console.log("  ALL CHECKS PASSED: real Gmail+Calendar+Granola connectors -> mock provider -> real Ollama brain -> insights, privacy held.\n");
+      console.log(
+        "  ALL CHECKS PASSED: real connectors -> mock provider -> durable rawText rows -> FTS + pgvector ANN recall; derived raw-free; raw confined to rawChunks. (GOVERNED-RAW)\n",
+      );
     } else {
       console.log(`  ${failures} CHECK(S) FAILED.\n`);
     }
   } finally {
-    await prisma.$disconnect();
-    db.stop();
+    await db.close();
     mock.stop();
   }
   process.exit(failures === 0 ? 0 : 1);

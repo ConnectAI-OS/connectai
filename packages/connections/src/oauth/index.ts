@@ -36,7 +36,6 @@ export {
   exchangeStripeCode,
   exchangeAttioCode,
   exchangeHubSpotCode,
-  exchangeDiscordCode,
   exchangeMicrosoft365Code,
 } from "./token-exchange.js";
 export type {
@@ -53,12 +52,11 @@ export type {
   StripeTokenExchangeResult,
   AttioTokenExchangeResult,
   HubSpotTokenExchangeResult,
-  DiscordTokenExchangeResult,
   Microsoft365TokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken, refreshHubSpotAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh, HubSpotAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken, refreshHubSpotAccessToken, refreshMicrosoftAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh, HubSpotAccessTokenRefresh, MicrosoftAccessTokenRefresh } from "./refresh.js";
 
 export { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";

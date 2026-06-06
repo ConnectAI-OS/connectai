@@ -27,8 +27,7 @@ export type OAuthProvider =
   | "stripe"
   | "attio"
   | "hubspot"
-  | "microsoft-365"
-  | "discord";
+  | "microsoft-365";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -340,20 +339,9 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "HUBSPOT_OAUTH_TOKEN_URL",
     profileUrlEnv: "HUBSPOT_OAUTH_INTROSPECT_URL",
   },
-  discord: {
-    provider: "discord",
-    authorizationUrl: "https://discord.com/oauth2/authorize",
-    tokenUrl: "https://discord.com/api/oauth2/token",
-    // Reference only: callback resolves the Discord user id from this endpoint after token exchange.
-    profileUrl: "https://discord.com/api/users/@me",
-    sendUrl: "https://discord.com/api/channels",
-    scopes: ["messages.read", "identify", "guilds"],
-    clientIdEnv: "DISCORD_CLIENT_ID",
-    clientSecretEnv: "DISCORD_CLIENT_SECRET",
-    authorizationUrlEnv: "DISCORD_OAUTH_AUTHORIZATION_URL",
-    tokenUrlEnv: "DISCORD_OAUTH_TOKEN_URL",
-    profileUrlEnv: "DISCORD_PROFILE_URL",
-  },
+  // Discord is intentionally NOT an OAuth provider: Discord user OAuth cannot read channel message
+  // history over REST, so the Discord connector is a bot-token API connector that onboards via
+  // POST /connections/discord (see connect-discord.ts), not the OAuth authorize/callback flow.
 };
 
 export const ATTIO_OAUTH_REQUIRED_SCOPES = ATTIO_REQUIRED_READ_SCOPES;

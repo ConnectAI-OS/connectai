@@ -45,7 +45,6 @@ import {
   exchangeStripeCode,
   exchangeAttioCode,
   exchangeHubSpotCode,
-  exchangeDiscordCode,
   exchangeMicrosoft365Code,
   getOAuthConfig,
   isOAuthProvider,
@@ -99,7 +98,7 @@ function providerShape(
 // vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
 // testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH" | "ATTIO_OAUTH" | "HUBSPOT_OAUTH" | "DISCORD_OAUTH" | "MICROSOFT_365_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH" | "ATTIO_OAUTH" | "HUBSPOT_OAUTH" | "MICROSOFT_365_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -344,26 +343,9 @@ async function resolveGrant(
       scopes: t.data.scopes,
     });
   }
-  if (provider === "discord") {
-    const t = await exchangeDiscordCode({ code, redirectUri });
-    if (!t.ok) return t;
-    return ok({
-      credentialType: "DISCORD_OAUTH",
-      vaultPayload: {
-        provider: "discord",
-        accessToken: t.data.accessToken,
-        ...(t.data.refreshToken ? { refreshToken: t.data.refreshToken } : {}),
-        expiresAt: t.data.expiresAt,
-        scopes: t.data.scopes,
-      },
-      externalProvider: "DISCORD",
-      kind: "DISCORD_USER",
-      externalAccountId: t.data.userId,
-      accountUrl: "https://discord.com/channels/@me",
-      displayName: `Discord - ${t.data.displayName}`,
-      scopes: t.data.scopes,
-    });
-  }
+  // Discord is intentionally NOT handled here: it is a bot-token API connector (Discord user OAuth
+  // cannot read channel message history over REST). It onboards via POST /connections/discord, not the
+  // OAuth callback. See apps/api/src/application/services/connections/connect-discord.ts.
   if (provider === "microsoft-365") {
     const t = await exchangeMicrosoft365Code({ code, redirectUri });
     if (!t.ok) return t;

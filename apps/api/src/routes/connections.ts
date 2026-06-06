@@ -13,6 +13,7 @@ import {
   DeleteConnectionSchema,
   PostConnectGranolaSchema,
   PostConnectGitHubSchema,
+  PostConnectDiscordSchema,
 } from "../openapi/registry.js";
 import { createConnectionsController } from "../controllers/connections.controller.js";
 
@@ -54,6 +55,18 @@ export function createConnectionsRoutes(
         tags: ["connections"],
         schema: PostConnectGitHubSchema,
         handler: handlers.connectGitHub,
+        options: { authRequired: true },
+      }),
+      // Connector-platform activation: POST /connections/discord bot-token
+      // onboarding (mutating, authRequired:true, session-scoped). Validates the
+      // bot token, vaults it, and creates the READY connection + brain Connection.
+      defineRoute({
+        method: "POST",
+        path: "/discord",
+        summary: "Connect Discord with a pasted bot token",
+        tags: ["connections"],
+        schema: PostConnectDiscordSchema,
+        handler: handlers.connectDiscord,
         options: { authRequired: true },
       }),
       // M8-3: DELETE /connections/:provider disconnects a source (mutating,

@@ -280,6 +280,106 @@ export async function refreshZoomAccessToken({
   });
 }
 
+// Refresh a Microsoft identity platform access token via the refresh_token grant against
+// https://login.microsoftonline.com/common/oauth2/v2.0/token (the same `microsoft-365` token endpoint
+// the exchange uses). Microsoft rotates the refresh token on every refresh, so the live factory must
+// write the returned `refreshToken` back to the vault. `scope` is echoed back; the request re-sends the
+// configured delegated scopes minus `offline_access` (the latter is implied by the grant).
+const MicrosoftRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type MicrosoftAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken?: string;
+  /** ISO timestamp when the access token expires. */
+  expiresAt: string;
+};
+
+export async function refreshMicrosoftAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<MicrosoftAccessTokenRefresh>> {
+  const config = getOAuthConfig("microsoft-365");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for microsoft-365",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  // Re-request the configured delegated scopes (sans offline_access, which the grant implies).
+  const scope = config.scopes
+    .filter((s) => s.toLowerCase() !== "offline_access")
+    .join(" ");
+
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+    ...(scope ? { scope } : {}),
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Microsoft token endpoint returned HTTP ${response.status}.`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof MicrosoftRefreshResponseSchema>;
+  try {
+    parsed = MicrosoftRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed Microsoft refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt: new Date(Date.now() + (parsed.expires_in ?? 3600) * 1_000).toISOString(),
+  });
+}
+
 const HubSpotRefreshResponseSchema = z
   .object({
     access_token: z.string().min(1),

@@ -187,7 +187,9 @@ enum ExternalProvider {
   ATTIO
   // HubSpot (connector-platform): an OAuth public-app API connector for read-only CRM deal records.
   HUBSPOT
-  // Discord (connector-platform): a user OAuth read-only connector. No bot token.
+  // Discord (connector-platform): a read-only bot-token API connector. Discord user OAuth cannot read
+  // channel message history over REST, so the connector authenticates as a Bot and reads message
+  // history from the channels the bot can access (Message Content intent required).
   DISCORD
   // Microsoft 365 (connector-platform): delegated OAuth read-only Microsoft Graph connector.
   MICROSOFT_365
@@ -212,7 +214,10 @@ enum ProviderAccountKind {
   ZOOM_USER
   STRIPE_ACCOUNT
   HUBSPOT_CRM
+  // DISCORD_USER is retained for the superseded user-OAuth model; the bot-token connector provisions
+  // a DISCORD_BOT account instead.
   DISCORD_USER
+  DISCORD_BOT
   MICROSOFT_365_USER
 }
 
@@ -254,8 +259,12 @@ enum CredentialType {
   ATTIO_OAUTH
   // HubSpot OAuth refresh token (connector-platform). Vault payload: `{ provider, refreshToken, hubId?, scopes }`.
   HUBSPOT_OAUTH
-  // Discord user OAuth token (connector-platform). Vault payload: `{ provider, accessToken, refreshToken?, expiresAt, scopes }`.
+  // Discord user OAuth token (connector-platform, SUPERSEDED by the bot-token model). Vault payload:
+  // `{ provider, accessToken, refreshToken?, expiresAt, scopes }`.
   DISCORD_OAUTH
+  // Discord bot token (connector-platform). The bot reads channel message history over Discord REST.
+  // Vault payload: `{ provider: 'discord', botToken, guildIds?, channelIds? }`.
+  DISCORD_BOT
   // Microsoft 365 delegated OAuth refresh token. Vault payload: `{ provider, refreshToken, expiresAt, scopes }`.
   MICROSOFT_365_OAUTH
 }
