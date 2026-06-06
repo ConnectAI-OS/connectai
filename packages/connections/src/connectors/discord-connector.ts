@@ -2,8 +2,12 @@
 // This connector intentionally does NOT use a bot token and does NOT install a bot. The live client
 // reads only messages the authorizing user is allowed to read, using approved Discord OAuth scopes.
 //
-// PRIVACY: read() consumes channel message text and author identifiers transiently, then returns only
-// derived chat.thread records with an opaque participantsHash.
+// PRIVACY (GOVERNED-RAW, database rules section 2): the channel/thread message content the connector
+// already holds is carried forward ONLY on the dedicated `rawChunks` field (the durable retrieval
+// substrate), token-windowed via the shared windowRawText. Raw is allowed THERE and nowhere else: the
+// derived line stays synthesized, the breadcrumb is { provider, externalId, permalink }, and
+// participantsHash is a single opaque sha256 digest. Message text, author names, and per-message ids
+// never appear in any NON-rawChunks field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -18,6 +22,7 @@ import type {
   ReadWindow,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const DISCORD_CONNECTOR_ID = "discord";
 const DISCORD_PROVIDER = "DISCORD";
@@ -96,7 +101,13 @@ export class DiscordConnector implements Connector {
     const records: LakeRecord[] = [];
     for (const thread of listed.data.items) {
       const participantsHash = hashParticipants(thread.participantHandles);
+      // GOVERNED-RAW: thread.rawText (the channel/thread message content) feeds the synthesizer AND the
+      // durable rawChunks substrate below. It stays out of every NON-rawChunks field; the derived line is
+      // synthesized.
       const derived = await synthesize({ text: thread.rawText });
+      // Token-window the raw onto rawChunks (database rules section 2, allowed durable: chunked raw
+      // provider content) via the shared windowRawText. Omitted when the thread carries no message text.
+      const rawChunks = windowRawText(thread.rawText);
       records.push({
         connectorId: DISCORD_CONNECTOR_ID,
         kind: "chat.thread",
@@ -108,6 +119,7 @@ export class DiscordConnector implements Connector {
         },
         occurredAt: thread.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
         ...(thread.lastMessageDirection
           ? { lastMessageDirection: thread.lastMessageDirection }
           : {}),

@@ -1,5 +1,7 @@
+import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { DiscordConnector, type DiscordClient } from "../discord-connector.js";
 
 const RAW_MESSAGE_TEXT =
@@ -73,4 +75,46 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("DiscordConnector.read (governed raw)", () => {
+  it("emits the channel message content on rawChunks (recoverable) and NOWHERE else", async () => {
+    const connector = new DiscordConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "chat.thread",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // GOVERNED-RAW: the message text IS carried durably, but ONLY on rawChunks.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_MESSAGE_TEXT);
+    expect(reconstructed).toContain(DISPLAY_NAME_A);
+    // seq is contiguous from 0.
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // The raw message text / author handles / display names appear NOWHERE outside rawChunks.
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RAW_MESSAGE_TEXT);
+    expect(serializedNonRaw).not.toContain(DISPLAY_NAME_A);
+    expect(serializedNonRaw).not.toContain(AUTHOR_A);
+    expect(serializedNonRaw).not.toContain(AUTHOR_B);
+
+    // The lint PASSES the governed-raw record (raw only in rawChunks)...
+    const clean = lintLakeRecords([record], {
+      knownForbiddenStrings: [RAW_MESSAGE_TEXT, AUTHOR_A, AUTHOR_B, DISPLAY_NAME_A, DISPLAY_NAME_B],
+    });
+    expect(clean).toHaveLength(0);
+    // ...but REDS raw planted into derived (negative control).
+    const leaked = { ...record, derived: `Leaked: ${RAW_MESSAGE_TEXT}` };
+    const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [RAW_MESSAGE_TEXT] });
+    expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
+    expect(violations.some((v) => v.field === "derived")).toBe(true);
+  });
 });

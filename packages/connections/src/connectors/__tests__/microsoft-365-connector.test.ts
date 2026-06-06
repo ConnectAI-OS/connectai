@@ -1,5 +1,7 @@
+import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import {
   Microsoft365Connector,
   type Microsoft365Client,
@@ -148,4 +150,61 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("Microsoft365Connector.read (governed raw)", () => {
+  const cases: ReadonlyArray<{
+    kind: "email.thread" | "calendar.event" | "document" | "chat.thread";
+    title?: string;
+    body: string;
+  }> = [
+    { kind: "email.thread", title: MAIL_SUBJECT, body: MAIL_BODY },
+    { kind: "calendar.event", title: EVENT_TITLE, body: EVENT_BODY },
+    { kind: "document", title: DOC_TITLE, body: DOC_BODY },
+    { kind: "chat.thread", body: TEAMS_BODY },
+  ];
+
+  for (const { kind, title, body } of cases) {
+    it(`emits ${kind} rawText on rawChunks (recoverable) and NOWHERE else`, async () => {
+      const connector = new Microsoft365Connector({
+        client: fixtureClient(),
+        synthesize,
+      });
+      const result = await connector.read({
+        kind,
+        workspaceId: "w1",
+        providerAccountId: "a1",
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      const record = result.data.records[0]!;
+
+      // GOVERNED-RAW: the mail/event/doc/Teams text IS carried durably, but ONLY on rawChunks.
+      const { rawChunks, ...nonRaw } = record;
+      expect(rawChunks).toBeDefined();
+      expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+      const reconstructed = rawChunks!.map((c) => c.text).join("");
+      if (title) expect(reconstructed).toContain(title);
+      expect(reconstructed).toContain(body);
+      // seq is contiguous from 0.
+      rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+      // The raw body / subject / participant emails appear NOWHERE outside rawChunks.
+      const serializedNonRaw = JSON.stringify(nonRaw);
+      if (title) expect(serializedNonRaw).not.toContain(title);
+      expect(serializedNonRaw).not.toContain(body);
+      expect(serializedNonRaw).not.toContain(USER_A);
+      expect(serializedNonRaw).not.toContain(USER_B);
+
+      // The lint PASSES the governed-raw record (raw only in rawChunks)...
+      const forbidden = [body, USER_A, USER_B, ...(title ? [title] : [])];
+      const clean = lintLakeRecords([record], { knownForbiddenStrings: forbidden });
+      expect(clean).toHaveLength(0);
+      // ...but REDS raw planted into derived (negative control).
+      const leaked = { ...record, derived: `Leaked: ${body}` };
+      const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [body] });
+      expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
+      expect(violations.some((v) => v.field === "derived")).toBe(true);
+    });
+  }
 });
