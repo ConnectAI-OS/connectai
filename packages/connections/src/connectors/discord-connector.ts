@@ -1,6 +1,9 @@
-// DiscordConnector: a read-only Discord OAuth user-token chat source over Discord's sanctioned APIs.
-// This connector intentionally does NOT use a bot token and does NOT install a bot. The live client
-// reads only messages the authorizing user is allowed to read, using approved Discord OAuth scopes.
+// DiscordConnector: a read-only Discord chat source over Discord's REST API, authenticated as a Bot.
+// Discord USER OAuth cannot read channel message history over REST, so this connector authenticates with
+// a BOT TOKEN (Authorization: Bot <token>) and reads message history from the channels the bot can
+// access. The bot requires the Message Content intent (human provisioning) to receive message bodies.
+// The bot token is a static credential vaulted at connect time; the transport injects it (see
+// discord/server.ts + discord/transport.ts), so this connector stays mechanism-agnostic.
 //
 // PRIVACY (GOVERNED-RAW, database rules section 2): the channel/thread message content the connector
 // already holds is carried forward ONLY on the dedicated `rawChunks` field (the durable retrieval
@@ -27,10 +30,13 @@ import { windowRawText } from "./raw-window.js";
 const DISCORD_CONNECTOR_ID = "discord";
 const DISCORD_PROVIDER = "DISCORD";
 
+// Bot-token "scopes": the capabilities the bot requires, surfaced for parity with the OAuth connectors'
+// capabilities().scopes. These are bot gateway/permission requirements, not OAuth scopes: the Message
+// Content intent (human-enabled on the Discord app) plus Read Message History on the invited guilds.
 export const DISCORD_CONNECTOR_SCOPES = [
-  "messages.read",
-  "identify",
-  "guilds",
+  "bot",
+  "message-content-intent",
+  "read-message-history",
 ] as const;
 
 export type DiscordThread = {
@@ -148,12 +154,11 @@ export class DiscordConnector implements Connector {
     if (
       code === "DISCORD_UNAUTHORIZED" ||
       code === "DISCORD_FORBIDDEN" ||
-      code === "DISCORD_MISSING_PERMISSIONS" ||
-      code === "DISCORD_MESSAGES_READ_NOT_APPROVED"
+      code === "DISCORD_MISSING_PERMISSIONS"
     ) {
       return ok({
         state: "ACTION_REQUIRED",
-        reason: `Discord auth check failed (${code}); re-authorize the user or update Discord OAuth approval.`,
+        reason: `Discord auth check failed (${code}); reconnect the bot token, enable the Message Content intent, or grant Read Message History.`,
       });
     }
     return ok({

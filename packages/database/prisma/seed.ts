@@ -235,10 +235,24 @@ async function main(): Promise<void> {
     },
   })
 
+  // Discord (connector-platform): read-only chat.thread records over Discord REST, authenticated as a
+  // bot (Discord user OAuth cannot read channel message history). Bot-token paste onboarding.
+  const discord = await prisma.connectorType.upsert({
+    where: { key: 'discord' },
+    update: { displayName: 'Discord', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.MEDIUM },
+    create: {
+      key: 'discord',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['chat_thread'], act: [] },
+      tosRisk: TosRisk.MEDIUM,
+      displayName: 'Discord',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key, stripe.key, attio.key, hubspot.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key, stripe.key, attio.key, hubspot.key, discord.key],
   })
 }
 

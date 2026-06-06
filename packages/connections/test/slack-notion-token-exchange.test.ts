@@ -9,7 +9,6 @@ import {
   exchangeZoomCode,
   exchangeStripeCode,
   exchangeAttioCode,
-  exchangeDiscordCode,
   exchangeMicrosoft365Code,
 } from "../src/oauth/token-exchange.js";
 import { refreshAtlassianAccessToken, refreshZoomAccessToken } from "../src/oauth/refresh.js";
@@ -685,42 +684,9 @@ describe("exchangeAttioCode", () => {
 });
 
 
-describe("exchangeDiscordCode", () => {
-  it("returns user OAuth tokens and a Discord user identity without a bot token", async () => {
-    const calls: string[] = [];
-    const fetcher = (async (url: string) => {
-      calls.push(url);
-      if (url.endsWith("/oauth2/token")) {
-        return jsonResponse({
-          access_token: "discord-access",
-          refresh_token: "discord-refresh",
-          expires_in: 3600,
-          scope: "messages.read identify guilds",
-          token_type: "Bearer",
-        });
-      }
-      return jsonResponse({
-        id: "discord-user-1",
-        username: "founder",
-        global_name: "Founder",
-      });
-    }) as unknown as typeof fetch;
-
-    const r = await exchangeDiscordCode({ code: "c", redirectUri: "https://x/cb", fetcher });
-    expect(r.ok).toBe(true);
-    if (r.ok) {
-      expect(r.data.accessToken).toBe("discord-access");
-      expect(r.data.refreshToken).toBe("discord-refresh");
-      expect(r.data.userId).toBe("discord-user-1");
-      expect(r.data.displayName).toBe("Founder");
-      expect(r.data.scopes).toEqual(["messages.read", "identify", "guilds"]);
-    }
-    expect(calls).toEqual([
-      "https://discord.com/api/oauth2/token",
-      "https://discord.com/api/users/@me",
-    ]);
-  });
-});
+// Discord no longer has an OAuth token exchange: it pivoted to a bot-token API connector (Discord user
+// OAuth cannot read channel message history over REST). Its transport is covered by
+// discord-transport.test.ts; the prior exchangeDiscordCode test was removed with the helper.
 
 describe("exchangeMicrosoft365Code", () => {
   it("returns a refresh token, scopes, and a Graph user identity", async () => {

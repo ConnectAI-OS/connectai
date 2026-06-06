@@ -24,10 +24,12 @@ import type {
   DeleteConnectionSchema,
   PostConnectGranolaSchema,
   PostConnectGitHubSchema,
+  PostConnectDiscordSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
 import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
+import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
@@ -79,6 +81,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         STRIPE: "stripe",
         ATTIO: "attio",
         HUBSPOT: "hubspot",
+        DISCORD: "discord",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -187,6 +190,33 @@ export function createConnectionsController(prisma: PrismaClient) {
       const result = await connectGitHubInstallation(prisma, {
         workspaceId: req.workspaceId,
         installationId: req.body.installationId,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/discord: bot-token onboarding for the Discord connector.
+    // Validates the bot token (live /users/@me ping), vaults it (+ optional
+    // guild/channel allowlist), and creates the READY connection + brain
+    // Connection. workspaceId is session-bound (req.workspaceId, SR-1), never from
+    // the body; the token is request-only and never echoed back.
+    async connectDiscord(
+      req: ApiRequest<PostConnectDiscordSchema>,
+    ): Promise<ApiResponse<PostConnectDiscordSchema>> {
+      const result = await connectDiscordWithBotToken(prisma, {
+        workspaceId: req.workspaceId,
+        botToken: req.body.botToken,
+        ...(req.body.guildIds ? { guildIds: req.body.guildIds } : {}),
+        ...(req.body.channelIds ? { channelIds: req.body.channelIds } : {}),
       });
       if (!result.ok) {
         return {

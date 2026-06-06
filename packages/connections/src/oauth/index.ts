@@ -36,7 +36,6 @@ export {
   exchangeStripeCode,
   exchangeAttioCode,
   exchangeHubSpotCode,
-  exchangeDiscordCode,
   exchangeMicrosoft365Code,
 } from "./token-exchange.js";
 export type {
@@ -53,7 +52,6 @@ export type {
   StripeTokenExchangeResult,
   AttioTokenExchangeResult,
   HubSpotTokenExchangeResult,
-  DiscordTokenExchangeResult,
   Microsoft365TokenExchangeResult,
 } from "./token-exchange.js";
 

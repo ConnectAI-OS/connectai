@@ -233,6 +233,11 @@ export type {
   DiscordThread,
 } from "./discord-connector.js";
 
+export { createDiscordTransport } from "./discord/transport.js";
+
+export { buildDiscordConnector } from "./discord/server.js";
+export type { BuildDiscordConnectorResult } from "./discord/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

@@ -28,6 +28,7 @@ import { buildStripeConnector } from "./stripe/server.js";
 import { buildAttioConnector } from "./attio/server.js";
 import { buildHubSpotConnector } from "./hubspot/server.js";
 import { buildMicrosoft365Connector } from "./microsoft-365/server.js";
+import { buildDiscordConnector } from "./discord/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -241,6 +242,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "hubspot", readKind: "crm.record", connector: built.data.hubspot });
+    }
+    case "DISCORD": {
+      const built = await buildDiscordConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "discord", readKind: "chat.thread", connector: built.data.discord });
     }
     case "MICROSOFT_365": {
       const built = await buildMicrosoft365Connector({
