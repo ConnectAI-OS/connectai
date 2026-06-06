@@ -19,13 +19,7 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AppResult } from "../../application/result.js";
 import type { Freshness } from "../../application/services/query/freshness.js";
-
-/** The breadcrumb every durable row carries (database.md section 2). */
-interface Breadcrumb {
-  provider?: string;
-  externalId?: string;
-  permalink?: string;
-}
+import { asBreadcrumb, toIso, breadcrumbResourceLink } from "./breadcrumb.js";
 
 /** One raw passage as returned by the semantic_search tool body. */
 interface SearchPassage {
@@ -43,8 +37,6 @@ interface SemanticSearchData {
   freshness: Freshness;
 }
 
-const MAX_DESCRIPTION = 140;
-
 /**
  * The generic in-band tool error: no internal message / code / details cross the
  * boundary (mirrors router.ts's clean-decline posture). Shared by the dispatch-err
@@ -61,34 +53,6 @@ export function searchUnavailableResult(): CallToolResult {
     ],
     isError: true,
   };
-}
-
-function asBreadcrumb(value: unknown): Breadcrumb {
-  if (typeof value !== "object" || value === null) return {};
-  const b = value as Record<string, unknown>;
-  const out: Breadcrumb = {};
-  if (typeof b["provider"] === "string") out.provider = b["provider"];
-  if (typeof b["externalId"] === "string") out.externalId = b["externalId"];
-  if (typeof b["permalink"] === "string") out.permalink = b["permalink"];
-  return out;
-}
-
-function toIso(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : value;
-}
-
-function linkName(b: Breadcrumb): string {
-  const parts = [b.provider, b.externalId].filter(
-    (p): p is string => typeof p === "string" && p.length > 0,
-  );
-  return parts.length > 0 ? parts.join(" ") : "source";
-}
-
-function snippet(text: string): string {
-  const collapsed = text.replace(/\s+/g, " ").trim();
-  return collapsed.length > MAX_DESCRIPTION
-    ? `${collapsed.slice(0, MAX_DESCRIPTION)}...`
-    : collapsed;
 }
 
 /**
@@ -120,19 +84,8 @@ export function toSearchToolResult(
   }));
 
   const links = passages
-    .map((p) => ({ p, b: asBreadcrumb(p.citation) }))
-    .filter((x) => typeof x.b.permalink === "string" && x.b.permalink.length > 0)
-    .map(({ p, b }) => ({
-      type: "resource_link" as const,
-      uri: b.permalink as string,
-      name: linkName(b),
-      description: snippet(p.text),
-      mimeType: "text/plain",
-      annotations: {
-        audience: ["user", "assistant"] as ("user" | "assistant")[],
-        lastModified: toIso(p.occurredAt),
-      },
-    }));
+    .map((p) => breadcrumbResourceLink(p.citation, p.text, toIso(p.occurredAt)))
+    .filter((link): link is NonNullable<typeof link> => link !== null);
 
   return {
     content: [summary, ...textBlocks, ...links],

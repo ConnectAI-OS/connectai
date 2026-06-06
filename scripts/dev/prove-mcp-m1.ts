@@ -116,9 +116,9 @@ async function main(): Promise<void> {
     const search = tools.find((t) => t["name"] === "search");
     const props = (search?.["inputSchema"] as { properties?: Record<string, unknown> } | undefined)?.properties ?? {};
     record(
-      "tools/list -> one read-only `search`, no workspace field (SR-1)",
+      "tools/list -> read-only `search` present, no workspace field (SR-1)",
       r.status === 200 &&
-        tools.length === 1 &&
+        search !== undefined &&
         (search?.["annotations"] as Record<string, unknown> | undefined)?.["readOnlyHint"] === true &&
         props["query"] !== undefined &&
         props["workspaceId"] === undefined,

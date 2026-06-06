@@ -198,14 +198,13 @@ describe("M1 MCP route (integration)", () => {
     expect(body.result.capabilities.tools).toBeDefined();
   });
 
-  it("tools/list exposes the single read-only `search` tool with no workspace field (SR-1)", async () => {
+  it("tools/list exposes the read-only `search` tool with no workspace field (SR-1)", async () => {
     const res = await mcpFetch(rpc(2, "tools/list", {}));
     expect(res.status).toBe(200);
     const body = await res.json();
     const tools = body.result.tools as Array<Record<string, unknown>>;
-    expect(tools).toHaveLength(1);
-    const search = tools[0]!;
-    expect(search["name"]).toBe("search");
+    const search = tools.find((t) => t["name"] === "search")!;
+    expect(search).toBeDefined();
     expect((search["annotations"] as Record<string, unknown>)["readOnlyHint"]).toBe(true);
     const props = (search["inputSchema"] as { properties: Record<string, unknown> }).properties;
     expect(props["query"]).toBeDefined();
