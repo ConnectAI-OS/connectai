@@ -28,6 +28,7 @@ export {
   exchangeNotionCode,
   exchangeCalendlyCode,
   exchangeLinearCode,
+  exchangeIntercomCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -35,6 +36,7 @@ export type {
   NotionTokenExchangeResult,
   CalendlyTokenExchangeResult,
   LinearTokenExchangeResult,
+  IntercomTokenExchangeResult,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken } from "./refresh.js";

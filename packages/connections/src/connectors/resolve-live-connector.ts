@@ -20,6 +20,7 @@ import { buildNotionConnector } from "./notion/server.js";
 import { buildCalendlyConnector } from "./calendly/server.js";
 import { buildLinearConnector } from "./linear/server.js";
 import { buildGitHubConnector } from "./github/server.js";
+import { buildIntercomConnector } from "./intercom/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -162,6 +163,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "github", readKind: "issue.item", connector: built.data.github });
+    }
+    case "INTERCOM": {
+      const built = await buildIntercomConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "intercom", readKind: "support.ticket", connector: built.data.intercom });
     }
     default:
       return err({

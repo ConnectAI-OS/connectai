@@ -36,6 +36,7 @@ import {
   exchangeNotionCode,
   exchangeCalendlyCode,
   exchangeLinearCode,
+  exchangeIntercomCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -88,7 +89,7 @@ function providerShape(
 // vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
 // testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -189,6 +190,25 @@ async function resolveGrant(
         ? `https://linear.app/${encodeURIComponent(t.data.organizationUrlKey)}`
         : "https://linear.app",
       displayName: "Linear",
+      scopes: t.data.scopes,
+    });
+  }
+  if (provider === "intercom") {
+    const t = await exchangeIntercomCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "INTERCOM_OAUTH",
+      vaultPayload: {
+        provider: "intercom",
+        accessToken: t.data.accessToken,
+        scopes: t.data.scopes,
+        ...(t.data.region ? { region: t.data.region } : {}),
+      },
+      externalProvider: "INTERCOM",
+      kind: "INTERCOM_WORKSPACE",
+      externalAccountId: t.data.workspaceId,
+      accountUrl: "https://app.intercom.com",
+      displayName: `Intercom - ${t.data.workspaceId}`,
       scopes: t.data.scopes,
     });
   }

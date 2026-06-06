@@ -8,11 +8,11 @@
 //   - The Stafr `CredentialType` import coupling is dropped; the route layer decides the credential
 //     type (GMAIL_OAUTH) from the provider, not this registry.
 //
-// Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly' | 'linear'.
+// Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly' | 'linear' | 'intercom'.
 
 import { GMAIL_OMNICHANNEL_SCOPES } from "../gmail/scopes.js";
 
-export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "calendly" | "linear";
+export type OAuthProvider = "gmail" | "google-calendar" | "slack" | "notion" | "calendly" | "linear" | "intercom";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -46,6 +46,9 @@ export type OAuthProviderConfig = {
   // The separator used to join scopes into the authorize URL `scope` param. Google uses a space;
   // Slack OAuth v2 uses a comma. Defaults to a space when omitted.
   scopeSeparator?: string;
+  // Some providers configure scopes only in their developer console and do not document a runtime
+  // `scope` authorize parameter. Keep capabilities().scopes accurate while omitting that URL param.
+  omitScopeParam?: boolean;
 };
 
 // Calendar (read-only) plus the OIDC `openid email` scopes so the same id_token email-claim
@@ -168,6 +171,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     profileUrlEnv: "LINEAR_GRAPHQL_URL",
     // Linear expects comma-separated scopes.
     scopeSeparator: ",",
+  },
+  intercom: {
+    provider: "intercom",
+    authorizationUrl: "https://app.intercom.com/oauth",
+    tokenUrl: "https://api.intercom.io/auth/eagle/token",
+    profileUrl: "https://api.intercom.io/me",
+    sendUrl: "https://api.intercom.io/conversations",
+    scopes: ["read_conversations"],
+    clientIdEnv: "INTERCOM_CLIENT_ID",
+    clientSecretEnv: "INTERCOM_CLIENT_SECRET",
+    authorizationUrlEnv: "INTERCOM_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "INTERCOM_OAUTH_TOKEN_URL",
+    profileUrlEnv: "INTERCOM_ME_URL",
+    omitScopeParam: true,
   },
 };
 

@@ -48,6 +48,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "calendly", provider: "CALENDLY", label: "Calendly", icon: "clock", mechanism: "oauth" },
   { slug: "linear", provider: "LINEAR", label: "Linear", icon: "file", mechanism: "oauth" },
   { slug: "github", provider: "GITHUB", label: "GitHub", icon: "plug", mechanism: "installation" },
+  { slug: "intercom", provider: "INTERCOM", label: "Intercom", icon: "user", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";

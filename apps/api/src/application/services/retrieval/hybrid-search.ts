@@ -82,7 +82,8 @@ export type RetrievalSourceType =
   | "GOOGLE_CALENDAR"
   | "SLACK"
   | "GRANOLA"
-  | "GITHUB";
+  | "GITHUB"
+  | "INTERCOM";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */

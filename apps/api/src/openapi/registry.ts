@@ -498,7 +498,7 @@ registry.registerPath({
 
 export const ConnectionItemSchema = z.object({
   // The external provider enum. A non-PII identifier.
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB"]),
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM"]),
   // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
   // ACTION_REQUIRED). Non-PII metadata only.
   status: z.enum(["NOT_CONNECTED", "PENDING", "READY", "ACTION_REQUIRED"]),
@@ -709,14 +709,14 @@ registry.registerPath({
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB"])
+    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM"])
     .openapi({ param: { name: "provider", in: "path" } }),
 });
 
 export const DisconnectDataSchema = registry.register(
   "Disconnect",
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB"]),
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM"]),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
     status: z.literal("NOT_CONNECTED"),
     // True when a vault credential was dropped (false when there was none).

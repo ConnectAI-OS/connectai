@@ -39,6 +39,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   CALENDLY: "calendly",
   LINEAR: "linear",
   GITHUB: "github",
+  INTERCOM: "intercom",
 };
 
 const RETURN_TO_PATH = "/connections";

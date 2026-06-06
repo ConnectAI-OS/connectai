@@ -173,6 +173,8 @@ enum ExternalProvider {
   LINEAR
   // GitHub (connector-platform): a GitHub App installation API connector.
   GITHUB
+  // Intercom (connector-platform): an OAuth API connector for support and sales conversations.
+  INTERCOM
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -183,6 +185,7 @@ enum ProviderAccountKind {
   GOOGLE_CALENDAR
   SLACK_CHANNEL
   NOTION_WORKSPACE
+  INTERCOM_WORKSPACE
   GRANOLA_NOTES
   CALENDLY_USER
   LINEAR_WORKSPACE
@@ -213,6 +216,8 @@ enum CredentialType {
   LINEAR_OAUTH
   // GitHub App installation credential. Vault payload: `{ provider, installationId, scopes }`.
   GITHUB_APP
+  // Intercom OAuth bearer token (connector-platform). Vault payload: `{ provider, accessToken, scopes }`.
+  INTERCOM_OAUTH
 }
 
 // ---------------------------------------------------------------------------
