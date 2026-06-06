@@ -1,15 +1,15 @@
 // Import Tailwind (index.css) FIRST so its preflight layer lands before MUI's
 // CssBaseline mounts. This keeps the cascade order deterministic and avoids
-// Tailwind preflight fighting MUI's baseline resets.
+// Tailwind preflight fighting MUI's baseline resets. The app-kit design-system
+// layer loads after so it can read index.css tokens and own the authed surfaces.
 import "./index.css";
+import "./styles/app-kit.css";
 
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import CssBaseline from "@mui/material/CssBaseline";
 
-import theme from "@/theme";
+import { ThemeModeProvider } from "@/context/ThemeModeContext";
 import { router } from "@/App";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { setAuthTokenGetter, setOnUnauthorized } from "@/services/api";
@@ -51,11 +51,10 @@ function AuthBridge() {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
+    <ThemeModeProvider>
       <AuthProvider>
         <AuthBridge />
       </AuthProvider>
-    </ThemeProvider>
+    </ThemeModeProvider>
   </StrictMode>,
 );

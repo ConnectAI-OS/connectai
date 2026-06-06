@@ -108,12 +108,21 @@ export function embedFixtureQuery(query: string): number[] {
 // cannot write it). Hand-scoped to the workspace, vector bound as ::vector.
 async function insertFixtureEmbedding(
   client: PrismaClient,
-  args: { id: string; workspaceId: string; chunkId: string; vector: number[] },
+  args: {
+    id: string;
+    workspaceId: string;
+    chunkId: string;
+    vector: number[];
+    // S3 governed-raw: default 'raw' so the fixture chunks are retrievable by the
+    // raw-only hybrid legs.
+    embeddingSource?: "raw" | "derived";
+  },
 ): Promise<void> {
-  const literal = `[${args.vector.join(',')}]`;
+  const literal = `[${args.vector.join(",")}]`;
+  const source = args.embeddingSource ?? "raw";
   await client.$executeRaw`
-    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
-    VALUES (${args.id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${FIXTURE_EMBED_MODEL}, now())
+    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "embeddingSource", "createdAt")
+    VALUES (${args.id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${FIXTURE_EMBED_MODEL}, ${source}, now())
   `;
 }
 
@@ -242,13 +251,16 @@ async function seedEpisode(
   return ep.id;
 }
 
+// S3 governed-raw: `text` is held as durable rawText (the retrieval substrate);
+// the embedding is tagged embeddingSource='raw' so the raw-only hybrid legs return
+// it. derivedText is also set (schema NOT NULL) but is not a retrieval source.
 async function seedChunk(
   client: PrismaClient,
   workspaceId: string,
   episodeId: string,
   provider: 'GMAIL' | 'GOOGLE_CALENDAR' | 'STRIPE',
   externalId: string,
-  derivedText: string,
+  text: string,
   theme: FixtureTheme,
   jitter: number,
 ): Promise<string> {
@@ -256,9 +268,10 @@ async function seedChunk(
     data: {
       workspaceId,
       episodeId,
-      derivedText,
+      rawText: text,
+      derivedText: text,
       breadcrumb: breadcrumb(provider, externalId),
-      tokenCount: derivedText.split(/\s+/).length,
+      tokenCount: text.split(/\s+/).length,
     },
   });
   await insertFixtureEmbedding(client, {
@@ -266,6 +279,7 @@ async function seedChunk(
     workspaceId,
     chunkId: chunk.id,
     vector: fixtureThemeVector(theme, jitter),
+    embeddingSource: "raw",
   });
   return chunk.id;
 }

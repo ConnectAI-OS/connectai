@@ -8,9 +8,14 @@
 // $extends backstop sees the context. The embedding write is raw SQL, so it
 // hand-scopes workspaceId in insertEmbedding (the $extends does not cover it).
 //
-// PRIVACY (.claude/rules/database.md): only derived text + hashed handles +
-// breadcrumbs are written. EpisodeRaw is written-then-dropped. Embeddings are
-// over Chunk.derivedText only. DerivedEntity.attributes is generic + no-PII.
+// PRIVACY (.claude/rules/database.md, GOVERNED-RAW): under governed-raw (section 2,
+// allowed durable: chunked raw provider content) Chunk.rawText durably holds the
+// token-windowed raw substrate and the embedding is computed over THAT raw text
+// (the recall substrate). Derived text + hashed handles + breadcrumbs are also
+// written (derived is additive enrichment). The raw zone is encrypted at rest with
+// key separation (SR-10); encryption infra is a PROD-DEPLOY precondition, DEFERRED
+// off the dev code path (S2-verification.md). DerivedEntity.attributes is generic +
+// no-PII. EpisodeRaw is still written-then-dropped (its removal is DEFERRED).
 
 import type { PrismaClient } from "@connectai/database";
 import type { ReadQuery } from "@connectai/connectors-core";
@@ -23,6 +28,7 @@ import {
   DerivedEntityKind,
   EpisodeDirection,
   EpisodeKind,
+  EpisodeParticipantRole,
   SummaryGranularity,
 } from "@connectai/database";
 import type {
@@ -74,7 +80,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
 
   // DERIVED thread metadata (M4): the last-message direction + message count carried on the
   // EpisodeToPersist. A direction enum + an integer (no body / subject / name), allowed durable
-  // (database.md section 3). Mapped to the Prisma EpisodeDirection enum.
+  // (database.md section 2). Mapped to the Prisma EpisodeDirection enum.
   const directionData = (episode: EpisodeToPersist) => ({
     ...(episode.lastMessageDirection
       ? { lastMessageDirection: EpisodeDirection[episode.lastMessageDirection] }
@@ -82,45 +88,96 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
     ...(episode.messageCount !== undefined ? { messageCount: episode.messageCount } : {}),
   });
 
+  // Persist the per-person activity-graph edges for an episode (Task 4). IDEMPOTENT: delete the
+  // existing EpisodeParticipant rows for this episode, then createMany the new set, so a re-sync of
+  // the same thread replaces (never duplicates) the edges. Runs on BOTH the new and re-sync paths.
+  // occurredAt is denormalized from the parent Episode at write time. The handle/rawRoleTag/provider
+  // stay non-PII (opaque handle, opaque role tag, coarse provider). The label MAY carry a display
+  // name/email under the carve-out (database.md section 2, founder decision 2026-06-04); raw bodies /
+  // subjects / transcripts stay forbidden. role + isOwnerSide are derived enums/flags. Takes the transaction
+  // client (tx) so the delete-then-insert shares the persistEpisode transaction: never half-written.
+  const persistParticipants = async (
+    tx: Prisma.TransactionClient,
+    episodeId: string,
+    occurredAt: Date,
+    episode: EpisodeToPersist,
+  ): Promise<void> => {
+    const participants = episode.participants ?? [];
+    await tx.episodeParticipant.deleteMany({ where: { workspaceId, episodeId } });
+    if (participants.length === 0) return;
+    await tx.episodeParticipant.createMany({
+      data: participants.map((p) => ({
+        workspaceId,
+        episodeId,
+        participantHandle: p.handle,
+        role: EpisodeParticipantRole[p.role],
+        isOwnerSide: p.isOwnerSide,
+        rawRoleTag: p.rawRoleTag ?? null,
+        label: p.label ?? null,
+        // The DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2), computed at the connector
+        // seam (deriveMergeKey) where the raw identifier is available, mapped straight through here.
+        // deriveMergeKey always sets personKey; the `handle:` fallback guarantees a non-null grouping
+        // key so the ranking never produces a NULL bucket (the q_participants view needs no COALESCE).
+        personKey: p.personKey ?? `handle:${p.handle}`,
+        isBulk: p.isBulk ?? false,
+        provider: episode.provider,
+        occurredAt,
+      })),
+    });
+  };
+
   const persistEpisode = (episode: EpisodeToPersist): Promise<{ episodeId: string }> =>
-    runWithWorkspace(workspaceId, async () => {
-      const existing = await prisma.episode.findFirst({
-        where: { workspaceId, provider: episode.provider, externalId: episode.externalId },
-        select: { id: true },
-      });
-      if (existing) {
-        // Re-sync of a known thread: refresh the derived direction/timing metadata so a NEW message
-        // advances lastMessageDirection / occurredAt / messageCount (and, in turn, the M4 detector's
-        // day-bucket dedupe key). Still no raw field; only the derived enum + count + timestamp.
-        await prisma.episode.updateMany({
-          where: { id: existing.id, workspaceId },
+    runWithWorkspace(workspaceId, async () =>
+      // The Episode upsert + the participant delete-then-insert run in a SINGLE interactive
+      // transaction (mirrors clearEpisodeChunks' never-half-clear discipline) so the episode and its
+      // participant edges are atomic: a re-ingest can never delete the prior edges then fail to
+      // re-insert (silent edge loss). The tx client carries the same $extends tenancy backstop and
+      // we stay inside runWithWorkspace. The upserted Episode id is obtained within the same tx.
+      prisma.$transaction(async (tx) => {
+        const existing = await tx.episode.findFirst({
+          where: { workspaceId, provider: episode.provider, externalId: episode.externalId },
+          select: { id: true, occurredAt: true },
+        });
+        if (existing) {
+          // Re-sync of a known thread: refresh the derived direction/timing metadata so a NEW message
+          // advances lastMessageDirection / occurredAt / messageCount (and, in turn, the M4 detector's
+          // day-bucket dedupe key). Still no raw field; only the derived enum + count + timestamp.
+          // The EpisodeParticipant.occurredAt mirrors the Episode.occurredAt as it stands AFTER this
+          // update (the new occurredAt when supplied, else the prior stored value).
+          const occurredAt = episode.occurredAt ?? existing.occurredAt;
+          await tx.episode.updateMany({
+            where: { id: existing.id, workspaceId },
+            data: {
+              ...(episode.occurredAt ? { occurredAt: episode.occurredAt } : {}),
+              ...directionData(episode),
+              synthesizedAt: new Date(),
+            },
+          });
+          await persistParticipants(tx, existing.id, occurredAt, episode);
+          return { episodeId: existing.id };
+        }
+        const occurredAt = episode.occurredAt ?? new Date();
+        const created = await tx.episode.create({
           data: {
-            ...(episode.occurredAt ? { occurredAt: episode.occurredAt } : {}),
+            workspaceId,
+            connectionId,
+            provider: episode.provider,
+            externalId: episode.externalId,
+            kind: episodeKindForReadKind(episode.recordKind),
+            occurredAt,
+            breadcrumb: episode.breadcrumb,
+            ...(episode.participantsHash
+              ? { participantsHash: { hash: episode.participantsHash } }
+              : {}),
             ...directionData(episode),
             synthesizedAt: new Date(),
           },
+          select: { id: true },
         });
-        return { episodeId: existing.id };
-      }
-      const created = await prisma.episode.create({
-        data: {
-          workspaceId,
-          connectionId,
-          provider: episode.provider,
-          externalId: episode.externalId,
-          kind: episodeKindForReadKind(episode.recordKind),
-          occurredAt: episode.occurredAt ?? new Date(),
-          breadcrumb: episode.breadcrumb,
-          ...(episode.participantsHash
-            ? { participantsHash: { hash: episode.participantsHash } }
-            : {}),
-          ...directionData(episode),
-          synthesizedAt: new Date(),
-        },
-        select: { id: true },
-      });
-      return { episodeId: created.id };
-    });
+        await persistParticipants(tx, created.id, occurredAt, episode);
+        return { episodeId: created.id };
+      }),
+    );
 
   // Narrow adapter (FIX-9): the EpisodeRawStore interface is a deliberate SUBSET
   // of the Prisma episodeRaw delegate (narrower arg shapes + a {id} create
@@ -182,19 +239,41 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         data: {
           workspaceId,
           episodeId: chunk.episodeId,
+          // PARENT RETRIEVAL (S7): the 0-based in-episode order, so recall can reassemble the parent
+          // episode in document order (search small, answer big) instead of losing the answer span to
+          // per-episode dedupe. Stamped from the shared windower on the raw path.
+          seq: chunk.seq,
           derivedText: chunk.derivedText,
+          // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content).
+          // The durable raw retrieval substrate. Null on the legacy derived-only path; set when the
+          // connector emitted rawChunks and the raw embedder is wired. This is the FIRST durable raw
+          // write. NOTE (DEFERRED, S2-verification.md): encryption-at-rest of this zone with key
+          // separation (SR-10) is a PROD-DEPLOY precondition for the first PRODUCTION durable-raw
+          // write; it is documented and gated there, not on the dev code path.
+          //
+          // NOTE (purge ordering, DEFERRED): the right-to-delete / hard-purge endpoint (database.md
+          // section 3) must delete a purged chunk's Embedding rows (the inversion-surface raw vectors)
+          // BEFORE the Chunk rows: the Embedding.chunkId FK is ON DELETE RESTRICT, so deleting a Chunk
+          // with a surviving Embedding fails. Reuse the embeddings-then-chunks ordering already in
+          // clearEpisodeChunks (above).
+          ...(chunk.rawText !== undefined ? { rawText: chunk.rawText } : {}),
           breadcrumb: chunk.breadcrumb,
           tokenCount: chunk.tokenCount,
         },
         select: { id: true },
       });
       // Raw-SQL embedding write (hand-scoped workspaceId in insertEmbedding).
+      // GOVERNED-RAW (database rules section 2): the embedding-source discriminator. When this chunk
+      // carries rawText, the vector was computed over RAW (the substrate) via embedRaw, so it is
+      // tagged "raw"; otherwise it is over derivedText and tagged "derived". S3 retrieval filters on
+      // this so raw and derived vectors (which share one HNSW index) stay distinguishable.
       await insertEmbedding(
         {
           workspaceId,
           chunkId: created.id,
           vector: chunk.vector,
           model: chunk.embeddingModel,
+          embeddingSource: chunk.rawText !== undefined ? "raw" : "derived",
         },
         prisma,
       );

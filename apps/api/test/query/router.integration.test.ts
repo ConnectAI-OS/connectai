@@ -279,4 +279,40 @@ describe("query router (integration)", () => {
     expect(r.freshness.label).toContain("as of last sync");
     expect(r.coverage).toBeDefined();
   });
+
+  it("(e) S3 faithfulness NEGATIVE CONTROL: a fabricated citation id (not in the returned set) is declined", async () => {
+    const ctx = ctxFor(seeded.acme.workspaceId);
+    // A router whose COMPOSE step fabricates a citation id that no tool returned
+    // (the classify step still routes to semantic_search, which DOES return the
+    // real raw chunk). The deterministic faithfulness gate must reject the
+    // fabricated-id answer and decline rather than surface a plausible-but-uncited
+    // claim. Classify reuses the real shared classifier; only compose fabricates.
+    const fabricatingDeps: typeof routerDeps = {
+      dispatchLLM: async (input) => {
+        const text = input.messages.map((m) => m.content).join("\n");
+        if (input.system.includes("query ROUTER")) {
+          return {
+            ok: true,
+            data: { finalText: classifyPlan(text), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+          };
+        }
+        // COMPOSE: cite an id that is NOT among the returned citations.
+        return {
+          ok: true,
+          data: { finalText: "The customer is unhappy with shipping delays. [fct_FABRICATED_NOT_RETURNED]", finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+        };
+      },
+    };
+    const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
+      routeAndAnswer(ctx, "Is there any logistics frustration from a customer?", fabricatingDeps),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const r = result.data;
+    // The gate caught the fabricated citation: this is a decline, not the answer.
+    expect(r.declined).toBe(true);
+    if (!r.declined) return;
+    expect(r.reason).toBe("no-grounding");
+    expect(r.answer).not.toContain("fct_FABRICATED_NOT_RETURNED");
+  });
 });

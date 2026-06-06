@@ -245,12 +245,36 @@ beforeAll(async () => {
   });
   if (!calRead.ok) throw new Error(`calendar read failed: ${calRead.error.code}`);
 
-  // A Gmail-side derived LakeRecord (the connector already synthesized + dropped raw).
+  // GOVERNED-RAW (S3): retrieval is RAW-ONLY, so each record must carry a governed
+  // `rawChunks` payload (the durable Chunk.rawText substrate) to be retrievable. The
+  // calendar connector output does not include rawChunks (S2 landed rawChunks on the
+  // Gmail seam only), so we attach a fixture raw chunk to the calendar records here
+  // for the cross-source retrieval to span both providers under raw-only recall.
+  const calRecordsWithRaw = calRead.data.records.map((r) => ({
+    ...r,
+    rawChunks: [
+      {
+        text:
+          "Calendar invite: Initech annual renewal review. We will confirm the renewal budget at the agreed figure for the annual Initech contract.",
+        seq: 0,
+      },
+    ],
+  }));
+
+  // A Gmail-side derived LakeRecord (the connector synthesized) carrying a governed
+  // raw chunk so it lands in Chunk.rawText and is retrievable by the raw-only legs.
   const gmailRecord = {
     connectorId: "gmail",
     kind: "email.thread",
     derived:
       "An email thread confirms the budget for the annual Initech renewal is approved at the agreed figure.",
+    rawChunks: [
+      {
+        text:
+          "Confirming the budget for the annual Initech renewal is approved at the agreed figure. Proceeding with the renewal.",
+        seq: 0,
+      },
+    ],
     breadcrumb: {
       provider: "GMAIL",
       externalId: "thread-renewal-1",
@@ -262,20 +286,22 @@ beforeAll(async () => {
 
   const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
 
-  // Calendar ingest.
+  // Calendar ingest (governed-raw: embedRaw wired so rawChunks land as Chunk.rawText
+  // + embeddingSource='raw').
   const calIngest = await runWithWorkspace(workspaceId, () =>
     ingestRecords({
       workspaceId,
       connectorId: "google-calendar",
-      records: calRead.data.records,
+      records: calRecordsWithRaw,
       dispatch: async () => ok({ finalText: "[]" }), // no extra facts from the calendar chunk
       embed: stubEmbed,
+      embedRaw: stubEmbed,
       sinks,
     }),
   );
   if (!calIngest.ok) throw new Error(`calendar ingest failed: ${calIngest.error.code}`);
 
-  // Gmail ingest (same pipeline).
+  // Gmail ingest (same pipeline, governed-raw).
   const gmailIngest = await runWithWorkspace(workspaceId, () =>
     ingestRecords({
       workspaceId,
@@ -283,6 +309,7 @@ beforeAll(async () => {
       records: [gmailRecord],
       dispatch: async () => ok({ finalText: "[]" }),
       embed: stubEmbed,
+      embedRaw: stubEmbed,
       sinks,
     }),
   );
@@ -337,6 +364,21 @@ describe("Calendar live + cross-source (TASK-2, REQ-U1)", () => {
     expect(calEp?.kind).toBe("CALENDAR_EVENT");
     const gmailEp = episodes.find((e) => e.provider === "GMAIL");
     expect(gmailEp?.kind).toBe("EMAIL_THREAD");
+  });
+
+  it("the durable calendar Chunk carries the REAL derived line, not the body-free fallback (cache hit)", async () => {
+    // REGRESSION: the fixture event has attendees with email + displayName (2
+    // identifiers per attendee). If the connector keyed the synthesize cache on the
+    // identifier count while precompute keyed on the attendee-object count, read()
+    // would emit the "(no durable summary derived)" fallback and the calendar source
+    // would contribute ZERO real derived text. Assert the real synthesized line landed.
+    const calChunks = await prisma.chunk.findMany({
+      where: { workspaceId, episode: { provider: "GOOGLE_CALENDAR" } },
+      select: { derivedText: true },
+    });
+    const allText = calChunks.map((c) => c.derivedText).join(" ");
+    expect(allText).toContain("vendor renewal planning session");
+    expect(allText).not.toContain("no durable summary derived");
   });
 
   it("a cross-source routeAndAnswer returns citations from BOTH GMAIL and GOOGLE_CALENDAR breadcrumbs", async () => {

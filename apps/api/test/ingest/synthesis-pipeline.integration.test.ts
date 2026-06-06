@@ -22,7 +22,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { ok, type AppResult } from "@connectai/result";
-import type { LakeRecord } from "@connectai/connectors-core";
+import type { LakeRecord, ParticipantRef } from "@connectai/connectors-core";
+import { buildParticipantRefs } from "@connectai/connections";
 import {
   ingestGmailBrain,
   type IngestDispatch,
@@ -107,7 +108,12 @@ const RAW_BODY = "Hi team, can we lock in the annual renewal at the agreed rate 
 const RAW_NAME = "Jane Doe";
 const RAW_ADDRESS = "jane.doe@acme.example";
 
-function fixtureRecord(externalId: string, derived: string, occurredAt: Date): LakeRecord {
+function fixtureRecord(
+  externalId: string,
+  derived: string,
+  occurredAt: Date,
+  participants?: ParticipantRef[],
+): LakeRecord {
   return {
     connectorId: "gmail",
     kind: "email.thread",
@@ -119,7 +125,29 @@ function fixtureRecord(externalId: string, derived: string, occurredAt: Date): L
     },
     occurredAt,
     participantsHash: "ph_opaque_renewal_cluster",
+    ...(participants ? { participants } : {}),
   };
+}
+
+// The activity-graph fixture: the owner originated (From), a counterparty + a cc'd party received.
+// Built through the REAL buildParticipantRefs so the handles are genuine opaque digests and the
+// owner's address yields isOwnerSide=true (the raw addresses are supplied to the privacy gate so a
+// leak into EpisodeParticipant would be caught).
+const PART_OWNER_ADDRESS = "owner@connectai.example";
+const PART_COUNTERPARTY_ADDRESS = "jane.doe@acme.example";
+const PART_CC_ADDRESS = "cc.party@acme.example";
+
+function participantFixture(): ParticipantRef[] {
+  return buildParticipantRefs(
+    [
+      {
+        transientFrom: `Owner <${PART_OWNER_ADDRESS}>`,
+        transientTo: [`Jane Doe <${PART_COUNTERPARTY_ADDRESS}>`],
+        transientCc: [PART_CC_ADDRESS],
+      },
+    ],
+    PART_OWNER_ADDRESS,
+  );
 }
 
 beforeAll(async () => {
@@ -236,6 +264,158 @@ describe("M1 synthesis pipeline (integration)", () => {
         },
       }),
     ).resolves.toBeUndefined();
+  });
+
+  it("persists EpisodeParticipant edges (roles + owner-side), no raw PII, idempotent on re-sync", async () => {
+    const partWs = await prisma.workspace.create({ data: { name: "Participants WS" } });
+    const ct = await prisma.connectorType.findFirstOrThrow({ where: { key: "gmail" } });
+    const conn = await prisma.connection.create({
+      data: { workspaceId: partWs.id, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+
+    const participants = participantFixture();
+    const derived =
+      "The owner and a customer discussed an annual renewal, agreeing to lock the rate before quarter end.";
+    const record = fixtureRecord(
+      "part-thread-1",
+      derived,
+      new Date("2026-05-25T10:00:00Z"),
+      participants,
+    );
+
+    const sinks = buildBrainSinks({ prisma, workspaceId: partWs.id, connectionId: conn.id });
+    const result = await ingestGmailBrain({
+      workspaceId: partWs.id,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({
+        statement: "The customer agreed to renew the annual contract.",
+        kind: "DECISION",
+        confidence: 0.9,
+      }),
+      embed: stubEmbed,
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId: partWs.id, provider: "GMAIL", externalId: "part-thread-1" },
+      select: { id: true, occurredAt: true },
+    });
+
+    // 1. Rows exist for the episode, workspace-scoped, provider mirrors the Episode.provider.
+    const rows = await prisma.episodeParticipant.findMany({
+      where: { workspaceId: partWs.id, episodeId: episode.id },
+      select: {
+        participantHandle: true,
+        role: true,
+        isOwnerSide: true,
+        rawRoleTag: true,
+        label: true,
+        provider: true,
+        occurredAt: true,
+        workspaceId: true,
+      },
+    });
+    // One ORIGINATOR (owner) + one RECIPIENT (to) + one RECIPIENT cc = 3 distinct handles.
+    expect(rows).toHaveLength(participants.length);
+    expect(rows.length).toBe(3);
+    expect(rows.every((r) => r.workspaceId === partWs.id)).toBe(true);
+    // provider mirrors the Episode.provider (the breadcrumb provider, "GMAIL"), not the connectorId.
+    expect(rows.every((r) => r.provider === "GMAIL")).toBe(true);
+    // occurredAt mirrors the parent Episode.occurredAt.
+    expect(rows.every((r) => r.occurredAt.getTime() === episode.occurredAt.getTime())).toBe(true);
+
+    // 2. Roles match the From/To/Cc shape: one ORIGINATOR, the recipients as RECIPIENT.
+    const originators = rows.filter((r) => r.role === "ORIGINATOR");
+    const recipients = rows.filter((r) => r.role === "RECIPIENT");
+    expect(originators).toHaveLength(1);
+    expect(recipients).toHaveLength(2);
+    // The cc'd recipient carries the rawRoleTag "cc".
+    expect(recipients.some((r) => r.rawRoleTag === "cc")).toBe(true);
+
+    // 3. Owner is isOwnerSide=true; the originator is the owner. Counterparties are false.
+    expect(originators[0]!.isOwnerSide).toBe(true);
+    expect(recipients.every((r) => r.isOwnerSide === false)).toBe(true);
+
+    // 3b. The carve-out display label (database.md section 2) is PERSISTED on the edge. The fixture
+    //     supplies "Owner <...>" / "Jane Doe <...>" so buildParticipantRefs derives name labels; the
+    //     bare-email cc party yields its address as the label. Every ref here carries a label, so the
+    //     persisted rows must too (the label column maps p.label, not dropped).
+    expect(rows.every((r) => r.label !== null && r.label!.length > 0)).toBe(true);
+    expect(rows.some((r) => r.label === "Jane Doe")).toBe(true);
+    expect(rows.some((r) => r.label === PART_CC_ADDRESS)).toBe(true);
+
+    // 4. No raw address / name in EpisodeParticipant (the privacy gate covers it now). The fixture's
+    //    participant addresses + names are supplied so a leak would be caught.
+    await expect(
+      assertNoForbiddenDurableFields({
+        prisma,
+        workspaceId: partWs.id,
+        raw: {
+          names: ["Jane Doe", "Owner"],
+          addresses: [PART_OWNER_ADDRESS, PART_COUNTERPARTY_ADDRESS, PART_CC_ADDRESS],
+        },
+      }),
+    ).resolves.toBeUndefined();
+
+    // 5. Idempotency: re-running the pipeline on the SAME thread does not double the row count.
+    const before = await prisma.episodeParticipant.count({
+      where: { workspaceId: partWs.id, episodeId: episode.id },
+    });
+    const reResult = await ingestGmailBrain({
+      workspaceId: partWs.id,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({
+        statement: "The customer agreed to renew the annual contract.",
+        kind: "DECISION",
+        confidence: 0.9,
+      }),
+      embed: stubEmbed,
+      sinks,
+    });
+    expect(reResult.ok).toBe(true);
+    const after = await prisma.episodeParticipant.count({
+      where: { workspaceId: partWs.id, episodeId: episode.id },
+    });
+    expect(after).toBe(before);
+    expect(after).toBe(3);
+
+    // 6. NULL label: a ParticipantRef with NO label (a handle-only ref, e.g. a connector that emits
+    //    no display label) persists label = NULL, never an empty string or a fabricated value.
+    const labellessRef: ParticipantRef = {
+      handle: "ph_labelless_party",
+      role: "PARTICIPANT",
+      isOwnerSide: false,
+    };
+    const labellessRecord = fixtureRecord(
+      "part-thread-labelless",
+      "A thread whose sole tracked participant carries no display label.",
+      new Date("2026-05-26T10:00:00Z"),
+      [labellessRef],
+    );
+    const labellessResult = await ingestGmailBrain({
+      workspaceId: partWs.id,
+      read: async () => ok([labellessRecord]),
+      dispatch: makeStubDispatch({
+        statement: "A label-less participant was recorded.",
+        kind: "DECISION",
+        confidence: 0.9,
+      }),
+      embed: stubEmbed,
+      sinks,
+    });
+    expect(labellessResult.ok).toBe(true);
+    const labellessEpisode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId: partWs.id, provider: "GMAIL", externalId: "part-thread-labelless" },
+      select: { id: true },
+    });
+    const labellessRows = await prisma.episodeParticipant.findMany({
+      where: { workspaceId: partWs.id, episodeId: labellessEpisode.id },
+      select: { participantHandle: true, label: true },
+    });
+    expect(labellessRows).toHaveLength(1);
+    expect(labellessRows[0]!.participantHandle).toBe("ph_labelless_party");
+    expect(labellessRows[0]!.label).toBeNull();
   });
 
   it("re-ingesting an UPDATED thread supersedes (closes prior open interval), not duplicates", async () => {

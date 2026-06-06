@@ -29,6 +29,10 @@ const PRICE_ID = "price_test_200";
 
 let prisma: import("@connectai/database").PrismaClient;
 let isWorkspaceEntitled: typeof import("@connectai/database").isWorkspaceEntitled;
+// process.env is PROCESS-WIDE in a serial vitest run; capture the prior value so the
+// afterAll can RESTORE it and BILLING_ENABLED does not leak into later files (e.g.
+// the tenancy suite, which expects the entitlement gate OPEN).
+const PRIOR_BILLING_ENABLED = process.env["BILLING_ENABLED"];
 
 function sh(cmd: string): string {
   return execSync(cmd, { stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
@@ -85,6 +89,10 @@ beforeAll(async () => {
   process.env["DATABASE_URL"] = DB_URL;
   process.env["NODE_ENV"] = "test";
   process.env["STRIPE_PRICE_ID"] = PRICE_ID;
+  // This suite asserts isWorkspaceEntitled flips with subscription status, which
+  // only holds when billing is ON. With the kill-switch off (default) it is
+  // always true.
+  process.env["BILLING_ENABLED"] = "true";
 
   sh(`DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`);
 
@@ -94,6 +102,8 @@ beforeAll(async () => {
 }, 180_000);
 
 afterAll(async () => {
+  if (PRIOR_BILLING_ENABLED === undefined) delete process.env["BILLING_ENABLED"];
+  else process.env["BILLING_ENABLED"] = PRIOR_BILLING_ENABLED;
   try {
     if (prisma) await prisma.$disconnect();
   } catch {

@@ -12,7 +12,7 @@
 import type { PrismaClient } from "@connectai/database";
 import type { InsightThresholds } from "../thresholds.js";
 
-/** The breadcrumb every durable brain row carries (database.md section 3). */
+/** The breadcrumb every durable brain row carries (database.md section 2). */
 export interface Breadcrumb {
   provider: string;
   externalId: string;

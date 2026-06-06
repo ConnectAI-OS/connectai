@@ -27,6 +27,7 @@ const EXPECTED_NAMES = [
   "as_of",
   "find_stale",
   "lookup_policy",
+  "structured_query",
 ];
 
 beforeEach(() => {
@@ -34,12 +35,12 @@ beforeEach(() => {
 });
 
 describe("query tool registration", () => {
-  it("exposes exactly the 8 spec-vocabulary tool names", () => {
+  it("exposes exactly the 9 spec-vocabulary tool names", () => {
     expect([...QUERY_TOOL_NAMES].sort()).toEqual([...EXPECTED_NAMES].sort());
-    expect(QUERY_TOOL_BODIES).toHaveLength(8);
+    expect(QUERY_TOOL_BODIES).toHaveLength(9);
   });
 
-  it("registers all 8 real bodies exactly once, no duplicate-registration throw", () => {
+  it("registers all 9 real bodies exactly once, no duplicate-registration throw", () => {
     expect(() => registerQueryToolBodies()).not.toThrow();
     for (const name of EXPECTED_NAMES) {
       expect(isToolRegistered(name)).toBe(true);

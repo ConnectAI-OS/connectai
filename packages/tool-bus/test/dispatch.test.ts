@@ -301,10 +301,11 @@ describe("(d) no-bypass: model surface routes through dispatchToolCall", () => {
 
     const names = compiled.data.toolNames;
     expect(names).not.toContain("schema_less");
-    // All 10 MVP-0 tools (8 query + 2 action) have schemas and are surfaced.
+    // All 11 tools (9 query + 2 action) have schemas and are surfaced.
     expect(names).toContain("semantic_search");
+    expect(names).toContain("structured_query");
     expect(names).toContain("draft_and_send_email");
-    expect(names.length).toBe(10);
+    expect(names.length).toBe(11);
 
     // Every compiled tool's execute routes through the bus: invoking the
     // semantic_search compiled tool returns the dispatch path's result.

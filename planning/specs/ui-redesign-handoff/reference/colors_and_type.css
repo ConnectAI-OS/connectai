@@ -1,0 +1,317 @@
+/* ============================================================================
+   CoBrain — Foundations: Color & Type
+   The self-improving company OS for small business.
+
+   Source of truth: the CoBrain pitch deck (pitch/cobrain/deck.css) established
+   the tonal direction — "warm paper palette, editorial type." This file
+   elevates that reference into a full, themeable token system (light + dark).
+
+   Load order: import this first, then a UI kit's own styles.
+   Fonts are loaded from Google Fonts (see @import). If you vendor fonts,
+   drop them in fonts/ and swap the @import for @font-face.
+   ============================================================================ */
+
+@import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
+
+/* ----------------------------------------------------------------------------
+   1. PRIMITIVE PALETTE  — the raw CoBrain earth-tone pigments
+   Lifted and named from the pitch deck. Never reference these directly in
+   product code; use the semantic tokens below so theming stays clean.
+   ---------------------------------------------------------------------------- */
+:root {
+  /* Forest ink — the brand's near-black, a deep desaturated green */
+  --c-ink-900: #11150f;
+  --c-ink-800: #17201b;   /* deck --ink : primary text on paper */
+  --c-ink-700: #27322d;
+  --c-ink-600: #3a463f;
+  --c-ink-500: #46554e;
+  --c-ink-400: #617068;   /* deck --muted */
+  --c-ink-300: #8a978f;
+  --c-ink-200: #aeb8b0;
+
+  /* Paper — warm oat / cream surfaces */
+  --c-paper-base:  #edeae0;  /* deck body bg — warm oat */
+  --c-paper-raise: #f6f4ed;  /* deck --paper */
+  --c-paper-pure:  #ffffff;  /* deck --panel */
+  --c-paper-line:  #d7ded7;  /* deck --line */
+
+  /* Brand accents — the four earth pigments from the loop diagram */
+  --c-forest:    #256d5a;  /* deck --accent  — primary brand green */
+  --c-forest-bright: #2f8a72;
+  --c-clay:      #b75b38;  /* deck --accent-2 — terracotta */
+  --c-slate:     #314d86;  /* deck --accent-3 — ink blue */
+  --c-gold:      #d7a842;  /* deck --gold */
+
+  /* Dark-theme primitives — "atelier": warm forest charcoal + warm cream.
+     Lifted off near-black so elevation reads and the cream warms through. */
+  --c-dark-void:    #181e1a;
+  --c-dark-base:    #1f2723;
+  --c-dark-raise:   #28312c;
+  --c-dark-panel:   #313b35;
+  --c-dark-line:    rgba(245, 243, 233, 0.10);
+  --c-cream:        #f3f1e8;
+  --c-cream-mute:   #9ca89f;
+}
+
+/* ----------------------------------------------------------------------------
+   2. SEMANTIC TOKENS — LIGHT (default theme)
+   These are the only tokens product/design code should touch.
+   ---------------------------------------------------------------------------- */
+:root,
+[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces (low → high elevation) */
+  --bg:            var(--c-paper-base);   /* page / app void */
+  --surface:       var(--c-paper-raise);  /* sections, sidebars */
+  --panel:         var(--c-paper-pure);   /* cards, sheets, popovers */
+  --panel-sunken:  #efece3;               /* inset wells, code, input rest */
+
+  /* Text */
+  --fg:            var(--c-ink-800);   /* primary */
+  --fg-strong:     var(--c-ink-900);   /* display headings */
+  --fg-muted:      var(--c-ink-400);   /* secondary, metadata */
+  --fg-subtle:     var(--c-ink-300);   /* placeholder, disabled */
+  --fg-on-ink:     #f3f1e8;            /* text on ink/forest fills */
+
+  /* Lines & borders */
+  --line:          rgba(23, 32, 27, 0.12);  /* default hairline */
+  --line-subtle:   rgba(23, 32, 27, 0.07);  /* barely-there containment */
+  --line-strong:   rgba(23, 32, 27, 0.24);  /* hover, focus dividers */
+
+  /* Brand */
+  --accent:        var(--c-forest);
+  --accent-hover:  var(--c-forest-bright);
+  --accent-ink:    #1c5446;                  /* pressed / text-on-paper green */
+  --accent-wash:   rgba(37, 109, 90, 0.10);  /* selected / active bg */
+  --accent-faint:  rgba(37, 109, 90, 0.06);
+  --accent-ring:   rgba(37, 109, 90, 0.22);  /* focus ring */
+
+  /* Secondary brand pigments (used sparingly, for category/data accents) */
+  --clay:          var(--c-clay);
+  --clay-wash:     rgba(183, 91, 56, 0.10);
+  --slate:         var(--c-slate);
+  --slate-wash:    rgba(49, 77, 134, 0.10);
+  --gold:          var(--c-gold);
+  --gold-wash:     rgba(215, 168, 66, 0.14);
+
+  /* Semantic status (worker / connection / confidence) */
+  --ok:            #2f8a5e;  --ok-wash:    rgba(47, 138, 94, 0.12);
+  --idle:         #6b7a72;  --idle-wash:  rgba(107, 122, 114, 0.12);
+  --warn:         #c08a1e;  --warn-wash:  rgba(192, 138, 30, 0.14);
+  --alert:        #b04a2f;  --alert-wash: rgba(176, 74, 47, 0.12);
+
+  /* Inverse surface — the "card.dark" / cover treatment */
+  --inverse-bg:   var(--c-ink-800);
+  --inverse-fg:   #f3f1e8;
+}
+
+/* ----------------------------------------------------------------------------
+   3. SEMANTIC TOKENS — DARK ("atelier")
+   ---------------------------------------------------------------------------- */
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg:            var(--c-dark-void);
+  --surface:       var(--c-dark-base);
+  --panel:         var(--c-dark-raise);
+  --panel-sunken:  #161c18;
+
+  --fg:            var(--c-cream);
+  --fg-strong:     #fbfaf4;
+  --fg-muted:      var(--c-cream-mute);
+  --fg-subtle:     #6f7c73;
+  --fg-on-ink:     #f3f1e8;
+
+  --line:          rgba(243, 241, 232, 0.10);
+  --line-subtle:   rgba(243, 241, 232, 0.06);
+  --line-strong:   rgba(243, 241, 232, 0.22);
+
+  --accent:        #3f9b82;
+  --accent-hover:  #54b094;
+  --accent-ink:    #bfe6d9;
+  --accent-wash:   rgba(63, 155, 130, 0.16);
+  --accent-faint:  rgba(63, 155, 130, 0.08);
+  --accent-ring:   rgba(63, 155, 130, 0.34);
+
+  --clay:          #cf7350;
+  --clay-wash:     rgba(207, 115, 80, 0.16);
+  --slate:         #6f8fd6;
+  --slate-wash:    rgba(111, 143, 214, 0.16);
+  --gold:          #e0b860;
+  --gold-wash:     rgba(224, 184, 96, 0.16);
+
+  --ok:            #56c98c;  --ok-wash:    rgba(86, 201, 140, 0.16);
+  --idle:          #8a988f;  --idle-wash:  rgba(138, 152, 143, 0.16);
+  --warn:          #e0b860;  --warn-wash:  rgba(224, 184, 96, 0.16);
+  --alert:         #e08363;  --alert-wash: rgba(224, 131, 99, 0.16);
+
+  --inverse-bg:    #f3f1e8;
+  --inverse-fg:    var(--c-ink-800);
+}
+
+/* ----------------------------------------------------------------------------
+   4. TYPE FAMILIES
+   - Serif  (Newsreader): editorial display — heroes, slide titles, big moments
+   - Sans   (Geist):      UI + body — the workhorse, precise and premium
+   - Mono   (Geist Mono): eyebrows/kickers, data, labels, breadcrumbs, code
+   ---------------------------------------------------------------------------- */
+:root {
+  --font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-sans:  'Geist', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono:  'Geist Mono', ui-monospace, 'SF Mono', 'JetBrains Mono', monospace;
+
+  /* Type scale — 1.250 major-third-ish, tuned for editorial display + UI density */
+  --text-xs:    11px;
+  --text-sm:    13px;
+  --text-base:  15px;   /* body baseline */
+  --text-md:    17px;
+  --text-lg:    20px;
+  --text-xl:    25px;
+  --text-2xl:   32px;
+  --text-3xl:   42px;
+  --text-4xl:   56px;
+  --text-5xl:   76px;
+  --text-6xl:   104px;  /* deck-scale hero */
+
+  --leading-tight:   1.04;
+  --leading-snug:    1.18;
+  --leading-normal:  1.5;
+  --leading-relaxed: 1.62;
+
+  --tracking-tight:  -0.02em;
+  --tracking-normal: 0;
+  --tracking-wide:   0.02em;
+  --tracking-eyebrow: 0.16em;  /* mono kickers / eyebrows */
+
+  --weight-regular:  400;
+  --weight-medium:   500;
+  --weight-semibold: 600;
+  --weight-bold:     700;
+}
+
+/* ----------------------------------------------------------------------------
+   5. SPACING · RADIUS · SHADOW · MOTION
+   ---------------------------------------------------------------------------- */
+:root {
+  /* Spacing — 4px base grid */
+  --space-1: 4px;   --space-2: 8px;   --space-3: 12px;  --space-4: 16px;
+  --space-5: 20px;  --space-6: 24px;  --space-8: 32px;  --space-10: 40px;
+  --space-12: 48px; --space-16: 64px; --space-20: 80px; --space-24: 96px;
+
+  /* Radius — soft-rectangular, editorial. Workhorse is 8px (from the deck). */
+  --radius-xs:   4px;
+  --radius-sm:   6px;
+  --radius-md:   8px;    /* deck workhorse: cards, buttons, inputs */
+  --radius-lg:   12px;
+  --radius-xl:   18px;   /* large panels, dialogs */
+  --radius-2xl:  26px;
+  --radius-full: 999px;  /* pills, nav CTAs */
+
+  /* Elevation — soft, warm, low-contrast. Paper that lifts, not floats. */
+  --shadow-xs:   0 1px 2px rgba(23, 32, 27, 0.05);
+  --shadow-sm:   0 2px 8px rgba(23, 32, 27, 0.06);
+  --shadow-card: 0 1px 0 rgba(255,255,255,0.6) inset, 0 8px 28px rgba(23, 32, 27, 0.08);
+  --shadow-pop:  0 18px 50px rgba(23, 32, 27, 0.16), 0 2px 6px rgba(23, 32, 27, 0.08);
+  --shadow-deck: 0 24px 80px rgba(23, 32, 27, 0.12);  /* deck --shadow */
+
+  /* Motion — calm, precise. No bounce; a confident ease-out. */
+  --dur-fast:  120ms;
+  --dur-base:  200ms;
+  --dur-slow:  320ms;
+  --ease:      cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+[data-theme="dark"] {
+  --shadow-xs:   0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm:   0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-card: 0 0 0 1px rgba(243,241,232,0.04), 0 10px 30px rgba(0, 0, 0, 0.5);
+  --shadow-pop:  0 20px 60px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.5);
+  --shadow-deck: 0 24px 80px rgba(0, 0, 0, 0.55);
+}
+
+/* ----------------------------------------------------------------------------
+   6. SEMANTIC TYPE ROLES — ready-to-use classes
+   Apply these directly, or copy the rules into a component.
+   ---------------------------------------------------------------------------- */
+.t-eyebrow {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-medium);
+  letter-spacing: var(--tracking-eyebrow);
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.t-display {
+  font-family: var(--font-serif);
+  font-weight: var(--weight-500, 500);
+  font-size: var(--text-6xl);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--fg-strong);
+}
+
+.t-h1 {
+  font-family: var(--font-serif);
+  font-weight: 500;
+  font-size: var(--text-4xl);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-tight);
+  color: var(--fg-strong);
+}
+
+.t-h2 {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-2xl);
+  line-height: var(--leading-snug);
+  letter-spacing: var(--tracking-tight);
+  color: var(--fg-strong);
+}
+
+.t-h3 {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-lg);
+  line-height: var(--leading-snug);
+  color: var(--fg);
+}
+
+.t-lead {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-regular);
+  font-size: var(--text-md);
+  line-height: var(--leading-normal);
+  color: var(--fg-muted);
+}
+
+.t-body {
+  font-family: var(--font-sans);
+  font-weight: var(--weight-regular);
+  font-size: var(--text-base);
+  line-height: var(--leading-relaxed);
+  color: var(--fg);
+}
+
+.t-small {
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--fg-muted);
+}
+
+.t-mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  letter-spacing: var(--tracking-wide);
+  color: var(--fg-muted);
+}
+
+/* Editorial serif italic — used for emphasis in display copy, a CoBrain signature */
+.t-serif-italic {
+  font-family: var(--font-serif);
+  font-style: italic;
+  font-weight: 500;
+}

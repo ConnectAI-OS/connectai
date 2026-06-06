@@ -357,12 +357,34 @@ export async function buildServerConnectors(args: {
     return ok(refreshed.data.accessToken);
   };
 
+  // Production owner-identity resolver for the activity-graph per-person edges, SHARED by both
+  // connectors (Gmail + Calendar resolve from the same account): returns the owner's own connected
+  // mailbox address (ProviderAccount.externalAccountId) so read() can mark the owner's participation
+  // isOwnerSide. The returned address is transient PII consumed only by matchesIdentity inside read();
+  // it is never placed on a LakeRecord or persisted (database rules section 2). Scope the lookup by
+  // workspace (default-deny), matching resolveAccountSecret's { id, workspaceId } pattern in this
+  // file: a providerAccountId is never trusted cross-workspace. Returns undefined when not found.
+  const resolveOwnerIdentity = async ({
+    workspaceId,
+    providerAccountId,
+  }: {
+    workspaceId: string;
+    providerAccountId: string;
+  }): Promise<string | undefined> => {
+    const account = await prisma.providerAccount.findFirst({
+      where: { id: providerAccountId, workspaceId },
+      select: { externalAccountId: true },
+    });
+    return account?.externalAccountId ?? undefined;
+  };
+
   const gmail = new GmailConnector({
     repository,
     searchTransport,
     threadTransport,
     send,
     refreshProbe,
+    resolveOwnerIdentity,
     ...(args.gmailSynthesize ? { synthesize: args.gmailSynthesize } : {}),
     ...(args.gmailThreadLimit !== undefined
       ? { limit: args.gmailThreadLimit }
@@ -373,6 +395,7 @@ export async function buildServerConnectors(args: {
     repository,
     transport: createCalendarTransport(fetcher),
     refreshProbe,
+    resolveOwnerIdentity,
     ...(args.calendarSynthesize ? { synthesize: args.calendarSynthesize } : {}),
   });
 

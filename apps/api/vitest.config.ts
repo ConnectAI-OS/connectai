@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["test/**/*.test.ts"],
+    include: ["test/**/*.test.ts", "src/**/*.test.ts"],
     // The cross-workspace integration test stands up a throwaway Postgres container and
     // applies migrations; give it room. Unit tests are fast.
     testTimeout: 120_000,

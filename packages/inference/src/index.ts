@@ -40,12 +40,20 @@ export {
 // exported here; tests import them from ./embed.js directly.
 export {
   embed,
+  embedRaw,
   ERROR_EMBEDDING_INFERENCE,
+  ERROR_EMBEDDING_CONTEXT_OVERFLOW,
   ERROR_EMBEDDING_DIMENSION_MISMATCH,
   ERROR_EMBEDDING_INPUT_REJECTED,
+  isEmbeddingContextOverflowMessage,
   type EmbedInput,
   type EmbedOutput,
 } from "./embed.js";
+
+// GOVERNED-RAW live-write feature flag (fail-closed). The live loop gates the embedRaw effect on
+// this; absent / unset means OFF (no durable raw write). Shared from the inference barrel so the loop
+// composition root and the api ingest path import the SAME flag helper.
+export { governedRawEnabled } from "./governed-raw-flag.js";
 
 // Structured result type.
 export { ok, err, type AppResult, type AppError } from "./result.js";

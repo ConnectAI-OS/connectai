@@ -65,6 +65,9 @@ export async function createCheckoutSession(
     },
     // Collect a card during the trial so billing auto-starts when it ends.
     payment_method_collection: "always",
+    // Show the "Add promotion code" field on the hosted checkout page so a
+    // coupon / promo code can be applied to the subscription.
+    allow_promotion_codes: true,
     client_reference_id: workspaceId,
     success_url: `${appUrl}/billing?status=success`,
     cancel_url: `${appUrl}/billing?status=cancel`,

@@ -28,4 +28,4 @@ It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow
 
 - **No em dashes in prose.** Use commas, colons, periods, or parentheses.
 - Lift hardened code (vault, Gmail connector) from the `crew-workforce` Stafr codebase; rebuild the agent loop. The pivot doc has the exact keep/rebuild table with file paths.
-- Privacy posture is the week-one blocking decision (pivot doc § 5): default to derived-durable, raw-ephemeral.
+- Privacy posture is GOVERNED-RAW DEFAULT (founder decision, 2026-06-05): ConnectAI durably stores chunked raw provider content, per-workspace, encrypted at rest in a key-separated zone, retention-controlled and one-tap purgeable. The authoritative, binding rule is `.claude/rules/database.md`; follow it for every durable table. (This supersedes the prior derived-durable, raw-ephemeral posture.)

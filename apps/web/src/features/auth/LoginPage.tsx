@@ -1,48 +1,31 @@
 /**
- * LoginPage: the entry surface.
+ * LoginPage: the entry surface, styled to the Claude Design handoff editorial
+ * card (.onb-card).
  *
- * Local dev: sign in to the Firebase Auth EMULATOR as the seeded owner
- * (dev-owner-subject / the seed-emulator-user.ts identity, email
- * fastpuma21@gmail.com). The "Sign in as dev owner" button prefills + mints via
- * the Firebase JS SDK; an email/password form is also available. On success the
- * AuthContext establishes the api session cookie (POST /auth/session) and routes
- * to the feed (/dashboard).
- *
- * Voice: "connecting, not configuring" (design-brief UX principle). No setup
- * project, no config wizard: the founder signs in and the work happens behind
- * the connect action.
- *
- * Production (M7) swaps in the real Firebase sign-in with NO code change beyond
- * env (the emulator host unset -> the SDK talks to the real project).
+ * Local dev: sign in to the Firebase Auth EMULATOR as the seeded owner. The
+ * "Sign in as dev owner" button mints via the Firebase JS SDK; an email/password
+ * form + Google sign-in are also available. On success the AuthContext
+ * establishes the api session cookie and routes to the feed.
  *
  * No em dashes (CLAUDE.md).
  */
 
 import { useState, type FormEvent } from "react";
 import { Link as RouterLink, Navigate, useNavigate } from "react-router-dom";
-import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
-import Typography from "@mui/material/Typography";
 import TextField from "@mui/material/TextField";
-import Button from "@mui/material/Button";
-import Alert from "@mui/material/Alert";
-import Stack from "@mui/material/Stack";
-import Link from "@mui/material/Link";
 
-import Divider from "@mui/material/Divider";
+import connectaiMark from "@/assets/connectai-mark.svg";
 import { GoogleIcon } from "@/components/icons/GoogleIcon";
-
 import { useAuth } from "@/context/AuthContext";
 import { firebaseAuthMessage } from "@/features/auth/authErrors";
-import { palette } from "@/theme";
 
 const DEV_OWNER_EMAIL =
-  (import.meta.env.VITE_DEV_OWNER_EMAIL as string | undefined) ??
-  "fastpuma21@gmail.com";
+  (import.meta.env.VITE_DEV_OWNER_EMAIL as string | undefined) ?? "fastpuma21@gmail.com";
 const DEV_OWNER_PASSWORD =
-  (import.meta.env.VITE_DEV_OWNER_PASSWORD as string | undefined) ??
-  "dev-owner-password";
+  (import.meta.env.VITE_DEV_OWNER_PASSWORD as string | undefined) ?? "dev-owner-password";
 const IS_EMULATOR = Boolean(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_HOST);
+
+const fullBtn = { width: "100%", justifyContent: "center" } as const;
 
 export default function LoginPage() {
   const { status, signIn, signInWithGoogle } = useAuth();
@@ -53,7 +36,6 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Already authed (e.g. a refresh after sign-in): go straight to the feed.
   if (status === "authenticated") {
     return <Navigate to="/dashboard" replace />;
   }
@@ -65,7 +47,6 @@ export default function LoginPage() {
       await signIn(e, p);
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      // null means stay silent (the shared map swallows e.g. dismissed popups).
       const message = firebaseAuthMessage(err);
       if (message) setError(message);
     } finally {
@@ -80,7 +61,6 @@ export default function LoginPage() {
       await signInWithGoogle();
       navigate("/dashboard", { replace: true });
     } catch (err) {
-      // null means stay silent (the shared map swallows e.g. dismissed popups).
       const message = firebaseAuthMessage(err);
       if (message) setError(message);
     } finally {
@@ -94,111 +74,102 @@ export default function LoginPage() {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        bgcolor: "background.default",
-        p: 2,
-      }}
-    >
-      <Paper sx={{ p: 5, maxWidth: 440, width: "100%" }}>
-        <Typography variant="h4" sx={{ fontWeight: 700, mb: 1 }}>
-          ConnectAI
-        </Typography>
-        <Typography
-          variant="body1"
-          sx={{ color: palette.text.secondary, mb: 4 }}
-        >
-          Connect your tools and ConnectAI derives your company brain. No setup
-          project, no dashboards to assemble. Just connect, and ask.
-        </Typography>
+    <div className="onb">
+      <div className="onb-card">
+        <div className="onb-brand">
+          <img src={connectaiMark} alt="" />
+          <span className="wm">
+            Connect<b>AI</b>
+          </span>
+        </div>
+        <h1>
+          Connect your tools, ask your company <em>anything.</em>
+        </h1>
+        <p className="lead">
+          ConnectAI derives your company brain from the tools you already use. No setup project, no
+          dashboards to assemble. Just connect, and ask.
+        </p>
 
         {error ? (
-          <Alert severity="error" sx={{ mb: 3 }}>
-            {error}
-          </Alert>
+          <div className="pending" role="alert" style={{ marginBottom: 16 }}>
+            <span className="txt">{error}</span>
+          </div>
         ) : null}
 
-        <Button
-          variant="outlined"
-          size="large"
-          fullWidth
-          disabled={busy}
-          startIcon={<GoogleIcon />}
-          onClick={() => void handleGoogle()}
-          sx={{ mb: 3 }}
-        >
+        <button className="btn btn-secondary btn-lg" style={fullBtn} disabled={busy} onClick={() => void handleGoogle()} type="button">
+          <GoogleIcon />
           Continue with Google
-        </Button>
-        <Divider sx={{ mb: 3, color: palette.text.tertiary }}>or</Divider>
+        </button>
 
-        <form onSubmit={handleSubmit}>
-          <Stack spacing={2.5}>
-            <TextField
-              label="Email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              autoComplete="username"
-              fullWidth
-              required
-              inputProps={{ "aria-label": "Email" }}
-            />
-            <TextField
-              label="Password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-              fullWidth
-              required
-              inputProps={{ "aria-label": "Password" }}
-            />
-            <Button
-              type="submit"
-              variant="contained"
-              size="large"
-              disabled={busy}
-              fullWidth
-            >
-              {busy ? "Signing in..." : "Sign in"}
-            </Button>
-          </Stack>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 12,
+            margin: "18px 0",
+            color: "var(--fg-subtle)",
+            fontFamily: "var(--font-mono)",
+            fontSize: 11,
+          }}
+        >
+          <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
+          or
+          <span style={{ flex: 1, height: 1, background: "var(--line)" }} />
+        </div>
+
+        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <TextField
+            label="Email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            autoComplete="username"
+            fullWidth
+            required
+            size="small"
+            inputProps={{ "aria-label": "Email" }}
+          />
+          <TextField
+            label="Password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+            fullWidth
+            required
+            size="small"
+            inputProps={{ "aria-label": "Password" }}
+          />
+          <button className="btn btn-primary btn-lg" style={fullBtn} type="submit" disabled={busy}>
+            {busy ? "Signing in..." : "Sign in"}
+          </button>
         </form>
 
-        <Typography
-          variant="body2"
-          sx={{ color: palette.text.tertiary, mt: 3, textAlign: "center" }}
-        >
+        <p className="muted" style={{ textAlign: "center", marginTop: 18, fontSize: 13 }}>
           Need an account?{" "}
-          <Link component={RouterLink} to="/signup">
+          <RouterLink to="/signup" style={{ color: "var(--accent)", fontWeight: 600 }}>
             Sign up
-          </Link>
-        </Typography>
+          </RouterLink>
+        </p>
 
         {IS_EMULATOR ? (
           <>
-            <Typography
-              variant="body2"
-              sx={{ color: palette.text.tertiary, mt: 3, mb: 1 }}
-            >
-              Local development (Firebase Auth emulator):
-            </Typography>
-            <Button
-              variant="outlined"
-              fullWidth
+            <p className="mono" style={{ fontSize: 10.5, color: "var(--fg-subtle)", marginTop: 18 }}>
+              Local development (Firebase Auth emulator)
+            </p>
+            <button
+              className="btn btn-secondary"
+              style={fullBtn}
               disabled={busy}
               onClick={() => void doSignIn(DEV_OWNER_EMAIL, DEV_OWNER_PASSWORD)}
               data-testid="dev-owner-signin"
+              type="button"
             >
               Sign in as dev owner
-            </Button>
+            </button>
           </>
         ) : null}
-      </Paper>
-    </Box>
+      </div>
+    </div>
   );
 }

@@ -1,94 +1,69 @@
 /**
- * AppShell: the authed application chrome.
+ * AppShell: the authed application chrome, rebuilt to the Claude Design handoff
+ * (cobrain-design-system web-app kit). A bespoke `.app` grid: a branded sidebar
+ * (workspace nav with line icons + a user footer + the light/dark toggle) and a
+ * main column (a topbar with the surface title + a "sensing" pulse over a
+ * scrolling outlet).
  *
- *   - Top bar: the product mark, a connection-health pill (M5a STUB: READY when
- *     any connection is READY, else "Not connected"; M5b fills this with live
- *     per-source freshness), and the signed-in user + a sign-out control.
- *   - Side nav: the four surfaces (Feed, Ask, Brain, Connections). Feed/Ask/Brain
- *     are M5b placeholders behind this guard; Connections is the live M5a surface.
- *   - Renders the routed child via <Outlet/>.
- *
- * Built entirely from the @/theme tokens (the editorial ivory/ink/forest
- * palette) and MUI primitives. ONE palette: no second color system.
+ * The nav is the handoff's three surfaces (Feed / Brain / Connections). Ask is
+ * reached at /ask until it merges into Brain as a Query segment (Phase 3). The
+ * topbar quick-ask box and the Brain Workbench overlay are retired here and
+ * reconciled later.
  *
  * No em dashes (CLAUDE.md).
  */
 
-import { NavLink, Outlet, useNavigate } from "react-router-dom";
-import AppBar from "@mui/material/AppBar";
-import Toolbar from "@mui/material/Toolbar";
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
-import Button from "@mui/material/Button";
-import Chip from "@mui/material/Chip";
-import Stack from "@mui/material/Stack";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
+import connectaiMark from "@/assets/connectai-mark.svg";
+import { Icon, type IconName } from "@/components/icons";
 import { useAuth } from "@/context/AuthContext";
+import { useThemeMode } from "@/context/ThemeModeContext";
 import { useFreshness } from "@/hooks/useFreshness";
-import { palette } from "@/theme";
 
-const NAV = [
-  { to: "/dashboard", label: "Feed", end: true },
-  { to: "/ask", label: "Ask", end: false },
-  { to: "/brain", label: "Brain", end: false },
-  { to: "/connections", label: "Connections", end: false },
-] as const;
+type NavItem = { to: string; label: string; icon: IconName; end?: boolean };
 
-const SIDEBAR_WIDTH = 220;
+const NAV: ReadonlyArray<NavItem> = [
+  { to: "/dashboard", label: "Take-action feed", icon: "inbox", end: true },
+  { to: "/brain", label: "Brain", icon: "brain" },
+  { to: "/connections", label: "Connections", icon: "plug" },
+];
 
-/**
- * The connection-health pill (M5b: live status via useFreshness). Reflects the
- * worst-of across sources so the shell honestly surfaces attention:
- *   - any stale source -> status.alert "Needs attention" (REQ-S2/C-4: a stale
- *     source is flagged, never presented as current);
- *   - else any READY source -> status.active "Connected";
- *   - else neutral "Not connected".
- * The useFreshness hook is shared with the feed banner + the answer view so the
- * freshness verdict is consistent across surfaces (REQ-S4).
- */
-function HealthPill() {
+// Topbar title + mono subtitle per surface (handoff copy).
+const TITLES: Record<string, { h: string; s: string }> = {
+  "/dashboard": { h: "Take-action feed", s: "what i noticed and what i'd do" },
+  "/ask": { h: "Ask", s: "query and reflection" },
+  "/brain": { h: "Brain", s: "knowledge bank and query" },
+  "/connections": { h: "Connections", s: "tool health" },
+  "/billing": { h: "Billing", s: "subscription" },
+};
+
+function initials(email: string | null | undefined): string {
+  if (!email) return "CA";
+  const handle = email.split("@")[0] ?? email;
+  const parts = handle.split(/[._-]+/).filter(Boolean);
+  const letters = parts.length >= 2 ? parts[0][0] + parts[1][0] : handle.slice(0, 2);
+  return letters.toUpperCase();
+}
+
+function SensingPill() {
   const { anyStale, anyReady } = useFreshness();
-
-  const label = anyStale
-    ? "Needs attention"
-    : anyReady
-      ? "Connected"
-      : "Not connected";
-  const color = anyStale
-    ? palette.status.alert
-    : anyReady
-      ? palette.status.active
-      : palette.text.tertiary;
-
+  const label = anyStale ? "needs attention" : anyReady ? "sensing your tools" : "no tools connected";
   return (
-    <Chip
-      size="small"
-      label={label}
-      data-testid="shell-health-pill"
-      aria-label={`Connection status: ${label}`}
-      sx={{
-        bgcolor: anyReady && !anyStale ? palette.accent.faint : palette.bg.elevated,
-        color,
-        fontWeight: 600,
-        borderRadius: 1,
-        // A small status dot via a leading icon-like adornment.
-        "&::before": {
-          content: '""',
-          display: "inline-block",
-          width: 8,
-          height: 8,
-          borderRadius: "50%",
-          backgroundColor: color,
-          marginRight: 1,
-        },
-      }}
-    />
+    <span className="sensing" data-testid="shell-health-pill" aria-label={`Status: ${label}`}>
+      <span className="pulse" aria-hidden="true" />
+      {label}
+    </span>
   );
 }
 
 export default function AppShell() {
   const { user, signOut } = useAuth();
+  const { mode, toggleMode } = useThemeMode();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+
+  const title = TITLES[pathname] ?? { h: "ConnectAI", s: "" };
 
   const handleSignOut = async () => {
     await signOut();
@@ -96,103 +71,65 @@ export default function AppShell() {
   };
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default" }}>
-      <AppBar
-        position="fixed"
-        elevation={0}
-        sx={{
-          bgcolor: palette.bg.surface,
-          color: palette.text.primary,
-          borderBottom: `1px solid ${palette.border.default}`,
-        }}
-      >
-        <Toolbar sx={{ gap: 2 }}>
-          <Typography
-            variant="h6"
-            sx={{ fontWeight: 700, letterSpacing: "-0.01em", flexShrink: 0 }}
+    <div className="app">
+      <aside className="sidebar">
+        <div className="side-brand">
+          <img src={connectaiMark} alt="" />
+          <span className="wm">
+            Connect<b>AI</b>
+          </span>
+        </div>
+        <div className="side-section">Workspace</div>
+        {NAV.map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) => "nav-item" + (isActive ? " active" : "")}
           >
-            ConnectAI
-          </Typography>
-          <Box sx={{ flexGrow: 1 }} />
-          <HealthPill />
-          {user?.email ? (
-            <Typography
-              variant="body2"
-              sx={{ color: palette.text.secondary }}
-              data-testid="signed-in-user"
-            >
-              {user.email}
-            </Typography>
-          ) : null}
-          <Button
-            variant="text"
-            size="small"
-            onClick={handleSignOut}
-            sx={{ color: palette.text.secondary }}
+            <Icon name={item.icon} size={17} stroke={1.9} />
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+        <div className="side-spacer" />
+        <div className="side-foot">
+          <div className="avatar" aria-hidden="true">
+            {initials(user?.email)}
+          </div>
+          <div className="who" data-testid="signed-in-user">
+            {user?.email ?? "Owner"}
+            <small>ConnectAI</small>
+          </div>
+          <button
+            className="theme-toggle"
+            onClick={toggleMode}
+            title={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            aria-label={mode === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            data-testid="theme-toggle"
+            type="button"
           >
-            Sign out
-          </Button>
-        </Toolbar>
-      </AppBar>
+            <Icon name={mode === "dark" ? "sun" : "moon"} size={15} />
+          </button>
+        </div>
+      </aside>
 
-      {/* Side nav */}
-      <Box
-        component="nav"
-        aria-label="Primary"
-        sx={{
-          position: "fixed",
-          top: 64,
-          bottom: 0,
-          left: 0,
-          width: SIDEBAR_WIDTH,
-          borderRight: `1px solid ${palette.border.default}`,
-          bgcolor: palette.bg.surface,
-          py: 2,
-        }}
-      >
-        <Stack spacing={0.5} sx={{ px: 1.5 }}>
-          {NAV.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.end}
-              style={{ textDecoration: "none" }}
-            >
-              {({ isActive }) => (
-                <Box
-                  sx={{
-                    px: 2,
-                    py: 1,
-                    borderRadius: 1.5,
-                    fontWeight: isActive ? 600 : 500,
-                    color: isActive ? palette.accent.main : palette.text.secondary,
-                    bgcolor: isActive ? palette.accent.faint : "transparent",
-                    "&:hover": {
-                      bgcolor: isActive ? palette.accent.faint : palette.bg.elevated,
-                    },
-                  }}
-                >
-                  {item.label}
-                </Box>
-              )}
-            </NavLink>
-          ))}
-        </Stack>
-      </Box>
-
-      {/* Routed content */}
-      <Box
-        component="main"
-        sx={{
-          pt: "64px",
-          pl: `${SIDEBAR_WIDTH}px`,
-          minHeight: "100vh",
-        }}
-      >
-        <Box sx={{ p: 4, maxWidth: 920, mx: "auto" }}>
+      <div className="main">
+        <header className="topbar">
+          <div>
+            <h1>{title.h}</h1>
+            {title.s ? <div className="sub">{title.s}</div> : null}
+          </div>
+          <div className="right">
+            <SensingPill />
+            <button className="btn btn-ghost" onClick={handleSignOut} type="button">
+              Sign out
+            </button>
+          </div>
+        </header>
+        <div className="scroll">
           <Outlet />
-        </Box>
-      </Box>
-    </Box>
+        </div>
+      </div>
+    </div>
   );
 }

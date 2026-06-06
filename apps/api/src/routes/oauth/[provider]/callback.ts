@@ -446,14 +446,40 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       // OAuth provider slug is "gmail" / "google-calendar" (HYPHEN), so using it
       // verbatim left the calendar brain Connection unmatched and a reconnect did
       // not clear the calendar stale flag (the divergence the health pass also
-      // hit). brainConnectorKeyForProvider is the single mapping point. A
-      // workspace without a brain Connection row yet (connected but not yet
-      // synced) is a no-op updateMany.
+      // hit). brainConnectorKeyForProvider is the single mapping point. The
+      // ingest scheduler (sync.tick) scans brain Connection rows for due work, so a
+      // first-time OAuth connect must CREATE the brain Connection (mirroring
+      // connect-granola.ts), not merely updateMany: a workspace without a brain
+      // Connection row yet would otherwise never be picked up for sync (the demo
+      // seed masked this locally; real signups in prod hit it). A reconnect updates
+      // the existing row back to READY.
       const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
-      await prisma.connection.updateMany({
-        where: { workspaceId: auth.workspaceId, connectorType: { key: connectorKey } },
-        data: { status: 'READY' },
+      const connectorType = await prisma.connectorType.findUnique({
+        where: { key: connectorKey },
+        select: { id: true },
       });
+      if (connectorType) {
+        // updateMany (not update-by-id): the tenant guard (SR-2 default-deny) requires the
+        // where to scope every matched row to the active workspace, which a bare unique-id
+        // where cannot. count===0 means no brain Connection exists yet -> create one.
+        const flipped = await prisma.connection.updateMany({
+          where: {
+            workspaceId: auth.workspaceId,
+            connectorTypeId: connectorType.id,
+          },
+          data: { status: "READY" },
+        });
+        if (flipped.count === 0) {
+          await prisma.connection.create({
+            data: {
+              workspaceId: auth.workspaceId,
+              connectorTypeId: connectorType.id,
+              status: "READY",
+              config: {},
+            },
+          });
+        }
+      }
 
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.
