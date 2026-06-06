@@ -18,9 +18,11 @@ import { buildGranolaConnector } from "./granola/server.js";
 import { buildSlackConnector } from "./slack/server.js";
 import { buildNotionConnector } from "./notion/server.js";
 import { buildCalendlyConnector } from "./calendly/server.js";
+import { buildLinearConnector } from "./linear/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
+import type { LinearSynthesize } from "./linear-connector.js";
 
 // raw -> derived text synthesizer shared by the connector-platform connectors (Granola / Slack /
 // Notion). Assignable to each connector's `{ text } => string | Promise<string>` Synthesize type.
@@ -34,12 +36,47 @@ export type LiveConnectorSynthesizers = {
 };
 
 export type ResolvedLiveConnector = {
-  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion').
+  // The OAuth / registry connector id ('gmail' | 'google-calendar' | 'granola' | 'slack' | 'notion' | 'linear').
   connectorId: string;
   // The dotted read kind this provider's read() expects.
   readKind: ReadQuery["kind"];
   connector: Connector;
 };
+
+function linearSynthesisText(input: Parameters<LinearSynthesize>[0]): string {
+  const lines: string[] = [];
+  const add = (label: string, value: string | number | null | undefined): void => {
+    if (value === null || value === undefined || value === "") return;
+    lines.push(`${label}: ${String(value)}`);
+  };
+
+  add("Issue title (do not copy verbatim)", input.title);
+  add("Description (do not copy verbatim)", input.description ?? undefined);
+
+  const context = input.context;
+  if (context.priority !== null && context.priority !== undefined) {
+    const priority = context.priorityLabel
+      ? `${context.priority} (${context.priorityLabel})`
+      : String(context.priority);
+    add("Priority", priority);
+  }
+  add("Estimate", context.estimate);
+  add("Workflow state type", context.stateType);
+  add("Project id", context.projectId);
+  add("Project state", context.projectState);
+  add("Cycle id", context.cycleId);
+  add("Cycle number", context.cycleNumber);
+  add("Team id", context.teamId);
+  if (context.labelNames?.length) {
+    add("Labels (do not copy verbatim)", context.labelNames.join(", "));
+  }
+
+  input.comments.forEach((comment, index) => {
+    add(`Comment ${index + 1} (do not copy verbatim)`, comment);
+  });
+
+  return lines.join("\n");
+}
 
 export async function resolveLiveConnector(args: {
   workspaceId: string;
@@ -102,6 +139,21 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "calendly", readKind: "calendar.event", connector: built.data.calendly });
+    }
+    case "LINEAR": {
+      const built = await buildLinearConnector({
+        ...base,
+        ...(synth.textSynthesize
+          ? {
+              synthesize: async (input) =>
+                synth.textSynthesize!({
+                  text: linearSynthesisText(input),
+                }),
+            }
+          : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "linear", readKind: "issue.item", connector: built.data.linear });
     }
     default:
       return err({

@@ -37,6 +37,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   SLACK: "slack",
   NOTION: "notion",
   CALENDLY: "calendly",
+  LINEAR: "linear",
 };
 
 const RETURN_TO_PATH = "/connections";

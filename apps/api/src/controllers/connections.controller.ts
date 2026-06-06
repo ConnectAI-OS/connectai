@@ -70,6 +70,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         SLACK: "slack",
         NOTION: "notion",
         CALENDLY: "calendly",
+        LINEAR: "linear",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];

@@ -262,6 +262,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "notion";
     case "CALENDLY":
       return "calendly";
+    case "LINEAR":
+      return "linear";
     case "GMAIL":
     default:
       return "gmail";
@@ -285,6 +287,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "notion";
     case "CALENDLY":
       return "calendly";
+    case "LINEAR":
+      return "linear";
     case "GMAIL":
     default:
       return "gmail";

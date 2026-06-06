@@ -127,6 +127,9 @@ export async function disconnectProvider(
   // refresh token, which lives in the vault). Read transiently, never log it.
   // Non-Google providers can also carry refreshToken fields; do not send those to
   // Google's revoke endpoint.
+  // Best-effort revoke at Google BEFORE dropping the vault secret for Google providers only (we need
+  // the refresh token, which lives in the vault). Non-Google OAuth providers are disconnected by
+  // dropping vault custody; provider-specific revoke endpoints can be added later per provider.
   let tokenRevoked = false;
   if (provider === "GMAIL" || provider === "GOOGLE_CALENDAR") {
     for (const credId of credentialIds) {

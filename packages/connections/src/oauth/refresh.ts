@@ -9,10 +9,8 @@ import { ok, err, type AppResult } from "@connectai/result";
 import {
   getOAuthConfig,
   getOAuthEnv,
-  type OAuthProvider,
+  type GoogleOAuthProvider,
 } from "./platforms.js";
-
-type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 const GoogleRefreshResponseSchema = z
   .object({
@@ -78,10 +76,9 @@ export async function refreshGoogleAccessToken({
   }
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
     return err({
       code: "OAUTH_REFRESH_FAILED",
-      message: `Google token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      message: `Google token endpoint returned ${response.status}.`,
       statusHint: 502,
     });
   }

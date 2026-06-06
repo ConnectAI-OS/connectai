@@ -107,10 +107,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // Linear (connector-platform): read-only engineering issue items, OAuth API mechanism.
+  const linear = await prisma.connectorType.upsert({
+    where: { key: 'linear' },
+    update: { displayName: 'Linear', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'linear',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['issue_item'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'Linear',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key],
   })
 }
 

@@ -40,6 +40,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "slack", provider: "SLACK", label: "Slack", icon: "slack", mechanism: "oauth" },
   { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth" },
   { slug: "calendly", provider: "CALENDLY", label: "Calendly", icon: "clock", mechanism: "oauth" },
+  { slug: "linear", provider: "LINEAR", label: "Linear", icon: "file", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";

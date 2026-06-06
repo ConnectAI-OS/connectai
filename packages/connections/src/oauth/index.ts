@@ -9,7 +9,7 @@ export {
   isOAuthProvider,
   getOAuthEnv,
 } from "./platforms.js";
-export type { OAuthProvider, OAuthProviderConfig } from "./platforms.js";
+export type { OAuthProvider, GoogleOAuthProvider, OAuthProviderConfig } from "./platforms.js";
 
 export {
   OAUTH_STATE_COOKIE,
@@ -27,12 +27,14 @@ export {
   exchangeSlackCode,
   exchangeNotionCode,
   exchangeCalendlyCode,
+  exchangeLinearCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
   SlackTokenExchangeResult,
   NotionTokenExchangeResult,
   CalendlyTokenExchangeResult,
+  LinearTokenExchangeResult,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken } from "./refresh.js";
