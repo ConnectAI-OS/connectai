@@ -1,10 +1,13 @@
 // Zoom connector contract test: golden harness plus an offline fixture client. No network. The
 // fixture's raw transcript, speaker names, meeting topic, and host email are listed in
-// knownForbiddenStrings, proving synthesize-and-discard at the LakeRecord boundary.
+// knownForbiddenStrings; the harness exempts the governed rawChunks subtree, so this proves those
+// raw values appear ONLY on rawChunks and never leak into any NON-rawChunks field (GOVERNED-RAW,
+// database rules section 2). A dedicated suite below asserts the durable rawChunks substrate itself.
 
 import { ok } from "@connectai/result";
 import { describe, expect, it } from "vitest";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { ZoomConnector, type ZoomClient } from "../zoom-connector.js";
 import { createZoomTransport } from "../zoom/transport.js";
 
@@ -79,6 +82,57 @@ runConnectorContractTests({
       knownForbiddenStrings: [RAW_TRANSCRIPT],
     },
   ],
+});
+
+describe("ZoomConnector governed-raw rawChunks", () => {
+  it("emits the diarized transcript as durable rawChunks, contiguous and reconstructable", async () => {
+    const connector = new ZoomConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "meeting.transcript",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0];
+    expect(record).toBeDefined();
+    if (!record) return;
+
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+
+    // The diarized transcript turns and the meeting topic are recoverable from the durable substrate.
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_TRANSCRIPT);
+    expect(reconstructed).toContain(RAW_TOPIC);
+
+    // seq is contiguous from 0.
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // Negative: nothing raw (transcript / topic / host email / speaker handles) leaks outside rawChunks.
+    const nonRawJson = JSON.stringify(nonRaw);
+    expect(nonRawJson).not.toContain(RAW_TRANSCRIPT);
+    expect(nonRawJson).not.toContain(RAW_TOPIC);
+    expect(nonRawJson).not.toContain(RAW_HOST_EMAIL);
+    expect(nonRawJson).not.toContain(SPEAKER_A);
+    expect(nonRawJson).not.toContain(SPEAKER_B);
+
+    // The strong control: the privacy lint stays green on the real record with all raw values declared
+    // forbidden (it exempts the rawChunks subtree), proving raw is confined to the governed carrier.
+    expect(
+      lintLakeRecords([record], {
+        knownForbiddenStrings: [
+          RAW_TRANSCRIPT,
+          RAW_TOPIC,
+          RAW_HOST_EMAIL,
+          SPEAKER_A,
+          SPEAKER_B,
+        ],
+      }),
+    ).toHaveLength(0);
+  });
 });
 
 function jsonResponse(body: unknown, status = 200): Response {

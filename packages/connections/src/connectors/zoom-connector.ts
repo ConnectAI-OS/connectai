@@ -1,11 +1,14 @@
 // ZoomConnector: read-only meeting transcript source over Zoom's official REST API. The connector
-// lists cloud recording transcripts, downloads each VTT transcript transiently through the injected
-// client, synthesizes derived meeting intelligence, and discards the raw transcript text before
-// returning LakeRecords.
+// lists cloud recording transcripts, downloads each VTT transcript through the injected client,
+// synthesizes derived meeting intelligence, and emits the raw transcript text as the durable
+// rawChunks substrate (GOVERNED-RAW, database rules section 2, allowed durable: chunked raw provider
+// content), token-windowed via the shared windowRawText.
 //
-// PRIVACY: raw transcript text, meeting topics, speaker labels, host ids, names, emails, and file ids
-// are synthesize-and-discard only. The returned LakeRecord carries derived text, a breadcrumb with the
-// meeting transcript unit id, and one opaque participantsHash.
+// PRIVACY (GOVERNED-RAW): the diarized transcript text (the primary recall substrate) plus meeting
+// topic is carried verbatim ONLY on LakeRecord.rawChunks. Speaker labels, host ids, names, emails,
+// and file ids never enter any NON-rawChunks field: the derived line is synthesized, the breadcrumb
+// carries only { provider, externalId, permalink }, and participants collapse to one opaque
+// participantsHash.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -20,6 +23,7 @@ import type {
   ReadWindow,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const ZOOM_CONNECTOR_ID = "zoom";
 const ZOOM_PROVIDER = "ZOOM";
@@ -93,7 +97,13 @@ export class ZoomConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const transcript of listed.data.items) {
+      // GOVERNED-RAW: rawText (meeting topic + diarized transcript turns) feeds the synthesizer AND
+      // the durable rawChunks substrate below. It stays out of every NON-rawChunks field; the derived
+      // line is synthesized.
       const derived = await synthesize({ text: transcript.rawText });
+      // The transcript rawText is token-windowed onto rawChunks (database rules section 2, allowed
+      // durable: chunked raw provider content) via the shared windowRawText. Omitted when empty.
+      const rawChunks = windowRawText(transcript.rawText);
       const participantsHash = hashParticipants(transcript.participantHandles);
 
       records.push({
@@ -107,6 +117,7 @@ export class ZoomConnector implements Connector {
         },
         occurredAt: transcript.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
