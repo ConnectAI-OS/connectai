@@ -178,7 +178,19 @@ export async function rotateRefreshToken(
 ): Promise<RotatedRefresh | null> {
   const now = new Date(nowMs ?? Date.now());
   const row = await prisma.mcpRefreshToken.findUnique({ where: { tokenHash: hashToken(refreshToken) } });
-  if (!row || row.revokedAt || row.expiresAt <= now) return null;
+  if (!row) return null;
+  if (row.expiresAt <= now) return null;
+  if (row.revokedAt) {
+    // REUSE of an already-revoked token (M5 reuse-detection, OAuth security BCP):
+    // a rotated token is single-use, so presenting one again signals theft/replay.
+    // Revoke the WHOLE family (every non-revoked token for this workspace+user+
+    // client) so a stolen token cannot keep the chain alive.
+    await prisma.mcpRefreshToken.updateMany({
+      where: { workspaceId: row.workspaceId, userId: row.userId, clientId: row.clientId, revokedAt: null },
+      data: { revokedAt: now },
+    });
+    return null;
+  }
   const revoked = await prisma.mcpRefreshToken.updateMany({
     where: { tokenHash: hashToken(refreshToken), revokedAt: null },
     data: { revokedAt: now },

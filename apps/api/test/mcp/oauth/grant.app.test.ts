@@ -52,6 +52,8 @@ function makeFakePrisma() {
         return data;
       },
       findUnique: async ({ where }: { where: { clientId: string } }) => clients.get(where.clientId) ?? null,
+      findMany: async ({ where }: { where: { clientId: { in: string[] } } }) =>
+        where.clientId.in.map((id) => clients.get(id)).filter(Boolean),
     },
     mcpAuthCode: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -70,12 +72,24 @@ function makeFakePrisma() {
       upsert: async ({ where, update, create }: { where: { workspaceId_userId_clientId: Record<string, unknown> }; update: Record<string, unknown>; create: Record<string, unknown> }) => {
         const key = consentKey(where.workspaceId_userId_clientId);
         const existing = consents.get(key);
-        const row = existing ? { ...existing, ...update } : { revokedAt: null, ...create };
+        const row = existing ? { ...existing, ...update } : { revokedAt: null, createdAt: new Date(), ...create };
         consents.set(key, row);
         return row;
       },
       findUnique: async ({ where }: { where: { workspaceId_userId_clientId: Record<string, unknown> } }) =>
         consents.get(consentKey(where.workspaceId_userId_clientId)) ?? null,
+      findMany: async ({ where }: { where: Record<string, unknown> }) =>
+        [...consents.values()].filter((c) => c["workspaceId"] === where["workspaceId"]),
+      updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+        let count = 0;
+        for (const c of consents.values()) {
+          if (c["workspaceId"] === where["workspaceId"] && c["userId"] === where["userId"] && c["clientId"] === where["clientId"] && c["revokedAt"] === null) {
+            Object.assign(c, data);
+            count++;
+          }
+        }
+        return { count };
+      },
     },
     mcpRefreshToken: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -235,6 +249,30 @@ describe("M2 full OAuth grant (real HTTP, in-memory prisma)", () => {
     expect((await res.json()).error).toBe("invalid_grant");
   });
 
+  it("initializes under BOTH MCP protocol revisions (2025-06-18 + 2025-11-25)", async () => {
+    for (const version of ["2025-06-18", "2025-11-25"]) {
+      const res = await fetch(`${base}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${accessToken}`,
+          "mcp-protocol-version": version,
+        },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 99,
+          method: "initialize",
+          params: { protocolVersion: version, capabilities: {}, clientInfo: { name: "v", version: "0" } },
+        }),
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.result.protocolVersion).toBeTruthy();
+      expect(body.result.serverInfo.name).toBe("connectai-bank");
+    }
+  });
+
   it("the minted JWT authorizes at /mcp (tools/list)", async () => {
     const res = await fetch(`${base}/mcp`, {
       method: "POST",
@@ -283,15 +321,28 @@ describe("M2 full OAuth grant (real HTTP, in-memory prisma)", () => {
     refreshToken = body.refresh_token;
   });
 
-  it("revoking consent blocks the next refresh (the revoke promise is backed)", async () => {
-    // Flip the consent row to revoked (the M5 surface will do this via an endpoint).
-    for (const [, row] of fake.consents) row["revokedAt"] = new Date();
-    const res = await fetch(`${base}/mcp/oauth/token`, {
+  it("M5: GET /connected-agents lists the client, POST .../revoke revokes it + blocks the next refresh", async () => {
+    // The owner lists their connected agents (Firebase session via __session cookie).
+    const list = await fetch(`${base}/connected-agents`, { headers: { cookie: sessionCookie } });
+    expect(list.status).toBe(200);
+    const agents = (await list.json()).data.agents as Array<Record<string, unknown>>;
+    expect(agents.some((a) => a["clientId"] === clientId && a["clientName"] === "Test Client")).toBe(true);
+
+    // Revoke it (mutating -> Bearer required by the CSRF gate).
+    const revoke = await fetch(`${base}/connected-agents/${clientId}/revoke`, {
+      method: "POST",
+      headers: { authorization: `Bearer token:${SUBJECT}` },
+    });
+    expect(revoke.status).toBe(200);
+    expect((await revoke.json()).data.revoked).toBe(true);
+
+    // The M4 consent gate now blocks this client's refresh.
+    const refresh = await fetch(`${base}/mcp/oauth/token`, {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refreshToken }).toString(),
     });
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toBe("invalid_grant");
+    expect(refresh.status).toBe(400);
+    expect((await refresh.json()).error).toBe("invalid_grant");
   });
 });
