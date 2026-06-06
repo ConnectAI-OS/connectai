@@ -11,7 +11,7 @@
 
 import { randomUUID } from "node:crypto";
 import { redactToolInputForPersistence, REDACTION_UNAVAILABLE } from "@connectai/tool-bus";
-import type { PrismaClient } from "@connectai/database";
+import { type Prisma, type PrismaClient } from "@connectai/database";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AppLogger } from "../../application/context.js";
 import type { McpPrincipal } from "./dev-principal.js";
@@ -77,8 +77,8 @@ export async function writeMcpAccessLog(prisma: PrismaClient, entry: McpAccessLo
       sub: entry.sub,
       clientId: entry.clientId,
       tool: entry.tool,
-      argsRedacted: entry.argsRedacted as never,
-      returnedIds: entry.returnedIds as never,
+      argsRedacted: entry.argsRedacted as Prisma.InputJsonValue,
+      returnedIds: entry.returnedIds as Prisma.InputJsonValue,
       rawEgress: entry.rawEgress,
       correlationId: entry.correlationId,
       outcome: entry.outcome,

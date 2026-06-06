@@ -41,6 +41,8 @@ export interface RegisterToolsOptions {
   router?: AskRouter;
   prismaGetter?: PrismaGetter;
   logger?: AppLogger;
+  /** M4: effective raw-egress (gates the raw bodies `ask` would otherwise quote). */
+  rawEgress?: boolean;
   /** M4: when present, every tool call writes one McpAccessLog row. */
   audit?: AuditWriter;
 }
@@ -77,10 +79,11 @@ export function makeAskHandler(
   principal: McpPrincipal,
   router: AskRouter = routeAndAnswer,
   logger?: AppLogger,
+  rawEgress = true,
 ) {
   return async function handler(args: { question: string }): Promise<CallToolResult> {
     try {
-      return toAskResult(await router(makeCtx(principal, logger), args.question));
+      return toAskResult(await router(makeCtx(principal, logger), args.question), rawEgress);
     } catch (err) {
       logger?.error({ err }, "mcp ask threw");
       return unavailableResult();
@@ -184,6 +187,6 @@ export function registerExtraTools(
       inputSchema: { question: z.string().min(1).describe("A natural-language question about the company.") },
       annotations: { title: "Ask the company brain", ...READ_ONLY },
     },
-    audited("ask", null, makeAskHandler(principal, opts.router, opts.logger)),
+    audited("ask", null, makeAskHandler(principal, opts.router, opts.logger, opts.rawEgress ?? true)),
   );
 }

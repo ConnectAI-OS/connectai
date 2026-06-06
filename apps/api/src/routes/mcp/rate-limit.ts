@@ -18,7 +18,11 @@ export function isMcpRateLimitedPath(path: string): boolean {
 }
 
 export function registerMcpRateLimit(app: FastifyInstance): void {
-  const max = Number(process.env["MCP_RATE_LIMIT_MAX"] ?? DEFAULT_MAX);
+  // Guard against a misconfigured env (e.g. "" -> 0 would deny the whole MCP
+  // surface, a non-numeric value -> NaN): fall back to the default unless the
+  // parsed value is a positive finite integer.
+  const parsed = Number(process.env["MCP_RATE_LIMIT_MAX"]);
+  const max = Number.isInteger(parsed) && parsed > 0 ? parsed : DEFAULT_MAX;
   // app.register is deferred until ready(); buildServer stays synchronous.
   void app.register(rateLimit, {
     global: true,

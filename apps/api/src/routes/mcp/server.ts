@@ -71,6 +71,7 @@ export function buildMcpServer(
     ...(opts.router ? { router: opts.router } : {}),
     ...(opts.prismaGetter ? { prismaGetter: opts.prismaGetter } : {}),
     ...(opts.logger ? { logger: opts.logger } : {}),
+    rawEgress,
     ...(opts.audit ? { audit: opts.audit } : {}),
   });
 

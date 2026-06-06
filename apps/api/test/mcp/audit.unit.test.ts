@@ -47,7 +47,17 @@ describe("redactMcpArgs", () => {
   });
   it("uses the tool-bus redactor for a bus tool (the free-text query does not land raw)", () => {
     const out = redactMcpArgs("semantic_search", { query: "cramps in my forearm", topK: 5 }) as Record<string, unknown>;
-    expect(JSON.stringify(out)).not.toContain("cramps in my forearm");
+    const blob = JSON.stringify(out);
+    expect(blob).not.toContain("cramps in my forearm");
+    // Positive: the redactor actually ran (the sentinel is present), not just absent text.
+    expect(blob).toContain("[REDACTED:search-query]");
+  });
+
+  it("FAILS CLOSED for a bus tool with NO persistence redactor (get_entity name never lands raw)", () => {
+    // get_entity / query_facts / whats_changed declare no persistence.input redactor
+    // -> REDACTION_UNAVAILABLE -> {redacted:true}, so a person name is not stored.
+    expect(redactMcpArgs("get_entity", { name: "Jane Doe" })).toEqual({ redacted: true });
+    expect(redactMcpArgs("query_facts", { valueEquals: "secret-value" })).toEqual({ redacted: true });
   });
 });
 
