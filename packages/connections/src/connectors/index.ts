@@ -91,7 +91,9 @@ export type {
   TextSynthesize,
 } from "./resolve-live-connector.js";
 
-export { hashParticipants } from "./privacy.js";
+export { hashParticipants, hashParticipant, matchesIdentity } from "./privacy.js";
+export { buildParticipantRefs } from "./connector-helpers.js";
+export type { ParticipantSourceMessage } from "./connector-helpers.js";
 
 export {
   buildServerConnectors,

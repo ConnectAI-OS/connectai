@@ -3,12 +3,15 @@
 // without network. read() = events.list over a time window; act() = events.insert; healthCheck() =
 // token-refresh probe.
 //
-// PRIVACY (database rules section 2): a calendar event's raw description / notes body and its
-// attendee display names + email addresses are FORBIDDEN durable. read() synthesizes a derived
-// summary (never the raw description), drops attendee PII into the one-way participantsHash, and
-// returns only { provider: 'GOOGLE_CALENDAR', externalId: eventId, permalink: htmlLink }. The event
-// summary (title) is also treated as raw provider text and is NOT echoed verbatim into the durable
-// record; only the non-verbatim derived line survives.
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() synthesizes a derived summary from the raw
+// event title + description, and (as of S5) ALSO emits that raw title + description on the dedicated
+// `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed durable:
+// chunked raw provider content), token-windowed via the shared windowRawText with NO email stripping.
+// Raw is allowed THERE and nowhere else: the derived line stays non-verbatim, attendee display names +
+// email addresses drop into the one-way participantsHash (with the display-label carve-out on the
+// per-person edges), and the breadcrumb is { provider: 'GOOGLE_CALENDAR', externalId: eventId,
+// permalink: htmlLink }. The raw title / description / attendee PII never appear in any NON-rawChunks
+// field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -22,9 +25,12 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
+  buildCalendarParticipantRefs,
+  type CalendarParticipantSource,
 } from "./connector-helpers.js";
 import type { CalendarTransport } from "./calendar/transport.js";
 
@@ -87,6 +93,14 @@ export type CalendarConnectorDeps = {
   refreshProbe?: () => Promise<AppResult<string>>;
   grantedScopes?: string | readonly string[];
   synthesize?: CalendarSynthesize;
+  // Optional owner-identity resolver for the activity-graph per-person edges (mirrors
+  // GmailConnector). When present, read() marks the organizer/attendee whose raw identifier matches
+  // as isOwnerSide. The returned identity is a raw address consumed only by matchesIdentity inside
+  // read() (transient PII), never placed on a LakeRecord (database rules section 2).
+  resolveOwnerIdentity?: (args: {
+    workspaceId: string;
+    providerAccountId: string;
+  }) => Promise<string | undefined>;
 };
 
 function notIntegrated(operation: string): AppResult<never> {
@@ -112,9 +126,12 @@ function eventTimestamp(value: unknown): string | null {
   return null;
 }
 
-// Extract attendee identifiers (emails / display names) transiently so they feed the one-way
-// participantsHash and are then discarded. They are NEVER returned on the LakeRecord.
-function attendeeIdentifiers(value: unknown): string[] {
+// Fan-out extractor: flatten every attendee's email AND displayName into a single identifier list,
+// transiently, so they feed the one-way participantsHash and are then discarded. This is the
+// hash-set form (one attendee can contribute TWO identifiers); contrast attendeePersonSources,
+// which yields exactly one identifier per attendee object for the per-person activity-graph edges.
+// These values are NEVER returned on the LakeRecord (database rules section 2).
+function attendeeHashIdentifiers(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((attendee) => {
     if (!attendee || typeof attendee !== "object") return [];
@@ -125,6 +142,32 @@ function attendeeIdentifiers(value: unknown): string[] {
       ids.push(record["displayName"]);
     return ids;
   });
+}
+
+// Extract ONE person SOURCE per object, transiently. This is the per-PERSON form (unlike
+// attendeeHashIdentifiers, which flattens email AND displayName into the hash set): it feeds the
+// activity-graph edges where one attendee/organizer must become exactly one ParticipantRef. Unlike
+// the old email-only collapse, it carries BOTH the email (the stable handle input) AND the
+// displayName (the per-person display LABEL, the carve-out: database rules section 2), so the label
+// is no longer dropped before buildCalendarParticipantRefs. When only a displayName is present it is
+// both the identifier and the label. The raw values are consumed transiently inside the builder
+// (hashParticipant / matchesIdentity / extractParticipantLabel) and only the opaque handle + derived
+// label survive onto the LakeRecord (database rules section 2).
+function personSource(value: unknown): CalendarParticipantSource {
+  if (!value || typeof value !== "object") return null;
+  const record = value as Record<string, unknown>;
+  const email = typeof record["email"] === "string" ? record["email"] : undefined;
+  const displayName =
+    typeof record["displayName"] === "string" ? record["displayName"] : undefined;
+  if (email) return { identifier: email, label: displayName };
+  if (displayName) return { identifier: displayName, label: displayName };
+  return null;
+}
+
+// One person SOURCE per attendee OBJECT, for the per-person edges (email handle + displayName label).
+function attendeePersonSources(value: unknown): CalendarParticipantSource[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((attendee) => personSource(attendee));
 }
 
 export class CalendarConnector implements Connector {
@@ -206,6 +249,17 @@ export class CalendarConnector implements Connector {
     const synthesize = this.deps.synthesize ?? defaultSynthesize;
     const records: LakeRecord[] = [];
 
+    // Resolve the owner identity ONCE (it is account-scoped, not per-event). When present, it marks
+    // the organizer/attendee whose raw identifier matches as isOwnerSide. The returned address is
+    // transient PII consumed only by matchesIdentity inside buildCalendarParticipantRefs below; it is
+    // never placed on a LakeRecord (database rules section 2).
+    const ownerIdentity = this.deps.resolveOwnerIdentity
+      ? await this.deps.resolveOwnerIdentity({
+          workspaceId: query.workspaceId,
+          providerAccountId: query.providerAccountId,
+        })
+      : undefined;
+
     for (const item of items) {
       if (!item || typeof item !== "object") continue;
       const event = item as Record<string, unknown>;
@@ -220,11 +274,18 @@ export class CalendarConnector implements Connector {
       const start = eventTimestamp(event["start"]);
       const end = eventTimestamp(event["end"]);
       if (!start) continue;
-      // RAW provider fields: title + description are consumed only by the synthesizer here, then
-      // discarded. They never reach the LakeRecord.
+      // RAW provider fields: title + description feed the synthesizer AND, under governed-raw, the
+      // durable rawChunks substrate below. They never reach any NON-rawChunks field.
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
-      const rawAttendees = attendeeIdentifiers(event["attendees"]);
+      const rawAttendees = attendeeHashIdentifiers(event["attendees"]);
+      // RAW + TRANSIENT: the per-person organizer / attendee SOURCES feed the activity-graph edges
+      // below (hashParticipant / matchesIdentity / extractParticipantLabel) and are then discarded.
+      // The raw email + displayName never reach the LakeRecord as such; only the opaque handle plus
+      // the derived display label survive (the carve-out: database rules section 2). One source per
+      // object so each person becomes exactly one ParticipantRef.
+      const rawOrganizer = personSource(event["organizer"]);
+      const rawAttendeePeople = attendeePersonSources(event["attendees"]);
       // attendeeCount is the number of ATTENDEES (objects), NOT identifiers. Each
       // attendee can contribute two identifiers (email + displayName) to rawAttendees,
       // which feed the one-way participantsHash. Counting identifiers here would both
@@ -243,7 +304,30 @@ export class CalendarConnector implements Connector {
         end,
         attendeeCount,
       });
+
+      // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). Join the
+      // raw event title + description (the SAME raw fields that fed the synthesizer) into one raw text
+      // and token-window it onto rawChunks via the shared windowRawText. Title and body are the recall
+      // surface an owner queries ("the offsite agenda", "the wire instructions"); both belong in the raw
+      // substrate. NO email stripping (raw is the durable substrate). The raw stays out of every other
+      // field; omit rawChunks entirely when the event carries neither title nor description.
+      const rawEventText = [rawTitle, rawDescription]
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0)
+        .join("\n\n");
+      const rawChunks = windowRawText(rawEventText);
+
       const participantsHash = hashParticipants(rawAttendees);
+
+      // Per-person activity-graph edges: organizer -> ORIGINATOR, each attendee -> PARTICIPANT. The
+      // raw organizer / attendee identifiers feed hashParticipant / matchesIdentity inside the helper
+      // and go out of scope here; only opaque handles + role + isOwnerSide reach the LakeRecord
+      // (database rules section 2). Attached ONLY when non-empty (mirrors participantsHash).
+      const participants = buildCalendarParticipantRefs(
+        rawOrganizer,
+        rawAttendeePeople,
+        ownerIdentity,
+      );
       const permalink = stringField(event, "htmlLink") || undefined;
 
       records.push({
@@ -257,6 +341,8 @@ export class CalendarConnector implements Connector {
         },
         occurredAt: start ? new Date(start) : null,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(participants.length > 0 ? { participants } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

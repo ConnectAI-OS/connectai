@@ -37,3 +37,8 @@ firebase-debug.log
 # UI redesign verification artifacts (regenerated)
 apps/web/e2e/.screens/
 scripts/dev/.redesign-diffs/
+
+# Dev stack + ingest logs (local, regenerated)
+.devstack.log
+.firebase-emulator.log
+.ingest*.log

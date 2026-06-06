@@ -8,13 +8,24 @@
 //   - a request with no auth on a core route passes the gate (the auth hook owns
 //     the 401; the gate has no tenant to evaluate).
 
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { PrismaClient } from "@connectai/database";
 import { createEntitlementHook } from "../../src/middleware/entitlement.js";
 
 // This suite asserts the gate BLOCKS unentitled workspaces, which only happens
 // when billing is ON. With the kill-switch off (default), the gate opens for all.
-process.env["BILLING_ENABLED"] = "true";
+// process.env is PROCESS-WIDE and shared across files in a serial (single-process)
+// vitest run, so set BILLING_ENABLED only for THIS suite and RESTORE the prior value
+// after, or it leaks into later files (e.g. the tenancy suite, which expects the gate
+// OPEN) and flips them to 403 depending on file-execution order.
+const PRIOR_BILLING_ENABLED = process.env["BILLING_ENABLED"];
+beforeAll(() => {
+  process.env["BILLING_ENABLED"] = "true";
+});
+afterAll(() => {
+  if (PRIOR_BILLING_ENABLED === undefined) delete process.env["BILLING_ENABLED"];
+  else process.env["BILLING_ENABLED"] = PRIOR_BILLING_ENABLED;
+});
 
 function prismaWith(status: string | null): PrismaClient {
   return {

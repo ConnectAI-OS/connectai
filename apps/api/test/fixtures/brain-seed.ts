@@ -1,8 +1,15 @@
-// The deterministic brain seed fixture (M2 acceptance).
+// The deterministic brain seed fixture (M2 acceptance; S3 governed-raw migration).
 //
-// Seeds two workspaces (ws-acme, ws-globex) with DISJOINT, known, DERIVED-text-
-// only rows (no forbidden fields), each carrying a breadcrumb, so the acceptance
-// asserts against a fixed target without depending on a live M1 ingest:
+// GOVERNED-RAW (S3, 2026-06-05): retrieval is RAW-ONLY. Every retrievable chunk
+// is seeded with `rawText` populated AND an `embeddingSource='raw'` embedding, so
+// hybridSearch (which now queries Chunk.rawText + embeddingSource='raw') returns
+// it. The fixture chunk strings here are short, governed raw-shaped bodies (no
+// forbidden names/addresses), held durably as the retrieval substrate. derivedText
+// is still set (the schema requires it, NOT NULL) but is NOT a retrieval source.
+//
+// Seeds two workspaces (ws-acme, ws-globex) with DISJOINT, known rows (no
+// forbidden fields), each carrying a breadcrumb, so the acceptance asserts against
+// a fixed target without depending on a live M1 ingest:
 //
 //  - A Chunk+Embedding in ws-acme whose derivedText is about "the customer is
 //    unhappy with shipping delays" but shares NO keyword with the test query
@@ -94,12 +101,22 @@ export function embedQueryForSeed(query: string): number[] {
 
 async function insertSeedEmbedding(
   client: PrismaClient,
-  args: { id: string; workspaceId: string; chunkId: string; vector: number[] },
+  args: {
+    id: string;
+    workspaceId: string;
+    chunkId: string;
+    vector: number[];
+    // S3 governed-raw: the substrate discriminator. Retrievable chunks are 'raw'
+    // (hybridSearch filters WHERE embeddingSource='raw'); a 'derived' embedding is
+    // NOT a retrieval source and must NOT be returned by either leg.
+    embeddingSource?: "raw" | "derived";
+  },
 ): Promise<void> {
   const literal = `[${args.vector.join(",")}]`;
+  const source = args.embeddingSource ?? "raw";
   await client.$executeRaw`
-    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
-    VALUES (${args.id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${EMBED_MODEL}, now())
+    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "embeddingSource", "createdAt")
+    VALUES (${args.id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${EMBED_MODEL}, ${source}, now())
   `;
 }
 
@@ -181,11 +198,15 @@ async function seedEpisode(
   return ep.id;
 }
 
+// S3 governed-raw: seed a RETRIEVABLE chunk. `text` is held as the durable
+// `rawText` (the retrieval substrate) and the embedding is tagged
+// embeddingSource='raw', so hybridSearch's raw-only legs return it. derivedText is
+// also set (schema NOT NULL) but is no longer a retrieval source.
 async function seedChunkWithEmbedding(
   client: PrismaClient,
   ws: SeededWorkspace,
   episodeId: string,
-  derivedText: string,
+  text: string,
   theme: SeedTheme,
   jitter: number,
   externalId: string,
@@ -194,9 +215,10 @@ async function seedChunkWithEmbedding(
     data: {
       workspaceId: ws.workspaceId,
       episodeId,
-      derivedText,
+      rawText: text,
+      derivedText: text,
       breadcrumb: breadcrumb("GMAIL", externalId),
-      tokenCount: derivedText.split(/\s+/).length,
+      tokenCount: text.split(/\s+/).length,
     },
   });
   await insertSeedEmbedding(client, {
@@ -204,6 +226,7 @@ async function seedChunkWithEmbedding(
     workspaceId: ws.workspaceId,
     chunkId: chunk.id,
     vector: themeVector(theme, jitter),
+    embeddingSource: "raw",
   });
   return chunk.id;
 }

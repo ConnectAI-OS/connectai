@@ -31,6 +31,7 @@ import {
   buildSyncStateRepo,
   liveDispatch,
   liveEmbed,
+  liveEmbedRawIfEnabled,
   buildLiveSyncEffects,
 } from "../../apps/loop-svc/src/sync/live.js";
 import type { SyncPhase } from "../../apps/loop-svc/src/sync/phases.js";
@@ -152,14 +153,18 @@ async function main(): Promise<void> {
     process.exit(1);
   }
 
+  // GOVERNED-RAW: include the raw embedder so ingest writes durable Chunk.rawText (default-on flag).
+  const embedRaw = liveEmbedRawIfEnabled();
   const effects: SyncConnectionEffects = {
     read: built.data.read,
     dispatch: liveDispatch,
     embed: liveEmbed,
+    ...(embedRaw ? { embedRaw } : {}),
     sinks: built.data.sinks,
     repo: buildSyncStateRepo(prisma),
     onWarn: (m) => console.warn(`[ingest-gmail] WARN ${m}`),
   };
+  console.log(`[ingest-gmail] governed-raw embedder ${embedRaw ? "ENABLED" : "disabled"}`);
 
   const started = Date.now();
   const result = await syncConnectionCore(

@@ -24,8 +24,25 @@ CREATE EXTENSION IF NOT EXISTS "vector";
 DROP INDEX IF EXISTS "embedding_vector_hnsw";
 CREATE INDEX "embedding_vector_hnsw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops);
 
+-- S3 governed-raw: PARTIAL HNSW index over RAW vectors only. The dense recall leg
+-- filters `WHERE "embeddingSource" = 'raw'`; on the full index that is a post-filter
+-- over a graph containing derived vectors too (an over-scan, since recall walks raw
+-- only). This partial index contains ONLY raw vectors, so the raw-only ANN query
+-- traverses a graph with no derived nodes. The full index above is kept (harmless;
+-- a future derived-vector ANN path would use it). Idempotent + re-runnable.
+DROP INDEX IF EXISTS "embedding_vector_hnsw_raw";
+CREATE INDEX "embedding_vector_hnsw_raw" ON "Embedding" USING hnsw ("vector" vector_cosine_ops)
+  WHERE "embeddingSource" = 'raw';
+
 -- Keyword / BM25-style full-text GIN index over derived chunk text (hybrid retrieval, ADR-6).
 CREATE INDEX IF NOT EXISTS "chunk_derivedtext_fts" ON "Chunk" USING gin (to_tsvector('english', "derivedText"));
+
+-- Governed-raw lexical recall (database rules section 2, full-text search over raw):
+-- GIN FTS index over Chunk.rawText for exact-token recall (invoice numbers, SKUs,
+-- error codes, names). coalesce keeps it total over the nullable rawText (S1 leaves it
+-- null; S2 populates). The FTS expression here is the byte-exact one the recall layer's
+-- lexical leg must match, or the planner silently seq-scans (S1 plan, section 5).
+CREATE INDEX IF NOT EXISTS "Chunk_rawText_fts_idx" ON "Chunk" USING GIN (to_tsvector('english', coalesce("rawText", '')));
 
 -- Bi-temporal invariant (M1, ADR-3 / TR-3): at most ONE OPEN valid-time interval per
 -- (workspaceId, factKey). validTo IS NULL marks the open (currently-valid) row; the partial

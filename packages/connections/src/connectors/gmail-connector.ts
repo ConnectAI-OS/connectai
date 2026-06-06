@@ -5,13 +5,22 @@
 // the four Connector methods; markRead / ensureWatch / webhook coupling and the Stafr
 // lead/contact/Instagram couplings are dropped.
 //
-// PRIVACY (database rules section 2, the load-bearing change): read() runs search + thread-fetch,
-// extracts each message body via the lifted extractBodyFromPayload mechanics, synthesizes derived
-// text from those bodies, and then DISCARDS the raw bodies. The returned LakeRecord carries ONLY
-// the synthesized text + a { provider: 'GMAIL', externalId: threadId } breadcrumb + an opaque
-// participantsHash. Raw bodies, subjects, snippets, sender/attendee display names and email
-// addresses, and per-message provider ids never appear in the returned record. Stafr's transient*
-// fields are dropped entirely.
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() runs search + thread-fetch, extracts each
+// message body via the lifted extractBodyFromPayload mechanics, and synthesizes derived text from
+// those bodies. Under governed-raw (founder decision 2026-06-05) it ALSO emits the raw thread text on
+// the dedicated `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed
+// durable: chunked raw provider content), token-windowed with NO email stripping (raw belongs there).
+// Everything else stays derived/handle-only: the returned LakeRecord's `derived` is synthesized text,
+// the breadcrumb is { provider: 'GMAIL', externalId: threadId }, participantsHash is opaque, and
+// participant labels follow the section-2 carve-out. Raw bodies, subjects, snippets, sender/attendee
+// display names and email addresses, and per-message provider ids never appear in any NON-rawChunks
+// field. Stafr's transient* fields are dropped entirely.
+//
+// GOVERNED-RAW NOTE: as of S5 ALL API connectors emit rawChunks (Gmail, Calendar, Slack, Notion,
+// Granola), each windowing the raw it already holds via the shared windowRawText (raw-window.ts), so
+// every source is queryable under S3's raw-only retrieval. Gmail is no longer the sole raw-emitting
+// seam. Encryption-at-rest of the durable raw zone is a PROD-DEPLOY precondition for the first
+// production durable-raw write (DEFERRED to the encryption track).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -49,9 +58,11 @@ import {
   type GmailReplyRepository,
 } from "../gmail/send.js";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
+  buildParticipantRefs,
 } from "./connector-helpers.js";
 
 const GMAIL_CONNECTOR_ID = "gmail";
@@ -85,6 +96,10 @@ const defaultSynthesize: GmailSynthesize = ({ messages }) => {
   return `Email thread with ${messages.length} message(s) (${inbound} inbound, ${outbound} outbound).`;
 };
 
+// GOVERNED-RAW raw windowing now lives in the shared raw-window.ts (windowRawText), imported above so
+// every connector uses ONE windower (no cross-connector import). Behavior is identical: ~512-token
+// chunks (~2048 chars), ~200-char overlap, NO email stripping (raw is the durable substrate).
+
 // Provider participant inputs that feed the opaque participantsHash. Resolving them is the host's
 // job (it has the live thread / repository); the connector hashes-and-discards them and never
 // returns them.
@@ -109,6 +124,14 @@ export type GmailConnectorDeps = {
   grantedScopes?: string | readonly string[];
   synthesize?: GmailSynthesize;
   resolveParticipants?: GmailParticipantsResolver;
+  // Optional owner-identity resolver for the activity-graph per-person edges. When present, read()
+  // marks the participant whose raw identifier matches as isOwnerSide. The returned identity is a raw
+  // address consumed only by matchesIdentity inside read() (transient PII), never placed on a
+  // LakeRecord (database rules section 2).
+  resolveOwnerIdentity?: (args: {
+    workspaceId: string;
+    providerAccountId: string;
+  }) => Promise<string | undefined>;
   // Optional DEFAULT page cap on how many in-window threads read() fetches + synthesizes, used only
   // when a ReadQuery supplies no window.limit. The M3 orchestrator passes the page size via
   // query.window.limit (a backfill page bound); this dep is the fallback for an unbounded call (e.g.
@@ -292,6 +315,20 @@ export class GmailConnector implements Connector {
         messages: synthesisInput,
       });
 
+      // GOVERNED-RAW: reconstruct the raw thread text from the SAME transient bodies that fed the
+      // synthesizer and token-window it onto rawChunks (database rules section 2, allowed durable:
+      // chunked raw provider content). No stripEmails on this path: raw is the durable retrieval
+      // substrate, so exact addresses / invoice numbers / SKUs stay intact for lexical recall. The
+      // raw bodies still go out of scope at the end of this iteration for every OTHER field; only
+      // rawChunks carries them forward. The subject is intentionally NOT inlined here (it is not part
+      // of the message body substrate; the body is the recall surface), keeping the raw payload the
+      // message bodies the owner actually wrote/received.
+      const rawThreadText = synthesisInput
+        .map((m) => m.body.trim())
+        .filter((b) => b.length > 0)
+        .join("\n\n");
+      const rawChunks = windowRawText(rawThreadText);
+
       // The participants hash is built from raw labels the host resolves transiently, then dropped.
       // The Stafr transientParticipantLabels on the summary are deliberately NOT used as durable
       // output; they only feed the one-way hash here.
@@ -304,10 +341,22 @@ export class GmailConnector implements Connector {
         : (summary.transientParticipantLabels ?? []);
       const participantsHash = hashParticipants(rawParticipants);
 
+      // Per-person activity-graph edges (Task 3): role-tagged opaque handles derived from each
+      // message's transient From / To / Cc headers. The raw headers feed hashParticipant /
+      // matchesIdentity inside buildParticipantRefs and go out of scope here; only opaque handles +
+      // role + isOwnerSide (+ optional cc tag) reach the LakeRecord (database rules section 2).
+      const ownerIdentity = this.deps.resolveOwnerIdentity
+        ? await this.deps.resolveOwnerIdentity({
+            workspaceId: query.workspaceId,
+            providerAccountId: query.providerAccountId,
+          })
+        : undefined;
+      const participants = buildParticipantRefs(thread.data.messages, ownerIdentity);
+
       // DERIVED thread metadata (M4): the direction of the MOST-RECENT message + the message count.
       // Computed from the SAME transient per-message { direction, sentAt } that fed the synthesizer
       // (synthesisInput), then the raw goes out of scope. The result is a direction enum + an integer,
-      // never a body / subject / name, so it is allowed durable (database rules section 3). The
+      // never a body / subject / name, so it is allowed durable (database rules section 2). The
       // last message is the one with the greatest sentAt (ties / null sentAt fall back to thread
       // order, last element). messageCount counts the messages the thread fetch returned.
       const messageCount = synthesisInput.length;
@@ -337,8 +386,10 @@ export class GmailConnector implements Connector {
         },
         occurredAt: summary.lastMessageAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(participants.length > 0 ? { participants } : {}),
         ...(lastMessageDirection ? { lastMessageDirection } : {}),
         ...(messageCount > 0 ? { messageCount } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

@@ -2,8 +2,10 @@
 // fixture's raw transcript / speaker names are listed in knownForbiddenStrings, so the harness proves
 // synthesize-and-discard actually discarded them from the returned LakeRecords.
 
+import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { GranolaConnector, type GranolaClient } from "../granola-connector.js";
 
 // Raw values the connector consumes transiently. None may appear in any returned LakeRecord.
@@ -67,4 +69,38 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("GranolaConnector.read (governed raw)", () => {
+  it("emits the note rawText on rawChunks (recoverable) and NOWHERE else; lint passes raw-in-rawChunks but reds raw in derived", async () => {
+    const connector = new GranolaConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "meeting.transcript",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // GOVERNED-RAW: the diarized transcript + summary ARE carried durably, but ONLY on rawChunks.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_TRANSCRIPT);
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // The raw transcript appears NOWHERE outside rawChunks.
+    expect(JSON.stringify(nonRaw)).not.toContain(RAW_TRANSCRIPT);
+
+    // The lint PASSES the governed-raw record (raw only in rawChunks)...
+    const clean = lintLakeRecords([record], { knownForbiddenStrings: [RAW_TRANSCRIPT] });
+    expect(clean).toHaveLength(0);
+    // ...but REDS raw planted into derived (negative control).
+    const leaked = { ...record, derived: `Leaked: ${RAW_TRANSCRIPT}` };
+    const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [RAW_TRANSCRIPT] });
+    expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
+    expect(violations.some((v) => v.field === "derived")).toBe(true);
+  });
 });

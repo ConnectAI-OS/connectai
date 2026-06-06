@@ -450,11 +450,34 @@ export function hasPersistenceInputRedactor(toolName: string): boolean {
   return Boolean(REGISTRY.get(toolName)?.persistence?.input);
 }
 
+/**
+ * JSON-safe generic sentinel stored in the ledger's `outcomeDetail.output` when
+ * a tool produced output but declared NO `persistence.output` redactor. Unlike
+ * {@link REDACTION_UNAVAILABLE} (a Symbol the input callers check to REFUSE the
+ * write), the output path writes its value straight into a JSON column, so the
+ * fail-closed value here must itself be JSON-serializable: a plain sentinel
+ * object, never the raw output. This prevents an un-redactable tool output (a
+ * label-bearing citation, a name-token row) from landing raw in the ledger.
+ */
+export const REDACTED_OUTPUT_SENTINEL = {
+  output: "[REDACTED:no-output-redactor]",
+} as const;
+
+/**
+ * Redact a tool output for durable persistence (ledger `outcomeDetail.output`).
+ * FAIL CLOSED, mirroring {@link redactToolInputForPersistence}: if the tool
+ * declares a `persistence.output` redactor, use it; otherwise return the generic
+ * {@link REDACTED_OUTPUT_SENTINEL} rather than the RAW output, so an un-redacted
+ * label/name/body can never land in the ledger. (The previous `?? output`
+ * fallback failed OPEN.)
+ */
 export function redactToolOutputForPersistence(
   toolName: string,
   output: unknown,
 ): unknown {
-  return REGISTRY.get(toolName)?.persistence?.output?.(output) ?? output;
+  const redactor = REGISTRY.get(toolName)?.persistence?.output;
+  if (!redactor) return REDACTED_OUTPUT_SENTINEL;
+  return redactor(output);
 }
 
 /** Test-only reset of the module-level singleton registry. */

@@ -1,9 +1,29 @@
-// REUSABLE durable-write privacy assertion (M1; .claude/rules/database.md
-// section 2). The cross-cutting privacy gate named in PLAN.md section 2: after
-// an ingest, scan every durable row written for a workspace and FAIL if any
-// FORBIDDEN field appears (a raw body / subject / snippet, a display name, an
-// email address, a per-message provider id, or verbatim transcript), OR if any
-// EpisodeRaw row survives past synthesis. M3/M4/M5 import and re-run this.
+// REUSABLE durable-write privacy assertion (M1, reworked for GOVERNED-RAW in S2;
+// .claude/rules/database.md sections 2 and 7). The cross-cutting privacy gate
+// named in PLAN.md section 2: after an ingest, scan every durable row written for
+// a workspace and FAIL if a display name, an email address, a per-message
+// provider id, or a verbatim raw body leaks into a NON-RAW column (the
+// allowed-durable set is section 2), or if a row escapes its workspace
+// (cross-tenant isolation, section 7), OR if any EpisodeRaw row survives past
+// synthesis. M3/M4/M5 import and re-run this.
+//
+// GOVERNED-RAW REWORK (S2, founder decision 2026-06-05). Under governed-raw,
+// Chunk.rawText is ALLOWED durable (section 2, allowed durable: chunked raw
+// provider content): it is the retrieval substrate, so it legitimately holds raw
+// bodies, addresses, names, per-message content. Therefore this gate
+// deliberately does NOT scan Chunk.rawText (scanning it would RED the very thing
+// governed-raw stores). EVERY other protection is unchanged and still live: a
+// raw body / name / address / per-message id leaking into a NON-rawText column
+// (Chunk.derivedText, breadcrumb, participant handle, BrainFact.statement,
+// Summary.summaryText, DerivedEntity, EntityEdge, Insight, ProceduralRecord)
+// still FAILS, a cross-tenant row still FAILS (the scan is workspace-scoped), and
+// a surviving EpisodeRaw row still FAILS (its removal is DEFERRED; the gate keeps
+// asserting it does not survive synthesis).
+//
+// NOTE (S2 DEFERRED): EpisodeRaw + withEpisodeRawBuffer are kept as the transient
+// synth buffer for now (removal is a later cleanup); the surviving-EpisodeRaw
+// check below stays. Encryption-at-rest of the raw zone (SR-10) is a PROD-DEPLOY
+// precondition, not asserted by this dev-path gate.
 //
 // This is a plain importable helper (NOT a *.test.ts) so the integration tests
 // and later milestones can call it; its OWN test is durable-write-assertion.test.ts.
@@ -141,7 +161,11 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
     for (const s of strings) scanDerivedText(`Episode.breadcrumb/participantsHash (${ep.id})`, s, raw);
   }
 
-  // 3. Chunk.derivedText (the dense/keyword retrieval text; must be derived only).
+  // 3. Chunk.derivedText (the derived enrichment text; must be derived only) + breadcrumb.
+  //    GOVERNED-RAW: Chunk.rawText is the allowed durable raw substrate (section 2), so it is
+  //    intentionally NOT selected / scanned here (scanning it would RED the very thing governed-raw
+  //    stores). derivedText and the breadcrumb stay fully scanned: a raw body / name / address leaking
+  //    into THOSE non-raw columns is still a hard violation.
   const chunks = await prisma.chunk.findMany({
     where: { workspaceId },
     select: { id: true, derivedText: true, breadcrumb: true },
@@ -207,6 +231,24 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
     if (EMAIL_RE.test(emb.model)) fail(`Embedding.model (${emb.id})`, "contains an email address", emb.model);
   }
 
+  // 8b. EpisodeParticipant (Task 4): opaque per-person handle + role-tag + provider. NO name/address
+  //     may appear in participantHandle / rawRoleTag / provider (allowed-durable set, database rules
+  //     section 2). NOTE: EpisodeParticipant.label is the permitted display-label carve-out (database
+  //     rules section 2, the participant display label carve-out, founder decision 2026-06-04): it
+  //     legitimately holds a name/email, so it is intentionally NOT scanned here.
+  //     EpisodeParticipant.personKey is part of the same carve-out (a DERIVED grouping token that may
+  //     hold a normalized display name, "name:<normalized>"), so it is also intentionally NOT scanned.
+  //     isBulk is a derived boolean. Only handle/rawRoleTag/provider must stay PII-free.
+  const participants = await prisma.episodeParticipant.findMany({
+    where: { workspaceId },
+    select: { id: true, participantHandle: true, rawRoleTag: true, provider: true },
+  });
+  for (const p of participants) {
+    scanDerivedText(`EpisodeParticipant.participantHandle (${p.id})`, p.participantHandle, raw);
+    if (p.rawRoleTag) scanDerivedText(`EpisodeParticipant.rawRoleTag (${p.id})`, p.rawRoleTag, raw);
+    scanDerivedText(`EpisodeParticipant.provider (${p.id})`, p.provider, raw);
+  }
+
   // 9. Insight.observation / rationale (M4 durable derived text). The proffered-insight cards are
   //    derived templates; no raw body / subject / name / address may appear. insightType + dedupeKey
   //    are scanned for an email too (the dedupeKey folds the breadcrumb externalId, which is allowed,
@@ -223,7 +265,8 @@ export async function assertNoForbiddenDurableFields(args: AssertArgs): Promise<
 
 /**
  * Scan every ProceduralRecord row the workspace owns and throw on any forbidden field (M10;
- * database.md sections 2/3). Covers title / statement (derived/owner wording), procedureKey
+ * database.md section 2, allowed durable: derived text + handles). Covers title / statement
+ * (derived/owner wording), procedureKey
  * (a hash of the derived title), and the breadcrumb (exempting the re-fetch handle keys).
  * Exported separately so the M10 privacy test can target just the procedural surface, and reused
  * inside assertNoForbiddenDurableFields above so the gate now also covers M10's rows.
@@ -250,7 +293,8 @@ export async function assertNoForbiddenProceduralFields(args: AssertArgs): Promi
 
 /**
  * Scan every Insight row the pass wrote for a workspace and throw on any forbidden field (M4;
- * database.md section 2). Covers observation / rationale (derived text) + insightType + dedupeKey.
+ * database.md section 2, allowed durable: derived / synthesized text). Covers observation /
+ * rationale (derived text) + insightType + dedupeKey.
  * Exported separately so the M4 privacy test can target just the Insight surface, and reused inside
  * assertNoForbiddenDurableFields above so the M1 gate now also covers M4's rows.
  */

@@ -2,8 +2,10 @@
 // fixture's raw page title / block text / author display names are listed in knownForbiddenStrings, so
 // the harness proves synthesize-and-discard actually discarded them from the returned LakeRecords.
 
+import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { NotionConnector, type NotionClient } from "../notion-connector.js";
 
 // Raw values the connector consumes transiently. None may appear in any returned LakeRecord.
@@ -83,4 +85,41 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("NotionConnector.read (governed raw)", () => {
+  it("emits the page rawText on rawChunks (recoverable) and NOWHERE else; lint passes raw-in-rawChunks but reds raw in derived", async () => {
+    const connector = new NotionConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "document",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // GOVERNED-RAW: the block tree + title + property text ARE carried durably, but ONLY on rawChunks.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_PAGE_TITLE);
+    expect(reconstructed).toContain(RAW_BLOCK_TEXT);
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // The raw title / block text appear NOWHERE outside rawChunks.
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RAW_PAGE_TITLE);
+    expect(serializedNonRaw).not.toContain(RAW_BLOCK_TEXT);
+
+    // The lint PASSES the governed-raw record (raw only in rawChunks)...
+    const clean = lintLakeRecords([record], { knownForbiddenStrings: [RAW_PAGE_TITLE, RAW_BLOCK_TEXT] });
+    expect(clean).toHaveLength(0);
+    // ...but REDS raw planted into derived (negative control).
+    const leaked = { ...record, derived: `Leaked: ${RAW_BLOCK_TEXT}` };
+    const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [RAW_BLOCK_TEXT] });
+    expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
+    expect(violations.some((v) => v.field === "derived")).toBe(true);
+  });
 });
