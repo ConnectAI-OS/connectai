@@ -3,12 +3,15 @@
 // without network. read() = events.list over a time window; act() = events.insert; healthCheck() =
 // token-refresh probe.
 //
-// PRIVACY (database rules section 2): a calendar event's raw description / notes body and its
-// attendee display names + email addresses are FORBIDDEN durable. read() synthesizes a derived
-// summary (never the raw description), drops attendee PII into the one-way participantsHash, and
-// returns only { provider: 'GOOGLE_CALENDAR', externalId: eventId, permalink: htmlLink }. The event
-// summary (title) is also treated as raw provider text and is NOT echoed verbatim into the durable
-// record; only the non-verbatim derived line survives.
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() synthesizes a derived summary from the raw
+// event title + description, and (as of S5) ALSO emits that raw title + description on the dedicated
+// `rawChunks` field (the durable retrieval substrate, database rules section 2, allowed durable:
+// chunked raw provider content), token-windowed via the shared windowRawText with NO email stripping.
+// Raw is allowed THERE and nowhere else: the derived line stays non-verbatim, attendee display names +
+// email addresses drop into the one-way participantsHash (with the display-label carve-out on the
+// per-person edges), and the breadcrumb is { provider: 'GOOGLE_CALENDAR', externalId: eventId,
+// permalink: htmlLink }. The raw title / description / attendee PII never appear in any NON-rawChunks
+// field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -22,6 +25,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 import {
   normalizeGrantedScopes,
   refreshProbeToStatus,
@@ -144,11 +148,11 @@ function attendeeHashIdentifiers(value: unknown): string[] {
 // attendeeHashIdentifiers, which flattens email AND displayName into the hash set): it feeds the
 // activity-graph edges where one attendee/organizer must become exactly one ParticipantRef. Unlike
 // the old email-only collapse, it carries BOTH the email (the stable handle input) AND the
-// displayName (the per-person display LABEL, the carve-out: database rules section 3), so the label
+// displayName (the per-person display LABEL, the carve-out: database rules section 2), so the label
 // is no longer dropped before buildCalendarParticipantRefs. When only a displayName is present it is
 // both the identifier and the label. The raw values are consumed transiently inside the builder
 // (hashParticipant / matchesIdentity / extractParticipantLabel) and only the opaque handle + derived
-// label survive onto the LakeRecord (database rules section 2/3).
+// label survive onto the LakeRecord (database rules section 2).
 function personSource(value: unknown): CalendarParticipantSource {
   if (!value || typeof value !== "object") return null;
   const record = value as Record<string, unknown>;
@@ -270,15 +274,15 @@ export class CalendarConnector implements Connector {
       const start = eventTimestamp(event["start"]);
       const end = eventTimestamp(event["end"]);
       if (!start) continue;
-      // RAW provider fields: title + description are consumed only by the synthesizer here, then
-      // discarded. They never reach the LakeRecord.
+      // RAW provider fields: title + description feed the synthesizer AND, under governed-raw, the
+      // durable rawChunks substrate below. They never reach any NON-rawChunks field.
       const rawTitle = stringField(event, "summary");
       const rawDescription = stringField(event, "description");
       const rawAttendees = attendeeHashIdentifiers(event["attendees"]);
       // RAW + TRANSIENT: the per-person organizer / attendee SOURCES feed the activity-graph edges
       // below (hashParticipant / matchesIdentity / extractParticipantLabel) and are then discarded.
       // The raw email + displayName never reach the LakeRecord as such; only the opaque handle plus
-      // the derived display label survive (the carve-out: database rules section 3). One source per
+      // the derived display label survive (the carve-out: database rules section 2). One source per
       // object so each person becomes exactly one ParticipantRef.
       const rawOrganizer = personSource(event["organizer"]);
       const rawAttendeePeople = attendeePersonSources(event["attendees"]);
@@ -300,12 +304,25 @@ export class CalendarConnector implements Connector {
         end,
         attendeeCount,
       });
+
+      // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). Join the
+      // raw event title + description (the SAME raw fields that fed the synthesizer) into one raw text
+      // and token-window it onto rawChunks via the shared windowRawText. Title and body are the recall
+      // surface an owner queries ("the offsite agenda", "the wire instructions"); both belong in the raw
+      // substrate. NO email stripping (raw is the durable substrate). The raw stays out of every other
+      // field; omit rawChunks entirely when the event carries neither title nor description.
+      const rawEventText = [rawTitle, rawDescription]
+        .map((t) => t.trim())
+        .filter((t) => t.length > 0)
+        .join("\n\n");
+      const rawChunks = windowRawText(rawEventText);
+
       const participantsHash = hashParticipants(rawAttendees);
 
       // Per-person activity-graph edges: organizer -> ORIGINATOR, each attendee -> PARTICIPANT. The
       // raw organizer / attendee identifiers feed hashParticipant / matchesIdentity inside the helper
       // and go out of scope here; only opaque handles + role + isOwnerSide reach the LakeRecord
-      // (database rules section 2/3). Attached ONLY when non-empty (mirrors participantsHash).
+      // (database rules section 2). Attached ONLY when non-empty (mirrors participantsHash).
       const participants = buildCalendarParticipantRefs(
         rawOrganizer,
         rawAttendeePeople,
@@ -325,6 +342,7 @@ export class CalendarConnector implements Connector {
         occurredAt: start ? new Date(start) : null,
         ...(participantsHash ? { participantsHash } : {}),
         ...(participants.length > 0 ? { participants } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

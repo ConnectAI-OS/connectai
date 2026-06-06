@@ -909,7 +909,7 @@ registry.registerPath({
 // same typed tool body the loop reads); the list + summaries are thin scoped
 // reads (no tool exists for a list).
 //
-// PRIVACY (database.md section 3): derived entity labels (entityKey is the
+// PRIVACY (database.md section 2): derived entity labels (entityKey is the
 // opaque/hashed handle), BrainFact.statement, Summary.summaryText, and
 // breadcrumbs only. NO raw body / subject / name / address.
 // ---------------------------------------------------------------------------
@@ -1060,7 +1060,7 @@ registry.registerPath({
 // capability is exposed as the decide_policy tool-bus path (agent parity).
 // authRequired:true, session-scoped (a workspace cannot decide another's policy).
 //
-// PRIVACY (BINDING, database.md sections 2/3): the payload is DERIVED text only
+// PRIVACY (BINDING, database.md section 2): the payload is DERIVED text only
 // (title + statement are stripEmails-guarded derived/owner wording, no raw body /
 // subject / name / address) plus the breadcrumb (the re-fetch handle).
 // ---------------------------------------------------------------------------

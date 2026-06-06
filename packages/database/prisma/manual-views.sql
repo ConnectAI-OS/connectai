@@ -9,7 +9,7 @@
 -- Excluded everywhere: breadcrumb / breadcrumbs (re-fetch JSON), participantsHash (set hash),
 -- externalId / per-message provider ids, rawRef, and DerivedEntity.attributes (ambiguous
 -- derived metadata). Exposed text columns (statement, summaryText, observation, rationale,
--- title) are derived-synthesized text, allowed durable (section 3).
+-- title) are derived-synthesized text, allowed durable (section 2).
 --
 -- TENANCY (fail-closed via per-transaction GUC): raw SQL over these views bypasses the Prisma
 -- $extends tenancy backstop, so an unscoped SELECT would otherwise return ALL tenants. To make
@@ -37,7 +37,7 @@ CREATE OR REPLACE VIEW q_episodes AS
   FROM "Episode"
   WHERE "workspaceId" = current_setting('app.workspace_id', true);
 
--- "label" is the participant display-name/email carve-out (database.md section 3, founder
+-- "label" is the participant display-name/email carve-out (database.md section 2, founder
 -- decision 2026-06-04). It is exposed here so the structured_query tool can render a
 -- representative label per result group (label-first ranking), never to be GROUPED by (grouping
 -- by label would split one person whose name renders differently across emails). It is a DISPLAY

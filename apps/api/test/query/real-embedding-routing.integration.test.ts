@@ -156,20 +156,24 @@ beforeAll(async () => {
       coverageState: "RECENT_WINDOW",
     },
   });
-  const derivedText =
+  // S3 governed-raw: held as durable rawText (the retrieval substrate); the real
+  // embedding is tagged embeddingSource='raw' so semantic_search's raw-only legs
+  // surface it.
+  const rawText =
     "The customer is unhappy with repeated shipping delays on their recent order.";
   const chunk = await prismaFactory.chunk.create({
     data: {
       workspaceId: ws.id,
       episodeId: episode.id,
-      derivedText,
+      rawText,
+      derivedText: rawText,
       breadcrumb: { provider: "GMAIL", externalId: "real-thread-ship", permalink: "https://example.test/gmail/real-thread-ship" },
-      tokenCount: derivedText.split(/\s+/).length,
+      tokenCount: rawText.split(/\s+/).length,
     },
   });
 
-  // REAL embed() of the chunk's derived text through the chokepoint (Ollama).
-  const embedded = await inference.embed({ workspaceId: ws.id, texts: [derivedText], model: "OLLAMA_EMBED" });
+  // REAL embed() of the chunk's raw text through the chokepoint (Ollama).
+  const embedded = await inference.embed({ workspaceId: ws.id, texts: [rawText], model: "OLLAMA_EMBED" });
   if (!embedded.ok) {
     skipReason = `real embed() failed (${embedded.error.code}): ${embedded.error.message}`;
     return;
@@ -177,8 +181,8 @@ beforeAll(async () => {
   const vector = embedded.data.vectors[0]!;
   const literal = `[${vector.join(",")}]`;
   await prismaFactory.$executeRaw`
-    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
-    VALUES (${"emb_" + chunk.id}, ${ws.id}, ${chunk.id}, ${literal}::vector, ${embedded.data.model}, now())
+    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "embeddingSource", "createdAt")
+    VALUES (${"emb_" + chunk.id}, ${ws.id}, ${chunk.id}, ${literal}::vector, ${embedded.data.model}, 'raw', now())
   `;
 
   // Point the query-tool bodies at the factory client; the query embedder is the

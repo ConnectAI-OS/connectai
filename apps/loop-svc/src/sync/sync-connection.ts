@@ -25,6 +25,7 @@ import {
   type BrainPersistSinks,
   type IngestDispatch,
   type IngestEmbed,
+  type IngestEmbedRaw,
 } from "../../../api/src/application/services/ingest/ingest-gmail.js";
 import {
   type SyncPhase,
@@ -76,6 +77,14 @@ export interface SyncConnectionEffects {
   read: WindowedRead;
   dispatch: IngestDispatch;
   embed: IngestEmbed;
+  /**
+   * GOVERNED-RAW (.claude/rules/database.md section 2). The raw-chunk embedder. Optional + additive:
+   * when present AND a record carries rawChunks, ingest takes the durable-raw path (Chunk.rawText set,
+   * embedding over raw); when undefined, ingest stays derived-only (no rawText written). The live
+   * composition root (live.ts) only populates it when governedRawEnabled() is true, so the live loop
+   * writes NO durable raw unless the flag is explicitly on (fail-closed).
+   */
+  embedRaw?: IngestEmbedRaw;
   sinks: BrainPersistSinks;
   repo: SyncStateRepo;
   onWarn?: (message: string) => void;
@@ -161,6 +170,9 @@ export async function syncConnectionCore(
     read: m1Read,
     dispatch: effects.dispatch,
     embed: effects.embed,
+    // GOVERNED-RAW: forward the raw embedder only when the composition root wired it (flag ON). When
+    // undefined, ingestGmailBrain falls back to the derived-only path (no Chunk.rawText written).
+    ...(effects.embedRaw ? { embedRaw: effects.embedRaw } : {}),
     sinks: effects.sinks,
     onWarn,
   });

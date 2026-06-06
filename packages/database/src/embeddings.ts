@@ -10,9 +10,16 @@
 // directly). There is no automatic backstop for raw SQL; this hand-scoping IS
 // the tenancy enforcement for the embedding paths.
 //
-// PRIVACY (.claude/rules/database.md): the embedding is a vector over DERIVED
-// text only (Chunk.derivedText). This module persists / reads the vector + the
-// model id; it never touches a raw body. `model` is non-sensitive metadata.
+// PRIVACY (.claude/rules/database.md, GOVERNED-RAW). Under governed-raw the
+// vector MAY be computed over RAW chunk text (Chunk.rawText), not only derived
+// text: the `embeddingSource` discriminator records which ("raw" vs "derived").
+// The plaintext ANN vector is the documented embedding-inversion surface (a lossy
+// raw-reconstruction surface; database.md section 7), mitigated by the
+// key-separated encrypted zone + RLS + access audit. This module persists / reads
+// the vector + the model id + the source discriminator; `model` and
+// `embeddingSource` are non-sensitive metadata. Tenancy / binding behavior is
+// unchanged: every statement here still hand-scopes `WHERE "workspaceId" = ...`
+// (the $extends backstop does not cover raw SQL).
 
 import { prisma as defaultPrisma } from "./index.js";
 import type { PrismaClient } from "./generated/prisma/index.js";
@@ -46,6 +53,13 @@ export interface InsertEmbeddingArgs {
   readonly chunkId: string;
   readonly vector: readonly number[];
   readonly model: string;
+  /**
+   * GOVERNED-RAW (database.md section 2). The substrate the vector was computed over: "raw" (over
+   * Chunk.rawText, the durable-raw recall substrate) or "derived" (over Chunk.derivedText). Defaults
+   * to "derived" so existing callers / the legacy path are unchanged; the raw ingest path passes
+   * "raw". S3 retrieval filters on this to run recall over the raw substrate.
+   */
+  readonly embeddingSource?: "raw" | "derived";
   /** Optional explicit id; defaults to a generated cuid-like id. */
   readonly id?: string;
 }
@@ -62,17 +76,20 @@ export async function insertEmbedding(
 ): Promise<void> {
   const literal = toVectorLiteral(args.vector);
   const id = args.id ?? cuidish();
+  // GOVERNED-RAW: the substrate discriminator. Defaults to "derived" so the legacy path is unchanged.
+  const embeddingSource = args.embeddingSource ?? "derived";
   // ON CONFLICT (chunkId) so a re-ingest of the same chunk replaces the vector
   // rather than failing the unique constraint. The workspaceId is part of the
   // written row; the conflict target is the chunk's unique key. The UPDATE branch
   // is WHERE-scoped to the workspace, so a conflict on a chunkId owned by a
   // DIFFERENT workspace updates 0 rows (and inserts 0, the conflict suppressed it).
   const affected = await client.$executeRaw`
-    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "createdAt")
-    VALUES (${id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${args.model}, now())
+    INSERT INTO "Embedding" ("id", "workspaceId", "chunkId", "vector", "model", "embeddingSource", "createdAt")
+    VALUES (${id}, ${args.workspaceId}, ${args.chunkId}, ${literal}::vector, ${args.model}, ${embeddingSource}, now())
     ON CONFLICT ("chunkId") DO UPDATE
       SET "vector" = EXCLUDED."vector",
-          "model" = EXCLUDED."model"
+          "model" = EXCLUDED."model",
+          "embeddingSource" = EXCLUDED."embeddingSource"
     WHERE "Embedding"."workspaceId" = ${args.workspaceId}
   `;
   // Loud failure (FIX-7): a 0-row upsert means the conflicting chunk's embedding

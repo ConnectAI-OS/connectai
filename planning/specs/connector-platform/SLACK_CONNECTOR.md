@@ -113,7 +113,7 @@ This connector conforms to DERIVED-DURABLE, RAW-EPHEMERAL (`.claude/rules/databa
 
 - Derived atomic statements over the thread: `BrainFact.statement` (for example a decision reached, a stated policy, an owner assignment "who owns what"), `ProceduralRecord.statement` (a documented how-we-do-X surfaced in a channel), `EntityRelation` claims, and `Summary.summaryText` for the thread. All are derived text, never verbatim message bodies. Embeddings are vectors over derived text only.
 - Resolved `DerivedEntity` rows (PERSON for members, plus org/project entities), joined across sources via entity resolution (INGESTION.md section 4). The join key for a Slack member is the hashed handle, not a name.
-- Breadcrumb `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, etc., so an agent can re-fetch the live Slack message instead of ConnectAI storing it (database.md section 3). Re-fetch is best-effort; a dead breadcrumb degrades honestly to "derived; source no longer available" (database.md section 6).
+- Breadcrumb `{ provider, externalId, permalink }` on every durable `Episode`, `Chunk`, `BrainFact`, etc., so an agent can re-fetch the live Slack message instead of ConnectAI storing it (database.md section 2). Re-fetch is best-effort; a dead breadcrumb degrades honestly to "derived; source no longer available" (database.md section 6).
 
 **Dropped inside read() (synthesize-and-discard, NEVER durable):**
 

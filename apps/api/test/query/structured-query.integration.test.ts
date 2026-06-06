@@ -83,7 +83,7 @@ async function seedEpisode(
 }
 
 // Seed one ORIGINATOR (not owner-side) participant edge with an optional display label, on a
-// fresh episode. The label is the database.md section 3 carve-out (a name or bare email). personKey
+// fresh episode. The label is the database.md section 2 carve-out (a name or bare email). personKey
 // is the Phase 2 DENORMALIZED merge key (defaults to "handle:<handle>", i.e. its own bucket, when
 // not given); isBulk excludes automated senders from the human ranking.
 async function seedParticipant(

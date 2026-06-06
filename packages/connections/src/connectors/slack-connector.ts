@@ -4,12 +4,15 @@
 // GmailConnector and GranolaConnector, so it stays unit-testable without network: the live transport
 // is injected as `client`.
 //
-// PRIVACY (database rules section 2): read() fetches each thread (or channel time-bucket), synthesizes
-// derived text from the message bodies, and DISCARDS the raw. The returned LakeRecord carries ONLY the
-// synthesized text + a { provider: 'SLACK', externalId: channelId + ':' + threadTs, permalink }
-// breadcrumb + a single opaque participantsHash over the thread's Slack user ids. Raw message bodies,
-// per-message ids and ts, member display names and email addresses (including everything users.info
-// returns) never appear on a LakeRecord (SLACK_CONNECTOR.md section 6).
+// PRIVACY (database rules section 2, GOVERNED-RAW): read() fetches each thread (or channel
+// time-bucket), synthesizes derived text from the message bodies, and (as of S5) ALSO emits the raw
+// thread text (the joined message bodies) on the dedicated `rawChunks` field (the durable retrieval
+// substrate, database rules section 2, allowed durable: chunked raw provider content), token-windowed
+// via the shared windowRawText with NO email stripping. Raw is allowed THERE and nowhere else: the
+// returned LakeRecord's `derived` stays synthesized, the breadcrumb is { provider: 'SLACK', externalId:
+// channelId + ':' + threadTs, permalink }, and participantsHash is a single opaque digest over the
+// thread's Slack user ids. Raw message bodies, per-message ids and ts, member display names and email
+// addresses never appear in any NON-rawChunks field (SLACK_CONNECTOR.md section 6).
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -24,6 +27,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const SLACK_CONNECTOR_ID = "slack";
 const SLACK_PROVIDER = "SLACK";
@@ -44,7 +48,8 @@ export interface SlackThread {
   externalId: string;
   // The thread root ts (or bucket window-start ts) as a Date.
   occurredAt: Date | null;
-  // The joined message bodies of the chain: the transient raw the connector synthesizes then drops.
+  // The joined message bodies of the chain: feeds the synthesizer AND the durable rawChunks substrate
+  // (GOVERNED-RAW, database rules section 2). Carried verbatim ONLY on rawChunks, never elsewhere.
   rawText: string;
   // The thread's distinct Slack user ids (cleartext, transient). Consumed by hashParticipants() then
   // dropped; never returned on a LakeRecord.
@@ -132,9 +137,13 @@ export class SlackConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const thread of listed.data.items) {
-      // SYNTHESIZE-AND-DISCARD: rawText (the joined message bodies) lives only inside this iteration;
-      // it is passed to the synthesizer and goes out of scope. It is NEVER placed on the LakeRecord.
+      // GOVERNED-RAW: rawText (the joined message bodies) feeds the synthesizer AND the durable rawChunks
+      // substrate below. It stays out of every NON-rawChunks field; the derived line is synthesized.
       const derived = await synthesize({ text: thread.rawText });
+      // The thread rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
+      // chunked raw provider content) via the shared windowRawText, NO email stripping (raw is the
+      // recall substrate). Omitted when the thread carries no body text.
+      const rawChunks = windowRawText(thread.rawText);
       // The Slack user ids feed the one-way hash here, then are dropped. When a resolver is wired it
       // maps ids to stable handles first; either way only the single sha256 digest survives.
       const handles = resolveParticipants
@@ -154,6 +163,7 @@ export class SlackConnector implements Connector {
         },
         occurredAt: thread.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

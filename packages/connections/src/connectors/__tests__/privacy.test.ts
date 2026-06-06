@@ -96,7 +96,7 @@ describe("hashParticipant (display-name-only, no email)", () => {
   });
 });
 
-// The participant display-LABEL carve-out (database rules section 3, founder decision 2026-06-04):
+// The participant display-LABEL carve-out (database rules section 2, founder decision 2026-06-04):
 // a person's display name and/or email may persist as a label on the participant edge. This pure
 // helper extracts the label from the same raw "Name <email>" identifier the builders already
 // consume. Scope is strict: it only ever returns the name token or the email token from the

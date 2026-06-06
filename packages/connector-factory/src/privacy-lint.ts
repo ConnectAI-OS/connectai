@@ -1,20 +1,28 @@
 // The privacy tripwire over LakeRecords. It enforces the binding posture (.claude/rules/database.md
-// section 2 and section 3) at the connector boundary: a LakeRecord returned by read() may carry ONLY
-// derived/synthesized text plus a { provider, externalId, permalink } breadcrumb plus a single opaque
-// participantsHash. Raw provider bodies, subjects, snippets, sender/attendee display names and email
-// addresses, and per-message provider ids must NEVER appear.
+// section 2, allowed durable) at the connector boundary. Under GOVERNED-RAW (founder decision
+// 2026-06-05) a LakeRecord may carry derived/synthesized text plus a { provider, externalId,
+// permalink } breadcrumb plus a single opaque participantsHash plus opaque per-person participant
+// edges PLUS a dedicated `rawChunks` raw payload. The `rawChunks` field (and ONLY that field) is the
+// governed carrier for raw provider content: raw bodies / subjects-inline / transcript text are
+// allowed THERE. Everywhere else (derived, breadcrumb, participantsHash, any other field) raw bodies,
+// subjects, snippets, sender/attendee display names and email addresses, and per-message provider ids
+// must NEVER appear. The lint is NARROWED, not disabled: it stays RED on raw planted in `derived` (or
+// any non-rawChunks field) and GREEN on raw confined to `rawChunks` (S2-verification.md, the narrowed
+// rule).
 //
 // SCOPE AND LIMITS (read this before trusting it). This lint is a TRIPWIRE for honest mistakes, not a
 // general PII detector and not an adversarial control. Its STRONG guarantees are: (1) the strict
-// top-level + breadcrumb key allowlist (anything outside the six allowed keys is rejected), (2) a
-// single-opaque-sha256 participantsHash, (3) no email-shaped string anywhere in the record, (4) no
-// fixture-declared raw value echoed verbatim. It does NOT detect a display name that is not an email,
-// an obfuscated address, a phone number, or a cleartext provider user id. The real privacy guarantee
-// comes from a constrained synthesizer that emits derived-only text; this lint backs that, it does not
-// replace it. The /buildConnector self-merge gate trusts this lint, so it is deliberately fail-closed
-// (a non-string derived, a nested structure, an unexpected key all produce violations) rather than
+// top-level + breadcrumb key allowlist (anything outside the allowed keys is rejected), (2) a
+// single-opaque-sha256 participantsHash, (3) no email-shaped string anywhere OUTSIDE rawChunks, (4) no
+// fixture-declared raw value echoed verbatim OUTSIDE rawChunks. It does NOT detect a display name that
+// is not an email, an obfuscated address, a phone number, or a cleartext provider user id. The real
+// privacy guarantee comes from a constrained synthesizer (for derived) plus the governed-raw zone's
+// encryption + RLS + retention controls (for rawChunks); this lint backs those, it does not replace
+// them. The /buildConnector self-merge gate trusts this lint, so it is deliberately fail-closed (a
+// non-string derived, a nested structure, an unexpected key all produce violations) rather than
 // silently skipping. A new durable field is a reviewed privacy-rule change (.claude/rules/database.md
-// section 3), not a connector-local override.
+// section 2, the allowed-durable set), not a connector-local override; `rawChunks` is exactly such a
+// reviewed change.
 
 import type { LakeRecord } from "@connectai/connectors-core";
 
@@ -28,6 +36,7 @@ export interface PrivacyViolation {
     | "VERBATIM_LEAK"
     | "PARTICIPANTS_HASH_NOT_OPAQUE"
     | "DERIVED_NOT_STRING"
+    | "RAW_CHUNK_INVALID"
     | "OCCURRED_AT_INVALID";
   detail: string;
 }
@@ -44,6 +53,15 @@ export interface PrivacyLintOptions {
 // substring-matched (no anchors) so camelCase escapes like authorName / messageBody / bodyText are
 // caught. `email` requires the literal 'email' (not just 'mail') so legitimate keys like 'permalink'
 // and 'mailbox' do not false-positive.
+//
+// LOAD-BEARING ORDERING (do not reorder): this regex includes the stem 'raw', so it WOULD flag the
+// governed `rawChunks` key and every sub-key under it. That is safe ONLY because the scan loop EXEMPTS
+// the entire rawChunks subtree (the `path === "rawChunks" || path.startsWith("rawChunks...")` guard)
+// BEFORE running this FORBIDDEN_KEY test. The exempt-then-scan order is what lets 'raw' stay in the
+// stem list (so a stray `raw`/`rawBody` key OUTSIDE rawChunks still fires) while the sanctioned
+// rawChunks carrier passes. Reordering (scanning before exempting) would both false-flag legitimate
+// rawChunks keys AND, if the exemption were then loosened to compensate, risk a bypass. Keep
+// exempt-first.
 const FORBIDDEN_KEY =
   /(display_?name|full_?name|name|e[-_]?mail|email|subject|snippet|preview|body|raw|message_?id|sender|recipient|attendee|speaker|title|summary|description|author|transient)/i;
 
@@ -63,11 +81,23 @@ const ALLOWED_TOP_KEYS = new Set([
   "occurredAt",
   "participantsHash",
   // M4 derived thread metadata: a direction enum and a count, never bodies / names. Allowed durable
-  // (database rules section 3). Kept in the allowlist so the lint does not flag them as unexpected.
+  // (database rules section 2). Kept in the allowlist so the lint does not flag them as unexpected.
   "lastMessageDirection",
   "messageCount",
+  // GOVERNED-RAW (database rules section 2): the dedicated raw carrier. The ONLY field on a
+  // LakeRecord that may hold raw provider content; the key allowlist permits it, and the content /
+  // forbidden-key scans below EXEMPT its subtree (raw belongs there, nowhere else).
+  // NOTE (S2 scope): `participants` (#95) is deliberately NOT added here. This lint is exercised only
+  // by its own unit test + the buildConnector harness over derived-only fixtures; the participants
+  // edge (with its label carve-out) is out of the S2 "IN" list and untouched here.
+  "rawChunks",
 ]);
 const ALLOWED_BREADCRUMB_KEYS = new Set(["provider", "externalId", "permalink"]);
+
+// The keys WITHIN a RawChunkRef. These are non-sensitive structural fields (order + offsets); only
+// `text` carries raw, and it is the sanctioned raw carrier. The lint validates the shape but does NOT
+// scan `text` for emails / verbatim leaks (that is the whole point of the governed carrier).
+const ALLOWED_RAW_CHUNK_KEYS = new Set(["text", "seq", "startOffset", "endOffset"]);
 
 // Collect every string value in the record with its dotted path, recursing through nested objects and
 // arrays. This is what lets the email and verbatim checks reach a value buried under an unexpected key,
@@ -140,6 +170,10 @@ function lintRecord(record: LakeRecord, index: number, options: PrivacyLintOptio
   const allKeys: Array<{ path: string; key: string }> = [];
   collectKeys(obj, "", allKeys);
   for (const { path, key } of allKeys) {
+    // GOVERNED-RAW: `rawChunks` and its structural sub-keys (text/seq/offsets) are the sanctioned raw
+    // carrier; the forbidden-key regex (which matches 'raw', 'body', etc.) is EXEMPT inside that
+    // subtree. The top-level `rawChunks` key itself and every key at any depth under it are skipped.
+    if (path === "rawChunks" || path.startsWith("rawChunks[") || path.startsWith("rawChunks.")) continue;
     if (FORBIDDEN_KEY.test(key)) {
       violations.push({
         recordIndex: index,
@@ -169,6 +203,10 @@ function lintRecord(record: LakeRecord, index: number, options: PrivacyLintOptio
   collectStrings(obj, "", strings);
   for (const { path, value } of strings) {
     if (path === "participantsHash") continue; // checked separately as an opaque digest
+    // GOVERNED-RAW: skip the rawChunks subtree. Raw text legitimately carries emails / verbatim
+    // bodies HERE (that is the governed carrier); the email + verbatim-leak checks below stay live for
+    // EVERY other field, so raw planted in `derived` (or anywhere else) still fires.
+    if (path === "rawChunks" || path.startsWith("rawChunks[") || path.startsWith("rawChunks.")) continue;
     if (EMAIL.test(value)) {
       violations.push({
         recordIndex: index,
@@ -200,6 +238,72 @@ function lintRecord(record: LakeRecord, index: number, options: PrivacyLintOptio
         rule: "PARTICIPANTS_HASH_NOT_OPAQUE",
         detail:
           "participantsHash must be a sha256 hex digest from hashParticipants(), not a raw handle, name, or email.",
+      });
+    }
+  }
+
+  // rawChunks (governed-raw), when present, must be a well-formed RawChunkRef[]: an array of objects
+  // with a string `text`, an integer `seq`, optional numeric offsets, and NO other keys. We validate
+  // the SHAPE (so a malformed raw payload fails closed) but deliberately do NOT scan `text` content
+  // (raw belongs there). A non-array, a non-string text, or an unexpected sub-key is a violation.
+  if (record.rawChunks !== undefined) {
+    const rawChunks = record.rawChunks as unknown;
+    if (!Array.isArray(rawChunks)) {
+      violations.push({
+        recordIndex: index,
+        field: "rawChunks",
+        rule: "RAW_CHUNK_INVALID",
+        detail: "rawChunks must be a RawChunkRef[] (array). The governed raw carrier is array-shaped.",
+      });
+    } else {
+      rawChunks.forEach((chunk, ci) => {
+        const field = `rawChunks[${ci}]`;
+        if (chunk === null || typeof chunk !== "object" || Array.isArray(chunk)) {
+          violations.push({
+            recordIndex: index,
+            field,
+            rule: "RAW_CHUNK_INVALID",
+            detail: "each rawChunks entry must be a RawChunkRef object.",
+          });
+          return;
+        }
+        const c = chunk as Record<string, unknown>;
+        for (const key of Object.keys(c)) {
+          if (!ALLOWED_RAW_CHUNK_KEYS.has(key)) {
+            violations.push({
+              recordIndex: index,
+              field: `${field}.${key}`,
+              rule: "RAW_CHUNK_INVALID",
+              detail: `RawChunkRef carries an unexpected key '${key}'. Only ${[...ALLOWED_RAW_CHUNK_KEYS].join(", ")} are allowed.`,
+            });
+          }
+        }
+        if (typeof c["text"] !== "string" || (c["text"] as string).length === 0) {
+          violations.push({
+            recordIndex: index,
+            field: `${field}.text`,
+            rule: "RAW_CHUNK_INVALID",
+            detail: "RawChunkRef.text must be a non-empty raw string.",
+          });
+        }
+        if (typeof c["seq"] !== "number" || !Number.isInteger(c["seq"])) {
+          violations.push({
+            recordIndex: index,
+            field: `${field}.seq`,
+            rule: "RAW_CHUNK_INVALID",
+            detail: "RawChunkRef.seq must be an integer (the chunk order).",
+          });
+        }
+        for (const offsetKey of ["startOffset", "endOffset"] as const) {
+          if (c[offsetKey] !== undefined && typeof c[offsetKey] !== "number") {
+            violations.push({
+              recordIndex: index,
+              field: `${field}.${offsetKey}`,
+              rule: "RAW_CHUNK_INVALID",
+              detail: `RawChunkRef.${offsetKey}, when present, must be a number.`,
+            });
+          }
+        }
       });
     }
   }

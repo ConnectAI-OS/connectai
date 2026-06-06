@@ -28,7 +28,7 @@ flowchart TD
     end
 
     subgraph Lake["Data lake"]
-        Raw[Raw zone\nephemeral / governed]
+        Raw[Raw zone\ndurable chunks, encrypted at rest]
         Derived[Derived zone\nthe Company Brain:\nvoice, policies, entities, history]
     end
 
@@ -86,7 +86,7 @@ flowchart LR
     end
     subgraph Data["Data tier"]
         PG[(Postgres + pgvector\nderived zone + state)]
-        S3[(Object store\nraw zone, TTL)]
+        S3[(Durable raw zone\nencrypted, key-separated)]
         Vlt[(Infisical\nsecrets + sessions)]
     end
     Sources[(External tools)]
@@ -107,7 +107,7 @@ flowchart LR
 Schema-on-read over a source-agnostic store. Pragmatic MVP choice that matches the existing stack rather than introducing a warehouse:
 
 - **Derived zone (durable): Postgres + pgvector.** Entities, `BrainFact` rows, the rolling business state, and embeddings for semantic retrieval. Versioned by append-and-supersede (never destructive overwrite), so every brain change is diffable and reversible. This is the asset.
-- **Raw zone (ephemeral or governed): object storage with a TTL lifecycle policy,** or skipped entirely in favor of synthesize-and-discard in-process. Every derived fact keeps a **breadcrumb** (provider + external id + permalink), so an agent can re-fetch the original live instead of us storing it.
+- **Raw zone (governed, durable): chunked raw provider content held durably in the encrypted-at-rest, key-separated zone,** with Postgres FTS and pgvector both running natively over the raw text. This is the recall substrate (maximum lexical and semantic recall), not an ingestion buffer. Every chunk and derived fact still keeps a **breadcrumb** (provider + external id + permalink), used for upstream navigation and to detect upstream-deleted sources, not as the storage strategy (we now hold the raw; the live re-fetch is a best-effort navigation aid).
 - **Retrieval for the reason stage: hybrid** (vector similarity + keyword + recency weighting). The reasoning agent pulls relevant brain context per pass rather than loading the whole lake (Blomfield's "diarize down and give breadcrumbs").
 
 ### 2.3 The loop runtime (durable continuous execution)
@@ -163,7 +163,7 @@ interface Connector {
 | App / owner UI | Next.js | n/a | Lift config-service patterns + SideBySide |
 | Services | Node + Fastify | n/a | Matches current runtime |
 | Derived lake | Postgres + pgvector | dedicated vector DB / lakehouse | One store, retrieval built in, no new infra |
-| Raw zone | Object store + TTL | synthesize-and-discard | Defers the privacy decision cleanly |
+| Raw zone | Durable encrypted raw chunks (Postgres, key-separated zone, FTS + pgvector over raw) | object store + TTL | Governed-raw default: maximum recall, direct grounding |
 | Durable loop | Inngest | pg-boss + state machine / Temporal | Step durability matches pause-for-approval |
 | Browser infra | Managed (Browserbase/Steel) | self-host Playwright | Sandboxing + scale + stealth out of the box |
 | Secrets/sessions | Infisical (lifted vault) | n/a | Already built, near-trivial to lift |
@@ -228,7 +228,7 @@ Grounded in the actual current codebase. The line is between *infrastructure pri
 | **Skill-spec catalog** (`@stafr/skill-catalog`: recipe + entity-ref + output contract + `verifyCompletion`) | **Drop** | This is the abstraction that is the wrong shape. The loop should reason openly over the lake, not resolve a static spec and grade against a fixed contract. Self-improvement *generates* knowledge; a static catalog points the dependency arrow backwards. |
 | **Per-system normalized Prisma mirrors** (`HubSpotContact`, `SalesforceContact`, etc.) | **Drop** | Replaced by the lake. These were the "too much ownership at the record level" burden: a migration + sync worker + reconciliation per integration. |
 | **`Run` / trigger / `compile.ts` execution loop** | **Rebuild** | The continuous sense-derive-propose-act-learn loop is a different engine from discrete trigger-to-Run dispatch. |
-| **Privacy schema rules** (`.claude/rules/database.md` no-persist-comms) | **Renegotiate** | The current schema actively forbids persisting comms content. The lake needs a deliberate new posture (see § 5). |
+| **Privacy schema rules** (`.claude/rules/database.md`) | **Rewritten (resolved 2026-06-05)** | Posture flipped to governed-raw default: durable chunked raw, encrypted at rest, key-separated zone, retention + purge. `database.md` is rewritten and binding (see § 5 and `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`). |
 
 ---
 
@@ -269,17 +269,19 @@ Google Drive and SharePoint are the on-deck document stores this model covers: r
 
 ## 5. Data lake (Piece 2)
 
+> **Superseded posture (2026-06-05).** This section now reflects the GOVERNED-RAW DEFAULT resolution, superseding the earlier derived-durable recommendation. The blocking week-one decision is RESOLVED: ConnectAI durably stores chunked raw provider content per-workspace, encrypted at rest in a key-separated zone, with FTS and pgvector over raw, as the default for all tenants. Authoritative rule: `.claude/rules/database.md`. Full plan: `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`.
+
 Source-agnostic, schema-on-read. Connectors land data; the agents structure it at read time; adding an integration is "wire up ingestion," not "model another vendor's schema." Two zones:
 
-- **Derived zone (durable) = the Company Brain.** Diarized, synthesized knowledge: the business's voice, policies ("never discount over 10%," "always offer a Tuesday slot"), entities, relationships, decisions, and a history of what happened, with breadcrumbs back to the source. This is what the loop and the learning mechanism run on. It is derived intelligence, not raw customer content. Seeded at onboarding, regenerated continuously, owner-approved mutations only.
-- **Raw zone (ephemeral or governed) = the ingestion buffer.** Raw bodies held transiently during ingest-and-synthesize, then dropped, with live re-fetch from the source when an agent genuinely needs the original.
+- **Derived zone (durable) = the Company Brain.** Diarized, synthesized knowledge: the business's voice, policies ("never discount over 10%," "always offer a Tuesday slot"), entities, relationships, decisions, and a history of what happened, with breadcrumbs back to the source. Under governed-raw this is enrichment over the durable raw substrate (a derived cache the loop runs on), not the retrieval source of truth. Seeded at onboarding, regenerated continuously, owner-approved mutations only.
+- **Raw zone (governed, durable) = the recall substrate.** Chunked raw provider content held durably in the encrypted-at-rest, key-separated zone, with embeddings and FTS over the raw text. It is retained on a configurable retention policy (not dropped), giving maximum lexical and semantic recall and linking. Breadcrumbs are kept for upstream navigation and to detect upstream-deleted sources; the live re-fetch is a best-effort navigation aid, no longer the storage strategy.
 
-**The open decision.** A lake of comms collides head-on with `.claude/rules/database.md`, which forbids persisting provider message bodies, subjects, sender names, and message IDs. This vision and that rule cannot both be literally true. Recommended posture, to be confirmed before building the lake:
+**The resolved decision (2026-06-05).** A durable lake of raw comms was previously gated by `.claude/rules/database.md`, which forbade persisting provider message bodies. The founder reversed that posture: governed-raw was always scoped in the rule as "a deliberate, separately-approved privacy-rule change," and this is that change. The rule is rewritten to governed-raw default and is the binding source of truth.
 
-- **Default: derived-durable, raw-ephemeral.** Durably store only synthesized intelligence + breadcrumbs. Preserves the trust posture, relaxes the rule minimally, still feeds learning.
-- **Option: governed raw retention,** per-tenant, encrypted, retention-bounded, opt-in for businesses that want total recall and accept that ConnectAI becomes a PII custodian with the security obligations that follow.
+- **Resolved default: GOVERNED-RAW** (durable chunked raw, encrypted at rest, key-separated zone, retention + one-tap purge), founder decision 2026-06-05. The platform default for every tenant. Maximum recall, direct chunk grounding, and the prism recall algorithms (spreading activation, ACT-R re-rank) over the full substrate.
+- **Custodian obligations (now load-bearing, not optional):** encryption at rest with key separation, configurable retention with a hard purge path (right-to-delete), a never-trained-on guarantee, strict per-workspace RLS isolation, and a DPA/subprocessor posture. See REFACTOR_PLAN_v3.md sections 6-7.
 
-This decision gates the lake schema and the privacy-rule rewrite. It is the single most important thing to settle in week one.
+The earlier derived-durable / raw-ephemeral default is retired. The trust story shifts from "we never hold your raw" to "encrypted, workspace-isolated, never trained on, retention you control, one-tap purgeable."
 
 ---
 
@@ -299,7 +301,7 @@ This replaces the `Run` / skill-spec engine. It is not triggered-task dispatch; 
 **New core abstractions** (replacing skill spec / recipe / output contract / RunArtifact / verifyCompletion):
 
 - `Connector` (API or browser-use; uniform `read` / `act`)
-- `LakeRecord` (raw, transient) and `BrainFact` / derived entity (durable, versioned)
+- `LakeRecord` (raw, now persisted as durable encrypted chunks) and `BrainFact` / derived entity (durable, versioned)
 - `Insight` / `Proposal` (generated action + rationale + confidence + state: pending/approved/edited/rejected/executed)
 - `ActionLedgerEntry` (what was done, by which connector, with what outcome)
 - `LoopOrchestrator` (schedules ingestion, reasoning, and learning passes per workspace)
@@ -373,7 +375,7 @@ Success test: a tool we wrote zero API code for becomes a working source and act
 Independent enough to parallelize after the foundation lands.
 
 **Phase 0: Decisions (week 1, blocking).**
-- Settle the § 5 privacy posture (derived-durable vs governed-raw). Gates only the raw-retention zone of the lake.
+- The § 5 privacy posture is RESOLVED (2026-06-05) to governed-raw default: durable encrypted raw chunks, key-separated zone, retention + purge. See `.claude/rules/database.md` and `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`. The raw zone is now the recall substrate, not a deferred decision.
 - Confirm greenfield repo location and the new data store choice for the lake.
 - Confirm the MVP-0 core tools (Gmail plus Google Calendar) and the small action types. Pick the MVP-1 insight type and the MVP-2 browser-use proof tool.
 
@@ -397,7 +399,7 @@ Independent enough to parallelize after the foundation lands.
 
 ## 11. Open decisions and risks
 
-- **Privacy posture (§ 5).** The blocking decision. Derived-durable is recommended.
+- **Privacy posture (§ 5).** RESOLVED (2026-06-05) to governed-raw default: durable chunked raw, encrypted at rest in a key-separated zone, retention you control, one-tap purge, never trained on. Per `.claude/rules/database.md` and `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`. The residual work is custodian-grade (encryption/key-separation, retention/purge, DPA), not a pending fork.
 - **Browser-use ToS / anti-bot risk.** Real. Constrain browser-use to the long tail and to the owner's own accounts; never browser-drive a sanctioned API; track per-connector risk.
 - **Browser-use brittleness and cost.** Vision-based agents, smoke checks that flip to `ACTION_REQUIRED`, periodic (not high-frequency) cadence.
 - **Drift in a self-improving system on someone's livelihood.** Every brain and context mutation is owner-approved, versioned, reversible.

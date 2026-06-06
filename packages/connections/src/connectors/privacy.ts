@@ -1,4 +1,5 @@
-// Privacy helpers shared by the connectors (database rules section 2 / section 3).
+// Privacy helpers shared by the connectors (database rules section 2, allowed durable:
+// opaque participant handles for entity resolution, never display names or addresses).
 //
 // participantsHash: an opaque, stable handle over participant identities for entity resolution. It
 // is a one-way SHA-256 digest of the normalized, sorted participant set, so the durable record can
@@ -68,7 +69,7 @@ function decodeEncodedWord(token: string): string | undefined {
 }
 
 // Extract a per-person DISPLAY LABEL from the same raw "Name <email>" identifier the builders
-// already consume (the participant display-label carve-out, database rules section 3, founder
+// already consume (the participant display-label carve-out, database rules section 2, founder
 // decision 2026-06-04). Scope is strict: the returned value is ONLY the display-name token or the
 // email token from the identifier, never a raw body / subject. Rules:
 //   "Jane Doe <jane@acme.com>"  -> "Jane Doe"      (display-name token, angle-stripped, unquoted)
@@ -133,7 +134,7 @@ function normalizeName(name: string): string {
 // CLEARLY-AUTOMATED local-part patterns. A sender whose email local-part matches one of these (or a
 // "+"-tagged list address, or a "via" relay name) is a non-person automated / no-reply sender and
 // must NEVER merge with anything: it gets its own handle-keyed bucket and is excluded from the human
-// ranking (database.md section 3 person-merge; IDENTITY_LABELS_FOLLOWUP.md Phase 2 case 1).
+// ranking (database.md section 2 person-merge; IDENTITY_LABELS_FOLLOWUP.md Phase 2 case 1).
 // DELIBERATELY NOT INCLUDED: ambiguous human aliases (support, help, info, hello, team). At a small
 // business (the target segment) these are common REAL-PERSON shared inboxes, so excluding them would
 // wrongly drop a real top contact from "who emails me most". Only unambiguous machine senders below.
@@ -198,7 +199,7 @@ function looksBulk(raw: string, label: string | undefined): boolean {
 //
 // The "name:" / "handle:" prefixes keep the two keyspaces disjoint so a normalized name can never
 // collide with a hex handle. The raw value is consumed here and dropped; only the derived key (a
-// normalized name token or the opaque handle) survives (database rules section 2/3).
+// normalized name token or the opaque handle) survives (database rules section 2).
 export function deriveMergeKey(
   raw: string | null | undefined,
   handle: string,
@@ -248,7 +249,7 @@ export function hashParticipants(
 // Per-person opaque handle: sha256 over the single normalized identifier. Returns undefined when the
 // raw input is blank (whitespace-only or nullish), so callers can omit the handle rather than storing
 // a hash of nothing. The raw input is consumed here and only the digest is returned (database rules
-// section 2, section 3).
+// section 2, allowed durable: participant handles only, never the underlying name/address).
 export function hashParticipant(raw: string | null | undefined): string | undefined {
   const n = normalizeParticipantIdentifier(raw ?? "");
   if (n.length === 0) return undefined;
@@ -257,7 +258,8 @@ export function hashParticipant(raw: string | null | undefined): string | undefi
 
 // True when two raw identifiers resolve to the same identity (owner-side check). Both inputs are
 // normalized before comparison so "Owner <me@co.com>" and "me@co.com" match, and "ME@CO.COM" and
-// "me@co.com" match. Returns false when either side normalizes to empty (database rules section 2).
+// "me@co.com" match. Returns false when either side normalizes to empty (database rules section 2,
+// allowed durable: opaque handles for entity resolution).
 export function matchesIdentity(
   a: string | null | undefined,
   b: string | null | undefined,

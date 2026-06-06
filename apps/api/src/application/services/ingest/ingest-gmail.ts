@@ -7,7 +7,7 @@
 // 0..3 ATOMIC, durable facts as DERIVED statements, then writes each as a
 // BrainFact (and a per-thread Episode) for the workspace.
 //
-// PRIVACY (.claude/rules/database.md sections 2/3): the ONLY input to the
+// PRIVACY (.claude/rules/database.md section 2): the ONLY input to the
 // extractor is the connector's already-derived `record.derived` summary. Raw
 // bodies / subjects / sender names / email addresses NEVER reach this module
 // (they were synthesize-and-discarded inside GmailConnector.read). The system
@@ -25,7 +25,8 @@
 import { z } from "zod";
 import { ok, type AppResult } from "@connectai/result";
 import type { LakeRecord, ParticipantRef } from "@connectai/connectors-core";
-import { synthesizeChunks, type ChunkToPersist } from "./chunk-synthesize.js";
+import { synthesizeChunks, windowRawChunks, type ChunkToPersist } from "./chunk-synthesize.js";
+import { embedRawFitting } from "./embed-fit.js";
 import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
 import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
 import { extractProcedures, type ProcedureToPersist } from "./procedural-synthesize.js";
@@ -44,6 +45,14 @@ export type IngestEmbed = (input: {
   workspaceId: string;
   texts: readonly string[];
 }) => Promise<AppResult<{ vectors: number[][]; model: string; dimensions: number }>>;
+
+/**
+ * GOVERNED-RAW embedding surface (a subset of @connectai/inference embedRaw()). Same shape as
+ * IngestEmbed, but the implementation skips the email tripwire for raw chunk text (database rules
+ * section 2). Injected separately so the raw path is explicit at the call site; when omitted,
+ * ingestGmailBrain falls back to the derived-only path (no raw chunks persisted).
+ */
+export type IngestEmbedRaw = IngestEmbed;
 
 /** An extracted atomic fact (DERIVED statement + a brain fact kind + confidence). */
 export interface ExtractedFact {
@@ -88,7 +97,7 @@ export interface EpisodeToPersist {
   readonly messageCount?: number;
   // Per-person activity-graph edges (Task 4): opaque role-tagged handles for this episode unit. The
   // sink persists each as an EpisodeParticipant row (delete-then-insert per episode, so a re-sync does
-  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2/3), never a
+  // not duplicate). Opaque handles + role + isOwnerSide only (database rules section 2), never a
   // name/address. Optional + additive: when omitted the sink writes no participant rows.
   readonly participants?: ParticipantRef[];
 }
@@ -282,7 +291,26 @@ export function isPersistableStatement(statement: string): boolean {
 /** A chunk + its embedding vector, ready to persist together. */
 export interface ChunkWithEmbedding extends ChunkToPersist {
   readonly breadcrumb: LakeRecord["breadcrumb"];
-  /** The embedding vector over derivedText. dimensions equals the catalog dim. */
+  /**
+   * PARENT RETRIEVAL (S7): 0-based order of this chunk within its parent Episode's reconstructed
+   * raw (from the shared windower's RawChunkRef.seq on the raw path, or the chunk-loop ordinal on
+   * the legacy derived path). Persisted to Chunk.seq so recall can reassemble the parent in order.
+   */
+  readonly seq: number;
+  /**
+   * GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider
+   * content). The raw chunk text persisted to Chunk.rawText (the retrieval
+   * substrate). Optional + additive: a derived-only ingest (a connector that has
+   * not adopted governed-raw, or a fixture with no rawChunks) omits it and the
+   * Chunk.rawText stays null. When present, the embedding below is computed over
+   * THIS raw text (embedRaw), not the derived summary.
+   */
+  readonly rawText?: string;
+  /**
+   * The embedding vector. Under governed-raw it is over `rawText` when present
+   * (the substrate), else over `derivedText` (the legacy derived-only path).
+   * dimensions equals the catalog dim.
+   */
   readonly vector: number[];
   readonly embeddingModel: string;
 }
@@ -338,6 +366,13 @@ export interface BrainIngestSummary {
   readonly proceduresWritten: number;
   /** Records whose derive stage threw and were skipped (logged via onWarn, no-PII). */
   readonly recordsSkipped: number;
+  /**
+   * GOVERNED-RAW (S9 embed-fit): raw chunks whose embed INPUT was truncated to fit the model context
+   * window (the FULL rawText is still stored; only the vector is over a prefix). This is the expected,
+   * benign backstop (not a failure), so it is surfaced as an aggregate COUNT here rather than a
+   * per-chunk error-level warn, which would trip error-rate alerts on a healthy token-dense re-ingest.
+   */
+  readonly chunksTruncated: number;
 }
 
 /**
@@ -352,6 +387,14 @@ export async function ingestGmailBrain(args: {
   read: () => Promise<AppResult<LakeRecord[]>>;
   dispatch: IngestDispatch;
   embed: IngestEmbed;
+  /**
+   * GOVERNED-RAW (database rules section 2). The raw-chunk embedder (embedRaw). When present AND a
+   * record carries rawChunks, the chunk substrate is the RAW text: each Chunk gets rawText set and its
+   * embedding is computed over raw (the recall substrate). When absent, ingest takes the legacy
+   * derived-only path (embedding over derivedText, no rawText). Optional + additive so existing
+   * callers / fixtures with no rawChunks are unchanged.
+   */
+  embedRaw?: IngestEmbedRaw;
   validFrom?: Date;
   sinks: BrainPersistSinks;
   onWarn?: (message: string) => void;
@@ -371,6 +414,7 @@ export async function ingestGmailBrain(args: {
   let summariesWritten = 0;
   let proceduresWritten = 0;
   let recordsSkipped = 0;
+  let chunksTruncated = 0;
 
   for (const record of read.data) {
     // PER-RECORD FAILURE ISOLATION: any throw from a sink (a DB error, a
@@ -398,39 +442,106 @@ export async function ingestGmailBrain(args: {
       const objectRef = record.breadcrumb.permalink ?? `${record.breadcrumb.provider}:${record.breadcrumb.externalId}`;
 
       await args.sinks.withRawBuffer({ episodeId, objectRef }, async () => {
-        // --- Chunks + embeddings (over derived text only) ---
-        // Clear the prior derived chunks (and cascaded embeddings) for this episode
-        // FIRST, so a re-ingest replaces them cleanly instead of accumulating
-        // duplicate Chunk+Embedding rows (each persistChunk mints a fresh chunkId).
+        // --- Chunks + embeddings ---
+        // Clear the prior chunks (and cascaded embeddings) for this episode FIRST,
+        // so a re-ingest replaces them cleanly instead of accumulating duplicate
+        // Chunk+Embedding rows (each persistChunk mints a fresh chunkId).
         await args.sinks.clearEpisodeChunks({ episodeId });
-        const chunks = synthesizeChunks(record.derived);
-        let chunkIndex = 0;
-        for (const chunk of chunks) {
-          const ordinal = chunkIndex++;
-          const embedded = await args.embed({
-            workspaceId: args.workspaceId,
-            texts: [chunk.derivedText],
-          });
-          if (!embedded.ok) {
-            onWarn(
-              `embed failed for chunk ${ordinal} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
-            );
-            continue;
+
+        // GOVERNED-RAW (database rules section 2): when the record carries rawChunks AND a raw embedder
+        // is wired, the chunk substrate is the RAW text (one Chunk per raw window, rawText set, embedded
+        // over raw via embedRaw). The derived summary is carried on derivedText as additive enrichment,
+        // so derived stays queryable but never holds a raw-only line. When there are no rawChunks (a
+        // connector that has not adopted governed-raw, or a derived-only fixture), ingest falls back to
+        // the legacy derived-only path (derivedText chunks embedded over derived).
+        //
+        // S2 NOTE (DEFERRED): synthesis stays SYNCHRONOUS here (raw is added additively). Moving the
+        // per-episode LLM synthesis off the hot path into an async enrichment queue, plus the
+        // read-after-write consistency contract for the derived tables, is the documented S2-follow-up
+        // (IMPLEMENTATION_PLAN.md section 6), NOT in the S2 "IN" list (S2-verification.md DEFERRED).
+        const useRaw = !!args.embedRaw && !!record.rawChunks && record.rawChunks.length > 0;
+        if (useRaw) {
+          const rawChunks = windowRawChunks(record.rawChunks!);
+          let ordinal = 0;
+          for (const rawChunk of rawChunks) {
+            const i = ordinal++;
+            // Embed over RAW (the substrate). embedRaw skips the email tripwire (database rules
+            // section 2); the dim assertion + budget gate + audit still apply. S9: embedRawFitting
+            // shrinks the embed INPUT on a context-window overflow (token-dense or long windows) so
+            // an oversized chunk is NEVER silently dropped; the FULL rawText is still stored below.
+            const embedded = await embedRawFitting(args.embedRaw!, args.workspaceId, rawChunk.rawText);
+            if (!embedded.ok) {
+              onWarn(
+                `embedRaw failed for chunk ${i} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
+              );
+              continue;
+            }
+            if (embedded.data.truncatedFrom !== null) {
+              // Truncation is the EXPECTED, benign backstop (the full rawText is stored; only the
+              // vector is over a prefix), so it is COUNTED for the summary rather than warned per-chunk:
+              // onWarn maps to logger.error in prod, and a healthy token-dense re-ingest can truncate
+              // hundreds of chunks, which would trip error-rate alerts and bury a real embed failure.
+              chunksTruncated++;
+            }
+            const vector = embedded.data.vector;
+            await args.sinks.persistChunk({
+              // derivedText carries the episode's derived summary (additive enrichment); rawText is
+              // the substrate the embedding + FTS run over. The derived summary is body-free, so the
+              // raw-only content lives ONLY in rawText, never in derivedText.
+              //
+              // NOTE (S2 intentional duplication, S3 must dedupe): this sets the SAME episode-level
+              // derived summary on EVERY raw chunk of the episode (N chunks => the same summary stored
+              // N times). That is intended for S2 (additive enrichment, so a derived summary is
+              // available alongside each raw chunk), but it inflates the episode's derived
+              // representation N-fold in any ranking over derivedText. S3 retrieval MUST dedupe by
+              // episodeId when ranking over derivedText so one episode does not get N-fold weight. See
+              // S2-verification.md (DEFERRED -> S3 dedup requirement).
+              derivedText: record.derived,
+              rawText: rawChunk.rawText,
+              tokenCount: rawChunk.tokenCount,
+              // PARENT RETRIEVAL (S7): the windower's authoritative 0-based order within the episode.
+              seq: rawChunk.seq,
+              breadcrumb: record.breadcrumb,
+              vector,
+              embeddingModel: embedded.data.model,
+              episodeId,
+            });
+            chunksWritten++;
+            embeddingsWritten++;
           }
-          const vector = embedded.data.vectors[0];
-          if (!vector) {
-            onWarn(`embed returned no vector for chunk ${ordinal} of ${record.breadcrumb.externalId}`);
-            continue;
+        } else {
+          // Legacy derived-only path: chunk the derived summary, embed over derivedText.
+          const chunks = synthesizeChunks(record.derived);
+          let chunkIndex = 0;
+          for (const chunk of chunks) {
+            const ordinal = chunkIndex++;
+            const embedded = await args.embed({
+              workspaceId: args.workspaceId,
+              texts: [chunk.derivedText],
+            });
+            if (!embedded.ok) {
+              onWarn(
+                `embed failed for chunk ${ordinal} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
+              );
+              continue;
+            }
+            const vector = embedded.data.vectors[0];
+            if (!vector) {
+              onWarn(`embed returned no vector for chunk ${ordinal} of ${record.breadcrumb.externalId}`);
+              continue;
+            }
+            await args.sinks.persistChunk({
+              ...chunk,
+              // PARENT RETRIEVAL (S7): the derived-chunk loop ordinal is the in-episode order here.
+              seq: ordinal,
+              breadcrumb: record.breadcrumb,
+              vector,
+              embeddingModel: embedded.data.model,
+              episodeId,
+            });
+            chunksWritten++;
+            embeddingsWritten++;
           }
-          await args.sinks.persistChunk({
-            ...chunk,
-            breadcrumb: record.breadcrumb,
-            vector,
-            embeddingModel: embedded.data.model,
-            episodeId,
-          });
-          chunksWritten++;
-          embeddingsWritten++;
         }
 
         // --- Entity resolution (from the opaque participantsHash) ---
@@ -526,5 +637,6 @@ export async function ingestGmailBrain(args: {
     summariesWritten,
     proceduresWritten,
     recordsSkipped,
+    chunksTruncated,
   });
 }
