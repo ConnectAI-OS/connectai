@@ -1,9 +1,11 @@
 # Connector Spec: Jira
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a
-`ReadResult` carrying derived `LakeRecord[]`, never raw Jira bodies. `read()` honors
-`query.window` and returns `nextCursor` for the orchestrator.
+Conforms to `@connectai/connectors-core`. `read()` synthesizes derived work-item facts AND emits the
+human-readable raw (issue summary + description + comment bodies) on the governed `rawChunks` field
+(GOVERNED-RAW, database rules section 2, allowed durable: chunked raw provider content); raw appears
+nowhere else. It returns a `ReadResult` carrying `LakeRecord[]`, honors `query.window`, and returns
+`nextCursor` for the orchestrator.
 
 ## 1. Identity
 - connectorId: `jira`
@@ -63,17 +65,27 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it
 - externalId RULE: `cloudId + ':' + issue.id`
 - occurredAt: Jira `updated`, falling back to `created`.
 - participantsHash basis: Atlassian `accountId` values from assignee, reporter, creator, comment
-  author, and comment update author. No names or emails are durable.
+  author, and comment update author, reduced to an opaque SHA-256 digest. No names or emails leak
+  through the handle.
 - breadcrumb: `{ provider: 'JIRA', externalId, permalink: siteUrl + '/browse/' + issueKey }`
 - derived text: bounded work-item facts: status category, priority band, blocker signal, issue type,
   sprint state, epic external id, comment count, and synthesized decision facts.
+- rawChunks (GOVERNED-RAW): token-windowed issue summary + description (ADF flattened to text) +
+  comment bodies, the durable retrieval substrate (database rules section 2). Omitted when the issue
+  carries no body text. Carries the raw text and nothing else; account ids, status codes, and pure
+  ids stay off it.
 
-## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+## 6. Privacy mapping (governed-raw vs derived) -- BINDING
+- Governed-raw durable (GOVERNED-RAW, database rules section 2): the issue summary, description (ADF
+  flattened to text), and comment bodies are durably carried, but ONLY on `rawChunks` (the encrypted,
+  workspace-isolated, purgeable retrieval substrate). They appear in no other field.
 - Derived durably: status category, priority band, blocker signal, issue type, sprint state, epic
   external id, comment count, and non-verbatim decision or project facts.
-- Dropped after synthesis: summaries, descriptions, comments, ADF text, raw snippets, usernames,
-  display names, emails, group or role names, and per-comment ids.
-- Confirm: the emitted LakeRecord passes privacy lint with forbidden raw strings listed in tests.
+- Kept OFF rawChunks and every field: Atlassian account ids (only their SHA-256 digest survives via
+  participantsHash), media / attachment URLs and ADF media-node ids (never extracted by the ADF text
+  walker), and pure status / priority codes.
+- Confirm: the emitted LakeRecord passes privacy lint; the governed-raw test proves the summary +
+  comment text reconstruct from `rawChunks` and that raw, emails, and account ids appear nowhere else.
 
 ## 7. Sync / backfill
 - incremental delta: enhanced JQL search filtered by `updated > window.sinceCursor`.

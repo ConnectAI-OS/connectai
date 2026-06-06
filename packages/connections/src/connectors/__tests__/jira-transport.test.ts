@@ -24,6 +24,112 @@ function issue(id: string, key: string, updated: string): Record<string, unknown
   };
 }
 
+describe("createJiraTransport ADF-to-text rawText assembly", () => {
+  it("flattens summary + nested ADF description (paragraphs, code block, list) + comment bodies into rawText, and keeps account ids and media URLs out", async () => {
+    const ACCOUNT_ID = "5b10a2844c20165700ddd444";
+    const COMMENT_AUTHOR = "5b10a2844c20165700eee555";
+    const MEDIA_URL = "https://secure.example/attachment/secret-token-9f3a/image.png";
+    const MEDIA_ID = "media-uuid-0001";
+
+    const description = {
+      type: "doc",
+      version: 1,
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "Checkout fails at the payment step." }] },
+        {
+          type: "codeBlock",
+          attrs: { language: "js" },
+          content: [{ type: "text", text: "const r = pay(); // returns 500" }],
+        },
+        {
+          type: "bulletList",
+          content: [
+            {
+              type: "listItem",
+              content: [{ type: "paragraph", content: [{ type: "text", text: "Repro on staging" }] }],
+            },
+          ],
+        },
+        // A media node carries a URL + id in attrs, never in a text node. It must NOT reach rawText.
+        {
+          type: "mediaSingle",
+          content: [{ type: "media", attrs: { type: "external", url: MEDIA_URL, id: MEDIA_ID } }],
+        },
+      ],
+    };
+
+    const fetcher = (async (url: string) => {
+      if (url.includes("/rest/api/3/search/jql")) {
+        return jsonResponse({
+          issues: [
+            {
+              id: "2001",
+              key: "PAY-9",
+              fields: {
+                summary: "Payment gateway 500 on checkout",
+                description,
+                updated: "2026-06-03T15:30:45.000+0000",
+                created: "2026-06-03T15:30:45.000+0000",
+                status: { statusCategory: { key: "indeterminate" } },
+                priority: { name: "High" },
+                issuetype: { name: "Bug" },
+                labels: [],
+                assignee: { accountId: ACCOUNT_ID, displayName: "Dana Park" },
+              },
+            },
+          ],
+          isLast: true,
+        });
+      }
+      if (url.includes("/comment")) {
+        return jsonResponse({
+          comments: [
+            {
+              author: { accountId: COMMENT_AUTHOR, displayName: "Evan Rao" },
+              body: {
+                type: "doc",
+                version: 1,
+                content: [
+                  { type: "paragraph", content: [{ type: "text", text: "Freezing rollout until the gateway test passes." }] },
+                ],
+              },
+            },
+          ],
+          total: 1,
+          startAt: 0,
+          maxResults: 100,
+        });
+      }
+      return jsonResponse({ accountId: "acct-1" });
+    }) as unknown as typeof fetch;
+
+    const client = createJiraTransport({ accessToken: "t", cloudId: "cloud-1", fetcher });
+    const res = await client.listIssues({ window: { after: new Date("2026-06-03T15:00:00.000Z") } });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    const item = res.data.items[0]!;
+
+    // Summary, every ADF text node (across paragraph, code block, nested list), and the comment body
+    // all land in rawText, in order, with no drops.
+    expect(item.rawText).toContain("Payment gateway 500 on checkout");
+    expect(item.rawText).toContain("Checkout fails at the payment step.");
+    expect(item.rawText).toContain("const r = pay(); // returns 500");
+    expect(item.rawText).toContain("Repro on staging");
+    expect(item.rawText).toContain("Freezing rollout until the gateway test passes.");
+
+    // Account ids ride only on the opaque participant handles, never in rawText.
+    expect(item.rawText).not.toContain(ACCOUNT_ID);
+    expect(item.rawText).not.toContain(COMMENT_AUTHOR);
+    expect(item.participantHandles).toContain(ACCOUNT_ID);
+    expect(item.participantHandles).toContain(COMMENT_AUTHOR);
+
+    // Media URL + id live in ADF attrs, not text nodes: the walker never extracts them.
+    expect(item.rawText).not.toContain(MEDIA_URL);
+    expect(item.rawText).not.toContain(MEDIA_ID);
+    expect(item.rawText).not.toContain("secret-token-9f3a");
+  });
+});
+
 describe("createJiraTransport cursoring", () => {
   it("preserves provider page token when a local limit caps issues in the same updated minute", async () => {
     const searchBodies: Record<string, unknown>[] = [];

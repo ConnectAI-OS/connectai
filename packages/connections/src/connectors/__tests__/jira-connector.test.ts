@@ -157,4 +157,41 @@ describe("JiraConnector.read (governed raw)", () => {
     expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
     expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
+
+  it("omits the rawChunks key entirely for an issue with no body text (no empty carrier)", async () => {
+    const emptyIssueClient: JiraClient = {
+      async listIssues() {
+        return ok({
+          items: [
+            {
+              externalId: ISSUE_ID,
+              issueKey: ISSUE_KEY,
+              occurredAt: new Date("2026-06-03T15:30:00.000Z"),
+              // Whitespace-only assembled raw: no summary, no description, no comments.
+              rawText: "   \n  ",
+              participantHandles: [ACCOUNT_A],
+              permalink: `https://acme.atlassian.net/browse/${ISSUE_KEY}`,
+              facts,
+            },
+          ],
+        });
+      },
+      async getMyself() {
+        return ok("5b10a2844c20165700self00");
+      },
+    };
+    const connector = new JiraConnector({ client: emptyIssueClient, synthesize });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    expect(record.rawChunks).toBeUndefined();
+    expect("rawChunks" in record).toBe(false);
+    // The derived work-item facts still ride along even when there is no raw body.
+    expect(record.derived.length).toBeGreaterThan(0);
+  });
 });
