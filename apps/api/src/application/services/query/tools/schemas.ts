@@ -32,6 +32,7 @@ export const SOURCE_TYPE = z.enum([
   "ZOOM",
   "STRIPE",
   "ATTIO",
+  "HUBSPOT",
 ]);
 export const ENTITY_TYPE = z.enum([
   "PERSON",

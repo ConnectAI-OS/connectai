@@ -278,7 +278,8 @@
                     "JIRA",
                     "ZOOM",
                     "STRIPE",
-                    "ATTIO"
+                    "ATTIO",
+                    "HUBSPOT"
                   ]
                 },
                 "status": {
@@ -395,7 +396,8 @@
               "JIRA",
               "ZOOM",
               "STRIPE",
-              "ATTIO"
+              "ATTIO",
+              "HUBSPOT"
             ]
           },
           "status": {
@@ -1627,7 +1629,8 @@
                 "JIRA",
                 "ZOOM",
                 "STRIPE",
-                "ATTIO"
+                "ATTIO",
+                "HUBSPOT"
               ]
             },
             "required": true,

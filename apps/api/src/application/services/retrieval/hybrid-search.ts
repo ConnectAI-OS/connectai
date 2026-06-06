@@ -85,7 +85,8 @@ export type RetrievalSourceType =
   | "JIRA"
   | "ZOOM"
   | "STRIPE"
-  | "ATTIO";
+  | "ATTIO"
+  | "HUBSPOT";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */

@@ -222,10 +222,23 @@ async function main(): Promise<void> {
     },
   })
 
+  // HubSpot (connector-platform): read-only CRM deal records, OAuth public-app API mechanism.
+  const hubspot = await prisma.connectorType.upsert({
+    where: { key: 'hubspot' },
+    update: { displayName: 'HubSpot', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW },
+    create: {
+      key: 'hubspot',
+      mechanism: ConnectorMechanism.API,
+      capabilities: { read: ['crm_record'], act: [] },
+      tosRisk: TosRisk.LOW,
+      displayName: 'HubSpot',
+    },
+  })
+
   console.log('Seed complete:', {
     workspace: workspace.id,
     user: user.id,
-    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key, stripe.key, attio.key],
+    connectorTypes: [gmail.key, calendar.key, granola.key, slack.key, notion.key, calendly.key, linear.key, github.key, intercom.key, quickbooksOnline.key, jira.key, zoom.key, stripe.key, attio.key, hubspot.key],
   })
 }
 

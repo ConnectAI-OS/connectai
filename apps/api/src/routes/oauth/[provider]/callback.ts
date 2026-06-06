@@ -44,6 +44,7 @@ import {
   exchangeZoomCode,
   exchangeStripeCode,
   exchangeAttioCode,
+  exchangeHubSpotCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -96,7 +97,7 @@ function providerShape(
 // vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
 // testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH" | "ATTIO_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH" | "ATTIO_OAUTH" | "HUBSPOT_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -319,6 +320,25 @@ async function resolveGrant(
       externalAccountId: t.data.workspaceId,
       accountUrl: "https://app.attio.com",
       displayName: "Attio workspace",
+      scopes: t.data.scopes,
+    });
+  }
+  if (provider === "hubspot") {
+    const t = await exchangeHubSpotCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "HUBSPOT_OAUTH",
+      vaultPayload: {
+        provider: "hubspot",
+        refreshToken: t.data.refreshToken,
+        hubId: t.data.hubId,
+        scopes: t.data.scopes,
+      },
+      externalProvider: "HUBSPOT",
+      kind: "HUBSPOT_CRM",
+      externalAccountId: t.data.hubId,
+      accountUrl: `https://app.hubspot.com/contacts/${encodeURIComponent(t.data.hubId)}`,
+      displayName: "HubSpot CRM",
       scopes: t.data.scopes,
     });
   }

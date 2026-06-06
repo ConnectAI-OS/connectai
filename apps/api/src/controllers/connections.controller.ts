@@ -78,6 +78,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         ZOOM: "zoom",
         STRIPE: "stripe",
         ATTIO: "attio",
+        HUBSPOT: "hubspot",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];

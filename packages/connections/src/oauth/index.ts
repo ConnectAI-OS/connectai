@@ -35,6 +35,7 @@ export {
   exchangeZoomCode,
   exchangeStripeCode,
   exchangeAttioCode,
+  exchangeHubSpotCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -49,12 +50,13 @@ export type {
   ZoomTokenExchangeResult,
   StripeTokenExchangeResult,
   AttioTokenExchangeResult,
+  HubSpotTokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken, refreshHubSpotAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh, HubSpotAccessTokenRefresh } from "./refresh.js";
 
-export { revokeGoogleToken, revokeZoomToken } from "./revoke.js";
+export { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";
 
 export { buildRfc822Message, sendGmailMessage } from "./transport.js";

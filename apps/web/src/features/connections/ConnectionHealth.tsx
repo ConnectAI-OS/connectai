@@ -45,6 +45,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   ZOOM: "zoom",
   STRIPE: "stripe",
   ATTIO: "attio",
+  HUBSPOT: "hubspot",
 };
 
 const RETURN_TO_PATH = '/connections';

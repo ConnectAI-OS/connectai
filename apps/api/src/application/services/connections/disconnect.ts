@@ -56,7 +56,7 @@ import {
   runWithWorkspace,
 } from "@connectai/database";
 import { readSecret, deleteSecret } from "@connectai/vault";
-import { revokeGoogleToken, revokeZoomToken } from "@connectai/connections";
+import { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "@connectai/connections";
 
 export interface DisconnectResult {
   readonly provider: ExternalProvider;
@@ -147,9 +147,11 @@ export async function disconnectProvider(
       const revoked =
         secretProvider === "zoom"
           ? await revokeZoomToken({ token: refreshToken })
-          : provider === "GMAIL" || provider === "GOOGLE_CALENDAR"
-            ? await revokeGoogleToken({ token: refreshToken })
-            : ok({ acknowledged: false, httpStatus: 0 });
+          : provider === "HUBSPOT"
+            ? await revokeHubSpotToken({ token: refreshToken })
+            : provider === "GMAIL" || provider === "GOOGLE_CALENDAR"
+              ? await revokeGoogleToken({ token: refreshToken })
+              : ok({ acknowledged: false, httpStatus: 0 });
       if (revoked.ok) {
         tokenRevoked = tokenRevoked || revoked.data.acknowledged;
       } else {

@@ -54,6 +54,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth" },
   { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth" },
   { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth" },
+  { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";

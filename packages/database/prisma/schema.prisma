@@ -185,6 +185,8 @@ enum ExternalProvider {
   STRIPE
   // Attio (connector-platform): an OAuth API connector for startup-native CRM records.
   ATTIO
+  // HubSpot (connector-platform): an OAuth public-app API connector for read-only CRM deal records.
+  HUBSPOT
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -205,6 +207,7 @@ enum ProviderAccountKind {
   JIRA_SITE
   ZOOM_USER
   STRIPE_ACCOUNT
+  HUBSPOT_CRM
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -243,6 +246,8 @@ enum CredentialType {
   STRIPE_OAUTH
   // Attio OAuth access token (connector-platform). Vault payload: `{ provider, accessToken, workspaceId?, scopes }`.
   ATTIO_OAUTH
+  // HubSpot OAuth refresh token (connector-platform). Vault payload: `{ provider, refreshToken, hubId?, scopes }`.
+  HUBSPOT_OAUTH
 }
 
 // ---------------------------------------------------------------------------

@@ -26,10 +26,12 @@ import { buildJiraConnector } from "./jira/server.js";
 import { buildZoomConnector } from "./zoom/server.js";
 import { buildStripeConnector } from "./stripe/server.js";
 import { buildAttioConnector } from "./attio/server.js";
+import { buildHubSpotConnector } from "./hubspot/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
 import type { LinearSynthesize } from "./linear-connector.js";
+import type { HubSpotSynthesize } from "./hubspot-connector.js";
 
 // raw -> derived text synthesizer shared by the connector-platform connectors (Granola / Slack /
 // Notion). Assignable to each connector's `{ text } => string | Promise<string>` Synthesize type.
@@ -40,6 +42,7 @@ export type LiveConnectorSynthesizers = {
   calendarSynthesize?: CalendarSynthesize;
   calendlySynthesize?: CalendlySynthesize;
   textSynthesize?: TextSynthesize;
+  hubspotSynthesize?: HubSpotSynthesize;
 };
 
 export type ResolvedLiveConnector = {
@@ -229,6 +232,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "attio", readKind: "crm.record", connector: built.data.attio });
+    }
+    case "HUBSPOT": {
+      const built = await buildHubSpotConnector({
+        ...base,
+        ...(synth.hubspotSynthesize ? { synthesize: synth.hubspotSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "hubspot", readKind: "crm.record", connector: built.data.hubspot });
     }
     default:
       return err({
