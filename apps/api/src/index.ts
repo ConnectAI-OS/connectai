@@ -38,6 +38,7 @@ import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
+import { registerMcpRateLimit } from "./routes/mcp/rate-limit.js";
 import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
@@ -127,6 +128,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
 
   // F1: @fastify/cookie powers the __session cookie set/clear in the auth routes.
   app.register(cookie);
+
+  // M4 (MCP): rate-limit the MCP + OAuth AS surface (allow-lists every other path).
+  // Registered before the auth hook so it gates before auth work.
+  registerMcpRateLimit(app);
 
   // F1: the onRequest auth hook enforces authRequired per route (default true). It runs BEFORE
   // any route handler, resolves { userId, workspaceId } from the verified Firebase token, and

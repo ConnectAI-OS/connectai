@@ -82,6 +82,7 @@ export function makeSearchHandler(
   principal: McpPrincipal,
   dispatch: QueryDispatch = dispatchQueryTool,
   logger?: AppLogger,
+  rawEgress = true,
 ) {
   return async function searchHandler(args: SearchArgs): Promise<CallToolResult> {
     // EVERYTHING the handler does is inside the try, so the no-internal-leak
@@ -103,7 +104,7 @@ export function makeSearchHandler(
         ...(args.dateFrom !== undefined ? { dateFrom: args.dateFrom } : {}),
         ...(args.dateTo !== undefined ? { dateTo: args.dateTo } : {}),
       });
-      return toSearchToolResult(args.query, result);
+      return toSearchToolResult(args.query, result, rawEgress);
     } catch (err) {
       // The tool-bus dispatch already fails closed to an AppResult, so a THROW here
       // is unexpected. Enforce the boundary guarantee anyway: never let an internal

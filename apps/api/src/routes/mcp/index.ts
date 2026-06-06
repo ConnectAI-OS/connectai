@@ -16,12 +16,13 @@
 
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { runWithWorkspace, type PrismaClient } from "@connectai/database";
+import { runWithWorkspace, isWorkspaceEntitled, type PrismaClient } from "@connectai/database";
 import { extractBearerToken } from "../../middleware/auth.js";
 import { publicBase } from "../oauth/request-origin.js";
 import { resolveMcpPrincipal } from "./oauth/principal.js";
 import { isMcpOAuthEnabled } from "./oauth/index.js";
 import { protectedResourceMetadataUrl } from "./oauth/metadata.js";
+import { resolveRawEgress } from "./raw-egress.js";
 import { buildMcpServer } from "./server.js";
 import { isMcpOriginAllowed } from "./origin.js";
 import { rpcError, writeRawRpcError } from "./rpc.js";
@@ -85,13 +86,36 @@ async function handleMcpPost(
     return;
   }
 
-  // 3. Stateless transport + a fresh server per request. enableJsonResponse: the
-  // read-only bank answers synchronously, no SSE stream needed.
+  // 3. Entitlement (M4): re-apply the subscription gate against the token's
+  // workspace (the entitlement hook allowlists /mcp). With billing off this is a
+  // no-op; an unentitled workspace is refused with an MCP-shaped 403.
+  if (!(await isWorkspaceEntitled(prisma, principal.workspaceId))) {
+    void reply.code(403).send(rpcError(-32002, "Subscription required"));
+    return;
+  }
+
+  // 4. Raw-egress (M4): the per-workspace toggle, gated in prod on the
+  // encryption-at-rest milestone. (Workspace is the tenant root, id == workspaceId,
+  // so this read is fine without the ALS context.)
+  const ws = await prisma.workspace.findUnique({
+    where: { id: principal.workspaceId },
+    select: { mcpRawEgress: true },
+  });
+  const rawEgress = resolveRawEgress(ws?.mcpRawEgress ?? true);
+
+  // 5. Stateless transport + a fresh server per request. enableJsonResponse: the
+  // read-only bank answers synchronously, no SSE stream needed. Every tool call
+  // writes one McpAccessLog row (the governed-raw egress receipt).
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
   });
-  const server = buildMcpServer(principal, { dispatch, logger: request.log });
+  const server = buildMcpServer(principal, {
+    ...(dispatch ? { dispatch } : {}),
+    logger: request.log,
+    rawEgress,
+    audit: { prisma, rawEgress, logger: request.log },
+  });
 
   // Close the per-request server + transport exactly once, when the request
   // settles. Run in `finally` (not on reply.raw "close") so cleanup never fires
