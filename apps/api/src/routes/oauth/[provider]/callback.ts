@@ -43,6 +43,7 @@ import {
   exchangeJiraCode,
   exchangeZoomCode,
   exchangeStripeCode,
+  exchangeAttioCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -95,7 +96,7 @@ function providerShape(
 // vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
 // testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH" | "ATTIO_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -299,6 +300,25 @@ async function resolveGrant(
       externalAccountId: t.data.stripeAccountId,
       accountUrl: `https://dashboard.stripe.com/${t.data.livemode ? "" : "test/"}settings/user`,
       displayName: `Stripe - ${t.data.stripeAccountId}`,
+      scopes: t.data.scopes,
+    });
+  }
+  if (provider === "attio") {
+    const t = await exchangeAttioCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "ATTIO_OAUTH",
+      vaultPayload: {
+        provider: "attio",
+        accessToken: t.data.accessToken,
+        workspaceId: t.data.workspaceId,
+        scopes: t.data.scopes,
+      },
+      externalProvider: "ATTIO",
+      kind: "ATTIO_WORKSPACE",
+      externalAccountId: t.data.workspaceId,
+      accountUrl: "https://app.attio.com",
+      displayName: "Attio workspace",
       scopes: t.data.scopes,
     });
   }

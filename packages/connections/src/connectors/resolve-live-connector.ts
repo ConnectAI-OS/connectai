@@ -25,6 +25,7 @@ import { buildQuickBooksOnlineConnector } from "./quickbooks-online/server.js";
 import { buildJiraConnector } from "./jira/server.js";
 import { buildZoomConnector } from "./zoom/server.js";
 import { buildStripeConnector } from "./stripe/server.js";
+import { buildAttioConnector } from "./attio/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -217,6 +218,17 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "stripe", readKind: "payment", connector: built.data.stripe });
+    }
+    case "ATTIO": {
+      const textSynthesize = synth.textSynthesize;
+      const built = await buildAttioConnector({
+        ...base,
+        ...(textSynthesize
+          ? { synthesize: ({ record }) => textSynthesize({ text: record.rawText }) }
+          : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "attio", readKind: "crm.record", connector: built.data.attio });
     }
     default:
       return err({

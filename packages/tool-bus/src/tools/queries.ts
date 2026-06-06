@@ -30,6 +30,7 @@ const SOURCE_TYPE = z.enum([
   "JIRA",
   "ZOOM",
   "STRIPE",
+  "ATTIO",
 ]);
 const ENTITY_TYPE = z.enum(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
 

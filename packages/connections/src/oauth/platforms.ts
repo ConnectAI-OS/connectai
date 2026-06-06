@@ -11,6 +11,7 @@
 // Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly' | 'linear' | 'intercom' | 'quickbooks-online'.
 
 import { GMAIL_OMNICHANNEL_SCOPES } from '../gmail/scopes.js';
+import { ATTIO_REQUIRED_READ_SCOPES } from "../connectors/attio/scopes.js";
 
 export type OAuthProvider =
   | "gmail"
@@ -23,7 +24,8 @@ export type OAuthProvider =
   | "quickbooks-online"
   | "jira"
   | "zoom"
-  | "stripe";
+  | "stripe"
+  | "attio";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -275,7 +277,27 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     tokenUrlEnv: "ZOOM_OAUTH_TOKEN_URL",
     profileUrlEnv: "ZOOM_PROFILE_URL",
   },
+  attio: {
+    provider: "attio",
+    authorizationUrl: "https://app.attio.com/authorize",
+    tokenUrl: "https://app.attio.com/oauth/token",
+    // Reference only: Attio token introspection validates the token and returns workspace metadata.
+    profileUrl: "https://app.attio.com/oauth/introspect",
+    sendUrl: "https://api.attio.com/v2/objects/deals/records",
+    // Attio scopes are configured on the app in build.attio.com, not requested on the authorize URL.
+    // Keep this empty so the generic authorize route omits the scope parameter.
+    scopes: [],
+    clientIdEnv: "ATTIO_CLIENT_ID",
+    clientSecretEnv: "ATTIO_CLIENT_SECRET",
+    authorizationUrlEnv: "ATTIO_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "ATTIO_OAUTH_TOKEN_URL",
+    profileUrlEnv: "ATTIO_OAUTH_INTROSPECT_URL",
+    // The required read scopes are still exported for connector capabilities and grant metadata.
+    authorizationParams: {},
+  },
 };
+
+export const ATTIO_OAUTH_REQUIRED_SCOPES = ATTIO_REQUIRED_READ_SCOPES;
 
 export function getOAuthConfig(provider: string): OAuthProviderConfig | null {
   return OAUTH_CONFIG[provider as OAuthProvider] ?? null;

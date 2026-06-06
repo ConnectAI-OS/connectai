@@ -277,7 +277,8 @@
                     "QUICKBOOKS_ONLINE",
                     "JIRA",
                     "ZOOM",
-                    "STRIPE"
+                    "STRIPE",
+                    "ATTIO"
                   ]
                 },
                 "status": {
@@ -393,7 +394,8 @@
               "QUICKBOOKS_ONLINE",
               "JIRA",
               "ZOOM",
-              "STRIPE"
+              "STRIPE",
+              "ATTIO"
             ]
           },
           "status": {
@@ -1624,7 +1626,8 @@
                 "QUICKBOOKS_ONLINE",
                 "JIRA",
                 "ZOOM",
-                "STRIPE"
+                "STRIPE",
+                "ATTIO"
               ]
             },
             "required": true,

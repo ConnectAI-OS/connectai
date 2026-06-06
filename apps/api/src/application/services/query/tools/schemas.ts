@@ -31,6 +31,7 @@ export const SOURCE_TYPE = z.enum([
   "JIRA",
   "ZOOM",
   "STRIPE",
+  "ATTIO",
 ]);
 export const ENTITY_TYPE = z.enum([
   "PERSON",

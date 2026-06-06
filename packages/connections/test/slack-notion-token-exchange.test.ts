@@ -8,6 +8,7 @@ import {
   exchangeJiraCode,
   exchangeZoomCode,
   exchangeStripeCode,
+  exchangeAttioCode,
 } from "../src/oauth/token-exchange.js";
 import { refreshAtlassianAccessToken, refreshZoomAccessToken } from "../src/oauth/refresh.js";
 
@@ -38,6 +39,8 @@ const prev = {
   zoomSecret: process.env["ZOOM_CLIENT_SECRET"],
   stripeId: process.env["STRIPE_CLIENT_ID"],
   stripeSecret: process.env["STRIPE_CLIENT_SECRET"],
+  attioId: process.env["ATTIO_CLIENT_ID"],
+  attioSecret: process.env["ATTIO_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -57,6 +60,8 @@ beforeEach(() => {
   process.env["ZOOM_CLIENT_SECRET"] = "zoom-secret";
   process.env["STRIPE_CLIENT_ID"] = "stripe-id";
   process.env["STRIPE_CLIENT_SECRET"] = "stripe-secret";
+  process.env["ATTIO_CLIENT_ID"] = "attio-id";
+  process.env["ATTIO_CLIENT_SECRET"] = "attio-secret";
 });
 
 afterEach(() => {
@@ -80,6 +85,8 @@ afterEach(() => {
   restore("ZOOM_CLIENT_SECRET", prev.zoomSecret);
   restore("STRIPE_CLIENT_ID", prev.stripeId);
   restore("STRIPE_CLIENT_SECRET", prev.stripeSecret);
+  restore("ATTIO_CLIENT_ID", prev.attioId);
+  restore("ATTIO_CLIENT_SECRET", prev.attioSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -618,5 +625,47 @@ describe('exchangeStripeCode', () => {
     const r = await exchangeStripeCode({ code: 'bad', redirectUri: 'https://x/cb', fetcher });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe('OAUTH_TOKEN_EXCHANGE_FAILED');
+  });
+});
+
+
+describe("exchangeAttioCode", () => {
+  it("returns the access token, workspace id, and introspected scopes", async () => {
+    const seenUrls: string[] = [];
+    const fetcher = (async (url: string) => {
+      seenUrls.push(url);
+      if (url.endsWith("/oauth/token")) {
+        return jsonResponse({ access_token: "attio-token", token_type: "Bearer" });
+      }
+      return jsonResponse({
+        active: true,
+        workspace_id: "ws-attio",
+        scope: "object_configuration:read record_permission:read list_entry:read list_configuration:read",
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeAttioCode({ code: "c", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.accessToken).toBe("attio-token");
+      expect(r.data.workspaceId).toBe("ws-attio");
+      expect(r.data.scopes).toContain("record_permission:read");
+    }
+    expect(seenUrls).toEqual([
+      "https://app.attio.com/oauth/token",
+      "https://app.attio.com/oauth/introspect",
+    ]);
+  });
+
+  it("errors when Attio introspection returns inactive", async () => {
+    const fetcher = (async (url: string) => {
+      if (url.endsWith("/oauth/token")) {
+        return jsonResponse({ access_token: "attio-token", token_type: "Bearer" });
+      }
+      return jsonResponse({ active: false });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeAttioCode({ code: "bad", redirectUri: "https://x/cb", fetcher });
+    expect(r.ok).toBe(false);
   });
 });

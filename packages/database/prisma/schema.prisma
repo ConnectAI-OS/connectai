@@ -183,6 +183,8 @@ enum ExternalProvider {
   ZOOM
   // Stripe (connector-platform): a Stripe Apps OAuth API connector for payment signals.
   STRIPE
+  // Attio (connector-platform): an OAuth API connector for startup-native CRM records.
+  ATTIO
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -194,6 +196,7 @@ enum ProviderAccountKind {
   SLACK_CHANNEL
   NOTION_WORKSPACE
   INTERCOM_WORKSPACE
+  ATTIO_WORKSPACE
   GRANOLA_NOTES
   CALENDLY_USER
   LINEAR_WORKSPACE
@@ -238,6 +241,8 @@ enum CredentialType {
   ZOOM_OAUTH
   // Stripe Apps OAuth access + refresh token (connector-platform). Vault payload: `{ provider, accessToken, refreshToken, stripeAccountId, livemode, scopes }`.
   STRIPE_OAUTH
+  // Attio OAuth access token (connector-platform). Vault payload: `{ provider, accessToken, workspaceId?, scopes }`.
+  ATTIO_OAUTH
 }
 
 // ---------------------------------------------------------------------------

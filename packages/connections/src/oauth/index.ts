@@ -34,6 +34,7 @@ export {
   exchangeJiraCode,
   exchangeZoomCode,
   exchangeStripeCode,
+  exchangeAttioCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -47,6 +48,7 @@ export type {
   JiraTokenExchangeResult,
   ZoomTokenExchangeResult,
   StripeTokenExchangeResult,
+  AttioTokenExchangeResult,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken } from "./refresh.js";

@@ -44,6 +44,7 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   JIRA: "jira",
   ZOOM: "zoom",
   STRIPE: "stripe",
+  ATTIO: "attio",
 };
 
 const RETURN_TO_PATH = '/connections';

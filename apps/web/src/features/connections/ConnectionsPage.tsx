@@ -53,6 +53,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth" },
   { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth" },
   { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth" },
+  { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth" },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";

@@ -12,7 +12,7 @@ function syntheticFixture(): FixtureBrain {
   return {
     acme: {
       workspaceId: "ws-acme", gmailConnectionId: "g", calendarConnectionId: "c", githubConnectionId: "h",
-      intercomConnectionId: "i", jiraConnectionId: "j", stripeConnectionId: "s",
+      intercomConnectionId: "i", jiraConnectionId: "j", stripeConnectionId: "s", attioConnectionId: "a",
       shippingChunkId: "ACME_SHIP", offsiteGmailChunkId: "ACME_OFF_G", offsiteCalendarChunkId: "ACME_OFF_C",
       offsiteGitHubChunkId: "ACME_OFF_H", intercomTicketChunkId: "ACME_INTERCOM_TICKET",
       dealEntityId: "ACME_DEAL_E", dealClosedFactId: "ACME_DEAL_CLOSED", dealOpenFactId: "ACME_DEAL_OPEN",
@@ -25,10 +25,11 @@ function syntheticFixture(): FixtureBrain {
       jiraSprintChunkId: "ACME_JIRA_SPRINT",
       jiraBlockerFactId: "ACME_JIRA_BLOCKER_FACT",
       stripeRevenueChunkId: "ACME_STRIPE_REV",
+      attioCrmChunkId: "ACME_ATTIO_CRM",
     },
     globex: {
       workspaceId: "ws-globex", gmailConnectionId: "g2", calendarConnectionId: "c2", githubConnectionId: "h2",
-      intercomConnectionId: "i2", jiraConnectionId: "j2", stripeConnectionId: "s2",
+      intercomConnectionId: "i2", jiraConnectionId: "j2", stripeConnectionId: "s2", attioConnectionId: "a2",
       shippingChunkId: "GBX_SHIP", refundPolicyId: "GBX_POLICY", histEntityId: "GBX_HE",
       histClosedFactId: "GBX_HCLOSED", histOpenFactId: "GBX_HOPEN", edgeEntityId: "GBX_EDGE",
       edgeLinkedEntityId: "GBX_EDGE_L", staleLeadEntityId: "GBX_LEAD", staleLeadFactId: "GBX_LEAD_FACT",

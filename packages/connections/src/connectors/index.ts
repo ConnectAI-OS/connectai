@@ -169,6 +169,21 @@ export type { JiraTransportOptions } from "./jira/transport.js";
 export { buildJiraConnector } from "./jira/server.js";
 export type { BuildJiraConnectorResult } from "./jira/server.js";
 
+export { AttioConnector } from "./attio-connector.js";
+export type {
+  AttioConnectorDeps,
+  AttioClient,
+  AttioCrmRecord,
+  AttioSynthesize,
+  AttioTokenIntrospection,
+} from "./attio-connector.js";
+
+export { createAttioTransport } from "./attio/transport.js";
+export type { AttioTransportOptions } from "./attio/transport.js";
+
+export { buildAttioConnector } from "./attio/server.js";
+export type { BuildAttioConnectorResult } from "./attio/server.js";
+
 export { resolveLiveConnector } from "./resolve-live-connector.js";
 export type {
   ResolvedLiveConnector,

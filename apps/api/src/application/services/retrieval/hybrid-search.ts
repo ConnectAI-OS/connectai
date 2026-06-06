@@ -84,7 +84,8 @@ export type RetrievalSourceType =
   | "QUICKBOOKS_ONLINE"
   | "JIRA"
   | "ZOOM"
-  | "STRIPE";
+  | "STRIPE"
+  | "ATTIO";
 
 export interface HybridSearchArgs {
   /** The owner's natural-language query (already validated non-empty upstream). */

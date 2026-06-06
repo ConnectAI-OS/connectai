@@ -293,6 +293,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "jira";
     case "ZOOM":
       return "zoom";
+    case "ATTIO":
+      return "attio";
     case "GMAIL":
     case 'GOOGLE_CALENDAR':
       return 'google-calendar';
@@ -339,6 +341,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "jira";
     case "ZOOM":
       return "zoom";
+    case "ATTIO":
+      return "attio";
     case "GMAIL":
     case 'GOOGLE_CALENDAR':
       return 'google_calendar';

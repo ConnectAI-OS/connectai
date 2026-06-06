@@ -9,6 +9,8 @@
 //   - An Intercom Connection with one derived support-ticket Episode/Chunk, so
 //     connector PRs can prove support.ticket data is queryable without live
 //     provider credentials.
+//   - ATTIO-source rows: an Attio CRM record episode with derived pipeline context
+//     only, so connector query proofs can exercise ATTIO source filtering.
 //   - CALENDAR-source rows: Episodes (provider GOOGLE_CALENDAR, kind CALENDAR_EVENT)
 //     with derived Chunks + Embeddings + a calendar-derived BrainFact.
 //   - GITHUB-source rows: Episodes (provider GITHUB, kind ISSUE_TRACKER_ITEM)
@@ -43,6 +45,7 @@ export type FixtureTheme =
   | "board_offsite"
   | "github_issue_signal"
   | "jira_checkout_blocker"
+  | "attio_pipeline"
   | "vendor_contract"
   | "lead_followup"
   | "support_ticket"
@@ -62,7 +65,8 @@ const THEME_INDEX: Record<FixtureTheme, number> = {
   cashflow_signal: 8,
   jira_checkout_blocker: 9,
   revenue_health: 10,
-  unrelated: 11,
+  attio_pipeline: 11,
+  unrelated: 12,
 };
 
 /** A deterministic 1024-dim unit vector for a theme (+ optional tiny jitter). */
@@ -102,6 +106,9 @@ export function embedFixtureQuery(query: string): number[] {
   }
   if (/jira|issue|epic|sprint|blocker|checkout|payment|gateway|release|beta/.test(q)) {
     return fixtureThemeVector("jira_checkout_blocker");
+  }
+  if (/attio|crm|pipeline|opportunity|stage|relationship|list membership/.test(q)) {
+    return fixtureThemeVector("attio_pipeline");
   }
   if (/logistic|shipping|delay|frustrat|unhappy|delivery|parcel/.test(q)) {
     return fixtureThemeVector('shipping_complaint');
@@ -168,6 +175,7 @@ export interface FixtureWorkspace {
   intercomConnectionId: string;
   jiraConnectionId: string;
   stripeConnectionId: string;
+  attioConnectionId: string;
 }
 
 export interface FixtureBrain {
@@ -183,6 +191,8 @@ export interface FixtureBrain {
     quickBooksInvoiceChunkId: string;
     quickBooksBillChunkId: string;
     quickBooksCashFactId: string;
+    attioCrmChunkId: string;
+    attioDealFactId: string;
     // Bi-temporal deal chain.
     dealEntityId: string;
     dealClosedFactId: string;
@@ -226,6 +236,7 @@ async function seedConnections(
   intercomTypeId: string,
   jiraTypeId: string,
   stripeTypeId: string,
+  attioTypeId: string,
 ): Promise<FixtureWorkspace> {
   const ws = await client.workspace.create({ data: { name } });
   // Both connections carry a REAL lastSyncAt (M6: the fixture proves the freshness
@@ -284,6 +295,15 @@ async function seedConnections(
       config: {},
     },
   });
+  const attio = await client.connection.create({
+    data: {
+      workspaceId: ws.id,
+      connectorTypeId: attioTypeId,
+      status: "READY",
+      lastSyncAt: new Date("2026-06-02T00:00:00Z"),
+      config: {},
+    },
+  });
   return {
     workspaceId: ws.id,
     gmailConnectionId: gmail.id,
@@ -292,6 +312,7 @@ async function seedConnections(
     intercomConnectionId: intercom.id,
     jiraConnectionId: jira.id,
     stripeConnectionId: stripe.id,
+    attioConnectionId: attio.id,
   };
 }
 
@@ -302,7 +323,8 @@ type FixtureProvider =
   | "INTERCOM"
   | "QUICKBOOKS_ONLINE"
   | "JIRA"
-  | "STRIPE";
+  | "STRIPE"
+  | "ATTIO";
 
 async function seedEpisode(
   client: PrismaClient,
@@ -321,7 +343,9 @@ async function seedEpisode(
           ? "PAYMENT"
           : provider === "INTERCOM"
             ? "SUPPORT_TICKET"
-            : "EMAIL_THREAD";
+            : provider === "ATTIO"
+              ? "CRM_RECORD"
+              : "EMAIL_THREAD";
   const ep = await client.episode.create({
     data: {
       workspaceId,
@@ -413,6 +437,15 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       displayName: "GitHub",
     },
   });
+  const attioType = await client.connectorType.create({
+    data: {
+      key: "attio",
+      mechanism: "API",
+      capabilities: {},
+      tosRisk: "LOW",
+      displayName: "Attio",
+    },
+  });
 
   const intercomType = await client.connectorType.create({
     data: {
@@ -444,8 +477,8 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     },
   });
 
-  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, githubType.id, intercomType.id, jiraType.id, stripeType.id);
-  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, githubType.id, intercomType.id, jiraType.id, stripeType.id);
+  const acme = await seedConnections(client, "Acme", gmailType.id, calendarType.id, githubType.id, intercomType.id, jiraType.id, stripeType.id, attioType.id);
+  const globex = await seedConnections(client, "Globex", gmailType.id, calendarType.id, githubType.id, intercomType.id, jiraType.id, stripeType.id, attioType.id);
   const acmeQuickBooks = await client.connection.create({
     data: {
       workspaceId: acme.workspaceId,
@@ -714,6 +747,54 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     "revenue_health",
     1,
   );
+
+  // --- ATTIO CRM record: derived-only pipeline context. No CRM names, emails,
+  // phone numbers, addresses, notes, or raw record values are stored.
+  const acmeAttioEp = await seedEpisode(
+    client,
+    acme.workspaceId,
+    acme.attioConnectionId,
+    "ATTIO",
+    "deals:attio-demo-opportunity",
+    new Date("2026-05-22T10:00:00Z"),
+  );
+  const acmeAttioChunkId = await seedChunk(
+    client,
+    acme.workspaceId,
+    acmeAttioEp,
+    "ATTIO",
+    "deals:attio-demo-opportunity",
+    "Attio CRM record shows an active pipeline opportunity with two relationship references, one list membership, and recent stage activity.",
+    "attio_pipeline",
+    1,
+  );
+  const acmeAttioEntity = await client.derivedEntity.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      entityKey: "attio-crm-opportunity",
+      kind: "DEAL",
+      attributes: { topic: "attio crm pipeline" },
+      status: "APPROVED",
+      breadcrumb: breadcrumb("ATTIO", "deals:attio-demo-opportunity"),
+    },
+  });
+  const acmeAttioFact = await client.brainFact.create({
+    data: {
+      workspaceId: acme.workspaceId,
+      factKey: "attio:crm:stage",
+      kind: "DECISION",
+      statement: "The Attio CRM opportunity is active with relationship context and recent stage activity.",
+      confidence: 0.9,
+      validFrom: new Date("2026-05-22T10:00:00Z"),
+      validTo: null,
+      ingestedAt: new Date("2026-05-22T10:00:00Z"),
+      expiredAt: null,
+      status: "APPROVED",
+      derivedEntityId: acmeAttioEntity.id,
+      episodeId: acmeAttioEp.id,
+      breadcrumb: breadcrumb("ATTIO", "deals:attio-demo-opportunity"),
+    },
+  });
 
   // --- Bi-temporal Initech deal chain (closed Negotiation -> open Closed Won).
   const acmeDealEntity = await client.derivedEntity.create({
@@ -1023,6 +1104,8 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
       quickBooksInvoiceChunkId: acmeQuickBooksInvoiceChunkId,
       quickBooksBillChunkId: acmeQuickBooksBillChunkId,
       quickBooksCashFactId: acmeQuickBooksCashFact.id,
+      attioCrmChunkId: acmeAttioChunkId,
+      attioDealFactId: acmeAttioFact.id,
       dealEntityId: acmeDealEntity.id,
       dealClosedFactId: acmeClosedFact.id,
       dealOpenFactId: acmeOpenFact.id,
