@@ -36,13 +36,14 @@ describe("revokeConsent", () => {
       mcpRefreshToken: { updateMany: refreshUpdate },
     } as unknown as PrismaClient;
 
-    const count = await revokeConsent(prisma, "ws_1", "user_1", "mcp_a", 1000);
+    const count = await revokeConsent(prisma, "ws_1", "mcp_a", 1000);
     expect(count).toBe(1);
+    // Workspace-scoped (no userId): the owner governs the workspace's agents.
     expect(consentUpdate.mock.calls[0]![0].where).toEqual({
-      workspaceId: "ws_1", userId: "user_1", clientId: "mcp_a", revokedAt: null,
+      workspaceId: "ws_1", clientId: "mcp_a", revokedAt: null,
     });
     expect(refreshUpdate.mock.calls[0]![0].where).toEqual({
-      workspaceId: "ws_1", userId: "user_1", clientId: "mcp_a", revokedAt: null,
+      workspaceId: "ws_1", clientId: "mcp_a", revokedAt: null,
     });
   });
 
@@ -51,6 +52,6 @@ describe("revokeConsent", () => {
       mcpConsent: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
       mcpRefreshToken: { updateMany: vi.fn().mockResolvedValue({ count: 0 }) },
     } as unknown as PrismaClient;
-    expect(await revokeConsent(prisma, "ws", "u", "c")).toBe(0);
+    expect(await revokeConsent(prisma, "ws", "c")).toBe(0);
   });
 });

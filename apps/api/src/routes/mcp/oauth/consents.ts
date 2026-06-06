@@ -8,8 +8,9 @@
 // the entitlement gate so a lapsed owner can still revoke). No em dashes
 // (CLAUDE.md).
 
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import type { PrismaClient } from "@connectai/database";
+import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../../constants.js";
 
 export interface ConnectedAgent {
   clientId: string;
@@ -43,47 +44,51 @@ export async function listConsents(prisma: PrismaClient, workspaceId: string): P
 /**
  * Revoke a workspace's consent for a client: tombstone the consent AND revoke the
  * client's refresh tokens, so the M4 consent-active gate denies the next token.
- * Returns the number of consents revoked (0 if there was nothing active).
+ * WORKSPACE-scoped (not per-user) so the owner governs every connected agent they
+ * see in listConsents (which is also workspace-scoped); the two surfaces agree, so
+ * a revoke the owner can see is a revoke that actually fires. Returns the number
+ * of consents revoked (0 if there was nothing active for that client).
  */
 export async function revokeConsent(
   prisma: PrismaClient,
   workspaceId: string,
-  userId: string,
   clientId: string,
   nowMs?: number,
 ): Promise<number> {
   const now = new Date(nowMs ?? Date.now());
   const consent = await prisma.mcpConsent.updateMany({
-    where: { workspaceId, userId, clientId, revokedAt: null },
+    where: { workspaceId, clientId, revokedAt: null },
     data: { revokedAt: now },
   });
   await prisma.mcpRefreshToken.updateMany({
-    where: { workspaceId, userId, clientId, revokedAt: null },
+    where: { workspaceId, clientId, revokedAt: null },
     data: { revokedAt: now },
   });
   return consent.count;
 }
 
 export function registerConnectedAgentsRoutes(app: FastifyInstance, prisma: PrismaClient): void {
+  const unauthorized = (reply: FastifyReply): void => {
+    void reply
+      .code(STATUS.unauthorized)
+      .send({ ok: false, error: { code: ERROR_CODE.unauthorized, message: ERROR_MESSAGE.unauthorized } });
+  };
+
   // GET /connected-agents: the workspace's connected agents (authRequired:true).
   app.get("/connected-agents", async (request, reply) => {
+    // request.auth is guaranteed by the authRequired-default auth hook; this
+    // narrows the optional type (the hook owns the real 401).
     const workspaceId = request.auth?.workspaceId;
-    if (!workspaceId) {
-      void reply.code(401).send({ ok: false, error: { code: "unauthorized", message: "auth required" } });
-      return;
-    }
+    if (!workspaceId) return unauthorized(reply);
     const agents = await listConsents(prisma, workspaceId);
     void reply.send({ ok: true, data: { agents } });
   });
 
   // POST /connected-agents/:clientId/revoke: revoke a client + its refresh tokens.
   app.post<{ Params: { clientId: string } }>("/connected-agents/:clientId/revoke", async (request, reply) => {
-    const auth = request.auth;
-    if (!auth) {
-      void reply.code(401).send({ ok: false, error: { code: "unauthorized", message: "auth required" } });
-      return;
-    }
-    const revoked = await revokeConsent(prisma, auth.workspaceId, auth.userId, request.params.clientId);
+    const workspaceId = request.auth?.workspaceId;
+    if (!workspaceId) return unauthorized(reply);
+    const revoked = await revokeConsent(prisma, workspaceId, request.params.clientId);
     void reply.send({ ok: true, data: { revoked: revoked > 0 } });
   });
 }

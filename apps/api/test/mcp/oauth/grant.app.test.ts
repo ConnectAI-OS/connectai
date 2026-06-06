@@ -83,7 +83,13 @@ function makeFakePrisma() {
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         let count = 0;
         for (const c of consents.values()) {
-          if (c["workspaceId"] === where["workspaceId"] && c["userId"] === where["userId"] && c["clientId"] === where["clientId"] && c["revokedAt"] === null) {
+          // Match only the keys present in the where (userId is optional now).
+          const matches =
+            c["workspaceId"] === where["workspaceId"] &&
+            c["clientId"] === where["clientId"] &&
+            c["revokedAt"] === null &&
+            (where["userId"] === undefined || c["userId"] === where["userId"]);
+          if (matches) {
             Object.assign(c, data);
             count++;
           }
