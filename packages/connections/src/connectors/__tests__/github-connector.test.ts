@@ -245,6 +245,62 @@ describe("governed-raw rawChunks (database rules section 2)", () => {
   });
 });
 
+it("omits the rawChunks key entirely for an item with no raw text", async () => {
+  const emptyRawClient: GitHubClient = {
+    async listItems() {
+      return ok({
+        items: [
+          {
+            externalId: "I_empty_node",
+            occurredAt: new Date("2026-05-30T13:00:00.000Z"),
+            updatedAt: new Date("2026-05-30T13:00:00.000Z"),
+            rawText: "",
+            participantHandles: [ISSUE_AUTHOR_HANDLE],
+            permalink: "https://github.com/acme/app/issues/9",
+            signals: {
+              itemType: "issue",
+              state: "open",
+              prioritySignal: "none",
+              blockerSignal: "unknown",
+              staleSignal: "unknown",
+              commentCount: 0,
+              reviewCommentCount: 0,
+              requestedReviewerCount: 0,
+              labelCount: 0,
+              commitCount: 0,
+              changedFileCount: 0,
+              additionCount: 0,
+              deletionCount: 0,
+            },
+          },
+        ],
+      });
+    },
+    async probe() {
+      return ok("github-installation");
+    },
+  };
+  const connector = new GitHubConnector({ client: emptyRawClient, synthesize });
+  const result = await connector.read({
+    kind: "issue.item",
+    workspaceId: "w1",
+    providerAccountId: "a1",
+    window: { limit: 10 },
+  });
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  expect(result.data.records).toHaveLength(1);
+  const [record] = result.data.records;
+  // No empty rawChunks array, and no rawChunks key at all (the emission idiom
+  // spreads it in only when length > 0).
+  expect(record.rawChunks).toBeUndefined();
+  expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(false);
+  // The derived signal line is still synthesized for the empty item.
+  expect(typeof record.derived).toBe("string");
+  expect(record.derived.length).toBeGreaterThan(0);
+});
+
 it("omits GitHub permalinks from durable breadcrumbs", async () => {
   const connector = new GitHubConnector({ client: fixtureClient(), synthesize });
   const result = await connector.read({

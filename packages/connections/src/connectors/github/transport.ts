@@ -5,9 +5,12 @@
 // Enumerate -> issues -> pulls: GET /installation/repositories discovers the
 // installed repositories, GET /repos/{owner}/{repo}/issues reads issues, and
 // GET /repos/{owner}/{repo}/pulls reads pull requests. PR diffs, review bodies,
-// code snippets, and commit messages are not fetched. Titles and bodies are
-// transient raw-zone fields only. The GitHub connector reducer consumes
-// metadata signals only, so titles and bodies are not passed to durable output.
+// code snippets, and commit messages are not fetched. The transport assembles
+// each item's human-readable raw text (issue/PR title + body) into the
+// GitHubIssueItem.rawText field; under GOVERNED-RAW (database rules section 2,
+// allowed durable: chunked raw provider content) the connector token-windows
+// that text onto the LakeRecord rawChunks substrate. rawText carries raw ONLY
+// for that rawChunks path; the derived signal line stays metadata-only.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type { ReadWindow } from "@connectai/connectors-core";

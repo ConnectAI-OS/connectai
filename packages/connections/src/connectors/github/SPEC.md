@@ -1,9 +1,12 @@
 # Connector Spec: GitHub
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is reduce-and-discard: it returns a `ReadResult`
-(`{ records, nextCursor }`) carrying derived `LakeRecord[]` values. Each record is derived text,
-breadcrumb, and a single opaque `participantsHash`, never raw bodies. `read()` honors
+Conforms to `@connectai/connectors-core`. `read()` returns a `ReadResult`
+(`{ records, nextCursor }`) carrying `LakeRecord[]` values. Under GOVERNED-RAW (database rules
+section 2) each record carries a synthesized `derived` line, an opaque `breadcrumb`
+(`{ provider, externalId }`, permalink omitted), a single opaque `participantsHash`, and the durable
+raw substrate on `rawChunks` (token-windowed issue/PR title + body). Raw provider text lives ONLY on
+`rawChunks`, never on `derived` / `breadcrumb` / `participantsHash`. `read()` honors
 `query.window` (`sinceCursor`, `after`, `before`, `limit`) and returns the advanced `nextCursor`.
 The dotted read kind is mapped to `EpisodeKind.ISSUE_TRACKER_ITEM` at the persistence boundary by
 the ingestion orchestrator, not by the connector.
@@ -67,20 +70,24 @@ the ingestion orchestrator, not by the connector.
 - participantsHash basis: GitHub user node ids for author, assignees, and requested reviewers. Logins
   are used only as a last-resort transient hash input and are never durable.
 - breadcrumb: `{ provider: 'GITHUB', externalId: <opaque item id> }`. GitHub `html_url` values are
-  transient only because owner and repository names are raw provider names.
+  omitted from the breadcrumb because owner and repository names are raw provider names; grounding
+  cites the durable `rawChunks` directly (database rules section 6).
 - derived text: constrained issue or pull-request signal, including item type, state, priority enum,
   blocker enum, stale enum, label count, comment count, review signal counts, and PR size counts when
   available. It never includes title text, body text, comments, review text, code snippets, commit
   messages, names, emails, branch names, or repo names.
 
-## 6. Privacy mapping (synthesized vs dropped), BINDING
-- Derived durably (in `derived`): status, priority enum, blocker enum, stale enum, throughput signal,
-  review load counts, merge state, label count, and code-change size counts.
-- Dropped before durable reduction (raw zone only): issue bodies, PR bodies, titles, comments, review text,
-  code diffs, code snippets, commit messages, labels, branch names, author logins, display names,
-  emails, and per-comment provider ids.
-- Confirm: emitted `LakeRecord` values pass the privacy lint: no forbidden fields, no email in
-  derived, no verbatim fixture values, and opaque `participantsHash`.
+## 6. Privacy mapping (synthesized vs governed-raw), BINDING
+- Synthesized into `derived`: status, priority enum, blocker enum, stale enum, throughput signal,
+  review load counts, merge state, label count, and code-change size counts. Never raw text.
+- Durable raw on `rawChunks` ONLY (GOVERNED-RAW, database rules section 2, allowed durable: chunked
+  raw provider content): issue/PR title + body, token-windowed via the shared `windowRawText`. Raw
+  text never appears on `derived` / `breadcrumb` / `participantsHash`.
+- Not fetched at all (so never durable anywhere): PR diffs, code snippets, commit messages, review
+  bodies, per-comment provider ids. Author logins / display names / emails are hashed into the opaque
+  `participantsHash` (or appear inside `rawText` -> `rawChunks` only when embedded in title/body).
+- Confirm: emitted `LakeRecord` values pass the privacy lint: no forbidden fields, no email outside
+  `rawChunks`, no verbatim raw on a non-`rawChunks` field, and opaque `participantsHash`.
 
 ## 7. Sync / backfill
 - incremental delta: `window.sinceCursor` is an ISO `updated_at` watermark. Issues use REST `since`.

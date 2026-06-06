@@ -204,6 +204,17 @@ describe("GitHub transport", () => {
     expect(listed.data.items).toHaveLength(1);
     expect(listed.data.items[0]?.externalId).toBe("PR_node");
     expect(listed.data.items[0]?.signals.itemType).toBe("pull_request");
+    // The transport itself assembles the durable raw substrate (title + body) on
+    // rawText: exercise the REAL assembler, not an injected value (this is the
+    // raw-extraction code the connector then token-windows onto rawChunks). The
+    // assembled raw must carry the planted PR title AND body verbatim, and NOTHING
+    // else (no html_url, no node ids, no login handles).
+    const prRaw = listed.data.items[0]?.rawText ?? "";
+    expect(prRaw).toContain("raw pull title");
+    expect(prRaw).toContain("raw pull body");
+    expect(prRaw).not.toContain("https://github.com");
+    expect(prRaw).not.toContain("PR_node");
+    expect(prRaw).not.toContain("U_pr_author");
     const cursor = JSON.parse(listed.data.nextCursor ?? "{}") as {
       highWatermark?: string;
       seenIds?: string[];
@@ -216,6 +227,76 @@ describe("GitHub transport", () => {
     expect(seenPaths).toContain("".concat(
       "/repos/octo/repo/pulls?state=all&sort=updated&direction=desc&per_page=1&page=1",
     ));
+  });
+
+  it("assembles issue rawText from title + body and leaves it empty when both are absent", async () => {
+    const fetcher: typeof fetch = async (url) => {
+      const parsed = new URL(String(url));
+      if (parsed.pathname === "/installation/repositories") {
+        return jsonResponse({
+          repositories: [
+            { id: 1, node_id: "R_repo_node", full_name: "octo/repo", archived: false, disabled: false },
+          ],
+        });
+      }
+      if (parsed.pathname === "/repos/octo/repo/issues") {
+        return jsonResponse([
+          {
+            id: 1,
+            node_id: "I_with_text",
+            number: 1,
+            state: "open",
+            title: "planted issue title",
+            body: "planted issue body",
+            html_url: "https://github.com/octo/repo/issues/1",
+            created_at: "2026-06-01T10:00:00.000Z",
+            updated_at: "2026-06-01T10:00:00.000Z",
+            comments: 0,
+            labels: [],
+            user: { node_id: "U_issue_author" },
+          },
+          {
+            // A bodiless, titleless issue: the real assembler must yield empty raw
+            // text so the connector emits NO rawChunks key for it.
+            id: 2,
+            node_id: "I_empty",
+            number: 2,
+            state: "open",
+            title: null,
+            body: null,
+            html_url: "https://github.com/octo/repo/issues/2",
+            created_at: "2026-06-01T09:00:00.000Z",
+            updated_at: "2026-06-01T09:00:00.000Z",
+            comments: 0,
+            labels: [],
+            user: { node_id: "U_issue_author" },
+          },
+        ]);
+      }
+      if (parsed.pathname === "/repos/octo/repo/pulls") {
+        return jsonResponse([]);
+      }
+      return jsonResponse({ message: "not found" }, { status: 404 });
+    };
+
+    const client = createGitHubTransport({
+      getInstallationToken: async () => ok("installation-token"),
+      fetcher,
+      options: { apiBase: "https://api.github.test", pageLimit: 100, maxRepositories: 1 },
+    });
+
+    const listed = await client.listItems({});
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+
+    const withText = listed.data.items.find((i) => i.externalId === "I_with_text");
+    expect(withText?.rawText).toContain("planted issue title");
+    expect(withText?.rawText).toContain("planted issue body");
+    expect(withText?.rawText).not.toContain("https://github.com");
+    expect(withText?.rawText).not.toContain("U_issue_author");
+
+    const empty = listed.data.items.find((i) => i.externalId === "I_empty");
+    expect(empty?.rawText).toBe("");
   });
 
   it("drains capped reads before advancing the high watermark", async () => {
