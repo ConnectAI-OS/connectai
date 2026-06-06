@@ -1,8 +1,10 @@
 // Live AttioClient over Attio's REST API. The OAuth access token is injected by the live factory,
 // which reads it from the vault. This transport never reads the vault and never logs the token.
 //
-// The transport returns transient rawText for synthesize-and-discard plus safe counts and opaque
-// ids. It never writes durable data. The connector decides what reaches LakeRecord.
+// GOVERNED-RAW (database rules section 2): the transport returns the record's human-readable rawText
+// (assembled by collectRawText, pure ids / slugs / timestamps excluded) plus safe counts and opaque
+// ids. It never writes durable data and never decides storage; the connector windows rawText onto the
+// durable LakeRecord.rawChunks substrate and synthesizes the derived line.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type { ReadWindow } from "@connectai/connectors-core";
@@ -61,8 +63,20 @@ function maxDate(a: Date | null, b: Date | null): Date | null {
 // A UUID-shaped token: an Attio record/object/attribute/actor/status id, never human-readable content.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+// A bare ISO-8601 date / timestamp token (date-only "2026-06-02" or full "2026-06-02T17:12:00.000Z",
+// optional offset). Attio date/timestamp attribute VALUES land under the generic `value` key (so they
+// cannot be excluded by key name alone), and a standalone timestamp is machine metadata, not human
+// content, so it is skipped from the durable raw substrate (matches "skip pure ids / slugs / timestamps"
+// in collectRawText's contract). Anchored, so a note BODY that merely mentions a date is unaffected: only
+// a string that is ENTIRELY an ISO token is dropped.
+const ISO_DATE_RE =
+  /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/;
+
 // Keys whose VALUES are pure identifiers / system slugs, never free text the recall layer should index.
 // These name an entity rather than carry its content, so they are skipped from the durable raw substrate.
+// Includes the actor/reference TYPE slugs ("workspace-member", "people", "record-reference") that every
+// Attio value entry echoes under created_by_actor.type / target_object / referenced_actor_type: pure
+// system slugs, not the record's content.
 const ID_ONLY_KEYS = new Set<string>([
   "id",
   "record_id",
@@ -75,7 +89,10 @@ const ID_ONLY_KEYS = new Set<string>([
   "referenced_record_id",
   "referenced_actor_id",
   "target_object_id",
+  "target_object",
+  "referenced_actor_type",
   "workspace_id",
+  "type",
   "actor_type",
   "attribute_type",
   "active_from",
@@ -99,6 +116,7 @@ function collectRawText(values: unknown): string {
     const trimmed = text.trim();
     if (trimmed.length === 0) return;
     if (UUID_RE.test(trimmed)) return;
+    if (ISO_DATE_RE.test(trimmed)) return;
     if (seen.has(trimmed)) return;
     seen.add(trimmed);
     parts.push(trimmed);

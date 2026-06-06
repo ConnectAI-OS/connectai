@@ -1,11 +1,12 @@
 # Connector Spec: Attio
 
 ## 0. Contract conformance
-Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard: it returns a `ReadResult`
-(`{ records, nextCursor }`) carrying derived `LakeRecord[]`. Each record is derived text plus
-breadcrumb plus one opaque `participantsHash`, never raw Attio record values. `read()` honors
-`query.window` and returns the advanced `nextCursor`. The dotted read kind maps to `EpisodeKind` at the
-persistence boundary.
+Conforms to `@connectai/connectors-core`. `read()` returns a `ReadResult` (`{ records, nextCursor }`)
+carrying `LakeRecord[]`. Under GOVERNED-RAW (database rules section 2) each record is derived text plus
+breadcrumb plus one opaque `participantsHash` PLUS the record's human-readable raw token-windowed onto the
+dedicated `rawChunks` substrate (the only field that carries raw). `read()` honors `query.window` and
+returns the advanced `nextCursor`. The dotted read kind maps to `EpisodeKind` at the persistence
+boundary.
 
 ## 1. Identity
 - connectorId: `attio`
@@ -64,15 +65,20 @@ persistence boundary.
 - participantsHash basis: Attio record ids, object ids, list ids, entry ids, actor ids, and referenced
   record ids. No names or emails feed durable fields.
 - breadcrumb: `{ provider: 'ATTIO', externalId, permalink: record.web_url }`
-- derived text: constrained pipeline/relationship/status/count facts. Raw values may be seen by an
-  injected synthesizer transiently, then discarded.
+- derived text: constrained pipeline/relationship/status/count facts, synthesized (no raw copied in).
 
-## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+## 6. Privacy mapping (derived vs governed-raw) -- BINDING
+Under GOVERNED-RAW (database rules section 2) raw is durable, but ONLY on `rawChunks`; every other field
+stays derived/handle-only.
 - Derived durably (in `derived`): pipeline/status presence, relationship-reference counts, list
-  membership counts, timestamp activity, and high-level CRM object category.
-- Dropped after synthesis (raw zone only): record names, person/company names, emails, phone numbers,
-  addresses, freeform notes, text fields, snippets, provider values, and per-value payloads.
-- Confirm: emitted LakeRecords pass the privacy lint with explicit forbidden raw fixture strings.
+  membership counts, timestamp activity, and high-level CRM object category (synthesized, no raw copied).
+- Governed-raw durably (in `rawChunks` ONLY): record names, person/company names, emails, phone numbers,
+  addresses, freeform notes, text fields, and per-value payloads, assembled by `collectRawText` (pure
+  ids / system slugs / ISO timestamps excluded) and token-windowed via the shared `windowRawText`.
+- Never durable anywhere: pure record/object/list/entry/actor ids, system slugs, raw ISO timestamps in
+  the raw substrate (they are excluded by `collectRawText`).
+- Confirm: emitted LakeRecords pass the privacy lint; the transport test proves the values-tree walk
+  recovers human content onto `rawChunks` and excludes ids / slugs / timestamps.
 
 ## 7. Sync / backfill
 - incremental delta: `window.sinceCursor` is interpreted as an ISO timestamp watermark. The transport
