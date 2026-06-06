@@ -216,6 +216,12 @@ export type {
   Microsoft365Synthesize,
 } from "./microsoft-365-connector.js";
 
+export { createMicrosoft365Transport } from "./microsoft-365/transport.js";
+export type { Microsoft365AccessTokenProvider } from "./microsoft-365/transport.js";
+
+export { buildMicrosoft365Connector } from "./microsoft-365/server.js";
+export type { BuildMicrosoft365ConnectorResult } from "./microsoft-365/server.js";
+
 export {
   DiscordConnector,
   DISCORD_CONNECTOR_SCOPES,

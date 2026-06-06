@@ -27,6 +27,7 @@ import { buildZoomConnector } from "./zoom/server.js";
 import { buildStripeConnector } from "./stripe/server.js";
 import { buildAttioConnector } from "./attio/server.js";
 import { buildHubSpotConnector } from "./hubspot/server.js";
+import { buildMicrosoft365Connector } from "./microsoft-365/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -240,6 +241,31 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "hubspot", readKind: "crm.record", connector: built.data.hubspot });
+    }
+    case "MICROSOFT_365": {
+      const built = await buildMicrosoft365Connector({
+        ...base,
+        ...(synth.textSynthesize
+          ? { synthesize: ({ text }) => synth.textSynthesize!({ text }) }
+          : {}),
+      });
+      if (!built.ok) return built;
+      // MS365 is the one suite connector that advertises FOUR read kinds (capabilities().reads =
+      // email.thread / calendar.event / document / chat.thread). resolveLiveConnector, however,
+      // returns a SINGLE `readKind` because the M3 sync loop (buildLiveSyncEffects -> live.ts) builds
+      // exactly one WindowedRead per connection and calls connector.read({ kind: readKind }) with it.
+      // Per-record EpisodeKind is already derived from each LakeRecord's own `kind`
+      // (episodeKindForReadKind in brain-sinks.ts), so the persistence layer is multi-kind-ready; the
+      // gap is purely that the sync drives one kind per pass. The minimal correct handling here is to
+      // return `email.thread` as the PRIMARY read kind so the existing single-kind sync + health pass
+      // work unchanged. Driving all four surfaces (iterating capabilities().reads, one WindowedRead per
+      // kind) is a sync-loop change deliberately left out of this transport PR; the connector + transport
+      // fully support every kind today, so that follow-up is purely orchestration. Flagged in the report.
+      return ok({
+        connectorId: "microsoft-365",
+        readKind: "email.thread",
+        connector: built.data.microsoft365,
+      });
     }
     default:
       return err({
