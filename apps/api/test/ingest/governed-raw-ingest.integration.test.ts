@@ -22,7 +22,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { ok, type AppResult } from "@connectai/result";
+import { ok, err, type AppResult } from "@connectai/result";
 import type { LakeRecord } from "@connectai/connectors-core";
 import {
   ingestGmailBrain,
@@ -288,6 +288,148 @@ describe("governed-raw ingest (S2 integration)", () => {
     expect(ordered.map((c) => c.seq)).toEqual([0, 1, 2]);
     // Stored seq order equals source document order (each marker lands at its source index).
     ordered.forEach((c, i) => expect(c.rawText ?? "").toContain(markers[i]!));
+  });
+
+  it("does NOT drop an oversized chunk: embeds a fitted prefix, stores the FULL rawText (S9 embed-fit)", async () => {
+    // S9: a raw window that overflows the embed model's context must NOT vanish. A context-limited
+    // stub embedder 500s on > 1000 chars; embedRawFitting shrinks the embed input until it fits, and
+    // the FULL rawText is still persisted with a raw embedding (so FTS + parent reassembly keep it).
+    const limitedEmbedRaw: IngestEmbedRaw = async (input) => {
+      const text = input.texts[0] ?? "";
+      if (text.length > 1000) {
+        return err({
+          code: "EMBEDDING_INFERENCE_FAILED",
+          message: 'Ollama /api/embeddings returned HTTP 500: {"error":"the input length exceeds the context length"}',
+          statusHint: 502,
+        });
+      }
+      return ok({ vectors: [deterministicVector(text)], model: "mxbai-embed-large", dimensions: EMBED_DIM });
+    };
+    const BIG = "Oversized raw body. " + "lorem ipsum dolor sit amet ".repeat(150); // ~4000 chars
+    const record: LakeRecord = {
+      connectorId: "gmail",
+      kind: "email.thread",
+      derived: "A long thread (body-free derived summary).",
+      breadcrumb: {
+        provider: "GMAIL",
+        externalId: "raw-thread-oversized",
+        permalink: "https://mail.google.com/mail/u/0/#all/raw-thread-oversized",
+      },
+      occurredAt: new Date("2026-05-30T10:00:00Z"),
+      participantsHash: "ph_opaque_oversized",
+      rawChunks: [{ text: BIG, seq: 0, startOffset: 0, endOffset: BIG.length }],
+    };
+    const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
+    const result = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({ statement: "A long thread.", kind: "CONTEXT", confidence: 0.8 }),
+      embed: stubEmbed,
+      embedRaw: limitedEmbedRaw,
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The truncation is surfaced as an aggregate COUNT (not a per-chunk error-level warn).
+    expect(result.data.chunksTruncated).toBe(1);
+
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "raw-thread-oversized" },
+      select: { id: true },
+    });
+    const chunks = await prisma.chunk.findMany({
+      where: { workspaceId, episodeId: episode.id },
+      select: { id: true, rawText: true },
+    });
+    // The oversized chunk was NOT dropped: it is persisted with its FULL rawText.
+    expect(chunks.length).toBe(1);
+    expect(chunks[0]!.rawText).toBe(BIG);
+    // A raw embedding exists for it (computed over a fitted prefix).
+    const emb = await runWithWorkspace(workspaceId, () =>
+      prisma.embedding.findFirst({ where: { workspaceId, chunkId: chunks[0]!.id }, select: { embeddingSource: true } }),
+    );
+    expect(emb?.embeddingSource).toBe("raw");
+  });
+
+  it("does NOT retry-storm on a persistent NON-overflow embed failure: exactly one embed call per chunk, chunk skipped, ingest ok (S9 rel)", async () => {
+    // A provider outage (NOT a context overflow) must propagate on the FIRST call: no prefix-halving
+    // retry. The chunk is skipped (continue) and the ingest still succeeds.
+    let calls = 0;
+    const failingEmbedRaw: IngestEmbedRaw = async () => {
+      calls++;
+      return err({ code: "EMBEDDING_INFERENCE_FAILED", message: "Ollama /api/embeddings: connection refused", statusHint: 502 });
+    };
+    const record: LakeRecord = {
+      connectorId: "gmail",
+      kind: "email.thread",
+      derived: "A thread (body-free derived summary).",
+      breadcrumb: { provider: "GMAIL", externalId: "raw-thread-outage", permalink: "https://mail.google.com/mail/u/0/#all/raw-thread-outage" },
+      occurredAt: new Date("2026-05-31T10:00:00Z"),
+      participantsHash: "ph_opaque_outage",
+      rawChunks: [{ text: "A normal short chunk.", seq: 0, startOffset: 0, endOffset: 0 }],
+    };
+    const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
+    const result = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({ statement: "x", kind: "CONTEXT", confidence: 0.8 }),
+      embed: stubEmbed,
+      embedRaw: failingEmbedRaw,
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Exactly ONE embed call for the one chunk (no retry amplification on a non-overflow error).
+    expect(calls).toBe(1);
+    // The chunk was skipped (the embed failed and is not retryable), so none persisted for this episode.
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "raw-thread-outage" },
+      select: { id: true },
+    });
+    expect(await prisma.chunk.count({ where: { workspaceId, episodeId: episode.id } })).toBe(0);
+  });
+
+  it("drops only the chunk that overflows even at the floor; sibling chunks in the episode still persist (S9 rel)", async () => {
+    // One chunk overflows at EVERY size (a model with a tiny context); embedRawFitting gives up at the
+    // floor and the loop skips it, but the episode's OTHER (normal) chunk is still embedded + persisted.
+    const floorFailEmbedRaw: IngestEmbedRaw = async (input) => {
+      const text = input.texts[0] ?? "";
+      if (text.includes("OVERFLOW_EVERYWHERE")) {
+        return err({ code: "EMBEDDING_INFERENCE_FAILED", message: 'HTTP 500: {"error":"the input length exceeds the context length"}', statusHint: 502 });
+      }
+      return ok({ vectors: [deterministicVector(text)], model: "mxbai-embed-large", dimensions: EMBED_DIM });
+    };
+    const record: LakeRecord = {
+      connectorId: "gmail",
+      kind: "email.thread",
+      derived: "A thread (body-free derived summary).",
+      breadcrumb: { provider: "GMAIL", externalId: "raw-thread-floor", permalink: "https://mail.google.com/mail/u/0/#all/raw-thread-floor" },
+      occurredAt: new Date("2026-06-01T10:00:00Z"),
+      participantsHash: "ph_opaque_floor",
+      rawChunks: [
+        { text: "OVERFLOW_EVERYWHERE ".repeat(50), seq: 0, startOffset: 0, endOffset: 0 },
+        { text: "A normal sibling chunk that embeds fine.", seq: 1, startOffset: 0, endOffset: 0 },
+      ],
+    };
+    const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
+    const result = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({ statement: "x", kind: "CONTEXT", confidence: 0.8 }),
+      embed: stubEmbed,
+      embedRaw: floorFailEmbedRaw,
+      sinks,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "raw-thread-floor" },
+      select: { id: true },
+    });
+    const chunks = await prisma.chunk.findMany({ where: { workspaceId, episodeId: episode.id }, select: { rawText: true } });
+    // Only the sibling persisted; the floor-overflow chunk was skipped, not the whole episode.
+    expect(chunks.length).toBe(1);
+    expect(chunks[0]!.rawText).toContain("normal sibling");
   });
 
   it("derived-only ingest (no embedRaw wired) writes Chunk.rawText null and Embedding.embeddingSource 'derived'", async () => {

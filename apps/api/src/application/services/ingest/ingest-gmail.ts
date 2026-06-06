@@ -26,6 +26,7 @@ import { z } from "zod";
 import { ok, type AppResult } from "@connectai/result";
 import type { LakeRecord, ParticipantRef } from "@connectai/connectors-core";
 import { synthesizeChunks, windowRawChunks, type ChunkToPersist } from "./chunk-synthesize.js";
+import { embedRawFitting } from "./embed-fit.js";
 import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
 import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
 import { extractProcedures, type ProcedureToPersist } from "./procedural-synthesize.js";
@@ -365,6 +366,13 @@ export interface BrainIngestSummary {
   readonly proceduresWritten: number;
   /** Records whose derive stage threw and were skipped (logged via onWarn, no-PII). */
   readonly recordsSkipped: number;
+  /**
+   * GOVERNED-RAW (S9 embed-fit): raw chunks whose embed INPUT was truncated to fit the model context
+   * window (the FULL rawText is still stored; only the vector is over a prefix). This is the expected,
+   * benign backstop (not a failure), so it is surfaced as an aggregate COUNT here rather than a
+   * per-chunk error-level warn, which would trip error-rate alerts on a healthy token-dense re-ingest.
+   */
+  readonly chunksTruncated: number;
 }
 
 /**
@@ -406,6 +414,7 @@ export async function ingestGmailBrain(args: {
   let summariesWritten = 0;
   let proceduresWritten = 0;
   let recordsSkipped = 0;
+  let chunksTruncated = 0;
 
   for (const record of read.data) {
     // PER-RECORD FAILURE ISOLATION: any throw from a sink (a DB error, a
@@ -457,22 +466,24 @@ export async function ingestGmailBrain(args: {
           for (const rawChunk of rawChunks) {
             const i = ordinal++;
             // Embed over RAW (the substrate). embedRaw skips the email tripwire (database rules
-            // section 2); the dim assertion + budget gate + audit still apply.
-            const embedded = await args.embedRaw!({
-              workspaceId: args.workspaceId,
-              texts: [rawChunk.rawText],
-            });
+            // section 2); the dim assertion + budget gate + audit still apply. S9: embedRawFitting
+            // shrinks the embed INPUT on a context-window overflow (token-dense or long windows) so
+            // an oversized chunk is NEVER silently dropped; the FULL rawText is still stored below.
+            const embedded = await embedRawFitting(args.embedRaw!, args.workspaceId, rawChunk.rawText);
             if (!embedded.ok) {
               onWarn(
                 `embedRaw failed for chunk ${i} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
               );
               continue;
             }
-            const vector = embedded.data.vectors[0];
-            if (!vector) {
-              onWarn(`embedRaw returned no vector for chunk ${i} of ${record.breadcrumb.externalId}`);
-              continue;
+            if (embedded.data.truncatedFrom !== null) {
+              // Truncation is the EXPECTED, benign backstop (the full rawText is stored; only the
+              // vector is over a prefix), so it is COUNTED for the summary rather than warned per-chunk:
+              // onWarn maps to logger.error in prod, and a healthy token-dense re-ingest can truncate
+              // hundreds of chunks, which would trip error-rate alerts and bury a real embed failure.
+              chunksTruncated++;
             }
+            const vector = embedded.data.vector;
             await args.sinks.persistChunk({
               // derivedText carries the episode's derived summary (additive enrichment); rawText is
               // the substrate the embedding + FTS run over. The derived summary is body-free, so the
@@ -626,5 +637,6 @@ export async function ingestGmailBrain(args: {
     summariesWritten,
     proceduresWritten,
     recordsSkipped,
+    chunksTruncated,
   });
 }
