@@ -112,6 +112,40 @@ function priorityFrom(value: unknown): IntercomConversation["priority"] | undefi
   return value === "priority" || value === "not_priority" ? value : undefined;
 }
 
+// slaStatus / aiResolutionState / salesOutcome flow VERBATIM into the synthesized durable `derived`
+// field. Like status/priority they must be whitelisted to a known provider vocabulary so a future
+// provider change (a renamed/new enum, or an unexpected free-text value) can never push arbitrary text
+// into derived. Any value outside the set is dropped (returns undefined), mirroring statusFrom/
+// priorityFrom. This is bounding, not parsing: it does not affect rawChunks (the raw substrate is
+// unchanged), only what non-rawChunks derived text the synthesizer may emit. Sets per Intercom REST
+// (conversation `sla_applied.sla_status`, `ai_agent.resolution_state`, `sales_agent.outcome`).
+const SLA_STATUS_VALUES = new Set(["hit", "missed", "cancelled", "active"]);
+const AI_RESOLUTION_STATE_VALUES = new Set([
+  "assumed_resolution",
+  "confirmed_resolution",
+  "routed_to_team",
+  "abandoned",
+]);
+const SALES_OUTCOME_VALUES = new Set([
+  "qualified",
+  "disqualified",
+  "escalated_to_support",
+  "routed_to_team",
+  "no_response",
+]);
+
+function slaStatusFrom(value: unknown): string | undefined {
+  return typeof value === "string" && SLA_STATUS_VALUES.has(value) ? value : undefined;
+}
+
+function aiResolutionStateFrom(value: unknown): string | undefined {
+  return typeof value === "string" && AI_RESOLUTION_STATE_VALUES.has(value) ? value : undefined;
+}
+
+function salesOutcomeFrom(value: unknown): string | undefined {
+  return typeof value === "string" && SALES_OUTCOME_VALUES.has(value) ? value : undefined;
+}
+
 function authHeaders(token: string, version: string): Record<string, string> {
   return {
     authorization: `Bearer ${token}`,
@@ -272,9 +306,9 @@ export function createIntercomTransport(args: {
 
     const updatedAt = unixToDate(root["updated_at"]);
     const createdAt = unixToDate(root["created_at"]);
-    const slaStatus = textFrom(asObject(root["sla_applied"])["sla_status"]);
-    const aiResolutionState = textFrom(asObject(root["ai_agent"])["resolution_state"]);
-    const salesOutcome = textFrom(asObject(root["sales_agent"])["outcome"]);
+    const slaStatus = slaStatusFrom(asObject(root["sla_applied"])["sla_status"]);
+    const aiResolutionState = aiResolutionStateFrom(asObject(root["ai_agent"])["resolution_state"]);
+    const salesOutcome = salesOutcomeFrom(asObject(root["sales_agent"])["outcome"]);
 
     return {
       externalId: id,

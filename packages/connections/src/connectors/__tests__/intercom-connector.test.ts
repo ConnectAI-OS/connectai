@@ -235,4 +235,120 @@ describe("createIntercomTransport", () => {
     if (!second.ok) return;
     expect(second.data.items.map((item) => item.externalId)).toEqual(["conversation-second"]);
   });
+
+  // Raw-safety proven against the REAL toConversation assembler (not an injected fixture rawText). The
+  // assembler must: assemble rawText from source.subject + source.body + conversation_parts[].body ONLY;
+  // collect participantHandles from AUTHOR ids ONLY (contact/admin id), never the per-message part id;
+  // and keep names/emails/the part id off both rawText and participantHandles. The connector then windows
+  // that rawText onto the durable rawChunks substrate, where the governed-raw invariant lives.
+  it("assembles rawText + author-only handles and excludes names/emails/part-id (real assembler)", async () => {
+    const contactId = "contact_abc123";
+    const adminId = "admin_def456";
+    const partId = "part_zzz999";
+    // PII (display names + emails) lives ONLY in author/contact metadata fields, never in body prose, so
+    // the assertions below prove the assembler excludes author metadata (not that it happens to dedupe
+    // strings that also appear in a body). The body content is deliberately PII-free.
+    const contactName = "Dana Park";
+    const adminName = "Evan Rao";
+    const contactEmail = "dana@acme.example";
+    const adminEmail = "evan@connectai.example";
+    const subject = "Billing export broken for Acme";
+    const sourceBody = "Customer cannot export invoices for the current month.";
+    // An HTML part body: the visible text is content, but the <a href> and its token are markup that the
+    // shared cleanRawText MUST strip out of the durable rawChunks.
+    const trackingToken = "trk_7f3a9c0e_secret";
+    const partVisibleText = "CSV exports fail when the date filter is empty";
+    const partBodyHtml =
+      `<div>${partVisibleText}. ` +
+      `<a href="https://t.example/c?u=${trackingToken}">details</a></div>`;
+
+    const fetcher = (async (url: string) => {
+      if (url.includes("/conversations/search")) {
+        return intercomJson({
+          conversations: [{ id: "503" }],
+          pages: { next: null },
+        });
+      }
+      if (url.includes("/conversations/503")) {
+        return intercomJson({
+          id: "503",
+          updated_at: 1_780_000_000,
+          state: "open",
+          priority: "priority",
+          source: {
+            subject,
+            body: sourceBody,
+            author: { id: contactId, name: contactName, email: contactEmail },
+          },
+          contacts: {
+            contacts: [{ id: contactId, name: contactName, email: contactEmail }],
+          },
+          teammates: {
+            admins: [{ id: adminId, name: adminName, email: adminEmail }],
+          },
+          conversation_parts: {
+            conversation_parts: [
+              {
+                id: partId,
+                body: partBodyHtml,
+                author: { id: adminId, name: adminName, email: adminEmail },
+              },
+            ],
+          },
+        });
+      }
+      return intercomJson({ app: { id_code: "app" } });
+    }) as unknown as typeof fetch;
+
+    const client = createIntercomTransport({ token: "token", fetcher });
+    const listed = await client.listConversations({ window: {} });
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+    const conv = listed.data.items[0]!;
+
+    // rawText carries all three bodies (subject + source body + the part's visible text).
+    expect(conv.rawText).toContain(subject);
+    expect(conv.rawText).toContain(sourceBody);
+    expect(conv.rawText).toContain(partVisibleText);
+
+    // participantHandles are AUTHOR ids ONLY: the contact id and the admin id, never the per-message part
+    // id. (The part author is the admin, so the admin id appears; the part's OWN id must not.)
+    expect(conv.participantHandles).toContain(contactId);
+    expect(conv.participantHandles).toContain(adminId);
+    expect(conv.participantHandles).not.toContain(partId);
+
+    // Names, emails, and the part id are excluded from rawText and from participantHandles.
+    const handlesSerialized = JSON.stringify(conv.participantHandles);
+    for (const forbidden of [contactName, adminName, contactEmail, adminEmail, partId]) {
+      expect(conv.rawText).not.toContain(forbidden);
+      expect(handlesSerialized).not.toContain(forbidden);
+    }
+
+    // Run the assembled rawText through the SAME connector path onto durable rawChunks, then prove the
+    // HTML <a href> and its tracking token were stripped by cleanRawText and never reach the substrate.
+    const connector = new IntercomConnector({
+      client: {
+        async listConversations() {
+          return ok({ items: [conv] });
+        },
+        async identify() {
+          return ok("app");
+        },
+      },
+      synthesize,
+    });
+    const read = await connector.read({
+      kind: "support.ticket",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(read.ok).toBe(true);
+    if (!read.ok) return;
+    const record = read.data.records[0]!;
+    const reconstructed = (record.rawChunks ?? []).map((c) => c.text).join("");
+    expect(reconstructed).toContain(partVisibleText);
+    expect(reconstructed).not.toContain(trackingToken);
+    expect(reconstructed).not.toContain("href");
+    expect(reconstructed).not.toContain("t.example");
+  });
 });
