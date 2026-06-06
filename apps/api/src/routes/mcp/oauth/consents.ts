@@ -18,27 +18,51 @@ export interface ConnectedAgent {
   scope: string;
   createdAt: Date;
   revokedAt: Date | null;
+  /** M6 status, from McpAccessLog: when the agent last queried + how many reads. */
+  lastUsedAt: Date | null;
+  readCount: number;
 }
 
-/** List the workspace's MCP consents (with the client's display name). */
+/**
+ * List the workspace's MCP consents with the client's display name and the M6
+ * status (last-used + read count from McpAccessLog). De-duped per clientId.
+ */
 export async function listConsents(prisma: PrismaClient, workspaceId: string): Promise<ConnectedAgent[]> {
   const consents = await prisma.mcpConsent.findMany({
     where: { workspaceId },
     select: { clientId: true, scope: true, createdAt: true, revokedAt: true },
     orderBy: { createdAt: "desc" },
   });
-  const clients = await prisma.mcpOAuthClient.findMany({
-    where: { clientId: { in: consents.map((c) => c.clientId) } },
-    select: { clientId: true, clientName: true },
-  });
+  // De-dupe by clientId (a future multi-user workspace can have >1 consent per
+  // client; the workspace-scoped revoke collapses them, so the list shows one).
+  const byClient = new Map<string, (typeof consents)[number]>();
+  for (const c of consents) if (!byClient.has(c.clientId)) byClient.set(c.clientId, c);
+  const unique = [...byClient.values()];
+
+  const clientIds = unique.map((c) => c.clientId);
+  const [clients, usage] = await Promise.all([
+    prisma.mcpOAuthClient.findMany({ where: { clientId: { in: clientIds } }, select: { clientId: true, clientName: true } }),
+    prisma.mcpAccessLog.groupBy({
+      by: ["clientId"],
+      where: { workspaceId, clientId: { in: clientIds } },
+      _count: { _all: true },
+      _max: { occurredAt: true },
+    }),
+  ]);
   const nameById = new Map(clients.map((c) => [c.clientId, c.clientName]));
-  return consents.map((c) => ({
-    clientId: c.clientId,
-    clientName: nameById.get(c.clientId) ?? null,
-    scope: c.scope,
-    createdAt: c.createdAt,
-    revokedAt: c.revokedAt,
-  }));
+  const usageById = new Map(usage.map((u) => [u.clientId, u]));
+  return unique.map((c) => {
+    const u = usageById.get(c.clientId);
+    return {
+      clientId: c.clientId,
+      clientName: nameById.get(c.clientId) ?? null,
+      scope: c.scope,
+      createdAt: c.createdAt,
+      revokedAt: c.revokedAt,
+      lastUsedAt: u?._max.occurredAt ?? null,
+      readCount: u?._count._all ?? 0,
+    };
+  });
 }
 
 /**

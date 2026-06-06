@@ -40,6 +40,7 @@ import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
 import { registerMcpRateLimit } from "./routes/mcp/rate-limit.js";
 import { registerConnectedAgentsRoutes } from "./routes/mcp/oauth/consents.js";
+import { registerAccessTokenRoutes } from "./routes/mcp/oauth/pat.js";
 import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
@@ -175,6 +176,9 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // M5: consent management (list + revoke the workspace's connected agents).
   // Firebase-authed app routes (authRequired:true), not the MCP-protocol surface.
   registerConnectedAgentsRoutes(app, prisma);
+
+  // M6: Personal Access Token management (the non-OAuth auth fallback).
+  registerAccessTokenRoutes(app, prisma);
 
   // Billing: the Stripe webhook receiver (authRequired:false). Registered directly
   // in its own encapsulated child plugin so it gets a raw-buffer body parser for
