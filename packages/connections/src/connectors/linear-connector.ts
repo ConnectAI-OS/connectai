@@ -3,12 +3,15 @@
 // or a personal API key for internal smoke. Same DI shape as Gmail / Granola / Slack / Notion so it
 // stays unit-testable without network: the live transport is injected as `client`.
 //
-// PRIVACY (database rules section 2): read() fetches issues with comments and project/cycle/team
-// context, synthesizes derived text from that raw material, and DISCARDS the raw. The returned
-// LakeRecord carries ONLY the synthesized text + a { provider: 'LINEAR', externalId: issueId,
-// permalink } breadcrumb + a single opaque participantsHash over Linear user ids. Raw issue titles,
-// descriptions, comments, labels, team/project/cycle names, user display names / emails, and per-comment
-// ids never appear on a LakeRecord.
+// PRIVACY (GOVERNED-RAW, database rules section 2): read() fetches issues with comments and
+// project/cycle/team context, synthesizes derived text from that raw material, AND emits the
+// human-readable raw (issue title + description + comment bodies) token-windowed onto the LakeRecord
+// `rawChunks` field (the durable retrieval substrate, allowed durable: chunked raw provider content)
+// via the shared windowRawText. Raw is allowed THERE and nowhere else: every NON-rawChunks field stays
+// derived / handle-only. The returned LakeRecord carries the synthesized text + a { provider: 'LINEAR',
+// externalId: issueId, permalink } breadcrumb + a single opaque participantsHash over Linear user ids +
+// rawChunks. Raw issue titles, descriptions, comments, labels, team/project/cycle names, user display
+// names / emails, and per-comment ids never appear on any NON-rawChunks field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -23,6 +26,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const LINEAR_CONNECTOR_ID = "linear";
 const LINEAR_PROVIDER = "LINEAR";
@@ -149,15 +153,24 @@ export class LinearConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const issue of listed.data.items) {
-      // SYNTHESIZE-AND-DISCARD: raw title / description / comments / labels live only inside this
-      // iteration; they are passed to the synthesizer and go out of scope. They are NEVER placed on the
-      // LakeRecord.
+      // GOVERNED-RAW: the human-readable raw (issue title + description + comment bodies) feeds the
+      // synthesizer AND the durable rawChunks substrate below. It stays out of every NON-rawChunks
+      // field; the derived line is synthesized. Pure ids / state / priority / labels are NOT raw body
+      // text and are intentionally excluded from rawText (they remain transient synthesizer context).
       const derived = await synthesize({
         title: issue.rawTitle,
         description: issue.rawDescription ?? null,
         comments: issue.rawComments,
         context: issue.rawContext,
       });
+      // Assemble the human-readable raw body the connector already holds for this issue. windowRawText
+      // cleans + token-windows it (database rules section 2, allowed durable: chunked raw provider
+      // content). Do NOT pre-clean; pass the assembled raw straight in. Omitted when the issue has no
+      // body text.
+      const rawText = [issue.rawTitle, issue.rawDescription ?? "", ...issue.rawComments]
+        .filter((part) => part.length > 0)
+        .join("\n\n");
+      const rawChunks = windowRawText(rawText);
       const handles = resolveParticipants
         ? resolveParticipants(issue.participantHandles)
         : issue.participantHandles;
@@ -175,6 +188,7 @@ export class LinearConnector implements Connector {
         },
         occurredAt: issue.updatedAt ?? issue.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
