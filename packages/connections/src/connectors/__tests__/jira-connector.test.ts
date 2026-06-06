@@ -1,9 +1,14 @@
 // Jira connector contract test: the golden harness plus an offline fixture client. No network. The
 // fixture's raw issue summary, description, comment text, display names, emails, and account ids are
-// listed in knownForbiddenStrings so the harness proves synthesize-and-discard dropped them.
+// listed in knownForbiddenStrings so the harness proves they NEVER leak OUTSIDE the governed rawChunks
+// carrier. Under GOVERNED-RAW (database rules section 2) the issue summary + description + comment
+// bodies ARE durably carried, but ONLY on rawChunks; the governed-raw describe block below proves that
+// substrate is recoverable and confined.
 
+import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
+import { lintLakeRecords } from "@connectai/connector-factory";
 import { JiraConnector, type JiraClient, type JiraIssueFacts } from "../jira-connector.js";
 
 const ISSUE_KEY = "ENG-42";
@@ -108,4 +113,48 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("JiraConnector.read (governed raw)", () => {
+  it("emits the issue summary + description + comment bodies on rawChunks (recoverable) and NOWHERE else; lint passes raw-in-rawChunks but reds raw in derived", async () => {
+    const connector = new JiraConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "issue.item",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+
+    // GOVERNED-RAW: the issue summary + description + comment text ARE carried durably, but ONLY on
+    // rawChunks. The substrate is recoverable (a planted issue + comment substring reconstructs) and
+    // seq is contiguous from 0.
+    const { rawChunks, ...nonRaw } = record;
+    expect(rawChunks).toBeDefined();
+    expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+    const reconstructed = rawChunks!.map((c) => c.text).join("");
+    expect(reconstructed).toContain(RAW_SUMMARY);
+    expect(reconstructed).toContain(RAW_COMMENT);
+    rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+    // The raw summary / description / comment / display names / emails appear NOWHERE outside rawChunks.
+    const serializedNonRaw = JSON.stringify(nonRaw);
+    expect(serializedNonRaw).not.toContain(RAW_SUMMARY);
+    expect(serializedNonRaw).not.toContain(RAW_DESCRIPTION);
+    expect(serializedNonRaw).not.toContain(RAW_COMMENT);
+    expect(serializedNonRaw).not.toContain(EMAIL_A);
+    expect(serializedNonRaw).not.toContain(ACCOUNT_A);
+
+    // The lint PASSES the governed-raw record (raw only in rawChunks)...
+    const clean = lintLakeRecords([record], {
+      knownForbiddenStrings: [RAW_SUMMARY, RAW_DESCRIPTION, RAW_COMMENT, EMAIL_A, ACCOUNT_A],
+    });
+    expect(clean).toHaveLength(0);
+    // ...but REDS raw planted into derived (negative control).
+    const leaked = { ...record, derived: `Leaked: ${RAW_COMMENT}` };
+    const violations = lintLakeRecords([leaked], { knownForbiddenStrings: [RAW_COMMENT] });
+    expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
+    expect(violations.some((v) => v.field === "derived")).toBe(true);
+  });
 });

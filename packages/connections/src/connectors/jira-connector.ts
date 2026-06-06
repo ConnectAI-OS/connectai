@@ -2,11 +2,14 @@
 // authenticated by OAuth 2.0 3LO. Same DI shape as the shipped Slack and Notion connectors so it
 // stays unit-testable without network.
 //
-// PRIVACY: read() fetches each issue with comment and epic context, synthesizes derived work item
-// facts, and discards the raw. Returned LakeRecords carry only derived text, a JIRA breadcrumb, an
-// external issue id/key, timestamps, and one opaque participantsHash over Atlassian account ids.
-// Jira summaries, descriptions, ADF text, comment bodies, user display names, usernames, emails, and
-// snippets never appear on a LakeRecord.
+// PRIVACY (GOVERNED-RAW, database rules section 2): read() fetches each issue with comment and epic
+// context, synthesizes derived work item facts, AND emits the human-readable raw (issue summary +
+// description + comment bodies) on the dedicated `rawChunks` field (the durable retrieval substrate,
+// allowed durable: chunked raw provider content), token-windowed via the shared windowRawText with NO
+// email stripping. Raw is allowed THERE and nowhere else: the derived text stays synthesized, the
+// breadcrumb is {provider, externalId, permalink}, and participantsHash is an opaque digest over
+// Atlassian account ids. Jira summaries, descriptions, ADF text, comment bodies, user display names,
+// usernames, emails, and snippets never appear in any NON-rawChunks field.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -21,6 +24,7 @@ import type {
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
+import { windowRawText } from "./raw-window.js";
 
 const JIRA_CONNECTOR_ID = "jira";
 const JIRA_PROVIDER = "JIRA";
@@ -150,6 +154,15 @@ export class JiraConnector implements Connector {
         : issue.participantHandles;
       const participantsHash = hashParticipants(handles);
 
+      // GOVERNED-RAW: rawText (the issue summary + description + comment bodies, the human-readable
+      // text the transport already assembled) feeds the synthesizer AND the durable rawChunks
+      // substrate below. It stays out of every NON-rawChunks field; the derived line is synthesized.
+      // Token-windowed onto rawChunks (database rules section 2, allowed durable: chunked raw provider
+      // content) via the shared windowRawText, NO email stripping (raw is the durable substrate;
+      // stripping would defeat lexical recall of exact issue keys / addresses / SKUs). Pure ids and
+      // status-code-only facts are never included. Omitted when the issue has no body text.
+      const rawChunks = windowRawText(issue.rawText);
+
       records.push({
         connectorId: JIRA_CONNECTOR_ID,
         kind: "issue.item",
@@ -161,6 +174,7 @@ export class JiraConnector implements Connector {
         },
         occurredAt: issue.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 
