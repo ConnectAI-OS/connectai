@@ -3,14 +3,18 @@
 // for production SaaS onboarding. Same DI shape as Slack and Notion: the live
 // transport is injected as `client`.
 //
-// PRIVACY (database rules section 2 plus Stripe SPEC section 6): read() fetches
-// payment-related objects, reduces them to payment status signals, then discards
-// the raw. The returned LakeRecord carries ONLY synthesized payment facts plus a
-// { provider: 'STRIPE', externalId } breadcrumb plus a single opaque
-// participantsHash over Stripe object ids. Customer names, emails, billing or
-// shipping addresses, payment method details, invoice line text, descriptions,
-// receipt URLs, tax ids, cancellation comments, and metadata never appear on a
-// LakeRecord.
+// PRIVACY (GOVERNED-RAW, database rules section 2 plus Stripe SPEC section 6):
+// read() fetches payment-related objects and reduces them to payment status
+// signals for the synthesized `derived` line. Under governed-raw the human-readable
+// raw text of each object (the structured-record free text: invoice/charge
+// description, line-item descriptions, statement descriptor, customer name/email,
+// cancellation comment, free-text metadata) is durably retained, but ONLY on the
+// dedicated `rawChunks` field, token-windowed via the shared windowRawText. Raw is
+// allowed THERE and ONLY there: it stays off `derived`, the breadcrumb, and every
+// other non-rawChunks field. Pure numeric amounts and Stripe object ids are NOT
+// raw text: amounts flow into the reduced signals, ids flow into the single opaque
+// participantsHash. The breadcrumb carries only { provider: 'STRIPE', externalId,
+// permalink }.
 
 import { err, ok, type AppResult } from '@connectai/result';
 import type {
@@ -25,6 +29,7 @@ import type {
   ReadWindow,
 } from '@connectai/connectors-core';
 import { hashParticipants } from './privacy.js';
+import { windowRawText } from './raw-window.js';
 
 const STRIPE_CONNECTOR_ID = 'stripe';
 const STRIPE_PROVIDER = 'STRIPE';
@@ -81,9 +86,13 @@ export interface StripePaymentObject {
   // collisions across Stripe object namespaces.
   externalId: string;
   occurredAt: Date | null;
-  // Transient raw provider material retained only for the synthesizer boundary
-  // and privacy fixtures. Stripe V1 synthesis receives reduced signals only,
-  // never this text.
+  // The human-readable raw text the connector holds for this object (invoice /
+  // charge / line-item descriptions, statement descriptor, customer name/email,
+  // cancellation comment, free-text metadata), assembled by the transport. Under
+  // GOVERNED-RAW it is durably retained, but ONLY by being token-windowed onto the
+  // LakeRecord `rawChunks` field below. It never reaches `derived` (the synthesizer
+  // receives reduced signals only) and never any other non-rawChunks field. Pure
+  // numeric amounts and Stripe ids are excluded from this string by the transport.
   rawText: string;
   // Stripe ids only, usually customer and subscription ids. These feed
   // hashParticipants() and are discarded before returning.
@@ -152,10 +161,15 @@ export class StripeConnector implements Connector {
     const records: LakeRecord[] = [];
 
     for (const item of listed.data.items) {
-      // REDUCE-AND-DISCARD: rawText remains out of the synthesizer. Only reduced
-      // payment signals can shape durable text.
+      // The synthesizer receives reduced payment signals only: rawText never shapes
+      // the derived line (no descriptions / names / metadata in `derived`).
       const derived = await synthesize({ signals: item.signals });
       const participantsHash = hashParticipants(item.participantHandles);
+      // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider
+      // content). The object's human-readable raw text is token-windowed onto the
+      // dedicated rawChunks field via the shared windowRawText (which cleans + windows).
+      // This is the ONLY field carrying raw; omitted when the object has no free text.
+      const rawChunks = windowRawText(item.rawText);
 
       records.push({
         connectorId: STRIPE_CONNECTOR_ID,
@@ -168,6 +182,7 @@ export class StripeConnector implements Connector {
         },
         occurredAt: item.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
+        ...(rawChunks.length > 0 ? { rawChunks } : {}),
       });
     }
 

@@ -1,8 +1,10 @@
 // Stripe connector contract test: the golden harness plus an offline fixture
-// client. No network. The fixture's raw customer names, emails, invoice line
-// text, descriptions, receipt URLs, tax ids, cancellation comments, metadata,
-// and participant handles are listed in knownForbiddenStrings, so the harness
-// proves reduce-and-discard.
+// client. No network. GOVERNED-RAW (database rules section 2): the fixture's raw
+// customer names, emails, invoice line text, descriptions, cancellation comments,
+// and metadata are durably retained, but ONLY on the rawChunks field. They are
+// listed in knownForbiddenStrings, so the privacy lint proves they appear NOWHERE
+// outside the sanctioned rawChunks carrier (derived, breadcrumb, every other
+// field). A dedicated test below proves the raw IS recoverable from rawChunks.
 
 import { err, ok } from '@connectai/result';
 import { expect, it } from 'vitest';
@@ -164,7 +166,7 @@ runConnectorContractTests({
   ],
 });
 
-it('reduces Stripe records from signals instead of raw text', async () => {
+it('synthesizes Stripe derived from signals, never from raw text', async () => {
   const connector = new StripeConnector({ client: fixtureClient(), synthesize });
   const result = await connector.read({
     kind: 'payment',
@@ -182,6 +184,44 @@ it('reduces Stripe records from signals instead of raw text', async () => {
     expect(record.derived).not.toContain(RAW_INVOICE_LINE);
     expect(record.breadcrumb.externalId).toMatch(/^(invoice|subscription):/);
   }
+});
+
+it('emits durable governed-raw on rawChunks (and ONLY there)', async () => {
+  const connector = new StripeConnector({ client: fixtureClient(), synthesize });
+  const result = await connector.read({
+    kind: 'payment',
+    workspaceId: 'w1',
+    providerAccountId: 'a1',
+    window: { limit: 10 },
+  });
+
+  expect(result.ok).toBe(true);
+  if (!result.ok) return;
+  const invoiceRecord = result.data.records[0]!;
+
+  // GOVERNED-RAW: the invoice free text IS carried durably, but ONLY on rawChunks.
+  const { rawChunks, ...nonRaw } = invoiceRecord;
+
+  // rawChunks is defined and non-empty (the invoice fixture has free text).
+  expect(rawChunks).toBeDefined();
+  expect(rawChunks!.length).toBeGreaterThanOrEqual(1);
+
+  // The raw is recoverable: a planted invoice description / line text round-trips.
+  const reconstructed = rawChunks!.map((c) => c.text).join('');
+  expect(reconstructed).toContain(RAW_INVOICE_LINE);
+  expect(reconstructed).toContain(RAW_DESCRIPTION);
+  expect(reconstructed).toContain(RAW_CUSTOMER_NAME);
+
+  // seq is contiguous from 0.
+  rawChunks!.forEach((c, i) => expect(c.seq).toBe(i));
+
+  // Negative: the raw description / name / email / id appears NOWHERE outside rawChunks.
+  const nonRawJson = JSON.stringify(nonRaw);
+  expect(nonRawJson).not.toContain(RAW_INVOICE_LINE);
+  expect(nonRawJson).not.toContain(RAW_DESCRIPTION);
+  expect(nonRawJson).not.toContain(RAW_CUSTOMER_NAME);
+  expect(nonRawJson).not.toContain(RAW_CUSTOMER_EMAIL);
+  expect(nonRawJson).not.toContain(CUSTOMER_ID);
 });
 
 it('maps revoked Stripe OAuth tokens to ACTION_REQUIRED', async () => {
