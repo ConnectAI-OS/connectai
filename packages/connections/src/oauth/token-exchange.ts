@@ -1224,3 +1224,110 @@ export async function exchangeZoomCode({
     scopes,
   });
 }
+
+
+// ---------------------------------------------------------------------------
+// Stripe Apps OAuth token exchange. POST /v1/oauth/token with the form-encoded
+// authorization code and app client credentials. The response returns an access
+// token for the installed Stripe account, a refresh token, and the Stripe
+// account id. Object permissions are declared in the Stripe App manifest.
+// ---------------------------------------------------------------------------
+
+const StripeTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1),
+    stripe_user_id: z.string().min(1),
+    livemode: z.boolean().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type StripeTokenExchangeResult = {
+  accessToken: string;
+  refreshToken: string;
+  stripeAccountId: string;
+  livemode: boolean;
+  scopes: string[];
+};
+
+export async function exchangeStripeCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<StripeTokenExchangeResult>> {
+  const config = getOAuthConfig('stripe');
+  if (!config) {
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'OAuth provider config missing for stripe',
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: 'CONFIG_MISSING',
+      message: 'STRIPE_CLIENT_ID / STRIPE_CLIENT_SECRET not configured',
+      statusHint: 500,
+    });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: 'authorization_code',
+    code,
+    redirect_uri: redirectUri,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: cause instanceof Error ? cause.message : 'token exchange fetch failed',
+      statusHint: 502,
+    });
+  }
+  if (!response.ok) {
+    const text = await response.text().catch(() => '');
+    return err({
+      code: 'OAUTH_TOKEN_EXCHANGE_FAILED',
+      message: `Stripe token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof StripeTokenResponseSchema>;
+  try {
+    parsed = StripeTokenResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: 'OAUTH_TOKEN_RESPONSE_MALFORMED',
+      message: cause instanceof Error ? cause.message : 'malformed token response',
+      statusHint: 502,
+    });
+  }
+  const scopes =
+    typeof parsed.scope === 'string' && parsed.scope.length > 0
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [...config.scopes];
+  return ok({
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+    stripeAccountId: parsed.stripe_user_id,
+    livemode: parsed.livemode ?? false,
+    scopes,
+  });
+}

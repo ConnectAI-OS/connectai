@@ -7,6 +7,7 @@ import {
   exchangeIntercomCode,
   exchangeJiraCode,
   exchangeZoomCode,
+  exchangeStripeCode,
 } from "../src/oauth/token-exchange.js";
 import { refreshAtlassianAccessToken, refreshZoomAccessToken } from "../src/oauth/refresh.js";
 
@@ -35,6 +36,8 @@ const prev = {
   jiraSecret: process.env["JIRA_CLIENT_SECRET"],
   zoomId: process.env["ZOOM_CLIENT_ID"],
   zoomSecret: process.env["ZOOM_CLIENT_SECRET"],
+  stripeId: process.env["STRIPE_CLIENT_ID"],
+  stripeSecret: process.env["STRIPE_CLIENT_SECRET"],
 };
 
 beforeEach(() => {
@@ -52,6 +55,8 @@ beforeEach(() => {
   process.env["JIRA_CLIENT_SECRET"] = "jira-secret";
   process.env["ZOOM_CLIENT_ID"] = "zoom-id";
   process.env["ZOOM_CLIENT_SECRET"] = "zoom-secret";
+  process.env["STRIPE_CLIENT_ID"] = "stripe-id";
+  process.env["STRIPE_CLIENT_SECRET"] = "stripe-secret";
 });
 
 afterEach(() => {
@@ -73,6 +78,8 @@ afterEach(() => {
   restore("JIRA_CLIENT_SECRET", prev.jiraSecret);
   restore("ZOOM_CLIENT_ID", prev.zoomId);
   restore("ZOOM_CLIENT_SECRET", prev.zoomSecret);
+  restore("STRIPE_CLIENT_ID", prev.stripeId);
+  restore("STRIPE_CLIENT_SECRET", prev.stripeSecret);
 });
 
 describe("exchangeSlackCode", () => {
@@ -570,5 +577,46 @@ describe("refreshZoomAccessToken", () => {
       expect(r.error.message).not.toContain(leakedEmail);
       expect(r.error.message).not.toContain(leakedToken);
     }
+  });
+});
+
+
+describe('exchangeStripeCode', () => {
+  it('returns access and refresh tokens, account id, mode, and scopes', async () => {
+    const sentBodies: URLSearchParams[] = [];
+    const fetcher = (async (_url: string, init: { body?: URLSearchParams }) => {
+      if (init.body) sentBodies.push(init.body);
+      return jsonResponse({
+        access_token: 'stripe-oauth-access-unit',
+        refresh_token: 'rt_stripe_refresh',
+        stripe_user_id: 'acct_123',
+        livemode: true,
+        scope: 'stripe_apps',
+        token_type: 'bearer',
+      });
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeStripeCode({ code: 'c', redirectUri: 'https://x/cb', fetcher });
+
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.accessToken).toBe('stripe-oauth-access-unit');
+      expect(r.data.refreshToken).toBe('rt_stripe_refresh');
+      expect(r.data.stripeAccountId).toBe('acct_123');
+      expect(r.data.livemode).toBe(true);
+      expect(r.data.scopes).toEqual(['stripe_apps']);
+    }
+    const sentBody = sentBodies[0];
+    expect(sentBody?.get('grant_type')).toBe('authorization_code');
+    expect(sentBody?.get('client_id')).toBe('stripe-id');
+    expect(sentBody?.get('client_secret')).toBe('stripe-secret');
+  });
+
+  it('errors on a non-200 from the Stripe OAuth token endpoint', async () => {
+    const fetcher = (async () =>
+      jsonResponse({ error: 'invalid_grant' }, 400)) as unknown as typeof fetch;
+    const r = await exchangeStripeCode({ code: 'bad', redirectUri: 'https://x/cb', fetcher });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe('OAUTH_TOKEN_EXCHANGE_FAILED');
   });
 });

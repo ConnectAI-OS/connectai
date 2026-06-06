@@ -7,6 +7,12 @@
 //   3. Resolve provider-specific grant metadata and vault payload.
 //   4. Upsert Credential keyed on the composite-unique `workspaceId_label`.
 //   5. writeSecret(cred_<id>, grant.vaultPayload). Tokens live only in the vault.
+//   3. exchange provider code -> reduced account identity, scopes, and vault-only credential payload.
+//   4. Upsert Credential keyed on the composite-unique `workspaceId_label`, where
+//      label = `${provider}:${externalAccountId}` (e.g. "gmail:owner@example.com"). The label embeds
+//      the account id so reconnect re-targets the same row; the key always carries workspaceId so the F1
+//      tenancy backstop passes.
+//   5. writeSecret(cred_<id>, provider-specific credential payload). Plaintext lives only in vault.
 //   6. Upsert ProviderConnection(READY) + ProviderAccount(READY).
 //   7. Clear cookie, redirect safeReturnTo with success.
 // Dropped vs Stafr: workerId, label-as-key fragility, and the Gmail Pub/Sub watch (deferred).
@@ -24,12 +30,8 @@
 // Credential row (and its `cred_<id>` vault secret) stale. A follow-up should reap orphaned
 // ProviderAccount/Credential rows on account switch (multi-account-per-provider is out of MVP scope).
 
-import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
-import type {
-  PrismaClient,
-  ExternalProvider,
-  ProviderAccountKind,
-} from "@connectai/database";
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { PrismaClient, ExternalProvider, ProviderAccountKind } from '@connectai/database';
 import {
   exchangeGoogleCode,
   exchangeSlackCode,
@@ -40,6 +42,7 @@ import {
   exchangeQuickBooksOnlineCode,
   exchangeJiraCode,
   exchangeZoomCode,
+  exchangeStripeCode,
   getOAuthConfig,
   isOAuthProvider,
   oauthStateCookieOptions,
@@ -47,20 +50,20 @@ import {
   safeReturnTo,
   verifyOAuthState,
   type OAuthProvider,
-} from "@connectai/connections";
-import { ok, type AppResult } from "@connectai/result";
-import { writeSecret } from "@connectai/vault";
-import { STATUS } from "../../../constants.js";
-import { publicBase, webBase } from "../request-origin.js";
+} from '@connectai/connections';
+import { ok, type AppResult } from '@connectai/result';
+import { writeSecret } from '@connectai/vault';
+import { STATUS } from '../../../constants.js';
+import { publicBase, webBase } from '../request-origin.js';
 // M8-5: the single ExternalProvider -> brain ConnectorType.key mapping
 // ("gmail" / "google_calendar"), shared with the health pass so the reconnect
 // and the health flip resolve the SAME brain Connection row freshness reads.
-import { brainConnectorKeyForProvider } from "../../../application/services/connections/health-check.js";
+import { brainConnectorKeyForProvider } from '../../../application/services/connections/health-check.js';
 
 type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string; realmId?: string };
 
-type CallbackStatus = "success" | "error" | "state_mismatch" | "unsupported";
+type CallbackStatus = 'success' | 'error' | 'state_mismatch' | 'unsupported';
 
 // Map an OAuth provider key to its ExternalProvider enum + ProviderAccountKind + display shape.
 function providerShape(
@@ -72,18 +75,18 @@ function providerShape(
   accountUrl: string;
   displayName: string;
 } {
-  if (provider === "google-calendar") {
+  if (provider === 'google-calendar') {
     return {
-      externalProvider: "GOOGLE_CALENDAR",
-      kind: "GOOGLE_CALENDAR",
-      accountUrl: "https://calendar.google.com",
+      externalProvider: 'GOOGLE_CALENDAR',
+      kind: 'GOOGLE_CALENDAR',
+      accountUrl: 'https://calendar.google.com',
       displayName: `Google Calendar - ${emailAddress}`,
     };
   }
   return {
-    externalProvider: "GMAIL",
-    kind: "GMAIL_MAILBOX",
-    accountUrl: "https://mail.google.com",
+    externalProvider: 'GMAIL',
+    kind: 'GMAIL_MAILBOX',
+    accountUrl: 'https://mail.google.com',
     displayName: `Gmail - ${emailAddress}`,
   };
 }
@@ -92,7 +95,7 @@ function providerShape(
 // vault + row creation needs. Each exchange takes an injectable fetcher, so this whole path is
 // testable with a mocked fetcher (the same code runs in prod and test).
 type OAuthGrant = {
-  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH";
+  credentialType: "GMAIL_OAUTH" | "SLACK_OAUTH" | "NOTION_OAUTH" | "CALENDLY_OAUTH" | "LINEAR_OAUTH" | "INTERCOM_OAUTH" | "QUICKBOOKS_ONLINE_OAUTH" | "JIRA_OAUTH" | "ZOOM_OAUTH" | "STRIPE_OAUTH";
   // The plaintext payload written to the vault under cred_<id>. Provider-specific; never persisted in
   // the DB, never logged.
   vaultPayload: Record<string, unknown>;
@@ -113,40 +116,40 @@ async function resolveGrant(
   redirectUri: string,
   realmId?: string,
 ): Promise<AppResult<OAuthGrant>> {
-  if (provider === "slack") {
+  if (provider === 'slack') {
     const t = await exchangeSlackCode({ code, redirectUri });
     if (!t.ok) return t;
     return ok({
-      credentialType: "SLACK_OAUTH",
+      credentialType: 'SLACK_OAUTH',
       vaultPayload: {
-        provider: "slack",
+        provider: 'slack',
         botToken: t.data.botToken,
         ...(t.data.userToken ? { userToken: t.data.userToken } : {}),
         scopes: t.data.scopes,
       },
-      externalProvider: "SLACK",
-      kind: "SLACK_CHANNEL",
+      externalProvider: 'SLACK',
+      kind: 'SLACK_CHANNEL',
       externalAccountId: t.data.teamId,
-      accountUrl: "https://app.slack.com",
+      accountUrl: 'https://app.slack.com',
       displayName: `Slack - ${t.data.teamName}`,
       scopes: t.data.scopes,
     });
   }
-  if (provider === "notion") {
+  if (provider === 'notion') {
     const t = await exchangeNotionCode({ code, redirectUri });
     if (!t.ok) return t;
     return ok({
-      credentialType: "NOTION_OAUTH",
+      credentialType: 'NOTION_OAUTH',
       vaultPayload: {
-        provider: "notion",
+        provider: 'notion',
         accessToken: t.data.accessToken,
         ...(t.data.botId ? { botId: t.data.botId } : {}),
         scopes: [],
       },
-      externalProvider: "NOTION",
-      kind: "NOTION_WORKSPACE",
+      externalProvider: 'NOTION',
+      kind: 'NOTION_WORKSPACE',
       externalAccountId: t.data.workspaceId,
-      accountUrl: "https://www.notion.so",
+      accountUrl: 'https://www.notion.so',
       displayName: `Notion - ${t.data.workspaceName}`,
       scopes: [],
     });
@@ -278,12 +281,33 @@ async function resolveGrant(
       scopes: t.data.scopes,
     });
   }
+  if (provider === "stripe") {
+    const t = await exchangeStripeCode({ code, redirectUri });
+    if (!t.ok) return t;
+    return ok({
+      credentialType: "STRIPE_OAUTH",
+      vaultPayload: {
+        provider: "stripe",
+        accessToken: t.data.accessToken,
+        refreshToken: t.data.refreshToken,
+        stripeAccountId: t.data.stripeAccountId,
+        livemode: t.data.livemode,
+        scopes: t.data.scopes,
+      },
+      externalProvider: "STRIPE",
+      kind: "STRIPE_ACCOUNT",
+      externalAccountId: t.data.stripeAccountId,
+      accountUrl: `https://dashboard.stripe.com/${t.data.livemode ? "" : "test/"}settings/user`,
+      displayName: `Stripe - ${t.data.stripeAccountId}`,
+      scopes: t.data.scopes,
+    });
+  }
   // Google (gmail / google-calendar): the existing id_token-email path.
   const t = await exchangeGoogleCode({ provider, code, redirectUri });
   if (!t.ok) return t;
   const shape = providerShape(provider, t.data.emailAddress);
   return ok({
-    credentialType: "GMAIL_OAUTH",
+    credentialType: 'GMAIL_OAUTH',
     vaultPayload: {
       provider,
       refreshToken: t.data.refreshToken,
@@ -299,10 +323,7 @@ async function resolveGrant(
   });
 }
 
-export function registerOAuthCallbackRoute(
-  app: FastifyInstance,
-  prisma: PrismaClient,
-): void {
+export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaClient): void {
   function redirectWithStatus(
     reply: FastifyReply,
     base: string,
@@ -311,21 +332,21 @@ export function registerOAuthCallbackRoute(
     reason?: string,
   ): FastifyReply {
     const url = new URL(returnTo, base);
-    url.searchParams.set("oauth", status);
-    if (reason) url.searchParams.set("reason", reason);
+    url.searchParams.set('oauth', status);
+    if (reason) url.searchParams.set('reason', reason);
     return reply.redirect(url.toString());
   }
 
   function clearStateCookie(reply: FastifyReply): void {
-    reply.setCookie(OAUTH_STATE_COOKIE, "", {
+    reply.setCookie(OAUTH_STATE_COOKIE, '', {
       ...oauthStateCookieOptions(),
       maxAge: 0,
     });
   }
 
   app.route<{ Params: ProviderParams; Querystring: CallbackQuery }>({
-    method: "GET",
-    url: "/oauth/:provider/callback",
+    method: 'GET',
+    url: '/oauth/:provider/callback',
     config: { authRequired: true },
     handler: async (
       request: FastifyRequest<{
@@ -347,14 +368,14 @@ export function registerOAuthCallbackRoute(
       if (!auth) {
         return reply.code(STATUS.unauthorized).send({
           ok: false,
-          error: { code: "unauthorized", message: "Missing or invalid auth token." },
+          error: { code: 'unauthorized', message: 'Missing or invalid auth token.' },
         });
       }
 
       const config = getOAuthConfig(provider);
       if (!config || !isOAuthProvider(provider)) {
         clearStateCookie(reply);
-        return redirectWithStatus(reply, redirectBase, "/connections", "unsupported");
+        return redirectWithStatus(reply, redirectBase, '/connections', 'unsupported');
       }
 
       const code = request.query.code;
@@ -381,7 +402,7 @@ export function registerOAuthCallbackRoute(
           reply,
           redirectBase,
           safeReturnTo(decoded?.returnTo),
-          "state_mismatch",
+          'state_mismatch',
         );
       }
 
@@ -393,19 +414,19 @@ export function registerOAuthCallbackRoute(
         // Log the error code/message, never the token.
         request.log.error(
           { provider, code: grantResult.error.code, message: grantResult.error.message },
-          "oauth.callback token exchange failed",
+          'oauth.callback token exchange failed',
         );
         clearStateCookie(reply);
-        return redirectWithStatus(reply, redirectBase, returnTo, "error", grantResult.error.code);
+        return redirectWithStatus(reply, redirectBase, returnTo, 'error', grantResult.error.code);
       }
 
       const grant = grantResult.data;
       // Aliases so the credential + row creation below stays provider-neutral. scopes + shape are the
       // per-provider account shape resolved in resolveGrant.
+      // externalAccountId is the mailbox email (Google), the Slack team id, the Notion workspace id,
+      // a connector account id, etc; scopes + shape are the per-provider account shape resolved in
+      // resolveGrant.
       const externalAccountId = grant.externalAccountId;
-      // Aliases so the credential + row creation below stays provider-neutral. externalAccountId is
-      // the mailbox email (Google), the Slack team id, the Notion workspace id, or the Zoom user id;
-      // scopes + shape are the per-provider account shape resolved in resolveGrant.
       const emailAddress = grant.externalAccountId;
       const scopes = grant.scopes;
       const shape = {
@@ -442,41 +463,35 @@ export function registerOAuthCallbackRoute(
           {
             message: cause instanceof Error ? cause.message : String(cause),
           },
-          "oauth.callback credential upsert failed",
+          'oauth.callback credential upsert failed',
         );
         clearStateCookie(reply);
         return redirectWithStatus(
           reply,
           redirectBase,
           returnTo,
-          "error",
-          "credential_upsert_failed",
+          'error',
+          'credential_upsert_failed',
         );
       }
 
       // Vault write: provider token payload + metadata ONLY. On failure, log loudly and redirect with
       // an error so no half-written READY connection is left pointing at a missing secret.
+      // Vault write: provider credential plaintext lives only under cred_<id>. On failure, log
+      // loudly and redirect with an error so no half-written READY connection points at a missing
+      // secret.
       try {
-        await writeSecret(
-          `cred_${credentialId}`,
-          JSON.stringify(grant.vaultPayload),
-        );
+        await writeSecret(`cred_${credentialId}`, JSON.stringify(grant.vaultPayload));
       } catch (cause) {
         request.log.error(
           {
             credentialId,
             message: cause instanceof Error ? cause.message : String(cause),
           },
-          "oauth.callback vault write failed",
+          'oauth.callback vault write failed',
         );
         clearStateCookie(reply);
-        return redirectWithStatus(
-          reply,
-          redirectBase,
-          returnTo,
-          "error",
-          "vault_write_failed",
-        );
+        return redirectWithStatus(reply, redirectBase, returnTo, 'error', 'vault_write_failed');
       }
 
       // Upsert ProviderConnection(READY) on (workspaceId, provider).
@@ -490,18 +505,18 @@ export function registerOAuthCallbackRoute(
         create: {
           workspaceId: auth.workspaceId,
           provider: shape.externalProvider,
-          status: "READY",
+          status: 'READY',
           accountLabel: shape.displayName,
           accountUrl: shape.accountUrl,
           credentialId,
-          metadata: { source: "oauth" },
+          metadata: { source: 'oauth' },
         },
         update: {
-          status: "READY",
+          status: 'READY',
           accountLabel: shape.displayName,
           accountUrl: shape.accountUrl,
           credentialId,
-          metadata: { source: "oauth" },
+          metadata: { source: 'oauth' },
         },
         select: { id: true },
       });
@@ -530,10 +545,10 @@ export function registerOAuthCallbackRoute(
           where: { id_workspaceId: { id: existingAccount.id, workspaceId: auth.workspaceId } },
           data: {
             credentialId,
-            status: "READY",
+            status: 'READY',
             displayName: shape.displayName,
             accountUrl: shape.accountUrl,
-            metadata: { source: "oauth", scopes },
+            metadata: { source: 'oauth', scopes },
             lastError: null,
           },
           select: { id: true },
@@ -550,7 +565,7 @@ export function registerOAuthCallbackRoute(
             externalAccountId,
             displayName: shape.displayName,
             accountUrl: shape.accountUrl,
-            metadata: { source: "oauth", scopes },
+            metadata: { source: 'oauth', scopes },
             lastError: null,
           },
           select: { id: true },
@@ -610,7 +625,7 @@ export function registerOAuthCallbackRoute(
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.
       clearStateCookie(reply);
-      return redirectWithStatus(reply, redirectBase, returnTo, "success");
+      return redirectWithStatus(reply, redirectBase, returnTo, 'success');
     },
   });
 }

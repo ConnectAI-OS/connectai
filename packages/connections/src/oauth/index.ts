@@ -33,6 +33,7 @@ export {
   refreshQuickBooksOnlineAccessToken,
   exchangeJiraCode,
   exchangeZoomCode,
+  exchangeStripeCode,
 } from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
@@ -45,6 +46,7 @@ export type {
   QuickBooksOnlineAccessTokenRefresh,
   JiraTokenExchangeResult,
   ZoomTokenExchangeResult,
+  StripeTokenExchangeResult,
 } from "./token-exchange.js";
 
 export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken } from "./refresh.js";

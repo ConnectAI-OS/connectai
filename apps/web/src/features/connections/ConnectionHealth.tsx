@@ -17,17 +17,17 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useState } from "react";
-import Stack from "@mui/material/Stack";
-import Box from "@mui/material/Box";
-import Chip from "@mui/material/Chip";
-import Button from "@mui/material/Button";
-import Typography from "@mui/material/Typography";
+import { useState } from 'react';
+import Stack from '@mui/material/Stack';
+import Box from '@mui/material/Box';
+import Chip from '@mui/material/Chip';
+import Button from '@mui/material/Button';
+import Typography from '@mui/material/Typography';
 
-import { apiBaseUrl } from "@/services/api";
-import { disconnectConnection } from "@/services/generated/api-client";
-import { freshnessLabel, type ConnectionRow } from "@/hooks/useFreshness";
-import { palette } from "@/theme";
+import { apiBaseUrl } from '@/services/api';
+import { disconnectConnection } from '@/services/generated/api-client';
+import { freshnessLabel, type ConnectionRow } from '@/hooks/useFreshness';
+import { palette } from '@/theme';
 
 // The F4 :provider slug for an authorize/reconnect navigation, keyed off the
 // provider enum the connections payload carries.
@@ -43,9 +43,10 @@ const SLUG_BY_PROVIDER: Record<string, string> = {
   QUICKBOOKS_ONLINE: "quickbooks-online",
   JIRA: "jira",
   ZOOM: "zoom",
+  STRIPE: "stripe",
 };
 
-const RETURN_TO_PATH = "/connections";
+const RETURN_TO_PATH = '/connections';
 
 function authorizeUrl(slug: string): string {
   return `${apiBaseUrl}/oauth/${slug}/authorize?returnTo=${encodeURIComponent(RETURN_TO_PATH)}`;
@@ -58,16 +59,16 @@ interface PillSpec {
 }
 
 export function healthPill(row: ConnectionRow): PillSpec {
-  if (row.status === "ACTION_REQUIRED" || row.freshness === "stale") {
-    return { label: "Needs reconnect", color: palette.status.alert, bg: palette.bg.elevated };
+  if (row.status === 'ACTION_REQUIRED' || row.freshness === 'stale') {
+    return { label: 'Needs reconnect', color: palette.status.alert, bg: palette.bg.elevated };
   }
-  if (row.status === "READY") {
-    return { label: "Connected", color: palette.status.active, bg: palette.accent.faint };
+  if (row.status === 'READY') {
+    return { label: 'Connected', color: palette.status.active, bg: palette.accent.faint };
   }
-  if (row.status === "PENDING") {
-    return { label: "Connecting", color: palette.status.stalled, bg: palette.bg.elevated };
+  if (row.status === 'PENDING') {
+    return { label: 'Connecting', color: palette.status.stalled, bg: palette.bg.elevated };
   }
-  return { label: "Not connected", color: palette.text.tertiary, bg: palette.bg.elevated };
+  return { label: 'Not connected', color: palette.text.tertiary, bg: palette.bg.elevated };
 }
 
 export default function ConnectionHealth({
@@ -85,11 +86,11 @@ export default function ConnectionHealth({
 }) {
   const pill = healthPill(row);
   const slug = SLUG_BY_PROVIDER[row.provider] ?? row.provider.toLowerCase();
-  const needsReconnect = row.status === "ACTION_REQUIRED" || row.freshness === "stale";
-  const isReady = row.status === "READY" && !needsReconnect;
+  const needsReconnect = row.status === 'ACTION_REQUIRED' || row.freshness === 'stale';
+  const isReady = row.status === 'READY' && !needsReconnect;
   // Disconnect is offered for any source that is not already NOT_CONNECTED
   // (connected, connecting, or stale): the owner can always clear a source.
-  const canDisconnect = row.status !== "NOT_CONNECTED";
+  const canDisconnect = row.status !== 'NOT_CONNECTED';
 
   const [disconnecting, setDisconnecting] = useState(false);
 
@@ -123,12 +124,12 @@ export default function ConnectionHealth({
           color: pill.color,
           fontWeight: 600,
           borderRadius: 1,
-          "&::before": {
+          '&::before': {
             content: '""',
-            display: "inline-block",
+            display: 'inline-block',
             width: 8,
             height: 8,
-            borderRadius: "50%",
+            borderRadius: '50%',
             backgroundColor: pill.color,
             marginRight: 1,
           },
@@ -137,7 +138,11 @@ export default function ConnectionHealth({
       {/* The freshness stamp is shown ONLY for a genuinely current (READY, not
           stale) source: a stale source must never present a sync time as fresh. */}
       {isReady ? (
-        <Typography variant="caption" sx={{ color: palette.text.tertiary }} data-testid={`health-synced-${slug}`}>
+        <Typography
+          variant="caption"
+          sx={{ color: palette.text.tertiary }}
+          data-testid={`health-synced-${slug}`}
+        >
           {freshnessLabel(row.lastSyncedAt)}
         </Typography>
       ) : null}
@@ -162,7 +167,7 @@ export default function ConnectionHealth({
           disabled={disconnecting}
           data-testid={`disconnect-${slug}`}
         >
-          {disconnecting ? "Disconnecting..." : "Disconnect"}
+          {disconnecting ? 'Disconnecting...' : 'Disconnect'}
         </Button>
       ) : null}
     </Stack>

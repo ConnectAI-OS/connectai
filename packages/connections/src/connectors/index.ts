@@ -205,6 +205,21 @@ export type {
 export { buildZoomConnector } from "./zoom/server.js";
 export type { BuildZoomConnectorResult } from "./zoom/server.js";
 
+export { StripeConnector, STRIPE_REQUIRED_PERMISSIONS } from "./stripe-connector.js";
+export type {
+  StripeConnectorDeps,
+  StripeClient,
+  StripePaymentObject,
+  StripePaymentSignals,
+  StripeSynthesize,
+} from "./stripe-connector.js";
+
+export { createStripeTransport } from "./stripe/transport.js";
+export type { StripeTransportOptions } from "./stripe/transport.js";
+
+export { buildStripeConnector } from "./stripe/server.js";
+export type { BuildStripeConnectorResult } from "./stripe/server.js";
+
 export {
   normalizeGrantedScopes,
   refreshProbeToStatus,

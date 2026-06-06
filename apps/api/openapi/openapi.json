@@ -276,7 +276,8 @@
                     "INTERCOM",
                     "QUICKBOOKS_ONLINE",
                     "JIRA",
-                    "ZOOM"
+                    "ZOOM",
+                    "STRIPE"
                   ]
                 },
                 "status": {
@@ -391,7 +392,8 @@
               "INTERCOM",
               "QUICKBOOKS_ONLINE",
               "JIRA",
-              "ZOOM"
+              "ZOOM",
+              "STRIPE"
             ]
           },
           "status": {
@@ -1621,7 +1623,8 @@
                 "INTERCOM",
                 "QUICKBOOKS_ONLINE",
                 "JIRA",
-                "ZOOM"
+                "ZOOM",
+                "STRIPE"
               ]
             },
             "required": true,

@@ -17,8 +17,8 @@
 // x@y.com"), so it is DELIBERATELY excluded from the select and the payload. No
 // mailbox address, no display name, ever crosses to the SPA.
 
-import type { PrismaClient } from "@connectai/database";
-import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import type { PrismaClient } from '@connectai/database';
+import type { ApiRequest, ApiResponse } from '../transport/types.js';
 import type {
   GetConnectionsSchema,
   DeleteConnectionSchema,
@@ -31,9 +31,7 @@ import { connectGitHubInstallation } from "../application/services/connections/c
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
-    async list(
-      req: ApiRequest<GetConnectionsSchema>,
-    ): Promise<ApiResponse<GetConnectionsSchema>> {
+    async list(req: ApiRequest<GetConnectionsSchema>): Promise<ApiResponse<GetConnectionsSchema>> {
       // The where scopes to the session's workspace (SR-1 + SR-2 default-deny).
       // The select is the privacy chokepoint: provider + status only, NEVER
       // accountLabel / accountUrl / credentialId / metadata (any of which could
@@ -41,7 +39,7 @@ export function createConnectionsController(prisma: PrismaClient) {
       const rows = await prisma.providerConnection.findMany({
         where: { workspaceId: req.workspaceId },
         select: { provider: true, status: true },
-        orderBy: { provider: "asc" },
+        orderBy: { provider: 'asc' },
       });
 
       // M5b: deepen with lastSyncedAt + freshness. The OAuth-side
@@ -78,6 +76,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         QUICKBOOKS_ONLINE: "quickbooks_online",
         JIRA: "jira",
         ZOOM: "zoom",
+        STRIPE: "stripe",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -99,10 +98,10 @@ export function createConnectionsController(prisma: PrismaClient) {
       const freshnessOf = (
         status: string,
         lastSyncedAt: Date | null,
-      ): "fresh" | "pending" | "stale" => {
-        if (status === "ACTION_REQUIRED") return "stale";
-        if (status !== "READY") return "pending";
-        return lastSyncedAt ? "fresh" : "pending";
+      ): 'fresh' | 'pending' | 'stale' => {
+        if (status === 'ACTION_REQUIRED') return 'stale';
+        if (status !== 'READY') return 'pending';
+        return lastSyncedAt ? 'fresh' : 'pending';
       };
 
       return {

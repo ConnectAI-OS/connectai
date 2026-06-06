@@ -10,10 +10,10 @@
 // markEpisodesBackfilled all hand-carry { connectionId, workspaceId } so the backstop passes and a
 // cross-tenant write is impossible.
 
-import { ok, err, type AppResult } from "@connectai/result";
-import type { ReadQuery, ReadResult, ReadWindow } from "@connectai/connectors-core";
-import type { PrismaClient } from "@connectai/database";
-import { runWithWorkspace, type Prisma } from "@connectai/database";
+import { ok, err, type AppResult } from '@connectai/result';
+import type { ReadQuery, ReadResult, ReadWindow } from '@connectai/connectors-core';
+import type { PrismaClient } from '@connectai/database';
+import { runWithWorkspace, type Prisma } from '@connectai/database';
 import {
   buildServerConnectors,
   resolveLiveConnector,
@@ -93,7 +93,14 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
         };
       }),
 
-    saveSyncResult: ({ workspaceId, connectionId, cursor, lastSyncAt, coverageWindowStart, client }) =>
+    saveSyncResult: ({
+      workspaceId,
+      connectionId,
+      cursor,
+      lastSyncAt,
+      coverageWindowStart,
+      client,
+    }) =>
       runWithWorkspace(workspaceId, async () => {
         // Run on the caller's interactive-tx client when one is supplied (atomic with the backfill
         // watermark write, FIX-7), else on the repo's base client. Both are $extends-wrapped, so the
@@ -113,7 +120,7 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
       runWithWorkspace(workspaceId, async () => {
         await prisma.episode.updateMany({
           where: { workspaceId, connectionId },
-          data: { coverageState: "BACKFILLED" },
+          data: { coverageState: 'BACKFILLED' },
         });
       }),
 
@@ -121,7 +128,7 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
       runWithWorkspace(workspaceId, async () => {
         const episode = await prisma.episode.findFirst({
           where: { workspaceId, connectionId },
-          orderBy: { occurredAt: "asc" },
+          orderBy: { occurredAt: 'asc' },
           select: { occurredAt: true },
         });
         return episode?.occurredAt ?? null;
@@ -138,14 +145,14 @@ async function resolveGmailProviderAccount(
 ): Promise<AppResult<{ id: string }>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
-      where: { workspaceId, provider: "GMAIL", kind: "GMAIL_MAILBOX", status: "READY" },
+      where: { workspaceId, provider: 'GMAIL', kind: 'GMAIL_MAILBOX', status: 'READY' },
       select: { id: true },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     }),
   );
   if (!account) {
     return err({
-      code: "SYNC_NO_READY_GMAIL_ACCOUNT",
+      code: 'SYNC_NO_READY_GMAIL_ACCOUNT',
       message: `no READY Gmail account for workspace ${workspaceId}`,
       statusHint: 412,
     });
@@ -167,7 +174,8 @@ type ConnectorPlatformProvider =
   | "GITHUB"
   | "INTERCOM"
   | "QUICKBOOKS_ONLINE"
-  | "JIRA";
+  | "JIRA"
+  | "STRIPE";
 
 const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
   granola: "GRANOLA",
@@ -179,6 +187,7 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> =
   intercom: "INTERCOM",
   quickbooks_online: "QUICKBOOKS_ONLINE",
   jira: "JIRA",
+  stripe: "STRIPE",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
@@ -190,14 +199,14 @@ async function resolveProviderAccountId(
 ): Promise<AppResult<string>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
-      where: { workspaceId, provider, status: "READY" },
+      where: { workspaceId, provider, status: 'READY' },
       select: { id: true },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     }),
   );
   if (!account) {
     return err({
-      code: "SYNC_NO_READY_PROVIDER_ACCOUNT",
+      code: 'SYNC_NO_READY_PROVIDER_ACCOUNT',
       message: `no READY ${provider} account for workspace ${workspaceId}`,
       statusHint: 412,
     });
@@ -301,7 +310,7 @@ export async function buildLiveSyncEffects(args: {
 
   const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
     built.data.gmail.read({
-      kind: "email.thread",
+      kind: 'email.thread',
       workspaceId,
       providerAccountId: account.data.id,
       window,
