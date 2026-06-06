@@ -1,3 +1,10 @@
+// QuickBooks Online connector. GOVERNED-RAW (database rules section 2, allowed durable: chunked raw
+// provider content): a transaction's human-readable text (memo / private note / customer memo,
+// line-item descriptions, customer / vendor / payment-method names, billing + shipping address lines,
+// the document number) is carried durably, but ONLY token-windowed onto LakeRecord.rawChunks via the
+// shared windowRawText. Pure numeric amounts / balances / account ledger codes / provider ids stay off
+// rawChunks; raw stays off every NON-rawChunks field (the derived line is synthesized from the raw-free
+// transaction view, breadcrumb is provider + externalId, participants are opaque ref handles + hash).
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
   ActionOutcome,
