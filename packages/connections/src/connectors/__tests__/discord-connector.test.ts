@@ -117,4 +117,54 @@ describe("DiscordConnector.read (governed raw)", () => {
     expect(violations.map((v) => v.rule)).toContain("VERBATIM_LEAK");
     expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
+
+  it("OMITS rawChunks (and still emits a derived record) when the thread carries no message text", async () => {
+    const emptyClient: DiscordClient = {
+      async listThreads() {
+        return ok({
+          items: [
+            {
+              externalId: "guild-1:channel-2:thread-empty",
+              occurredAt: new Date("2026-06-04T16:00:00.000Z"),
+              rawText: "   \n  ", // whitespace-only: windowRawText must yield no chunks
+              participantHandles: [AUTHOR_A, AUTHOR_B],
+              permalink: "https://discord.com/channels/guild-1/channel-2/thread-empty",
+              messageCount: 0,
+            },
+          ],
+        });
+      },
+      async healthCheck() {
+        return ok("discord-user-oauth");
+      },
+    };
+    const connector = new DiscordConnector({ client: emptyClient, synthesize });
+    const result = await connector.read({
+      kind: "chat.thread",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    // No message text -> the rawChunks key is absent entirely (not an empty array).
+    expect("rawChunks" in record).toBe(false);
+    // The derived record is still produced (synthesized), with breadcrumb + opaque handle intact.
+    expect(record.derived.length).toBeGreaterThan(0);
+    expect(record.breadcrumb.externalId).toBe("guild-1:channel-2:thread-empty");
+    expect(typeof record.participantsHash).toBe("string");
+    expect(JSON.stringify(record)).not.toContain(AUTHOR_A);
+  });
+
+  it("rejects an unsupported read kind without touching the client", async () => {
+    const connector = new DiscordConnector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "email.thread",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    } as never);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("DISCORD_READ_KIND_UNSUPPORTED");
+  });
 });

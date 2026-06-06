@@ -207,4 +207,65 @@ describe("Microsoft365Connector.read (governed raw)", () => {
       expect(violations.some((v) => v.field === "derived")).toBe(true);
     });
   }
+
+  it("OMITS rawChunks (and still emits a derived record) when the item carries no raw text", async () => {
+    const emptyClient: Microsoft365Client = {
+      async listMailThreads() {
+        return ok({
+          items: [
+            {
+              externalId: "outlook-thread-empty",
+              occurredAt: new Date("2026-06-04T15:30:00.000Z"),
+              rawText: "   \n  ", // whitespace-only: windowRawText must yield no chunks
+              participantHandles: [USER_A, USER_B],
+              permalink: "https://outlook.office.com/mail/inbox/id/outlook-thread-empty",
+              messageCount: 1,
+              lastMessageDirection: "OUTBOUND",
+            },
+          ],
+        });
+      },
+      async listCalendarEvents() {
+        return ok({ items: [] });
+      },
+      async listDocuments() {
+        return ok({ items: [] });
+      },
+      async listTeamsThreads() {
+        return ok({ items: [] });
+      },
+      async healthCheck() {
+        return ok("microsoft-graph-user");
+      },
+    };
+    const connector = new Microsoft365Connector({ client: emptyClient, synthesize });
+    const result = await connector.read({
+      kind: "email.thread",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const record = result.data.records[0]!;
+    // No raw text -> the rawChunks key is absent entirely (not an empty array).
+    expect("rawChunks" in record).toBe(false);
+    // The derived record is still produced (synthesized), with breadcrumb + opaque handle intact.
+    expect(record.derived.length).toBeGreaterThan(0);
+    expect(record.breadcrumb.externalId).toBe("outlook-thread-empty");
+    expect(typeof record.participantsHash).toBe("string");
+    // And still no participant email anywhere on the record.
+    expect(JSON.stringify(record)).not.toContain(USER_A);
+  });
+
+  it("rejects an unsupported read kind", async () => {
+    const connector = new Microsoft365Connector({ client: fixtureClient(), synthesize });
+    const result = await connector.read({
+      kind: "unsupported.kind",
+      workspaceId: "w1",
+      providerAccountId: "a1",
+    } as never);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("MICROSOFT_365_READ_KIND_UNSUPPORTED");
+  });
 });
