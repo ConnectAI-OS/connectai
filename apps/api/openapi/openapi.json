@@ -279,7 +279,9 @@
                     "ZOOM",
                     "STRIPE",
                     "ATTIO",
-                    "HUBSPOT"
+                    "HUBSPOT",
+                    "DISCORD",
+                    "MICROSOFT_365"
                   ]
                 },
                 "status": {
@@ -397,7 +399,9 @@
               "ZOOM",
               "STRIPE",
               "ATTIO",
-              "HUBSPOT"
+              "HUBSPOT",
+              "DISCORD",
+              "MICROSOFT_365"
             ]
           },
           "status": {
@@ -1630,7 +1634,9 @@
                 "ZOOM",
                 "STRIPE",
                 "ATTIO",
-                "HUBSPOT"
+                "HUBSPOT",
+                "DISCORD",
+                "MICROSOFT_365"
               ]
             },
             "required": true,

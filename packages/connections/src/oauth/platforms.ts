@@ -1,6 +1,5 @@
-// Google-only OAuth provider config registry. Lifted-adapted from the Stafr email/oauth/
+// OAuth provider config registry. Lifted-adapted from the Stafr email/oauth/
 // platforms.ts. Adaptations:
-//   - Outlook / Microsoft dropped entirely (out of scope).
 //   - A `google-calendar` entry ADDED, sharing the SAME Google OAuth client
 //     (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET) so a single Google consent can cover
 //     Gmail + Calendar. It requests the minimum Calendar scope (calendar.readonly); event writes
@@ -27,7 +26,9 @@ export type OAuthProvider =
   | "zoom"
   | "stripe"
   | "attio"
-  | "hubspot";
+  | "hubspot"
+  | "microsoft-365"
+  | "discord";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
 // Slack OAuth v2 bot scopes for the read-only chat.thread connector (SLACK_CONNECTOR.md section 3).
@@ -91,6 +92,16 @@ const ZOOM_SCOPES = [
   "cloud_recording:read:meeting_transcript",
 ] as const;
 
+const MICROSOFT_365_SCOPES = [
+  "offline_access",
+  "Mail.Read",
+  "Calendars.Read",
+  "Files.Read.All",
+  "Sites.Read.All",
+  "Chat.Read",
+  "ChannelMessage.Read.All",
+] as const;
+
 export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
   gmail: {
     provider: 'gmail',
@@ -135,6 +146,23 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
       access_type: 'offline',
       prompt: 'consent',
       include_granted_scopes: 'true',
+    },
+  },
+  "microsoft-365": {
+    provider: "microsoft-365",
+    authorizationUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+    tokenUrl: "https://login.microsoftonline.com/common/oauth2/v2.0/token",
+    profileUrl: "https://graph.microsoft.com/v1.0/me",
+    sendUrl: "https://graph.microsoft.com/v1.0/me/sendMail",
+    scopes: [...MICROSOFT_365_SCOPES],
+    clientIdEnv: "MICROSOFT_CLIENT_ID",
+    clientSecretEnv: "MICROSOFT_CLIENT_SECRET",
+    authorizationUrlEnv: "MICROSOFT_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "MICROSOFT_OAUTH_TOKEN_URL",
+    profileUrlEnv: "MICROSOFT_PROFILE_URL",
+    sendUrlEnv: "MICROSOFT_SEND_URL",
+    authorizationParams: {
+      prompt: "select_account",
     },
   },
   slack: {
@@ -311,6 +339,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     authorizationUrlEnv: "HUBSPOT_OAUTH_AUTHORIZATION_URL",
     tokenUrlEnv: "HUBSPOT_OAUTH_TOKEN_URL",
     profileUrlEnv: "HUBSPOT_OAUTH_INTROSPECT_URL",
+  },
+  discord: {
+    provider: "discord",
+    authorizationUrl: "https://discord.com/oauth2/authorize",
+    tokenUrl: "https://discord.com/api/oauth2/token",
+    // Reference only: callback resolves the Discord user id from this endpoint after token exchange.
+    profileUrl: "https://discord.com/api/users/@me",
+    sendUrl: "https://discord.com/api/channels",
+    scopes: ["messages.read", "identify", "guilds"],
+    clientIdEnv: "DISCORD_CLIENT_ID",
+    clientSecretEnv: "DISCORD_CLIENT_SECRET",
+    authorizationUrlEnv: "DISCORD_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "DISCORD_OAUTH_TOKEN_URL",
+    profileUrlEnv: "DISCORD_PROFILE_URL",
   },
 };
 
