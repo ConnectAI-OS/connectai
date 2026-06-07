@@ -152,6 +152,13 @@ enum LearningDecision {
   REJECTED
 }
 
+// Chat transcript role. USER rows hold owner questions. ASSISTANT rows hold
+// ConnectAI answer text plus the full QueryAnswer snapshot in answerSnapshot.
+enum ChatMessageRole {
+  USER
+  ASSISTANT
+}
+
 // External OAuth provider the OAuth-side identity binds to (F4). A single Google OAuth client
 // covers both GMAIL and GOOGLE_CALENDAR (one consent, two scopes); the enum is per-provider so
 // the ProviderConnection unique key (workspaceId, provider) stays granular. Outlook / Meta /
@@ -301,6 +308,8 @@ model Workspace {
   subscription        Subscription?
   subscriptionEvents  SubscriptionEvent[]
   episodeParticipants EpisodeParticipant[]
+  chats               Chat[]
+  chatMessages        ChatMessage[]
 }
 
 // ---------------------------------------------------------------------------
@@ -536,6 +545,46 @@ model ProviderAccount {
   @@unique([id, workspaceId])
   @@index([workspaceId, provider, kind, status])
   @@index([credentialId])
+}
+
+// ---------------------------------------------------------------------------
+// Chat: workspace-scoped persisted Brain chat transcript.
+// ---------------------------------------------------------------------------
+
+model Chat {
+  id          String    @id @default(cuid())
+  workspaceId String
+  title       String
+  deletedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages  ChatMessage[]
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId, deletedAt, updatedAt])
+}
+
+// ---------------------------------------------------------------------------
+// ChatMessage: persisted user questions and assistant answer snapshots.
+// ---------------------------------------------------------------------------
+
+model ChatMessage {
+  id             String          @id @default(cuid())
+  workspaceId    String
+  chatId         String
+  role           ChatMessageRole
+  content        String
+  answerSnapshot Json?
+  createdAt      DateTime        @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  chat      Chat      @relation(fields: [chatId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
+
+  @@unique([id, workspaceId])
+  @@index([workspaceId, chatId, createdAt])
+  @@index([workspaceId, role, createdAt])
 }
 
 // ---------------------------------------------------------------------------

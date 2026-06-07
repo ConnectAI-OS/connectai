@@ -5,11 +5,9 @@ import RequireAuth from "@/components/RequireAuth";
 import RequireSubscription from "@/components/RequireSubscription";
 import LoginPage from "@/features/auth/LoginPage";
 import SignupPage from "@/features/auth/SignupPage";
-import ConnectionsPage from "@/features/connections/ConnectionsPage";
-import FeedPage from "@/features/feed/FeedPage";
-import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
+import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import OnboardingPage from "@/features/onboarding/OnboardingPage";
 
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
@@ -72,8 +70,8 @@ export const router = createBrowserRouter([
       {
         element: <RequireSubscription />,
         children: [
-          { path: "/dashboard", element: <FeedPage /> },
-          { path: "/ask", element: <AskPage /> },
+          { path: "/dashboard", element: <Navigate to="/brain" replace /> },
+          { path: "/ask", element: <Navigate to="/brain" replace /> },
           { path: "/brain", element: <BrainPage /> },
           { path: "/connections", element: <ConnectionsPage /> },
         ],

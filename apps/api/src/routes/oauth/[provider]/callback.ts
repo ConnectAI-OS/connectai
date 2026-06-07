@@ -490,7 +490,6 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       // a connector account id, etc; scopes + shape are the per-provider account shape resolved in
       // resolveGrant.
       const externalAccountId = grant.externalAccountId;
-      const emailAddress = grant.externalAccountId;
       const scopes = grant.scopes;
       const shape = {
         externalProvider: grant.externalProvider,

@@ -33,8 +33,12 @@ const ThemeModeContext = createContext<ThemeModeContextValue | null>(null);
 
 export function readStoredMode(): ConnectAIThemeMode {
   if (typeof window === "undefined") return "light";
-  const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-  return stored === "dark" || stored === "light" ? stored : "light";
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    return stored === "dark" || stored === "light" ? stored : "light";
+  } catch {
+    return "light";
+  }
 }
 
 export function ThemeModeProvider({ children }: { children: ReactNode }) {

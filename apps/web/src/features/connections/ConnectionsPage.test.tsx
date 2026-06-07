@@ -1,0 +1,65 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { screen, fireEvent, waitFor } from "@testing-library/react";
+
+const listConnections = vi.fn();
+const connectGranola = vi.fn();
+const disconnectConnection = vi.fn();
+
+vi.mock("@/services/generated/api-client", () => ({
+  listConnections: (...a: unknown[]) => listConnections(...a),
+  connectGranola: (...a: unknown[]) => connectGranola(...a),
+  disconnectConnection: (...a: unknown[]) => disconnectConnection(...a),
+}));
+
+import ConnectionsPage from "@/features/connections/ConnectionsPage";
+import { renderWithProviders } from "@/test/render";
+
+describe("ConnectionsPage", () => {
+  beforeEach(() => {
+    listConnections.mockReset();
+    connectGranola.mockReset();
+    disconnectConnection.mockReset();
+    listConnections.mockResolvedValue({
+      connections: [
+        {
+          provider: "GMAIL",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+      ],
+    });
+  });
+
+  it("shows source-specific copy and connected-only date metadata", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByText("Gmail")).toBeInTheDocument();
+    expect(screen.getByText("Finds customer email context and follow-ups.")).toBeInTheDocument();
+    expect(screen.getByText("Reconnected Jun 1, 2026")).toBeInTheDocument();
+    expect(screen.getByText("Data through Jun 1, 2026")).toBeInTheDocument();
+    expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
+    expect(screen.getByTestId("sync-gmail")).toBeInTheDocument();
+    expect(screen.queryByTestId("sync-granola")).not.toBeInTheDocument();
+  });
+
+  it("refreshes connection health from the Sync now control", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    const sync = await screen.findByTestId("sync-gmail");
+    fireEvent.click(sync);
+
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
+  });
+
+  it("filters tools by search", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByText("Gmail")).toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "notes" } });
+
+    expect(screen.queryByText("Gmail")).not.toBeInTheDocument();
+    expect(screen.getByText("Granola")).toBeInTheDocument();
+    expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
+  });
+});

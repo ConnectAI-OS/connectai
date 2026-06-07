@@ -68,6 +68,48 @@ export async function answerQuestion(body: { "question": string; }, options: Api
   });
 }
 
+export async function listChats(options: ApiCallOptions = {}): Promise<ApiTypes.Chats> {
+  return apiRequest<ApiTypes.Chats>(`/chats`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function createChat(body: { "question": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
+  return apiRequest<ApiTypes.ChatDetail>(`/chats`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function getChat(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
+  return apiRequest<ApiTypes.ChatDetail>(`/chats/${params.id}`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function deleteChat(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.DeleteChat> {
+  return apiRequest<ApiTypes.DeleteChat>(`/chats/${params.id}`, {
+    method: "DELETE",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function createChatMessage(params: { id: string }, body: { "question": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
+  return apiRequest<ApiTypes.ChatDetail>(`/chats/${params.id}/messages`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function listConnections(options: ApiCallOptions = {}): Promise<ApiTypes.Connections> {
   return apiRequest<ApiTypes.Connections>(`/connections`, {
     method: "GET",
@@ -87,6 +129,15 @@ export async function connectGranola(body: { "apiKey": string; }, options: ApiCa
 
 export async function connectGitHub(body: { "installationId": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectGitHub> {
   return apiRequest<ApiTypes.ConnectGitHub>(`/connections/github`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function connectDiscord(body: { "botToken": string; "guildIds"?: string[]; "channelIds"?: string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectDiscord> {
+  return apiRequest<ApiTypes.ConnectDiscord>(`/connections/discord`, {
     method: "POST",
     body,
     authRequired: true,
