@@ -49,14 +49,37 @@ export function toGenericToolResult(label: string, result: AppResult<unknown>): 
   };
 }
 
-/** Map a routeAndAnswer RoutedResult to a CallToolResult (answer text + links). */
-export function toAskResult(result: AppResult<unknown>): CallToolResult {
+/**
+ * Map a routeAndAnswer RoutedResult to a CallToolResult (answer text + links).
+ *
+ * rawEgress (M4): `ask` routes through semantic_search internally, so its
+ * citations[].statement is the RAW Chunk.rawText. When rawEgress is false, those
+ * raw bodies are WITHHELD (the breadcrumb links are kept). The composed `answer`
+ * itself is ConnectAI's derived synthesis (the derived layer, egress-allowed under
+ * database.md section 2); the residual risk that the compose model echoes a raw
+ * sentence verbatim is the pre-existing GA-hardening item (route compose to the
+ * local model), not introduced here.
+ */
+export function toAskResult(result: AppResult<unknown>, rawEgress = true): CallToolResult {
   if (!result.ok) return unavailableResult();
   const r = (result.data ?? {}) as Record<string, unknown>;
   const answer = typeof r["answer"] === "string" ? r["answer"] : "";
-  const links = citationLinks(r["citations"]);
+  const rawCitations = Array.isArray(r["citations"]) ? r["citations"] : [];
+
+  if (rawEgress) {
+    return {
+      content: [{ type: "text", text: answer }, ...citationLinks(rawCitations)],
+      structuredContent: { ...r, rawEgress: true },
+    };
+  }
+
+  // Derived-only: drop the raw citation statements, keep the breadcrumb links.
+  const links = rawCitations
+    .map((c) => breadcrumbResourceLink((c as { breadcrumb?: unknown } | null)?.breadcrumb, "source"))
+    .filter((link): link is ResourceLinkBlock => link !== null);
+  const citationsNoRaw = rawCitations.map((c) => ({ breadcrumb: (c as { breadcrumb?: unknown } | null)?.breadcrumb }));
   return {
     content: [{ type: "text", text: answer }, ...links],
-    structuredContent: r,
+    structuredContent: { ...r, citations: citationsNoRaw, rawEgress: false },
   };
 }

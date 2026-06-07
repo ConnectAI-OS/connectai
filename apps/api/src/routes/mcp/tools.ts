@@ -27,6 +27,7 @@ import {
   structuredQuerySchema,
 } from "../../application/services/query/tools/schemas.js";
 import { toGenericToolResult, toAskResult, unavailableResult } from "./tool-result.js";
+import { auditedToolHandler, type AuditWriter } from "./audit.js";
 import type { QueryDispatch } from "./search-tool.js";
 import type { McpPrincipal } from "./dev-principal.js";
 
@@ -40,6 +41,10 @@ export interface RegisterToolsOptions {
   router?: AskRouter;
   prismaGetter?: PrismaGetter;
   logger?: AppLogger;
+  /** M4: effective raw-egress (gates the raw bodies `ask` would otherwise quote). */
+  rawEgress?: boolean;
+  /** M4: when present, every tool call writes one McpAccessLog row. */
+  audit?: AuditWriter;
 }
 
 function makeCtx(principal: McpPrincipal, logger?: AppLogger): AppContext {
@@ -74,10 +79,11 @@ export function makeAskHandler(
   principal: McpPrincipal,
   router: AskRouter = routeAndAnswer,
   logger?: AppLogger,
+  rawEgress = true,
 ) {
   return async function handler(args: { question: string }): Promise<CallToolResult> {
     try {
-      return toAskResult(await router(makeCtx(principal, logger), args.question));
+      return toAskResult(await router(makeCtx(principal, logger), args.question), rawEgress);
     } catch (err) {
       logger?.error({ err }, "mcp ask threw");
       return unavailableResult();
@@ -148,11 +154,16 @@ export function registerExtraTools(
     },
   ];
 
+  // Apply the M4 audit wrapper when an audit writer is present (busTool drives the
+  // redactor; null for ask / list_sources, which have no free-text bus input).
+  const audited = <A>(name: string, busTool: string | null, inner: (args: A) => Promise<CallToolResult>) =>
+    opts.audit ? auditedToolHandler(name, busTool, principal, inner, opts.audit) : inner;
+
   for (const p of primitives) {
     server.registerTool(
       p.name,
       { title: p.title, description: p.description, inputSchema: p.schema, annotations: { title: p.title, ...READ_ONLY } },
-      makeQueryToolHandler(principal, p.bus, p.title, opts.dispatch, opts.logger),
+      audited(p.name, p.bus, makeQueryToolHandler(principal, p.bus, p.title, opts.dispatch, opts.logger)),
     );
   }
 
@@ -164,7 +175,7 @@ export function registerExtraTools(
       inputSchema: {},
       annotations: { title: "List connected sources", ...READ_ONLY },
     },
-    makeListSourcesHandler(principal, opts.prismaGetter, opts.logger),
+    audited("list_sources", null, makeListSourcesHandler(principal, opts.prismaGetter, opts.logger)),
   );
 
   server.registerTool(
@@ -176,6 +187,6 @@ export function registerExtraTools(
       inputSchema: { question: z.string().min(1).describe("A natural-language question about the company.") },
       annotations: { title: "Ask the company brain", ...READ_ONLY },
     },
-    makeAskHandler(principal, opts.router, opts.logger),
+    audited("ask", null, makeAskHandler(principal, opts.router, opts.logger, opts.rawEgress ?? true)),
   );
 }

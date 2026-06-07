@@ -58,10 +58,18 @@ export function searchUnavailableResult(): CallToolResult {
 /**
  * Map a dispatchQueryTool("semantic_search") AppResult to a CallToolResult.
  * `query` is echoed in the summary line only (it is the owner's own text).
+ *
+ * rawEgress (M4): when true (default), the RAW chunk text crosses the boundary
+ * (the governed-raw default). When false, the raw text is WITHELD: the result
+ * keeps the chunk ids, scores, source types, and breadcrumb links so the agent
+ * can still navigate to the live source, but the raw bodies do not leave
+ * ConnectAI. (semantic_search's citation.statement is itself the raw text, so
+ * derived-only means withholding the text, not swapping to a derived string.)
  */
 export function toSearchToolResult(
   query: string,
   result: AppResult<unknown>,
+  rawEgress = true,
 ): CallToolResult {
   if (!result.ok) {
     // In-band tool error: no internal message/details cross the boundary.
@@ -75,16 +83,20 @@ export function toSearchToolResult(
 
   const summary = {
     type: "text" as const,
-    text: `Found ${passages.length} passage${passages.length === 1 ? "" : "s"} for: ${JSON.stringify(query)}`,
+    text:
+      `Found ${passages.length} passage${passages.length === 1 ? "" : "s"} for: ${JSON.stringify(query)}` +
+      (rawEgress
+        ? ""
+        : " (raw text withheld: this workspace has raw egress disabled; follow the source links)"),
   };
 
-  const textBlocks = passages.map((p) => ({
-    type: "text" as const,
-    text: p.text,
-  }));
+  // The raw text crosses the boundary only when rawEgress is on.
+  const textBlocks = rawEgress
+    ? passages.map((p) => ({ type: "text" as const, text: p.text }))
+    : [];
 
   const links = passages
-    .map((p) => breadcrumbResourceLink(p.citation, p.text, toIso(p.occurredAt)))
+    .map((p) => breadcrumbResourceLink(p.citation, rawEgress ? p.text : "source", toIso(p.occurredAt)))
     .filter((link): link is NonNullable<typeof link> => link !== null);
 
   return {
@@ -92,13 +104,14 @@ export function toSearchToolResult(
     structuredContent: {
       passages: passages.map((p) => ({
         chunkId: p.chunkId,
-        text: p.text,
+        ...(rawEgress ? { text: p.text } : {}),
         score: p.score,
         sourceType: p.sourceType,
         occurredAt: toIso(p.occurredAt),
         breadcrumb: asBreadcrumb(p.citation),
       })),
       freshness: data.freshness ?? null,
+      rawEgress,
     },
   };
 }

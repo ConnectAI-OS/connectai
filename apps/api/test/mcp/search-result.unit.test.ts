@@ -94,6 +94,29 @@ describe("toSearchToolResult", () => {
     expect(String(content[0]!["text"])).toContain("Found 0 passages");
   });
 
+  it("derived-only (rawEgress=false): withholds the raw text but keeps chunkIds + breadcrumb links", () => {
+    const r = toSearchToolResult("forearm cramp", okResult(), false);
+    expect(r.isError).toBeFalsy();
+    const content = r.content as Array<Record<string, unknown>>;
+    // No raw text block; the raw body must not have crossed the boundary.
+    const blob = JSON.stringify(r);
+    expect(blob).not.toContain("left forearm");
+    // The breadcrumb link is still present (the agent can navigate to the source).
+    expect(content.filter((c) => c["type"] === "resource_link").length).toBeGreaterThanOrEqual(1);
+    const sc = r.structuredContent as { passages: Array<Record<string, unknown>>; rawEgress: boolean };
+    expect(sc.rawEgress).toBe(false);
+    expect(sc.passages[0]!["text"]).toBeUndefined(); // text withheld
+    expect(sc.passages[0]!["chunkId"]).toBe("chunk_1"); // id kept
+    // The summary discloses the withholding.
+    expect(String(content[0]!["text"]).toLowerCase()).toContain("withheld");
+  });
+
+  it("raw (rawEgress=true, default): the raw text IS present", () => {
+    const r = toSearchToolResult("forearm cramp", okResult(), true);
+    expect(JSON.stringify(r)).toContain("left forearm");
+    expect((r.structuredContent as { rawEgress: boolean }).rawEgress).toBe(true);
+  });
+
   it("does not throw on a malformed ok-result (null data / non-array passages)", () => {
     const nullData = toSearchToolResult("x", { ok: true, data: undefined as unknown });
     expect(nullData.isError).toBeFalsy();

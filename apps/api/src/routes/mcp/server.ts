@@ -20,6 +20,7 @@ import {
 import type { AppLogger } from "../../application/context.js";
 import type { McpPrincipal } from "./dev-principal.js";
 import { registerExtraTools, type AskRouter, type PrismaGetter } from "./tools.js";
+import { auditedToolHandler, type AuditWriter } from "./audit.js";
 
 const MCP_SERVER_NAME = "connectai-bank";
 const MCP_SERVER_VERSION = "0.1.0";
@@ -33,6 +34,10 @@ export interface BuildMcpServerOptions {
   router?: AskRouter;
   /** Injectable prisma getter for list_sources (defaults to the query singleton). */
   prismaGetter?: PrismaGetter;
+  /** M4: effective raw-egress for this request (default true = raw). */
+  rawEgress?: boolean;
+  /** M4: when present, every tool call writes one McpAccessLog row. */
+  audit?: AuditWriter;
 }
 
 /** Construct the MCP server for one request, with tools bound to the principal. */
@@ -45,6 +50,8 @@ export function buildMcpServer(
     { capabilities: { tools: {} } },
   );
 
+  const rawEgress = opts.rawEgress ?? true;
+  const searchInner = makeSearchHandler(principal, opts.dispatch, opts.logger, rawEgress);
   server.registerTool(
     "search",
     {
@@ -53,7 +60,9 @@ export function buildMcpServer(
       inputSchema: searchInputSchema,
       annotations: searchAnnotations,
     },
-    makeSearchHandler(principal, opts.dispatch, opts.logger),
+    opts.audit
+      ? auditedToolHandler("search", "semantic_search", principal, searchInner, opts.audit)
+      : searchInner,
   );
 
   // M3: the rest of the read-only primitives + ask + list_sources.
@@ -62,6 +71,8 @@ export function buildMcpServer(
     ...(opts.router ? { router: opts.router } : {}),
     ...(opts.prismaGetter ? { prismaGetter: opts.prismaGetter } : {}),
     ...(opts.logger ? { logger: opts.logger } : {}),
+    rawEgress,
+    ...(opts.audit ? { audit: opts.audit } : {}),
   });
 
   return server;

@@ -57,6 +57,21 @@ describe("makeAskHandler", () => {
     expect(r.isError).toBe(true);
     expect(JSON.stringify(r)).not.toContain("router boom");
   });
+
+  it("rawEgress=false withholds the raw citation statements from the ask result", async () => {
+    const router = async (): Promise<AppResult<unknown>> => ({
+      ok: true,
+      data: {
+        answer: "Derived synthesis.",
+        citations: [{ statement: "RAW BODY left forearm", breadcrumb: { permalink: "https://m/t1" } }],
+        freshness: {}, declined: false,
+      },
+    });
+    const off = await makeAskHandler(principal, router, undefined, false)({ question: "x" });
+    expect(JSON.stringify(off)).not.toContain("left forearm");
+    const on = await makeAskHandler(principal, router, undefined, true)({ question: "x" });
+    expect(JSON.stringify(on)).toContain("left forearm");
+  });
 });
 
 describe("makeListSourcesHandler", () => {

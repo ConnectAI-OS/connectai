@@ -70,4 +70,30 @@ describe("toAskResult", () => {
     expect(r.isError).toBe(true);
     expect(JSON.stringify(r)).not.toContain("boom");
   });
+
+  it("rawEgress=false: withholds the RAW citation statements (ask routes through semantic_search)", () => {
+    const result: AppResult<unknown> = {
+      ok: true,
+      data: {
+        answer: "Acme renews in Q4.",
+        citations: [
+          { statement: "RAW EMAIL BODY: ...starts in my left forearm", breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" } },
+        ],
+        freshness: {},
+        declined: false,
+      },
+    };
+    const off = toAskResult(result, false);
+    const blob = JSON.stringify(off);
+    expect(blob).not.toContain("left forearm"); // raw body withheld
+    expect((off.structuredContent as { rawEgress: boolean }).rawEgress).toBe(false);
+    const sc = off.structuredContent as { citations: Array<Record<string, unknown>> };
+    expect(sc.citations[0]!["statement"]).toBeUndefined();
+    expect((sc.citations[0]!["breadcrumb"] as Record<string, unknown>)["permalink"]).toBe("https://m/t1");
+    // The breadcrumb link is still present.
+    expect((off.content as Array<Record<string, unknown>>).filter((c) => c["type"] === "resource_link")).toHaveLength(1);
+
+    // rawEgress=true (default) keeps the raw statement.
+    expect(JSON.stringify(toAskResult(result, true))).toContain("left forearm");
+  });
 });

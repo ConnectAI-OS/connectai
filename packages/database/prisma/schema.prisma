@@ -209,6 +209,12 @@ model Workspace {
   name                 String
   tokenBudget          Int?
   dailySynthesisBudget Int?
+  // M4 (MCP): whether the remote MCP `search` tool may return RAW chunk text to
+  // the owner's external agent (governed-raw egress). Default true (the founder's
+  // raw-default decision); a cautious owner can set it false for derived-only. In
+  // PRODUCTION the effective value is additionally gated on the encryption-at-rest
+  // milestone (MCP_RAW_EGRESS_PROD_ENABLED), so prod is derived-only until then.
+  mcpRawEgress         Boolean  @default(true)
   createdAt            DateTime @default(now())
 
   users              User[]
@@ -1073,4 +1079,28 @@ model McpRefreshToken {
   createdAt   DateTime  @default(now())
 
   @@index([workspaceId])
+}
+
+// M4 (MCP): per-read access log. ActionLedgerEntry is a write-action ledger
+// (requires connectionId + approver, hash-chained); a READ has neither, so MCP
+// reads get this dedicated, tenant-scoped log. One row per MCP tool call:
+// returnedIds is the governed-raw egress receipt (which chunk/breadcrumb ids left
+// ConnectAI for which client), satisfying database.md section 7 (access audit on
+// raw reads). argsRedacted reuses the tool-bus persistence redactors. Not hash-
+// chained (read provenance, not a tamper-evident financial ledger).
+model McpAccessLog {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  sub           String
+  clientId      String
+  tool          String
+  argsRedacted  Json
+  returnedIds   Json
+  rawEgress     Boolean
+  correlationId String
+  outcome       String
+  occurredAt    DateTime @default(now())
+
+  @@index([workspaceId])
+  @@index([correlationId])
 }
