@@ -497,10 +497,26 @@ export const ChatMessageDataSchema = registry.register(
   "ChatMessage",
   z.object({
     id: z.string(),
+    turnId: z.string().nullable(),
+    turnOrdinal: z.number().int().nullable(),
     role: z.enum(["USER", "ASSISTANT"]),
     content: z.string(),
     answerSnapshot: QueryDataSchema.nullable(),
     createdAt: z.string(),
+  }),
+);
+
+export const ChatTurnDataSchema = registry.register(
+  "ChatTurn",
+  z.object({
+    id: z.string(),
+    ordinal: z.number().int(),
+    question: z.string(),
+    answer: QueryDataSchema,
+    userMessageId: z.string(),
+    assistantMessageId: z.string(),
+    createdAt: z.string(),
+    answeredAt: z.string(),
   }),
 );
 
@@ -519,6 +535,7 @@ export const ChatDetailDataSchema = registry.register(
   "ChatDetail",
   ChatSummaryDataSchema.extend({
     messages: z.array(ChatMessageDataSchema),
+    turns: z.array(ChatTurnDataSchema),
   }),
 );
 

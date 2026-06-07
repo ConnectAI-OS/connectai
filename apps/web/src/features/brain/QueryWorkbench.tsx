@@ -37,6 +37,16 @@ function makeSummaryConversation(chat: ChatSummary): Conversation {
 }
 
 function makeDetailConversation(chat: ChatDetail): Conversation {
+  if (Array.isArray(chat.turns) && chat.turns.length > 0) {
+    return {
+      id: chat.id,
+      title: chat.title,
+      stamp: stampFromDate(chat.updatedAt),
+      preview: chat.preview,
+      turns: chat.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
+    };
+  }
+
   const turns: ConversationTurn[] = [];
   for (let index = 0; index < chat.messages.length; index += 1) {
     const message = chat.messages[index];

@@ -574,6 +574,8 @@ model ChatMessage {
   id             String          @id @default(cuid())
   workspaceId    String
   chatId         String
+  turnId         String?
+  turnOrdinal    Int?
   role           ChatMessageRole
   content        String
   answerSnapshot Json?
@@ -584,6 +586,7 @@ model ChatMessage {
 
   @@unique([id, workspaceId])
   @@index([workspaceId, chatId, createdAt])
+  @@index([workspaceId, chatId, turnOrdinal])
   // Backs the list() preview fetch: the latest ASSISTANT message per chat. The
   // chat relation correlates on (workspaceId, chatId), so the index leads with
   // both before role + createdAt.

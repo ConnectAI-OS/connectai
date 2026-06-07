@@ -77,8 +77,20 @@ function chatDetail(question: string, answer: QueryAnswer, overrides: Partial<Ch
     createdAt: "2026-06-06T00:00:00.000Z",
     updatedAt: "2026-06-06T00:00:00.000Z",
     messages: [
-      { id: `${id}-user`, role: "USER", content: question, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
-      { id: `${id}-assistant`, role: "ASSISTANT", content: answer.answer, answerSnapshot: answer, createdAt: "2026-06-06T00:00:01.000Z" },
+      { id: `${id}-user`, turnId: `${id}-turn`, turnOrdinal: 0, role: "USER", content: question, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+      { id: `${id}-assistant`, turnId: `${id}-turn`, turnOrdinal: 0, role: "ASSISTANT", content: answer.answer, answerSnapshot: answer, createdAt: "2026-06-06T00:00:01.000Z" },
+    ],
+    turns: [
+      {
+        id: `${id}-turn`,
+        ordinal: 0,
+        question,
+        answer,
+        userMessageId: `${id}-user`,
+        assistantMessageId: `${id}-assistant`,
+        createdAt: "2026-06-06T00:00:00.000Z",
+        answeredAt: "2026-06-06T00:00:01.000Z",
+      },
     ],
     ...overrides,
   };
@@ -214,5 +226,70 @@ describe("BrainPage decline copy", () => {
     await askOnBrain();
     const el = await screen.findByTestId("decline-no-grounding");
     expect(el).toHaveTextContent(/connect a source/i);
+  });
+
+  it("renders typed and suggested queries from explicit API turns without re-pairing messages", async () => {
+    const first = "What do we know about AsterOps QA from connected tools?";
+    const suggested = "What changed this week?";
+    const third = "What do we know about the board prep?";
+    const chat = chatDetail(first, groundedAnswer("AsterOps QA has a blocked release review."), {
+      id: "chat-multi",
+      messages: [
+        { id: "msg-a2", turnId: "turn-2", turnOrdinal: 1, role: "ASSISTANT", content: "Two customer replies changed this week.", answerSnapshot: groundedAnswer("Two customer replies changed this week."), createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-u1", turnId: "turn-1", turnOrdinal: 0, role: "USER", content: first, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-u2", turnId: "turn-2", turnOrdinal: 1, role: "USER", content: suggested, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-a1", turnId: "turn-1", turnOrdinal: 0, role: "ASSISTANT", content: "AsterOps QA has a blocked release review.", answerSnapshot: groundedAnswer("AsterOps QA has a blocked release review."), createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-u3", turnId: "turn-3", turnOrdinal: 2, role: "USER", content: third, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-a3", turnId: "turn-3", turnOrdinal: 2, role: "ASSISTANT", content: "Board prep has three owner asks.", answerSnapshot: groundedAnswer("Board prep has three owner asks."), createdAt: "2026-06-06T00:00:00.000Z" },
+      ],
+      turns: [
+        {
+          id: "turn-1",
+          ordinal: 0,
+          question: first,
+          answer: groundedAnswer("AsterOps QA has a blocked release review."),
+          userMessageId: "msg-u1",
+          assistantMessageId: "msg-a1",
+          createdAt: "2026-06-06T00:00:00.000Z",
+          answeredAt: "2026-06-06T00:00:00.000Z",
+        },
+        {
+          id: "turn-2",
+          ordinal: 1,
+          question: suggested,
+          answer: groundedAnswer("Two customer replies changed this week."),
+          userMessageId: "msg-u2",
+          assistantMessageId: "msg-a2",
+          createdAt: "2026-06-06T00:00:00.000Z",
+          answeredAt: "2026-06-06T00:00:00.000Z",
+        },
+        {
+          id: "turn-3",
+          ordinal: 2,
+          question: third,
+          answer: groundedAnswer("Board prep has three owner asks."),
+          userMessageId: "msg-u3",
+          assistantMessageId: "msg-a3",
+          createdAt: "2026-06-06T00:00:00.000Z",
+          answeredAt: "2026-06-06T00:00:00.000Z",
+        },
+      ],
+    });
+    createChatMock.mockResolvedValueOnce(chat);
+
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: first } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent(first);
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent(suggested);
+    expect(screen.getByTestId("turn-question-2")).toHaveTextContent(third);
+    expect(screen.getAllByTestId("answer-grounded")[0]).toHaveTextContent("AsterOps QA has a blocked release review.");
+    expect(screen.getAllByTestId("answer-grounded")[1]).toHaveTextContent("Two customer replies changed this week.");
+    expect(screen.getAllByTestId("answer-grounded")[2]).toHaveTextContent("Board prep has three owner asks.");
   });
 });

@@ -13,11 +13,13 @@ export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" 
 
 export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous"; };
 
-export type ChatMessage = { "id": string; "role": "USER" | "ASSISTANT"; "content": string; "answerSnapshot": QueryAnswer & { } | null; "createdAt": string; };
+export type ChatMessage = { "id": string; "turnId": string | null; "turnOrdinal": number | null; "role": "USER" | "ASSISTANT"; "content": string; "answerSnapshot": QueryAnswer & { } | null; "createdAt": string; };
+
+export type ChatTurn = { "id": string; "ordinal": number; "question": string; "answer": QueryAnswer; "userMessageId": string; "assistantMessageId": string; "createdAt": string; "answeredAt": string; };
 
 export type ChatSummary = { "id": string; "title": string; "preview": string; "createdAt": string; "updatedAt": string; };
 
-export type ChatDetail = ChatSummary & { "messages": ChatMessage[]; };
+export type ChatDetail = ChatSummary & { "messages": ChatMessage[]; "turns": ChatTurn[]; };
 
 export type Chats = { "chats": ChatSummary[]; };
 
