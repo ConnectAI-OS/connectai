@@ -1010,3 +1010,67 @@ model ToolRequest {
   email     String
   createdAt DateTime @default(now())
 }
+
+// MCP OAuth (M2): the proxy-and-mint authorization server's durable protocol state.
+// These hold OAuth state (client registrations, consents, short-lived auth codes,
+// refresh tokens), NOT provider-derived brain content (.claude/rules/database.md).
+// Auth codes and refresh tokens are stored HASHED, never plaintext. The access
+// token itself is a stateless signed JWT (not stored). McpOAuthClient is NON-TENANT
+// (a client registers via DCR before any user logs in; consent ties a client to a
+// workspace), so it is in the NON_TENANT_MODELS exempt list. The other three carry
+// workspaceId and are tenant-scoped (the $extends backstop enforces it).
+
+model McpOAuthClient {
+  id           String   @id @default(cuid())
+  clientId     String   @unique
+  clientName   String?
+  redirectUris String[]
+  grantTypes   String[] @default([])
+  createdAt    DateTime @default(now())
+}
+
+model McpConsent {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  clientId    String
+  scope       String
+  redirectUri String
+  createdAt   DateTime  @default(now())
+  revokedAt   DateTime?
+
+  @@unique([workspaceId, userId, clientId])
+  @@index([workspaceId])
+}
+
+model McpAuthCode {
+  id            String    @id @default(cuid())
+  codeHash      String    @unique
+  clientId      String
+  workspaceId   String
+  userId        String
+  redirectUri   String
+  codeChallenge String
+  scope         String
+  resource      String
+  expiresAt     DateTime
+  consumedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([workspaceId])
+}
+
+model McpRefreshToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  clientId    String
+  workspaceId String
+  userId      String
+  scope       String
+  expiresAt   DateTime
+  rotatedFrom String?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId])
+}

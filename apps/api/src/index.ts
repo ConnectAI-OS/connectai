@@ -37,6 +37,7 @@ import { decidePolicyToolBody } from "./application/services/policy/decide-polic
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
+import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
 import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
@@ -159,6 +160,11 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // JWT). Allowlisted in the entitlement hook (OPEN_PREFIXES) the same way /oauth
   // is; entitlement is re-applied inside the MCP handler in M4.
   registerMcpRoutes(app, prisma);
+
+  // M2 (MCP OAuth AS): discovery (.well-known) + register/authorize/token, gated by
+  // the MCP_OAUTH_ENABLED kill-switch (ships dark). Raw routes, authRequired:false;
+  // /.well-known is allowlisted in the entitlement hook.
+  registerMcpOAuthRoutes(app, prisma);
 
   // Billing: the Stripe webhook receiver (authRequired:false). Registered directly
   // in its own encapsulated child plugin so it gets a raw-buffer body parser for

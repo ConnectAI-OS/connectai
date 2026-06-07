@@ -10,7 +10,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link as RouterLink, Navigate, useNavigate } from "react-router-dom";
 import TextField from "@mui/material/TextField";
 
@@ -18,6 +18,26 @@ import connectaiMark from "@/assets/connectai-mark.svg";
 import { GoogleIcon } from "@/components/icons/GoogleIcon";
 import { useAuth } from "@/context/AuthContext";
 import { firebaseAuthMessage } from "@/features/auth/authErrors";
+import { apiBaseUrl } from "@/services/api";
+
+/**
+ * A post-login destination passed as ?returnTo=. Used by the MCP OAuth authorize
+ * flow: an unauthenticated authorize request bounces here, and after sign-in we
+ * send the browser back to complete the grant. SECURITY: only an absolute URL on
+ * the API origin (where /mcp/oauth/authorize lives) is honored, so this can never
+ * be an open redirect to an attacker site. Anything else falls back to /dashboard.
+ */
+function getValidReturnTo(): string | null {
+  const raw = new URLSearchParams(window.location.search).get("returnTo");
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.origin === new URL(apiBaseUrl).origin) return url.toString();
+  } catch {
+    // not an absolute URL; ignore
+  }
+  return null;
+}
 
 const DEV_OWNER_EMAIL =
   (import.meta.env.VITE_DEV_OWNER_EMAIL as string | undefined) ?? "fastpuma21@gmail.com";
@@ -35,17 +55,35 @@ export default function LoginPage() {
   const [password, setPassword] = useState(IS_EMULATOR ? DEV_OWNER_PASSWORD : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const returnTo = getValidReturnTo();
+
+  // Already authenticated: honor a (validated) cross-origin returnTo via a full
+  // navigation, else route to the dashboard. The effect handles the cross-origin
+  // case (router navigation cannot leave the SPA origin).
+  useEffect(() => {
+    if (status === "authenticated" && returnTo) window.location.assign(returnTo);
+  }, [status, returnTo]);
 
   if (status === "authenticated") {
-    return <Navigate to="/dashboard" replace />;
+    return returnTo ? null : <Navigate to="/dashboard" replace />;
   }
+
+  // After a successful sign-in, go to returnTo (full navigation, it is on the API
+  // origin) if present, else the dashboard.
+  const afterSignIn = (): void => {
+    if (returnTo) {
+      window.location.assign(returnTo);
+      return;
+    }
+    navigate("/dashboard", { replace: true });
+  };
 
   const doSignIn = async (e: string, p: string) => {
     setError(null);
     setBusy(true);
     try {
       await signIn(e, p);
-      navigate("/dashboard", { replace: true });
+      afterSignIn();
     } catch (err) {
       const message = firebaseAuthMessage(err);
       if (message) setError(message);
@@ -59,7 +97,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signInWithGoogle();
-      navigate("/dashboard", { replace: true });
+      afterSignIn();
     } catch (err) {
       const message = firebaseAuthMessage(err);
       if (message) setError(message);

@@ -18,7 +18,10 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { runWithWorkspace, type PrismaClient } from "@connectai/database";
 import { extractBearerToken } from "../../middleware/auth.js";
-import { resolveDevPrincipal } from "./dev-principal.js";
+import { publicBase } from "../oauth/request-origin.js";
+import { resolveMcpPrincipal } from "./oauth/principal.js";
+import { isMcpOAuthEnabled } from "./oauth/index.js";
+import { protectedResourceMetadataUrl } from "./oauth/metadata.js";
 import { buildMcpServer } from "./server.js";
 import { isMcpOriginAllowed } from "./origin.js";
 import { rpcError, writeRawRpcError } from "./rpc.js";
@@ -36,14 +39,20 @@ export interface RegisterMcpRoutesOptions {
 
 const MCP_PATH = "/mcp";
 
-function sendMcpUnauthorized(reply: FastifyReply, hadBearer: boolean): void {
+function sendMcpUnauthorized(
+  reply: FastifyReply,
+  hadBearer: boolean,
+  resourceMetadataUrl?: string,
+): void {
   // The RS-unauthorized challenge (the JSON-RPC error shape, not the app envelope).
-  const challenge = hadBearer
-    ? 'Bearer realm="mcp", error="invalid_token"'
-    : 'Bearer realm="mcp"';
+  // When OAuth is enabled, point clients at the RFC 9728 protected-resource metadata
+  // (RFC 9728 section 5.1) so they can discover the authorization server.
+  const parts = ['Bearer realm="mcp"'];
+  if (resourceMetadataUrl) parts.push(`resource_metadata="${resourceMetadataUrl}"`);
+  if (hadBearer) parts.push('error="invalid_token"');
   void reply
     .code(401)
-    .header("WWW-Authenticate", challenge)
+    .header("WWW-Authenticate", parts.join(", "))
     .send(rpcError(-32001, "Unauthorized"));
 }
 
@@ -60,13 +69,19 @@ async function handleMcpPost(
     return;
   }
 
-  // 2. Auth (M1: the dev bearer). On failure, the RS-unauthorized challenge. The
-  // Bearer extractor is shared with the Firebase auth hook so the parsing rule has
-  // one definition (extractBearerToken returns null; we normalize to undefined).
+  // 2. Auth. Resolve the principal from the bearer: an OAuth-minted JWT (M2) first,
+  // then the static dev token (non-prod). On failure, the RS-unauthorized challenge.
+  // The Bearer extractor is shared with the Firebase auth hook so the parsing rule
+  // has one definition (extractBearerToken returns null; we normalize to undefined).
   const bearer = extractBearerToken(request.headers.authorization) ?? undefined;
-  const principal = await resolveDevPrincipal(prisma, bearer);
+  // The issuer/audience the JWT is bound to is this server's canonical base.
+  const issuer = publicBase(request);
+  const principal = await resolveMcpPrincipal(prisma, bearer, issuer);
   if (!principal) {
-    sendMcpUnauthorized(reply, Boolean(bearer));
+    const resourceMetadataUrl = isMcpOAuthEnabled()
+      ? protectedResourceMetadataUrl(issuer)
+      : undefined;
+    sendMcpUnauthorized(reply, Boolean(bearer), resourceMetadataUrl);
     return;
   }
 

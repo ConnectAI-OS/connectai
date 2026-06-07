@@ -28,7 +28,7 @@ describe("resolveDevPrincipal", () => {
   it("resolves the configured token to { userId, workspaceId } in a dev env", async () => {
     findFirst.mockResolvedValue({ id: "user_1" });
     const p = await resolveDevPrincipal(prisma, TOKEN);
-    expect(p).toEqual({ userId: "user_1", workspaceId: WS });
+    expect(p).toEqual({ userId: "user_1", workspaceId: WS, clientId: "dev-token" });
     expect(findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { workspaceId: WS } }),
     );
