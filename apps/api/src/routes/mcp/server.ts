@@ -19,6 +19,7 @@ import {
 } from "./search-tool.js";
 import type { AppLogger } from "../../application/context.js";
 import type { McpPrincipal } from "./dev-principal.js";
+import { registerExtraTools, type AskRouter, type PrismaGetter } from "./tools.js";
 
 const MCP_SERVER_NAME = "connectai-bank";
 const MCP_SERVER_VERSION = "0.1.0";
@@ -28,6 +29,10 @@ export interface BuildMcpServerOptions {
   dispatch?: QueryDispatch;
   /** Optional logger threaded into the tool handlers (a thrown dispatch is logged). */
   logger?: AppLogger;
+  /** Injectable ask router (defaults to routeAndAnswer). */
+  router?: AskRouter;
+  /** Injectable prisma getter for list_sources (defaults to the query singleton). */
+  prismaGetter?: PrismaGetter;
 }
 
 /** Construct the MCP server for one request, with tools bound to the principal. */
@@ -50,6 +55,14 @@ export function buildMcpServer(
     },
     makeSearchHandler(principal, opts.dispatch, opts.logger),
   );
+
+  // M3: the rest of the read-only primitives + ask + list_sources.
+  registerExtraTools(server, principal, {
+    ...(opts.dispatch ? { dispatch: opts.dispatch } : {}),
+    ...(opts.router ? { router: opts.router } : {}),
+    ...(opts.prismaGetter ? { prismaGetter: opts.prismaGetter } : {}),
+    ...(opts.logger ? { logger: opts.logger } : {}),
+  });
 
   return server;
 }
