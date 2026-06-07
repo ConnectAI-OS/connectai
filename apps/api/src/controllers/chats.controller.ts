@@ -42,6 +42,31 @@ function notFound() {
   };
 }
 
+// Upper bound on a persisted question. QueryBodySchema only enforces min(1)
+// (and is shared with POST /query), so the chats routes bound length here to
+// avoid writing an unbounded TEXT row, and reject whitespace-only input (which
+// passes min(1) before trimming) so we do not run an answer pass on "".
+const MAX_QUESTION_LENGTH = 4000;
+
+function badRequest(message: string) {
+  return {
+    code: ERROR_CODE.badRequest,
+    message,
+    statusHint: STATUS.badRequest,
+  };
+}
+
+function normalizeQuestion(
+  raw: string,
+): { ok: true; value: string } | { ok: false; error: ReturnType<typeof badRequest> } {
+  const value = raw.trim();
+  if (!value) return { ok: false, error: badRequest("A question is required.") };
+  if (value.length > MAX_QUESTION_LENGTH) {
+    return { ok: false, error: badRequest(`A question must be ${MAX_QUESTION_LENGTH} characters or fewer.`) };
+  }
+  return { ok: true, value };
+}
+
 function toSnapshot(result: RoutedResult): QueryAnswerSnapshot {
   return {
     answer: result.answer,
@@ -84,31 +109,39 @@ async function loadChat(prisma: PrismaClient, workspaceId: string, id: string): 
 export function createChatsController(prisma: PrismaClient) {
   return {
     async list(req: ApiRequest<GetChatsSchema>): Promise<ApiResponse<GetChatsSchema>> {
+      // The summary only needs the latest ASSISTANT message for the preview, so
+      // fetch a single message per chat (via @@index([workspaceId, role,
+      // createdAt])) rather than every message of every chat.
       const rows = await prisma.chat.findMany({
         where: { workspaceId: req.workspaceId, deletedAt: null },
-        include: { messages: { orderBy: { createdAt: "asc" } } },
+        include: {
+          messages: {
+            where: { role: ChatMessageRole.ASSISTANT },
+            orderBy: { createdAt: "desc" },
+            take: 1,
+          },
+        },
         orderBy: { updatedAt: "desc" },
       });
 
       return {
         ok: true,
         data: {
-          chats: rows.map((chat) => {
-            const mapped = mapChat(chat);
-            return {
-              id: mapped.id,
-              title: mapped.title,
-              preview: mapped.preview,
-              createdAt: mapped.createdAt,
-              updatedAt: mapped.updatedAt,
-            };
-          }),
+          chats: rows.map((chat) => ({
+            id: chat.id,
+            title: chat.title,
+            preview: chat.messages[0]?.content ?? "",
+            createdAt: chat.createdAt.toISOString(),
+            updatedAt: chat.updatedAt.toISOString(),
+          })),
         },
       };
     },
 
     async create(req: ApiRequest<PostChatSchema>): Promise<ApiResponse<PostChatSchema>> {
-      const question = req.body.question.trim();
+      const normalized = normalizeQuestion(req.body.question);
+      if (!normalized.ok) return { ok: false, error: normalized.error };
+      const question = normalized.value;
       const routed = await routeAndAnswer(toAppContext(req), question);
       if (!routed.ok) {
         return { ok: false, error: routed.error };
@@ -148,13 +181,22 @@ export function createChatsController(prisma: PrismaClient) {
     },
 
     async append(req: ApiRequest<PostChatMessageSchema>): Promise<ApiResponse<PostChatMessageSchema>> {
+      // The existence guard and the update below are two statements, so a
+      // concurrent soft-delete between them could append to a just-deleted chat.
+      // Accepted edge: a workspace has a single privileged owner (engineering.md
+      // SR-3), so there is no second actor to race; soft-delete retains the row
+      // (the composite FK stays valid) and the appended messages are simply
+      // hidden by the deletedAt filter on list/get. Not a tenancy concern:
+      // workspaceId is in the composite key on every statement.
       const existing = await prisma.chat.findFirst({
         where: { id: req.params.id, workspaceId: req.workspaceId, deletedAt: null },
         select: { id: true },
       });
       if (!existing) return { ok: false, error: notFound() };
 
-      const question = req.body.question.trim();
+      const normalized = normalizeQuestion(req.body.question);
+      if (!normalized.ok) return { ok: false, error: normalized.error };
+      const question = normalized.value;
       const routed = await routeAndAnswer(toAppContext(req), question);
       if (!routed.ok) {
         return { ok: false, error: routed.error };

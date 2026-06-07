@@ -104,6 +104,17 @@ export default function QueryWorkbench({
   const pageRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLFormElement | null>(null);
   const composerPreviousTopRef = useRef<number | null>(null);
+  // Race guards: requestSeq invalidates a stale in-flight completion (the user
+  // started a newer intent), and deletedIds prevents a soft-deleted chat from
+  // being resurrected by an append that was already in flight when it was
+  // deleted. Both are refs (not state): they gate effects, never render.
+  const requestSeq = useRef(0);
+  const deletedIds = useRef<Set<string>>(new Set());
+  // Off-canvas rail focus management (a11y): move focus into the rail on open,
+  // restore it to the toggle on close.
+  const railToggleRef = useRef<HTMLButtonElement | null>(null);
+  const railCloseRef = useRef<HTMLButtonElement | null>(null);
+  const railWasOpenRef = useRef(false);
 
   const activeConversation = useMemo(
     () => conversations.find((conversation) => conversation.id === activeId) ?? null,
@@ -183,11 +194,22 @@ export default function QueryWorkbench({
     );
   }, [activeId]);
 
+  useEffect(() => {
+    if (railOpen) {
+      railCloseRef.current?.focus();
+    } else if (railWasOpenRef.current) {
+      railToggleRef.current?.focus();
+    }
+    railWasOpenRef.current = railOpen;
+  }, [railOpen]);
+
   function captureComposerPosition(): void {
     composerPreviousTopRef.current = composerRef.current?.getBoundingClientRect().top ?? null;
   }
 
   function startNewChat(): void {
+    // Bump the sequence so any in-flight ask/open does not override the blank state.
+    requestSeq.current += 1;
     captureComposerPosition();
     setActiveId(null);
     setQuestion("");
@@ -204,6 +226,7 @@ export default function QueryWorkbench({
       return;
     }
 
+    const mySeq = (requestSeq.current += 1);
     setBusy(true);
     setError(null);
     setQuestion(promptText);
@@ -212,33 +235,49 @@ export default function QueryWorkbench({
       const result = activeId
         ? await createChatMessage({ id: activeId }, { question: promptText })
         : await createChat({ question: promptText });
+      // fe-1: a newer intent (open/new/delete) superseded this request; drop the
+      // stale completion so we do not yank the user back to this thread.
+      if (requestSeq.current !== mySeq) return;
+      // fe-0: the chat was soft-deleted while this append was in flight; do not
+      // resurrect it. The persisted message is still recoverable via getChat.
+      if (deletedIds.current.has(result.id)) return;
       const next = makeDetailConversation(result);
       captureComposerPosition();
       setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
       setActiveId(next.id);
       setQuestion("");
     } catch (err) {
+      if (requestSeq.current !== mySeq) return;
       setError(err instanceof ApiError ? err.message : "Something went wrong answering that.");
     } finally {
+      // Only one ask runs at a time (guarded above), so always clear busy.
       setBusy(false);
     }
   }
 
   async function openConversation(id: string): Promise<void> {
+    const mySeq = (requestSeq.current += 1);
     captureComposerPosition();
     try {
       const detail = await getChat({ id });
+      // A newer intent superseded this open; drop the stale result.
+      if (requestSeq.current !== mySeq) return;
       const next = makeDetailConversation(detail);
       setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
       setActiveId(next.id);
       setRailOpen(false);
       setError(null);
     } catch (err) {
+      if (requestSeq.current !== mySeq) return;
       setError(err instanceof ApiError ? err.message : "Could not load that chat.");
     }
   }
 
   async function removeConversation(id: string): Promise<void> {
+    // Mark deleted synchronously so any in-flight append to this chat bails
+    // (fe-0) and bump the sequence so stale ask/open completions are dropped.
+    deletedIds.current.add(id);
+    requestSeq.current += 1;
     try {
       await deleteChat({ id });
       captureComposerPosition();
@@ -253,6 +292,8 @@ export default function QueryWorkbench({
       }
       setError(null);
     } catch (err) {
+      // Delete failed: allow a retry by clearing the tombstone guard.
+      deletedIds.current.delete(id);
       setError(err instanceof ApiError ? err.message : "Could not delete that chat.");
     }
   }
@@ -282,6 +323,7 @@ export default function QueryWorkbench({
               {showHistory && hasSavedChats ? (
                 <div className="query-top-actions">
                   <button
+                    ref={railToggleRef}
                     className="query-history-button"
                     type="button"
                     aria-expanded={railOpen}
@@ -384,6 +426,9 @@ export default function QueryWorkbench({
             id="past-chat-rail"
             aria-hidden={!railOpen}
             data-testid="past-chat-rail"
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setRailOpen(false);
+            }}
           >
             {railOpen ? (
               <>
@@ -401,7 +446,12 @@ export default function QueryWorkbench({
                     >
                       <Icon name="edit" size={16} stroke={1.9} />
                     </button>
-                    <button type="button" onClick={() => setRailOpen(false)} aria-label="Close past chats">
+                    <button
+                      ref={railCloseRef}
+                      type="button"
+                      onClick={() => setRailOpen(false)}
+                      aria-label="Close past chats"
+                    >
                       <Icon name="x" size={16} stroke={1.9} />
                     </button>
                   </div>

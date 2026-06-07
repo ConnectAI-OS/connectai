@@ -137,8 +137,23 @@ describe("chats controller", () => {
     );
   });
 
-  it("lists only active chats for the request workspace", async () => {
-    const findMany = vi.fn(async () => [chatRow()]);
+  it("lists only active chats, fetching one assistant message per chat for the preview", async () => {
+    // The query filters to the latest ASSISTANT message (take: 1), so the mock
+    // returns a chat shaped like that result: a single assistant message.
+    const assistantOnly = chatRow({
+      messages: [
+        {
+          id: "msg_assistant",
+          workspaceId: "wsp_1",
+          chatId: "chat_1",
+          role: ChatMessageRole.ASSISTANT,
+          content: "Customers can request a refund within 30 days.",
+          answerSnapshot: answerResult().data,
+          createdAt: now,
+        },
+      ],
+    });
+    const findMany = vi.fn(async () => [assistantOnly]);
     const prisma = { chat: { findMany } } as unknown as PrismaClient;
     const controller = createChatsController(prisma);
 
@@ -147,9 +162,43 @@ describe("chats controller", () => {
     expect(result.ok).toBe(true);
     expect(findMany).toHaveBeenCalledWith({
       where: { workspaceId: "wsp_1", deletedAt: null },
-      include: { messages: { orderBy: { createdAt: "asc" } } },
+      include: {
+        messages: {
+          where: { role: ChatMessageRole.ASSISTANT },
+          orderBy: { createdAt: "desc" },
+          take: 1,
+        },
+      },
       orderBy: { updatedAt: "desc" },
     });
+    if (result.ok) {
+      expect(result.data.chats[0]?.preview).toBe("Customers can request a refund within 30 days.");
+    }
+  });
+
+  it("rejects a whitespace-only question without running an answer pass", async () => {
+    const create = vi.fn(async () => chatRow());
+    const prisma = { chat: { create } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.create(req({ question: "   " }));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.statusHint).toBe(400);
+    expect(routeAndAnswer).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("rejects an over-long question", async () => {
+    const create = vi.fn(async () => chatRow());
+    const prisma = { chat: { create } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.create(req({ question: "x".repeat(4001) }));
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.statusHint).toBe(400);
+    expect(routeAndAnswer).not.toHaveBeenCalled();
   });
 
   it("soft deletes chats in the request workspace", async () => {

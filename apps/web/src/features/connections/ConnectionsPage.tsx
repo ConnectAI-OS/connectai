@@ -35,7 +35,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import { useAsync } from "@/hooks/useAsync";
@@ -290,6 +290,14 @@ export default function ConnectionsPage() {
   const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
   const [syncingProvider, setSyncingProvider] = useState<Provider | null>(null);
   const [toolSearch, setToolSearch] = useState("");
+  // Track the sync-indicator timer so it can be cleared on unmount and replaced
+  // on a subsequent sync (avoid a setState after unmount and overlapping timers).
+  const syncTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -333,7 +341,9 @@ export default function ConnectionsPage() {
   function syncNow(provider: Provider) {
     setSyncingProvider(provider);
     reload();
-    window.setTimeout(() => {
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
       setSyncingProvider((current) => (current === provider ? null : current));
     }, 450);
   }
