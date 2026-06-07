@@ -134,6 +134,7 @@ describe("M6 PAT routes (real HTTP, in-memory prisma)", () => {
     expect(listed.data.tokens).toHaveLength(1);
     expect(listed.data.tokens[0]).not.toHaveProperty("tokenHash");
     expect(listed.data.tokens[0].readCount).toBe(0); // no audit rows in the fake
+    expect(listed.data.tokens[0].expiresAt).toBeNull(); // no ttlDays => never expires
 
     // Bodyless POST: send only the Bearer (no JSON content-type, no empty body).
     const revoke = await fetch(`${base}/access-tokens/${minted.data.id}/revoke`, {
@@ -142,6 +143,34 @@ describe("M6 PAT routes (real HTTP, in-memory prisma)", () => {
     });
     expect(revoke.status).toBe(200);
     expect((await revoke.json()).data.revoked).toBe(true);
+  });
+
+  it("mints with a finite ttlDays and surfaces expiresAt ~ now + ttl", async () => {
+    const before = Date.now();
+    const mint = await fetch(`${base}/access-tokens`, {
+      method: "POST",
+      headers: AUTH,
+      body: JSON.stringify({ label: "expiring", ttlDays: 30 }),
+    });
+    expect(mint.status).toBe(201);
+    const list = await fetch(`${base}/access-tokens`, { headers: { authorization: BEARER } });
+    const tok = (await list.json()).data.tokens[0];
+    expect(tok.expiresAt).not.toBeNull();
+    const driftMs = Math.abs(new Date(tok.expiresAt).getTime() - (before + 30 * 86_400_000));
+    expect(driftMs).toBeLessThan(10_000);
+  });
+
+  it("rejects an invalid ttlDays with 400 validation_failed", async () => {
+    for (const bad of [0, -5, 999, 30.5, "abc"]) {
+      const res = await fetch(`${base}/access-tokens`, {
+        method: "POST",
+        headers: AUTH,
+        body: JSON.stringify({ label: "x", ttlDays: bad }),
+      });
+      expect(res.status, `ttlDays=${bad}`).toBe(400);
+      expect((await res.json()).error.code).toBe("validation_failed");
+    }
+    expect(tokens.size).toBe(0); // nothing minted on any invalid attempt
   });
 
   it("returns 429 rate_limited once the active-PAT cap is reached", async () => {

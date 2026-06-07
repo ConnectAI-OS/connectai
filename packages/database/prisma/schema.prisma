@@ -1095,6 +1095,9 @@ model McpAccessToken {
   label       String
   lastUsedAt  DateTime?
   revokedAt   DateTime?
+  // Optional user-chosen expiry (null = never expires). Enforced at resolve time
+  // and excluded from the active-PAT cap; a finite TTL bounds a leaked bearer.
+  expiresAt   DateTime?
   createdAt   DateTime  @default(now())
 
   @@index([workspaceId])

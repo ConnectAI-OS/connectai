@@ -38,8 +38,23 @@ describe("ConnectAssistantPage", () => {
     await userEvent.click(screen.getByRole("button", { name: /create token/i }));
 
     await waitFor(() => expect(screen.getByTestId("minted-token")).toHaveTextContent("cmcp_secret123"));
-    // The mint POST carried the label.
-    expect(apiRequest).toHaveBeenCalledWith("/access-tokens", { method: "POST", body: { label: "my-cli" } });
+    // The mint POST carried the label + the default 90-day expiry.
+    expect(apiRequest).toHaveBeenCalledWith("/access-tokens", { method: "POST", body: { label: "my-cli", ttlDays: 90 } });
+  });
+
+  it("mints with the chosen expiry, sending null ttlDays for Never", async () => {
+    renderWithProviders(<ConnectAssistantPage />);
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith("/access-tokens", { method: "GET" }));
+
+    await userEvent.type(screen.getByLabelText("Token name"), "forever-cli");
+    // MUI select: open the listbox and pick "Never".
+    await userEvent.click(screen.getByLabelText("Expires"));
+    await userEvent.click(await screen.findByRole("option", { name: "Never" }));
+    await userEvent.click(screen.getByRole("button", { name: /create token/i }));
+
+    await waitFor(() =>
+      expect(apiRequest).toHaveBeenCalledWith("/access-tokens", { method: "POST", body: { label: "forever-cli", ttlDays: null } }),
+    );
   });
 
   it("surfaces an error (does not fail silently) when revoking a token fails", async () => {
@@ -48,7 +63,7 @@ describe("ConnectAssistantPage", () => {
     // than a visible error).
     apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
       if (path === "/access-tokens" && opts.method === "GET")
-        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, createdAt: "2026-06-06", revokedAt: null, readCount: 0 }] };
+        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, createdAt: "2026-06-06", revokedAt: null, expiresAt: null, readCount: 0 }] };
       if (path === "/connected-agents") return { agents: [] };
       if (path === "/access-tokens/p1/revoke") throw new Error("revoke boom");
       return {};

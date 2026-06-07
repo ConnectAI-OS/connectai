@@ -7,10 +7,20 @@
 
 import { useCallback, useEffect, useState } from "react";
 import TextField from "@mui/material/TextField";
+import MenuItem from "@mui/material/MenuItem";
 
 import { apiRequest, apiBaseUrl } from "@/services/api";
 
 const MCP_URL = `${apiBaseUrl}/mcp`;
+
+// 0 = never expires; otherwise a finite lifetime in days. A finite default keeps a
+// leaked token from living forever; "Never" stays available for trusted CLIs.
+const TTL_OPTIONS: Array<{ days: number; label: string }> = [
+  { days: 30, label: "30 days" },
+  { days: 90, label: "90 days" },
+  { days: 365, label: "1 year" },
+  { days: 0, label: "Never" },
+];
 
 interface Pat {
   id: string;
@@ -18,6 +28,7 @@ interface Pat {
   lastUsedAt: string | null;
   createdAt: string;
   revokedAt: string | null;
+  expiresAt: string | null;
   readCount: number;
 }
 
@@ -34,6 +45,14 @@ interface Agent {
 function when(iso: string | null): string {
   if (!iso) return "never";
   return new Date(iso).toLocaleString();
+}
+
+// The expiry phrase for a token row: expired / expires <date> / no expiry. A
+// revoked token shows " - revoked" instead (handled at the call site).
+function expiryNote(expiresAt: string | null): string {
+  if (!expiresAt) return "no expiry";
+  if (new Date(expiresAt).getTime() <= Date.now()) return "expired";
+  return `expires ${when(expiresAt)}`;
 }
 
 function CopyButton({ value }: { value: string }) {
@@ -57,6 +76,7 @@ export default function ConnectAssistantPage() {
   const [tokens, setTokens] = useState<Pat[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [label, setLabel] = useState("");
+  const [ttlDays, setTtlDays] = useState(90);
   const [minted, setMinted] = useState<{ label: string; token: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,7 +105,7 @@ export default function ConnectAssistantPage() {
     try {
       const res = await apiRequest<{ id: string; label: string; token: string }>("/access-tokens", {
         method: "POST",
-        body: { label: label.trim() },
+        body: { label: label.trim(), ttlDays: ttlDays === 0 ? null : ttlDays },
       });
       setMinted({ label: res.label, token: res.token });
       setLabel("");
@@ -185,6 +205,21 @@ export default function ConnectAssistantPage() {
             placeholder="e.g. my-cli"
             inputProps={{ "aria-label": "Token name" }}
           />
+          <TextField
+            select
+            label="Expires"
+            size="small"
+            value={ttlDays}
+            onChange={(e) => setTtlDays(Number(e.target.value))}
+            sx={{ minWidth: 120 }}
+            slotProps={{ htmlInput: { "aria-label": "Expires" } }}
+          >
+            {TTL_OPTIONS.map((o) => (
+              <MenuItem key={o.days} value={o.days}>
+                {o.label}
+              </MenuItem>
+            ))}
+          </TextField>
           <button className="btn btn-primary" type="button" disabled={busy || !label.trim()} onClick={() => void mintToken()}>
             {busy ? "Creating..." : "Create token"}
           </button>
@@ -199,7 +234,7 @@ export default function ConnectAssistantPage() {
                   <strong>{t.label}</strong>
                   <small style={{ display: "block", color: "var(--fg-subtle)" }}>
                     {t.readCount} read{t.readCount === 1 ? "" : "s"}, last used {when(t.lastUsedAt)}
-                    {t.revokedAt ? " - revoked" : ""}
+                    {t.revokedAt ? " - revoked" : ` - ${expiryNote(t.expiresAt)}`}
                   </small>
                 </span>
                 {t.revokedAt ? null : (
