@@ -12,6 +12,7 @@ import type { PrismaClient } from "@connectai/database";
 import { resolveDevPrincipal, type McpPrincipal } from "../dev-principal.js";
 import { getSigningKey } from "./keys.js";
 import { verifyAccessToken } from "./tokens.js";
+import { resolvePatPrincipal } from "./pat.js";
 
 /**
  * Resolve the MCP principal from a bearer token, or null.
@@ -39,7 +40,15 @@ export async function resolveMcpPrincipal(
         clientId: verified.clientId || "unknown",
       };
     } catch {
-      // Not a valid MCP JWT: fall through to the dev-token path (non-prod only).
+      // Not a valid MCP JWT: fall through.
+    }
+    // M6: a Personal Access Token (the non-OAuth fallback), validated by the same
+    // resolver seam. Wrapped so a lookup error falls through rather than 500ing.
+    try {
+      const pat = await resolvePatPrincipal(prisma, bearer);
+      if (pat) return pat;
+    } catch {
+      // fall through
     }
   }
   return resolveDevPrincipal(prisma, bearer);

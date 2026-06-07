@@ -12,17 +12,22 @@ describe("listConsents", () => {
       { clientId: "mcp_b", scope: "mcp:bank.read", createdAt: new Date(2), revokedAt: new Date(3) },
     ]);
     const clientFind = vi.fn().mockResolvedValue([{ clientId: "mcp_a", clientName: "Claude Desktop" }]);
+    const groupBy = vi.fn().mockResolvedValue([
+      { clientId: "mcp_a", _count: { _all: 7 }, _max: { occurredAt: new Date(100) } },
+    ]);
     const prisma = {
       mcpConsent: { findMany: consentFind },
       mcpOAuthClient: { findMany: clientFind },
+      mcpAccessLog: { groupBy },
     } as unknown as PrismaClient;
 
     const agents = await listConsents(prisma, "ws_1");
     expect(consentFind.mock.calls[0]![0].where).toEqual({ workspaceId: "ws_1" });
     expect(agents).toHaveLength(2);
-    expect(agents[0]).toMatchObject({ clientId: "mcp_a", clientName: "Claude Desktop", revokedAt: null });
-    // A client with no registration row falls back to null name.
-    expect(agents[1]).toMatchObject({ clientId: "mcp_b", clientName: null });
+    expect(agents[0]).toMatchObject({ clientId: "mcp_a", clientName: "Claude Desktop", revokedAt: null, readCount: 7 });
+    expect(agents[0]!.lastUsedAt).toEqual(new Date(100));
+    // A client with no registration row + no usage falls back to null name / 0 reads.
+    expect(agents[1]).toMatchObject({ clientId: "mcp_b", clientName: null, readCount: 0, lastUsedAt: null });
     expect(agents[1]!.revokedAt).not.toBeNull();
   });
 });

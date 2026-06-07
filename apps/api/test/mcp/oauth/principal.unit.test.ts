@@ -73,6 +73,17 @@ describe("resolveMcpPrincipal", () => {
     expect(p).toBeNull();
   });
 
+  it("resolves a Personal Access Token (M6 fallback) to its principal", async () => {
+    const patPrisma = {
+      mcpAccessToken: {
+        findUnique: vi.fn().mockResolvedValue({ id: "pat_1", userId: "u_pat", workspaceId: "ws_pat", revokedAt: null }),
+        update: vi.fn().mockResolvedValue({}),
+      },
+    } as unknown as Parameters<typeof resolveMcpPrincipal>[0];
+    const p = await resolveMcpPrincipal(patPrisma, "cmcp_sometoken", ISSUER);
+    expect(p).toEqual({ userId: "u_pat", workspaceId: "ws_pat", clientId: "pat:pat_1" });
+  });
+
   it("returns null for no bearer", async () => {
     const p = await resolveMcpPrincipal(prisma, undefined, ISSUER);
     expect(p).toBeNull();

@@ -1081,6 +1081,25 @@ model McpRefreshToken {
   @@index([workspaceId])
 }
 
+// M6 (MCP): a Personal Access Token, the auth fallback for clients that cannot
+// do the OAuth dance (CLIs, custom agents). User-issued, workspace-scoped,
+// revocable; stored HASHED (never plaintext, like the refresh tokens). Validated
+// by the SAME RS verifier path as the OAuth JWT (resolveMcpPrincipal). No expiry
+// (revoke to disable). Tenant-scoped.
+model McpAccessToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  workspaceId String
+  userId      String
+  scope       String
+  label       String
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([workspaceId])
+}
+
 // M4 (MCP): per-read access log. ActionLedgerEntry is a write-action ledger
 // (requires connectionId + approver, hash-chained); a READ has neither, so MCP
 // reads get this dedicated, tenant-scoped log. One row per MCP tool call:

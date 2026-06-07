@@ -8,9 +8,9 @@
 // the entitlement gate so a lapsed owner can still revoke). No em dashes
 // (CLAUDE.md).
 
-import type { FastifyInstance, FastifyReply } from "fastify";
+import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
-import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../../constants.js";
+import { replyUnauthorized } from "./app-reply.js";
 
 export interface ConnectedAgent {
   clientId: string;
@@ -18,27 +18,51 @@ export interface ConnectedAgent {
   scope: string;
   createdAt: Date;
   revokedAt: Date | null;
+  /** M6 status, from McpAccessLog: when the agent last queried + how many reads. */
+  lastUsedAt: Date | null;
+  readCount: number;
 }
 
-/** List the workspace's MCP consents (with the client's display name). */
+/**
+ * List the workspace's MCP consents with the client's display name and the M6
+ * status (last-used + read count from McpAccessLog). De-duped per clientId.
+ */
 export async function listConsents(prisma: PrismaClient, workspaceId: string): Promise<ConnectedAgent[]> {
   const consents = await prisma.mcpConsent.findMany({
     where: { workspaceId },
     select: { clientId: true, scope: true, createdAt: true, revokedAt: true },
     orderBy: { createdAt: "desc" },
   });
-  const clients = await prisma.mcpOAuthClient.findMany({
-    where: { clientId: { in: consents.map((c) => c.clientId) } },
-    select: { clientId: true, clientName: true },
-  });
+  // De-dupe by clientId (a future multi-user workspace can have >1 consent per
+  // client; the workspace-scoped revoke collapses them, so the list shows one).
+  const byClient = new Map<string, (typeof consents)[number]>();
+  for (const c of consents) if (!byClient.has(c.clientId)) byClient.set(c.clientId, c);
+  const unique = [...byClient.values()];
+
+  const clientIds = unique.map((c) => c.clientId);
+  const [clients, usage] = await Promise.all([
+    prisma.mcpOAuthClient.findMany({ where: { clientId: { in: clientIds } }, select: { clientId: true, clientName: true } }),
+    prisma.mcpAccessLog.groupBy({
+      by: ["clientId"],
+      where: { workspaceId, clientId: { in: clientIds } },
+      _count: { _all: true },
+      _max: { occurredAt: true },
+    }),
+  ]);
   const nameById = new Map(clients.map((c) => [c.clientId, c.clientName]));
-  return consents.map((c) => ({
-    clientId: c.clientId,
-    clientName: nameById.get(c.clientId) ?? null,
-    scope: c.scope,
-    createdAt: c.createdAt,
-    revokedAt: c.revokedAt,
-  }));
+  const usageById = new Map(usage.map((u) => [u.clientId, u]));
+  return unique.map((c) => {
+    const u = usageById.get(c.clientId);
+    return {
+      clientId: c.clientId,
+      clientName: nameById.get(c.clientId) ?? null,
+      scope: c.scope,
+      createdAt: c.createdAt,
+      revokedAt: c.revokedAt,
+      lastUsedAt: u?._max.occurredAt ?? null,
+      readCount: u?._count._all ?? 0,
+    };
+  });
 }
 
 /**
@@ -68,18 +92,12 @@ export async function revokeConsent(
 }
 
 export function registerConnectedAgentsRoutes(app: FastifyInstance, prisma: PrismaClient): void {
-  const unauthorized = (reply: FastifyReply): void => {
-    void reply
-      .code(STATUS.unauthorized)
-      .send({ ok: false, error: { code: ERROR_CODE.unauthorized, message: ERROR_MESSAGE.unauthorized } });
-  };
-
   // GET /connected-agents: the workspace's connected agents (authRequired:true).
   app.get("/connected-agents", async (request, reply) => {
     // request.auth is guaranteed by the authRequired-default auth hook; this
     // narrows the optional type (the hook owns the real 401).
     const workspaceId = request.auth?.workspaceId;
-    if (!workspaceId) return unauthorized(reply);
+    if (!workspaceId) return replyUnauthorized(reply);
     const agents = await listConsents(prisma, workspaceId);
     void reply.send({ ok: true, data: { agents } });
   });
@@ -87,7 +105,7 @@ export function registerConnectedAgentsRoutes(app: FastifyInstance, prisma: Pris
   // POST /connected-agents/:clientId/revoke: revoke a client + its refresh tokens.
   app.post<{ Params: { clientId: string } }>("/connected-agents/:clientId/revoke", async (request, reply) => {
     const workspaceId = request.auth?.workspaceId;
-    if (!workspaceId) return unauthorized(reply);
+    if (!workspaceId) return replyUnauthorized(reply);
     const revoked = await revokeConsent(prisma, workspaceId, request.params.clientId);
     void reply.send({ ok: true, data: { revoked: revoked > 0 } });
   });

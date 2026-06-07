@@ -6,6 +6,7 @@ import RequireSubscription from "@/components/RequireSubscription";
 import LoginPage from "@/features/auth/LoginPage";
 import SignupPage from "@/features/auth/SignupPage";
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
+import ConnectAssistantPage from "@/features/connect/ConnectAssistantPage";
 import FeedPage from "@/features/feed/FeedPage";
 import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
@@ -76,6 +77,7 @@ export const router = createBrowserRouter([
           { path: "/ask", element: <AskPage /> },
           { path: "/brain", element: <BrainPage /> },
           { path: "/connections", element: <ConnectionsPage /> },
+          { path: "/connect", element: <ConnectAssistantPage /> },
         ],
       },
     ],

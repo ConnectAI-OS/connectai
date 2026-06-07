@@ -45,6 +45,7 @@ function makeFakePrisma() {
     },
     mcpAccessLog: {
       create: async () => ({}),
+      groupBy: async () => [] as unknown[],
     },
     mcpOAuthClient: {
       create: async ({ data }: { data: Record<string, unknown> }) => {

@@ -33,7 +33,7 @@ import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 // Path prefixes that bypass the gate. A path matches a prefix P iff it equals P
 // or sits under P/ (so "/billing" and "/billing/webhook" both match "/billing",
 // but a hypothetical "/billingX" does not).
-const OPEN_PREFIXES = ["/health", "/auth", "/billing", "/oauth", "/mcp", "/.well-known", "/connected-agents"] as const;
+const OPEN_PREFIXES = ["/health", "/auth", "/billing", "/oauth", "/mcp", "/.well-known", "/connected-agents", "/access-tokens"] as const;
 
 function isOpenPath(path: string): boolean {
   return OPEN_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));
