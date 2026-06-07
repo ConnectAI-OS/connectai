@@ -37,6 +37,7 @@ interface TokenRow {
   scope: string;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
+  expiresAt: Date | null;
   createdAt: Date;
 }
 const store = new Map<string, TokenRow>();
@@ -188,9 +189,29 @@ async function main(): Promise<void> {
     );
   }
 
-  // 5. A never-minted cmcp_ token is rejected (no principal, no dev fallback).
+  // 5. PAT expiry: mint with a finite ttl, then a token whose expiry has passed is
+  //    denied at /mcp exactly like a revoked one (the finite-TTL guarantee).
   {
-    const r = await callSearch(5, "cmcp_neverminted000000000000000000000000");
+    const { id: expId, token: expToken } = await mintPat(fakePrisma, {
+      workspaceId: WS,
+      userId: USER,
+      label: "expiring-cli",
+      ttlDays: 30,
+    });
+    const works = await callSearch(5, expToken);
+    // Fast-forward the row past its expiry (cannot wait 30 days in a test).
+    store.get(expId)!.expiresAt = new Date(Date.now() - 1000);
+    const expired = await callSearch(6, expToken);
+    record(
+      "expiry: a finite-ttl PAT works, then is denied (401) once expired",
+      works.status === 200 && expired.status === 401 && /invalid_token/.test(expired.headers.get("www-authenticate") ?? ""),
+      `beforeExpiry=${works.status} afterExpiry=${expired.status}`,
+    );
+  }
+
+  // 6. A never-minted cmcp_ token is rejected (no principal, no dev fallback).
+  {
+    const r = await callSearch(7, "cmcp_neverminted000000000000000000000000");
     record(
       "unknown PAT -> 401 (no dev fallback, no open principal)",
       r.status === 401,
