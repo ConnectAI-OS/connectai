@@ -7,7 +7,7 @@
 
 import { randomBytes, createHash } from "node:crypto";
 import type { FastifyInstance } from "fastify";
-import { isWorkspaceEntitled, type PrismaClient } from "@connectai/database";
+import { isWorkspaceEntitled, type Prisma, type PrismaClient } from "@connectai/database";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../../constants.js";
 import { MCP_SCOPE } from "./tokens.js";
 import { replyUnauthorized } from "./app-reply.js";
@@ -53,7 +53,7 @@ export interface MintPatParams {
 }
 
 /** Prisma `where` matching the tokens that count as ACTIVE: not revoked, not expired. */
-function activeWhere(workspaceId: string, userId: string, now: Date): object {
+function activeWhere(workspaceId: string, userId: string, now: Date): Prisma.McpAccessTokenWhereInput {
   return {
     workspaceId,
     userId,

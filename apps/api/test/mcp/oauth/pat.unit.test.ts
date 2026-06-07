@@ -162,6 +162,24 @@ describe("listPats / revokePat", () => {
     expect(updateMany.mock.calls[0]![0].where).toEqual({ id: "p1", workspaceId: "ws", userId: "u", revokedAt: null });
   });
 
+  it("keeps an expired (not revoked) token listable and revocable for cleanup", async () => {
+    const past = new Date(Date.now() - 1000);
+    const findMany = vi
+      .fn()
+      .mockResolvedValue([{ id: "p1", label: "old", lastUsedAt: null, createdAt: new Date(), revokedAt: null, expiresAt: past }]);
+    const updateMany = vi.fn().mockResolvedValue({ count: 1 });
+    const prisma = {
+      mcpAccessToken: { findMany, updateMany },
+      mcpAccessLog: { groupBy: vi.fn().mockResolvedValue([]) },
+    } as unknown as PrismaClient;
+
+    // listPats does NOT filter on expiry, so the owner can see + clean up expired tokens.
+    const list = await listPats(prisma, "ws", "u");
+    expect(list[0]!.expiresAt).toEqual(past);
+    // revokePat matches revokedAt:null regardless of expiry, so revoke still works.
+    expect(await revokePat(prisma, "ws", "u", "p1")).toBe(true);
+  });
+
   it("does not query the audit log when the user has no tokens", async () => {
     const findMany = vi.fn().mockResolvedValue([]);
     const groupBy = vi.fn();

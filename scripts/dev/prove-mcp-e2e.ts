@@ -18,7 +18,7 @@ import type { AddressInfo } from "node:net";
 import type { PrismaClient } from "@connectai/database";
 import { ok } from "@connectai/result";
 import { registerMcpRoutes } from "../../apps/api/src/routes/mcp/index.js";
-import { mintPat, revokePat } from "../../apps/api/src/routes/mcp/oauth/pat.js";
+import { mintPat, revokePat, MAX_ACTIVE_PATS } from "../../apps/api/src/routes/mcp/oauth/pat.js";
 import type { AppContext } from "../../apps/api/src/application/context.js";
 import type { AppResult } from "../../apps/api/src/application/result.js";
 
@@ -55,10 +55,19 @@ const fakePrisma = {
     groupBy: async () => [] as unknown[],
   },
   mcpAccessToken: {
-    count: async ({ where }: { where: { workspaceId: string; userId: string; revokedAt: null } }) =>
-      [...store.values()].filter(
-        (r) => r.workspaceId === where.workspaceId && r.userId === where.userId && r.revokedAt === null,
-      ).length,
+    // Honors the real activeWhere semantics: not revoked AND not expired (so the
+    // harness actually exercises 'expired tokens free a cap slot', not just the
+    // revoked filter).
+    count: async ({ where }: { where: { workspaceId: string; userId: string } }) => {
+      const now = Date.now();
+      return [...store.values()].filter(
+        (r) =>
+          r.workspaceId === where.workspaceId &&
+          r.userId === where.userId &&
+          r.revokedAt === null &&
+          (r.expiresAt === null || r.expiresAt.getTime() > now),
+      ).length;
+    },
     create: async ({ data }: { data: Omit<TokenRow, "id" | "lastUsedAt" | "revokedAt" | "createdAt"> }) => {
       const id = `pat_${++seq}`;
       store.set(id, { id, lastUsedAt: null, revokedAt: null, createdAt: new Date(), ...data });
@@ -209,7 +218,41 @@ async function main(): Promise<void> {
     );
   }
 
-  // 6. A never-minted cmcp_ token is rejected (no principal, no dev fallback).
+  // 6b. Cap excludes expired: seed a full cap of EXPIRED tokens for a fresh user,
+  //     then a new mint still succeeds (expired tokens do not occupy a slot).
+  {
+    const capUser = "user_cap";
+    const past = new Date(Date.now() - 1000);
+    for (let i = 0; i < MAX_ACTIVE_PATS; i++) {
+      const id = `pat_exp_${i}`;
+      store.set(id, {
+        id,
+        tokenHash: `hash_exp_${i}`,
+        workspaceId: WS,
+        userId: capUser,
+        label: `expired-${i}`,
+        scope: "mcp:bank.read",
+        lastUsedAt: null,
+        revokedAt: null,
+        expiresAt: past,
+        createdAt: new Date(),
+      });
+    }
+    let minted = false;
+    try {
+      await mintPat(fakePrisma, { workspaceId: WS, userId: capUser, label: "fresh", ttlDays: 30 });
+      minted = true;
+    } catch {
+      minted = false;
+    }
+    record(
+      "cap excludes expired: a full cap of EXPIRED tokens still allows a new mint",
+      minted,
+      `expiredSeeded=${MAX_ACTIVE_PATS} mintSucceeded=${minted}`,
+    );
+  }
+
+  // 7. A never-minted cmcp_ token is rejected (no principal, no dev fallback).
   {
     const r = await callSearch(7, "cmcp_neverminted000000000000000000000000");
     record(
