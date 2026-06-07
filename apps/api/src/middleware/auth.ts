@@ -67,7 +67,7 @@ declare module "fastify" {
   }
 }
 
-function extractBearerToken(header: string | undefined): string | null {
+export function extractBearerToken(header: string | undefined): string | null {
   if (!header || !header.startsWith(BEARER_PREFIX)) return null;
   const token = header.slice(BEARER_PREFIX.length).trim();
   return token || null;

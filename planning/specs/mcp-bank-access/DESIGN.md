@@ -497,6 +497,19 @@ Each stage = one proven PR, each demonstrably exercisable from MCP Inspector or 
   refresh token revokes the chain.
 - **Deps:** M4.
 
+### M6 - In-app "Connect your assistant" surface + PAT + status
+- **Scope:** a web-app page (`apps/web`) that owns the connect journey (section 12): the canonical
+  `/mcp` URL with a copy button, per-client instructions (Claude Desktop, claude.ai, Cursor,
+  ChatGPT, custom), and (pre-M2 / for non-OAuth clients) a generated `mcp-remote` snippet. A
+  Personal Access Token surface (new `McpAccessToken { tokenHash, workspaceId, userId, scope, label,
+  lastUsedAt, revokedAt }`) to mint/list/revoke a workspace-scoped, revocable bearer validated by the
+  SAME RS verifier as the OAuth JWT. A connection-status panel reading `McpAccessLog` (last-used,
+  read count) plus a one-click test-connection probe.
+- **Proof:** in the running app, a user mints a PAT, pastes the generated snippet into a client, the
+  status panel shows the connection + a read after a query, and revoking the PAT fails the next call.
+- **Deps:** M2 (the RS verifier the PAT plugs into), M4 (`McpAccessLog` for status). The
+  instructions/URL UI can ship before M2; the PAT validation rides M2's verifier.
+
 ---
 
 ## 11. Critical files (implementation pointers)
@@ -514,3 +527,46 @@ Each stage = one proven PR, each demonstrably exercisable from MCP Inspector or 
   confirms why reads need a separate table.
 - `packages/tool-bus/src/stages/audit.ts` - the redactor (`redactToolInputForPersistence`) reused for
   `McpAccessLog.argsRedacted`.
+
+---
+
+## 12. Streamlining: connecting an assistant (UX)
+
+The M1 dev path (a static `MCP_DEV_TOKEN`, the `mcp-remote` stdio bridge, a hand-edited client config,
+a manually-looked-up workspace id) is DEV-ONLY scaffolding. The user-facing experience is built to
+remove all of it, in this order of leverage:
+
+- **Native OAuth connector (M2), the headline.** In Claude (Desktop + claude.ai) and other MCP
+  clients, the user adds ONE URL (the canonical `/mcp`) and the client's built-in "Add custom
+  connector" runs the OAuth dance: browser opens, "Sign in to ConnectAI" (Firebase), consent,
+  done. No token, no bridge, no config file. The minted token carries `workspace_id`, so the user
+  never sees or sets it. This alone removes nearly all the M1 friction.
+
+- **In-app "Connect your assistant" surface (M6).** A page in the ConnectAI web app that OWNS the
+  journey instead of leaving the user to hunt in their client's settings: (a) the canonical connector
+  URL with a copy button, (b) detect/ask the client (Claude Desktop, claude.ai, Cursor, ChatGPT,
+  custom) and render the exact one-step instruction, (c) before M2 / for non-OAuth clients, generate
+  the `mcp-remote` config snippet, (d) after connection, show status (below). It pays off before M2
+  (the snippet path) and after (the URL + a "you're connected" confirmation).
+
+- **Personal Access Token fallback.** For clients without native remote-MCP / OAuth (CLIs, custom
+  agents), a user-issued, workspace-scoped, REVOCABLE PAT minted from the connect page, with a
+  generated `mcp-remote` snippet. It is the production cousin of M1's `MCP_DEV_TOKEN`: a real bearer
+  the RS verifier accepts (scope `mcp:bank.read`, `aud`-bound), stored hashed, listed + revocable
+  in-app. Distinct path from OAuth; both resolve to the same workspace-scoped principal.
+
+- **Connection status + test (rides M4 `McpAccessLog`).** The connect page shows "Claude connected,
+  last queried 2m ago, N reads today" from `McpAccessLog`, plus a one-click "test connection" probe.
+  Removes the "is it even working?" anxiety, acute on an empty workspace.
+
+- **Connector directory listing (GTM dependency, not a build stage).** Getting ConnectAI into
+  Anthropic's curated connector directory turns "paste a URL" into "click ConnectAI." Tracked as a
+  go-to-market dependency.
+
+- **One-click deep-link (investigate, unconfirmed).** If Claude exposes a URL scheme to prefill the
+  connector dialog, an "Add to Claude" button on the connect page. Confirm the mechanism exists
+  before committing to it.
+
+Net: the structural friction is removed by M2 (OAuth) + M3 (`ask`, so the user asks in natural
+language) + M4 (status data) + M5 (consent management). M6 adds the single user-facing surface that
+ties it together, plus the PAT fallback for the long tail OAuth cannot reach.

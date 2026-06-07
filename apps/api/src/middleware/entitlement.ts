@@ -16,6 +16,10 @@
 //   /oauth/* - connect flow; harmless before paying and the paywall still blocks
 //              every core data route, so leaving it open lets a lapsed user
 //              reconnect a source without being trapped.
+//   /mcp     - the remote MCP endpoint. It carries no Firebase request.auth (it
+//              authenticates its own bearer), so it would pass the gate anyway;
+//              allowlisting it is explicit and documents that entitlement is
+//              re-applied INSIDE the MCP handler against the token's workspace (M4).
 
 import type {
   FastifyReply,
@@ -29,7 +33,7 @@ import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 // Path prefixes that bypass the gate. A path matches a prefix P iff it equals P
 // or sits under P/ (so "/billing" and "/billing/webhook" both match "/billing",
 // but a hypothetical "/billingX" does not).
-const OPEN_PREFIXES = ["/health", "/auth", "/billing", "/oauth"] as const;
+const OPEN_PREFIXES = ["/health", "/auth", "/billing", "/oauth", "/mcp"] as const;
 
 function isOpenPath(path: string): boolean {
   return OPEN_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`));

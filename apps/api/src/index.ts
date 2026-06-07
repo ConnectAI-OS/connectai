@@ -36,6 +36,7 @@ import { disconnectSourceToolBody } from "./application/services/connections/dis
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
+import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
@@ -53,6 +54,12 @@ function assertNoBackdoorEnvInProd(): void {
   if (isNonProdEnv()) return;
   const armed: string[] = [];
   if (process.env["COBRAIN_DEV_STUB_ACT"]) armed.push("COBRAIN_DEV_STUB_ACT");
+  // M1 (MCP): the static dev bearer is a backdoor (a shared secret that maps
+  // straight to a workspace). It resolves only under isNonProdEnv() at the use
+  // site, and here we additionally refuse to BOOT if it is set outside a dev
+  // environment, so it can never silently ship to production. The real principal
+  // in prod comes from the M2 OAuth-minted, workspace-scoped JWT.
+  if (process.env["MCP_DEV_TOKEN"]) armed.push("MCP_DEV_TOKEN");
   if (armed.length === 0) return;
   throw new Error(
     `refusing to start: the dev-only act backdoor env is set but this is not a ` +
@@ -144,6 +151,14 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
   // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
   registerOAuthRoutes(app, prisma);
+
+  // M1 (MCP bank-access): the remote MCP endpoint (POST /mcp over Streamable HTTP,
+  // read-only). Registered directly (raw req/res for the MCP transport), not via
+  // the typed adapter. authRequired:false so the Firebase auth hook short-circuits;
+  // the MCP endpoint does its OWN auth (M1: the dev bearer; M2: an OAuth-minted
+  // JWT). Allowlisted in the entitlement hook (OPEN_PREFIXES) the same way /oauth
+  // is; entitlement is re-applied inside the MCP handler in M4.
+  registerMcpRoutes(app, prisma);
 
   // Billing: the Stripe webhook receiver (authRequired:false). Registered directly
   // in its own encapsulated child plugin so it gets a raw-buffer body parser for
