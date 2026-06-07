@@ -94,9 +94,8 @@ describe("rotateRefreshToken", () => {
     expect(create.mock.calls[0]![0].data.rotatedFrom).toBe("rt1");
   });
 
-  it("returns null for an unknown / revoked / expired token", async () => {
+  it("returns null for an unknown or expired token (revoked is the reuse-detection case below)", async () => {
     expect(await rotateRefreshToken(prismaWith({ mcpRefreshToken: { findUnique: vi.fn().mockResolvedValue(null) } }), "x", NOW)).toBeNull();
-    expect(await rotateRefreshToken(prismaWith({ mcpRefreshToken: { findUnique: vi.fn().mockResolvedValue({ ...row, revokedAt: new Date(NOW) }) } }), "x", NOW)).toBeNull();
     expect(await rotateRefreshToken(prismaWith({ mcpRefreshToken: { findUnique: vi.fn().mockResolvedValue({ ...row, expiresAt: past }) } }), "x", NOW)).toBeNull();
   });
 
@@ -107,6 +106,32 @@ describe("rotateRefreshToken", () => {
     });
     expect(await rotateRefreshToken(prisma, "old", NOW)).toBeNull();
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("REUSE-DETECTION (M5): presenting an already-revoked token revokes the WHOLE family", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 3 });
+    const create = vi.fn().mockResolvedValue({});
+    const prisma = prismaWith({
+      mcpRefreshToken: {
+        findUnique: vi.fn().mockResolvedValue({ ...row, revokedAt: new Date(NOW - 1000) }),
+        updateMany,
+        create,
+      },
+    });
+    expect(await rotateRefreshToken(prisma, "stolen", NOW)).toBeNull();
+    // The family sweep is keyed by workspace+user+client, not the single token hash.
+    expect(updateMany.mock.calls[0]![0].where).toEqual({
+      workspaceId: "ws", userId: "u", clientId: "c", revokedAt: null,
+    });
+    // No new token is minted on a reuse.
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("does NOT family-sweep an unknown or expired token", async () => {
+    const updateMany = vi.fn().mockResolvedValue({ count: 0 });
+    expect(await rotateRefreshToken(prismaWith({ mcpRefreshToken: { findUnique: vi.fn().mockResolvedValue(null), updateMany } }), "x", NOW)).toBeNull();
+    expect(await rotateRefreshToken(prismaWith({ mcpRefreshToken: { findUnique: vi.fn().mockResolvedValue({ ...row, expiresAt: past }), updateMany } }), "x", NOW)).toBeNull();
+    expect(updateMany).not.toHaveBeenCalled();
   });
 });
 
