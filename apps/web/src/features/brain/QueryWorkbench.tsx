@@ -198,7 +198,10 @@ export default function QueryWorkbench({
     if (railOpen) {
       railCloseRef.current?.focus();
     } else if (railWasOpenRef.current) {
-      railToggleRef.current?.focus();
+      // Restore focus to the toggle, or fall back to the composer input when the
+      // toggle has unmounted (the last chat was deleted, so the rail is gone).
+      const fallback = railToggleRef.current ?? composerRef.current?.querySelector("input");
+      (fallback as HTMLElement | null | undefined)?.focus();
     }
     railWasOpenRef.current = railOpen;
   }, [railOpen]);

@@ -584,7 +584,10 @@ model ChatMessage {
 
   @@unique([id, workspaceId])
   @@index([workspaceId, chatId, createdAt])
-  @@index([workspaceId, role, createdAt])
+  // Backs the list() preview fetch: the latest ASSISTANT message per chat. The
+  // chat relation correlates on (workspaceId, chatId), so the index leads with
+  // both before role + createdAt.
+  @@index([workspaceId, chatId, role, createdAt])
 }
 
 // ---------------------------------------------------------------------------

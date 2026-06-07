@@ -30,7 +30,7 @@ CREATE INDEX "Chat_workspaceId_deletedAt_updatedAt_idx" ON "Chat"("workspaceId",
 
 CREATE UNIQUE INDEX "ChatMessage_id_workspaceId_key" ON "ChatMessage"("id", "workspaceId");
 CREATE INDEX "ChatMessage_workspaceId_chatId_createdAt_idx" ON "ChatMessage"("workspaceId", "chatId", "createdAt");
-CREATE INDEX "ChatMessage_workspaceId_role_createdAt_idx" ON "ChatMessage"("workspaceId", "role", "createdAt");
+CREATE INDEX "ChatMessage_workspaceId_chatId_role_createdAt_idx" ON "ChatMessage"("workspaceId", "chatId", "role", "createdAt");
 
 ALTER TABLE "Chat"
   ADD CONSTRAINT "Chat_workspaceId_fkey"

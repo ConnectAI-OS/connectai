@@ -110,7 +110,7 @@ export function createChatsController(prisma: PrismaClient) {
   return {
     async list(req: ApiRequest<GetChatsSchema>): Promise<ApiResponse<GetChatsSchema>> {
       // The summary only needs the latest ASSISTANT message for the preview, so
-      // fetch a single message per chat (via @@index([workspaceId, role,
+      // fetch a single message per chat (via @@index([workspaceId, chatId, role,
       // createdAt])) rather than every message of every chat.
       const rows = await prisma.chat.findMany({
         where: { workspaceId: req.workspaceId, deletedAt: null },
