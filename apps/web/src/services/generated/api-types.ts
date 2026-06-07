@@ -13,11 +13,23 @@ export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" 
 
 export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous"; };
 
+export type ChatMessage = { "id": string; "role": "USER" | "ASSISTANT"; "content": string; "answerSnapshot": QueryAnswer & { } | null; "createdAt": string; };
+
+export type ChatSummary = { "id": string; "title": string; "preview": string; "createdAt": string; "updatedAt": string; };
+
+export type ChatDetail = ChatSummary & { "messages": ChatMessage[]; };
+
+export type Chats = { "chats": ChatSummary[]; };
+
+export type DeleteChat = { "id": string; "deletedAt": string; };
+
 export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale"; }[]; };
 
 export type ConnectGranola = { "provider": "GRANOLA"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 
 export type ConnectGitHub = { "provider": "GITHUB"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
+
+export type ConnectDiscord = { "provider": "DISCORD"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 
 export type Disconnect = { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED"; "credentialDropped": boolean; "tokenRevoked": boolean; "brainKept": boolean; };
 
