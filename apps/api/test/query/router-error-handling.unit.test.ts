@@ -283,15 +283,17 @@ describe("classifier prompt stays in sync with the compiler COLUMNS allowlist an
 
   it("every kind-clause literal the prompt teaches is a real EpisodeKind (reverse drift guard)", () => {
     // The injected vocabulary list cannot drift, but the prompt ALSO hand-writes kind values
-    // in the routing clauses and the JSON EXAMPLE (e.g. {field:'kind',op:'eq',value:'EMAIL_THREAD'}
-    // and "value":"EMAIL_THREAD"). Those literals are NOT enum-injected, so a kind rename would
-    // leave them stale and teach the model a non-existent value. Assert each kind-clause literal
-    // is a real EpisodeKind, mirroring the COLUMNS allowlist guard below.
+    // in three forms: the single-quoted DSL clause ({field:'kind',op:'eq',value:'EMAIL_THREAD'}),
+    // the JSON EXAMPLE ("value":"EMAIL_THREAD"), and bare prose (kind=EMAIL_THREAD). None are
+    // enum-injected, so a kind rename would leave any of them stale and teach the model a
+    // non-existent value. Assert EVERY hand-written kind literal is a real EpisodeKind, mirroring
+    // the COLUMNS allowlist guard below.
     const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
     const valid = new Set<string>(Object.values(EpisodeKind));
     const kindLiterals = [
       ...Array.from(sys.matchAll(/field:'kind',op:'eq',value:'([A-Z_]+)'/g), (m) => m[1] as string),
       ...Array.from(sys.matchAll(/"field":"kind","op":"eq","value":"([A-Z_]+)"/g), (m) => m[1] as string),
+      ...Array.from(sys.matchAll(/\bkind=([A-Z_]+)/g), (m) => m[1] as string),
     ];
     expect(kindLiterals.length).toBeGreaterThan(0);
     for (const k of kindLiterals) {
