@@ -9,7 +9,12 @@ import { describe, it, expect } from "vitest";
 import { ok } from "@connectai/result";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { lintLakeRecords } from "@connectai/connector-factory";
-import { JiraConnector, type JiraClient, type JiraIssueFacts } from "../jira-connector.js";
+import {
+  JiraConnector,
+  JIRA_DEFAULT_SCOPES,
+  type JiraClient,
+  type JiraIssueFacts,
+} from "../jira-connector.js";
 
 const ISSUE_KEY = "ENG-42";
 const ISSUE_ID = "cloud-123:10042";
@@ -113,6 +118,19 @@ runConnectorContractTests({
       expectRule: "CONTAINS_EMAIL",
     },
   ],
+});
+
+describe("Jira health probe scopes", () => {
+  it("requests the granular scopes required by /rest/api/3/myself", () => {
+    expect(JIRA_DEFAULT_SCOPES).toEqual(
+      expect.arrayContaining([
+        "read:application-role:jira",
+        "read:group:jira",
+        "read:user:jira",
+        "read:avatar:jira",
+      ]),
+    );
+  });
 });
 
 describe("JiraConnector.read (governed raw)", () => {
