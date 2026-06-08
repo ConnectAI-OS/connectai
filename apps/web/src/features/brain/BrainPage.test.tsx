@@ -414,6 +414,54 @@ describe("BrainPage decline copy", () => {
     expect(threadAnimationCount()).toBe(initialTransitionCount);
   });
 
+  it("keeps the composer editable while a follow-up response is pending", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await askOnBrain();
+    let resolveFollowUp!: (chat: ChatDetail) => void;
+    createChatMessageMock.mockReturnValueOnce(
+      new Promise<ChatDetail>((resolve) => {
+        resolveFollowUp = resolve;
+      }),
+    );
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed since then" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("");
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+    expect(screen.getByTestId("brain-ask-input")).toBeEnabled();
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "next draft" } });
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("next draft");
+    expect(screen.getByTestId("brain-ask-submit")).toBeDisabled();
+
+    await act(async () => {
+      resolveFollowUp(
+        chatDetail("what changed since then", groundedAnswer("One customer reply changed since then."), {
+          id: "chat-new",
+          turns: [
+            {
+              id: "chat-new-turn-2",
+              ordinal: 1,
+              question: "what changed since then",
+              answer: groundedAnswer("One customer reply changed since then."),
+              userMessageId: "chat-new-user-2",
+              assistantMessageId: "chat-new-assistant-2",
+              createdAt: "2026-06-06T00:00:02.000Z",
+              answeredAt: "2026-06-06T00:00:03.000Z",
+            },
+          ],
+        }),
+      );
+    });
+
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("next draft");
+    expect(screen.getByTestId("brain-ask-submit")).toBeEnabled();
+  });
+
   it("keeps prior turns visible when a follow-up response only returns the new turn", async () => {
     createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
     await askOnBrain();
