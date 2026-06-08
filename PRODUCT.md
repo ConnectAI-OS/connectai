@@ -62,7 +62,7 @@ ConnectAI should not look or feel like:
 - A noisy automation tool that celebrates every event.
 - A conventional SaaS landing page with gradient text, generic cards, decorative orbs, and stock AI visuals.
 - A CRM admin panel that makes the owner assemble their own operating picture.
-- The older Stafr dark-indigo dashboard language. ConnectAI is a separate product and brand.
+- The older dark-indigo dashboard language. ConnectAI is a separate product and brand.
 
 ## Design Principles
 

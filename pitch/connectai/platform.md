@@ -131,7 +131,7 @@ Specific pricing is deliberately deferred. The principle: price as a partner ali
 What is real today:
 
 - Founding strategy and architecture in the planning docs.
-- The keep-vs-rebuild line: lift the vault and Gmail connector from Stafr, rebuild the loop.
+- The keep-vs-rebuild line: lift the vault and Gmail connector from the predecessor codebase, rebuild the loop.
 - The connection model (API plus browser-use) and the derived-durable lake design.
 
 What is not real yet:

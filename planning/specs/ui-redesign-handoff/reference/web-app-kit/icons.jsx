@@ -1,4 +1,4 @@
-/* CoBrain icon set — inline SVG, Lucide-style 1.8px line.
+/* ConnectAI icon set — inline SVG, Lucide-style 1.8px line.
    Usage: <Icon name="inbox" size={18} /> */
 function Icon({ name, size = 18, stroke = 2, className = "", style = {} }) {
   const p = {

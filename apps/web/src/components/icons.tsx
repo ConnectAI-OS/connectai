@@ -4,7 +4,7 @@
  *
  * Usage: <Icon name="inbox" size={18} />
  *
- * The loop mark (the logo) is NOT in here; it stays an SVG asset.
+ * The brand mark is NOT in here; it stays an SVG asset.
  *
  * No em dashes (CLAUDE.md).
  */

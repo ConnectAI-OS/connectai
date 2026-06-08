@@ -31,9 +31,9 @@ is a surface-by-surface rebuild, not a token tweak.
 
 The full target spec (verbatim copy, class names, px, icons, component
 structure) lives in `reference/web-app-kit/{screens,ui,icons,kit}.{jsx,css}`
-plus `reference/colors_and_type.css` and the diff baselines in
-`reference/screenshots/`, all committed alongside this plan so it stays
-executable after the source bundle is gone.
+plus `reference/colors_and_type.css`, all committed alongside this plan so it
+stays executable after the source bundle is gone. Stale bitmap screenshots were
+removed because they showed pre-D4C branding.
 
 ## 2. Strategy decision: port the kit, don't re-skin MUI
 
@@ -138,13 +138,13 @@ iterate to threshold -> typecheck/lint/test/build green -> PR.
   `app-home-*` chrome.
 - **Phase 2 - Feed + Insight card + Proposal.** The atomic unit. `.insight`
   two-column observe/draft, pillars, confidence, foot actions, sent/rejected.
-  Wire to `listInsights` + `listProposals` + `decideProposal`. Diff: `insight.png`,
-  `app-home-light.png`.
+  Wire to `listInsights` + `listProposals` + `decideProposal`. Regenerate D4C
+  branded references before diffing.
 - **Phase 3 - Brain (knowledge bank + query).** `.seg` toggle; KnowledgeBank from
   `listBrainEntities`/`listBrainSummaries`/`listPolicies` mapped to the 4
   categories + pending banner from policy-proposals; QuerySection reusing the
   live `answerQuestion` path (reconcile with the Brain Workbench overlay, see
-  Phase 6). Diff: `app-brain.png`, `brain-query.png`.
+  Phase 6). Regenerate D4C branded references before diffing.
 - **Phase 4 - Connections.** `.conn` rows from `listConnections` + health; one CTA
   per state. Diff vs the kit connections screen.
 - **Phase 5 - Onboarding + Auth.** New `.onb` connect screen in the post-signup

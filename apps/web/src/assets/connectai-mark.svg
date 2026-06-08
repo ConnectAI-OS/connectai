@@ -1,10 +1,11 @@
-<svg width="64" height="64" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ConnectAI mark">
-  <rect width="64" height="64" rx="15" fill="#17201B"></rect>
-  
-  <circle cx="32" cy="33" r="16.5" stroke="#F3F1E8" stroke-opacity="0.42" stroke-width="2.4"></circle>
-  
-  <circle cx="32" cy="33" r="4.6" fill="#F3F1E8"></circle>
-  
-  <circle cx="32" cy="16.5" r="5.4" fill="#2F8A72"></circle>
-  <circle cx="32" cy="16.5" r="2.1" fill="#17201B"></circle>
+<svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="ConnectAI mark">
+  <title>ConnectAI mark</title>
+  <desc>D4C Company C mark with connected source nodes feeding a central brain node.</desc>
+  <rect x="7" y="7" width="50" height="50" rx="12" fill="#17201B"/>
+  <path d="M41 21c-4.1-3.4-11.1-4.1-16.5-.4-8.5 5.5-9.7 18-2.4 24.8 5.9 5.8 14.9 6.5 21.3 2.5" stroke="#F3F1E8" stroke-width="4.2" stroke-linecap="round"/>
+  <path d="M31.3 32.4 24.7 26M31.3 32.4 24.4 39M31.3 32.4h10.8" stroke="#8AADA0" stroke-width="2.4" stroke-linecap="round"/>
+  <circle cx="31.3" cy="32.4" r="5.2" fill="#2F8A72"/>
+  <circle cx="24.7" cy="26" r="2.5" fill="#F3F1E8"/>
+  <circle cx="24.4" cy="39" r="2.5" fill="#F3F1E8"/>
+  <circle cx="42.1" cy="32.4" r="2.5" fill="#8AADA0"/>
 </svg>

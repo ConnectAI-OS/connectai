@@ -1,6 +1,6 @@
-# CoBrain — Web App UI Kit
+# ConnectAI — Web App UI Kit
 
-A cosmetic, interactive recreation of the CoBrain product. Not production code —
+A cosmetic, interactive recreation of the ConnectAI product. Not production code —
 high-fidelity components you can lift and recompose.
 
 Open `index.html`. The flow: **onboarding → connect Gmail → enter the app →
