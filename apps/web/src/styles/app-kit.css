@@ -619,6 +619,7 @@
   justify-content: center;
   gap: 8px;
   width: min(920px, 100%);
+  margin-top: -10px;
   margin-inline: auto;
 }
 

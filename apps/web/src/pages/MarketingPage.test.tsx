@@ -28,7 +28,8 @@ describe("MarketingPage query preview", () => {
     expect(document.querySelector(".query-preview .query-compact-brand")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /ask your company anything/i })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("Ask your company anything")).toBeInTheDocument();
-    expect(screen.getByText("queryable.")).toHaveClass("query-hero-green");
+    expect(screen.getByRole("heading", { name: /make your company queryable in minutes/i })).toBeInTheDocument();
+    expect(screen.getByText("minutes.")).toHaveClass("query-hero-green");
 
     fireEvent.change(screen.getByTestId("marketing-ask-input"), { target: { value: "what changed this week" } });
     fireEvent.click(screen.getByTestId("marketing-ask-submit"));

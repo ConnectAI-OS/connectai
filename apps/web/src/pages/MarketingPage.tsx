@@ -95,7 +95,7 @@ export default function MarketingPage() {
         <div className="query-marketing-wrap">
           <div className="query-hero-copy">
             <h1>
-              Make your company <span className="query-hero-green">queryable.</span>
+              Make your company queryable in <span className="query-hero-green">minutes.</span>
             </h1>
           </div>
 
