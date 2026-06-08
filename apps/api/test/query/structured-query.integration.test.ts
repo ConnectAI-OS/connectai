@@ -535,18 +535,24 @@ describe("structured_query: kind spans providers (S1 provider-agnostic routing)"
     const conn = await prisma.connection.create({
       data: { workspaceId: wsCal, connectorTypeId: ct.id, status: "READY", config: {} },
     });
-    // Two calendar events, SAME kind, DIFFERENT providers.
-    for (const [externalId, provider] of [
-      ["cal-gcal-1", "GOOGLE_CALENDAR"],
-      ["cal-cally-1", "CALENDLY"],
-    ] as const) {
+    // Two calendar events (SAME kind, DIFFERENT providers) PLUS one non-calendar
+    // (EMAIL_THREAD) episode. The email row makes the kind filter DISCRIMINATING: a
+    // no-op kind filter would wrongly count 3, so kind=CALENDAR_EVENT -> 2 proves the
+    // predicate is actually applied and excludes the email, not just satisfied by a
+    // homogeneous fixture.
+    const rows = [
+      { externalId: "cal-gcal-1", provider: "GOOGLE_CALENDAR", kind: "CALENDAR_EVENT" as const },
+      { externalId: "cal-cally-1", provider: "CALENDLY", kind: "CALENDAR_EVENT" as const },
+      { externalId: "eml-gmail-1", provider: "GMAIL", kind: "EMAIL_THREAD" as const },
+    ];
+    for (const { externalId, provider, kind } of rows) {
       await prisma.episode.create({
         data: {
           workspaceId: wsCal,
           connectionId: conn.id,
           provider,
           externalId,
-          kind: "CALENDAR_EVENT",
+          kind,
           occurredAt: new Date("2026-06-15T10:00:00Z"),
           breadcrumb: { provider, externalId, permalink: `https://x/${externalId}` },
         },
@@ -554,7 +560,18 @@ describe("structured_query: kind spans providers (S1 provider-agnostic routing)"
     }
   }, 60_000);
 
-  it("kind=CALENDAR_EVENT counts BOTH providers; provider=GOOGLE_CALENDAR counts only ONE", async () => {
+  it("kind=CALENDAR_EVENT spans providers and EXCLUDES non-calendar; provider filter counts ONE", async () => {
+    // No-filter total: 3 (2 calendar + 1 email). If the kind filter were a no-op it would
+    // also return 3, so this is the discriminating baseline.
+    const total = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
+      source: "episodes",
+      aggregate: { fn: "count" },
+    });
+    expect(total.ok).toBe(true);
+    if (!total.ok) return;
+    expect(aggCount(total.data)).toBe(3);
+
+    // kind=CALENDAR_EVENT spans Google Calendar + Calendly AND excludes the email row.
     const byKind = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
       source: "episodes",
       filters: [{ field: "kind", op: "eq", value: "CALENDAR_EVENT" }],
@@ -562,8 +579,9 @@ describe("structured_query: kind spans providers (S1 provider-agnostic routing)"
     });
     expect(byKind.ok).toBe(true);
     if (!byKind.ok) return;
-    expect(aggCount(byKind.data)).toBe(2); // spans Google Calendar + Calendly
+    expect(aggCount(byKind.data)).toBe(2); // 2 calendar, email excluded -> predicate is applied
 
+    // The old provider-hardcoded behavior saw only ONE of the two calendar sources.
     const byProvider = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
       source: "episodes",
       filters: [{ field: "provider", op: "eq", value: "GOOGLE_CALENDAR" }],

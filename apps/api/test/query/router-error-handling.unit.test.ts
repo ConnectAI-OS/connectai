@@ -256,15 +256,6 @@ describe("classifier prompt: live-model failure-mode guards", () => {
     expect(sys).not.toMatch(/filter on provider, NOT on kind/i);
   });
 
-  it("teaches the FULL EpisodeKind vocabulary from the enum (no drift)", () => {
-    // The kind vocabulary is injected from Object.values(EpisodeKind) (the single source of
-    // truth), so adding a kind to the schema cannot leave the prompt teaching a stale set.
-    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
-    for (const k of Object.values(EpisodeKind)) {
-      expect(sys, `prompt omits EpisodeKind ${k}`).toContain(k);
-    }
-  });
-
   it("compose prompt treats a precomputed count/ranking as a sufficient answer", () => {
     // Without this, qwen3.5 abstained (INSUFFICIENT_EVIDENCE) on '[sq_agg] ... count: 12'
     // because the cryptic line did not read as 'the answer'.
@@ -280,7 +271,34 @@ describe("classifier prompt: live-model failure-mode guards", () => {
 // add/rename a queryable column in COLUMNS and the prompt keeps teaching the stale field
 // set with no compile error and no test failure. This test fails CI on drift, so the
 // prompt and the compiler stay in sync (the maintainability fix for the duplication).
-describe("classifier prompt stays in sync with the compiler COLUMNS allowlist", () => {
+describe("classifier prompt stays in sync with the compiler COLUMNS allowlist and the EpisodeKind enum", () => {
+  it("teaches the FULL EpisodeKind vocabulary from the enum (forward drift guard)", () => {
+    // The kind vocabulary is injected from Object.values(EpisodeKind) (the single source of
+    // truth), so adding a kind to the schema cannot leave the prompt teaching a stale set.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    for (const k of Object.values(EpisodeKind)) {
+      expect(sys, `prompt omits EpisodeKind ${k}`).toContain(k);
+    }
+  });
+
+  it("every kind-clause literal the prompt teaches is a real EpisodeKind (reverse drift guard)", () => {
+    // The injected vocabulary list cannot drift, but the prompt ALSO hand-writes kind values
+    // in the routing clauses and the JSON EXAMPLE (e.g. {field:'kind',op:'eq',value:'EMAIL_THREAD'}
+    // and "value":"EMAIL_THREAD"). Those literals are NOT enum-injected, so a kind rename would
+    // leave them stale and teach the model a non-existent value. Assert each kind-clause literal
+    // is a real EpisodeKind, mirroring the COLUMNS allowlist guard below.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    const valid = new Set<string>(Object.values(EpisodeKind));
+    const kindLiterals = [
+      ...Array.from(sys.matchAll(/field:'kind',op:'eq',value:'([A-Z_]+)'/g), (m) => m[1] as string),
+      ...Array.from(sys.matchAll(/"field":"kind","op":"eq","value":"([A-Z_]+)"/g), (m) => m[1] as string),
+    ];
+    expect(kindLiterals.length).toBeGreaterThan(0);
+    for (const k of kindLiterals) {
+      expect(valid.has(k), `prompt teaches kind '${k}' not in EpisodeKind`).toBe(true);
+    }
+  });
+
   it("every source named in the prompt's source enum is a real compiler source", () => {
     const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
     const m = /source is ONE of:\s*([^.]+)\./.exec(sys);
