@@ -22,7 +22,7 @@ function ClientBlock({ cfg }: { cfg: ClientConfig }) {
       ) : null}
       {cfg.snippet ? (
         <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-          <pre style={{ flex: 1, overflowX: "auto", padding: "0.8rem", background: "var(--surface-2, #f3f3f3)", borderRadius: 8 }}>
+          <pre style={{ flex: 1, overflowX: "auto", padding: "0.8rem", background: "var(--panel-sunken)", border: "1px solid var(--line)", borderRadius: 8, fontFamily: "var(--font-mono)" }}>
             {cfg.snippet}
           </pre>
           <CopyButton value={cfg.snippet} />

@@ -11,9 +11,9 @@ export const MCP_URL = `${apiBaseUrl}/mcp`;
 export type ClientConfig = {
   id: string;
   name: string;
-  // native: UI-only steps. cli: a shell command. json: a config file block. bridge: the
-  // mcp-remote stdio wrapper for stdio-only clients.
-  kind: "native" | "cli" | "json" | "bridge";
+  // The block renders off which fields are present: steps => an ordered UI walkthrough
+  // (native clients), snippet => a copyable config/command, fileHint => where the snippet
+  // goes. A client supplies whichever apply.
   steps?: string[];
   fileHint?: string;
   snippet?: string;
@@ -23,7 +23,6 @@ export const CLIENT_CONFIGS: ClientConfig[] = [
   {
     id: "claude",
     name: "Claude (Desktop or claude.ai)",
-    kind: "native",
     steps: [
       "Open Settings, then Connectors.",
       "Click Add custom connector.",
@@ -34,13 +33,11 @@ export const CLIENT_CONFIGS: ClientConfig[] = [
   {
     id: "claude-code",
     name: "Claude Code (CLI)",
-    kind: "cli",
     snippet: `claude mcp add --transport http connectai-bank ${MCP_URL}`,
   },
   {
     id: "cursor",
     name: "Cursor",
-    kind: "json",
     fileHint: "~/.cursor/mcp.json",
     snippet: `{
   "mcpServers": {
@@ -53,7 +50,6 @@ export const CLIENT_CONFIGS: ClientConfig[] = [
   {
     id: "vscode",
     name: "VS Code",
-    kind: "json",
     fileHint: ".vscode/mcp.json",
     snippet: `{
   "servers": {
@@ -67,7 +63,6 @@ export const CLIENT_CONFIGS: ClientConfig[] = [
   {
     id: "bridge",
     name: "Any other client (mcp-remote bridge)",
-    kind: "bridge",
     snippet: `{
   "mcpServers": {
     "connectai-bank": {

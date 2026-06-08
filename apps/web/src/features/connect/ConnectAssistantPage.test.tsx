@@ -1,6 +1,6 @@
 // Integration spec for the reframed /connect page. apiRequest is mocked.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, fireEvent } from "@testing-library/react";
+import { screen, waitFor, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ConnectAssistantPage from "@/features/connect/ConnectAssistantPage";
@@ -26,6 +26,9 @@ async function openAdvanced() {
   await userEvent.click(screen.getByRole("button", { name: /advanced: connect a headless client/i }));
 }
 
+const accessTokenGetCalls = () =>
+  apiRequest.mock.calls.filter((c) => c[0] === "/access-tokens" && (c[1] as { method: string }).method === "GET").length;
+
 beforeEach(() => {
   apiRequest.mockReset();
   okMock();
@@ -44,14 +47,13 @@ describe("ConnectAssistantPage", () => {
       throw new Error("Request failed with status 404.");
     });
     renderWithProviders(<ConnectAssistantPage />);
-    // Static sections still present.
     expect(screen.getByText("http://localhost:4000/mcp")).toBeInTheDocument();
-    // Section 3 shows its OWN inline notice (role=status), not a page-scoped error.
+    // Section 3 shows its OWN soft inline notice (role=status), never the raw status string.
     await waitFor(() =>
       expect(screen.getByText(/could not load connected agents/i)).toBeInTheDocument(),
     );
-    // No top-level alert banner blanking the page (Advanced is collapsed, so its
-    // alert is not mounted either).
+    expect(screen.queryByText(/request failed with status/i)).not.toBeInTheDocument();
+    // No top-level alert banner blanking the page (Advanced collapsed => its alert unmounted).
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
@@ -63,6 +65,57 @@ describe("ConnectAssistantPage", () => {
     await waitFor(() =>
       expect(apiRequest.mock.calls.filter((c) => c[0] === "/connected-agents").length).toBeGreaterThan(before),
     );
+  });
+
+  it("renders a connected agent and revokes it", async () => {
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET") return { tokens: [] };
+      if (path === "/connected-agents" && opts.method === "GET")
+        return { agents: [{ clientId: "c1", clientName: "Claude Desktop", revokedAt: null, lastUsedAt: null, readCount: 3 }] };
+      if (path === "/connected-agents/c1/revoke") return {};
+      return {};
+    });
+    renderWithProviders(<ConnectAssistantPage />);
+    const row = await screen.findByText("Claude Desktop");
+    expect(row).toBeInTheDocument();
+    expect(screen.getByText(/3 reads/i)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^revoke$/i }));
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith("/connected-agents/c1/revoke", { method: "POST" }));
+  });
+
+  it("keeps the agent list visible and shows a soft notice when an agent revoke fails", async () => {
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET") return { tokens: [] };
+      if (path === "/connected-agents" && opts.method === "GET")
+        return { agents: [{ clientId: "c1", clientName: "Claude Desktop", revokedAt: null, lastUsedAt: null, readCount: 1 }] };
+      if (path === "/connected-agents/c1/revoke") throw new Error("revoke kaboom");
+      return {};
+    });
+    renderWithProviders(<ConnectAssistantPage />);
+    await screen.findByText("Claude Desktop");
+    await userEvent.click(screen.getByRole("button", { name: /^revoke$/i }));
+    // Soft fixed notice (not the raw error), and the agent row must still be visible.
+    await waitFor(() => expect(screen.getByText(/could not revoke that agent/i)).toBeInTheDocument());
+    expect(screen.queryByText(/kaboom/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Claude Desktop")).toBeInTheDocument();
+  });
+
+  it("renders OAuth client blocks tokenless; the --header snippet appears only after expanding Advanced", async () => {
+    const { container } = renderWithProviders(<ConnectAssistantPage />);
+    // Collapsed default: nothing on the page carries a static token.
+    expect(container.textContent ?? "").not.toMatch(/bearer|--header|authorization/i);
+    await openAdvanced();
+    // The headless fallback (the one tokened place) is now revealed.
+    expect(container.textContent ?? "").toMatch(/--header/);
+    expect(container.textContent ?? "").toMatch(/Bearer <your token>/);
+  });
+
+  it("does not fetch access-tokens until the Advanced section is opened", async () => {
+    renderWithProviders(<ConnectAssistantPage />);
+    await waitFor(() => expect(apiRequest).toHaveBeenCalledWith("/connected-agents", { method: "GET" }));
+    expect(accessTokenGetCalls()).toBe(0);
+    await openAdvanced();
+    await waitFor(() => expect(accessTokenGetCalls()).toBeGreaterThan(0));
   });
 
   it("keeps the Advanced PAT section collapsed until expanded", async () => {
@@ -96,15 +149,16 @@ describe("ConnectAssistantPage", () => {
   it("surfaces an error (does not fail silently) when revoking a token fails", async () => {
     apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
       if (path === "/access-tokens" && opts.method === "GET")
-        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, createdAt: "2026-06-06", revokedAt: null, expiresAt: null, readCount: 0 }] };
+        return { tokens: [{ id: "p1", label: "my-cli", lastUsedAt: null, revokedAt: null, expiresAt: null, readCount: 0 }] };
       if (path === "/connected-agents") return { agents: [] };
       if (path === "/access-tokens/p1/revoke") throw new Error("revoke boom");
       return {};
     });
     renderWithProviders(<ConnectAssistantPage />);
     await openAdvanced();
-    await waitFor(() => expect(screen.getByText("my-cli")).toBeInTheDocument());
-    await userEvent.click(screen.getByRole("button", { name: /^revoke$/i }));
+    const list = await screen.findByText("my-cli");
+    expect(list).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole("listitem")).getByRole("button", { name: /^revoke$/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("revoke boom"));
   });
 });

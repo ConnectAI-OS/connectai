@@ -13,7 +13,7 @@ export function ConnectHero() {
         answers.
       </p>
       <div style={{ display: "flex", alignItems: "center", gap: 12, margin: "8px 0" }}>
-        <code style={{ flex: 1, padding: "0.6rem 0.8rem", background: "var(--surface-2, #f3f3f3)", borderRadius: 8 }}>
+        <code style={{ flex: 1, padding: "0.6rem 0.8rem", background: "var(--panel-sunken)", border: "1px solid var(--line)", borderRadius: 8, fontFamily: "var(--font-mono)" }}>
           {MCP_URL}
         </code>
         <CopyButton value={MCP_URL} />

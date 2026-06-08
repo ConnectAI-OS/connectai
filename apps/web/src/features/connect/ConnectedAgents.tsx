@@ -2,39 +2,42 @@
 // with revoke. Owns its own load/error/empty state so a failure here never touches the
 // static sections. Refetch-on-window-focus is the connect-confirmation: when the owner
 // tabs back from approving in their client, the new agent appears without a manual reload.
-import { useCallback, useEffect, useState } from "react";
+// No em dashes (CLAUDE.md).
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { apiRequest } from "@/services/api";
+import { when } from "@/features/connect/format";
 
 interface Agent {
   clientId: string;
   clientName: string | null;
-  scope: string;
-  createdAt: string;
   revokedAt: string | null;
   lastUsedAt: string | null;
   readCount: number;
 }
 
-function when(iso: string | null): string {
-  if (!iso) return "never";
-  return new Date(iso).toLocaleString();
-}
-
 export function ConnectedAgents() {
   const [agents, setAgents] = useState<Agent[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  // Load failure (no data to show) vs action failure (revoke): kept separate so a
+  // transient revoke error surfaces a notice WITHOUT blanking the already-loaded list.
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+
+  // Monotonic request id: only the latest load() applies its result, so an out-of-order
+  // focus-refetch (or a load still in flight at unmount) cannot overwrite fresher state.
+  const latest = useRef(0);
 
   const load = useCallback(async () => {
+    const id = ++latest.current;
     try {
       const res = await apiRequest<{ agents: Agent[] }>("/connected-agents", { method: "GET" });
+      if (id !== latest.current) return;
       setAgents(res.agents);
-      setError(null);
+      setLoadError(null);
     } catch {
-      // A soft, fixed notice: never surface the raw "Request failed with status N"
-      // string (the scary banner this reframe removes). Action errors below still
-      // show the real message, where the detail is actionable.
-      setError("Could not load connected agents.");
+      if (id !== latest.current) return;
+      // Soft, fixed notice: never surface the raw "Request failed with status N" string.
+      setLoadError("Could not load connected agents.");
     }
   }, []);
 
@@ -44,24 +47,35 @@ export function ConnectedAgents() {
     // approved OAuth in another window/app). Cheap, no polling infrastructure.
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    return () => {
+      // Invalidate any in-flight load so it cannot setState after teardown.
+      latest.current++;
+      window.removeEventListener("focus", onFocus);
+    };
   }, [load]);
 
   const revoke = async (clientId: string) => {
+    setActionError(null);
     try {
       await apiRequest(`/connected-agents/${encodeURIComponent(clientId)}/revoke`, { method: "POST" });
       await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not revoke agent.");
+    } catch {
+      // Fixed soft string, surfaced ABOVE the list so the list stays visible.
+      setActionError("Could not revoke that agent, try again.");
     }
   };
 
   return (
     <section className="onb-card">
       <h2>Connected agents</h2>
-      {error ? (
+      {actionError ? (
+        <div className="pending" role="status" style={{ marginBottom: 12 }}>
+          <span className="txt">{actionError}</span>
+        </div>
+      ) : null}
+      {loadError ? (
         <div className="pending" role="status">
-          <span className="txt">{error}</span>
+          <span className="txt">{loadError}</span>
         </div>
       ) : agents.length === 0 ? (
         <p className="muted">Agents you connect will appear here once they sign in.</p>

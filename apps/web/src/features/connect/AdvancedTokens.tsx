@@ -9,6 +9,7 @@ import MenuItem from "@mui/material/MenuItem";
 import { apiRequest } from "@/services/api";
 import { CopyButton } from "@/features/connect/CopyButton";
 import { MCP_URL } from "@/features/connect/clientConfigs";
+import { when, expiryNote } from "@/features/connect/format";
 
 const TTL_OPTIONS: Array<{ days: number; label: string }> = [
   { days: 30, label: "30 days" },
@@ -21,21 +22,9 @@ interface Pat {
   id: string;
   label: string;
   lastUsedAt: string | null;
-  createdAt: string;
   revokedAt: string | null;
   expiresAt: string | null;
   readCount: number;
-}
-
-function when(iso: string | null): string {
-  if (!iso) return "never";
-  return new Date(iso).toLocaleString();
-}
-
-function expiryNote(expiresAt: string | null): string {
-  if (!expiresAt) return "no expiry";
-  if (new Date(expiresAt).getTime() <= Date.now()) return "expired";
-  return `expires ${when(expiresAt)}`;
 }
 
 const PAT_SNIPPET = `{
@@ -119,7 +108,7 @@ export function AdvancedTokens() {
             Personal Access Token, then add this to your client config:
           </p>
           <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 16 }}>
-            <pre style={{ flex: 1, overflowX: "auto", padding: "0.8rem", background: "var(--surface-2, #f3f3f3)", borderRadius: 8 }}>
+            <pre style={{ flex: 1, overflowX: "auto", padding: "0.8rem", background: "var(--panel-sunken)", border: "1px solid var(--line)", borderRadius: 8, fontFamily: "var(--font-mono)" }}>
               {PAT_SNIPPET}
             </pre>
             <CopyButton value={PAT_SNIPPET} />
