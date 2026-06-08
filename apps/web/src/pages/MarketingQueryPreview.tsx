@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import connectaiMark from "@/assets/connectai-mark.svg";
 import { Icon } from "@/components/icons";
 
 const SUGGESTIONS = [
@@ -24,11 +25,13 @@ export default function MarketingQueryPreview({ submitTo = "/login" }: Marketing
       <main className="query-stage" aria-label="Query">
         <section className="query-hero">
           <div className="query-empty-brand" data-testid="query-empty-brand">
-            <div className="query-empty-mark">
-              <Icon name="spark" size={22} stroke={1.8} />
+            <div className="query-logo-lockup" aria-label="ConnectAI">
+              <img src={connectaiMark} alt="" />
+              <span>
+                Connect<b>AI</b>
+              </span>
             </div>
-            <strong>ConnectAI</strong>
-            <span>Ask across connected tools, then keep the conversation here.</span>
+            <h2>Ask your company anything</h2>
           </div>
 
           <form

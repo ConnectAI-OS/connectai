@@ -215,7 +215,7 @@ describe("BrainPage decline copy", () => {
 
     expect(screen.getByTestId("brain-ask-input")).toHaveValue("");
     expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
-    expect(screen.getByTestId("answer-pending")).toHaveTextContent("ConnectAI is searching the brain");
+    expect(screen.getByTestId("answer-pending")).toHaveTextContent("Searching the brain");
     expect(container.querySelector(".query-turn.pending")).not.toBeInTheDocument();
     expect(container.querySelector(".query-turn.is-pending")).toBeInTheDocument();
 
