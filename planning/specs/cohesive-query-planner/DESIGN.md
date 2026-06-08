@@ -130,6 +130,14 @@ defaults to a 30-day BACKWARD window. Proving the fix locally requires seeding f
   reads as a clean time-ordered list (titles + times), not a relevance jumble. `structured_query`
   remains the home for counts/metadata, not content listings.
 - `q_episodes` stays metadata-only; no title column is added this pass.
+- KNOWN LIMITATION / FOLLOW-UP (recorded, not closed this pass): `semantic_search` is relevance-ranked
+  (RRF over dense + lexical), not an exhaustive, strictly time-ordered lister. So a busy window can
+  surface a SUBSET of the in-window events (the end-to-end proof asserts >= 2 of 3, and the compose
+  prompt asks for earliest-first ordering, but neither is a guarantee). A truly exhaustive "list every
+  item in the window, earliest first" path would be a date-ordered scan over the window rather than
+  top-K recall (a candidate future tool), and is the same recall-completeness theme as the deferred
+  `eval-harness` semantic-recall items. The date-window FILTER itself is verified end-to-end
+  (a 40-day-out event is excluded); the exhaustiveness/ordering guarantee is the open follow-up.
 
 ## 4. Proof data (required for in-app verification)
 - Add future-dated calendar events to `scripts/test/mock-fixtures/calendar.js` (e.g. several at

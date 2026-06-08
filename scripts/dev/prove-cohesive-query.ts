@@ -32,11 +32,16 @@ function ctxFor(workspaceId: string): AppContext {
   } as unknown as AppContext;
 }
 
-const FUTURE_EVENTS = [
-  { id: "prove-product-review", title: "Product Review: Q3 roadmap", desc: "Review the Q3 product roadmap and open launch decisions.", days: 2, hour: 17 },
-  { id: "prove-quarterly-planning", title: "Quarterly Planning offsite", desc: "Day-long planning offsite for next quarter's objectives.", days: 5, hour: 14 },
-  { id: "prove-erin-1on1", title: "1:1 with Erin", desc: "Weekly check-in with Erin on engineering priorities.", days: 9, hour: 15 },
+// `match` is a DISTINCTIVE substring used to detect the title in the answer (never a generic token
+// like "1" from "1:1"). Three events fall INSIDE the next-two-weeks window; one is far outside it,
+// to prove the dateFrom/dateTo window actually EXCLUDES out-of-window events from the listing.
+const IN_WINDOW = [
+  { id: "prove-product-review", title: "Product Review: Q3 roadmap", desc: "Review the Q3 product roadmap and open launch decisions.", days: 2, hour: 17, match: "Product Review" },
+  { id: "prove-quarterly-planning", title: "Quarterly Planning offsite", desc: "Day-long planning offsite for next quarter's objectives.", days: 5, hour: 14, match: "Quarterly Planning" },
+  { id: "prove-erin-1on1", title: "1:1 with Erin", desc: "Weekly check-in with Erin on engineering priorities.", days: 9, hour: 15, match: "Erin" },
 ];
+const OUT_OF_WINDOW = { id: "prove-faraway-summit", title: "Faraway Leadership Summit", desc: "An offsite leadership summit well beyond the next two weeks.", days: 40, hour: 12, match: "Faraway Leadership Summit" };
+const ALL_EVENTS = [...IN_WINDOW, OUT_OF_WINDOW];
 
 async function seedCalendarWorkspace(): Promise<string> {
   const ws = await prisma.workspace.create({ data: { name: "CohesiveQueryProof Calendar" } });
@@ -53,7 +58,7 @@ async function seedCalendarWorkspace(): Promise<string> {
     data: { workspaceId: ws.id, provider: "GOOGLE_CALENDAR", status: "READY" },
   });
 
-  for (const e of FUTURE_EVENTS) {
+  for (const e of ALL_EVENTS) {
     const occurredAt = new Date(NOW.getTime() + e.days * DAY);
     occurredAt.setUTCHours(e.hour, 0, 0, 0);
     const episode = await prisma.episode.create({
@@ -112,11 +117,16 @@ async function main(): Promise<void> {
     const r1 = await routeAndAnswer(ctxFor(calWs), q1);
     if (!r1.ok) throw new Error("routeAndAnswer failed");
     const a1 = r1.data.answer;
-    const titlesHit = FUTURE_EVENTS.filter((e) => a1.includes(e.title.split(":")[0]!.trim())).length;
+    const titlesHit = IN_WINDOW.filter((e) => a1.includes(e.match)).length;
     check(
-      "S4: calendar listing returns the upcoming events (titles)",
+      "S4: calendar listing returns the upcoming events (titles). NOTE: semantic_search is relevance-ranked, not an exhaustive time-ordered lister, so a subset of in-window events is acceptable; a fully exhaustive listing is a documented follow-up.",
       !r1.data.declined && titlesHit >= 2,
-      `declined=${r1.data.declined} | titlesHit=${titlesHit}/3\n  answer: ${a1}`,
+      `declined=${r1.data.declined} | in-window titlesHit=${titlesHit}/3\n  answer: ${a1}`,
+    );
+    check(
+      "S4: the dateFrom/dateTo window EXCLUDES the far-future (40-day) event",
+      !a1.includes(OUT_OF_WINDOW.match),
+      `out-of-window event present=${a1.includes(OUT_OF_WINDOW.match)}`,
     );
     check(
       "S3: the cryptic 'could not turn that into a supported query' is gone",
@@ -144,8 +154,20 @@ async function main(): Promise<void> {
       `answer: ${a3}`,
     );
   } finally {
-    // Cleanup the throwaway workspaces (cascades to connections/episodes/chunks/embeddings).
-    await prisma.workspace.deleteMany({ where: { id: { in: [calWs, emptyWs] } } }).catch(() => {});
+    // Cleanup the throwaway workspaces. The Connection/Episode/Chunk/Embedding FKs are ON DELETE
+    // RESTRICT (only ProviderConnection cascades), so children must be deleted FIRST, deepest-out.
+    // Surface any failure rather than swallowing it (a silent failure would leak governed-raw rows).
+    const ids = [calWs, emptyWs];
+    try {
+      await prisma.embedding.deleteMany({ where: { workspaceId: { in: ids } } });
+      await prisma.chunk.deleteMany({ where: { workspaceId: { in: ids } } });
+      await prisma.episode.deleteMany({ where: { workspaceId: { in: ids } } });
+      await prisma.connection.deleteMany({ where: { workspaceId: { in: ids } } });
+      await prisma.providerConnection.deleteMany({ where: { workspaceId: { in: ids } } });
+      await prisma.workspace.deleteMany({ where: { id: { in: ids } } });
+    } catch (e) {
+      console.error("[cleanup] failed to fully remove throwaway workspaces:", e);
+    }
     await prisma.$disconnect();
   }
 

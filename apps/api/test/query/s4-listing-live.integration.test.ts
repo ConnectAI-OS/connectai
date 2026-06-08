@@ -78,5 +78,12 @@ describe.skipIf(!LIVE)("S4 listing live routing", () => {
     const to = new Date(sem!.args!.dateTo!);
     expect(to.getTime()).toBeGreaterThan(from.getTime()); // a real forward window
     expect(to.getTime()).toBeGreaterThan(today.getTime()); // reaches into the future
+    // dateFrom is around today (within a day), and the window is a sane "next two weeks"-ish span
+    // (7-31 days), so the test actually pins the relative-time resolution, not just any forward range.
+    const dayMs = 24 * 60 * 60 * 1000;
+    expect(Math.abs(from.getTime() - today.getTime())).toBeLessThanOrEqual(1.5 * dayMs);
+    const spanDays = (to.getTime() - from.getTime()) / dayMs;
+    expect(spanDays).toBeGreaterThanOrEqual(7);
+    expect(spanDays).toBeLessThanOrEqual(31);
   }, 120_000);
 });
