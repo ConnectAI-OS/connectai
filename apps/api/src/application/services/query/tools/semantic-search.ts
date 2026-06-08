@@ -65,6 +65,8 @@ export const semanticSearchToolBody: ToolMetadata = defineTool({
         id: p.chunkId,
         statement: p.text,
         breadcrumb: p.citation,
+        // S4: carry the passage's occurrence time so a listing answer can state each item's TIME.
+        ...(p.occurredAt ? { occurredAt: p.occurredAt.toISOString() } : {}),
       }));
       return ok({
         passages: passages.map((p) => ({
