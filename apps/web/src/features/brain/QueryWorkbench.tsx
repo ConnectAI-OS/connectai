@@ -409,9 +409,20 @@ export default function QueryWorkbench({
         if (cancelled) return;
         const next = makeDetailConversation(detail);
         if (next.turns.length === 0) return;
-        clearStoredPendingChat();
-        setPendingTurns([]);
-        setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
+        const completedPendingQuestions = new Set(
+          pendingTurns
+            .filter((pendingTurn) => pendingTurn.pending)
+            .filter((pendingTurn) => next.turns.some((turn) => turn.question === pendingTurn.question))
+            .map((pendingTurn) => pendingTurn.question),
+        );
+        if (completedPendingQuestions.size === 0) return;
+        const merged = mergeConversationTurns(activeConversation, next);
+        setPendingTurns((current) => {
+          const remaining = current.filter((turn) => !completedPendingQuestions.has(turn.question));
+          if (remaining.length === 0) clearStoredPendingChat();
+          return remaining;
+        });
+        setConversations((current) => [merged, ...current.filter((conversation) => conversation.id !== merged.id)]);
         setActiveId(next.id);
         setActiveTransition((current) => current + 1);
       } catch {
@@ -428,7 +439,7 @@ export default function QueryWorkbench({
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [activeId, pendingTurns]);
+  }, [activeConversation, activeId, pendingTurns]);
 
   function captureComposerPosition(): void {
     composerPreviousTopRef.current = composerRef.current?.getBoundingClientRect().top ?? null;
