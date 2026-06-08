@@ -95,9 +95,10 @@ async function seedEpisode(
 }
 
 // The fixed structured_query count plan the classifier returns for the count
-// question. It mirrors what a live model would emit: a bare count over episodes,
-// GMAIL-only, occurredAt from the start of the current year. workspaceId and the
-// clock are NEVER in the plan (server-bound, SR-1).
+// question. It mirrors what a live model would emit under the provider-agnostic
+// routing (S1): a bare count over episodes filtered on kind=EMAIL_THREAD (NOT a
+// hardcoded provider), occurredAt from the start of the current year. workspaceId
+// and the clock are NEVER in the plan (server-bound, SR-1).
 const COUNT_PLAN = JSON.stringify({
   intent: "trivial",
   steps: [
@@ -105,7 +106,7 @@ const COUNT_PLAN = JSON.stringify({
       tool: "structured_query",
       args: {
         source: "episodes",
-        filters: [{ field: "provider", op: "eq", value: "GMAIL" }],
+        filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }],
         timeRange: { field: "occurredAt", from: "2026-01-01" },
         aggregate: { fn: "count" },
       },
@@ -256,7 +257,7 @@ describe("structured_query via the full router (integration)", () => {
     // The cited evidence carries wsA's REAL 2026 GMAIL count, independently
     // computed via prisma. The 2025 episodes are excluded by the timeRange.
     const independentA = await prisma.episode.count({
-      where: { workspaceId: wsA, provider: "GMAIL", occurredAt: { gte: new Date("2026-01-01") } },
+      where: { workspaceId: wsA, kind: "EMAIL_THREAD", occurredAt: { gte: new Date("2026-01-01") } },
     });
     expect(independentA).toBe(WSA_2026);
     expect(citedCount(r.citations)).toBe(WSA_2026);
@@ -276,7 +277,7 @@ describe("structured_query via the full router (integration)", () => {
     expect(r.answer).toContain("[sq_agg]");
 
     const independentB = await prisma.episode.count({
-      where: { workspaceId: wsB, provider: "GMAIL", occurredAt: { gte: new Date("2026-01-01") } },
+      where: { workspaceId: wsB, kind: "EMAIL_THREAD", occurredAt: { gte: new Date("2026-01-01") } },
     });
     expect(independentB).toBe(WSB_2026);
     const countB = citedCount(r.citations);

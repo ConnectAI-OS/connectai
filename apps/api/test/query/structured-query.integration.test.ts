@@ -512,3 +512,65 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     );
   });
 });
+
+// S1 (cohesive-query-planner): the classifier now routes calendar/meeting questions on
+// the provider-agnostic kind=CALENDAR_EVENT instead of a hardcoded provider=GOOGLE_CALENDAR.
+// This proves WHY: a kind filter spans EVERY connected calendar source (Google Calendar AND
+// Calendly here), where the old provider filter saw only one. Seeded in a FRESH workspace so
+// it cannot perturb the GMAIL fixtures above.
+describe("structured_query: kind spans providers (S1 provider-agnostic routing)", () => {
+  let wsCal = "";
+  beforeAll(async () => {
+    const ws = await prisma.workspace.create({ data: { name: "SQ WS Calendar" } });
+    wsCal = ws.id;
+    const ct = await prisma.connectorType.create({
+      data: {
+        key: "google-calendar",
+        mechanism: "API",
+        capabilities: {},
+        tosRisk: "LOW",
+        displayName: "Google Calendar",
+      },
+    });
+    const conn = await prisma.connection.create({
+      data: { workspaceId: wsCal, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+    // Two calendar events, SAME kind, DIFFERENT providers.
+    for (const [externalId, provider] of [
+      ["cal-gcal-1", "GOOGLE_CALENDAR"],
+      ["cal-cally-1", "CALENDLY"],
+    ] as const) {
+      await prisma.episode.create({
+        data: {
+          workspaceId: wsCal,
+          connectionId: conn.id,
+          provider,
+          externalId,
+          kind: "CALENDAR_EVENT",
+          occurredAt: new Date("2026-06-15T10:00:00Z"),
+          breadcrumb: { provider, externalId, permalink: `https://x/${externalId}` },
+        },
+      });
+    }
+  }, 60_000);
+
+  it("kind=CALENDAR_EVENT counts BOTH providers; provider=GOOGLE_CALENDAR counts only ONE", async () => {
+    const byKind = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
+      source: "episodes",
+      filters: [{ field: "kind", op: "eq", value: "CALENDAR_EVENT" }],
+      aggregate: { fn: "count" },
+    });
+    expect(byKind.ok).toBe(true);
+    if (!byKind.ok) return;
+    expect(aggCount(byKind.data)).toBe(2); // spans Google Calendar + Calendly
+
+    const byProvider = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
+      source: "episodes",
+      filters: [{ field: "provider", op: "eq", value: "GOOGLE_CALENDAR" }],
+      aggregate: { fn: "count" },
+    });
+    expect(byProvider.ok).toBe(true);
+    if (!byProvider.ok) return;
+    expect(aggCount(byProvider.data)).toBe(1); // the old provider-blind-spot behavior
+  });
+});
