@@ -37,6 +37,11 @@ import { disconnectSourceToolBody } from "./application/services/connections/dis
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
+import { registerMcpRoutes } from "./routes/mcp/index.js";
+import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
+import { registerMcpRateLimit } from "./routes/mcp/rate-limit.js";
+import { registerConnectedAgentsRoutes } from "./routes/mcp/oauth/consents.js";
+import { registerAccessTokenRoutes } from "./routes/mcp/oauth/pat.js";
 import { webOrigins } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
@@ -54,6 +59,12 @@ function assertNoBackdoorEnvInProd(): void {
   if (isNonProdEnv()) return;
   const armed: string[] = [];
   if (process.env["COBRAIN_DEV_STUB_ACT"]) armed.push("COBRAIN_DEV_STUB_ACT");
+  // M1 (MCP): the static dev bearer is a backdoor (a shared secret that maps
+  // straight to a workspace). It resolves only under isNonProdEnv() at the use
+  // site, and here we additionally refuse to BOOT if it is set outside a dev
+  // environment, so it can never silently ship to production. The real principal
+  // in prod comes from the M2 OAuth-minted, workspace-scoped JWT.
+  if (process.env["MCP_DEV_TOKEN"]) armed.push("MCP_DEV_TOKEN");
   if (armed.length === 0) return;
   throw new Error(
     `refusing to start: the dev-only act backdoor env is set but this is not a ` +
@@ -121,6 +132,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // F1: @fastify/cookie powers the __session cookie set/clear in the auth routes.
   app.register(cookie);
 
+  // M4 (MCP): rate-limit the MCP + OAuth AS surface (allow-lists every other path).
+  // Registered before the auth hook so it gates before auth work.
+  registerMcpRateLimit(app);
+
   // F1: the onRequest auth hook enforces authRequired per route (default true). It runs BEFORE
   // any route handler, resolves { userId, workspaceId } from the verified Firebase token, and
   // wraps the request continuation in the tenant ALS context. authRequired:false routes
@@ -145,6 +160,26 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
   // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
   registerOAuthRoutes(app, prisma);
+
+  // M1 (MCP bank-access): the remote MCP endpoint (POST /mcp over Streamable HTTP,
+  // read-only). Registered directly (raw req/res for the MCP transport), not via
+  // the typed adapter. authRequired:false so the Firebase auth hook short-circuits;
+  // the MCP endpoint does its OWN auth (M1: the dev bearer; M2: an OAuth-minted
+  // JWT). Allowlisted in the entitlement hook (OPEN_PREFIXES) the same way /oauth
+  // is; entitlement is re-applied inside the MCP handler in M4.
+  registerMcpRoutes(app, prisma);
+
+  // M2 (MCP OAuth AS): discovery (.well-known) + register/authorize/token, gated by
+  // the MCP_OAUTH_ENABLED kill-switch (ships dark). Raw routes, authRequired:false;
+  // /.well-known is allowlisted in the entitlement hook.
+  registerMcpOAuthRoutes(app, prisma);
+
+  // M5: consent management (list + revoke the workspace's connected agents).
+  // Firebase-authed app routes (authRequired:true), not the MCP-protocol surface.
+  registerConnectedAgentsRoutes(app, prisma);
+
+  // M6: Personal Access Token management (the non-OAuth auth fallback).
+  registerAccessTokenRoutes(app, prisma);
 
   // Billing: the Stripe webhook receiver (authRequired:false). Registered directly
   // in its own encapsulated child plugin so it gets a raw-buffer body parser for

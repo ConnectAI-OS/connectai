@@ -1,6 +1,6 @@
 // LoginPage tests: the Google button calls signInWithGoogle, surfaces a real
 // error, and stays quiet when the user dismisses the popup. No em dashes (CLAUDE.md).
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -32,6 +32,50 @@ beforeEach(() => {
   signIn.mockReset();
   signInWithGoogle.mockReset();
   navigate.mockReset();
+});
+
+// Helpers to drive the ?returnTo= path. The API base defaults to
+// http://localhost:4000 in tests (no VITE_API_BASE_URL), so a returnTo on that
+// origin is honored and anything else is ignored (open-redirect guard).
+const realLocation = window.location;
+function withLocation(search: string): ReturnType<typeof vi.fn> {
+  const assign = vi.fn();
+  Object.defineProperty(window, "location", {
+    value: { ...realLocation, search, assign, origin: realLocation.origin },
+    writable: true,
+    configurable: true,
+  });
+  return assign;
+}
+afterEach(() => {
+  Object.defineProperty(window, "location", {
+    value: realLocation,
+    writable: true,
+    configurable: true,
+  });
+});
+
+describe("LoginPage returnTo (MCP OAuth connect-back)", () => {
+  const apiReturn = "http://localhost:4000/mcp/oauth/authorize?client_id=x&state=s";
+
+  it("navigates back to a returnTo on the API origin after sign-in", async () => {
+    const assign = withLocation(`?returnTo=${encodeURIComponent(apiReturn)}`);
+    signInWithGoogle.mockResolvedValue(undefined);
+    renderWithProviders(<LoginPage />);
+    await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(apiReturn));
+    // It did NOT fall back to the dashboard.
+    expect(navigate).not.toHaveBeenCalledWith("/dashboard", { replace: true });
+  });
+
+  it("ignores an off-origin returnTo (open-redirect guard) and goes to the dashboard", async () => {
+    const assign = withLocation(`?returnTo=${encodeURIComponent("https://evil.example/steal")}`);
+    signInWithGoogle.mockResolvedValue(undefined);
+    renderWithProviders(<LoginPage />);
+    await userEvent.click(screen.getByRole("button", { name: /continue with google/i }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/dashboard", { replace: true }));
+    expect(assign).not.toHaveBeenCalled();
+  });
 });
 
 describe("LoginPage Google sign-in", () => {

@@ -24,6 +24,7 @@ type NavItem = { to: string; label: string; icon: IconName; end?: boolean };
 const NAV: ReadonlyArray<NavItem> = [
   { to: "/brain", label: "Query", icon: "brain" },
   { to: "/connections", label: "Connections", icon: "plug" },
+  { to: "/connect", label: "Connect agent", icon: "spark" },
 ];
 
 // Topbar title + mono subtitle per surface (handoff copy).
@@ -32,6 +33,7 @@ const TITLES: Record<string, { h: string; s: string }> = {
   "/ask": { h: "Query", s: "" },
   "/brain": { h: "Query", s: "" },
   "/connections": { h: "Connections", s: "tool health" },
+  "/connect": { h: "Connect agent", s: "your agent, your bank" },
   "/billing": { h: "Billing", s: "subscription" },
 };
 
