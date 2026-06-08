@@ -220,9 +220,15 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
     // runs OUTSIDE the query transaction.
     const freshness = await loadFreshness(ctx.workspaceId, new Date(), client);
 
-    // 1. Compile (pure, parameterized, allowlisted). A compile failure is a
-    //    TYPED decline; NEVER surface compiled.error (it can echo the model's
-    //    offending string).
+    // 1. Compile (pure, parameterized, allowlisted). A compile failure is a TYPED
+    //    decline. `detail` stays GENERIC (user-facing). `retryFeedback` carries the
+    //    real typed cause (compiled.error) for the router's self-correcting loop ONLY
+    //    (S3): it is fed back to the builder model to rebuild a valid plan, and is
+    //    NEVER surfaced to the user, compose, the ledger, or logs. The cause is safe to
+    //    feed back: every compiler error is a static schema message; the only
+    //    interpolation is `f.op` (an operator enum), never an owner filter VALUE. The
+    //    persistence output() redaction returns only {rowCount, declined}, so
+    //    retryFeedback cannot reach the action ledger.
     const compiled = compileStructuredQuery(input as SqSpec);
     if ("error" in compiled) {
       return ok({
@@ -230,6 +236,7 @@ export const structuredQueryToolBody: ToolMetadata = defineTool({
         declined: true,
         reason: NO_GROUNDING,
         detail: "I could not turn that into a supported query.",
+        retryFeedback: compiled.error,
         freshness,
       });
     }

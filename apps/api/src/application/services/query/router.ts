@@ -128,6 +128,10 @@ export type RoutedResult = RoutedAnswer | RoutedDecline;
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
 
+// S3: the hard bound on self-correcting feedback retries (a plan that fails to compile is
+// rebuilt with the typed cause fed back, at most this many times, before falling back).
+const MAX_QUERY_RETRIES = 2;
+
 // M8-1: a generic, no-PII clean-decline answer used whenever a dispatched tool
 // returns an AppError (validation or otherwise). NEVER surface the raw error
 // text (the zod validation message, the entityType-unmappable message, etc.):
@@ -199,11 +203,18 @@ const CLASSIFIER_SYSTEM =
   String(MAX_STEPS) +
   " steps. Prefer the SINGLE most specific tool for a simple question.";
 
-function buildClassifierUser(question: string, todayIso: string): string {
+function buildClassifierUser(question: string, todayIso: string, feedback?: string): string {
   // Inject the server clock so the model can resolve relative time ("this year",
   // "last month") into ISO bounds for a structured_query timeRange. The clock is
   // the server-bound ctx.now, never a model arg.
-  return `Today's date is ${todayIso}.\n\nQuestion: ${question}\n\nReturn the JSON tool plan:`;
+  //
+  // S3: on a self-correcting retry, append the REAL typed cause of the previous failed plan so
+  // the builder can correct it. The cause is a static schema message (e.g. "orderBy key not in
+  // the allowlist for this source"), fed to the builder only, never surfaced to the user.
+  const correction = feedback
+    ? `\n\nYour previous tool plan was REJECTED for this reason: ${feedback}. Build a CORRECTED plan that fixes exactly this problem (do not repeat it).`
+    : "";
+  return `Today's date is ${todayIso}.\n\nQuestion: ${question}${correction}\n\nReturn the JSON tool plan:`;
 }
 
 /**
@@ -337,6 +348,11 @@ interface InspectedResult {
   readonly declined: boolean;
   readonly declineReason?: RoutedDecline["reason"];
   readonly declineDetail?: string;
+  /**
+   * S3: the REAL typed cause of a self-correctable failure (a structured_query compile error),
+   * for the router's feedback retry ONLY. Never surfaced to the user, compose, the ledger, or logs.
+   */
+  readonly retryFeedback?: string;
   /** A compact, derived-text-only rendering of the result for the compose prompt. */
   readonly evidenceText: string;
 }
@@ -354,6 +370,7 @@ function inspectResult(data: unknown): InspectedResult {
     ? (d["reason"] as RoutedDecline["reason"] | undefined)
     : undefined;
   const declineDetail = declined ? (d["detail"] as string | undefined) : undefined;
+  const retryFeedback = typeof d["retryFeedback"] === "string" ? (d["retryFeedback"] as string) : undefined;
 
   // Evidence = the citation statements, numbered so the compose prompt can
   // reference them. Under governed-raw a statement may be a RAW provider body
@@ -374,7 +391,7 @@ function inspectResult(data: unknown): InspectedResult {
           )
           .join("\n")
       : "(no matching evidence)";
-  return { citations, declined, declineReason, declineDetail, evidenceText };
+  return { citations, declined, declineReason, declineDetail, retryFeedback, evidenceText };
 }
 
 // ---------------------------------------------------------------------------
@@ -493,13 +510,15 @@ async function classify(
   question: string,
   deps: RouterDeps,
   connCtx: ConnectionContext,
+  feedback?: string,
 ): Promise<ToolPlan> {
   const classification = await deps.dispatchLLM({
     workspaceId: ctx.actor.workspaceId,
     // S2: append the live connection context so the planner grounds in what is connected,
     // can answer "what's connected", and can flag a capability gap.
     system: CLASSIFIER_SYSTEM + buildConnectionContextBlock(connCtx),
-    messages: [{ role: "user", content: buildClassifierUser(question, ctx.now.toISOString()) }],
+    // S3: `feedback` carries the previous plan's typed failure cause on a self-correcting retry.
+    messages: [{ role: "user", content: buildClassifierUser(question, ctx.now.toISOString(), feedback) }],
     kind: "query",
     maxTokens: 512,
   });
@@ -587,6 +606,12 @@ interface PlanExecution {
   dispatchError: boolean;
   /** The failed tool name + error code (for re-plan feedback only; never user-facing, never a raw message). */
   dispatchErrorFeedback: string | null;
+  /**
+   * S3: the typed cause of a self-correctable failure (a structured_query compile decline). Drives
+   * the feedback retry. Fed to the builder model ONLY, never surfaced to the user / compose / logs.
+   * Recorded separately from lastDecline: a compile failure is RETRYABLE, not a final no-grounding.
+   */
+  retryFeedback: string | null;
 }
 
 /**
@@ -610,6 +635,7 @@ async function runPlan(
   let resolvedEntityId: string | undefined;
   let dispatchError = false;
   let dispatchErrorFeedback: string | null = null;
+  let retryFeedback: string | null = null;
 
   const steps = plan.steps.slice(0, MAX_STEPS);
   for (const step of steps) {
@@ -651,7 +677,12 @@ async function runPlan(
     const inspected = inspectResult(result.data);
     citations.push(...inspected.citations);
     evidenceBlocks.push(inspected.evidenceText);
-    if (inspected.declined) {
+    if (inspected.retryFeedback) {
+      // S3: a self-correctable compile failure. Record the cause for the feedback retry, and do
+      // NOT treat it as a surfaceable lastDecline (the generic "I could not turn that into a
+      // supported query." string must not reach the user; the router retries or honest-declines).
+      retryFeedback = inspected.retryFeedback;
+    } else if (inspected.declined) {
       lastDecline = {
         reason: inspected.declineReason ?? "no-grounding",
         detail: inspected.declineDetail ?? "No grounding available.",
@@ -663,7 +694,7 @@ async function runPlan(
     if (ent?.id) resolvedEntityId = ent.id;
   }
 
-  return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback };
+  return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback, retryFeedback };
 }
 
 export async function routeAndAnswer(
@@ -682,30 +713,45 @@ export async function routeAndAnswer(
 
   // ---- 1. Classify intent (LLM over the fixed vocabulary + the live connection context).
   // On any failure, fall back to a plain semantic_search (a safe, single-tool default).
-  const plan = await classify(ctx, question, deps, connCtx);
+  let plan = await classify(ctx, question, deps, connCtx);
 
-  // ---- S2 meta-intents, answered directly from the connection context (no tool dispatch).
-  if (plan.intent === "list_connections") {
-    return ok(listConnectionsAnswer(connCtx, freshness));
-  }
-  // Capability gap: the model flagged it, OR a structured_query targets a kind no connected
-  // source produces. Tell the owner which source to connect instead of a flat empty decline.
-  const gapKind = capabilityGapKind(plan, connCtx);
-  if (gapKind) {
-    return ok(capabilityGapAnswer(gapKind, freshness));
-  }
+  // ---- S2 meta-intent + capability-gap short-circuits (re-checked after every retry below).
+  const metaShortCircuit = (p: ToolPlan): AppResult<RoutedResult> | null => {
+    if (p.intent === "list_connections") return ok(listConnectionsAnswer(connCtx, freshness));
+    const gap = capabilityGapKind(p, connCtx);
+    if (gap) return ok(capabilityGapAnswer(gap, freshness));
+    return null;
+  };
+  const short = metaShortCircuit(plan);
+  if (short) return short;
 
-  // ---- 2-3. Execute the plan through the bus, under a hard step budget.
+  // ---- 2-3. Execute the plan, then SELF-CORRECT (S3). When the model builds an invalid
+  // structured_query (a compile decline -> retryFeedback) or the bus rejects the args
+  // (dispatchError), re-classify with the REAL typed cause fed back, bounded to
+  // MAX_QUERY_RETRIES. The cause is given to the builder model only, never to the user. If
+  // retries are exhausted, fall back once to a plain semantic_search; if THAT also fails to
+  // ground, the ground-or-decline gate below returns an honest, cause-aware message (never the
+  // tool's generic "I could not turn that into a supported query." string).
   let exec = await runPlan(ctx, question, plan, deps);
-
-  // ---- M8-1: re-plan ONCE on a tool dispatch error with no grounding. A live
-  // model can emit an invalid tool plan (e.g. find_stale with an off-enum
-  // staleKind), which the bus rejects with RUNTIME_ERROR_INVALID_TOOL_INPUT.
-  // Rather than surfacing that raw error, drop the failed result and fall back
-  // to the safe single-tool default (semantic_search over the question). This
-  // is bounded (one re-plan, one extra dispatch) and stays well within the step
-  // budget. If the re-plan also fails to ground, we clean-decline below.
-  if (exec.dispatchError && exec.citations.length === 0) {
+  let sawRetryFeedback = Boolean(exec.retryFeedback);
+  let retries = 0;
+  while (
+    exec.citations.length === 0 &&
+    (exec.retryFeedback || exec.dispatchError) &&
+    retries < MAX_QUERY_RETRIES
+  ) {
+    retries++;
+    const cause = exec.retryFeedback ?? exec.dispatchErrorFeedback ?? "the previous plan was invalid";
+    plan = await classify(ctx, question, deps, connCtx, cause);
+    const retryShort = metaShortCircuit(plan);
+    if (retryShort) return retryShort;
+    exec = await runPlan(ctx, question, plan, deps);
+    if (exec.retryFeedback) sawRetryFeedback = true;
+  }
+  // Last resort after exhausting feedback retries: the safe single-tool default. (The fallback
+  // clears retryFeedback, so sawRetryFeedback preserves that a build failure happened, for the
+  // honest cause-aware decline below if the fallback also fails to ground.)
+  if (exec.citations.length === 0 && (exec.retryFeedback || exec.dispatchError)) {
     exec = await runPlan(ctx, question, fallbackPlan(), deps);
   }
 
@@ -725,6 +771,20 @@ export async function routeAndAnswer(
         decline(
           "capability-gap",
           `No sources are connected to this workspace yet, so I cannot answer questions about your data. Connect a source at ${connectionsUrl()} to get started.`,
+          freshness,
+        ),
+      );
+    }
+    if (sawRetryFeedback) {
+      // S3: a structured_query that never compiled, even after the feedback retries and the
+      // semantic_search fallback. Give an HONEST, cause-aware message (it was a query-BUILDING
+      // failure, not a missing-data one), distinct from the no-data decline. The raw cause is
+      // NEVER surfaced (it stays in the builder loop) and the tool's generic "I could not turn
+      // that into a supported query." string never reaches the user.
+      return ok(
+        decline(
+          "no-grounding",
+          "I understood the question but could not build a query I can run for it. Try rephrasing it, or ask what I can answer.",
           freshness,
         ),
       );
