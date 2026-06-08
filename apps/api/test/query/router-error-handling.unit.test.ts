@@ -37,7 +37,12 @@ vi.mock("../../src/application/services/query/freshness.js", () => ({
 // --- Mock the prisma getter the router calls (the value is never used once
 // loadFreshness is mocked, but the call must not throw).
 vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
-  getQueryPrisma: () => ({}),
+  getQueryPrisma: () => ({
+    // S2: routeAndAnswer loads the connection context up front. These tests are about
+    // dispatch-error handling, not connections, so both sources read empty.
+    connection: { findMany: async () => [] },
+    providerConnection: { findMany: async () => [] },
+  }),
 }));
 
 const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =

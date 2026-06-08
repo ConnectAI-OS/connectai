@@ -33,6 +33,14 @@ import { dispatchQueryTool } from "./tool-bus-binding.js";
 import { QUERY_TOOL_NAMES } from "./tools/index.js";
 import { loadFreshness, type Freshness } from "./freshness.js";
 import { getQueryPrisma } from "./tools/runtime-deps.js";
+import {
+  loadConnectionContext,
+  buildConnectionContextBlock,
+  providerDisplayNamesForKind,
+  humanizeOptions,
+  type ConnectionContext,
+} from "./connection-context.js";
+import { webBase } from "../../../routes/oauth/request-origin.js";
 import type { ToolCitation } from "./tools/result-types.js";
 
 /**
@@ -112,7 +120,7 @@ export interface RoutedDecline {
   readonly freshness: FreshnessStamp;
   readonly coverage: CoverageStamp;
   readonly declined: true;
-  readonly reason: "no-grounding" | "coverage-limit" | "stale" | "ambiguous";
+  readonly reason: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap";
 }
 
 export type RoutedResult = RoutedAnswer | RoutedDecline;
@@ -140,8 +148,13 @@ interface PlanStep {
 }
 
 interface ToolPlan {
-  readonly intent: "trivial" | "composite";
+  // "trivial"/"composite" run tool steps. "list_connections" and "capability_gap" are
+  // META-intents the connection-aware planner (S2) returns instead of a query: the router
+  // answers them directly from the workspace's connection context (no tool dispatch).
+  readonly intent: "trivial" | "composite" | "list_connections" | "capability_gap";
   readonly steps: PlanStep[];
+  /** For capability_gap: the EpisodeKind the owner asked about that no connected source produces. */
+  readonly neededKind?: string;
 }
 
 // The episode-kind vocabulary, injected from the Prisma enum (the SINGLE source of
@@ -232,6 +245,14 @@ function validatePlan(raw: unknown): ToolPlan | null {
   if (!raw || typeof raw !== "object") return null;
   const obj = raw as Record<string, unknown>;
   const intent = obj["intent"];
+  // META-intents (S2): no steps, answered directly from the connection context.
+  if (intent === "list_connections") {
+    return { intent, steps: [] };
+  }
+  if (intent === "capability_gap") {
+    const neededKind = typeof obj["neededKind"] === "string" ? (obj["neededKind"] as string) : undefined;
+    return { intent, steps: [], neededKind };
+  }
   const stepsRaw = obj["steps"];
   if (intent !== "trivial" && intent !== "composite") return null;
   if (!Array.isArray(stepsRaw) || stepsRaw.length === 0) return null;
@@ -471,10 +492,13 @@ async function classify(
   ctx: AppContext,
   question: string,
   deps: RouterDeps,
+  connCtx: ConnectionContext,
 ): Promise<ToolPlan> {
   const classification = await deps.dispatchLLM({
     workspaceId: ctx.actor.workspaceId,
-    system: CLASSIFIER_SYSTEM,
+    // S2: append the live connection context so the planner grounds in what is connected,
+    // can answer "what's connected", and can flag a capability gap.
+    system: CLASSIFIER_SYSTEM + buildConnectionContextBlock(connCtx),
     messages: [{ role: "user", content: buildClassifierUser(question, ctx.now.toISOString()) }],
     kind: "query",
     maxTokens: 512,
@@ -483,6 +507,69 @@ async function classify(
     return validatePlan(extractJson(classification.data.finalText)) ?? fallbackPlan();
   }
   return fallbackPlan();
+}
+
+/** The setup link the capability-gap / empty-connections answers point the owner at. */
+function connectionsUrl(): string {
+  return `${webBase()}/connections`;
+}
+
+/**
+ * The EpisodeKind the owner needs but no connected source produces, or null if there is no gap.
+ * Two signals: the model's explicit capability_gap meta-intent (verified against the live
+ * available set), and a DETERMINISTIC scan of an emitted structured_query whose kind filter
+ * targets an unavailable kind (the safety net that does not depend on model compliance).
+ */
+function capabilityGapKind(plan: ToolPlan, connCtx: ConnectionContext): EpisodeKind | null {
+  const validKind = (v: unknown): EpisodeKind | null =>
+    typeof v === "string" && (Object.values(EpisodeKind) as string[]).includes(v)
+      ? (v as EpisodeKind)
+      : null;
+  const isGap = (k: EpisodeKind | null): EpisodeKind | null =>
+    k && !connCtx.availableKinds.has(k) ? k : null;
+
+  if (plan.intent === "capability_gap") {
+    const k = isGap(validKind(plan.neededKind));
+    if (k) return k;
+  }
+  for (const step of plan.steps) {
+    if (step.tool !== "structured_query") continue;
+    const filters = step.args["filters"];
+    if (!Array.isArray(filters)) continue;
+    for (const f of filters) {
+      if (f && typeof f === "object" && (f as Record<string, unknown>)["field"] === "kind") {
+        const k = isGap(validKind((f as Record<string, unknown>)["value"]));
+        if (k) return k;
+      }
+    }
+  }
+  return null;
+}
+
+/** Honest capability-gap answer: name the connect options for the missing kind + the setup link. */
+function capabilityGapAnswer(kind: EpisodeKind, freshness: Freshness): RoutedDecline {
+  const options = humanizeOptions(providerDisplayNamesForKind(kind));
+  const text =
+    `I cannot answer that yet because no source for it is connected to this workspace. ` +
+    `Connect ${options} to enable it. Set it up at ${connectionsUrl()}.`;
+  return decline("capability-gap", text, freshness);
+}
+
+/** Answer "what's connected": list the connected sources, or point at setup when there are none. */
+function listConnectionsAnswer(connCtx: ConnectionContext, freshness: Freshness): RoutedAnswer {
+  const text =
+    connCtx.connected.length === 0
+      ? `No sources are connected to this workspace yet. Connect one at ${connectionsUrl()}.`
+      : `This workspace has ${connCtx.connected.length} connected source${connCtx.connected.length === 1 ? "" : "s"}: ` +
+        connCtx.connected.map((c) => c.displayName).join(", ") +
+        ".";
+  return {
+    answer: text,
+    citations: [],
+    freshness: toFreshnessStamp(freshness),
+    coverage: toCoverageStamp(freshness),
+    declined: false,
+  };
 }
 
 /**
@@ -587,9 +674,26 @@ export async function routeAndAnswer(
   const workspaceId = ctx.actor.workspaceId;
   const client = getQueryPrisma();
 
-  // ---- 1. Classify intent (LLM over the fixed vocabulary). On any failure,
-  // fall back to a plain semantic_search (a safe, single-tool default).
-  const plan = await classify(ctx, question, deps);
+  // ---- S2: load the workspace's connection context (what is connected + the kinds it
+  // produces) and the freshness stamp up front, so the connection-aware classifier and the
+  // capability-gap / list-connections short-circuits below all have them.
+  const connCtx = await loadConnectionContext(workspaceId, client);
+  const freshness = await loadFreshness(workspaceId, new Date(), client);
+
+  // ---- 1. Classify intent (LLM over the fixed vocabulary + the live connection context).
+  // On any failure, fall back to a plain semantic_search (a safe, single-tool default).
+  const plan = await classify(ctx, question, deps, connCtx);
+
+  // ---- S2 meta-intents, answered directly from the connection context (no tool dispatch).
+  if (plan.intent === "list_connections") {
+    return ok(listConnectionsAnswer(connCtx, freshness));
+  }
+  // Capability gap: the model flagged it, OR a structured_query targets a kind no connected
+  // source produces. Tell the owner which source to connect instead of a flat empty decline.
+  const gapKind = capabilityGapKind(plan, connCtx);
+  if (gapKind) {
+    return ok(capabilityGapAnswer(gapKind, freshness));
+  }
 
   // ---- 2-3. Execute the plan through the bus, under a hard step budget.
   let exec = await runPlan(ctx, question, plan, deps);
@@ -604,8 +708,6 @@ export async function routeAndAnswer(
   if (exec.dispatchError && exec.citations.length === 0) {
     exec = await runPlan(ctx, question, fallbackPlan(), deps);
   }
-
-  const freshness = await loadFreshness(workspaceId, new Date(), client);
 
   // ---- 4. Ground-or-decline. If a tool explicitly declined (coverage-limit /
   // no-grounding) and produced no citations, surface that decline with texture.

@@ -1,0 +1,151 @@
+// Unit (S2): the connection-aware short-circuits in routeAndAnswer. HERMETIC: the bus dispatch,
+// freshness, and the query prisma are mocked; the LLM plan is injected via RouterDeps. Proves:
+//   - a structured_query for a kind the workspace lacks -> capability-gap answer (connect options + link),
+//     deterministically, WITHOUT dispatching the tool;
+//   - the same plan with that source connected -> normal dispatch (no false gap);
+//   - the model's capability_gap meta-intent -> capability-gap answer;
+//   - list_connections -> a direct answer listing connected sources (or the setup link when none).
+// No em dashes (CLAUDE.md).
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+const conn = vi.hoisted(() => ({
+  brain: [] as Array<{ status: string; connectorType: { key: string } }>,
+  provider: [] as Array<{ provider: string; status: string }>,
+}));
+
+const dispatchQueryTool = vi.fn();
+vi.mock("../../src/application/services/query/tool-bus-binding.js", () => ({
+  dispatchQueryTool: (...a: unknown[]) => dispatchQueryTool(...a),
+}));
+vi.mock("../../src/application/services/query/freshness.js", () => ({
+  loadFreshness: async () => ({
+    perSource: [],
+    asOfClock: new Date("2026-06-08T00:00:00Z"),
+    coverage: { earliestCovered: null, backfilling: false },
+    pending: false,
+    label: "as of last sync",
+  }),
+}));
+vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
+  getQueryPrisma: () => ({
+    connection: { findMany: async () => conn.brain },
+    providerConnection: { findMany: async () => conn.provider },
+  }),
+}));
+
+const { routeAndAnswer } = await import("../../src/application/services/query/router.js");
+import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+const CTX = {
+  requestId: "req_s2",
+  actor: { userId: "usr_test", workspaceId: "wsp_test" },
+  now: new Date("2026-06-08T00:00:00Z"),
+} as const;
+
+/** A RouterDeps whose classifier returns `plan` and whose compose cites [sq_agg]. */
+function depsReturning(plan: unknown): RouterDeps {
+  return {
+    dispatchLLM: async (input) => {
+      if (input.system.includes("query ROUTER")) {
+        return {
+          ok: true,
+          data: { finalText: JSON.stringify(plan), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+        };
+      }
+      return {
+        ok: true,
+        data: { finalText: "You have 2. [sq_agg]", finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+      };
+    },
+  };
+}
+
+const CALENDAR_COUNT_PLAN = {
+  intent: "trivial",
+  steps: [
+    {
+      tool: "structured_query",
+      args: { source: "episodes", filters: [{ field: "kind", op: "eq", value: "CALENDAR_EVENT" }], aggregate: { fn: "count" } },
+    },
+  ],
+};
+
+beforeEach(() => {
+  conn.brain = [];
+  conn.provider = [];
+  dispatchQueryTool.mockReset();
+});
+
+describe("S2 capability gap", () => {
+  it("a calendar question with NO calendar connected returns a capability-gap answer (deterministic, no dispatch)", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // email only, no calendar
+    const result = await routeAndAnswer(CTX, "how many meetings do I have", depsReturning(CALENDAR_COUNT_PLAN));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const r = result.data;
+    expect(r.declined).toBe(true);
+    if (!r.declined) return;
+    expect(r.reason).toBe("capability-gap");
+    // Names the provider-agnostic connect options + the setup link.
+    expect(r.answer).toContain("Google Calendar");
+    expect(r.answer).toContain("Calendly");
+    expect(r.answer).toContain("Microsoft 365");
+    expect(r.answer).toContain("/connections");
+    // The tool was NEVER dispatched (we short-circuited before runPlan).
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+
+  it("the SAME plan with a calendar connected does NOT gap (dispatches normally)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "google-calendar" } }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "sq_agg", statement: "count of episodes where kind = CALENDAR_EVENT: 2" }], declined: false },
+    });
+    const result = await routeAndAnswer(CTX, "how many meetings do I have", depsReturning(CALENDAR_COUNT_PLAN));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false);
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(1);
+  });
+
+  it("honors the model's capability_gap meta-intent", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    const result = await routeAndAnswer(
+      CTX,
+      "what's my schedule today",
+      depsReturning({ intent: "capability_gap", neededKind: "CALENDAR_EVENT" }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("/connections");
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+});
+
+describe("S2 list_connections", () => {
+  it("lists the connected sources", async () => {
+    conn.provider = [
+      { provider: "GMAIL", status: "READY" },
+      { provider: "SLACK", status: "READY" },
+    ];
+    const result = await routeAndAnswer(CTX, "what's connected?", depsReturning({ intent: "list_connections" }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false);
+    expect(result.data.answer).toContain("Gmail");
+    expect(result.data.answer).toContain("Slack");
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+
+  it("points at the setup link when nothing is connected", async () => {
+    const result = await routeAndAnswer(CTX, "what can you see?", depsReturning({ intent: "list_connections" }));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false);
+    expect(result.data.answer).toContain("No sources are connected");
+    expect(result.data.answer).toContain("/connections");
+  });
+});
