@@ -293,22 +293,13 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "jira";
     case "ZOOM":
       return "zoom";
+    case "STRIPE":
+      return "stripe";
     case "ATTIO":
       return "attio";
     case "HUBSPOT":
       return "hubspot";
     case "GMAIL":
-    case 'GOOGLE_CALENDAR':
-      return 'google-calendar';
-    case 'GRANOLA':
-      return 'granola';
-    case 'SLACK':
-      return 'slack';
-    case 'NOTION':
-      return 'notion';
-    case 'STRIPE':
-      return 'stripe';
-    case 'GMAIL':
     default:
       return 'gmail';
   }
@@ -343,22 +334,13 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "jira";
     case "ZOOM":
       return "zoom";
+    case "STRIPE":
+      return "stripe";
     case "ATTIO":
       return "attio";
     case "HUBSPOT":
       return "hubspot";
     case "GMAIL":
-    case 'GOOGLE_CALENDAR':
-      return 'google_calendar';
-    case 'GRANOLA':
-      return 'granola';
-    case 'SLACK':
-      return 'slack';
-    case 'NOTION':
-      return 'notion';
-    case 'STRIPE':
-      return 'stripe';
-    case 'GMAIL':
     default:
       return 'gmail';
   }

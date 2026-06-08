@@ -88,6 +88,12 @@ const PROVIDERS: ReadonlyArray<{
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
+type OauthProviderSlug = (typeof PROVIDERS)[number]["slug"];
+type OauthCallbackNotice = {
+  outcome: OauthOutcome;
+  provider?: OauthProviderSlug;
+  reason?: string;
+};
 
 const OUTCOME_COPY: Record<OauthOutcome, { ok: boolean; text: string }> = {
   success: { ok: true, text: "Connected. ConnectAI is now deriving your company brain from this source." },
@@ -96,6 +102,38 @@ const OUTCOME_COPY: Record<OauthOutcome, { ok: boolean; text: string }> = {
   missing_config: { ok: false, text: "This connection is not configured on the server yet." },
   error: { ok: false, text: "Something went wrong completing the connection. Please try again." },
 };
+
+const PROVIDER_LABEL_BY_SLUG = new Map(PROVIDERS.map((p) => [p.slug, p.label] as const));
+
+const OAUTH_ERROR_REASON_COPY: Record<string, string> = {
+  CONFIG_MISSING: "This connection is not configured on the server yet.",
+  OAUTH_TOKEN_EXCHANGE_FAILED: "The provider rejected the OAuth token exchange. Check the server logs for the exact provider status.",
+  OAUTH_TOKEN_RESPONSE_MALFORMED: "The provider returned an unexpected token response.",
+  OAUTH_PROFILE_FAILED: "ConnectAI could not read the Intercom workspace profile.",
+  OAUTH_PROFILE_RESPONSE_MALFORMED: "The provider returned an unexpected workspace profile response.",
+  credential_upsert_failed: "ConnectAI could not save the connection credential.",
+  vault_write_failed: "ConnectAI could not store the provider credential securely.",
+};
+
+function sanitizeOauthProvider(raw: string | null): OauthProviderSlug | undefined {
+  if (!raw) return undefined;
+  return PROVIDERS.some((p) => p.slug === raw) ? (raw as OauthProviderSlug) : undefined;
+}
+
+function sanitizeOauthReason(raw: string | null): string | undefined {
+  if (!raw || raw.length > 80) return undefined;
+  return /^[A-Za-z0-9_:-]+$/.test(raw) ? raw : undefined;
+}
+
+function oauthNoticeText(notice: OauthCallbackNotice): string {
+  if (notice.outcome !== "error") return OUTCOME_COPY[notice.outcome].text;
+
+  const reasonCopy = notice.reason ? OAUTH_ERROR_REASON_COPY[notice.reason] : undefined;
+  if (!reasonCopy) return OUTCOME_COPY.error.text;
+
+  const providerLabel = notice.provider ? PROVIDER_LABEL_BY_SLUG.get(notice.provider) : undefined;
+  return providerLabel ? `${providerLabel} authorization succeeded, but ${reasonCopy}` : reasonCopy;
+}
 
 const RETURN_TO_PATH = "/connections";
 function authorizeUrl(slug: string): string {
@@ -276,7 +314,7 @@ function GitHubInstallationConnect({ onConnected }: { onConnected: () => void })
 
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
-  const [outcome, setOutcome] = useState<OauthOutcome | null>(null);
+  const [notice, setNotice] = useState<OauthCallbackNotice | null>(null);
   const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
   const [syncingProvider, setSyncingProvider] = useState<Provider | null>(null);
   const [toolSearch, setToolSearch] = useState("");
@@ -295,7 +333,11 @@ export default function ConnectionsPage() {
     if (!raw) return;
     const known: OauthOutcome[] = ["success", "state_mismatch", "unsupported", "missing_config", "error"];
     const resolved: OauthOutcome = (known as string[]).includes(raw) ? (raw as OauthOutcome) : "error";
-    setOutcome(resolved);
+    setNotice({
+      outcome: resolved,
+      provider: sanitizeOauthProvider(params.get("provider")),
+      reason: sanitizeOauthReason(params.get("reason")),
+    });
     if (resolved === "success") reload();
     params.delete("oauth");
     params.delete("reason");
@@ -369,14 +411,14 @@ export default function ConnectionsPage() {
         />
       </label>
 
-      {outcome ? (
+      {notice ? (
         <div
           className="pending"
           data-testid="oauth-outcome"
-          style={{ marginBottom: 16, background: OUTCOME_COPY[outcome].ok ? "var(--accent-wash)" : undefined }}
+          style={{ marginBottom: 16, background: OUTCOME_COPY[notice.outcome].ok ? "var(--accent-wash)" : undefined }}
         >
-          <span className="txt">{OUTCOME_COPY[outcome].text}</span>
-          <button className="btn btn-ghost" onClick={() => setOutcome(null)} type="button">
+          <span className="txt">{oauthNoticeText(notice)}</span>
+          <button className="btn btn-ghost" onClick={() => setNotice(null)} type="button">
             Dismiss
           </button>
         </div>

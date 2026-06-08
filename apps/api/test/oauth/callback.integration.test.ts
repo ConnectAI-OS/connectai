@@ -210,6 +210,7 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     expect(redirectUrl.origin).not.toBe(PUBLIC_BASE_URL);
     expect(redirectUrl.pathname).toBe("/connections/gmail");
     expect(redirectUrl.searchParams.get("oauth")).toBe("success");
+    expect(redirectUrl.searchParams.get("provider")).toBe("gmail");
     expect(redirectUrl.searchParams.get("reason")).toBeNull();
 
     // (b) The rows exist for the workspace, all READY.
