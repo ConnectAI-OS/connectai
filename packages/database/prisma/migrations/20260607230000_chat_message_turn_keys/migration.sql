@@ -6,3 +6,6 @@ ALTER TABLE "ChatMessage"
 
 CREATE INDEX "ChatMessage_workspaceId_chatId_turnOrdinal_idx"
   ON "ChatMessage"("workspaceId", "chatId", "turnOrdinal");
+
+CREATE UNIQUE INDEX "ChatMessage_workspaceId_chatId_turnOrdinal_role_key"
+  ON "ChatMessage"("workspaceId", "chatId", "turnOrdinal", "role");

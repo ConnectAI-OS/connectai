@@ -59,6 +59,7 @@ function notFound() {
 // avoid writing an unbounded TEXT row, and reject whitespace-only input (which
 // passes min(1) before trimming) so we do not run an answer pass on "".
 const MAX_QUESTION_LENGTH = 4000;
+const TURN_ORDINAL_RETRY_LIMIT = 3;
 
 function badRequest(message: string) {
   return {
@@ -66,6 +67,15 @@ function badRequest(message: string) {
     message,
     statusHint: STATUS.badRequest,
   };
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    "code" in e &&
+    (e as { code?: unknown }).code === "P2002"
+  );
 }
 
 function normalizeQuestion(
@@ -186,6 +196,54 @@ function buildTurns(messages: ChatWithMessages["messages"]): ChatTurnSnapshot[] 
     if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt);
     return a.userMessageId.localeCompare(b.userMessageId);
   });
+}
+
+async function appendTurn(
+  prisma: PrismaClient,
+  args: {
+    chatId: string;
+    workspaceId: string;
+    question: string;
+    snapshot: QueryAnswerSnapshot;
+  },
+): Promise<void> {
+  const turnId = randomUUID();
+  for (let attempt = 0; attempt < TURN_ORDINAL_RETRY_LIMIT; attempt += 1) {
+    const turnOrdinal = await prisma.chatMessage.count({
+      where: { chatId: args.chatId, workspaceId: args.workspaceId, role: ChatMessageRole.USER },
+    });
+    try {
+      await prisma.chat.update({
+        where: { id_workspaceId: { id: args.chatId, workspaceId: args.workspaceId } },
+        data: {
+          messages: {
+            create: [
+              {
+                workspace: { connect: { id: args.workspaceId } },
+                turnId,
+                turnOrdinal,
+                role: ChatMessageRole.USER,
+                content: args.question,
+              },
+              {
+                workspace: { connect: { id: args.workspaceId } },
+                turnId,
+                turnOrdinal,
+                role: ChatMessageRole.ASSISTANT,
+                content: args.snapshot.answer,
+                answerSnapshot: args.snapshot as unknown as Prisma.InputJsonValue,
+              },
+            ],
+          },
+        },
+      });
+      return;
+    } catch (err) {
+      if (!isUniqueViolation(err) || attempt === TURN_ORDINAL_RETRY_LIMIT - 1) {
+        throw err;
+      }
+    }
+  }
 }
 
 function mapChat(chat: ChatWithMessages) {
@@ -318,33 +376,11 @@ export function createChatsController(prisma: PrismaClient) {
       }
 
       const snapshot = toSnapshot(routed.data);
-      const turnOrdinal = await prisma.chatMessage.count({
-        where: { chatId: req.params.id, workspaceId: req.workspaceId, role: ChatMessageRole.USER },
-      });
-      const turnId = randomUUID();
-      await prisma.chat.update({
-        where: { id_workspaceId: { id: req.params.id, workspaceId: req.workspaceId } },
-        data: {
-          messages: {
-            create: [
-              {
-                workspace: { connect: { id: req.workspaceId } },
-                turnId,
-                turnOrdinal,
-                role: ChatMessageRole.USER,
-                content: question,
-              },
-              {
-                workspace: { connect: { id: req.workspaceId } },
-                turnId,
-                turnOrdinal,
-                role: ChatMessageRole.ASSISTANT,
-                content: snapshot.answer,
-                answerSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-              },
-            ],
-          },
-        },
+      await appendTurn(prisma, {
+        chatId: req.params.id,
+        workspaceId: req.workspaceId,
+        question,
+        snapshot,
       });
 
       const chat = await loadChat(prisma, req.workspaceId, req.params.id);

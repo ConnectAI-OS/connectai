@@ -585,6 +585,7 @@ model ChatMessage {
   chat      Chat      @relation(fields: [chatId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
 
   @@unique([id, workspaceId])
+  @@unique([workspaceId, chatId, turnOrdinal, role])
   @@index([workspaceId, chatId, createdAt])
   @@index([workspaceId, chatId, turnOrdinal])
   // Backs the list() preview fetch: the latest ASSISTANT message per chat. The

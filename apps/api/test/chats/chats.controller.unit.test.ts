@@ -143,6 +143,35 @@ describe("chats controller", () => {
     });
   });
 
+  it("retries append persistence when a concurrent request wins the same turn ordinal", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce({ id: "chat_1" }).mockResolvedValueOnce(chatRow());
+    const update = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }))
+      .mockResolvedValueOnce({});
+    const count = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.append(req({ question: "Any exclusions?" }, { id: "chat_1" }));
+
+    expect(result.ok).toBe(true);
+    expect(count).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[0][0].data.messages.create).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: ChatMessageRole.USER, turnOrdinal: 1 }),
+        expect.objectContaining({ role: ChatMessageRole.ASSISTANT, turnOrdinal: 1 }),
+      ]),
+    );
+    expect(update.mock.calls[1][0].data.messages.create).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: ChatMessageRole.USER, turnOrdinal: 2 }),
+        expect.objectContaining({ role: ChatMessageRole.ASSISTANT, turnOrdinal: 2 }),
+      ]),
+    );
+  });
+
   it("returns explicit turns paired by turn id even when message timestamps are tied", async () => {
     const sameTime = new Date("2026-06-06T12:00:00.000Z");
     const findFirst = vi.fn().mockResolvedValueOnce(
