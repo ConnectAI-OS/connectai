@@ -14,6 +14,7 @@
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
+import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon, type IconName } from "@/components/icons";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeMode } from "@/context/ThemeModeContext";
@@ -61,6 +62,7 @@ export default function AppShell() {
   const { pathname } = useLocation();
 
   const title = TITLES[pathname] ?? { h: "ConnectAI", s: "" };
+  const brandMark = mode === "dark" ? connectaiMarkPaper : connectaiMark;
 
   const handleSignOut = async () => {
     await signOut();
@@ -71,7 +73,7 @@ export default function AppShell() {
     <div className="app">
       <aside className="sidebar">
         <div className="side-brand">
-          <img src={connectaiMark} alt="" />
+          <img src={brandMark} alt="" />
           <span className="wm">
             Connect<b>AI</b>
           </span>

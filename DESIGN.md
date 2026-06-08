@@ -110,13 +110,13 @@ Rules:
 
 ## Logo and Iconography
 
-Use the ConnectAI loop mark from the design system:
+Use the ConnectAI D4C Company C mark from the design system:
 
 - `connectai-mark.svg` on paper and light surfaces.
 - `connectai-mark-paper.svg` on dark atelier.
 - `connectai-mark-mono.svg` when the mark must inherit `currentColor`.
 
-The loop mark is the brand asset, not a generic icon. Do not replace it with a Lucide brain icon.
+The Company C mark is the brand asset, not a generic icon. Do not replace it with a Lucide brain icon.
 
 Use Lucide-style line icons for interface controls:
 

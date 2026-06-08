@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180" role="img" aria-label="ConnectAI D6A Constellation balanced logo">
+  <title>ConnectAI D6A, Constellation Balanced</title>
+  <desc>A quiet constellation of source nodes forming one company brain system.</desc>
+  <style>
+    :root { --ink: #17201b; --green: #2f8a72; --sage: #8aada0; }
+    .word { font: 520 60px Georgia, "Times New Roman", serif; letter-spacing: -1.6px; fill: var(--ink); }
+    .ai { fill: var(--green); }
+  </style>
+  <path d="M55 116l34-58 39 34-36 30-37-6Z" fill="none" stroke="var(--ink)" stroke-opacity="0.24" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="89" cy="89" r="16" fill="var(--green)"/>
+  <circle cx="55" cy="116" r="9" fill="var(--ink)"/>
+  <circle cx="89" cy="58" r="9" fill="var(--ink)"/>
+  <circle cx="128" cy="92" r="9" fill="var(--ink)"/>
+  <circle cx="92" cy="122" r="9" fill="var(--sage)"/>
+  <text x="176" y="108" class="word">Connect<tspan class="ai">AI</tspan></text>
+</svg>

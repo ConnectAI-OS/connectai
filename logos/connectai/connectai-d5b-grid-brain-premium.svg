@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 180" role="img" aria-label="ConnectAI D5B Grid Brain premium logo">
+  <title>ConnectAI D5B, Grid Brain Premium</title>
+  <desc>A softer grid mark where four source tiles orbit a central company brain node.</desc>
+  <style>
+    :root { --ink: #17201b; --green: #287c63; --sage: #9fb8ad; --line: #d2dad2; }
+    .word { font: 500 62px Georgia, "Times New Roman", serif; letter-spacing: -1.9px; fill: var(--ink); }
+    .ai { fill: var(--green); }
+  </style>
+  <rect x="54" y="54" width="25" height="25" rx="9" fill="none" stroke="var(--line)" stroke-width="4"/>
+  <rect x="101" y="54" width="25" height="25" rx="9" fill="none" stroke="var(--line)" stroke-width="4"/>
+  <rect x="54" y="101" width="25" height="25" rx="9" fill="none" stroke="var(--line)" stroke-width="4"/>
+  <rect x="101" y="101" width="25" height="25" rx="9" fill="none" stroke="var(--line)" stroke-width="4"/>
+  <path d="M79 67h22M67 79v22M113 79v22M79 113h22" stroke="var(--sage)" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="90" cy="90" r="15" fill="var(--green)"/>
+  <text x="176" y="108" class="word">Connect<tspan class="ai">AI</tspan></text>
+</svg>
