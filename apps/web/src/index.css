@@ -3455,6 +3455,10 @@ button:disabled {
   text-wrap: balance;
 }
 
+.query-hero-green {
+  color: #256d5a;
+}
+
 .query-preview {
   position: relative;
   display: grid;
@@ -3501,7 +3505,7 @@ button:disabled {
   max-width: none;
   min-height: 0;
   padding: 0;
-  gap: 18px;
+  gap: 10px;
 }
 
 .query-preview .query-composer {
@@ -3516,6 +3520,10 @@ button:disabled {
   border-color: rgba(23, 32, 27, 0.14);
   background: rgba(255, 255, 255, 0.34);
   box-shadow: none;
+}
+
+.query-preview .query-suggestions {
+  margin-top: -2px;
 }
 
 .query-preview-legacy .query-preview-title span {

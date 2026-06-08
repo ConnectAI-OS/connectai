@@ -5,7 +5,7 @@ import { useGSAP } from "@gsap/react";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { readStoredMode } from "@/context/ThemeModeContext";
-import QueryWorkbench from "@/features/brain/QueryWorkbench";
+import MarketingQueryPreview from "./MarketingQueryPreview";
 
 gsap.registerPlugin(useGSAP);
 
@@ -35,13 +35,7 @@ const connectionTools = [
 function QueryPreview() {
   return (
     <section className="query-preview" aria-label="ConnectAI query">
-      <QueryWorkbench
-        className="query-marketing-workbench"
-        showHistory={false}
-        showIntro={false}
-        inputPlaceholder="Ask your company anything"
-        submitTo="/login"
-      />
+      <MarketingQueryPreview submitTo="/login" />
     </section>
   );
 }
@@ -100,22 +94,12 @@ export default function MarketingPage() {
       <section className="query-hero" id="top">
         <div className="query-marketing-wrap">
           <div className="query-hero-copy">
-            <h1>Make your company queryable.</h1>
+            <h1>
+              Make your company <span className="query-hero-green">queryable.</span>
+            </h1>
           </div>
 
           <QueryPreview />
-        </div>
-      </section>
-
-      <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
-        <div className="query-tool-carousel">
-          <div className="query-tool-track">
-            {[...connectionTools, ...connectionTools, ...connectionTools].map((tool, index) => (
-              <strong aria-hidden={index >= connectionTools.length} key={`${tool}-${index}`}>
-                {tool}
-              </strong>
-            ))}
-          </div>
         </div>
       </section>
 
@@ -130,6 +114,18 @@ export default function MarketingPage() {
           </Link>
         </div>
       </footer>
+
+      <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
+        <div className="query-tool-carousel">
+          <div className="query-tool-track">
+            {[...connectionTools, ...connectionTools, ...connectionTools].map((tool, index) => (
+              <strong aria-hidden={index >= connectionTools.length} key={`${tool}-${index}`}>
+                {tool}
+              </strong>
+            ))}
+          </div>
+        </div>
+      </section>
     </main>
   );
 }

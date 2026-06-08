@@ -20,17 +20,30 @@ describe("MarketingPage query preview", () => {
     });
   });
 
-  it("uses the shared query UI without past chats and sends ask clicks to sign in", () => {
+  it("uses a marketing-only query UI without past chats and sends ask clicks to sign in", () => {
     renderWithProviders(<MarketingPage />);
 
     expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("brain-ask-input")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /ask your company anything/i })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("Ask your company anything")).toBeInTheDocument();
+    expect(screen.getByText("queryable.")).toHaveClass("query-hero-green");
 
-    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed this week" } });
-    fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    fireEvent.change(screen.getByTestId("marketing-ask-input"), { target: { value: "what changed this week" } });
+    fireEvent.click(screen.getByTestId("marketing-ask-submit"));
 
     expect(answerQuestionMock).not.toHaveBeenCalled();
     expect(window.location.assign).toHaveBeenCalledWith("/login");
+  });
+
+  it("places the supported tools marquee at the bottom of the marketing page", () => {
+    const { container } = renderWithProviders(<MarketingPage />);
+
+    const footer = container.querySelector(".query-marketing-footer");
+    const toolStrip = container.querySelector(".query-tool-strip");
+
+    expect(footer).toBeInTheDocument();
+    expect(toolStrip).toBeInTheDocument();
+    expect(footer?.compareDocumentPosition(toolStrip!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });
