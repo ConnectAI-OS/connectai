@@ -310,12 +310,6 @@ export function createChatsController(prisma: PrismaClient) {
       const normalized = normalizeQuestion(req.body.question);
       if (!normalized.ok) return { ok: false, error: normalized.error };
       const question = normalized.value;
-      const routed = await routeAndAnswer(toAppContext(req), question);
-      if (!routed.ok) {
-        return { ok: false, error: routed.error };
-      }
-
-      const snapshot = toSnapshot(routed.data);
       const turnId = randomUUID();
       const created = await prisma.chat.create({
         data: {
@@ -330,21 +324,37 @@ export function createChatsController(prisma: PrismaClient) {
                 role: ChatMessageRole.USER,
                 content: question,
               },
-              {
-                workspace: { connect: { id: req.workspaceId } },
-                turnId,
-                turnOrdinal: 0,
-                role: ChatMessageRole.ASSISTANT,
-                content: snapshot.answer,
-                answerSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-              },
             ],
           },
         },
         include: { messages: { orderBy: [{ turnOrdinal: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
       });
 
-      return { ok: true, data: mapChat(created) };
+      const routed = await routeAndAnswer(toAppContext(req), question);
+      if (!routed.ok) {
+        return { ok: false, error: routed.error };
+      }
+
+      const snapshot = toSnapshot(routed.data);
+      await prisma.chat.update({
+        where: { id_workspaceId: { id: created.id, workspaceId: req.workspaceId } },
+        data: {
+          messages: {
+            create: {
+              workspace: { connect: { id: req.workspaceId } },
+              turnId,
+              turnOrdinal: 0,
+              role: ChatMessageRole.ASSISTANT,
+              content: snapshot.answer,
+              answerSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+            },
+          },
+        },
+      });
+
+      const chat = await loadChat(prisma, req.workspaceId, created.id);
+      if (!chat) return { ok: false, error: notFound() };
+      return { ok: true, data: mapChat(chat) };
     },
 
     async get(req: ApiRequest<GetChatSchema>): Promise<ApiResponse<GetChatSchema>> {

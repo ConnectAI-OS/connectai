@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 
 import { Icon } from "@/components/icons";
@@ -6,6 +6,16 @@ import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
 import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
 import { declineText, hasConnectedSources } from "@/lib/declineText";
+import {
+  ACTIVE_CHAT_CHANGED_EVENT,
+  clearStoredActiveChatId,
+  clearStoredPendingChat,
+  NEW_CHAT_EVENT,
+  readStoredActiveChatId,
+  readStoredPendingChat,
+  storeActiveChatId,
+  storePendingChat,
+} from "./activeChat";
 
 type Conversation = {
   id: string;
@@ -20,11 +30,22 @@ type ConversationTurn = {
   answer: QueryAnswer;
 };
 
+type OptimisticTurn = {
+  question: string;
+  pending: boolean;
+};
+
 const SUGGESTIONS = [
   "What changed this week?",
   "What is our refund policy?",
   "What do we know about the board prep?",
 ];
+
+function titleFromQuestion(question: string): string {
+  const compact = question.replace(/\s+/g, " ").trim();
+  if (compact.length <= 64) return compact;
+  return `${compact.slice(0, 61)}...`;
+}
 
 function makeSummaryConversation(chat: ChatSummary): Conversation {
   return {
@@ -90,6 +111,22 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
   );
 }
 
+function PendingAnswerPanel() {
+  return (
+    <section className="query-answer-pending" data-testid="answer-pending" aria-live="polite">
+      <div className="query-answer-brand">
+        <Icon name="spark" size={14} stroke={1.8} />
+        ConnectAI
+      </div>
+      <span className="typing" aria-label="generating response">
+        <i />
+        <i />
+        <i />
+      </span>
+    </section>
+  );
+}
+
 type QueryWorkbenchProps = {
   showHistory?: boolean;
   className?: string;
@@ -111,6 +148,13 @@ export default function QueryWorkbench({
   const [railOpen, setRailOpen] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [activeId, setActiveId] = useState<string | null>(null);
+  const [activeTransition, setActiveTransition] = useState(0);
+  const [threadEntrance, setThreadEntrance] = useState(0);
+  const [optimisticTurn, setOptimisticTurn] = useState<OptimisticTurn | null>(() => {
+    const pending = readStoredPendingChat();
+    return pending ? { question: pending.question, pending: true } : null;
+  });
+  const [restoringActiveChat, setRestoringActiveChat] = useState(() => Boolean(readStoredActiveChatId()));
   const pageRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLFormElement | null>(null);
   const composerPreviousTopRef = useRef<number | null>(null);
@@ -120,6 +164,7 @@ export default function QueryWorkbench({
   // deleted. Both are refs (not state): they gate effects, never render.
   const requestSeq = useRef(0);
   const deletedIds = useRef<Set<string>>(new Set());
+  const mountedRef = useRef(true);
   // Off-canvas rail focus management (a11y): move focus into the rail on open,
   // restore it to the toggle on close.
   const railToggleRef = useRef<HTMLButtonElement | null>(null);
@@ -131,22 +176,108 @@ export default function QueryWorkbench({
     [activeId, conversations],
   );
   const hasSavedChats = conversations.length > 0;
+  const hasThread = Boolean(activeConversation?.turns.length || optimisticTurn);
+  const hasThreadLayout = hasThread || restoringActiveChat;
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const restoreStoredActiveChat = useCallback(
+    async (options: { listedIds?: Set<string>; animateThread?: boolean } = {}) => {
+      const storedId = readStoredActiveChatId();
+      if (!storedId) {
+        setRestoringActiveChat(false);
+        return false;
+      }
+
+      if (options.listedIds && !options.listedIds.has(storedId)) {
+        if (readStoredPendingChat()) {
+          setRestoringActiveChat(false);
+          return false;
+        }
+        clearStoredActiveChatId();
+        setRestoringActiveChat(false);
+        return false;
+      }
+
+      try {
+        const detail = await getChat({ id: storedId });
+        const next = makeDetailConversation(detail);
+        const pending = readStoredPendingChat();
+        if (next.turns.length > 0) {
+          clearStoredPendingChat();
+          setOptimisticTurn(null);
+        } else if (pending) {
+          setOptimisticTurn({ question: pending.question, pending: true });
+        }
+        setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
+        setActiveId(next.id);
+        setActiveTransition((current) => current + 1);
+        if (options.animateThread ?? false) {
+          setThreadEntrance((current) => current + 1);
+        }
+        setError(null);
+        return true;
+      } catch {
+        if (!readStoredPendingChat()) {
+          clearStoredActiveChatId();
+        }
+        return false;
+      } finally {
+        setRestoringActiveChat(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!showHistory || submitTo) return;
     let cancelled = false;
     void listChats()
-      .then((result) => {
-        if (!cancelled) setConversations(result.chats.map(makeSummaryConversation));
+      .then(async (result) => {
+        if (cancelled) return;
+        const summaries = result.chats.map(makeSummaryConversation);
+        setConversations(summaries);
+        const storedId = readStoredActiveChatId();
+        if (!storedId) {
+          const pending = readStoredPendingChat();
+          const pendingChat = pending
+            ? result.chats.find((chat) => chat.title === titleFromQuestion(pending.question))
+            : null;
+          if (pending && pendingChat) {
+            storeActiveChatId(pendingChat.id, { notify: false });
+            setActiveId(pendingChat.id);
+            setOptimisticTurn({ question: pending.question, pending: true });
+            setRestoringActiveChat(false);
+            if (pendingChat.preview) {
+              void restoreStoredActiveChat({ animateThread: false });
+            }
+            return;
+          }
+          setRestoringActiveChat(false);
+          return;
+        }
+        const restored = await restoreStoredActiveChat({
+          listedIds: new Set(result.chats.map((chat) => chat.id)),
+        });
+        if (cancelled || restored) return;
+        if (readStoredPendingChat()) {
+          setOptimisticTurn((current) => current ?? { question: readStoredPendingChat()?.question ?? "", pending: true });
+        }
       })
       .catch((err) => {
         if (cancelled) return;
+        setRestoringActiveChat(false);
         setError(err instanceof ApiError ? err.message : "Could not load chats.");
       });
     return () => {
       cancelled = true;
     };
-  }, [showHistory, submitTo]);
+  }, [restoreStoredActiveChat, showHistory, submitTo]);
 
   useEffect(() => {
     if (!showIntro) return;
@@ -186,10 +317,10 @@ export default function QueryWorkbench({
       { y: delta },
       { y: 0, duration: 0.24, ease: "power3.out", overwrite: "auto" },
     );
-  }, [activeId]);
+  }, [activeId, activeTransition]);
 
   useEffect(() => {
-    if (!activeId) return;
+    if (!hasThread) return;
     if (!pageRef.current) return;
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
       return;
@@ -202,7 +333,7 @@ export default function QueryWorkbench({
       { opacity: 0, y: 10, filter: "blur(2px)" },
       { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.22, ease: "power3.out", overwrite: "auto" },
     );
-  }, [activeId]);
+  }, [hasThread, threadEntrance]);
 
   useEffect(() => {
     if (railOpen) {
@@ -216,15 +347,72 @@ export default function QueryWorkbench({
     railWasOpenRef.current = railOpen;
   }, [railOpen]);
 
+  useEffect(() => {
+    const handleNewChat = () => startNewChat();
+    window.addEventListener(NEW_CHAT_EVENT, handleNewChat);
+    return () => window.removeEventListener(NEW_CHAT_EVENT, handleNewChat);
+  });
+
+  useEffect(() => {
+    const handleActiveChatChanged = () => {
+      void restoreStoredActiveChat({ animateThread: false });
+    };
+    window.addEventListener(ACTIVE_CHAT_CHANGED_EVENT, handleActiveChatChanged);
+    return () => window.removeEventListener(ACTIVE_CHAT_CHANGED_EVENT, handleActiveChatChanged);
+  }, [restoreStoredActiveChat]);
+
+  useEffect(() => {
+    if (!activeId || !optimisticTurn?.pending) return;
+
+    let cancelled = false;
+    const refreshPendingChat = async () => {
+      try {
+        const detail = await getChat({ id: activeId });
+        if (cancelled) return;
+        const next = makeDetailConversation(detail);
+        if (next.turns.length === 0) return;
+        clearStoredPendingChat();
+        setOptimisticTurn(null);
+        setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
+        setActiveId(next.id);
+        setActiveTransition((current) => current + 1);
+      } catch {
+        // Keep the pending turn visible; the normal request/error paths own user-facing errors.
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void refreshPendingChat();
+    }, 2500);
+    void refreshPendingChat();
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
+  }, [activeId, optimisticTurn?.pending]);
+
   function captureComposerPosition(): void {
     composerPreviousTopRef.current = composerRef.current?.getBoundingClientRect().top ?? null;
+  }
+
+  function commitActiveConversation(id: string, options: { animateThread?: boolean } = {}): void {
+    storeActiveChatId(id, { notify: !mountedRef.current });
+    setActiveId(id);
+    setActiveTransition((current) => current + 1);
+    if (options.animateThread ?? true) {
+      setThreadEntrance((current) => current + 1);
+    }
   }
 
   function startNewChat(): void {
     // Bump the sequence so any in-flight ask/open does not override the blank state.
     requestSeq.current += 1;
     captureComposerPosition();
+    clearStoredActiveChatId();
     setActiveId(null);
+    setRestoringActiveChat(false);
+    setOptimisticTurn(null);
     setQuestion("");
     setError(null);
     setRailOpen(false);
@@ -240,9 +428,19 @@ export default function QueryWorkbench({
     }
 
     const mySeq = (requestSeq.current += 1);
+    const shouldAnimateThreadEntrance = !hasThread;
+    captureComposerPosition();
     setBusy(true);
     setError(null);
-    setQuestion(promptText);
+    if (!activeId) {
+      storePendingChat(promptText);
+    }
+    setOptimisticTurn({ question: promptText, pending: true });
+    setQuestion("");
+    setActiveTransition((current) => current + 1);
+    if (shouldAnimateThreadEntrance) {
+      setThreadEntrance((current) => current + 1);
+    }
 
     try {
       const result = activeId
@@ -254,13 +452,18 @@ export default function QueryWorkbench({
       // fe-0: the chat was soft-deleted while this append was in flight; do not
       // resurrect it. The persisted message is still recoverable via getChat.
       if (deletedIds.current.has(result.id)) return;
+      if (!mountedRef.current) {
+        storeActiveChatId(result.id);
+        return;
+      }
       const next = makeDetailConversation(result);
       captureComposerPosition();
+      setOptimisticTurn(null);
       setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
-      setActiveId(next.id);
-      setQuestion("");
+      commitActiveConversation(next.id, { animateThread: false });
     } catch (err) {
       if (requestSeq.current !== mySeq) return;
+      setOptimisticTurn((current) => (current ? { ...current, pending: false } : current));
       setError(err instanceof ApiError ? err.message : "Something went wrong answering that.");
     } finally {
       // Only one ask runs at a time (guarded above), so always clear busy.
@@ -276,8 +479,9 @@ export default function QueryWorkbench({
       // A newer intent superseded this open; drop the stale result.
       if (requestSeq.current !== mySeq) return;
       const next = makeDetailConversation(detail);
+      setOptimisticTurn(null);
       setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
-      setActiveId(next.id);
+      commitActiveConversation(next.id);
       setRailOpen(false);
       setError(null);
     } catch (err) {
@@ -300,7 +504,9 @@ export default function QueryWorkbench({
         return next;
       });
       if (activeId === id) {
+        clearStoredActiveChatId();
         setActiveId(null);
+        setOptimisticTurn(null);
         setQuestion("");
       }
       setError(null);
@@ -313,7 +519,7 @@ export default function QueryWorkbench({
 
   return (
     <div
-      className={`query-workbench${activeConversation?.turns.length ? " has-thread" : ""}${className ? ` ${className}` : ""}`}
+      className={`query-workbench${hasThreadLayout ? " has-thread" : ""}${className ? ` ${className}` : ""}`}
       ref={pageRef}
     >
       <main className="query-stage" aria-label="Query">
@@ -345,14 +551,14 @@ export default function QueryWorkbench({
                     data-testid="past-chat-rail-toggle"
                   >
                     <Icon name="clock" size={16} stroke={1.9} />
-                    Chats
+                    History
                   </button>
                 </div>
               ) : null}
             </div>
           ) : null}
 
-          {!activeConversation?.turns.length ? (
+          {!hasThreadLayout ? (
             <div className="query-empty-brand" data-testid="query-empty-brand">
               <div className="query-empty-mark">
                 <Icon name="spark" size={22} stroke={1.8} />
@@ -362,20 +568,23 @@ export default function QueryWorkbench({
             </div>
           ) : null}
 
-          {activeConversation?.turns.length ? (
-            <div className="query-thread" key={activeConversation.id}>
-              {activeConversation.turns.map((turn, index) => (
-                <div className="query-turn" key={`${activeConversation.id}-${index}`}>
+          {hasThread ? (
+            <div className="query-thread">
+              {[...(activeConversation?.turns ?? []), ...(optimisticTurn ? [optimisticTurn] : [])].map((turn, index) => (
+                <div
+                  className={`query-turn${"answer" in turn ? "" : " pending"}`}
+                  key={`${"answer" in turn ? activeId ?? "active" : "pending"}-${index}`}
+                >
                   <div className="query-user-turn" data-testid={`turn-question-${index}`}>
                     <p>{turn.question}</p>
                   </div>
-                  <AnswerPanel answer={turn.answer} />
+                  {"answer" in turn ? <AnswerPanel answer={turn.answer} /> : turn.pending ? <PendingAnswerPanel /> : null}
                 </div>
               ))}
             </div>
           ) : null}
 
-          <div className="query-compact-brand" aria-hidden={!activeConversation?.turns.length}>
+          <div className="query-compact-brand" aria-hidden={!hasThreadLayout}>
             <Icon name="spark" size={15} stroke={1.8} />
             <span>ConnectAI</span>
           </div>
@@ -447,18 +656,10 @@ export default function QueryWorkbench({
               <>
                 <div className="past-chat-rail-head">
                   <div>
-                    <strong>Chats</strong>
-                    <span>{conversations.length} saved queries</span>
+                    <strong>Conversation history</strong>
+                    <span>{conversations.length} saved conversations</span>
                   </div>
                   <div className="past-chat-rail-controls">
-                    <button
-                      type="button"
-                      onClick={startNewChat}
-                      aria-label="New chat"
-                      data-testid="new-chat-button"
-                    >
-                      <Icon name="edit" size={16} stroke={1.9} />
-                    </button>
                     <button
                       ref={railCloseRef}
                       type="button"
@@ -470,6 +671,15 @@ export default function QueryWorkbench({
                   </div>
                 </div>
                 <div className="past-chat-list">
+                  <button
+                    className="past-chat-new"
+                    type="button"
+                    onClick={startNewChat}
+                    data-testid="new-chat-button"
+                  >
+                    <Icon name="edit" size={16} stroke={1.9} />
+                    <span>New chat</span>
+                  </button>
                   {conversations.map((conversation) => (
                     <div
                       className={conversation.id === activeId ? "active" : ""}

@@ -86,14 +86,18 @@ describe("chats controller", () => {
     routeAndAnswer.mockResolvedValue(answerResult());
   });
 
-  it("creates a chat on first submitted question and persists user plus assistant messages", async () => {
+  it("creates a chat before answering the first submitted question", async () => {
     const create = vi.fn(async () => chatRow());
-    const prisma = { chat: { create } } as unknown as PrismaClient;
+    const update = vi.fn(async () => ({}));
+    const findFirst = vi.fn(async () => chatRow());
+    const prisma = { chat: { create, update, findFirst } } as unknown as PrismaClient;
     const controller = createChatsController(prisma);
 
     const result = await controller.create(req({ question: "  What is our refund policy?  " }));
 
     expect(result.ok).toBe(true);
+    expect(create.mock.invocationCallOrder[0]).toBeLessThan(routeAndAnswer.mock.invocationCallOrder[0]);
+    expect(routeAndAnswer.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
     expect(routeAndAnswer).toHaveBeenCalledWith(
       expect.objectContaining({ actor: { userId: "usr_1", workspaceId: "wsp_1" } }),
       "What is our refund policy?",
@@ -103,12 +107,21 @@ describe("chats controller", () => {
     expect(args.data.title).toBe("What is our refund policy?");
     expect(args.data.messages.create).toMatchObject([
       { role: ChatMessageRole.USER, content: "What is our refund policy?" },
-      {
-        role: ChatMessageRole.ASSISTANT,
-        content: "Customers can request a refund within 30 days.",
-        answerSnapshot: expect.objectContaining({ answer: "Customers can request a refund within 30 days." }),
-      },
     ]);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id_workspaceId: { id: "chat_1", workspaceId: "wsp_1" } },
+        data: {
+          messages: {
+            create: expect.objectContaining({
+              role: ChatMessageRole.ASSISTANT,
+              content: "Customers can request a refund within 30 days.",
+              answerSnapshot: expect.objectContaining({ answer: "Customers can request a refund within 30 days." }),
+            }),
+          },
+        },
+      }),
+    );
   });
 
   it("appends follow-up questions to the active chat", async () => {
