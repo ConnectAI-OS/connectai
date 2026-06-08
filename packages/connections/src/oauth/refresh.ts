@@ -1,8 +1,6 @@
-// Refresh a Google OAuth access token via the RFC 6749 refresh_token grant. Lifted-adapted from the
-// Stafr email/oauth/refresh.ts (`refreshGmailAccessToken`, renamed `refreshGoogleAccessToken` and
-// parameterized by provider). Google rotates refresh tokens effectively never (only on re-consent),
-// so callers re-use the stored refresh token for the credential's lifetime; the function surfaces a
-// fresh access token + expiry only. The Microsoft rotation path is dropped.
+// OAuth refresh helpers. Google refreshes return a fresh access token + expiry while reusing the
+// stored refresh token. Providers with rotating refresh tokens must overwrite the stored refresh
+// token with the latest value returned by their token endpoint.
 
 import { z } from "zod";
 import { ok, err, type AppResult } from "@connectai/result";
@@ -99,6 +97,102 @@ export async function refreshGoogleAccessToken({
     expiresAt: new Date(
       Date.now() + (parsed.expires_in ?? 3600) * 1_000,
     ).toISOString(),
+  });
+}
+
+const CalendlyRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type CalendlyAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken: string;
+  expiresAt: string;
+  scopes: string[];
+};
+
+function parseCalendlyScopes(scope: string | undefined): string[] {
+  return scope && scope.length > 0
+    ? scope.split(/\s+/).map((s) => s.trim()).filter(Boolean)
+    : [];
+}
+
+export async function refreshCalendlyAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<CalendlyAccessTokenRefresh>> {
+  const config = getOAuthConfig("calendly");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for calendly",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "CALENDLY_CLIENT_ID / CALENDLY_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+        client_id: env.clientId,
+        client_secret: env.clientSecret,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "Calendly refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Calendly token endpoint returned ${response.status}.`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof CalendlyRefreshResponseSchema>;
+  try {
+    parsed = CalendlyRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed Calendly refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token,
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 7200) * 1_000,
+    ).toISOString(),
+    scopes: parseCalendlyScopes(parsed.scope),
   });
 }
 
