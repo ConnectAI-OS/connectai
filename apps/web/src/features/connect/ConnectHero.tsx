@@ -1,6 +1,7 @@
 // Section 1: the static hero. The MCP server URL + a copy button + how-it-works.
 // No API dependency, so this always renders even if the status endpoints are down.
 import { CopyButton } from "@/features/connect/CopyButton";
+import { codeSurfaceStyle } from "@/features/connect/Snippet";
 import { MCP_URL } from "@/features/connect/clientConfigs";
 
 export function ConnectHero() {

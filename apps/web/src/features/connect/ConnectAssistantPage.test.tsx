@@ -100,6 +100,34 @@ describe("ConnectAssistantPage", () => {
     expect(screen.getByText("Claude Desktop")).toBeInTheDocument();
   });
 
+  it("falls back to the clientId when an agent has no clientName", async () => {
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET") return { tokens: [] };
+      if (path === "/connected-agents" && opts.method === "GET")
+        return { agents: [{ clientId: "client-xyz", clientName: null, revokedAt: null, lastUsedAt: null, readCount: 0 }] };
+      return {};
+    });
+    renderWithProviders(<ConnectAssistantPage />);
+    expect(await screen.findByText("client-xyz")).toBeInTheDocument();
+  });
+
+  it("clears a revoke-failure notice after a successful focus refetch", async () => {
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET") return { tokens: [] };
+      if (path === "/connected-agents" && opts.method === "GET")
+        return { agents: [{ clientId: "c1", clientName: "Claude Desktop", revokedAt: null, lastUsedAt: null, readCount: 1 }] };
+      if (path === "/connected-agents/c1/revoke") throw new Error("revoke kaboom");
+      return {};
+    });
+    renderWithProviders(<ConnectAssistantPage />);
+    await screen.findByText("Claude Desktop");
+    await userEvent.click(screen.getByRole("button", { name: /^revoke$/i }));
+    await waitFor(() => expect(screen.getByText(/could not revoke that agent/i)).toBeInTheDocument());
+    // A successful focus-refetch is the canonical "fresh now" point and must clear the stale notice.
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByText(/could not revoke that agent/i)).not.toBeInTheDocument());
+  });
+
   it("marks a revoked agent and hides its Revoke control", async () => {
     apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
       if (path === "/access-tokens" && opts.method === "GET") return { tokens: [] };
