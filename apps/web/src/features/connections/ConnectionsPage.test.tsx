@@ -42,9 +42,22 @@ describe("ConnectionsPage", () => {
     expect(screen.getByText("Finds customer email context and follow-ups.")).toBeInTheDocument();
     expect(screen.getByText("Reconnected Jun 1, 2026")).toBeInTheDocument();
     expect(screen.getByText("Data through Jun 1, 2026")).toBeInTheDocument();
-    expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
+    expect(screen.getByText("Reads docs, policies, and operating notes.")).toBeInTheDocument();
     expect(screen.getByTestId("sync-gmail")).toBeInTheDocument();
     expect(screen.queryByTestId("sync-granola")).not.toBeInTheDocument();
+  });
+
+  it("does not show providers held out of the MVP", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByText("Gmail")).toBeInTheDocument();
+    expect(screen.getByText("Intercom")).toBeInTheDocument();
+    expect(screen.queryByText("Granola")).not.toBeInTheDocument();
+    expect(screen.queryByText("Zoom")).not.toBeInTheDocument();
+    expect(screen.queryByText("QuickBooks Online")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("connection-granola")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("connection-zoom")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("connection-quickbooks-online")).not.toBeInTheDocument();
   });
 
   it("refreshes connection health from the Sync now control", async () => {
@@ -63,8 +76,33 @@ describe("ConnectionsPage", () => {
     fireEvent.change(screen.getByPlaceholderText("Search tools"), { target: { value: "notes" } });
 
     expect(screen.queryByText("Gmail")).not.toBeInTheDocument();
-    expect(screen.getByText("Granola")).toBeInTheDocument();
-    expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
+    expect(screen.getByText("Notion")).toBeInTheDocument();
+    expect(screen.getByText("Reads docs, policies, and operating notes.")).toBeInTheDocument();
+  });
+
+  it("opens GitHub installation instructions before accepting the installation id", async () => {
+    connectGitHub.mockResolvedValue({ provider: "GITHUB", status: "READY" });
+    renderWithProviders(<ConnectionsPage />);
+
+    const githubRow = await screen.findByTestId("connection-github");
+    expect(screen.queryByTestId("github-installation-input")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("connect-github-open"));
+
+    expect(screen.getByRole("dialog", { name: "Connect GitHub" })).toBeInTheDocument();
+    expect(screen.getByText("Open GitHub App installations in another tab.")).toBeInTheDocument();
+    expect(githubRow).toHaveTextContent("GitHub");
+
+    const submit = screen.getByTestId("connect-github");
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId("github-installation-input"), { target: { value: "98765" } });
+    expect(submit).toBeEnabled();
+
+    fireEvent.click(submit);
+
+    await waitFor(() => expect(connectGitHub).toHaveBeenCalledWith({ installationId: "98765" }));
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
   });
 
   it("shows the OAuth callback reason when Intercom fails after authorization", async () => {
