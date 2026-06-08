@@ -101,6 +101,18 @@ export default function MarketingPage() {
 
           <QueryPreview />
         </div>
+
+        <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
+          <div className="query-tool-carousel">
+            <div className="query-tool-track">
+              {[...connectionTools, ...connectionTools, ...connectionTools].map((tool, index) => (
+                <strong aria-hidden={index >= connectionTools.length} key={`${tool}-${index}`}>
+                  {tool}
+                </strong>
+              ))}
+            </div>
+          </div>
+        </section>
       </section>
 
       <footer className="query-marketing-footer">
@@ -114,18 +126,6 @@ export default function MarketingPage() {
           </Link>
         </div>
       </footer>
-
-      <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
-        <div className="query-tool-carousel">
-          <div className="query-tool-track">
-            {[...connectionTools, ...connectionTools, ...connectionTools].map((tool, index) => (
-              <strong aria-hidden={index >= connectionTools.length} key={`${tool}-${index}`}>
-                {tool}
-              </strong>
-            ))}
-          </div>
-        </div>
-      </section>
     </main>
   );
 }

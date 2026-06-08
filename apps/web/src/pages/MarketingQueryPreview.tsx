@@ -31,11 +31,6 @@ export default function MarketingQueryPreview({ submitTo = "/login" }: Marketing
             <span>Ask across connected tools, then keep the conversation here.</span>
           </div>
 
-          <div className="query-compact-brand" aria-hidden="true">
-            <Icon name="spark" size={15} stroke={1.8} />
-            <span>ConnectAI</span>
-          </div>
-
           <form
             className="query-composer"
             onSubmit={(event) => {
