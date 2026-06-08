@@ -20,15 +20,15 @@ Independent cross-check for proof: the network panel shows the literal request p
 
 ## File Structure
 
-- Create: `apps/web/src/features/connect/clientConfigs.ts` — `MCP_URL` + the `CLIENT_CONFIGS` data table (single source of truth for per-client setup). One responsibility: the connect content.
-- Create: `apps/web/src/features/connect/clientConfigs.test.ts` — unit test for the tokenless invariant + URL interpolation.
-- Create: `apps/web/src/features/connect/CopyButton.tsx` — the reused copy-to-clipboard button (extracted from the page).
-- Create: `apps/web/src/features/connect/ConnectHero.tsx` — section 1 (static).
-- Create: `apps/web/src/features/connect/ClientSetup.tsx` — section 2 (static, renders `CLIENT_CONFIGS`).
-- Create: `apps/web/src/features/connect/ConnectedAgents.tsx` — section 3 (fetches `/connected-agents`, refetch-on-focus, own error/empty).
-- Create: `apps/web/src/features/connect/AdvancedTokens.tsx` — section 4 (collapsed; fetches `/access-tokens`; mint/list/revoke; own error).
-- Modify: `apps/web/src/features/connect/ConnectAssistantPage.tsx` — thin composition of the four sections; page-level error banner removed.
-- Modify: `apps/web/src/features/connect/ConnectAssistantPage.test.tsx` — update existing PAT tests to expand the Advanced section first; add degradation + refetch-on-focus tests.
+- Create: `apps/web/src/features/connect/clientConfigs.ts`: `MCP_URL` + the `CLIENT_CONFIGS` data table (single source of truth for per-client setup). One responsibility: the connect content.
+- Create: `apps/web/src/features/connect/clientConfigs.test.ts`: unit test for the tokenless invariant + URL interpolation.
+- Create: `apps/web/src/features/connect/CopyButton.tsx`: the reused copy-to-clipboard button (extracted from the page).
+- Create: `apps/web/src/features/connect/ConnectHero.tsx`: section 1 (static).
+- Create: `apps/web/src/features/connect/ClientSetup.tsx`: section 2 (static, renders `CLIENT_CONFIGS`).
+- Create: `apps/web/src/features/connect/ConnectedAgents.tsx`: section 3 (fetches `/connected-agents`, refetch-on-focus, own error/empty).
+- Create: `apps/web/src/features/connect/AdvancedTokens.tsx`: section 4 (collapsed; fetches `/access-tokens`; mint/list/revoke; own error).
+- Modify: `apps/web/src/features/connect/ConnectAssistantPage.tsx`: thin composition of the four sections; page-level error banner removed.
+- Modify: `apps/web/src/features/connect/ConnectAssistantPage.test.tsx`: update existing PAT tests to expand the Advanced section first; add degradation + refetch-on-focus tests.
 
 ---
 

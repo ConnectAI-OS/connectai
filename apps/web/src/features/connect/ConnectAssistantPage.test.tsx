@@ -1,6 +1,6 @@
 // Integration spec for the reframed /connect page. apiRequest is mocked.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { screen, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import ConnectAssistantPage from "@/features/connect/ConnectAssistantPage";
@@ -156,9 +156,8 @@ describe("ConnectAssistantPage", () => {
     });
     renderWithProviders(<ConnectAssistantPage />);
     await openAdvanced();
-    const list = await screen.findByText("my-cli");
-    expect(list).toBeInTheDocument();
-    await userEvent.click(within(screen.getByRole("listitem")).getByRole("button", { name: /^revoke$/i }));
+    expect(await screen.findByText("my-cli")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^revoke$/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("revoke boom"));
   });
 });
