@@ -12,6 +12,7 @@ import {
   exchangeMicrosoft365Code,
 } from "../src/oauth/token-exchange.js";
 import { refreshAtlassianAccessToken, refreshZoomAccessToken } from "../src/oauth/refresh.js";
+import { getOAuthConfig } from "../src/oauth/platforms.js";
 
 // The exchange functions take an injectable fetcher, so the SAME code that runs in prod is exercised
 // here with a fake fetcher (no network, no env-conditional branch).
@@ -381,6 +382,17 @@ describe("exchangeIntercomCode", () => {
 });
 
 describe("exchangeJiraCode", () => {
+  it("requests the granular scopes required by the Jira /myself health probe", () => {
+    expect(getOAuthConfig("jira")?.scopes).toEqual(
+      expect.arrayContaining([
+        "read:application-role:jira",
+        "read:group:jira",
+        "read:user:jira",
+        "read:avatar:jira",
+      ]),
+    );
+  });
+
   it("returns refresh token, cloudId, siteUrl, and scopes after accessible-resources", async () => {
     const calls: string[] = [];
     const fetcher = (async (url: string) => {

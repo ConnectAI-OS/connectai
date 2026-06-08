@@ -31,6 +31,9 @@ const JIRA_PROVIDER = "JIRA";
 
 export const JIRA_DEFAULT_SCOPES = [
   "offline_access",
+  "read:application-role:jira",
+  "read:user:jira",
+  "read:avatar:jira",
   "read:issue-details:jira",
   "read:comment:jira",
   "read:comment.property:jira",

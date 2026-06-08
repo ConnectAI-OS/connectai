@@ -37,6 +37,9 @@ const SLACK_SCOPES = ['channels:history', 'channels:read', 'groups:history', 'us
 const CALENDLY_SCOPES = ["scheduled_events:read", "users:read"] as const;
 const JIRA_SCOPES = [
   "offline_access",
+  "read:application-role:jira",
+  "read:user:jira",
+  "read:avatar:jira",
   "read:issue-details:jira",
   "read:comment:jira",
   "read:comment.property:jira",
