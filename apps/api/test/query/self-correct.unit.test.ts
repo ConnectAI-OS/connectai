@@ -93,11 +93,53 @@ describe("S3 self-correcting compile-feedback loop", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(false); // grounded on the retry
+    // exactly 2: the loop EXITS on the first grounded retry, it does not run both MAX_QUERY_RETRIES.
     expect(dispatchQueryTool).toHaveBeenCalledTimes(2); // initial + 1 corrected retry
     // The retry classify carried the REAL typed cause; the first attempt did not.
     expect(classifyUserMsgs).toHaveLength(2);
     expect(classifyUserMsgs[0]).not.toContain("orderBy key");
     expect(classifyUserMsgs[1]).toContain("orderBy key not in the allowlist for this source");
+    // SUCCESS-path leak invariant: the raw cause never reaches the surfaced answer or citations.
+    if (!result.data.declined) {
+      expect(result.data.answer).not.toContain("orderBy key");
+      for (const c of result.data.citations) expect(c.statement).not.toContain("orderBy key");
+    }
+  });
+
+  it("a bus dispatch (schema) error also flows through the feedback loop with the cause fed back", async () => {
+    // find_stale with an off-enum staleKind: the bus rejects it (INVALID_TOOL_INPUT). The loop must
+    // feed `find_stale -> INVALID_TOOL_INPUT` back to the builder, bounded, then fall back.
+    const findStalePlan = JSON.stringify({
+      intent: "trivial",
+      steps: [{ tool: "find_stale", args: { staleKind: "NOPE" } }],
+    });
+    const classifyUserMsgs: string[] = [];
+    const deps: RouterDeps = {
+      dispatchLLM: async (input) => {
+        if (input.system.includes("query ROUTER")) {
+          classifyUserMsgs.push(input.messages[0]!.content);
+          return { ok: true, data: { finalText: findStalePlan, finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        }
+        return { ok: true, data: { finalText: "no answer", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+      },
+    };
+    dispatchQueryTool.mockImplementation(async (_ctx: unknown, tool: string) =>
+      tool === "find_stale"
+        ? { ok: false, error: { code: "INVALID_TOOL_INPUT", message: "[raw zod]", statusHint: 400 } }
+        : { ok: true, data: { citations: [], declined: false } },
+    );
+    const result = await routeAndAnswer(CTX, "show cold leads", deps);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The retry carried the dispatch cause (tool -> code), never the raw zod message.
+    expect(classifyUserMsgs.length).toBeGreaterThanOrEqual(2);
+    expect(classifyUserMsgs[1]).toContain("find_stale -> INVALID_TOOL_INPUT");
+    expect(classifyUserMsgs[1]).not.toContain("[raw zod]");
+    // Bounded: 1 initial + MAX_QUERY_RETRIES (2) find_stale attempts, then a semantic fallback.
+    const fsCalls = dispatchQueryTool.mock.calls.filter((c) => c[1] === "find_stale").length;
+    expect(fsCalls).toBe(3);
+    // The raw error never reaches the answer.
+    if (result.data.declined) expect(result.data.answer).not.toContain("[raw zod]");
   });
 
   it("after exhausting retries returns an honest cause-aware message, never the cryptic string or the raw cause", async () => {

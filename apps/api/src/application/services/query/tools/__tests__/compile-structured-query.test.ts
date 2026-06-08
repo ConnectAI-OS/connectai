@@ -811,4 +811,33 @@ describe("compileStructuredQuery", () => {
       }).toThrow();
     });
   });
+
+  // S3 leak-safety invariant: the router feeds compiled.error back to the builder model
+  // (retryFeedback). That is only safe because every compiler error is a STATIC schema string
+  // (the sole interpolation is f.op, an operator enum), and NEVER echoes an owner filter VALUE.
+  // This guard pins that invariant: a sensitive value placed in a spec that fails to compile must
+  // not appear in the error text.
+  describe("compile errors never echo an owner filter value (S3 retryFeedback leak-safety)", () => {
+    const SECRET = "super-secret-owner-value-9f3a2b";
+    const failingSpecs: SqSpec[] = [
+      // field not in the allowlist
+      { source: "episodes", filters: [{ field: "not_a_field", op: "eq", value: SECRET }] },
+      // bad timeRange date value
+      { source: "episodes", timeRange: { field: "occurredAt", from: SECRET } },
+      // orderBy key not in the allowlist (value carried alongside)
+      {
+        source: "episodes",
+        filters: [{ field: "provider", op: "eq", value: SECRET }],
+        orderBy: [{ key: SECRET, dir: "asc" }],
+      },
+      // aggregate field not in the allowlist
+      { source: "episodes", aggregate: { fn: "sum", field: SECRET } },
+    ];
+    for (const [i, spec] of failingSpecs.entries()) {
+      it(`failing spec #${i} rejects without echoing the value`, () => {
+        const error = rejected(compileStructuredQuery(spec));
+        expect(error).not.toContain(SECRET);
+      });
+    }
+  });
 });

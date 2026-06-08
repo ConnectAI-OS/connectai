@@ -132,7 +132,9 @@ describe("query router error handling (M8-1)", () => {
     expect(r.answer).not.toContain(RAW_ZOD_ERROR);
     // It still carries the freshness stamp (degrade honestly, never blank).
     expect(r.freshness.label).toContain("as of last sync");
-    // The bus was hit twice: the failed tool, then the bounded re-plan.
+    // The bus was hit twice here because the 2nd dispatch grounds nothing and ends the S3
+    // feedback loop; the loop's full bound on a persistent dispatch error is pinned separately in
+    // self-correct.unit.test.ts ("a bus dispatch (schema) error also flows through the feedback loop").
     expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
   });
 
