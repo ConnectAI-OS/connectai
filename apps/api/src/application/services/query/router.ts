@@ -22,6 +22,7 @@
 // asserts workspace equivalence).
 
 import { ok, type AppResult } from "@connectai/result";
+import { EpisodeKind } from "@connectai/database";
 import {
   dispatchLLMCall,
   type LLMDispatchInput,
@@ -143,6 +144,13 @@ interface ToolPlan {
   readonly steps: PlanStep[];
 }
 
+// The episode-kind vocabulary, injected from the Prisma enum (the SINGLE source of
+// truth) so the prompt cannot drift from the schema. `kind` is provider-agnostic: it
+// classifies WHAT an item is, not WHICH tool produced it, so a kind filter spans every
+// connected source of that kind (Gmail or Outlook email; Google Calendar, Outlook, or
+// Calendly events). A drift-guard test asserts the prompt names them all.
+const EPISODE_KIND_VALUES = Object.values(EpisodeKind).join(", ");
+
 const CLASSIFIER_SYSTEM =
   "You are ConnectAI's query ROUTER. Classify the owner's question into a tool PLAN over a FIXED " +
   "tool vocabulary, and return ONLY JSON (no prose, no code fence). The vocabulary is: " +
@@ -159,15 +167,17 @@ const CLASSIFIER_SYSTEM =
   "structured_query(source,filters,timeRange,groupBy,aggregate,timeBucket,orderBy,limit) = counts / aggregates / ranking / time-buckets over connected data (how many, how often, who most, busiest). " +
   "structured_query ARGS MUST use EXACTLY this shape (an off-schema arg is rejected): " +
   "source is ONE of: episodes, participants, facts, entities, entity_edges, summaries, insights, policies. " +
-  "An EMAIL question uses source=episodes with a filter {field:'provider',op:'eq',value:'GMAIL'}; a MEETING or calendar question uses source=episodes with {field:'provider',op:'eq',value:'GOOGLE_CALENDAR'} (filter on provider, NOT on kind). " +
-  "Counting emails (including 'received', 'got', 'incoming', 'sent', 'outgoing') filters ONLY on provider=GMAIL: do NOT add a role or direction filter on episodes. episodes has NO role column; role and RECIPIENT/ORIGINATOR live ONLY on source=participants. A {field:'role',...} filter on source=episodes is invalid and will be rejected. " +
+  "Episodes carry a provider-agnostic 'kind' that classifies WHAT the item is, independent of WHICH connected tool produced it; the kind vocabulary is: " +
+  EPISODE_KIND_VALUES +
+  ". Filter a content-type question on KIND so the answer spans EVERY connected source of that kind (email from Gmail OR Outlook; calendar events from Google Calendar, Outlook, OR Calendly), NOT on a specific provider. An EMAIL question uses source=episodes with {field:'kind',op:'eq',value:'EMAIL_THREAD'}; a MEETING or CALENDAR question uses {field:'kind',op:'eq',value:'CALENDAR_EVENT'} (a recorded-meeting transcript is 'MEETING_TRANSCRIPT'). Only add a {field:'provider',...} filter when the owner NAMES a specific tool (e.g. 'in Gmail', 'on Outlook'). " +
+  "Counting emails (including 'received', 'got', 'incoming', 'sent', 'outgoing') filters ONLY on kind=EMAIL_THREAD: do NOT add a role or direction filter on episodes. episodes has NO role column; role and RECIPIENT/ORIGINATOR live ONLY on source=participants. A {field:'role',...} filter on source=episodes is invalid and will be rejected. " +
   "A RANKING question (who/which contact ... MOST / TOP / most often) MUST use source=participants (NOT episodes), because per-person rows live in participants. " +
   "filters is an array of {field,op,value}; op is ONE of eq,neq,gt,gte,lt,lte,in. " +
   "timeRange is {field,from,to} with ISO-8601 dates; for 'this year' use {field:'occurredAt',from:'<Jan 1 of the current year>'}; compute 'last month' / 'last week' bounds from today's date below. " +
   "aggregate is {fn,field?} with fn ONE of count,sum,avg,min,max (count needs no field). groupBy and the orderBy key 'agg' (the aggregate) drive ranking. " +
   "Allowed fields per source: episodes(provider,kind,occurredAt,messageCount); participants(role,isOwnerSide,provider,occurredAt,participantHandle,participantEntityId,personKey,isBulk); facts(factKey,kind,status,confidence,validFrom); insights(insightType,confidence). " +
   "'who emails/contacts me most' uses source=participants, filters [{field:'role',op:'eq',value:'ORIGINATOR'},{field:'isOwnerSide',op:'eq',value:false},{field:'isBulk',op:'eq',value:false}], groupBy:['personKey'], aggregate:{fn:'count'}, orderBy:[{key:'agg',dir:'desc'}], limit:10. Group by personKey (the DENORMALIZED person-merge key that collapses a person's several email addresses into ONE ranked row), NOT participantHandle (which splits one person across their addresses) and NOT participantEntityId (usually null pre-resolution, collapsing everyone into one bucket). The isBulk=false filter excludes automated / no-reply / notification senders so the ranking is HUMAN contacts. The ranked result is merged per-person buckets plus counts, rendered with a representative display name. " +
-  'EXAMPLE: "how many emails did I receive this year" -> {"intent":"trivial","steps":[{"tool":"structured_query","args":{"source":"episodes","filters":[{"field":"provider","op":"eq","value":"GMAIL"}],"timeRange":{"field":"occurredAt","from":"<Jan 1 of this year as ISO>"},"aggregate":{"fn":"count"}}}]}. ' +
+  'EXAMPLE: "how many emails did I receive this year" -> {"intent":"trivial","steps":[{"tool":"structured_query","args":{"source":"episodes","filters":[{"field":"kind","op":"eq","value":"EMAIL_THREAD"}],"timeRange":{"field":"occurredAt","from":"<Jan 1 of this year as ISO>"},"aggregate":{"fn":"count"}}}]}. ' +
   "Use structured_query ONLY for a quantitative question (a COUNT, SUM, AVERAGE, RANKING, or time-bucket: 'how many', 'how often', 'who/which most'). A question asking for THEMES, TOPICS, a SUMMARY, WHAT something is about, or any natural-language content recall uses semantic_search, NOT structured_query. " +
   "NEVER invent a tool name outside the vocabulary. NEVER emit SQL. " +
   "Do NOT include workspaceId or any clock in args; those are server-bound. " +

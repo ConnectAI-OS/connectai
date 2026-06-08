@@ -44,6 +44,7 @@ const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TEST
   await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
+import { EpisodeKind } from "@connectai/database";
 
 const CTX = {
   requestId: "req_m8",
@@ -239,6 +240,29 @@ describe("classifier prompt: live-model failure-mode guards", () => {
     const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
     expect(sys).toMatch(/episodes has NO role column/i);
     expect(sys).toMatch(/received/i);
+  });
+
+  it("routes content-type questions on KIND, not a hardcoded provider", () => {
+    // S1: a hardcoded provider rule (email -> GMAIL, calendar -> GOOGLE_CALENDAR) breaks the
+    // day a non-Gmail / non-GCal provider connects (Outlook/M365, Calendly, Zoom). The
+    // provider-agnostic dimension is the episode `kind`, which the compiler already supports.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    expect(sys).toContain("{field:'kind',op:'eq',value:'EMAIL_THREAD'}");
+    expect(sys).toContain("{field:'kind',op:'eq',value:'CALENDAR_EVENT'}");
+    // The old hardcoded provider routing is GONE.
+    expect(sys).not.toContain("value:'GMAIL'");
+    expect(sys).not.toContain("value:'GOOGLE_CALENDAR'");
+    expect(sys).not.toContain('value":"GMAIL"');
+    expect(sys).not.toMatch(/filter on provider, NOT on kind/i);
+  });
+
+  it("teaches the FULL EpisodeKind vocabulary from the enum (no drift)", () => {
+    // The kind vocabulary is injected from Object.values(EpisodeKind) (the single source of
+    // truth), so adding a kind to the schema cannot leave the prompt teaching a stale set.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    for (const k of Object.values(EpisodeKind)) {
+      expect(sys, `prompt omits EpisodeKind ${k}`).toContain(k);
+    }
   });
 
   it("compose prompt treats a precomputed count/ranking as a sufficient answer", () => {
