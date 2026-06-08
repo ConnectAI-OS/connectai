@@ -9,7 +9,7 @@ import { AdvancedTokens } from "@/features/connect/AdvancedTokens";
 
 export default function ConnectAssistantPage() {
   return (
-    <main style={{ maxWidth: "48rem", display: "flex", flexDirection: "column", gap: 24 }}>
+    <main className="page" style={{ display: "flex", flexDirection: "column", gap: 24 }}>
       <ConnectHero />
       <ClientSetup />
       <ConnectedAgents />
