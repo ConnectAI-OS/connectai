@@ -52,6 +52,21 @@ describe("connection catalog", () => {
       expect(valid.has(provider), `connectorId ${key} maps to non-provider ${provider}`).toBe(true);
     }
   });
+
+  it("covers EVERY ExternalProvider on the brain-key side too (no provider unreachable via a brain Connection)", () => {
+    const mapped = new Set(Object.values(CONNECTOR_ID_TO_PROVIDER));
+    for (const p of Object.values(ExternalProvider)) {
+      expect(mapped.has(p), `no connectorId maps to provider ${p}`).toBe(true);
+    }
+  });
+
+  it("keys follow the seeded ConnectorType.key convention (lowercase + underscore, never hyphen)", () => {
+    // The seeded ConnectorType.key is lowercase with underscores (google_calendar), NOT the
+    // hyphenated OAuth slug (google-calendar). A hyphen here silently false-gaps real data.
+    for (const key of Object.keys(CONNECTOR_ID_TO_PROVIDER)) {
+      expect(key, `connectorId "${key}" must be lowercase + underscore`).toMatch(/^[a-z0-9_]+$/);
+    }
+  });
 });
 
 describe("loadConnectionContext", () => {

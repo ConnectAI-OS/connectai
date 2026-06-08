@@ -96,7 +96,7 @@ describe("S2 capability gap", () => {
   });
 
   it("the SAME plan with a calendar connected does NOT gap (dispatches normally)", async () => {
-    conn.brain = [{ status: "READY", connectorType: { key: "google-calendar" } }];
+    conn.brain = [{ status: "READY", connectorType: { key: "google_calendar" } }];
     dispatchQueryTool.mockResolvedValue({
       ok: true,
       data: { citations: [{ id: "sq_agg", statement: "count of episodes where kind = CALENDAR_EVENT: 2" }], declined: false },
@@ -122,6 +122,48 @@ describe("S2 capability gap", () => {
     expect(result.data.reason).toBe("capability-gap");
     expect(result.data.answer).toContain("/connections");
     expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+
+  it("does NOT gap when the model flags capability_gap for a kind that IS connected", async () => {
+    // Defensive: the router re-verifies the model's meta-intent against the live available set.
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // EMAIL_THREAD available
+    const result = await routeAndAnswer(
+      CTX,
+      "how many emails",
+      depsReturning({ intent: "capability_gap", neededKind: "EMAIL_THREAD" }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // No capability-gap: the kind is available, so the meta-intent is overridden (it falls through
+    // to an empty plan -> a normal no-grounding decline, never a capability-gap).
+    if (result.data.declined) expect(result.data.reason).not.toBe("capability-gap");
+  });
+
+  it("does NOT gap when the model emits a bogus (non-EpisodeKind) neededKind", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // connected, so the empty-workspace net does not apply
+    const result = await routeAndAnswer(
+      CTX,
+      "do something weird",
+      depsReturning({ intent: "capability_gap", neededKind: "NOT_A_KIND" }),
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    if (result.data.declined) expect(result.data.reason).not.toBe("capability-gap");
+  });
+
+  it("an EMPTY workspace + an ungrounded query gaps with the setup link (covers the semantic_search path)", async () => {
+    // Nothing connected (conn.* reset to [] in beforeEach). A live model may route a calendar/
+    // schedule question to semantic_search (no kind filter), so the up-front kind check cannot fire;
+    // the empty-workspace net catches it deterministically after the tool grounds nothing.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    const plan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "my schedule today" } }] };
+    const result = await routeAndAnswer(CTX, "what's my schedule today", depsReturning(plan));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("/connections");
   });
 });
 

@@ -716,6 +716,19 @@ export async function routeAndAnswer(
   const lastDecline = exec.lastDecline;
   const uniqueCitations = dedupeCitations(allCitations);
   if (uniqueCitations.length === 0) {
+    // S2: nothing is connected at all and the query grounded nothing. The most useful response
+    // to ANY such question is to point the owner at setup with the link, deterministically and
+    // regardless of which tool ran or how the model routed (this catches the semantic_search
+    // path, where there is no kind filter for the up-front capability-gap check to key on).
+    if (connCtx.connected.length === 0) {
+      return ok(
+        decline(
+          "capability-gap",
+          `No sources are connected to this workspace yet, so I cannot answer questions about your data. Connect a source at ${connectionsUrl()} to get started.`,
+          freshness,
+        ),
+      );
+    }
     if (lastDecline) {
       // A tool's OWN typed decline (coverage-limit / no-grounding): derived,
       // no-PII texture, intended to surface verbatim.

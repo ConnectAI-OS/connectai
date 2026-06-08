@@ -39,8 +39,9 @@ vi.mock("../../src/application/services/query/freshness.js", () => ({
 vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   getQueryPrisma: () => ({
     // S2: routeAndAnswer loads the connection context up front. These tests are about
-    // dispatch-error handling, not connections, so both sources read empty.
-    connection: { findMany: async () => [] },
+    // dispatch-error handling on a workspace that HAS a connection (so the empty-workspace
+    // capability-gap short-circuit does not pre-empt the dispatch-error decline paths).
+    connection: { findMany: async () => [{ status: "READY", connectorType: { key: "gmail" } }] },
     providerConnection: { findMany: async () => [] },
   }),
 }));

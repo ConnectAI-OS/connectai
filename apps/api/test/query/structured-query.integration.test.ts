@@ -525,7 +525,7 @@ describe("structured_query: kind spans providers (S1 provider-agnostic routing)"
     wsCal = ws.id;
     const ct = await prisma.connectorType.create({
       data: {
-        key: "google-calendar",
+        key: "google_calendar",
         mechanism: "API",
         capabilities: {},
         tosRisk: "LOW",

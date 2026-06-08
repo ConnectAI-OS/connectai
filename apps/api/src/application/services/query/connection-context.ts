@@ -55,20 +55,26 @@ export const CONNECTOR_CATALOG: Record<ExternalProvider, CatalogEntry> = {
 /**
  * Brain-side ConnectorType.key (connectorId) -> the OAuth-side ExternalProvider. The two connection
  * models key differently (Connection.connectorType.key = "gmail"; ProviderConnection.provider =
- * GMAIL), so we normalize the brain-side key to a provider to read the one catalog. A drift test
- * asserts every value is a real ExternalProvider.
+ * GMAIL), so we normalize the brain-side key to a provider to read the one catalog.
+ *
+ * The KEYS MUST EXACTLY MATCH the seeded ConnectorType.key values (packages/database/prisma/seed.ts),
+ * which are lowercase with UNDERSCORES for multi-word connectors (google_calendar, microsoft_365,
+ * quickbooks_online), NOT hyphens (the hyphenated form is the OAuth slug, a different convention). A
+ * mismatched key resolves to undefined, drops the connection, and would FALSELY trigger a capability
+ * gap on real data. A drift test asserts every value is a real provider, the catalog covers every
+ * provider, and every key follows the lowercase-underscore convention.
  */
 export const CONNECTOR_ID_TO_PROVIDER: Record<string, ExternalProvider> = {
   gmail: ExternalProvider.GMAIL,
-  "google-calendar": ExternalProvider.GOOGLE_CALENDAR,
-  "microsoft-365": ExternalProvider.MICROSOFT_365,
+  google_calendar: ExternalProvider.GOOGLE_CALENDAR,
+  microsoft_365: ExternalProvider.MICROSOFT_365,
   slack: ExternalProvider.SLACK,
   notion: ExternalProvider.NOTION,
   calendly: ExternalProvider.CALENDLY,
   linear: ExternalProvider.LINEAR,
   github: ExternalProvider.GITHUB,
   intercom: ExternalProvider.INTERCOM,
-  "quickbooks-online": ExternalProvider.QUICKBOOKS_ONLINE,
+  quickbooks_online: ExternalProvider.QUICKBOOKS_ONLINE,
   jira: ExternalProvider.JIRA,
   zoom: ExternalProvider.ZOOM,
   stripe: ExternalProvider.STRIPE,
