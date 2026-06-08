@@ -89,7 +89,7 @@ builds the `apps/api` service image (3-stage: deps / builder / runner; runs `pri
 
 ## Pitch
 
-`pitch/` holds the pre-seed VC deck (HTML, open `pitch/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck currently uses the name "Stafr"; the product name is being reconciled to ConnectAI (see the naming note in the founding-strategy PR).
+`pitch/` holds the pre-seed VC deck (HTML, open `pitch/connectai/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck is branded as ConnectAI and uses the D4C Company C mark.
 
 ## Lifting from Stafr
 

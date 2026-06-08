@@ -118,7 +118,7 @@ Specific pricing is deliberately deferred. The principle is alignment with value
 
 Pre-seed, pre-revenue, strategy-first.
 
-- Built: the founding strategy and architecture in the planning docs, the keep-vs-rebuild line (lift the vault and Gmail connector from Stafr, rebuild the loop), the connection model, and the derived-durable lake design.
+- Built: the founding strategy and architecture in the planning docs, the keep-vs-rebuild line (lift the vault and Gmail connector from the predecessor codebase, rebuild the loop), the connection model, and the derived-durable lake design.
 - Not yet: no users, no revenue, no claimed traction.
 - Next: MVP-0, connect Granola, Slack, and Gmail, derive a queryable brain, and prove a small approved action (a Gmail send or a Calendar event). Then MVP-1, the edit-driven learning loop. Then MVP-2, browser-use scale to Drive and SharePoint.
 
