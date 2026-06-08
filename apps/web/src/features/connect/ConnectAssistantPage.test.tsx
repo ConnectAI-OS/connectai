@@ -100,6 +100,33 @@ describe("ConnectAssistantPage", () => {
     expect(screen.getByText("Claude Desktop")).toBeInTheDocument();
   });
 
+  it("marks a revoked agent and hides its Revoke control", async () => {
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET") return { tokens: [] };
+      if (path === "/connected-agents" && opts.method === "GET")
+        return { agents: [{ clientId: "c9", clientName: "Old Client", revokedAt: "2026-01-01T00:00:00Z", lastUsedAt: null, readCount: 0 }] };
+      return {};
+    });
+    renderWithProviders(<ConnectAssistantPage />);
+    const row = (await screen.findByText("Old Client")).closest("li");
+    expect(row).toHaveTextContent(/revoked/i);
+    expect(screen.queryByRole("button", { name: /^revoke$/i })).not.toBeInTheDocument();
+  });
+
+  it("composes a PAT row with a singular read count and a future expiry phrase", async () => {
+    apiRequest.mockImplementation(async (path: string, opts: { method: string }) => {
+      if (path === "/access-tokens" && opts.method === "GET")
+        return { tokens: [{ id: "p7", label: "ci-token", lastUsedAt: null, revokedAt: null, expiresAt: "2999-01-01T00:00:00Z", readCount: 1 }] };
+      if (path === "/connected-agents") return { agents: [] };
+      return {};
+    });
+    renderWithProviders(<ConnectAssistantPage />);
+    await openAdvanced();
+    const row = (await screen.findByText("ci-token")).closest("li");
+    expect(row).toHaveTextContent(/1 read,/);
+    expect(row).toHaveTextContent(/expires/i);
+  });
+
   it("renders OAuth client blocks tokenless; the --header snippet appears only after expanding Advanced", async () => {
     const { container } = renderWithProviders(<ConnectAssistantPage />);
     // Collapsed default: nothing on the page carries a static token.

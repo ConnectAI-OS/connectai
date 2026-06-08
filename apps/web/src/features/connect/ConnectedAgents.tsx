@@ -34,6 +34,9 @@ export function ConnectedAgents() {
       if (id !== latest.current) return;
       setAgents(res.agents);
       setLoadError(null);
+      // A successful refresh is the canonical "state is fresh now" point: clear any
+      // prior revoke-failure notice so it cannot outlive the data it referred to.
+      setActionError(null);
     } catch {
       if (id !== latest.current) return;
       // Soft, fixed notice: never surface the raw "Request failed with status N" string.
