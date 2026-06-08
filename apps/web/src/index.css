@@ -3424,7 +3424,7 @@ button:disabled {
 .query-marketing-page > .query-hero {
   height: calc(100svh - 68px);
   min-height: 620px;
-  padding: clamp(18px, 3vw, 36px) 0 0;
+  padding: clamp(16px, 2.4vw, 28px) 0 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   align-items: center;
@@ -3432,11 +3432,11 @@ button:disabled {
 }
 
 .query-marketing-page > .query-hero .query-marketing-wrap {
-  align-self: start;
+  align-self: center;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: clamp(30px, 5vw, 58px);
+  gap: clamp(28px, 3.7vw, 46px);
 }
 
 .query-hero-copy {
@@ -3447,14 +3447,14 @@ button:disabled {
 }
 
 .query-hero-copy h1 {
-  max-width: 980px;
+  max-width: 1160px;
   margin: 0;
   color: #17201b;
   font-family: var(--font-serif);
-  font-size: clamp(4.3rem, 8.2vw, 8.8rem);
+  font-size: clamp(4rem, 7vw, 7.2rem);
   font-weight: 500;
   letter-spacing: 0;
-  line-height: 0.88;
+  line-height: 0.9;
   text-wrap: balance;
 }
 
@@ -3513,12 +3513,21 @@ button:disabled {
   height: auto;
   min-height: 0;
   padding: 0;
-  gap: 0;
+  gap: 18px;
+}
+
+.query-preview .query-empty-brand {
+  width: min(560px, 100%);
+}
+
+.query-preview .query-empty-brand h2 {
+  max-width: 18ch;
+  font-size: clamp(28px, 3.1vw, 40px);
 }
 
 .query-preview .query-composer {
   width: min(860px, 100%);
-  min-height: 76px;
+  min-height: 68px;
   padding-left: 22px;
   border-radius: 22px;
   box-shadow: none;

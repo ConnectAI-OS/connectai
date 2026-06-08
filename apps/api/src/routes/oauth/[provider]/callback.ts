@@ -392,10 +392,12 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
     base: string,
     returnTo: string,
     status: CallbackStatus,
+    provider?: string,
     reason?: string,
   ): FastifyReply {
     const url = new URL(returnTo, base);
     url.searchParams.set('oauth', status);
+    if (provider) url.searchParams.set('provider', provider);
     if (reason) url.searchParams.set('reason', reason);
     return reply.redirect(url.toString());
   }
@@ -438,7 +440,7 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       const config = getOAuthConfig(provider);
       if (!config || !isOAuthProvider(provider)) {
         clearStateCookie(reply);
-        return redirectWithStatus(reply, redirectBase, '/connections', 'unsupported');
+        return redirectWithStatus(reply, redirectBase, '/connections', 'unsupported', provider);
       }
 
       const code = request.query.code;
@@ -466,6 +468,7 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
           redirectBase,
           safeReturnTo(decoded?.returnTo),
           'state_mismatch',
+          provider,
         );
       }
 
@@ -480,7 +483,14 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
           'oauth.callback token exchange failed',
         );
         clearStateCookie(reply);
-        return redirectWithStatus(reply, redirectBase, returnTo, 'error', grantResult.error.code);
+        return redirectWithStatus(
+          reply,
+          redirectBase,
+          returnTo,
+          'error',
+          provider,
+          grantResult.error.code,
+        );
       }
 
       const grant = grantResult.data;
@@ -533,6 +543,7 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
           redirectBase,
           returnTo,
           'error',
+          provider,
           'credential_upsert_failed',
         );
       }
@@ -553,7 +564,14 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
           'oauth.callback vault write failed',
         );
         clearStateCookie(reply);
-        return redirectWithStatus(reply, redirectBase, returnTo, 'error', 'vault_write_failed');
+        return redirectWithStatus(
+          reply,
+          redirectBase,
+          returnTo,
+          'error',
+          provider,
+          'vault_write_failed',
+        );
       }
 
       // Upsert ProviderConnection(READY) on (workspaceId, provider).
@@ -687,7 +705,7 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest
       // polls until a later stage lands realtime watch.
       clearStateCookie(reply);
-      return redirectWithStatus(reply, redirectBase, returnTo, 'success');
+      return redirectWithStatus(reply, redirectBase, returnTo, 'success', provider);
     },
   });
 }

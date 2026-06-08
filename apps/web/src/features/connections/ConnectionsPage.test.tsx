@@ -3,11 +3,13 @@ import { screen, fireEvent, waitFor } from "@testing-library/react";
 
 const listConnections = vi.fn();
 const connectGranola = vi.fn();
+const connectGitHub = vi.fn();
 const disconnectConnection = vi.fn();
 
 vi.mock("@/services/generated/api-client", () => ({
   listConnections: (...a: unknown[]) => listConnections(...a),
   connectGranola: (...a: unknown[]) => connectGranola(...a),
+  connectGitHub: (...a: unknown[]) => connectGitHub(...a),
   disconnectConnection: (...a: unknown[]) => disconnectConnection(...a),
 }));
 
@@ -18,7 +20,9 @@ describe("ConnectionsPage", () => {
   beforeEach(() => {
     listConnections.mockReset();
     connectGranola.mockReset();
+    connectGitHub.mockReset();
     disconnectConnection.mockReset();
+    window.history.replaceState({}, "", "/connections");
     listConnections.mockResolvedValue({
       connections: [
         {
@@ -61,5 +65,20 @@ describe("ConnectionsPage", () => {
     expect(screen.queryByText("Gmail")).not.toBeInTheDocument();
     expect(screen.getByText("Granola")).toBeInTheDocument();
     expect(screen.getByText("Indexes meeting notes, decisions, and next steps.")).toBeInTheDocument();
+  });
+
+  it("shows the OAuth callback reason when Intercom fails after authorization", async () => {
+    window.history.replaceState(
+      {},
+      "",
+      "/connections?oauth=error&reason=OAUTH_PROFILE_FAILED&provider=intercom",
+    );
+
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByTestId("oauth-outcome")).toHaveTextContent(
+      "Intercom authorization succeeded, but ConnectAI could not read the Intercom workspace profile.",
+    );
+    expect(window.location.search).toBe("");
   });
 });

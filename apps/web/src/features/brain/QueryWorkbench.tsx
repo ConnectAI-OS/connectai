@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import gsap from "gsap";
 
+import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon } from "@/components/icons";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
@@ -123,10 +124,6 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
 
   return (
     <section className="query-answer-card" data-testid={declined ? "answer-declined" : "answer-grounded"}>
-      <div className="query-answer-brand">
-        <Icon name="spark" size={14} stroke={1.8} />
-        ConnectAI
-      </div>
       {declined ? (
         <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
       ) : (
@@ -139,10 +136,7 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
 function PendingAnswerPanel() {
   return (
     <section className="query-answer-pending" data-testid="answer-pending" aria-live="polite">
-      <div className="query-answer-brand">
-        <Icon name="spark" size={14} stroke={1.8} />
-        ConnectAI is searching the brain
-      </div>
+      <div className="query-answer-brand">Searching the brain</div>
       <span className="typing" aria-label="generating response">
         <i />
         <i />
@@ -589,7 +583,7 @@ export default function QueryWorkbench({
                     <span className="query-reveal-word">company</span>{" "}
                     <span className="query-reveal-word query-special-word">anything.</span>
                   </h2>
-                  <p>Ask across connected tools and get a plain-language answer.</p>
+                  <p>Grounded answers show coverage, freshness, and citations.</p>
                 </div>
               ) : (
                 <span aria-hidden="true" />
@@ -615,11 +609,12 @@ export default function QueryWorkbench({
 
           {!hasThreadLayout ? (
             <div className="query-empty-brand" data-testid="query-empty-brand">
-              <div className="query-empty-mark">
-                <Icon name="spark" size={22} stroke={1.8} />
+              <div className="query-logo-lockup" aria-label="ConnectAI">
+                <img src={connectaiMarkPaper} alt="" />
+                <span>
+                  Connect<b>AI</b>
+                </span>
               </div>
-              <strong>ConnectAI</strong>
-              <span>Ask across connected tools, then keep the conversation here.</span>
             </div>
           ) : null}
 
@@ -638,11 +633,6 @@ export default function QueryWorkbench({
               ))}
             </div>
           ) : null}
-
-          <div className="query-compact-brand" aria-hidden={!hasThreadLayout}>
-            <Icon name="spark" size={15} stroke={1.8} />
-            <span>ConnectAI</span>
-          </div>
 
           <form
             className="query-composer"
