@@ -60,7 +60,6 @@ describe('golden set shape (frozen corpus)', () => {
   });
 
   it("includes Calendar-source, GitHub-source, and cross-source rows", () => {
-  it('includes Calendar-source rows and cross-source (Gmail + Calendar) rows', () => {
     expect(comp.calendarRows).toBeGreaterThan(0);
     expect(comp.githubRows).toBeGreaterThan(0);
     expect(comp.crossSourceRows).toBeGreaterThan(0);
@@ -75,7 +74,6 @@ describe('golden set shape (frozen corpus)', () => {
   });
 
   it("asserts against fixture ids only (every membership id is a known fixture id)", () => {
-  it('asserts against fixture ids only (every membership id is a known fixture id)', () => {
     const known = new Set<string>([
       ...Object.values(fx.acme).filter((v) => typeof v === 'string'),
       ...Object.values(fx.globex).filter((v) => typeof v === 'string'),
