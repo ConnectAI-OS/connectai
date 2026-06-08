@@ -727,11 +727,11 @@
   gap: 10px;
   max-width: min(640px, 78%);
   padding: 13px 16px;
-  border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent);
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  color: var(--accent-ink);
-  background: color-mix(in srgb, var(--accent) 22%, transparent);
-  backdrop-filter: blur(12px);
+  color: var(--fg);
+  background: var(--panel);
+  box-shadow: var(--shadow-xs);
   font-size: 14px;
   line-height: 1.45;
   text-align: left;
