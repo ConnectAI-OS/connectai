@@ -87,6 +87,15 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
 ];
 
+const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
+  "GRANOLA",
+  "HUBSPOT",
+  "QUICKBOOKS_ONLINE",
+  "STRIPE",
+  "ZOOM",
+]);
+const DISPLAY_PROVIDERS = PROVIDERS.filter((provider) => !MVP_HIDDEN_PROVIDERS.has(provider.provider));
+
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
 type OauthProviderSlug = (typeof PROVIDERS)[number]["slug"];
 type OauthCallbackNotice = {
@@ -253,9 +262,11 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
 }
 
 function GitHubInstallationConnect({ onConnected }: { onConnected: () => void }) {
+  const [open, setOpen] = useState(false);
   const [installationId, setInstallationId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const validInstallationId = /^\d+$/.test(installationId.trim());
 
   const submit = async () => {
     const id = installationId.trim();
@@ -268,6 +279,7 @@ function GitHubInstallationConnect({ onConnected }: { onConnected: () => void })
     try {
       await connectGitHub({ installationId: id });
       setInstallationId("");
+      setOpen(false);
       onConnected();
     } catch (e) {
       setError(
@@ -281,34 +293,89 @@ function GitHubInstallationConnect({ onConnected }: { onConnected: () => void })
   };
 
   return (
-    <div className="conn-installation">
-      <input
-        type="text"
-        inputMode="numeric"
-        placeholder="12345678"
-        value={installationId}
-        onChange={(e) => setInstallationId(e.target.value)}
-        disabled={submitting}
-        data-testid="github-installation-input"
-        aria-label="GitHub installation id"
-        aria-invalid={Boolean(error)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void submit();
-        }}
-      />
+    <>
       <button
-        className="btn btn-primary"
-        disabled={submitting}
-        data-testid="connect-github"
-        onClick={() => void submit()}
+        className="btn btn-secondary"
+        data-testid="connect-github-open"
+        onClick={() => {
+          setError(null);
+          setOpen(true);
+        }}
         type="button"
       >
-        {submitting ? "..." : "Connect"}
+        Connect
       </button>
-      {error ? (
-        <span className="conn-installation-error">{error}</span>
+
+      {open ? (
+        <div className="conn-modal-backdrop" role="presentation">
+          <div className="conn-modal" role="dialog" aria-modal="true" aria-labelledby="github-connect-title">
+            <div className="conn-modal-head">
+              <div>
+                <div className="eyebrow">GitHub App</div>
+                <h3 id="github-connect-title">Connect GitHub</h3>
+              </div>
+              <button
+                className="btn btn-ghost"
+                disabled={submitting}
+                onClick={() => setOpen(false)}
+                type="button"
+                aria-label="Close GitHub connection dialog"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="conn-modal-body">
+              <ol className="conn-steps">
+                <li>Open GitHub App installations in another tab.</li>
+                <li>Select the ConnectAI app installation you want this workspace to use.</li>
+                <li>Copy the numeric installation value from the browser URL and paste it below.</li>
+              </ol>
+              <a className="conn-external" href="https://github.com/settings/installations" target="_blank" rel="noreferrer">
+                Open GitHub App installations
+              </a>
+
+              <label className="conn-field">
+                <span>Installation value</span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="12345678"
+                  value={installationId}
+                  onChange={(e) => {
+                    setInstallationId(e.target.value);
+                    if (error) setError(null);
+                  }}
+                  disabled={submitting}
+                  data-testid="github-installation-input"
+                  aria-label="GitHub installation id"
+                  aria-invalid={Boolean(error)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && validInstallationId) void submit();
+                  }}
+                />
+              </label>
+              {error ? <span className="conn-installation-error">{error}</span> : null}
+            </div>
+
+            <div className="conn-modal-actions">
+              <button className="btn btn-ghost" disabled={submitting} onClick={() => setOpen(false)} type="button">
+                Cancel
+              </button>
+              <button
+                className="btn btn-primary"
+                disabled={submitting || !validInstallationId}
+                data-testid="connect-github"
+                onClick={() => void submit()}
+                type="button"
+              >
+                {submitting ? "..." : "Connect"}
+              </button>
+            </div>
+          </div>
+        </div>
       ) : null}
-    </div>
+    </>
   );
 }
 
@@ -354,8 +421,8 @@ export default function ConnectionsPage() {
 
   const filteredProviders = useMemo(() => {
     const query = toolSearch.trim().toLowerCase();
-    if (!query) return PROVIDERS;
-    return PROVIDERS.filter((p) => {
+    if (!query) return DISPLAY_PROVIDERS;
+    return DISPLAY_PROVIDERS.filter((p) => {
       return `${p.label} ${p.description} ${p.slug}`.toLowerCase().includes(query);
     });
   }, [toolSearch]);
