@@ -1,7 +1,7 @@
 // compileTools: the no-bypass core.
 //
-// Lifted from Stafr's tools/compile.ts `buildAiSdkToolSet`, reduced to the
-// no-bypass wrapper. Stafr's per-worker skill-catalog / WorkerEdge / pillar /
+// Lifted from predecessor's tools/compile.ts `buildAiSdkToolSet`, reduced to the
+// no-bypass wrapper. predecessor's per-worker skill-catalog / WorkerEdge / pillar /
 // toolScope machinery has no connectai MVP-0 analog (one owner, one workspace,
 // no worker graph) and is dropped. connectai's `compile` = "wrap the registered
 // tool surface (filtered to the run's allowed set) into the model ToolSet".

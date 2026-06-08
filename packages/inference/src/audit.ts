@@ -1,9 +1,9 @@
-// Audit-on-call seam. Stafr hard-wires its `dispatch/audit.ts`
+// Audit-on-call seam. predecessor hard-wires its `dispatch/audit.ts`
 // (insertPendingAuditRow / finalizeAuditRow against prisma.auditLog).
 // connectai has no durable AuditLog chokepoint until F6/F7, and hard-wiring
 // prisma.auditLog here would also collide with a future chokepoint lint
 // rule. So the audit ledger is exposed as INJECTABLE two-phase hooks,
-// default no-op, preserving Stafr's phase-1-PENDING / phase-2-FINALIZED
+// default no-op, preserving predecessor's phase-1-PENDING / phase-2-FINALIZED
 // SHAPE so the later wiring is mechanical: F7 attaches the real ledger
 // without re-opening this package.
 //
@@ -66,7 +66,7 @@ export const defaultOnCallFinalized: OnCallFinalizedHook =
 
 /**
  * Deterministic canonical JSON serialization (sorted keys) so two
- * structurally-identical inputs hash identically. Mirrors Stafr's
+ * structurally-identical inputs hash identically. Mirrors predecessor's
  * `canonicalize` from dispatch/audit.ts.
  */
 export function canonicalize(value: unknown): string {

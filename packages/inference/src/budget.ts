@@ -1,4 +1,4 @@
-// Per-workspace budget gate. connectai adds this on top of Stafr's
+// Per-workspace budget gate. connectai adds this on top of predecessor's
 // chokepoint: before any spend, read the workspace's budget columns and
 // refuse the call (structured BUDGET_EXCEEDED, statusHint 429) when over
 // budget. Called inside dispatchLLMCall BEFORE the audit hook and BEFORE

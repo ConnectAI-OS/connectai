@@ -1,7 +1,7 @@
 // Typed middleware pipeline for tool dispatch.
 //
-// Lifted verbatim from Stafr's dispatch/pipeline.ts composer. The envelope
-// is re-keyed to connectai: Stafr's run/worker keys (runId / runStepId /
+// Lifted verbatim from predecessor's dispatch/pipeline.ts composer. The envelope
+// is re-keyed to connectai: predecessor's run/worker keys (runId / runStepId /
 // workerId) are dropped in favor of `workspaceId` + `proposedActionId`, and
 // `ToolCallExtras` no longer carries credential Buffer fields (no credential
 // ever enters the envelope; the 2 write actions resolve on demand via the
@@ -36,14 +36,14 @@ export interface ToolCallEnvelope {
   readonly runCtx: RunContext;
   /**
    * F1 session-derived workspace this call executes under. The connectai
-   * re-key of Stafr's `runId`. Never model-settable; bound out-of-band by
+   * re-key of predecessor's `runId`. Never model-settable; bound out-of-band by
    * the query layer / loop. `withWorkspaceAuth` asserts it equals
    * `runCtx.workspaceId`.
    */
   readonly workspaceId: string;
   /**
    * The ProposedAction this dispatch belongs to. The connectai re-key of
-   * Stafr's `workerId`. `null` for read-side query tools (which have no
+   * predecessor's `workerId`. `null` for read-side query tools (which have no
    * proposed write); non-null only when an approved write action is being
    * executed (F7/F8 own populating it). See spec R2.
    */

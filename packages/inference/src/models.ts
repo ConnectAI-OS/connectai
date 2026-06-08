@@ -13,7 +13,7 @@
 // the brain has ONE embedding dim. The prod entry is named here (a 1024-dim
 // managed model, validated in M7) so the prod swap is one line.
 //
-// This is a deliberate adaptation of Stafr's @stafr/inference-models
+// This is a deliberate adaptation of predecessor's legacy inference model catalog
 // catalog PATTERN (InferenceModelEntry shape, the `as const satisfies
 // Record<...>` table, lookupModel, tier typing). connectai ships two
 // providers:
@@ -23,7 +23,7 @@
 //     plus a cheap Haiku-class slug for high-volume ingest (INGEST_MODEL),
 //     and an OpenAI embedding slug for the embed path (PROD_EMBED). Model
 //     ids are `provider/model` gateway slugs (e.g. anthropic/claude-...).
-//   - OLLAMA: a LOCAL-DEV alternative (OLLAMA_LOCAL). Mirrors Stafr's
+//   - OLLAMA: a LOCAL-DEV alternative (OLLAMA_LOCAL). Mirrors predecessor's
 //     CHAT_MODEL_PROVIDER=ollama path so a developer can run the whole
 //     brain against a local `ollama serve` instance with no gateway
 //     key. Selected by env (COBRAIN_INFERENCE_PROVIDER=ollama) via
@@ -51,7 +51,7 @@ export interface InferenceModelEntry {
 
 /**
  * Canonical catalog, keyed by catalog key. connectai's own short list, not
- * Stafr's provider matrix.
+ * predecessor's provider matrix.
  */
 export const COBRAIN_MODEL_CATALOG = {
   // Strong default: derive / synthesize / query-answer.
@@ -98,7 +98,7 @@ export const OLLAMA_LOCAL_MODEL: InferenceModelEntry =
 /**
  * Provider-aware default-model resolver for dispatch. Returns the Ollama
  * local entry when COBRAIN_INFERENCE_PROVIDER === "ollama" (the
- * local-dev path, mirroring Stafr's CHAT_MODEL_PROVIDER switch), else the
+ * local-dev path, mirroring predecessor's CHAT_MODEL_PROVIDER switch), else the
  * Anthropic DEFAULT_MODEL (the production path). dispatchLLMCall calls
  * this whenever no explicit `model` override is passed, so flipping the
  * env var routes the default call to the local Ollama instance with no

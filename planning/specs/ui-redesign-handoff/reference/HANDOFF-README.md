@@ -22,4 +22,4 @@ The design medium is **HTML/CSS/JS** — these are prototypes, not production co
 
 - `cobrain-design-system/README.md` — this file
 - `cobrain-design-system/chats/` — conversation transcripts (read these!)
-- `cobrain-design-system/project/` — the `CoBrain Design System` project files (HTML prototypes, assets, components)
+- `cobrain-design-system/project/` — the `ConnectAI Design System` project files (HTML prototypes, assets, components)

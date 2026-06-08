@@ -6,14 +6,14 @@ _Owner: Engineering Team_
 ## Technical Context
 
 **Current System State:**
-A greenfield ConnectAI repo that lifts hardened pieces from the existing Stafr codebase (`crew-workforce`): the credential vault (Infisical, `cred_<id>`, AES-256-GCM dev fallback) and the Gmail connector (OAuth, token refresh, read, send, watch). The typed `dispatchToolCall` tool pipeline pattern is reused as the query bus. The full architecture and per-decision rationale live in `planning/ENGINEERING_ROADMAP.md` and `planning/SELF_IMPROVING_COMPANY_PIVOT.md`; this doc states the MVP-scoped decisions, not the full catalog.
+A greenfield ConnectAI repo that lifts hardened pieces from the existing predecessor codebase (`crew-workforce`): the credential vault (Infisical, `cred_<id>`, AES-256-GCM dev fallback) and the Gmail connector (OAuth, token refresh, read, send, watch). The typed `dispatchToolCall` tool pipeline pattern is reused as the query bus. The full architecture and per-decision rationale live in `planning/ENGINEERING_ROADMAP.md` and `planning/SELF_IMPROVING_COMPANY_PIVOT.md`; this doc states the MVP-scoped decisions, not the full catalog.
 
 **Current Technical Limitations:**
-There is no unified store across sources, no derived brain, no temporal model, and no query layer. The Stafr runtime is a discrete task-runner, not a continuous queryable brain, so the loop engine is rebuilt; the connection/credential primitives are lifted.
+There is no unified store across sources, no derived brain, no temporal model, and no query layer. The predecessor runtime is a discrete task-runner, not a continuous queryable brain, so the loop engine is rebuilt; the connection/credential primitives are lifted.
 
 ## Approach
 
-**Selected Strategy (Approach A):** Build on the Stafr substrate with the brain on a single Postgres + pgvector. Lift the vault + Gmail connector + the typed tool bus, and add a Google Calendar API connector as the second source. Ingest into a lossless episode log, derive a bi-temporal fact store plus a vector index plus an authoritative-version procedural store, refresh on a scheduled re-sync, and serve queries through typed, function-calling retrieval tools (including a `lookup_policy` tool) with the workspace scope baked into the retrieval primitive itself. A small approval-gated action path (Gmail send, Calendar create/update) writes to an action ledger, proving the action surface without building the general actioning loop.
+**Selected Strategy (Approach A):** Build on the predecessor substrate with the brain on a single Postgres + pgvector. Lift the vault + Gmail connector + the typed tool bus, and add a Google Calendar API connector as the second source. Ingest into a lossless episode log, derive a bi-temporal fact store plus a vector index plus an authoritative-version procedural store, refresh on a scheduled re-sync, and serve queries through typed, function-calling retrieval tools (including a `lookup_policy` tool) with the workspace scope baked into the retrieval primitive itself. A small approval-gated action path (Gmail send, Calendar create/update) writes to an action ledger, proving the action surface without building the general actioning loop.
 
 **Why This Approach:** It is the only option that delivers the temporal/reflection capability and owns the cross-workspace guarantee (the highest-severity requirement) while reusing hardened code. A framework-based brain (Zep/Mem0) makes the cross-tenant guarantee harder to own and adds a heavy dependency; a thin RAG-only build cannot do temporal reflection or guarantee no-leak retrieval.
 
@@ -54,7 +54,7 @@ _Lightweight ADRs. The full decision log is `planning/ENGINEERING_ROADMAP.md`; t
 ### ADR-5: Scheduled re-sync, not real-time incremental
 **Context:** Freshness vs build cost (REQ-E2, REQ-S1, REQ-S4).
 **Decision:** Refresh connected sources on a schedule; the brain serves data as of the last completed sync, with freshness exposed. No event-stream plumbing at MVP. Committed cadence defaults: a 15-minute poll and a daily reconcile (both revisable pre-launch).
-**Rationale:** Simplest reliable freshness; matches the cron pattern lifted from Stafr.
+**Rationale:** Simplest reliable freshness; matches the cron pattern lifted from predecessor.
 **Alternatives:** Real-time incremental synthesis. Deferred.
 **Consequences:** Data is as-of-last-sync; UI must surface freshness.
 

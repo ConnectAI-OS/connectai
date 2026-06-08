@@ -1,6 +1,6 @@
 // verifyWorkspaceChain: the ActionLedgerEntry integrity verifier (F7).
 //
-// Ported from the Stafr cron-audit-integrity `checkWorkspaceChain` walker: walk
+// Ported from the predecessor cron-audit-integrity `checkWorkspaceChain` walker: walk
 // one workspace's rows in chain order, recompute each row's integrityHash from
 // the running prevHash + the row's REDACTED material, and compare to the stored
 // integrityHash. Collect every divergent row id; do NOT abort on first

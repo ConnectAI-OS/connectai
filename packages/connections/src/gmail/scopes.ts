@@ -1,4 +1,4 @@
-// Gmail OAuth scope helpers. Lifted verbatim from the Stafr communication/providers/gmail/
+// Gmail OAuth scope helpers. Lifted verbatim from the predecessor communication/providers/gmail/
 // scopes.ts. GMAIL_OMNICHANNEL_SCOPES are the scopes the Gmail connector needs for live thread
 // fetch, mark-read, and reply send; `openid email` keeps mailbox labeling on the OIDC id_token.
 

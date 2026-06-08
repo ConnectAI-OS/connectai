@@ -1,4 +1,4 @@
-/* CoBrain web app — sample data + core components */
+/* ConnectAI web app — sample data + core components */
 const { useState } = React;
 
 /* ---------------- sample data ---------------- */
@@ -124,7 +124,7 @@ function InsightCard({ data, onResolve }) {
         <div className="sent-state">
           <div className="check"><Icon name="check" size={17} /></div>
           <div className="txt">{data.action.includes("schedule") ? "Scheduled" : "Sent"} — recorded in the action ledger.
-            <small>{edited ? "Your edit was captured. CoBrain proposed a brain update." : "Approved as drafted."}</small>
+            <small>{edited ? "Your edit was captured. ConnectAI proposed a brain update." : "Approved as drafted."}</small>
           </div>
         </div>
       </div>

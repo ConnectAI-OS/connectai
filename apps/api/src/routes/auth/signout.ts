@@ -1,4 +1,4 @@
-// POST /auth/signout. Lifted-adapted from crew-workforce Stafr
+// POST /auth/signout. Lifted-adapted from crew-workforce predecessor
 // agent-configuration-service/src/app/api/auth/signout/route.ts. The Next.js NextResponse /
 // redirect GET path is dropped; only the cookie-clear POST is ported. authRequired:false.
 // Clears __session (maxAge 0). Registered directly on Fastify for raw reply cookie access.

@@ -1,8 +1,8 @@
-// GmailConnector: the F5 reshape of the Stafr Gmail communication adapter into the generic
-// Connector contract (connectors-core). Same DI shape as the Stafr adapter ({ repository,
+// GmailConnector: the F5 reshape of the predecessor Gmail communication adapter into the generic
+// Connector contract (connectors-core). Same DI shape as the predecessor adapter ({ repository,
 // searchTransport, threadTransport, send }) so it stays unit-testable without network. The
 // messaging surface (conversations / replies / markRead / ensureWatch / webhooks) is collapsed to
-// the four Connector methods; markRead / ensureWatch / webhook coupling and the Stafr
+// the four Connector methods; markRead / ensureWatch / webhook coupling and the predecessor
 // lead/contact/Instagram couplings are dropped.
 //
 // PRIVACY (database rules section 2, GOVERNED-RAW): read() runs search + thread-fetch, extracts each
@@ -14,7 +14,7 @@
 // the breadcrumb is { provider: 'GMAIL', externalId: threadId }, participantsHash is opaque, and
 // participant labels follow the section-2 carve-out. Raw bodies, subjects, snippets, sender/attendee
 // display names and email addresses, and per-message provider ids never appear in any NON-rawChunks
-// field. Stafr's transient* fields are dropped entirely.
+// field. predecessor's transient* fields are dropped entirely.
 //
 // GOVERNED-RAW NOTE: as of S5 ALL API connectors emit rawChunks (Gmail, Calendar, Slack, Notion,
 // Granola), each windowing the raw it already holds via the shared windowRawText (raw-window.ts), so
@@ -330,7 +330,7 @@ export class GmailConnector implements Connector {
       const rawChunks = windowRawText(rawThreadText);
 
       // The participants hash is built from raw labels the host resolves transiently, then dropped.
-      // The Stafr transientParticipantLabels on the summary are deliberately NOT used as durable
+      // The predecessor transientParticipantLabels on the summary are deliberately NOT used as durable
       // output; they only feed the one-way hash here.
       const rawParticipants = this.deps.resolveParticipants
         ? await this.deps.resolveParticipants({

@@ -1,7 +1,7 @@
 // POST /auth/signup. Provisions application state for a fresh Firebase identity: a Workspace
 // plus an OWNER User. Pattern-matched to session.ts (raw Fastify route on the instance,
 // config.authRequired:false, zod body validation, reusing ERROR_CODE / ERROR_MESSAGE / STATUS).
-// Lifted-adapted from the crew-workforce Stafr provisionWorkspace server action (verify token,
+// Lifted-adapted from the crew-workforce predecessor provisionWorkspace server action (verify token,
 // idempotent check by firebase uid, email-collision guard, atomic create), severed from Next.js.
 //
 // Body { idToken, workspaceName? }. verifyIdToken -> { uid, email, name }. Idempotent: a second

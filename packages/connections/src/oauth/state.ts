@@ -1,4 +1,4 @@
-// HMAC-signed CSRF state token for the Google-OAuth round-trip. Lifted from the Stafr
+// HMAC-signed CSRF state token for the Google-OAuth round-trip. Lifted from the predecessor
 // agent-configuration-service email/oauth/state.ts, with two adaptations:
 //   - The Next `ResponseCookie` type is replaced by @fastify/cookie's CookieSerializeOptions, so
 //     the cookie helper is consumable by the Fastify routes without a Next dependency. The lib
@@ -6,7 +6,7 @@
 //   - Signed with a dedicated OAUTH_STATE_SECRET (NOT INTERNAL_API_SECRET), so the OAuth state
 //     signing key rotates independently of any internal-API auth secret.
 //
-// The state payload carries workspaceId (NOT Stafr's workerId; ConnectAI has no worker entity). The
+// The state payload carries workspaceId (NOT predecessor's workerId; ConnectAI has no worker entity). The
 // connection attaches at the workspace level. The wire format is `<base64url(json)>.<base64url(
 // hmac)>` so the callback splits + verifies in a single string op. The callback MUST treat a null
 // return as "reject this round-trip" rather than re-deriving a workspaceId from anything else.

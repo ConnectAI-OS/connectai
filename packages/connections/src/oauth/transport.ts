@@ -1,8 +1,8 @@
 // Send an outbound message through the Gmail API on behalf of a connected user. Lifted-adapted from
-// the Stafr email/oauth/transport.ts. Adaptations:
+// the predecessor email/oauth/transport.ts. Adaptations:
 //   - Microsoft Graph transport dropped.
-//   - The boundary token `=_stafr_` is renamed `=_cobrain_`.
-//   - `normalizeEmailAddress` is inlined (the Stafr `@/lib/email/address` import is not lifted) as a
+//   - The boundary token `=_predecessor_` is renamed `=_cobrain_`.
+//   - `normalizeEmailAddress` is inlined (the predecessor `@/lib/email/address` import is not lifted) as a
 //     minimal RFC-ish validity check + angle-address extraction.
 //
 // Flow: refresh the access token from the stored refresh_token, build an RFC 822 message +
@@ -22,7 +22,7 @@ import { refreshGoogleAccessToken } from "./refresh.js";
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 // Minimal email normalization: extract an angle-address if present, lowercase + trim, and validate
-// against a conservative regex. Returns null for an invalid address (inlined from Stafr's
+// against a conservative regex. Returns null for an invalid address (inlined from predecessor's
 // normalizeEmailAddress so transport stays dependency-light).
 function normalizeEmailAddress(input: string): string | null {
   const angleMatch = input.match(/<([^>]+)>/);

@@ -1,5 +1,5 @@
 // Refresh a Google OAuth access token via the RFC 6749 refresh_token grant. Lifted-adapted from the
-// Stafr email/oauth/refresh.ts (`refreshGmailAccessToken`, renamed `refreshGoogleAccessToken` and
+// predecessor email/oauth/refresh.ts (`refreshGmailAccessToken`, renamed `refreshGoogleAccessToken` and
 // parameterized by provider). Google rotates refresh tokens effectively never (only on re-consent),
 // so callers re-use the stored refresh token for the credential's lifetime; the function surfaces a
 // fresh access token + expiry only. The Microsoft rotation path is dropped.

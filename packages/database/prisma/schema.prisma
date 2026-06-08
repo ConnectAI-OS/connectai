@@ -162,7 +162,7 @@ enum ChatMessageRole {
 // External OAuth provider the OAuth-side identity binds to (F4). A single Google OAuth client
 // covers both GMAIL and GOOGLE_CALENDAR (one consent, two scopes); the enum is per-provider so
 // the ProviderConnection unique key (workspaceId, provider) stays granular. Outlook / Meta /
-// LinkedIn / Twilio / Threads from the Stafr set are intentionally dropped: ConnectAI ships Gmail
+// LinkedIn / Twilio / Threads from the predecessor set are intentionally dropped: ConnectAI ships Gmail
 // first and adds providers as additive, non-breaking enum extensions.
 enum ExternalProvider {
   GMAIL
@@ -230,7 +230,7 @@ enum ProviderAccountKind {
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
 // metadata only; the plaintext payload lives in the vault under `cred_<id>`. Trimmed from the
-// Stafr set to the providers ConnectAI ships connectors for; extending it later is an additive,
+// predecessor set to the providers ConnectAI ships connectors for; extending it later is an additive,
 // non-breaking enum change.
 enum CredentialType {
   GOOGLE
@@ -342,7 +342,7 @@ model User {
 // 4.2b Credential: workspace-scoped credential METADATA (database privacy rule section 5;
 // ERD section 4.5). No plaintext column: the secret payload lives only in the vault under
 // `cred_<id>`. The DB row holds id, workspaceId, type, label, and timestamps. Lifted from the
-// Stafr `agent-configuration-service` vault, trimmed to metadata only.
+// predecessor `agent-configuration-service` vault, trimmed to metadata only.
 // ---------------------------------------------------------------------------
 
 model Credential {
@@ -463,7 +463,7 @@ model ConnectionSession {
 
 // ---------------------------------------------------------------------------
 // F4 ProviderConnection: the OAuth-side identity (which external provider the workspace connected,
-// the credential reference, and connection status). Lifted-adapted from the Stafr
+// the credential reference, and connection status). Lifted-adapted from the predecessor
 // ProviderConnection (schema ~2188), trimmed to the Gmail-first surface.
 //
 // RECONCILIATION (spec section 1): the brain-side Connection / ConnectionSession pair (the
@@ -475,7 +475,7 @@ model ConnectionSession {
 // Connection.config. This is the simplest additive shape that keeps both pairs independent for F4.
 //
 // Reuses the existing ConnectionStatus enum (NOT_CONNECTED / PENDING / READY / ACTION_REQUIRED),
-// which already matches the target. Stafr's ContentIntegrationStatus.BANNED is dropped.
+// which already matches the target. predecessor's ContentIntegrationStatus.BANNED is dropped.
 // ---------------------------------------------------------------------------
 
 model ProviderConnection {
@@ -506,8 +506,8 @@ model ProviderConnection {
 // ---------------------------------------------------------------------------
 // F4 ProviderAccount: the concrete account under a ProviderConnection (e.g. a Gmail mailbox). The
 // lookup key is the proper (connectionId, kind, externalAccountId) tuple, NOT a display label
-// (Stafr's documented label-as-key fragility is dropped: externalAccountId is the stable mailbox
-// address, displayName is a separate human-facing column). Lifted-adapted from Stafr
+// (predecessor's documented label-as-key fragility is dropped: externalAccountId is the stable mailbox
+// address, displayName is a separate human-facing column). Lifted-adapted from predecessor
 // ProviderAccount (schema ~2208), trimmed of the multi-channel sprawl.
 //
 // PRIVACY NOTE (database rules section 2): externalAccountId holds the mailbox address, which is
@@ -1058,7 +1058,7 @@ model EntityEdge {
 
 // ---------------------------------------------------------------------------
 // Billing (single platform plan: $200/mo, 14-day trial). Lifted and flattened
-// from the Stafr per-seat model (per-seat quantity sync, topups, and Connect
+// from the predecessor per-seat model (per-seat quantity sync, topups, and Connect
 // are deliberately dropped: one fixed price, quantity 1, one subscription per
 // workspace).
 //

@@ -1,11 +1,11 @@
 // dispatchLLMCall: connectai's inference chokepoint. The ONE legal entry
-// point for every model call in connectai. Lifted and adapted from Stafr's
+// point for every model call in connectai. Lifted and adapted from predecessor's
 // agent-runtime-service/apps/api/src/dispatch/llm.ts.
 //
 // ---------------------------------------------------------------------------
 // PROVIDER CHOICE + RATIONALE (F3 decision, revised to the gateway):
 //   connectai routes through the Vercel AI Gateway (@ai-sdk/gateway + the `ai`
-//   generateText helper), the same path Stafr's agent-runtime uses. ONE
+//   generateText helper), the same path predecessor's agent-runtime uses. ONE
 //   credential (AI_GATEWAY_API_KEY) covers every model across providers
 //   (anthropic/* for text, openai/* for embeddings). The provider is built
 //   once in gateway.ts (the sole @ai-sdk/gateway importer); this file imports
@@ -13,7 +13,7 @@
 //   detects the gateway's 402 (and 429/529 overloads) via statusCode.
 //
 // STREAMING (Option A vs Option B): this file ships Option A
-//   (request/response) via generateText, NOT streamText. Stafr's streamText /
+//   (request/response) via generateText, NOT streamText. predecessor's streamText /
 //   stepCountIs(50) / heartbeat / tool-loop machinery is STRIPPED: connectai's
 //   MVP-0 brain calls are single request/response. The timeout + circuit +
 //   budget + audit + retry envelope is kept around a single generateText call.
@@ -487,7 +487,7 @@ export function __resetMockSeedCacheForTests(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Overload-circuit mapping. Re-pointed from Stafr's gateway-402 helper to
+// Overload-circuit mapping. Re-pointed from predecessor's gateway-402 helper to
 // the Anthropic SDK's overload/credit error class (see circuit.ts). The
 // detector unwraps RetryError-style `.errors[]` and single-level `.cause`
 // chains. Called from every catch site (defense in depth).

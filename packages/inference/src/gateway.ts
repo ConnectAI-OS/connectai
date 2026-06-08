@@ -5,7 +5,7 @@
 //   - embed.ts (embeddings)  -> gatewayProvider.textEmbeddingModel(slug) + embedMany
 //
 // PROVIDER CHOICE (F3 decision, revised): connectai routes through the Vercel
-// AI Gateway (the same path Stafr's agent-runtime uses), NOT direct provider
+// AI Gateway (the same path predecessor's agent-runtime uses), NOT direct provider
 // SDKs. Rationale: ONE credential (AI_GATEWAY_API_KEY) covers every model the
 // brain needs across providers (Anthropic for text, OpenAI for embeddings),
 // model swaps are a slug change with no new dependency, and the funds circuit
@@ -22,7 +22,7 @@ import { createGatewayProvider, GatewayError } from "@ai-sdk/gateway";
 // Pin the v4 endpoint. The @ai-sdk/gateway v3.x package default base URL is
 // `/v3/ai`, but the gateway has rolled forward to `/v4/ai` as the canonical
 // endpoint; createGatewayProvider lets us pin it while staying on stable v3 of
-// the package (mirrors Stafr's dispatch/llm.ts). Override via
+// the package (mirrors predecessor's dispatch/llm.ts). Override via
 // AI_GATEWAY_BASE_URL. The provider resolves AI_GATEWAY_API_KEY from the
 // environment internally, so no key is passed here.
 export const gatewayProvider = createGatewayProvider({

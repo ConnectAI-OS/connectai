@@ -1,4 +1,4 @@
-// Unit: the dev AES-256-GCM local-file fallback (no Infisical, no DB). Replaces the dropped Stafr
+// Unit: the dev AES-256-GCM local-file fallback (no Infisical, no DB). Replaces the dropped predecessor
 // encrypt.test.ts coverage so the local-store crypto path stays tested. Drives writeSecret /
 // readSecret / deleteSecret with Infisical env unset and ENCRYPTION_SECRET set, so the local
 // AES-256-GCM file store (LOCAL_SECRET_STORE_PATH) is the backend. Asserts round-trip, IV

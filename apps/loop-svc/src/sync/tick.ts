@@ -1,4 +1,4 @@
-// Sync tick (M3). Lifted-adapted from the Stafr cron-tick runCronTick: the advisory-lock-guarded
+// Sync tick (M3). Lifted-adapted from the predecessor cron-tick runCronTick: the advisory-lock-guarded
 // due-connection scan. Re-keyed: the lock string is 'sync-tick' and the scan selects CONNECTIONS due
 // for re-sync (not workers).
 //

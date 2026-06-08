@@ -69,7 +69,7 @@ M1 synthesis pipeline ────┼─> M3 ingestion orchestration + schedulin
 - **Binding privacy rule:** `.claude/rules/database.md`.
 - **The built substrate (read to extend, not re-create):** `packages/{database,inference,vault,connections,connectors-core,tool-bus,result}`, `apps/api/src/{middleware/auth,application,routes,controllers,transport}`.
 - **The gmail-live spike (the proven reference):** branch `stage/gmail-live` - `scripts/dev/*.ts`, `apps/api/src/application/services/ingest/gmail-synthesize.ts`, `.../services/query/answer-question-tool.ts`, `.../approval/real-or-stub-act-port.ts`.
-- **Stafr reference (read-only, for patterns only):** `crew-workforce/agent-runtime-service/apps/api/src/{dispatch,dispatcher,cron}/` (pg-boss-shaped scheduling/claim patterns for M3), `crew-workforce/.../gmail/{search,thread}.ts` (incremental historyId for M3).
+- **predecessor reference (read-only, for patterns only):** `crew-workforce/agent-runtime-service/apps/api/src/{dispatch,dispatcher,cron}/` (pg-boss-shaped scheduling/claim patterns for M3), `crew-workforce/.../gmail/{search,thread}.ts` (incremental historyId for M3).
 
 ## Section plans in this directory
 - `PLAN.md` - the full MVP-0 build manifest (done-vs-remaining, the milestone breakdown, cross-cutting decisions, risks).

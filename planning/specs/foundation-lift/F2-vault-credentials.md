@@ -1,7 +1,7 @@
 # F2: Vault + Credential Model
 
 > Stage F2 of the cobrain-os foundation-lift. Lifts the hardened credential vault from the
-> crew-workforce (Stafr) `agent-configuration-service` wholesale (pivot verdict: LIFT WHOLESALE)
+> crew-workforce (predecessor) `agent-configuration-service` wholesale (pivot verdict: LIFT WHOLESALE)
 > into a standalone `@connectai/vault` package, and adds the `Credential` model + `CredentialType`
 > enum to `@connectai/database`. No em dashes in prose (CLAUDE.md).
 
@@ -35,17 +35,17 @@ in the database privacy rule (the vault and the derived zone).
 
 ## Source files to lift
 
-All sources are READ-ONLY reference (`crew-workforce` Stafr codebase). NEVER modify them.
+All sources are READ-ONLY reference (`crew-workforce` predecessor codebase). NEVER modify them.
 
 | source | what | verdict |
 |--------|------|---------|
 | `crew-workforce/agent-configuration-service/src/lib/vault/vault.ts` | The public vault API: `saveCredential` (upsert metadata row, then write plaintext to `cred_<id>`, with create-only compensation on write failure), `getCredential`, `deleteCredential` (DB row first, then vault), `listCredentials`. `CredentialNotFoundError`, `CredentialPayloadSchema` (zod `z.record`). | **LIFT** verbatim except imports (re-point `@/db/client` → `@connectai/database`, `@/generated/prisma/enums` → `@connectai/database`). |
-| `crew-workforce/agent-configuration-service/src/lib/vault/infisical-client.ts` | The secrets backend: `writeSecret` / `readSecret` / `deleteSecret`. Production path = Infisical SDK (lazy-imported `@infisical/sdk`, universal-auth, create-then-update-on-409 via `isConflictError`). Dev path = inline AES-256-GCM (`localEncrypt`/`localDecrypt`, key from `ENCRYPTION_SECRET`, blob = `base64(IV[12] | tag[16] | ciphertext)`) persisted to a JSON file (`LOCAL_SECRET_STORE_PATH`, default `/tmp/...`, mode 0o600, 1000-entry cap). Hard-fails if `NODE_ENV=production` and Infisical unconfigured. | **LIFT** verbatim except: (1) re-default `LOCAL_STORE_PATH` to a connectai name; (2) delete the stale top-of-file TODO referencing Stafr config/provisioning duplication. No `@/` imports in this file. |
+| `crew-workforce/agent-configuration-service/src/lib/vault/infisical-client.ts` | The secrets backend: `writeSecret` / `readSecret` / `deleteSecret`. Production path = Infisical SDK (lazy-imported `@infisical/sdk`, universal-auth, create-then-update-on-409 via `isConflictError`). Dev path = inline AES-256-GCM (`localEncrypt`/`localDecrypt`, key from `ENCRYPTION_SECRET`, blob = `base64(IV[12] | tag[16] | ciphertext)`) persisted to a JSON file (`LOCAL_SECRET_STORE_PATH`, default `/tmp/...`, mode 0o600, 1000-entry cap). Hard-fails if `NODE_ENV=production` and Infisical unconfigured. | **LIFT** verbatim except: (1) re-default `LOCAL_STORE_PATH` to a connectai name; (2) delete the stale top-of-file TODO referencing predecessor config/provisioning duplication. No `@/` imports in this file. |
 | `crew-workforce/agent-configuration-service/src/lib/vault/index.ts` | Barrel: re-exports the vault API + `writeSecret/readSecret/deleteSecret`. | **LIFT** verbatim. |
 | `crew-workforce/agent-configuration-service/src/lib/vault/encrypt.ts` | Standalone AES-256-GCM (`encryptCredential`/`decryptCredential` + `encryptString`/`decryptString` aliases), `iv:tag:enc` **hex-joined** format. | **DROP.** Confirmed UNUSED: neither `vault.ts` nor `infisical-client.ts` imports it. `infisical-client.ts` carries its own inline `localEncrypt`/`localDecrypt` with a *different* wire format (base64-concatenated, not hex-joined). The "Aliases used by vault.ts" comment is stale - vault.ts imports `writeSecret/readSecret/deleteSecret` from `./infisical-client`, not from `./encrypt`. Lifting it would ship dead code and a second, divergent crypto path. |
 | `crew-workforce/agent-configuration-service/src/lib/vault/__tests__/vault.test.ts` | Vault round-trip test. | **LIFT + adapt** (re-point imports; see Adaptation). |
 | `crew-workforce/agent-configuration-service/src/__tests__/lib/vault/encrypt.test.ts` | Tests for `encrypt.ts`. | **DROP** with `encrypt.ts` (the symbol under test is being removed). |
-| `crew-workforce/packages/database/prisma/schema.prisma` lines 220-248 (`enum CredentialType`), 2747-2770 (`model Credential`) | The credential metadata model + provider-type enum. | **LIFT the model + enum, TRIM the enum** to providers connectai ships and strip Stafr-only back-relations (see below). |
+| `crew-workforce/packages/database/prisma/schema.prisma` lines 220-248 (`enum CredentialType`), 2747-2770 (`model Credential`) | The credential metadata model + provider-type enum. | **LIFT the model + enum, TRIM the enum** to providers connectai ships and strip predecessor-only back-relations (see below). |
 
 ## Target files in connectai
 
@@ -71,7 +71,7 @@ Package `@connectai/vault` lives at `packages/vault/`. Worktree root:
 1. **Schema (database package).** In `packages/database/prisma/schema.prisma`:
    - Add the trimmed `enum CredentialType` (see Adaptation for the exact member list).
    - Add `model Credential` scoped to `Workspace`, `@@unique([workspaceId, label])`,
-     `@@index([workspaceId, type, createdAt])`. Strip every Stafr-only back-relation
+     `@@index([workspaceId, type, createdAt])`. Strip every predecessor-only back-relation
      (`stepCredentials`, `workerCredentials`, `workerChannels`, `contentIntegrations`,
      `contentAccounts`, `providerConnection`, `providerAccounts`, `workersUsingForEmail`,
      `outreachMessageAttempts`, `emailSendAudits`) - none of those models exist in connectai. The
@@ -87,7 +87,7 @@ Package `@connectai/vault` lives at `packages/vault/`. Worktree root:
 4. **Copy + re-point `src/vault.ts`.** Imports become:
    `import { prisma } from '@connectai/database'` and
    `import type { CredentialType } from '@connectai/database'`. Everything else verbatim.
-5. **Copy `src/infisical-client.ts`.** Delete the 4-line Stafr TODO header. Re-default the local
+5. **Copy `src/infisical-client.ts`.** Delete the 4-line predecessor TODO header. Re-default the local
    store path constant to a connectai-namespaced file (e.g.
    `process.env.LOCAL_SECRET_STORE_PATH ?? '/tmp/cobrain-local-secrets.json'`). Body otherwise
    verbatim, including the `NODE_ENV==='production'` hard-fail guards in all three functions.
@@ -101,24 +101,24 @@ Package `@connectai/vault` lives at `packages/vault/`. Worktree root:
 
 ## Adaptation / coupling to sever
 
-- **Re-point Prisma imports.** Stafr `@/db/client` → `@connectai/database` (singleton `prisma`).
-  Stafr `@/generated/prisma/enums` → `@connectai/database` (enums are re-exported from the package
+- **Re-point Prisma imports.** predecessor `@/db/client` → `@connectai/database` (singleton `prisma`).
+  predecessor `@/generated/prisma/enums` → `@connectai/database` (enums are re-exported from the package
   root via `export * from './generated/prisma/index.js'`; there is no `@/generated/prisma` alias in
   connectai). Use `import type { CredentialType }` (it is a type-only use).
 - **Drop `encrypt.ts` + its test.** Dead code with a divergent crypto wire format. Do not lift.
-- **Trim `CredentialType`.** Stafr ships 24 members. ConnectAI ships only the providers it actually
+- **Trim `CredentialType`.** predecessor ships 24 members. ConnectAI ships only the providers it actually
   has connectors for. **Minimum required:** `GOOGLE`, `GMAIL_OAUTH`, `API_KEY`,
   `USERNAME_PASSWORD`. Recommended also-keep for near-term connectors / browser sessions:
-  `SESSION_TOKEN`, `CUSTOM`. **Full Stafr list (for reference, do NOT ship wholesale):** `GOOGLE,
+  `SESSION_TOKEN`, `CUSTOM`. **Full predecessor list (for reference, do NOT ship wholesale):** `GOOGLE,
   GITHUB, SLACK, NOTION, AIRTABLE, HUBSPOT, SALESFORCE, ANTHROPIC_API_KEY, OPENAI_API_KEY,
   NVIDIA_API_KEY, GEMINI_API_KEY, API_KEY, USERNAME_PASSWORD, SSH_KEY, SESSION_TOKEN, CUSTOM,
   DISCORD, TEAMS, WEBHOOK, EMAIL, TELEGRAM, GMAIL_OAUTH, OUTLOOK_OAUTH`. Keep the `GMAIL_OAUTH`
   doc-comment (it documents the Infisical payload shape `{ provider, refreshToken, emailAddress,
   scopes }`). Adding members later is a non-breaking enum extension, so trim aggressively now.
-- **Strip Stafr-only relations from `model Credential`** (listed in Implementation step 1). The
+- **Strip predecessor-only relations from `model Credential`** (listed in Implementation step 1). The
   connectai row is metadata-only.
 - **Local store path.** Re-default to `/tmp/cobrain-local-secrets.json` so dev secret files don't
-  collide with a Stafr checkout on the same machine.
+  collide with a predecessor checkout on the same machine.
 - **Production hard-fail (keep as-is).** All three `infisical-client` functions already throw when
   `NODE_ENV==='production'` and Infisical is unconfigured. Preserve verbatim - this is the guard
   that prevents prod silently falling back to a `/tmp` plaintext-equivalent.
@@ -161,13 +161,13 @@ Package `@connectai/vault` lives at `packages/vault/`. Worktree root:
   fallback only fires on 409/duplicate, re-throws on auth/network errors; `CredentialPayloadSchema`
   parse on read.
 - **TS.** `import type` for `CredentialType`; ESM `.js`-extension import discipline matches
-  `@connectai/database`'s `moduleResolution: bundler` setup; no `@/` aliases leaked from Stafr; strict
+  `@connectai/database`'s `moduleResolution: bundler` setup; no `@/` aliases leaked from predecessor; strict
   mode clean.
 
 ## Risks / open questions
 
 - **Infisical SDK surface drift.** The lifted `InfisicalSdkClient` type and `@infisical/sdk`
-  universal-auth shape were pinned against the Stafr version. Confirm the version connectai installs
+  universal-auth shape were pinned against the predecessor version. Confirm the version connectai installs
   exposes `createSecret/updateSecret/getSecret/deleteSecret` with the same option names; if the SDK
   moved, the inline structural type at the top of `infisical-client.ts` will need a matching bump.
 - **dev:stack Infisical project bootstrap.** The Infisical round-trip acceptance criterion requires a
@@ -175,7 +175,7 @@ Package `@connectai/vault` lives at `packages/vault/`. Worktree root:
   back-fills `.env.local`, but a clean machine may need one `dev:stack` run first. The AES fallback
   path needs none of this and is the default test path.
 - **Enum trim reversibility.** Trimming `CredentialType` is safe to extend later (additive enum
-  change), but make sure no other foundation-lift stage assumes a Stafr-only member (e.g.
+  change), but make sure no other foundation-lift stage assumes a predecessor-only member (e.g.
   `OUTLOOK_OAUTH`, `SLACK`) before the connector exists.
 - **Local store concurrency.** The local file store is last-write-wins with no locking (dev-only,
   acceptable). Note it; do not harden.
@@ -209,7 +209,7 @@ Package `@connectai/vault` lives at `packages/vault/`. Worktree root:
 
 **Re-point imports in `vault.ts`:** `@/db/client` → `@connectai/database` (named `prisma`);
 `@/generated/prisma/enums` → `@connectai/database` (`import type { CredentialType }`).
-**In `infisical-client.ts`:** delete the 4-line Stafr TODO header; re-default local store path to
+**In `infisical-client.ts`:** delete the 4-line predecessor TODO header; re-default local store path to
 `/tmp/cobrain-local-secrets.json`. Keep all `NODE_ENV==='production'` hard-fails verbatim.
 **Enum members to ship (minimum):** `GOOGLE, GMAIL_OAUTH, API_KEY, USERNAME_PASSWORD`
 (recommend also `SESSION_TOKEN, CUSTOM`). Keep the `GMAIL_OAUTH` payload-shape doc-comment.

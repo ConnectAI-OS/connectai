@@ -51,7 +51,7 @@ Two layers are load-bearing and recur in every mature system: a **lossless episo
 ### ED-2: Per-source raw tables plus a canonical Episode row
 **Options.** (A) one `Episode` table with a source-specific JSON payload; (B) per-source raw tables (GmailMessage, SlackMessage, ...) plus a unified `Episode` row that points at them; (C) graph-native from day one.
 **Recommendation: B.** A normalized `Episode` row (`id`, `source`, `source_ref`, `conversation_id`, `participants[]`, `event_at`, `ingested_at`, `permalink`, `content_hash`) that references the source-specific raw table.
-**Why.** Keeps the canonical log queryable while preserving per-source fidelity, and it matches the existing Stafr adapter convention (per-system tables, additive migration per source, no shared mega-table). Every downstream chunk, fact, and entity carries an `episode_id` for citation and reversibility.
+**Why.** Keeps the canonical log queryable while preserving per-source fidelity, and it matches the existing predecessor adapter convention (per-system tables, additive migration per source, no shared mega-table). Every downstream chunk, fact, and entity carries an `episode_id` for citation and reversibility.
 **Revisit.** If the source count explodes and per-source tables become a maintenance drag, collapse low-value sources into option A's JSON payload.
 
 ### ED-3: Canonical metadata
@@ -146,7 +146,7 @@ This is the load-bearing subsystem: an agent has a reasoning intent and the syst
 
 ### ED-18: Typed function-calling retrieval tools, never free-form text-to-SQL
 **Decision.** The query layer is a small library of **named, typed, validated retrieval tools**, each wrapping a hand-written, tested query with the `workspaceId` scope baked in. Examples: `semantic_search(text, filters)`, `get_entity(entity_id)`, `get_entity_history(entity_id)`, `query_facts(filters)`, `lookup_policy(topic)`, `whats_changed(since, entity_type)`, `as_of(date, query)`, `find_stale(staleKind)` (`staleKind` ∈ `COLD_LEAD` | `OVERDUE` | `UNANSWERED`). The agent's only job is intent to (tool + args). **No free-form text-to-SQL or text-to-Cypher at MVP.**
-**Why (this is a security decision, not just quality).** LLM-generated SQL fails on faulty joins, aggregation mistakes, syntax errors, and **missing filters**. In a multi-tenant brain a missing filter is a cross-workspace data leak, not merely a wrong answer. Typed tools eliminate that class entirely: the query is fixed and tested, the workspace scope is enforced inside the tool, and intent-to-tool-and-args is exactly what function-calling models are trained for. This drops straight onto Stafr's existing `dispatchToolCall` pipeline; ConnectAI retrieval tools are just more typed tools on that bus.
+**Why (this is a security decision, not just quality).** LLM-generated SQL fails on faulty joins, aggregation mistakes, syntax errors, and **missing filters**. In a multi-tenant brain a missing filter is a cross-workspace data leak, not merely a wrong answer. Typed tools eliminate that class entirely: the query is fixed and tested, the workspace scope is enforced inside the tool, and intent-to-tool-and-args is exactly what function-calling models are trained for. This drops straight onto predecessor's existing `dispatchToolCall` pipeline; ConnectAI retrieval tools are just more typed tools on that bus.
 **Revisit.** Introduce scoped, read-only text-to-SQL (with generate-then-validate and abstention, over views not base tables) only when a genuine long tail of unanticipated structured questions appears that typed tools cannot cover (see §9).
 
 ### ED-19: Routing by LLM-as-router plus complexity routing
@@ -176,7 +176,7 @@ This is the load-bearing subsystem: an agent has a reasoning intent and the syst
 ## 8. Freshness and incremental updates
 
 ### ED-22: Batch/scheduled incremental synthesis, not real-time
-**Decision.** Run synthesis as a scheduled incremental job on the existing Stafr cron/run-executor. Per new episode: append (lossless, instant) -> chunk + embed -> extract entities/facts -> resolve against existing entities -> invalidate superseded facts. Recompute only touched entities/facts. Recompute cluster/community summaries nightly or weekly. Never re-index the corpus.
+**Decision.** Run synthesis as a scheduled incremental job on the existing predecessor cron/run-executor. Per new episode: append (lossless, instant) -> chunk + embed -> extract entities/facts -> resolve against existing entities -> invalidate superseded facts. Recompute only touched entities/facts. Recompute cluster/community summaries nightly or weekly. Never re-index the corpus.
 **Why.** The cost driver is per-episode LLM extraction; batching makes it manageable. Incremental update throughput scales linearly with arrival rate, and full re-indexing (the GraphRAG failure mode) is avoided. This reuses the existing scheduled-run architecture rather than fighting it.
 **Revisit.** Move specific high-value signals (a new inbound email that needs a same-minute proposal) to event-triggered synthesis if the batch cadence is too slow for the product moment, but keep bulk synthesis batched.
 

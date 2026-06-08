@@ -40,7 +40,7 @@ export default tseslint.config(
   // runners). Every other model call must go through dispatchLLMCall / embed,
   // so a future change cannot bypass the budget gate, the audit hook, the
   // retry/timeout envelope, or the funds circuit by direct-importing the SDK.
-  // CI failure, not a code-review finding (Stafr's posture). The three legal
+  // CI failure, not a code-review finding (predecessor's posture). The three legal
   // importers are in `ignores`.
   {
     files: ['**/*.ts'],

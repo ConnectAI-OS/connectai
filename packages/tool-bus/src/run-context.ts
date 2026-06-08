@@ -1,4 +1,4 @@
-// RunContext + tenancy primitives for the tool bus (lifted from Stafr's
+// RunContext + tenancy primitives for the tool bus (lifted from predecessor's
 // dispatch/run-context.ts, re-pointed to connectai).
 //
 // Every dispatch carries an immutable RunContext: the F1 session-derived
@@ -6,7 +6,7 @@
 // context is recursively deep-frozen before the envelope is built so a
 // middleware cannot mutate a downstream stage's view of the caller.
 //
-// connectai has no Stafr `Pillar` / `ModuleKind` / per-worker scoping. The
+// connectai has no predecessor `Pillar` / `ModuleKind` / per-worker scoping. The
 // permission surface here is a flat, capability-style access map keyed by a
 // string capability name (for example "brain.read", "action.write"); a tool
 // declares the capability + minimum level it needs in its `requirements`.
@@ -84,7 +84,7 @@ export function freezeRunContext(ctx: MutableRunContext): RunContext {
 }
 
 /**
- * Mandatory cross-workspace boundary assertion (lifted from Stafr rev6 /
+ * Mandatory cross-workspace boundary assertion (lifted from predecessor rev6 /
  * Q31). The runtime never structurally assumes ctx.workspaceId equals an
  * envelope's workspaceId: every dispatch validates equivalence here, and a
  * mismatch throws synchronously before any tenant state is touched.

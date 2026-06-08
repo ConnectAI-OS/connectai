@@ -1,4 +1,4 @@
-/* CoBrain web app — screens */
+/* ConnectAI web app — screens */
 const { useState: useS, useRef } = React;
 
 /* ---------------- Take-action feed ---------------- */
@@ -9,7 +9,7 @@ function FeedScreen({ insights, onResolve }) {
       <div className="empty">
         <img className="mark" src="../../assets/cobrain-mark.svg" alt="" />
         <h3>All clear.</h3>
-        <p>CoBrain is watching your tools and will surface anything that needs you.</p>
+        <p>ConnectAI is watching your tools and will surface anything that needs you.</p>
       </div>
     );
   }
@@ -111,17 +111,17 @@ function KnowledgeBank() {
     { key: "voice", title: "Voice", desc: "How you write", icon: "spark", color: "var(--accent)", wash: "var(--accent-wash)", items: BRAIN.voice },
     { key: "policies", title: "Policies", desc: "The rules your business runs by", icon: "shield", color: "var(--slate)", wash: "var(--slate-wash)", items: BRAIN.policies },
     { key: "entities", title: "Entities", desc: "People, customers, accounts", icon: "user", color: "var(--clay)", wash: "var(--clay-wash)", items: BRAIN.entities },
-    { key: "playbooks", title: "Playbooks", desc: "Repeatable plays CoBrain learned", icon: "brain", color: "#a8780f", wash: "var(--gold-wash)", items: BRAIN.playbooks },
+    { key: "playbooks", title: "Playbooks", desc: "Repeatable plays ConnectAI learned", icon: "brain", color: "#a8780f", wash: "var(--gold-wash)", items: BRAIN.playbooks },
   ];
   return (
     <div>
       <div style={{ marginBottom: 18 }}>
-        <p className="muted" style={{ margin: 0, fontSize: 14 }}>Everything CoBrain has learned about your business — owner-approved, versioned, and one-tap revertible. Not a black box.</p>
+        <p className="muted" style={{ margin: 0, fontSize: 14 }}>Everything ConnectAI has learned about your business — owner-approved, versioned, and one-tap revertible. Not a black box.</p>
       </div>
 
       <div className="pending">
         <Icon name="spark" size={18} style={{ color: "#a8780f", flex: "none" }} />
-        <div className="txt"><b>Pending:</b> from your edit 2 days ago, CoBrain wants to learn — "keeps apologies to one clause." Approve to add it to your voice.</div>
+        <div className="txt"><b>Pending:</b> from your edit 2 days ago, ConnectAI wants to learn — "keeps apologies to one clause." Approve to add it to your voice.</div>
         <button className="btn btn-secondary" style={{ flex: "none" }}>Review</button>
       </div>
 
@@ -220,7 +220,7 @@ function Onboarding({ onDone }) {
           <span className="wm">Co<b>Brain</b></span>
         </div>
         <h1>Connect the tools you already <em>use.</em></h1>
-        <p className="lead">CoBrain learns your business and starts surfacing what needs doing. You approve everything — nothing sends without your tap.</p>
+        <p className="lead">ConnectAI learns your business and starts surfacing what needs doing. You approve everything — nothing sends without your tap.</p>
 
         <div className={"tool-row" + (gmail ? " connected" : "")}>
           <div className="ic" style={{ color: gmail ? "var(--accent)" : "var(--fg-muted)" }}><Icon name="mail" size={18} stroke={1.8} /></div>
@@ -258,7 +258,7 @@ function Onboarding({ onDone }) {
         <div className="onb-foot">
           <button className="skip" onClick={onDone}>Skip for now</button>
           <button className="btn btn-primary btn-lg" disabled={connectedCount === 0} style={{ opacity: connectedCount === 0 ? 0.45 : 1 }} onClick={onDone}>
-            Enter CoBrain <Icon name="arrow" size={16} stroke={2.2} />
+            Enter ConnectAI <Icon name="arrow" size={16} stroke={2.2} />
           </button>
         </div>
       </div>

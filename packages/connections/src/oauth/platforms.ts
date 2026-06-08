@@ -1,10 +1,10 @@
-// OAuth provider config registry. Lifted-adapted from the Stafr email/oauth/
+// OAuth provider config registry. Lifted-adapted from the predecessor email/oauth/
 // platforms.ts. Adaptations:
 //   - A `google-calendar` entry ADDED, sharing the SAME Google OAuth client
 //     (GOOGLE_OAUTH_CLIENT_ID / GOOGLE_OAUTH_CLIENT_SECRET) so a single Google consent can cover
 //     Gmail + Calendar. It requests the minimum Calendar scope (calendar.readonly); event writes
 //     are deliberately out of F4's scope to keep the restricted-scope review surface minimal.
-//   - The Stafr `CredentialType` import coupling is dropped; the route layer decides the credential
+//   - The predecessor `CredentialType` import coupling is dropped; the route layer decides the credential
 //     type (GMAIL_OAUTH) from the provider, not this registry.
 //
 // Provider key type is 'gmail' | 'google-calendar' | 'slack' | 'notion' | 'calendly' | 'linear' | 'intercom' | 'quickbooks-online'.

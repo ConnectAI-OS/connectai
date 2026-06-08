@@ -1,7 +1,7 @@
 # ConnectAI as the Commoditized Self-Improving Company
 
 > Strategy and reframing memo. Date: 2026-05-28.
-> Frame borrowed from Tom Blomfield's "recursive self-improving AI loop" talk (which itself draws on Diana's YC talk and Jack Dorsey). This memo maps that frame onto ConnectAI, names what Stafr already has, and lays out the missing half and why building it is the moat.
+> Frame borrowed from Tom Blomfield's "recursive self-improving AI loop" talk (which itself draws on Diana's YC talk and Jack Dorsey). This memo maps that frame onto ConnectAI, names what predecessor already has, and lays out the missing half and why building it is the moat.
 
 ---
 
@@ -15,7 +15,7 @@ Blomfield's argument, compressed:
 - The "holy shit" moment is the learning layer. At YC, a monitoring agent watches every query every employee runs, sees which ones fail, and overnight writes the code, opens a merge request, has an agent review and merge it, and deploys. The next morning the same query succeeds. The company improves while everyone sleeps.
 - Two consequences: the valuable, durable asset is the legible company brain (the recorded domain knowledge, "if it was not recorded, it did not happen to the AI"). The software on top of it is ephemeral and regenerable. And the humans live at the edge, where the intelligence makes contact with reality.
 
-Now the key move for us. **Stafr is already selling the org chart of Blomfield's AI-native company.** The product pitch is literally: a small business owner hires AI workers to run Sales, Finance, Marketing, and Operations. We are not bolting AI onto a legion. We shipped the legion already replaced.
+Now the key move for us. **predecessor is already selling the org chart of Blomfield's AI-native company.** The product pitch is literally: a small business owner hires AI workers to run Sales, Finance, Marketing, and Operations. We are not bolting AI onto a legion. We shipped the legion already replaced.
 
 But what we ship today is layers one through four. We ship workers that sense, decide, act, and prove what they did. That is the operating company. It is real and it is good. It is also, in Blomfield's terms, still the sidekick. The +20-30%. The part that makes the loop self-improving, the part that is the actual moat, is the part we have not built.
 
@@ -23,7 +23,7 @@ But what we ship today is layers one through four. We ship workers that sense, d
 
 ---
 
-## 2. Where Stafr already sits in the five-layer loop
+## 2. Where predecessor already sits in the five-layer loop
 
 A thorough pass over the runtime, the skill catalog, and the schema. Four of five layers are built to production quality.
 
@@ -35,7 +35,7 @@ A thorough pass over the runtime, the skill catalog, and the schema. Four of fiv
 | **4. Quality gate** | Production | Per-skill `verifyCompletion`, the `RunArtifact` ledger, output-contract retries, human `ReviewItem` approvals. |
 | **5. Learning** | **Absent** | Nothing reads the forensic record to improve anything. Skills are hand-authored, static, global TypeScript. |
 
-The reframing in one sentence: **Stafr has built a company that can operate, decide, execute, and audit, but cannot yet learn and regenerate itself.** We record everything forensically (`AuditLog`, `RunArtifact`, `Run.completionMeta`, `WorkerHeartbeat`) and then consume none of it to get better. The skill catalog is changed the way YC changes its codebase: an engineer edits a file and deploys. Except the "engineer" is us, and the customer cannot do it at all.
+The reframing in one sentence: **predecessor has built a company that can operate, decide, execute, and audit, but cannot yet learn and regenerate itself.** We record everything forensically (`AuditLog`, `RunArtifact`, `Run.completionMeta`, `WorkerHeartbeat`) and then consume none of it to get better. The skill catalog is changed the way YC changes its codebase: an engineer edits a file and deploys. Except the "engineer" is us, and the customer cannot do it at all.
 
 ---
 
@@ -47,13 +47,13 @@ The missing half is not "Layer 5" in the abstract. It is three concrete pieces. 
 
 Blomfield's "if it was not recorded, it did not happen to the AI" should be satisfied by *meeting the business where it already is*, not by making them adopt a new destination. The work is a set of connectors into the tools an owner already lives in: Slack, Granola, Gmail, calendar, the CRM, the accounting tool, the DM inboxes. Granola is the clearest case: meeting transcripts are exactly Blomfield's "2,000 hours of office hours" that regenerate the company brain.
 
-Today Stafr's sensor layer is narrow (`CHAT`, `SCHEDULED`, `ISSUE_ASSIGNED`) and the Instagram DM read path has known gaps. The build is the connector + ingestion bridge that turns these existing tools into a continuous feed.
+Today predecessor's sensor layer is narrow (`CHAT`, `SCHEDULED`, `ISSUE_ASSIGNED`) and the Instagram DM read path has known gaps. The build is the connector + ingestion bridge that turns these existing tools into a continuous feed.
 
 ### Piece 2: connection layer + data lake, not record-level ownership
 
 This is the architectural reversal, and it is about the *shape and burden* of ownership, not about storing less.
 
-The current design (`SALES_WORKBENCH_DESIGN.md`, `CLAUDE.md`) owns a **normalized, per-system OLTP mirror**: `HubSpotContact`, `SalesforceContact`, each with its own schema, sync worker, and reconciliation. That is a migration and a sync pipeline per integration, and it quietly turns Stafr into a system the customer has to think about.
+The current design (`SALES_WORKBENCH_DESIGN.md`, `CLAUDE.md`) owns a **normalized, per-system OLTP mirror**: `HubSpotContact`, `SalesforceContact`, each with its own schema, sync worker, and reconciliation. That is a migration and a sync pipeline per integration, and it quietly turns predecessor into a system the customer has to think about.
 
 The target is a **source-agnostic, schema-on-read data lake.** Everything the connectors ingest lands in one place; the agents do the structuring at read time; adding an integration is "wire up ingestion," not "model another vendor's schema." The customer manages nothing. ConnectAI owns the lake, the derived intelligence, its own operational/audit record, and the runtime. It does not own a per-vendor record mirror that the customer has to treat as a system of record.
 
@@ -68,7 +68,7 @@ Blomfield points at the resolution: "you cannot pump 100,000 hours of recordings
 
 Recommendation: default to derived-durable with ephemeral raw. It preserves the trust posture, relaxes the rule minimally, and still feeds the learning loop. **This is the open decision to settle before building the lake.**
 
-The derived layer is what was elsewhere called the Company Brain: the per-business store of voice, policies (never discount over 10%, always offer a Tuesday slot), customer patterns, and playbooks that every worker reads as context at dispatch. The YC user-manual example maps directly: a stale hand-written manual regenerated into a living one from accumulated recordings, updated monthly. ConnectAI's version is seeded at hire (the existing Stafr wizard already collects business context) and regenerated from the lake.
+The derived layer is what was elsewhere called the Company Brain: the per-business store of voice, policies (never discount over 10%, always offer a Tuesday slot), customer patterns, and playbooks that every worker reads as context at dispatch. The YC user-manual example maps directly: a stale hand-written manual regenerated into a living one from accumulated recordings, updated monthly. ConnectAI's version is seeded at hire (the existing predecessor wizard already collects business context) and regenerated from the lake.
 
 ### Piece 3: the autonomous insight generator + "take this action" approval flow
 
@@ -76,7 +76,7 @@ This is Layer 5 turned into the daily product surface instead of a background pr
 
 The owner's primary interaction becomes a feed of "here is what I noticed, here is what I would do, tap to approve." That approval surface does double duty: it is the human-at-the-edge governor, and the approve / edit / reject on each insight is the **training signal**. Every time the owner edits a proposed action before approving, that edit teaches the worker their voice. It exists at any volume, and it sidesteps the privacy wall because the owner is editing their own outbound draft, not stored inbound content. The existing SideBySide rule (source read-only, editable output, three interactions max to approve) is already the right capture surface.
 
-The learning loop consumes what Stafr already records (`RunArtifact`, verifier verdicts, `ReviewItem` decisions) plus these approvals and edits, and proposes improvements to the derived brain, to the per-worker recipe and prompt context, and as a tool/integration gap signal ("replies to billing questions keep failing because no worker can see invoices; connect QuickBooks"). Full automatic tool synthesis is too far and too risky for someone's livelihood; detecting and surfacing the gap is cheap and high-value. Every mutation passes the approval gate. This is the commoditized version of "an agent writes the PR, an agent reviews it, it merges overnight," reduced to a single tap an owner already trusts.
+The learning loop consumes what predecessor already records (`RunArtifact`, verifier verdicts, `ReviewItem` decisions) plus these approvals and edits, and proposes improvements to the derived brain, to the per-worker recipe and prompt context, and as a tool/integration gap signal ("replies to billing questions keep failing because no worker can see invoices; connect QuickBooks"). Full automatic tool synthesis is too far and too risky for someone's livelihood; detecting and surfacing the gap is cheap and high-value. Every mutation passes the approval gate. This is the commoditized version of "an agent writes the PR, an agent reviews it, it merges overnight," reduced to a single tap an owner already trusts.
 
 **Priority order.** Piece 1 (connections) is the prerequisite that feeds everything; some of it is already underway. Piece 2 (the lake and the derived-durable decision) is the architectural spine. Piece 3 (the insight-and-approve loop) is the surface the customer actually experiences and the one that produces the training signal. The smallest end-to-end slice that proves the whole thesis: connect one high-signal source (Granola or Gmail), ingest to a derived brain, run the insight generator over it, and close the loop with the one-tap approve-and-learn flow.
 
@@ -117,4 +117,4 @@ A memo that only argues one side is not useful.
 
 ## 7. The thesis in one paragraph
 
-Stafr today is an AI-native operating company you can hire in an afternoon: workers that sense, decide, act, and audit across Sales, Finance, Marketing, and Operations. That is four of Blomfield's five layers, and it is already past the "co-pilot bolted onto a legion" trap that he warns about. The missing half is the self-improving company: workers that get measurably better at *your* business every week, taught by nothing more than the edits you would make anyway, governed by a one-tap approval you already trust. Build that half, the per-business Company Brain plus the edit-driven learning loop, and ConnectAI becomes the thing Blomfield is describing, commoditized for the tens of millions of owner-operators who will never hire an engineer to build it for themselves.
+predecessor today is an AI-native operating company you can hire in an afternoon: workers that sense, decide, act, and audit across Sales, Finance, Marketing, and Operations. That is four of Blomfield's five layers, and it is already past the "co-pilot bolted onto a legion" trap that he warns about. The missing half is the self-improving company: workers that get measurably better at *your* business every week, taught by nothing more than the edits you would make anyway, governed by a one-tap approval you already trust. Build that half, the per-business Company Brain plus the edit-driven learning loop, and ConnectAI becomes the thing Blomfield is describing, commoditized for the tens of millions of owner-operators who will never hire an engineer to build it for themselves.

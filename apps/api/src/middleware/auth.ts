@@ -1,5 +1,5 @@
 // Fastify onRequest auth hook. Lifted-adapted from three sources:
-//   - crew-workforce Stafr require-auth.ts (Bearer extract + verifyIdToken + UID_PATTERN guard,
+//   - crew-workforce predecessor require-auth.ts (Bearer extract + verifyIdToken + UID_PATTERN guard,
 //     swallow verify errors to a generic 401, no leak) and verify.ts (resolve the DB user, then
 //     the user's single workspace -> { userId, workspaceId }).
 //   - FairShareEstate transport/rest/middleware/auth.ts (honor authRequired:false, else
@@ -7,7 +7,7 @@
 //
 // Adaptation:
 //   - Web Request -> Fastify request.headers.authorization (lowercased string).
-//   - Stafr `firebaseUid` -> connectai `User.authSubjectId @unique`; `user.workspace.id` ->
+//   - predecessor `firebaseUid` -> connectai `User.authSubjectId @unique`; `user.workspace.id` ->
 //     `user.workspaceId` scalar (D1: 1 user = 1 workspace; no Workspace.userId back-relation).
 //   - On success the hook attaches { userId, workspaceId } to request.auth AND runs the request
 //     continuation inside runWithWorkspace(workspaceId, done) so every downstream Prisma call

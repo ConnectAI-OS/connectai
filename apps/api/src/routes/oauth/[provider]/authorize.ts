@@ -1,7 +1,7 @@
 // GET /oauth/:provider/authorize. Kicks off the Google OAuth round-trip. Rebuilt as a generic
-// Fastify handler from the Stafr Next.js authorize route. Mints a signed state token (HMAC over
+// Fastify handler from the predecessor Next.js authorize route. Mints a signed state token (HMAC over
 // { workspaceId, returnTo, provider, ts, nonce } keyed off OAUTH_STATE_SECRET) so the callback can
-// verify the round-trip without trusting client-supplied data. Stafr's workerId is dropped: ConnectAI
+// verify the round-trip without trusting client-supplied data. predecessor's workerId is dropped: ConnectAI
 // has no worker entity; the connection attaches at the workspace level.
 //
 // authRequired:true: the F1 onRequest auth hook resolves { userId, workspaceId } from the verified

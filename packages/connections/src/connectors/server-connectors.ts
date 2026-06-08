@@ -1,11 +1,11 @@
-// Live connector factory: the connectai analogue of the Stafr server-adapters.ts assembly. Resolves a
+// Live connector factory: the connectai analogue of the predecessor server-adapters.ts assembly. Resolves a
 // READY ProviderAccount, reads its credential from the vault by `cred_<id>`, refreshes the Google
 // access token, wires the transports + send fn, and registers both connectors into a registry keyed
 // by connector-id ('gmail', 'google-calendar'). The loop then resolves a Connector by id and never
 // learns which mechanism backs it.
 //
 // This is the only node-only module in the connectors surface: it imports @connectai/vault +
-// @connectai/database. It stays framework-free (no Fastify / Next). The Stafr lead/contact/Instagram /
+// @connectai/database. It stays framework-free (no Fastify / Next). The predecessor lead/contact/Instagram /
 // dispatchEmail couplings are dropped: a connectai read query is workspace + account + filter, not
 // lead-channel-shaped.
 //
@@ -198,7 +198,7 @@ function buildRepository(resolved: ResolvedAccount, fetcher: typeof fetch) {
   };
 }
 
-// Gmail search + thread fetch transports over the Gmail REST API. Ported from the Stafr
+// Gmail search + thread fetch transports over the Gmail REST API. Ported from the predecessor
 // gmail*Transport: a thin { ok, status, data } fetch wrapper the lifted mechanics consume.
 function buildGmailTransports(fetcher: typeof fetch): {
   searchTransport: GmailSearchTransport;

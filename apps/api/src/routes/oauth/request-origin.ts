@@ -1,5 +1,5 @@
 // publicBase: derive the externally-reachable origin for a request, so the OAuth redirect_uri and
-// the Location header are correct behind a proxy. Re-implements the Stafr `publicBase(req)` guard
+// the Location header are correct behind a proxy. Re-implements the predecessor `publicBase(req)` guard
 // for Fastify.
 //
 // The redirect_uri MUST byte-match the value registered in the Google console.
