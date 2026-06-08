@@ -9,7 +9,7 @@
 import { z } from "zod";
 import { err, ok, type AppResult } from "@connectai/result";
 import { prisma } from "@connectai/database";
-import { readSecret } from "@connectai/vault";
+import { readSecret, writeSecret } from "@connectai/vault";
 import { ConnectorRegistry, type Connector } from "@connectai/connectors-core";
 import {
   CalendlyConnector,
@@ -18,6 +18,9 @@ import {
 } from "../calendly-connector.js";
 import { normalizeGrantedScopes } from "../connector-helpers.js";
 import { createCalendlyTransport, type CalendlyTransportOptions } from "./transport.js";
+import { refreshCalendlyAccessToken } from "../../oauth/refresh.js";
+
+const REFRESH_SKEW_MS = 60_000;
 
 // The vault credential payload for a Calendly account. OAuth writes accessToken + refreshToken +
 // user/organization URI metadata; a future internal PAT path can use the same accessToken field.
@@ -38,6 +41,12 @@ export type BuildCalendlyConnectorResult = {
   registry: ConnectorRegistry;
   calendly: Connector;
 };
+
+function isExpired(expiresAt: string | undefined): boolean {
+  if (!expiresAt) return false;
+  const time = new Date(expiresAt).getTime();
+  return Number.isFinite(time) && time <= Date.now() + REFRESH_SKEW_MS;
+}
 
 export async function buildCalendlyConnector(args: {
   workspaceId: string;
@@ -102,14 +111,54 @@ export async function buildCalendlyConnector(args: {
   if (secret.userUri) transportOptions.userUri = secret.userUri;
   if (secret.organizationUri) transportOptions.organizationUri = secret.organizationUri;
 
+  let accessToken = secret.accessToken;
+  let grantedScopes = normalizeGrantedScopes(secret.scopes, CALENDLY_CONNECTOR_SCOPES);
+  if (isExpired(secret.expiresAt)) {
+    if (!secret.refreshToken) {
+      return err({
+        code: "PROVIDER_CREDENTIAL_UNREADABLE",
+        message: "Calendly OAuth credential is expired and missing refreshToken.",
+        statusHint: 500,
+      });
+    }
+    const refreshed = await refreshCalendlyAccessToken({
+      refreshToken: secret.refreshToken,
+      ...(args.fetcher ? { fetcher: args.fetcher } : {}),
+    });
+    if (!refreshed.ok) return refreshed;
+
+    accessToken = refreshed.data.accessToken;
+    grantedScopes = normalizeGrantedScopes(
+      refreshed.data.scopes.length > 0 ? refreshed.data.scopes : secret.scopes,
+      CALENDLY_CONNECTOR_SCOPES,
+    );
+    secret = {
+      ...secret,
+      provider: "calendly",
+      accessToken: refreshed.data.accessToken,
+      refreshToken: refreshed.data.refreshToken,
+      expiresAt: refreshed.data.expiresAt,
+      scopes: grantedScopes,
+    };
+    try {
+      await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
+    } catch (cause) {
+      return err({
+        code: "PROVIDER_CREDENTIAL_WRITE_FAILED",
+        message: cause instanceof Error ? cause.message : "Could not update Calendly credential.",
+        statusHint: 500,
+      });
+    }
+  }
+
   const client = createCalendlyTransport({
-    token: secret.accessToken,
+    token: accessToken,
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
     options: transportOptions,
   });
   const calendly = new CalendlyConnector({
     client,
-    grantedScopes: normalizeGrantedScopes(secret.scopes, CALENDLY_CONNECTOR_SCOPES),
+    grantedScopes,
     ...(args.synthesize ? { synthesize: args.synthesize } : {}),
   });
 
