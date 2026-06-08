@@ -12,7 +12,7 @@ Founding strategy and architecture. No product code yet. See `planning/` for the
 
 - **`planning/SELF_IMPROVING_COMPANY_REFRAME.md`**: the why. Maps the five-layer self-improving-company loop and where the opportunity sits.
 - **`planning/SELF_IMPROVING_COMPANY_PIVOT.md`**: the what and how. Greenfield build plan, system architecture, the hybrid API + browser-use connection model, and a two-slice MVP.
-- **`planning/COMPETITIVE_LANDSCAPE.md`**: the field. Where ConnectAI sits against Stafr, Gooseworks, Motion, Ema, Paperclip, Goose, and the rest.
+- **`planning/COMPETITIVE_LANDSCAPE.md`**: the field. Where ConnectAI sits against predecessor tools, Gooseworks, Motion, Ema, Paperclip, Goose, and the rest.
 - **`planning/PRODUCT_ROADMAP.md`**: versioned releases (v0.1 foundation, v0.5 prove the loop on Gmail, v0.7 browser-use, v1.0 breadth), success criteria, and the north-star metrics.
 - **`planning/PRODUCT_SPEC.md`**: the product details. Target user, principles, the key surfaces (onboarding/connect, the take-action feed, the insight card, the brain view), and the MVP feature list.
 - **`planning/GO_TO_MARKET.md`**: segments and beachhead, positioning and wedge, launch sequence, channels.
@@ -91,6 +91,6 @@ builds the `apps/api` service image (3-stage: deps / builder / runner; runs `pri
 
 `pitch/` holds the pre-seed VC deck (HTML, open `pitch/connectai/index.html`), with four framings: `main`, `platform`, `roi`, `visionary`. The deck is branded as ConnectAI and uses the D4C Company C mark.
 
-## Lifting from Stafr
+## Lifting from the predecessor codebase
 
-ConnectAI lifts hardened pieces (credential vault, the Gmail connector) from the existing Stafr codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.
+ConnectAI lifts hardened pieces (credential vault, the Gmail connector) from the existing predecessor codebase (`crew-workforce`) and rebuilds the agent loop from scratch, because the old loop's core abstraction is the wrong shape. See the pivot doc for the keep-vs-rebuild line.
