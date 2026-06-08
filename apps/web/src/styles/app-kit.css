@@ -373,6 +373,8 @@
 }
 
 .query-stage {
+  display: flex;
+  flex-direction: column;
   width: min(1280px, calc(100% - 40px));
   margin: 0 auto;
   height: 100%;
@@ -389,7 +391,8 @@
   align-items: start;
   width: min(74rem, 100%);
   max-width: 74rem;
-  height: calc(100vh - var(--query-stage-top) - 24px);
+  flex: 1;
+  height: auto;
   min-height: 0;
   margin-inline: auto;
   overflow: hidden;
@@ -619,7 +622,7 @@
   justify-content: center;
   gap: 8px;
   width: min(920px, 100%);
-  margin-top: -10px;
+  margin-top: -150px;
   margin-inline: auto;
 }
 
