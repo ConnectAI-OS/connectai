@@ -703,8 +703,8 @@
   width: 100%;
 }
 
-.query-turn.pending .query-user-turn,
-.query-turn.pending .query-answer-pending {
+.query-turn.is-pending .query-user-turn,
+.query-turn.is-pending .query-answer-pending {
   opacity: 1;
   transform: translateY(0);
   transition:
@@ -717,7 +717,7 @@
   }
 }
 
-.query-turn.pending .query-answer-pending {
+.query-turn.is-pending .query-answer-pending {
   transition-delay: 45ms;
 }
 
@@ -727,10 +727,10 @@
   gap: 10px;
   max-width: min(640px, 78%);
   padding: 13px 16px;
-  border: 1px solid var(--line);
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--line));
   border-radius: var(--radius-lg);
   color: var(--fg);
-  background: var(--panel);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
   box-shadow: var(--shadow-xs);
   font-size: 14px;
   line-height: 1.45;
@@ -754,9 +754,9 @@
 
 .query-answer-pending {
   justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+  display: grid;
+  justify-items: start;
+  gap: 7px;
   width: max-content;
   max-width: 86%;
   padding: 4px 2px;
