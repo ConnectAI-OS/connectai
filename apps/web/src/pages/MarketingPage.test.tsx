@@ -20,17 +20,38 @@ describe("MarketingPage query preview", () => {
     });
   });
 
-  it("uses the shared query UI without past chats and sends ask clicks to sign in", () => {
+  it("uses a marketing-only query UI without past chats and sends ask clicks to sign in", () => {
     renderWithProviders(<MarketingPage />);
 
     expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("brain-ask-input")).not.toBeInTheDocument();
+    expect(document.querySelector(".query-preview .query-compact-brand")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /ask your company anything/i })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("Ask your company anything")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /make your company queryable in minutes/i })).toBeInTheDocument();
+    expect(screen.getByText("minutes.")).toHaveClass("query-hero-green");
 
-    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed this week" } });
-    fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    fireEvent.change(screen.getByTestId("marketing-ask-input"), { target: { value: "what changed this week" } });
+    fireEvent.click(screen.getByTestId("marketing-ask-submit"));
 
     expect(answerQuestionMock).not.toHaveBeenCalled();
     expect(window.location.assign).toHaveBeenCalledWith("/login");
+  });
+
+  it("places the supported tools marquee at the bottom of the visible hero", () => {
+    const { container } = renderWithProviders(<MarketingPage />);
+
+    const hero = container.querySelector(".query-marketing-page > .query-hero");
+    const heroContent = container.querySelector(".query-marketing-page > .query-hero .query-marketing-wrap");
+    const footer = container.querySelector(".query-marketing-footer");
+    const toolStrip = container.querySelector(".query-tool-strip");
+
+    expect(hero).toBeInTheDocument();
+    expect(heroContent).toBeInTheDocument();
+    expect(footer).toBeInTheDocument();
+    expect(toolStrip).toBeInTheDocument();
+    expect(hero?.contains(toolStrip)).toBe(true);
+    expect(heroContent?.compareDocumentPosition(toolStrip!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(toolStrip?.compareDocumentPosition(footer!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 });

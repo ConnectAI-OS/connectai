@@ -26,11 +26,13 @@ type Conversation = {
 };
 
 type ConversationTurn = {
+  id: string;
   question: string;
   answer: QueryAnswer;
 };
 
 type OptimisticTurn = {
+  id: string;
   question: string;
   pending: boolean;
 };
@@ -64,7 +66,7 @@ function makeDetailConversation(chat: ChatDetail): Conversation {
       title: chat.title,
       stamp: stampFromDate(chat.updatedAt),
       preview: chat.preview,
-      turns: chat.turns.map((turn) => ({ question: turn.question, answer: turn.answer })),
+      turns: chat.turns.map((turn) => ({ id: turn.id, question: turn.question, answer: turn.answer })),
     };
   }
 
@@ -74,7 +76,7 @@ function makeDetailConversation(chat: ChatDetail): Conversation {
     if (message?.role !== "USER") continue;
     const answer = chat.messages.slice(index + 1).find((candidate) => candidate.role === "ASSISTANT");
     if (!answer?.answerSnapshot) continue;
-    turns.push({ question: message.content, answer: answer.answerSnapshot });
+    turns.push({ id: message.turnId ?? message.id, question: message.content, answer: answer.answerSnapshot });
   }
   return {
     id: chat.id,
@@ -83,6 +85,29 @@ function makeDetailConversation(chat: ChatDetail): Conversation {
     preview: chat.preview,
     turns,
   };
+}
+
+function turnSignature(turn: ConversationTurn): string {
+  return `${turn.question}\u0000${turn.answer.answer}`;
+}
+
+function mergeConversationTurns(previous: Conversation | null, next: Conversation): Conversation {
+  if (!previous || previous.id !== next.id) return next;
+
+  const merged = [...previous.turns];
+  const seenSignatures = new Set(merged.map(turnSignature));
+
+  for (const turn of next.turns) {
+    if (seenSignatures.has(turnSignature(turn))) continue;
+    merged.push(turn);
+    seenSignatures.add(turnSignature(turn));
+  }
+
+  if (next.turns.length >= previous.turns.length) {
+    return { ...next, turns: merged.length === next.turns.length ? next.turns : merged };
+  }
+
+  return { ...next, turns: merged };
 }
 
 function stampFromDate(value: string): string {
@@ -116,7 +141,7 @@ function PendingAnswerPanel() {
     <section className="query-answer-pending" data-testid="answer-pending" aria-live="polite">
       <div className="query-answer-brand">
         <Icon name="spark" size={14} stroke={1.8} />
-        ConnectAI
+        ConnectAI is searching the brain
       </div>
       <span className="typing" aria-label="generating response">
         <i />
@@ -150,12 +175,13 @@ export default function QueryWorkbench({
   const [activeId, setActiveId] = useState<string | null>(null);
   const [activeTransition, setActiveTransition] = useState(0);
   const [threadEntrance, setThreadEntrance] = useState(0);
-  const [optimisticTurn, setOptimisticTurn] = useState<OptimisticTurn | null>(() => {
+  const [pendingTurns, setPendingTurns] = useState<OptimisticTurn[]>(() => {
     const pending = readStoredPendingChat();
-    return pending ? { question: pending.question, pending: true } : null;
+    return pending ? [{ id: "pending-restored", question: pending.question, pending: true }] : [];
   });
   const [restoringActiveChat, setRestoringActiveChat] = useState(() => Boolean(readStoredActiveChatId()));
   const pageRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
   const composerRef = useRef<HTMLFormElement | null>(null);
   const composerPreviousTopRef = useRef<number | null>(null);
   // Race guards: requestSeq invalidates a stale in-flight completion (the user
@@ -176,7 +202,11 @@ export default function QueryWorkbench({
     [activeId, conversations],
   );
   const hasSavedChats = conversations.length > 0;
-  const hasThread = Boolean(activeConversation?.turns.length || optimisticTurn);
+  const renderTurns = useMemo(
+    () => [...(activeConversation?.turns ?? []), ...pendingTurns],
+    [activeConversation, pendingTurns],
+  );
+  const hasThread = renderTurns.length > 0;
   const hasThreadLayout = hasThread || restoringActiveChat;
 
   useEffect(() => {
@@ -210,9 +240,9 @@ export default function QueryWorkbench({
         const pending = readStoredPendingChat();
         if (next.turns.length > 0) {
           clearStoredPendingChat();
-          setOptimisticTurn(null);
+          setPendingTurns([]);
         } else if (pending) {
-          setOptimisticTurn({ question: pending.question, pending: true });
+          setPendingTurns([{ id: "pending-restored", question: pending.question, pending: true }]);
         }
         setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
         setActiveId(next.id);
@@ -251,7 +281,7 @@ export default function QueryWorkbench({
           if (pending && pendingChat) {
             storeActiveChatId(pendingChat.id, { notify: false });
             setActiveId(pendingChat.id);
-            setOptimisticTurn({ question: pending.question, pending: true });
+            setPendingTurns([{ id: "pending-restored", question: pending.question, pending: true }]);
             setRestoringActiveChat(false);
             if (pendingChat.preview) {
               void restoreStoredActiveChat({ animateThread: false });
@@ -266,7 +296,9 @@ export default function QueryWorkbench({
         });
         if (cancelled || restored) return;
         if (readStoredPendingChat()) {
-          setOptimisticTurn((current) => current ?? { question: readStoredPendingChat()?.question ?? "", pending: true });
+          setPendingTurns((current) => (
+            current.length > 0 ? current : [{ id: "pending-restored", question: readStoredPendingChat()?.question ?? "", pending: true }]
+          ));
         }
       })
       .catch((err) => {
@@ -319,6 +351,12 @@ export default function QueryWorkbench({
     );
   }, [activeId, activeTransition]);
 
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    if (!thread) return;
+    thread.scrollTop = thread.scrollHeight;
+  }, [renderTurns.length]);
+
   useEffect(() => {
     if (!hasThread) return;
     if (!pageRef.current) return;
@@ -362,7 +400,7 @@ export default function QueryWorkbench({
   }, [restoreStoredActiveChat]);
 
   useEffect(() => {
-    if (!activeId || !optimisticTurn?.pending) return;
+    if (!activeId || !pendingTurns.some((turn) => turn.pending)) return;
 
     let cancelled = false;
     const refreshPendingChat = async () => {
@@ -371,9 +409,20 @@ export default function QueryWorkbench({
         if (cancelled) return;
         const next = makeDetailConversation(detail);
         if (next.turns.length === 0) return;
-        clearStoredPendingChat();
-        setOptimisticTurn(null);
-        setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
+        const completedPendingQuestions = new Set(
+          pendingTurns
+            .filter((pendingTurn) => pendingTurn.pending)
+            .filter((pendingTurn) => next.turns.some((turn) => turn.question === pendingTurn.question))
+            .map((pendingTurn) => pendingTurn.question),
+        );
+        if (completedPendingQuestions.size === 0) return;
+        const merged = mergeConversationTurns(activeConversation, next);
+        setPendingTurns((current) => {
+          const remaining = current.filter((turn) => !completedPendingQuestions.has(turn.question));
+          if (remaining.length === 0) clearStoredPendingChat();
+          return remaining;
+        });
+        setConversations((current) => [merged, ...current.filter((conversation) => conversation.id !== merged.id)]);
         setActiveId(next.id);
         setActiveTransition((current) => current + 1);
       } catch {
@@ -390,7 +439,7 @@ export default function QueryWorkbench({
       cancelled = true;
       window.clearInterval(interval);
     };
-  }, [activeId, optimisticTurn?.pending]);
+  }, [activeConversation, activeId, pendingTurns]);
 
   function captureComposerPosition(): void {
     composerPreviousTopRef.current = composerRef.current?.getBoundingClientRect().top ?? null;
@@ -412,7 +461,7 @@ export default function QueryWorkbench({
     clearStoredActiveChatId();
     setActiveId(null);
     setRestoringActiveChat(false);
-    setOptimisticTurn(null);
+    setPendingTurns([]);
     setQuestion("");
     setError(null);
     setRailOpen(false);
@@ -435,7 +484,8 @@ export default function QueryWorkbench({
     if (!activeId) {
       storePendingChat(promptText);
     }
-    setOptimisticTurn({ question: promptText, pending: true });
+    const pendingId = `pending-${mySeq}`;
+    setPendingTurns((current) => [...current, { id: pendingId, question: promptText, pending: true }]);
     setQuestion("");
     setActiveTransition((current) => current + 1);
     if (shouldAnimateThreadEntrance) {
@@ -457,13 +507,18 @@ export default function QueryWorkbench({
         return;
       }
       const next = makeDetailConversation(result);
+      const previous = activeConversation;
+      const merged = mergeConversationTurns(previous, next);
       captureComposerPosition();
-      setOptimisticTurn(null);
-      setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
-      commitActiveConversation(next.id, { animateThread: false });
+      clearStoredPendingChat();
+      setPendingTurns((current) => current.filter((turn) => turn.id !== pendingId));
+      setConversations((current) => [merged, ...current.filter((conversation) => conversation.id !== merged.id)]);
+      commitActiveConversation(merged.id, { animateThread: false });
     } catch (err) {
       if (requestSeq.current !== mySeq) return;
-      setOptimisticTurn((current) => (current ? { ...current, pending: false } : current));
+      setPendingTurns((current) => (
+        current.map((turn) => (turn.id === pendingId ? { ...turn, pending: false } : turn))
+      ));
       setError(err instanceof ApiError ? err.message : "Something went wrong answering that.");
     } finally {
       // Only one ask runs at a time (guarded above), so always clear busy.
@@ -479,7 +534,7 @@ export default function QueryWorkbench({
       // A newer intent superseded this open; drop the stale result.
       if (requestSeq.current !== mySeq) return;
       const next = makeDetailConversation(detail);
-      setOptimisticTurn(null);
+      setPendingTurns([]);
       setConversations((current) => [next, ...current.filter((conversation) => conversation.id !== next.id)]);
       commitActiveConversation(next.id);
       setRailOpen(false);
@@ -506,7 +561,7 @@ export default function QueryWorkbench({
       if (activeId === id) {
         clearStoredActiveChatId();
         setActiveId(null);
-        setOptimisticTurn(null);
+        setPendingTurns([]);
         setQuestion("");
       }
       setError(null);
@@ -569,11 +624,11 @@ export default function QueryWorkbench({
           ) : null}
 
           {hasThread ? (
-            <div className="query-thread">
-              {[...(activeConversation?.turns ?? []), ...(optimisticTurn ? [optimisticTurn] : [])].map((turn, index) => (
+            <div className="query-thread" ref={threadRef}>
+              {renderTurns.map((turn, index) => (
                 <div
-                  className={`query-turn${"answer" in turn ? "" : " pending"}`}
-                  key={`${"answer" in turn ? activeId ?? "active" : "pending"}-${index}`}
+                  className={`query-turn${"answer" in turn ? "" : " is-pending"}`}
+                  key={turn.id}
                 >
                   <div className="query-user-turn" data-testid={`turn-question-${index}`}>
                     <p>{turn.question}</p>
@@ -603,7 +658,6 @@ export default function QueryWorkbench({
               onChange={(event) => setQuestion(event.target.value)}
               placeholder={inputPlaceholder}
               aria-label="Ask your company anything"
-              disabled={busy}
               data-testid="brain-ask-input"
             />
             <button

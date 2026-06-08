@@ -196,15 +196,16 @@ describe("BrainPage decline copy", () => {
     expect(screen.getByRole("button", { name: /open how many emails this year/i })).toBeInTheDocument();
   });
 
-  it("moves a submitted question into the thread while the answer is pending", async () => {
+  it("moves a submitted question into the thread while the answer is pending without using the global pending class", async () => {
     let resolveCreateChat!: (chat: ChatDetail) => void;
+    let container!: HTMLElement;
     createChatMock.mockReturnValueOnce(
       new Promise<ChatDetail>((resolve) => {
         resolveCreateChat = resolve;
       }),
     );
     await act(async () => {
-      renderWithProviders(<BrainPage />);
+      container = renderWithProviders(<BrainPage />).container;
     });
 
     fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "how many emails this year" } });
@@ -214,7 +215,9 @@ describe("BrainPage decline copy", () => {
 
     expect(screen.getByTestId("brain-ask-input")).toHaveValue("");
     expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
-    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+    expect(screen.getByTestId("answer-pending")).toHaveTextContent("ConnectAI is searching the brain");
+    expect(container.querySelector(".query-turn.pending")).not.toBeInTheDocument();
+    expect(container.querySelector(".query-turn.is-pending")).toBeInTheDocument();
 
     await act(async () => {
       resolveCreateChat(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning.")));
@@ -409,6 +412,150 @@ describe("BrainPage decline copy", () => {
     expect(screen.queryByTestId("answer-pending")).not.toBeInTheDocument();
     expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
     expect(threadAnimationCount()).toBe(initialTransitionCount);
+  });
+
+  it("keeps the composer editable while a follow-up response is pending", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await askOnBrain();
+    let resolveFollowUp!: (chat: ChatDetail) => void;
+    createChatMessageMock.mockReturnValueOnce(
+      new Promise<ChatDetail>((resolve) => {
+        resolveFollowUp = resolve;
+      }),
+    );
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed since then" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("");
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+    expect(screen.getByTestId("brain-ask-input")).toBeEnabled();
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "next draft" } });
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("next draft");
+    expect(screen.getByTestId("brain-ask-submit")).toBeDisabled();
+
+    await act(async () => {
+      resolveFollowUp(
+        chatDetail("what changed since then", groundedAnswer("One customer reply changed since then."), {
+          id: "chat-new",
+          turns: [
+            {
+              id: "chat-new-turn-2",
+              ordinal: 1,
+              question: "what changed since then",
+              answer: groundedAnswer("One customer reply changed since then."),
+              userMessageId: "chat-new-user-2",
+              assistantMessageId: "chat-new-assistant-2",
+              createdAt: "2026-06-06T00:00:02.000Z",
+              answeredAt: "2026-06-06T00:00:03.000Z",
+            },
+          ],
+        }),
+      );
+    });
+
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("next draft");
+    expect(screen.getByTestId("brain-ask-submit")).toBeEnabled();
+  });
+
+  it("keeps a pending follow-up visible when active chat refresh returns stale turns", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await askOnBrain();
+    let resolveFollowUp!: (chat: ChatDetail) => void;
+    createChatMessageMock.mockReturnValueOnce(
+      new Promise<ChatDetail>((resolve) => {
+        resolveFollowUp = resolve;
+      }),
+    );
+    getChatMock.mockResolvedValueOnce(
+      chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), {
+        id: "chat-new",
+        turns: [
+          {
+            id: "chat-new-turn-1",
+            ordinal: 0,
+            question: "how many emails this year",
+            answer: groundedAnswer("Two investor follow-ups landed this morning."),
+            userMessageId: "chat-new-user-1",
+            assistantMessageId: "chat-new-assistant-1",
+            createdAt: "2026-06-06T00:00:00.000Z",
+            answeredAt: "2026-06-06T00:00:01.000Z",
+          },
+        ],
+      }),
+    );
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed since then" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+
+    await act(async () => {});
+
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveFollowUp(
+        chatDetail("what changed since then", groundedAnswer("One customer reply changed since then."), {
+          id: "chat-new",
+          turns: [
+            {
+              id: "chat-new-turn-2",
+              ordinal: 1,
+              question: "what changed since then",
+              answer: groundedAnswer("One customer reply changed since then."),
+              userMessageId: "chat-new-user-2",
+              assistantMessageId: "chat-new-assistant-2",
+              createdAt: "2026-06-06T00:00:02.000Z",
+              answeredAt: "2026-06-06T00:00:03.000Z",
+            },
+          ],
+        }),
+      );
+    });
+
+    expect(screen.queryByTestId("answer-pending")).not.toBeInTheDocument();
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+  });
+
+  it("keeps prior turns visible when a follow-up response only returns the new turn", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await askOnBrain();
+    createChatMessageMock.mockResolvedValueOnce(
+      chatDetail("what changed since then", groundedAnswer("One customer reply changed since then."), {
+        id: "chat-new",
+        turns: [
+          {
+            id: "chat-new-turn-2",
+            ordinal: 1,
+            question: "what changed since then",
+            answer: groundedAnswer("One customer reply changed since then."),
+            userMessageId: "chat-new-user-2",
+            assistantMessageId: "chat-new-assistant-2",
+            createdAt: "2026-06-06T00:00:02.000Z",
+            answeredAt: "2026-06-06T00:00:03.000Z",
+          },
+        ],
+      }),
+    );
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed since then" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(screen.getAllByTestId("answer-grounded")[0]).toHaveTextContent("Two investor follow-ups landed this morning.");
+    expect(screen.getAllByTestId("answer-grounded")[1]).toHaveTextContent("One customer reply changed since then.");
   });
 
   it("replays the active chat transition when the already-active chat is clicked", async () => {
