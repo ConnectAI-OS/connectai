@@ -43,7 +43,7 @@ Turn the gmail-live spike's count/fact synthesis into the real derive step:
 - **Acceptance:** `/query` answers a semantic question (not just keyword), a temporal question ("what changed since X" / "as of Y"), and a policy question, each grounded with citations + a freshness stamp, and declines honestly when the brain lacks the answer. Replaces the spike's single `answer_question` tool.
 
 ### M3 - Ingestion orchestration + scheduling [L]  -- TASK-5; REQ-E1/E2, REQ-S1
-- **pg-boss** stood up (D2) as the scheduler/job runner (lift predecessor dispatcher patterns: claim-CAS, advisory-lock, drain).
+- **pg-boss** stood up (D2) as the scheduler/job runner (lift Stafr dispatcher patterns: claim-CAS, advisory-lock, drain).
 - **Two-phase cold-start:** a bounded recent window synthesized in minutes (the AC-1 activation gate, "first grounded answer in minutes") then an async backfill of accessible history.
 - **Scheduled re-sync** + **incremental** (Gmail `historyId` cursor; fix `read()` to honor the time-window filter rather than most-recent-N).
 - **Coverage / freshness** indicator (what is answerable now vs after backfill) + `EpisodeRaw` TTL lifecycle enforcement.

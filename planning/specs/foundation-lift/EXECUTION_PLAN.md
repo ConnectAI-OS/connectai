@@ -3,12 +3,12 @@
 > Read this first. It tells a fresh session how to orchestrate the `epic/foundation-lift` work: the workflow, the stage graph, the per-stage loop, and where the per-section plans live. The full manifest is `PLAN.md`; each stage has its own detailed doc `F<n>-*.md` in this directory.
 
 ## What this epic does
-Lift hardened infrastructure from predecessor (`/home/thor/repos/crew-workforce`) and FairShareEstate (`/home/thor/repos/FairShareEstate`) into cobrain-os, maximal-lift posture (port files, re-point coupling), to reach the MVP-0 "connected and queryable plus a small proof of action" surface. Rebuild only the loop abstraction.
+Lift hardened infrastructure from Stafr (`/home/thor/repos/crew-workforce`) and FairShareEstate (`/home/thor/repos/FairShareEstate`) into cobrain-os, maximal-lift posture (port files, re-point coupling), to reach the MVP-0 "connected and queryable plus a small proof of action" surface. Rebuild only the loop abstraction.
 
 ## Resolved decisions (assumptions; override in the relevant F doc if changed)
 - **D1** 1 user = 1 workspace (`Workspace.userId @unique`); auth resolves workspace from the user.
 - **D2** Durable execution = pg-boss + the existing `ProposedAction` state machine (not Inngest).
-- **D3** Auth = Firebase (lift predecessor's admin token-verify path); `workspaceId` is session-derived, never client-settable.
+- **D3** Auth = Firebase (lift Stafr's admin token-verify path); `workspaceId` is session-derived, never client-settable.
 - **D4** Privacy = derived-durable / raw-ephemeral; connector `read()` drops raw bodies after synthesis.
 
 ## Stage graph (dependency-ordered)
@@ -49,9 +49,9 @@ F3 inference chokepoint ──────────────────�
 `npm install` clean; `npm run db:generate -w @connectai/database`; `npx turbo run typecheck` + `lint` green across workspaces; the stage's own acceptance criteria proven with real command output (migrations on pgvector, live OAuth/API calls where applicable, tenancy suite green); no leftover containers/processes.
 
 ## Source-repo path index
-- predecessor app-side (auth, vault, oauth, gmail): `crew-workforce/agent-configuration-service/src/lib/{auth,vault,email/oauth,communication/providers/gmail,api}/`
-- predecessor runtime (dispatch pipeline, dispatcher, llm, approval, audit, tools): `crew-workforce/agent-runtime-service/apps/api/src/{dispatch,dispatcher,tools,runtime,cron}/`
-- predecessor packages: `crew-workforce/packages/{internal-auth,inference-models,observability,database}/`
+- Stafr app-side (auth, vault, oauth, gmail): `crew-workforce/agent-configuration-service/src/lib/{auth,vault,email/oauth,communication/providers/gmail,api}/`
+- Stafr runtime (dispatch pipeline, dispatcher, llm, approval, audit, tools): `crew-workforce/agent-runtime-service/apps/api/src/{dispatch,dispatcher,tools,runtime,cron}/`
+- Stafr packages: `crew-workforce/packages/{internal-auth,inference-models,observability,database}/`
 - FS auth/scoping/architecture: `FairShareEstate/functions/src/{transport/rest/middleware,transport/rest/context.ts,application/{context,result,services,ports},data/firestore,infrastructure}/` + `functions/test/{unit,integration}/`
 
 ## Section plans in this directory

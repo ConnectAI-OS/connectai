@@ -1,6 +1,6 @@
 // withWorkspaceAuth: first stage of the dispatch pipeline.
 //
-// Lifted from predecessor's dispatch/auth.ts (withRunContextAuth), re-pointed:
+// Lifted from Stafr's dispatch/auth.ts (withRunContextAuth), re-pointed:
 //   1. Registry lookup. An unregistered tool returns TOOL_NOT_REGISTERED.
 //   2. The mandatory cross-workspace boundary assertion: the envelope's
 //      session-bound `workspaceId` MUST equal `runCtx.workspaceId`. A
@@ -58,7 +58,7 @@ export const withWorkspaceAuth: ToolMiddleware = <T>(
     const req = meta.requirements;
     if (req?.capability) {
       // A tool that names a capability gets a READ floor by default so the
-      // gate fires whenever a capability is named (mirrors predecessor corr-2).
+      // gate fires whenever a capability is named (mirrors Stafr corr-2).
       const required = req.access ?? AccessLevel.READ;
       if (!meetsAccess(envelope.runCtx.permissions, req.capability, required)) {
         return err({

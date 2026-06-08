@@ -1,6 +1,6 @@
 # F4: Connection Model + OAuth State + Gmail OAuth
 
-> Foundation-lift stage F4. Self-contained. Lifts predecessor's hardened OAuth state codec, Gmail OAuth token mechanics, and pure Gmail read/send mechanics into a new `@connectai/connections` package; reconciles the brain schema's connection model with predecessor's `ProviderConnection`/`ProviderAccount` shape; and rebuilds predecessor's 365-line Next.js callback as one generic Fastify handler. First source: Gmail (+ Google Calendar reuses the same Google OAuth client). No em dashes (CLAUDE.md): commas, colons, periods, parentheses.
+> Foundation-lift stage F4. Self-contained. Lifts Stafr's hardened OAuth state codec, Gmail OAuth token mechanics, and pure Gmail read/send mechanics into a new `@connectai/connections` package; reconciles the brain schema's connection model with Stafr's `ProviderConnection`/`ProviderAccount` shape; and rebuilds Stafr's 365-line Next.js callback as one generic Fastify handler. First source: Gmail (+ Google Calendar reuses the same Google OAuth client). No em dashes (CLAUDE.md): commas, colons, periods, parentheses.
 
 ## Objective
 
@@ -8,7 +8,7 @@ Stand up the connection-and-OAuth spine so a real owner can connect a Google acc
 
 Concretely:
 
-1. **Schema (`packages/database`).** Reconcile the existing `Connection` / `ConnectionSession` brain models with predecessor's `ProviderConnection` / `ProviderAccount` shape. Add `ProviderConnection`, `ProviderAccount`, an `ExternalProvider` enum (`GMAIL`, `GOOGLE_CALENDAR`), and `ProviderAccountKind` (`GMAIL_MAILBOX`, `GOOGLE_CALENDAR`). Reuse the existing `ConnectionStatus` enum (`NOT_CONNECTED`/`PENDING`/`READY`/`ACTION_REQUIRED`), which already matches the target exactly (drop predecessor's extra `BANNED`).
+1. **Schema (`packages/database`).** Reconcile the existing `Connection` / `ConnectionSession` brain models with Stafr's `ProviderConnection` / `ProviderAccount` shape. Add `ProviderConnection`, `ProviderAccount`, an `ExternalProvider` enum (`GMAIL`, `GOOGLE_CALENDAR`), and `ProviderAccountKind` (`GMAIL_MAILBOX`, `GOOGLE_CALENDAR`). Reuse the existing `ConnectionStatus` enum (`NOT_CONNECTED`/`PENDING`/`READY`/`ACTION_REQUIRED`), which already matches the target exactly (drop Stafr's extra `BANNED`).
 2. **Library (`packages/connections`, `@connectai/connections`).** Lift the HMAC state codec, `safe-return-to`, `platforms` (Google-only: Gmail + Calendar scopes on one OAuth client), `token-exchange`, `refresh`, `transport` into `src/oauth/`; lift the pure Gmail mechanics (`scopes`, `search`, `thread`, `send`) into `src/gmail/`.
 3. **Routes (`apps/api`).** One generic Fastify `authorize` route (mint state, set cookie, redirect to Google) and one generic `callback` route (verify state, exchange code, `writeSecret(cred_<id>)` into the F2 vault storing **only refreshToken + metadata** (D4 raw-ephemeral / no access-token persistence), upsert `ProviderConnection(READY)` + `ProviderAccount`).
 
@@ -19,11 +19,11 @@ The OAuth restricted-scope verification (`gmail.modify`, `gmail.send`, Calendar)
 - **F2 (vault).** `packages/vault` (`@connectai/vault`) provides `writeSecret(key, value)` / `readSecret(key)` with an AES dev fallback and an Infisical path. F4 stores the credential plaintext (refresh token + metadata JSON) under `cred_<credentialId>`; the DB only ever holds the `credentialId` + non-sensitive metadata (`.claude/rules/database.md` § 5). F2 also adds the `Credential` model + `CredentialType` enum that `ProviderConnection.credentialId` / `ProviderAccount.credentialId` reference.
 - **F1 (auth + tenancy scoping).** Routes read `{ userId, workspaceId }` from `request.auth` (the F1 Fastify `onRequest` hook), never from input. The callback resolves `workspaceId` from the verified session AND cross-checks it against the signed state payload (defense in depth). All Prisma writes go through the F1 workspace-scoped extension.
 - **D3 (Firebase).** Auth subject is the Firebase user resolved by F1; F4 does not touch auth verification directly, it consumes `request.auth`.
-- **D4 (raw-ephemeral).** The vault stores **only** the refresh token + metadata. The access token is deliberately NOT persisted (predecessor's posture): it expires within ~1h and is re-minted per send/read via the refresh grant. No raw mailbox content is durably stored by F4.
+- **D4 (raw-ephemeral).** The vault stores **only** the refresh token + metadata. The access token is deliberately NOT persisted (Stafr's posture): it expires within ~1h and is re-minted per send/read via the refresh grant. No raw mailbox content is durably stored by F4.
 
 ## Source files to lift
 
-All predecessor paths are READ-ONLY references. Never modify the `crew-workforce` repo.
+All Stafr paths are READ-ONLY references. Never modify the `crew-workforce` repo.
 
 | # | Source (crew-workforce) | What | Disposition |
 |---|---|---|---|
@@ -62,8 +62,8 @@ Worktree root: `/home/thor/repos/cobrain-os/.worktrees/foundation-lift`.
 | `packages/connections/src/gmail/search.ts` | Pure Gmail search mechanics. |
 | `packages/connections/src/gmail/thread.ts` | Pure Gmail thread/mark-read mechanics. |
 | `packages/connections/src/gmail/send.ts` | Reply / new-conversation orchestration. |
-| `packages/connections/src/gmail/types.ts` | Local `LiveConversationSummary` / `LiveConversationThread` / `LiveConversationMessage` types (reshaped from predecessor's `../types`). |
-| `packages/connections/src/result.ts` (or import from a shared pkg) | `ok` / `err` / `AppResult<T>` (predecessor's `@/lib/api`). If F1 already exposes an `AppResult`, import it; otherwise add a minimal local copy. |
+| `packages/connections/src/gmail/types.ts` | Local `LiveConversationSummary` / `LiveConversationThread` / `LiveConversationMessage` types (reshaped from Stafr's `../types`). |
+| `packages/connections/src/result.ts` (or import from a shared pkg) | `ok` / `err` / `AppResult<T>` (Stafr's `@/lib/api`). If F1 already exposes an `AppResult`, import it; otherwise add a minimal local copy. |
 | `packages/connections/test/*` | Unit tests for `state`, `safe-return-to`, `token-exchange` (mock fetcher), `transport` (header-injection), `search`/`thread` parse. |
 | `apps/api/src/routes/oauth/[provider]/authorize.ts` | Generic Fastify authorize handler. |
 | `apps/api/src/routes/oauth/[provider]/callback.ts` | Generic Fastify callback handler. |
@@ -80,15 +80,15 @@ The brain schema already has `Connection` / `ConnectionSession` (ERD 4.4 / 4.5: 
 - Add `ProviderConnection` with `@@unique([workspaceId, provider])`, `status ConnectionStatus @default(NOT_CONNECTED)`, `credentialId` (unique, FK to F2 `Credential`, `onDelete: SetNull`), `accountLabel`, `accountUrl`, `metadata Json?`, timestamps.
 - Add `ProviderAccount` with `@@unique([connectionId, kind, externalAccountId])` (the proper key, NOT a label), `externalAccountId` (the mailbox address from the id_token), `displayName` (the human label, separate column), `credentialId`, `status`, `lastError`, `metadata Json?`, timestamps, `@@unique([id, workspaceId])` (composite for tenant-safe FK joins).
 - Add an optional `connectionId String?` link on `ProviderConnection` -> `Connection` (or document that the ingest loop resolves the brain `Connection` from the `ProviderConnection` by `(workspaceId, provider)`), so the brain side and OAuth side join cleanly. Pick ONE direction and document it in the migration comment. Simplest for F4: `ProviderConnection` is standalone; the brain `Connection.config` JSON or a later stage carries the `providerConnectionId`. Flag the chosen direction for review.
-- Reuse `enum ConnectionStatus` (already `NOT_CONNECTED`/`PENDING`/`READY`/`ACTION_REQUIRED`). predecessor's `ContentIntegrationStatus` adds `BANNED`: drop it.
-- Add `enum ExternalProvider { GMAIL GOOGLE_CALENDAR }` and `enum ProviderAccountKind { GMAIL_MAILBOX GOOGLE_CALENDAR }`. (Outlook/Meta/LinkedIn/Twilio/Threads from predecessor: dropped.)
+- Reuse `enum ConnectionStatus` (already `NOT_CONNECTED`/`PENDING`/`READY`/`ACTION_REQUIRED`). Stafr's `ContentIntegrationStatus` adds `BANNED`: drop it.
+- Add `enum ExternalProvider { GMAIL GOOGLE_CALENDAR }` and `enum ProviderAccountKind { GMAIL_MAILBOX GOOGLE_CALENDAR }`. (Outlook/Meta/LinkedIn/Twilio/Threads from Stafr: dropped.)
 - Add `Workspace` back-relations: `providerConnections ProviderConnection[]`, `providerAccounts ProviderAccount[]`.
 - Generate the migration. Keep it additive (no destructive change to `Connection`/`ConnectionSession`).
 
 ### 2. `@connectai/connections` scaffold
 
 - Create the package (`package.json`, `tsconfig.json` extending the repo base, `src/`, `test/`). Wire it into the Turborepo workspace + `pnpm`/`npm` workspaces. Add to `apps/api` deps.
-- Establish the `AppResult<T>` boundary: if F1/a shared package already exports `ok`/`err`/`AppResult`, import it; otherwise add `src/result.ts` (lift predecessor's shape from `@/lib/api`).
+- Establish the `AppResult<T>` boundary: if F1/a shared package already exports `ok`/`err`/`AppResult`, import it; otherwise add `src/result.ts` (lift Stafr's shape from `@/lib/api`).
 
 ### 3. OAuth lib (`src/oauth/`)
 
@@ -97,12 +97,12 @@ The brain schema already has `Connection` / `ConnectionSession` (ERD 4.4 / 4.5: 
 - `platforms.ts`: lift the registry shape. Keep `gmail`. Add `google-calendar` sharing `GOOGLE_OAUTH_CLIENT_ID`/`GOOGLE_OAUTH_CLIENT_SECRET`, `access_type=offline` + `prompt=consent` + `include_granted_scopes=true`, Calendar scopes (`https://www.googleapis.com/auth/calendar.readonly` at minimum; `calendar.events` if event writes are in scope). Drop the `outlook` entry and the `CredentialType` import. Provider key type becomes `'gmail' | 'google-calendar'`.
 - `token-exchange.ts`: lift `exchangeGmailCode` (rename to `exchangeGoogleCode`, parameterized by provider config) + `extractEmailFromIdToken`. Keep the id_token email-claim resolution (no profile round-trip). Keep the loud `OAUTH_REFRESH_TOKEN_MISSING` / `GMAIL_ID_TOKEN_MISSING` errors. Keep the injectable `fetcher` for tests. Drop the Microsoft path.
 - `refresh.ts`: lift `refreshGmailAccessToken` (rename `refreshGoogleAccessToken`). Google does not rotate refresh tokens, so no rotated-token write-back. Drop the Microsoft path.
-- `transport.ts`: lift `buildRfc822Message` (+ `stripCrLf`, `encodeHeader`) and `sendGmailMessage` (refresh -> build -> POST -> single 401 refresh-retry -> typed errors). Keep `stripCrLf` BEFORE `encodeHeader` (header-injection invariant). Keep the boundary token; rename `=_predecessor_` -> `=_cobrain_`. Drop the Microsoft transport and the `normalizeEmailAddress` import if not lifted (inline a minimal email validity check or lift that helper too).
-- `index.ts`: barrel the Google-only surface. `sendGmailMessage` may be exported here (ConnectAI has no equivalent of predecessor's dispatch-lockdown eslint rule yet); note that all sends should still funnel through one call site for the future action ledger.
+- `transport.ts`: lift `buildRfc822Message` (+ `stripCrLf`, `encodeHeader`) and `sendGmailMessage` (refresh -> build -> POST -> single 401 refresh-retry -> typed errors). Keep `stripCrLf` BEFORE `encodeHeader` (header-injection invariant). Keep the boundary token; rename `=_stafr_` -> `=_cobrain_`. Drop the Microsoft transport and the `normalizeEmailAddress` import if not lifted (inline a minimal email validity check or lift that helper too).
+- `index.ts`: barrel the Google-only surface. `sendGmailMessage` may be exported here (ConnectAI has no equivalent of Stafr's dispatch-lockdown eslint rule yet); note that all sends should still funnel through one call site for the future action ledger.
 
 ### 4. Gmail mechanics (`src/gmail/`)
 
-- `types.ts`: define local `LiveConversationSummary`, `LiveConversationThread`, `LiveConversationMessage` (the fields predecessor's `../types` supplied: `channel`, `providerAccountId`, `externalConversationId`, `lastMessageAt`, `unread`, transient title/participants, message `direction`/`sentAt`/`transientBody`). These transient fields are NOT durably stored (database rules § 2): they are read-live and synthesized.
+- `types.ts`: define local `LiveConversationSummary`, `LiveConversationThread`, `LiveConversationMessage` (the fields Stafr's `../types` supplied: `channel`, `providerAccountId`, `externalConversationId`, `lastMessageAt`, `unread`, transient title/participants, message `direction`/`sentAt`/`transientBody`). These transient fields are NOT durably stored (database rules § 2): they are read-live and synthesized.
 - `scopes.ts`: lift verbatim.
 - `search.ts`: lift the pure functions (`buildGmailConversationSearchQuery`, `parseGmailConversationSummary`, header/date helpers) and the DI-shaped `searchGmailConversationsForChannel` (keep `GmailSearchTransport` + `GmailSearchRepository` ports). Reshape the repository port to ConnectAI's `(workspaceId, providerAccountId)` access.
 - `thread.ts`: lift `parseGmailThread`/`parseGmailMessage`/`extractBodyFromPayload` + `fetchGmailConversation`/`markGmailThreadRead` (DI ports).
@@ -117,7 +117,7 @@ Register `@fastify/cookie`. Add a plugin mounting `/oauth/:provider/authorize` a
 2. Resolve `getOAuthConfig(provider)`; 400/redirect if unknown.
 3. Resolve env (`getOAuthEnv`); if `clientId` missing, redirect with `missing_config`.
 4. `returnTo = safeReturnTo(query.returnTo)`.
-5. Mint payload `{ workspaceId, returnTo, provider, ts, nonce }` (drop predecessor's `workerId`; ConnectAI has no worker entity. Optionally keep a generic `linkTargetId` if a future stage needs it, else omit). Sign with `OAUTH_STATE_SECRET`.
+5. Mint payload `{ workspaceId, returnTo, provider, ts, nonce }` (drop Stafr's `workerId`; ConnectAI has no worker entity. Optionally keep a generic `linkTargetId` if a future stage needs it, else omit). Sign with `OAUTH_STATE_SECRET`.
 6. Build the Google auth URL (`response_type=code`, `client_id`, `redirect_uri = <publicBase>/oauth/<provider>/callback`, `scope`, `state`, plus `config.authorizationParams`).
 7. Set the `oauth_state` cookie (httpOnly, secure in prod, sameSite lax, path `/`, maxAge 10m) and 302 to Google. Use a `publicBase(request)` helper (derive from `x-forwarded-proto`/`host` or a configured `PUBLIC_BASE_URL`) so the `redirect_uri` and cookie are correct behind a proxy.
 
@@ -148,14 +148,14 @@ All Prisma writes go through the F1 workspace-scoped client so a cross-tenant `w
 
 - **`state.ts`: cookie type + secret.** Replace the Next `ResponseCookie` type with `@fastify/cookie`'s `CookieSerializeOptions`. Sign with a dedicated `OAUTH_STATE_SECRET` (decouple from `INTERNAL_API_SECRET`; the OAuth state signing key should rotate independently of any internal-API auth secret). Keep `path: '/'`, TTL, nonce, constant-time compare, clock-skew reject.
 - **`platforms.ts`: drop Outlook, add Calendar.** Remove the `outlook` entry, the `CredentialType` import, and Microsoft env names. Add a `google-calendar` entry pointing at the SAME Google OAuth client (`GOOGLE_OAUTH_CLIENT_ID`/`SECRET`) with Calendar scopes, so a single Google consent covers Gmail + Calendar.
-- **Callback: rebuild generic, drop label-as-key.** predecessor deliberately used one `label` string as BOTH the upsert lookup key AND the display value (a documented fragility that breaks reconnect and couples to `extractEmailFromLabel`). ConnectAI uses proper columns: `externalAccountId` (the mailbox, stable lookup key) and `displayName` (human label). The `Credential` upsert keys off a stable composite (`workspaceId` + `provider` + `externalAccountId`), NOT a visible label. This removes the entire `extractEmailFromLabel` / `stableLabel` vs `visibleLabel` coupling.
+- **Callback: rebuild generic, drop label-as-key.** Stafr deliberately used one `label` string as BOTH the upsert lookup key AND the display value (a documented fragility that breaks reconnect and couples to `extractEmailFromLabel`). ConnectAI uses proper columns: `externalAccountId` (the mailbox, stable lookup key) and `displayName` (human label). The `Credential` upsert keys off a stable composite (`workspaceId` + `provider` + `externalAccountId`), NOT a visible label. This removes the entire `extractEmailFromLabel` / `stableLabel` vs `visibleLabel` coupling.
 - **token-exchange: id_token, not profile.** Keep the OIDC `id_token` `email`-claim resolution. The `openid email` scopes make Google return an id_token; no Gmail-profile HTTP round-trip. (The token came from Google over HTTPS authenticated with our client_secret, so the payload is trusted without signature verification per Google's guide.)
 - **D4: refresh token only.** Persist only `{ refreshToken, emailAddress, scopes, provider }` in the vault. Do NOT store the access token (short-lived; re-minted per call). No raw mailbox bodies durably stored (database rules § 2).
-- **Drop `workerId`.** predecessor threaded a `workerId` through state + linked it to a `Worker`. ConnectAI has no worker entity; drop it from the state payload and callback. The connection attaches at the workspace level.
+- **Drop `workerId`.** Stafr threaded a `workerId` through state + linked it to a `Worker`. ConnectAI has no worker entity; drop it from the state payload and callback. The connection attaches at the workspace level.
 - **Drop the Microsoft transport, refresh, exchange** entirely (Outlook out of scope).
 - **Drop the Gmail Pub/Sub watch** in the callback (deferred; see Risks). Connection reaches `READY` without it.
-- **Reshape DI ports** in `gmail/{search,thread}.ts` from predecessor's `communicationChannelId` / `LiveConversation*` types (from `../types`) to local ConnectAI types in `src/gmail/types.ts`. Keep the dependency-injected transport/repository shape: it is what makes these pure and unit-testable.
-- **`publicBase`.** predecessor's `publicBase(req)` guarded against Railway's internal bind leaking into the `Location` header. Re-implement a Fastify equivalent (configured `PUBLIC_BASE_URL` or `x-forwarded-*`) so `redirect_uri` matches the value registered in the Google console.
+- **Reshape DI ports** in `gmail/{search,thread}.ts` from Stafr's `communicationChannelId` / `LiveConversation*` types (from `../types`) to local ConnectAI types in `src/gmail/types.ts`. Keep the dependency-injected transport/repository shape: it is what makes these pure and unit-testable.
+- **`publicBase`.** Stafr's `publicBase(req)` guarded against Railway's internal bind leaking into the `Location` header. Re-implement a Fastify equivalent (configured `PUBLIC_BASE_URL` or `x-forwarded-*`) so `redirect_uri` matches the value registered in the Google console.
 
 ## Acceptance criteria
 
@@ -179,7 +179,7 @@ All Prisma writes go through the F1 workspace-scoped client so a cross-tenant `w
 ## Risks / open questions
 
 - **Google restricted-scope verification + CASA (external, weeks).** `gmail.modify`, `gmail.send`, and the Calendar scopes are restricted. Production use by external users requires Google OAuth app verification plus a CASA (Cloud Application Security Assessment), which has multi-week external lead time. **Flag: start this in parallel NOW, when F4 begins.** The code lifts and works against a test account / internal-user OAuth client immediately; only the public-production gate depends on verification. Until verified, the OAuth client stays in "Testing" with the owner's account as an allowed test user.
-- **Pub/Sub watch deferred.** The predecessor callback registered a Gmail `users.watch` (realtime inbox push). F4 drops it; the connection is `READY` and ingest polls. Realtime watch (Pub/Sub topic + `GmailWatchState` model + `ensureWatch`) is a later stage. Flag the `ACTION_REQUIRED` path predecessor used on watch-failure as not applicable yet.
+- **Pub/Sub watch deferred.** The Stafr callback registered a Gmail `users.watch` (realtime inbox push). F4 drops it; the connection is `READY` and ingest polls. Realtime watch (Pub/Sub topic + `GmailWatchState` model + `ensureWatch`) is a later stage. Flag the `ACTION_REQUIRED` path Stafr used on watch-failure as not applicable yet.
 - **Calendar scope minimization.** Decide `calendar.readonly` vs `calendar.events` based on whether F-stage Calendar writes are in scope. Restricted-scope review cost scales with breadth; request the minimum.
 - **Brain `Connection` vs OAuth `ProviderConnection` join.** The reconciliation adds the OAuth pair alongside the brain pair. The exact join direction (does `Connection` reference `ProviderConnection`, or vice versa, or resolve by `(workspaceId, provider)`?) is flagged for review in the migration. Pick the simplest that lets the ingest loop resolve a mailbox's credential from a brain `Connection`.
 - **`AppResult` ownership.** If F1 does not expose a shared `ok`/`err`/`AppResult`, F4 adds a local copy in `packages/connections`; consolidate later to avoid drift.
@@ -193,14 +193,14 @@ You are implementing foundation-lift stage F4 (connection model + OAuth state + 
 
 Build, in order:
 
-1. **Schema.** In `packages/database/prisma/schema.prisma`: add `enum ExternalProvider { GMAIL GOOGLE_CALENDAR }`, `enum ProviderAccountKind { GMAIL_MAILBOX GOOGLE_CALENDAR }`, `model ProviderConnection` (`@@unique([workspaceId, provider])`, `credentialId` unique FK -> `Credential` `onDelete: SetNull`, reuse existing `ConnectionStatus`), `model ProviderAccount` (`@@unique([connectionId, kind, externalAccountId])`, `@@unique([id, workspaceId])`, `externalAccountId`, `displayName`, `credentialId`, `status`, `lastError`, `metadata`). Add `Workspace` back-relations. Leave `Connection`/`ConnectionSession` untouched (reconcile, do not duplicate, see spec § Adaptation). Generate one additive migration. Reference predecessor schema lines 407-426, 566-572, 2188-2244.
+1. **Schema.** In `packages/database/prisma/schema.prisma`: add `enum ExternalProvider { GMAIL GOOGLE_CALENDAR }`, `enum ProviderAccountKind { GMAIL_MAILBOX GOOGLE_CALENDAR }`, `model ProviderConnection` (`@@unique([workspaceId, provider])`, `credentialId` unique FK -> `Credential` `onDelete: SetNull`, reuse existing `ConnectionStatus`), `model ProviderAccount` (`@@unique([connectionId, kind, externalAccountId])`, `@@unique([id, workspaceId])`, `externalAccountId`, `displayName`, `credentialId`, `status`, `lastError`, `metadata`). Add `Workspace` back-relations. Leave `Connection`/`ConnectionSession` untouched (reconcile, do not duplicate, see spec § Adaptation). Generate one additive migration. Reference Stafr schema lines 407-426, 566-572, 2188-2244.
 
-2. **`@connectai/connections` package.** New workspace pkg. Lift from predecessor (paths in the spec's "Source files to lift" table):
+2. **`@connectai/connections` package.** New workspace pkg. Lift from Stafr (paths in the spec's "Source files to lift" table):
    - `src/oauth/{state,safe-return-to,platforms,token-exchange,refresh,transport,index}.ts`. Swap the Next `ResponseCookie` type for `@fastify/cookie`'s `CookieSerializeOptions`; sign state with `OAUTH_STATE_SECRET`; drop Outlook everywhere; add a `google-calendar` platform entry on the same Google client; keep the id_token email resolution; persist refresh token only.
-   - `src/gmail/{scopes,search,thread,send,types}.ts`. Lift the pure mechanics near-verbatim; reshape the predecessor `../types` imports to local `src/gmail/types.ts`; keep the DI transport/repository ports.
+   - `src/gmail/{scopes,search,thread,send,types}.ts`. Lift the pure mechanics near-verbatim; reshape the Stafr `../types` imports to local `src/gmail/types.ts`; keep the DI transport/repository ports.
    - Keep the `AppResult` / `ok` / `err` boundary (import from F1's shared module if it exists, else add `src/result.ts`). The lib must stay framework-free (no Fastify/Next imports).
 
-3. **Routes (`apps/api`).** Register `@fastify/cookie`. Add `src/routes/oauth/[provider]/{authorize,callback}.ts` + a plugin mounting `/oauth/:provider/{authorize,callback}`. Rebuild predecessor's 365-line Next callback as ONE generic Fastify handler following spec § Implementation step 5: verify state (cookie+query byte-equality, provider + workspace match) -> `exchangeGoogleCode` -> upsert `Credential` (stable key, NOT label) -> `writeSecret(cred_<id>)` refresh-token-only -> upsert `ProviderConnection(READY)` + `ProviderAccount(READY)` -> redirect `safeReturnTo` with status. Drop `workerId`, drop label-as-key, drop the Gmail Pub/Sub watch. Read `workspaceId` from `request.auth` only; write through the F1 scoped client.
+3. **Routes (`apps/api`).** Register `@fastify/cookie`. Add `src/routes/oauth/[provider]/{authorize,callback}.ts` + a plugin mounting `/oauth/:provider/{authorize,callback}`. Rebuild Stafr's 365-line Next callback as ONE generic Fastify handler following spec § Implementation step 5: verify state (cookie+query byte-equality, provider + workspace match) -> `exchangeGoogleCode` -> upsert `Credential` (stable key, NOT label) -> `writeSecret(cred_<id>)` refresh-token-only -> upsert `ProviderConnection(READY)` + `ProviderAccount(READY)` -> redirect `safeReturnTo` with status. Drop `workerId`, drop label-as-key, drop the Gmail Pub/Sub watch. Read `workspaceId` from `request.auth` only; write through the F1 scoped client.
 
 4. **Tests** (spec § step 6): `state`, `safe-return-to` (all four vectors), `token-exchange` (mock fetcher), `transport` (header injection + RFC 2047 + multipart), `search`/`thread` parse.
 

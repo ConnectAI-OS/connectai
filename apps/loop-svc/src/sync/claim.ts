@@ -1,4 +1,4 @@
-// Per-connection single-flight claim (M3). Lifted-adapted from the predecessor dispatcher claimRun CAS,
+// Per-connection single-flight claim (M3). Lifted-adapted from the Stafr dispatcher claimRun CAS,
 // re-keyed from per-Worker to per-CONNECTION (the sync unit is a connection).
 //
 // CHOICE (claim-row CAS vs pg-boss concurrency key): we use a ConnectionSyncClaim row CAS. It is the

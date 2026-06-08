@@ -1,5 +1,5 @@
 // GET /oauth/:provider/callback. Completes the provider OAuth round-trip. ONE generic Fastify
-// handler replacing the predecessor 365-line Next.js callback. Flow (spec step 5):
+// handler replacing the Stafr 365-line Next.js callback. Flow (spec step 5):
 //   1. workspaceId from request.auth ONLY (F1), cross-checked against the signed state payload.
 //   2. Verify state: cookie present + signature valid + query present + cookie/query byte-equality +
 //      decoded.provider === provider + decoded.workspaceId === workspaceId. Any miss -> clear cookie,
@@ -15,7 +15,7 @@
 //   5. writeSecret(cred_<id>, provider-specific credential payload). Plaintext lives only in vault.
 //   6. Upsert ProviderConnection(READY) + ProviderAccount(READY).
 //   7. Clear cookie, redirect safeReturnTo with success.
-// Dropped vs predecessor: workerId, label-as-key fragility, and the Gmail Pub/Sub watch (deferred).
+// Dropped vs Stafr: workerId, label-as-key fragility, and the Gmail Pub/Sub watch (deferred).
 //
 // All Prisma writes go through the F1 workspace-scoped client (the ALS context set by the auth hook),
 // so a cross-tenant workspaceId cannot be written. Every write here MUST carry a workspaceId-bearing

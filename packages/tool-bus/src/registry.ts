@@ -1,4 +1,4 @@
-// connectai tool registry (lifted from predecessor's tools/registry.ts, re-pointed).
+// connectai tool registry (lifted from Stafr's tools/registry.ts, re-pointed).
 //
 // A Map-backed, in-process registry keyed by tool name. Each internal
 // `ToolMetadata` carries everything the dispatch pipeline needs to drive a
@@ -14,7 +14,7 @@
 // `dispatchToolCall`). Registration (`registerTool` / `defineTool`) is the
 // trusted boundary that accepts the full metadata.
 //
-// Adaptations from predecessor:
+// Adaptations from Stafr:
 //   - `pillar` / `pillarsAllowed` -> a flat `kind: 'QUERY' | 'ACTION'`
 //     discriminator (connectai has no pillar concept).
 //   - The hot-path `credentials: ToolCredentialRequirement` is dropped. No
@@ -65,7 +65,7 @@ export interface ToolAuditClassifier {
 
 /**
  * Context passed to a tool's `execute` body by the dispatch pipeline. The
- * connectai re-key of predecessor's ToolExecuteContext: `runId`/`workerId` dropped,
+ * connectai re-key of Stafr's ToolExecuteContext: `runId`/`workerId` dropped,
  * `workspaceId`/`proposedActionId` added. A body that needs a credential
  * resolves it on demand via the CredentialPort using this `workspaceId` and
  * the tool's `vault` hint; the context never carries credentials.

@@ -1,5 +1,5 @@
 // Integration: the vault public API round-trip over the AES dev fallback + a real Postgres.
-// Ported from the predecessor vault test, adapted to connectai: re-pointed imports, the AES dev fallback
+// Ported from the Stafr vault test, adapted to connectai: re-pointed imports, the AES dev fallback
 // drives the secret backend (Infisical env cleared, ENCRYPTION_SECRET set), and the metadata row
 // lives in @connectai/database. Runs WITHOUT an ALS context (no runWithWorkspace), so the F1
 // tenancy backstop does not assert here; the queries still pass workspaceId for real-world use.

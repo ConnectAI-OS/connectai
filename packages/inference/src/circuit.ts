@@ -1,6 +1,6 @@
-// Overload / funds circuit. Port of predecessor's gateway-funds circuit
+// Overload / funds circuit. Port of Stafr's gateway-funds circuit
 // (openGatewayFundsCircuit + the 402 detector), routed through the Vercel AI
-// Gateway like predecessor.
+// Gateway like Stafr.
 //
 // Provider note: connectai routes model calls through the Vercel AI Gateway
 // (@ai-sdk/gateway). A gateway 402 is the literal insufficient-funds signal;
@@ -83,7 +83,7 @@ function isDirectOverload(e: unknown): boolean {
 
 /**
  * Detect a provider overload / credit error, unwrapping the same wrapper
- * shapes predecessor handled (a `.errors[]` retry-wrapper array and a
+ * shapes Stafr handled (a `.errors[]` retry-wrapper array and a
  * single-level `.cause` chain). Returns true for a direct hit or a
  * wrapped hit; false otherwise (the catch site then falls through to its
  * generic handling).

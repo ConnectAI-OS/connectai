@@ -1,7 +1,7 @@
 # F7: Approval Gate + Hashed Ledger
 
 > Stage F7 of the cobrain-os foundation-lift. Ports the hardened approval-gate **mechanism** and the
-> hashed audit-chain **mechanism** from the crew-workforce (predecessor) runtime onto connectai's
+> hashed audit-chain **mechanism** from the crew-workforce (Stafr) runtime onto connectai's
 > `ProposedAction` + `ActionLedgerEntry` substrate, severing the Run/RunStep coupling. Delivers the
 > MVP-0 "small 2-action approval-gated path": an insight drafts an action, the owner approves (or
 > edits) with one tap, the act path executes EXACTLY once, and a hash-chained `ActionLedgerEntry`
@@ -12,20 +12,20 @@
 
 Stand up ConnectAI's approval gate + integrity ledger:
 
-1. An **approval/proposal service** (`apps/api`) that reimplements predecessor's `withRequiresApprovalGate`
+1. An **approval/proposal service** (`apps/api`) that reimplements Stafr's `withRequiresApprovalGate`
    on `ProposedAction`. The gate is idempotent on the proposal id, status-guarded, fail-closed,
    cross-tenant-checked, and TTL-bounded with an expiry sweep. ConnectAI's `ProposedAction` is a
-   **better substrate** than predecessor's `ReviewItem` because it already carries `EDITED` and an
+   **better substrate** than Stafr's `ReviewItem` because it already carries `EDITED` and an
    `editedPayload` column: an APPROVED proposal executes `draftPayload`, an EDITED proposal executes
    `editedPayload`. Both terminate at `EXECUTED`.
 
-2. **First-class resume.** Unlike predecessor (whose resume was a follow-up: the LLM re-dispatched the
+2. **First-class resume.** Unlike Stafr (whose resume was a follow-up: the LLM re-dispatched the
    same RunStep and the gate passed through on second sight), connectai re-drives the **act step**
    exactly once on the approve/edit decision, substituting `editedPayload` for `draftPayload` when
    the state is `EDITED`. The decision endpoint is the sole driver; double-clicks and retries are
    idempotent.
 
-3. A `@connectai/database` **`computeIntegrityHash`** helper (port predecessor's `canonicalize` + the exact
+3. A `@connectai/database` **`computeIntegrityHash`** helper (port Stafr's `canonicalize` + the exact
    `sha256` chain formula), a **chain-verify** routine (port the `cron-audit-integrity` walker), and
    a **per-workspace advisory lock** around ledger appends so concurrent same-workspace writes
    cannot fork the chain. ConnectAI's `ActionLedgerEntry` already has `prevHash`/`integrityHash` and an
@@ -33,8 +33,8 @@ Stand up ConnectAI's approval gate + integrity ledger:
 
 4. Wire the **audit stage of the F6 tool bus** to write the hashed ledger row on the act path.
 
-**Scope cut for MVP (deliberate):** SKIP predecessor's two-phase outbox (PENDING -> CONFIRMED via
-`audit_finalize`) and the SECURITY DEFINER role split (`audit_writer` / `predecessor_app`). In connectai the
+**Scope cut for MVP (deliberate):** SKIP Stafr's two-phase outbox (PENDING -> CONFIRMED via
+`audit_finalize`) and the SECURITY DEFINER role split (`audit_writer` / `stafr_app`). In connectai the
 loop is the sole writer of `ActionLedgerEntry`, so a single inline CONFIRMED hashed write under the
 advisory lock + the verifier is sufficient. The two-phase outbox is a post-MVP hardening (see Risks).
 
@@ -53,7 +53,7 @@ advisory lock + the verifier is sufficient. The two-phase outbox is a post-MVP h
 
 ## Source files to lift
 
-All sources are READ-ONLY reference (`crew-workforce` predecessor codebase). NEVER modify them. Port the
+All sources are READ-ONLY reference (`crew-workforce` Stafr codebase). NEVER modify them. Port the
 MECHANISM, not the Run/RunStep coupling.
 
 | source | what to lift | verdict |
@@ -84,7 +84,7 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
 | `apps/api/src/application/approval/resume.ts` | (new) | **NEW.** `resumeExecution(proposedAction)` - re-drives the F5 act path exactly once, guarded by a CAS on `state` so a double-decision cannot double-execute. Calls `appendLedgerEntry` inside the same tx as the `EXECUTED` flip. |
 | `apps/api/src/controllers/proposals.controller.ts` (+ route) | (new) | **NEW.** `POST /proposals/:id/decision` -> `decideProposal`. `userId` bound from the verified session (SR-1), never client-supplied. |
 | `apps/api/src/application/approval/sweep-expired.ts` | `cron-sweep-expired-reviews.ts` | **NEW.** `sweepExpiredProposals(now)` - advisory-xact-lock'd batch flip of `PENDING` proposals past TTL to the terminal expiry state. Wire to a scheduler later; the function is the unit. |
-| `apps/api/src/application/approval/constants.ts` | `approval.ts` `APPROVAL_TTL_MS` | **NEW.** `APPROVAL_TTL_MS` (default 7 days, matching predecessor) + lock-key constants. |
+| `apps/api/src/application/approval/constants.ts` | `approval.ts` `APPROVAL_TTL_MS` | **NEW.** `APPROVAL_TTL_MS` (default 7 days, matching Stafr) + lock-key constants. |
 | `packages/database/prisma/schema.prisma` | (edit, optional) | Add `decidedAt` is present; optionally add `expiresAt DateTime?` to `ProposedAction` + a partial index `(expiresAt) WHERE state='PENDING'` for the sweep (see Adaptation). If `expiresAt` is added, generate a migration. |
 | `packages/database/prisma/migrations/<ts>_*/migration.sql` | (generated, only if schema changes) | Reconcile the existing `action_ledger_append_only` trigger; add `expiresAt` + partial index if adopted. |
 
@@ -135,7 +135,7 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
 7. **Wire the F6 audit seam.** In the F6 tool bus, the act-class dispatch path calls
    `resumeExecution`'s ledger write (`appendLedgerEntry`) as its audit stage. Input is the act
    payload (redacted), output is the act outcome (`SUCCESS`/`FAILED`/`PARTIAL` -> `ActionOutcome`).
-   On a thrown act error, still write a `FAILED` ledger row (mirror predecessor's finalize-on-throw) so the
+   On a thrown act error, still write a `FAILED` ledger row (mirror Stafr's finalize-on-throw) so the
    chain records the attempt, then surface the error.
 
 8. **TTL sweep (`apps/api`).** Create `sweep-expired.ts` porting `runCronSweepExpiredReviews`:
@@ -148,7 +148,7 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
 
 10. **Reconcile the trigger.** Confirm `action_ledger_append_only`
     (`migrations/20260601192432_init/migration.sql:609-617`) is intact; keep it. It is connectai's
-    append-only guard (the predecessor `auditlog_no_post_confirm` analog). No new trigger needed.
+    append-only guard (the Stafr `auditlog_no_post_confirm` analog). No new trigger needed.
 
 11. **Validate** on a throwaway pgvector DB with the concurrent-write + chain-verify tests (see brief).
 
@@ -159,10 +159,10 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
   machine), `approvedByUserId`, `decidedAt`, `executedAt`, `draftPayload`/`editedPayload`,
   `actionLedgerEntryId`. The idempotency key is `ProposedAction.id` (and `insightId @unique` is a
   secondary natural key: one proposal per insight in MVP-0).
-- **`EDITED` is a first-class branch.** predecessor's `ReviewStatus` had no EDITED. ConnectAI does: an
+- **`EDITED` is a first-class branch.** Stafr's `ReviewStatus` had no EDITED. ConnectAI does: an
   `APPROVED` proposal executes `draftPayload`; an `EDITED` proposal executes `editedPayload`. The
   resume path picks the payload off `state`. This is the better substrate the brief calls out.
-- **First-class resume (vs predecessor's deferred resume).** predecessor's resume was a follow-up: the gate only
+- **First-class resume (vs Stafr's deferred resume).** Stafr's resume was a follow-up: the gate only
   passed through on the LLM's next dispatch of the same RunStep. ConnectAI's decision endpoint **drives
   the act step itself**, exactly once, via the EXECUTED CAS. There is no LLM re-dispatch loop to
   re-engage; the owner's tap is the resume trigger.
@@ -174,20 +174,20 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
 - **CRITICAL: add per-workspace serialization to the ledger append.** ConnectAI's `ActionLedgerEntry`
   has `prevHash`/`integrityHash` but **NO serialization** today. Two concurrent appends in the same
   workspace would both read the same chain head and write two rows with the same `prevHash`, forking
-  the chain. Port predecessor's `pg_advisory_xact_lock(hashtext(workspaceId))` (audit_finalize SQL line 81):
+  the chain. Port Stafr's `pg_advisory_xact_lock(hashtext(workspaceId))` (audit_finalize SQL line 81):
   take it inside the append tx, before reading the head. This is the load-bearing fix.
-- **Hash in TypeScript, not SECURITY DEFINER.** predecessor computed the chain hash inside the
+- **Hash in TypeScript, not SECURITY DEFINER.** Stafr computed the chain hash inside the
   `audit_finalize` Postgres function (a role-split requirement). ConnectAI's loop is the sole writer, so
   compute the hash in `computeIntegrityHash` (TS) and write inline. Keep the **formula** identical in
   spirit (prev ‖ canonical-material), but connectai's material is the `ActionLedgerEntry` row content,
-  not predecessor's `inputHash ‖ outputHash ‖ ts`. Pin the formula once; the verifier mirrors it exactly.
+  not Stafr's `inputHash ‖ outputHash ‖ ts`. Pin the formula once; the verifier mirrors it exactly.
 - **SKIP the two-phase outbox.** No PENDING -> CONFIRMED, no `audit_finalize`, no ORPHAN sweep, no
   synthetic `chainHash:''` markers, no `AuditChainWatermark`. One inline CONFIRMED hashed write under
-  the lock + the full-walk verifier. (The two-phase split exists in predecessor to survive a crash between
+  the lock + the full-walk verifier. (The two-phase split exists in Stafr to survive a crash between
   the side-effect and the audit write; for MVP connectai accepts the simpler single-write and notes the
   gap in Risks.)
 - **Append-only trigger already exists.** Keep `cobrain_action_ledger_append_only` /
-  `action_ledger_append_only` (init migration). It is the analog of predecessor's `auditlog_no_post_confirm`
+  `action_ledger_append_only` (init migration). It is the analog of Stafr's `auditlog_no_post_confirm`
   but simpler: connectai has no CONFIRMED-vs-PENDING distinction, so it blocks ALL UPDATE/DELETE on
   `ActionLedgerEntry` unconditionally. Do not weaken it.
 - **TTL terminal state.** ConnectAI's `ProposedActionState` has no `EXPIRED` member. Two options for the
@@ -196,7 +196,7 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
   change + migration). Pick (a) for MVP unless the loop needs to distinguish operator-reject from
   timeout. Document the choice.
 - **`expiresAt` column (optional).** `ProposedAction` has no `expiresAt`. Either add it (+ partial
-  index `(expiresAt) WHERE state='PENDING'`, mirroring predecessor's `ReviewItem` partial index) or derive
+  index `(expiresAt) WHERE state='PENDING'`, mirroring Stafr's `ReviewItem` partial index) or derive
   the cutoff from `createdAt + APPROVAL_TTL_MS` in the sweep query. Adding the column is the cleaner
   long-term shape; deriving avoids a migration. Recommend deriving for MVP, note the column as the
   upgrade.
@@ -255,14 +255,14 @@ the hash + verify + lock helpers live in `@connectai/database` (`packages/databa
   byte-for-byte identical to the append formula (same `canonicalize`, same concatenation order, same
   ISO timestamp rendering). No `ts`/`createdAt` ambiguity (use the stored `createdAt`, rendered once).
 - **TS.** `import type` discipline, ESM `.js` import extensions matching `@connectai/database`, no `@/`
-  aliases leaked from predecessor, strict mode clean, `Prisma.TransactionClient` typing on the tx-taking
+  aliases leaked from Stafr, strict mode clean, `Prisma.TransactionClient` typing on the tx-taking
   helpers.
 
 ## Risks / open questions
 
 - **Single-write vs two-phase crash window.** SKIPPING the two-phase outbox means a crash *between*
   the F5 side-effect and the inline ledger write loses the audit row for that one act (the side-effect
-  happened, the ledger does not record it). predecessor's PENDING -> CONFIRMED split closes this. For MVP the
+  happened, the ledger does not record it). Stafr's PENDING -> CONFIRMED split closes this. For MVP the
   window is small (same tx wraps act + ledger where the act is a single DB-adjacent call) and the
   verifier surfaces nothing because the row simply never existed. Flag the two-phase outbox as the
   first post-MVP hardening if act calls become long-running external sends.

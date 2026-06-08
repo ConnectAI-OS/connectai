@@ -1,6 +1,6 @@
 // appendLedgerEntry: the hash-chained ActionLedgerEntry writer (F7).
 //
-// Ported from the predecessor repair_audit_finalize migration's write half: take a
+// Ported from the Stafr repair_audit_finalize migration's write half: take a
 // per-workspace `pg_advisory_xact_lock(hashtext(workspaceId))` FIRST, read the
 // workspace chain head, set prevHash, compute integrityHash, then create the
 // row. The advisory lock is the load-bearing fix: connectai's ActionLedgerEntry

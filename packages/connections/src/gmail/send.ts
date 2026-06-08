@@ -1,7 +1,7 @@
-// Reply / new-conversation orchestration over an injected send fn. Lifted-adapted from the predecessor
+// Reply / new-conversation orchestration over an injected send fn. Lifted-adapted from the Stafr
 // communication/providers/gmail/send.ts. The DI shape is kept: the injected `send` is the
 // vault-backed sender composed in the route/service layer (resolve refreshToken from
-// readSecret(cred_<id>), then call sendGmailMessage). Adaptations: the predecessor `leadId` /
+// readSecret(cred_<id>), then call sendGmailMessage). Adaptations: the Stafr `leadId` /
 // `communicationChannelId` / `deleteDraftAndRecordSent` couplings are dropped; access is keyed on
 // (workspaceId, providerAccountId, externalConversationId). All sends funnel through this one
 // orchestration so a future action ledger has a single call site.

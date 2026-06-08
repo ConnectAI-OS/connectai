@@ -1,4 +1,4 @@
-// Pure Gmail thread fetch + mark-read mechanics. Lifted-adapted from the predecessor
+// Pure Gmail thread fetch + mark-read mechanics. Lifted-adapted from the Stafr
 // communication/providers/gmail/thread.ts. The `../types` import is localized to ./types.js; the
 // dependency-injected transport + repository ports are kept.
 

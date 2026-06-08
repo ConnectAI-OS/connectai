@@ -1,6 +1,6 @@
 // Shared `safeReturnTo` open-redirect guard used by the OAuth authorize + callback routes. A forged
 // `returnTo` must never bounce the browser to an attacker-controlled origin after the round-trip.
-// Lifted verbatim from the predecessor email/oauth/safe-return-to.ts; the only change is DEFAULT, which
+// Lifted verbatim from the Stafr email/oauth/safe-return-to.ts; the only change is DEFAULT, which
 // points at the ConnectAI post-connect landing path.
 //
 // Invariant: every returnTo MUST resolve to a same-origin path. The guards defend against:

@@ -1,4 +1,4 @@
-// Local live-conversation types for the Gmail mechanics. Reshaped from the predecessor
+// Local live-conversation types for the Gmail mechanics. Reshaped from the Stafr
 // communication/providers/types.ts (the `../types` the lifted search/thread imported). Trimmed to
 // the EMAIL channel surface ConnectAI needs.
 //

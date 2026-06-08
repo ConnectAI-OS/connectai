@@ -40,7 +40,7 @@ What is retained durably (all sources): chunked raw provider content (`Chunk.raw
 
 ### 3.1 Gmail (build first)
 
-**Connector:** lifted from the predecessor substrate (OAuth, token refresh, read, send, watch); engineering.md TASK-3, Approach.
+**Connector:** lifted from the Stafr substrate (OAuth, token refresh, read, send, watch); engineering.md TASK-3, Approach.
 
 **Canonical Episode mapping.** One Gmail **thread** maps to one `Episode` of `kind = EMAIL_THREAD`. The thread is the unit, not the individual message: a thread is the conversational episode, and threading it keeps a reply in context with what it answers.
 - `externalId` = Gmail thread id (`gmail.threadId`).

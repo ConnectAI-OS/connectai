@@ -1,6 +1,6 @@
 // CredentialPort: a thin port over @connectai/vault for the 2 write actions.
 //
-// This replaces predecessor's `withCredentialMiddleware` (the Infisical
+// This replaces Stafr's `withCredentialMiddleware` (the Infisical
 // Buffer-decrypt + heap-zeroing teardown stage). connectai has no heap-zeroing
 // requirement at this layer and resolves credentials on demand inside the
 // action body, NOT in a dispatch middleware. No credential ever enters the

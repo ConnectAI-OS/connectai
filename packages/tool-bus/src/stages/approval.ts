@@ -1,6 +1,6 @@
 // withApprovalGate: second stage of the dispatch pipeline (F6 stub + F7 seam).
 //
-// Lifted from predecessor's dispatch/approval.ts, reduced to the SLOT and the
+// Lifted from Stafr's dispatch/approval.ts, reduced to the SLOT and the
 // decider-resolution shape only. The full gate (a ProposedAction PENDING
 // insert, the status-guarded approve-and-execute flip, the ReviewItem state
 // machine) is F7 / ERD section 4.15. F6 lands a fail-closed pass-through
@@ -48,7 +48,7 @@ export const withApprovalGate: ToolMiddleware = <T>(
           : meta.requiresApproval;
     } catch {
       // Fail-closed on a predicate error: hold the gate rather than letting
-      // a destructive tool through (mirrors predecessor's fail-closed posture).
+      // a destructive tool through (mirrors Stafr's fail-closed posture).
       return err({
         code: RUNTIME_ERROR_AWAITING_APPROVAL,
         message: `Tool ${meta.name} requires owner approval (gate fail-closed on predicate error)`,

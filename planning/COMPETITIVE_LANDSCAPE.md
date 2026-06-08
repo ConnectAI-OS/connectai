@@ -47,7 +47,7 @@ These compete with ConnectAI on usability and product, not on licensing. They ar
 
 Artisan (AI BDR "Ava," ~$600-999/mo), 11x (AI SDR, ~$5k+/mo, enterprise), Sierra (enterprise CX, outcome-based pricing, ~$15.8B valuation), Decagon (enterprise support, per-resolution), Beam (back-office automation). Relevant mainly as proof points: Sierra validated outcome-based pricing at enterprise scale, and Relay validated approval-gated automation UX. Both ideas matter for ConnectAI (see white space below).
 
-## predecessor as it exists today
+## Stafr as it exists today
 
 The codebase ConnectAI forks from. Production-grade on four of the five self-improving-company layers (sensor, policy, tools, quality gate), but it is a discrete task-runner with a static skill catalog and per-system record mirrors, and no learning loop. Its own competitive doc already named "the feedback to memory to improvement loop" as the intended moat. ConnectAI is the attempt to actually build that loop, in the right architecture, with an ingested company brain instead of a static catalog.
 

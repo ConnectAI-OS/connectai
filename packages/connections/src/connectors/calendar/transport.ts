@@ -1,4 +1,4 @@
-// Google Calendar v3 transport: events.list (read) + events.insert (act). Net-new in F5 (predecessor has
+// Google Calendar v3 transport: events.list (read) + events.insert (act). Net-new in F5 (Stafr has
 // no Calendar). The DI shape mirrors the Gmail transports: a thin { ok, status, data } fetch port so
 // the CalendarConnector stays unit-testable without network. No PII filtering happens here; the
 // connector's read() drops attendee / description PII when it maps events to LakeRecords.

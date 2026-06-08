@@ -81,7 +81,7 @@ ConnectAI MVP-0 ingests a company's most sensitive systems (Granola, Slack, Gmai
   - Attack: if the captured session is not cryptographically bound to the authenticated ConnectAI user and workspace, a session could be attached to the wrong workspace, or an attacker mid-flow could inject their own session.
   - Mitigation: bind capture to an authenticated ConnectAI session over a secure channel; verify the resulting account identity; tie the stored session to one workspace; re-verify on use.
 - **OAuth flow integrity** [MEDIUM]
-  - Reuse the HMAC-signed state and identity-token patterns lifted from predecessor for Gmail/Slack/Granola/Calendar; verify redirect URIs; force refresh-token rotation.
+  - Reuse the HMAC-signed state and identity-token patterns lifted from Stafr for Gmail/Slack/Granola/Calendar; verify redirect URIs; force refresh-token rotation.
 
 ### A08 Software and Data Integrity Failures
 - **Brain poisoning via ingested content and supersession** [HIGH]

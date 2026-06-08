@@ -1,5 +1,5 @@
 // The per-workspace connection registry from pivot section 2.4. A real runtime registry of LIVE
-// Connector instances keyed by connector-id, NOT a static capability map (predecessor's
+// Connector instances keyed by connector-id, NOT a static capability map (Stafr's
 // COMMUNICATION_PROVIDER_CAPABILITIES is the anti-pattern this deliberately replaces).
 //
 // The loop calls read/act against this registry. Adding a tool is a registry entry plus a one-time

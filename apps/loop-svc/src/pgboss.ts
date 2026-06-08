@@ -79,7 +79,7 @@ export function connectionHealthCron(): string {
   return process.env["COBRAIN_HEALTH_PASS_CRON"] ?? CONNECTION_HEALTH_CRON_DEFAULT;
 }
 
-// Retry / backoff policy for every job (the spirit of the predecessor dispatcher exponential backoff): a
+// Retry / backoff policy for every job (the spirit of the Stafr dispatcher exponential backoff): a
 // transient failure (a throttled provider, a brief DB blip) retries with exponential backoff rather
 // than dropping the work. A backfill page that defers re-enqueues itself explicitly (not a retry).
 export const JOB_RETRY_POLICY = {

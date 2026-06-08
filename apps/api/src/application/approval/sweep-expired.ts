@@ -1,4 +1,4 @@
-// sweepExpiredProposals (F7). Ported from predecessor's cron-sweep-expired-reviews:
+// sweepExpiredProposals (F7). Ported from Stafr's cron-sweep-expired-reviews:
 // the TTL expiry sweep over ProposedAction.
 //
 // Two-replica safety: an outer prisma.$transaction +

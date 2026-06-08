@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "ConnectAI connection + OAuth domain. Framework-free Google OAuth state codec, token exchange/refresh, RFC 822 transport, and pure Gmail read/send mechanics lifted from the predecessor codebase. No Fastify / Next imports.",
+  "description": "ConnectAI connection + OAuth domain. Framework-free Google OAuth state codec, token exchange/refresh, RFC 822 transport, and pure Gmail read/send mechanics lifted from the Stafr codebase. No Fastify / Next imports.",
   "main": "src/index.ts",
   "types": "src/index.ts",
   "exports": {

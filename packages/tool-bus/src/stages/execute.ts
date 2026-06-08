@@ -1,6 +1,6 @@
 // withToolExecution: innermost stage of the dispatch pipeline.
 //
-// Lifted from predecessor's dispatch/tool-execute.ts, re-keyed. Resolves the
+// Lifted from Stafr's dispatch/tool-execute.ts, re-keyed. Resolves the
 // registry `execute` body and runs it with the connectai ToolExecuteContext
 // (runCtx, workspaceId, proposedActionId, toolCallId,
 // approvedByProposedActionId, abortSignal). A registered tool with no body

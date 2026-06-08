@@ -1,4 +1,4 @@
-// In-memory concurrency control for in-flight syncs (M3). Lifted-adapted from the F8/predecessor
+// In-memory concurrency control for in-flight syncs (M3). Lifted-adapted from the F8/Stafr
 // cancel-registry + run-executor: a Map<connectionSyncId, AbortController>, a per-replica
 // MAX_CONCURRENT_SYNCS cap, and the SIGTERM drain set. Crash-blows-it-away: the DURABLE truth is the
 // pg-boss job + ConnectionSyncClaim, so this is purely an in-process bound + a cancellation handle.

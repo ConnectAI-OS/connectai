@@ -1,6 +1,6 @@
 // Exchange a Google OAuth authorization_code for a refresh + access token, then resolve the
 // connected mailbox address from the OIDC id_token returned by Google. Lifted-adapted from the
-// predecessor email/oauth/token-exchange.ts (`exchangeGmailCode` + `extractEmailFromIdToken`). The
+// Stafr email/oauth/token-exchange.ts (`exchangeGmailCode` + `extractEmailFromIdToken`). The
 // Microsoft path is dropped. The function is parameterized by provider config so it serves both
 // `gmail` and `google-calendar` (both Google clients return an id_token under `openid email`).
 //

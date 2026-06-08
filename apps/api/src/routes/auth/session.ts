@@ -1,4 +1,4 @@
-// POST /auth/session. Lifted-adapted from crew-workforce predecessor
+// POST /auth/session. Lifted-adapted from crew-workforce Stafr
 // agent-configuration-service/src/app/api/auth/session/route.ts. The Next.js coupling
 // (NextResponse, response.cookies) is severed: cookies are set via @fastify/cookie's
 // reply.setCookie. authRequired:false (this is how a client establishes a session).

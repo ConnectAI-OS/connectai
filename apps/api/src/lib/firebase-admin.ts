@@ -1,5 +1,5 @@
-// Firebase Admin token-verify path. Lifted-adapted from crew-workforce predecessor
-// agent-configuration-service/src/lib/firebase-admin.ts. The predecessor `@/config/server`
+// Firebase Admin token-verify path. Lifted-adapted from crew-workforce Stafr
+// agent-configuration-service/src/lib/firebase-admin.ts. The Stafr `@/config/server`
 // getFirebaseAdminConfig() indirection is replaced by direct process.env reads.
 //
 // Lazy init: the app is initialized on the first getFirebaseAuth() call inside a request

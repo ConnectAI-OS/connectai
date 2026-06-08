@@ -1,9 +1,9 @@
-// enforceApprovalGate (F7). Ported from predecessor's withRequiresApprovalGate
+// enforceApprovalGate (F7). Ported from Stafr's withRequiresApprovalGate
 // decision-branch ladder, remapped onto connectai's ProposedAction state machine
 // and stripped of the Run/RunStep coupling.
 //
 // The gate is:
-//   - idempotent on the ProposedAction id (the natural key; predecessor's runStepId);
+//   - idempotent on the ProposedAction id (the natural key; Stafr's runStepId);
 //   - fail-CLOSED: any read/predicate error returns AWAITING (never fail-open,
 //     never throws out of the gate);
 //   - cross-tenant-checked: the proposal's workspaceId MUST equal the session
@@ -11,7 +11,7 @@
 //   - state-branched: APPROVED/EDITED -> proceed; REJECTED -> terminal reject;
 //     EXECUTED -> idempotent no-op (already done); PENDING -> AWAITING.
 //
-// predecessor dropped: the Run flip, the FK quartet over Run+RunStep, the
+// Stafr dropped: the Run flip, the FK quartet over Run+RunStep, the
 // APPROVAL_GATE_BYPASS env hatch, the empty-runStepId DISPATCH_INFRA guard.
 
 import { ok, err, type AppResult } from "@connectai/result";

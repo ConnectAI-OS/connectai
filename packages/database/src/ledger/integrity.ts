@@ -1,8 +1,8 @@
 // Integrity-hash helpers for the ActionLedgerEntry chain (F7).
 //
-// Ported from the predecessor runtime's dispatch/audit.ts (`canonicalize` +
+// Ported from the Stafr runtime's dispatch/audit.ts (`canonicalize` +
 // `sortReplacer` + `sha256`) and the repair_audit_finalize migration's chain
-// formula. The predecessor version computed the chain hash inside a Postgres
+// formula. The Stafr version computed the chain hash inside a Postgres
 // SECURITY DEFINER function over `inputHash || outputHash || ts`; connectai
 // computes it in TypeScript here over the REDACTED ActionLedgerEntry row
 // content. The loop is the sole writer, so a role-split DB function is not
@@ -19,7 +19,7 @@ import { createHash } from "node:crypto";
 /**
  * Canonicalize a JSON-serializable value with sorted object keys so two
  * structurally-equal payloads always hash identically. Verbatim port of the
- * predecessor `canonicalize` + `sortReplacer`. Arrays keep their order (order is
+ * Stafr `canonicalize` + `sortReplacer`. Arrays keep their order (order is
  * meaningful); object keys are sorted recursively via the replacer.
  */
 export function canonicalize(v: unknown): string {
@@ -78,7 +78,7 @@ export interface LedgerHashMaterial {
  *
  * `prevHash` is the prior row's `integrityHash` in the same workspace (null
  * for the chain's first row). The leading `(prevHash ?? '')` is the chain
- * link; an empty string for the genesis row matches predecessor's
+ * link; an empty string for the genesis row matches Stafr's
  * `coalesce(prevChainHash, '')`.
  */
 export function computeIntegrityHash(

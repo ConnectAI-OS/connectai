@@ -1,4 +1,4 @@
-// Stripe SDK factory. Lifted verbatim from crew-workforce predecessor
+// Stripe SDK factory. Lifted verbatim from crew-workforce Stafr
 // (agent-configuration-service/src/lib/billing/stripe-client.ts), restyled to the
 // connectai api conventions (double quotes, semicolons).
 //
