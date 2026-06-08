@@ -169,7 +169,7 @@ const CLASSIFIER_SYSTEM =
   "source is ONE of: episodes, participants, facts, entities, entity_edges, summaries, insights, policies. " +
   "Episodes carry a provider-agnostic 'kind' that classifies WHAT the item is, independent of WHICH connected tool produced it; the kind vocabulary is: " +
   EPISODE_KIND_VALUES +
-  ". Filter a content-type question on KIND so the answer spans EVERY connected source of that kind (email from Gmail OR Outlook; calendar events from Google Calendar, Outlook, OR Calendly), NOT on a specific provider. An EMAIL question uses source=episodes with {field:'kind',op:'eq',value:'EMAIL_THREAD'}; a MEETING or CALENDAR question uses {field:'kind',op:'eq',value:'CALENDAR_EVENT'} (a recorded-meeting transcript is 'MEETING_TRANSCRIPT'). Only add a {field:'provider',...} filter when the owner NAMES a specific tool (e.g. 'in Gmail', 'on Outlook'). " +
+  ". Filter a content-type question on KIND so the answer spans EVERY connected source of that kind (email from Gmail OR Outlook; calendar events from Google Calendar, Outlook, OR Calendly), NOT on a specific provider. An EMAIL question uses source=episodes with {field:'kind',op:'eq',value:'EMAIL_THREAD'}; a MEETING or CALENDAR question uses {field:'kind',op:'eq',value:'CALENDAR_EVENT'} (a recorded-meeting transcript uses {field:'kind',op:'eq',value:'MEETING_TRANSCRIPT'}). Only add a {field:'provider',...} filter when the owner NAMES a specific tool (e.g. 'in Gmail', 'on Outlook'). " +
   "Counting emails (including 'received', 'got', 'incoming', 'sent', 'outgoing') filters ONLY on kind=EMAIL_THREAD: do NOT add a role or direction filter on episodes. episodes has NO role column; role and RECIPIENT/ORIGINATOR live ONLY on source=participants. A {field:'role',...} filter on source=episodes is invalid and will be rejected. " +
   "A RANKING question (who/which contact ... MOST / TOP / most often) MUST use source=participants (NOT episodes), because per-person rows live in participants. " +
   "filters is an array of {field,op,value}; op is ONE of eq,neq,gt,gte,lt,lte,in. " +
@@ -200,6 +200,13 @@ function buildClassifierUser(question: string, todayIso: string): string {
  * test-local regex classifier. Not part of the public router surface.
  */
 export const __CLASSIFIER_SYSTEM_FOR_TESTS = CLASSIFIER_SYSTEM;
+
+/**
+ * Test-only export of the REAL classifier USER-prompt builder so a live-Ollama routing
+ * test routes through BOTH halves of the production prompt (system + user wrapper) from one
+ * source of truth, rather than copying the user-prompt format inline (which could drift).
+ */
+export const __CLASSIFIER_USER_FOR_TESTS = buildClassifierUser;
 
 /** Extract the first JSON object from model text (tolerant of stray prose / fences). */
 function extractJson(text: string): unknown {

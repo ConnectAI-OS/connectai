@@ -16,7 +16,10 @@
 import { describe, expect, it } from "vitest";
 import { prisma } from "@connectai/database";
 import { dispatchLLMCall } from "@connectai/inference";
-import { __CLASSIFIER_SYSTEM_FOR_TESTS } from "../../src/application/services/query/router.js";
+import {
+  __CLASSIFIER_SYSTEM_FOR_TESTS,
+  __CLASSIFIER_USER_FOR_TESTS,
+} from "../../src/application/services/query/router.js";
 
 const LIVE = process.env["OLLAMA_LIVE"] === "1";
 
@@ -44,10 +47,7 @@ describe.skipIf(!LIVE)("S1 live-model routing (kind, not hardcoded provider)", (
       workspaceId,
       system: __CLASSIFIER_SYSTEM_FOR_TESTS,
       messages: [
-        {
-          role: "user",
-          content: `Today's date is ${new Date().toISOString()}.\n\nQuestion: ${question}\n\nReturn the JSON tool plan:`,
-        },
+        { role: "user", content: __CLASSIFIER_USER_FOR_TESTS(question, new Date().toISOString()) },
       ],
       kind: "query",
       maxTokens: 512,
