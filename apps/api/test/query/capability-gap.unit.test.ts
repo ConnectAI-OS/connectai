@@ -151,6 +151,21 @@ describe("S2 capability gap", () => {
     if (result.data.declined) expect(result.data.reason).not.toBe("capability-gap");
   });
 
+  it("a CONNECTED workspace that grounds nothing does NOT false-gap (no-grounding, not capability-gap)", async () => {
+    // Locks the empty-workspace net's key invariant: it keys on connected.length === 0, so a
+    // workspace WITH a connection whose query simply finds no match must fall through to the
+    // ordinary no-grounding decline, never the empty-workspace capability-gap.
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    const plan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "anything" } }] };
+    const result = await routeAndAnswer(CTX, "anything at all", depsReturning(plan));
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("no-grounding");
+  });
+
   it("an EMPTY workspace + an ungrounded query gaps with the setup link (covers the semantic_search path)", async () => {
     // Nothing connected (conn.* reset to [] in beforeEach). A live model may route a calendar/
     // schedule question to semantic_search (no kind filter), so the up-front kind check cannot fire;
