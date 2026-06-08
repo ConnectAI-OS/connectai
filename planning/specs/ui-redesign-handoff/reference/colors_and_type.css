@@ -1,8 +1,8 @@
 /* ============================================================================
-   CoBrain — Foundations: Color & Type
+   ConnectAI — Foundations: Color & Type
    The self-improving company OS for small business.
 
-   Source of truth: the CoBrain pitch deck (pitch/cobrain/deck.css) established
+   Source of truth: the ConnectAI pitch deck (pitch/cobrain/deck.css) established
    the tonal direction — "warm paper palette, editorial type." This file
    elevates that reference into a full, themeable token system (light + dark).
 
@@ -14,7 +14,7 @@
 @import url('https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400;1,6..72,500&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap');
 
 /* ----------------------------------------------------------------------------
-   1. PRIMITIVE PALETTE  — the raw CoBrain earth-tone pigments
+   1. PRIMITIVE PALETTE  — the raw ConnectAI earth-tone pigments
    Lifted and named from the pitch deck. Never reference these directly in
    product code; use the semantic tokens below so theming stays clean.
    ---------------------------------------------------------------------------- */
@@ -309,7 +309,7 @@
   color: var(--fg-muted);
 }
 
-/* Editorial serif italic — used for emphasis in display copy, a CoBrain signature */
+/* Editorial serif italic — used for emphasis in display copy, a ConnectAI signature */
 .t-serif-italic {
   font-family: var(--font-serif);
   font-style: italic;

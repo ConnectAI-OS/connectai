@@ -70,13 +70,9 @@ a {
 .mark {
   width: 26px;
   height: 26px;
-  display: grid;
-  place-items: center;
-  color: #fff;
-  background: var(--ink);
+  display: block;
+  object-fit: contain;
   border-radius: 6px;
-  font-size: 12px;
-  letter-spacing: 0;
 }
 
 .nav {

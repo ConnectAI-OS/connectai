@@ -1,4 +1,4 @@
-/* CoBrain web app — shell + state */
+/* ConnectAI web app — shell + state */
 const { useState: useState_, useEffect } = React;
 
 function App() {

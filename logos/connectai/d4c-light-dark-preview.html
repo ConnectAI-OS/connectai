@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ConnectAI D4C Light and Dark</title>
+    <style>
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: #d9d3c5;
+        font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+      }
+      main {
+        width: 1280px;
+        padding: 48px;
+      }
+      h1 {
+        margin: 0 0 28px;
+        color: #17201b;
+        font: 500 64px Georgia, "Times New Roman", serif;
+        letter-spacing: 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 24px;
+      }
+      .card {
+        min-height: 360px;
+        padding: 32px;
+        border-radius: 22px;
+        display: grid;
+        align-content: center;
+        gap: 22px;
+      }
+      .light {
+        background: #f3f1e8;
+        border: 1px solid rgba(23, 32, 27, 0.12);
+      }
+      .dark {
+        background: #17201b;
+        border: 1px solid rgba(243, 241, 232, 0.12);
+      }
+      h2 {
+        margin: 0;
+        color: #657068;
+        font-size: 15px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .dark h2 {
+        color: #9fbdb0;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .icons {
+        display: flex;
+        gap: 18px;
+        align-items: center;
+      }
+      .icon {
+        width: 120px;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>D4C light and dark</h1>
+      <section class="grid">
+        <div class="card light">
+          <h2>Light</h2>
+          <img src="connectai-d4c-company-c-tile-light.svg" alt="D4C light lockup" />
+          <div class="icons">
+            <img class="icon" src="connectai-d4c-company-c-icon-light.svg" alt="D4C light icon" />
+          </div>
+        </div>
+        <div class="card dark">
+          <h2>Dark</h2>
+          <img src="connectai-d4c-company-c-tile-dark.svg" alt="D4C dark lockup" />
+          <div class="icons">
+            <img class="icon" src="connectai-d4c-company-c-icon-dark.svg" alt="D4C dark icon" />
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

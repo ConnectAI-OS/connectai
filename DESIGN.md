@@ -9,7 +9,7 @@ It consolidates:
 - The downloaded ConnectAI Design System at `/home/sebastian/Downloads/ConnectAI Design System (2)`.
 - The design interview decisions from June 1, 2026.
 
-Where this document differs from older Stafr or early ConnectAI UI kit language, this document wins for future product design.
+Where this document differs from predecessor-product or early ConnectAI UI kit language, this document wins for future product design.
 
 ## Design Register
 
@@ -110,13 +110,13 @@ Rules:
 
 ## Logo and Iconography
 
-Use the ConnectAI loop mark from the design system:
+Use the ConnectAI D4C Company C mark from the design system:
 
 - `connectai-mark.svg` on paper and light surfaces.
 - `connectai-mark-paper.svg` on dark atelier.
 - `connectai-mark-mono.svg` when the mark must inherit `currentColor`.
 
-The loop mark is the brand asset, not a generic icon. Do not replace it with a Lucide brain icon.
+The Company C mark is the brand asset, not a generic icon. Do not replace it with a Lucide brain icon.
 
 Use Lucide-style line icons for interface controls:
 
@@ -384,7 +384,7 @@ The current `apps/web` substrate uses MUI plus Tailwind and an older early palet
 - Replace Inter with Geist for UI.
 - Add Newsreader for editorial display moments.
 - Add Geist Mono for metadata.
-- Replace the current Stafr-ish app palette with atelier dark plus quiet instrument light tokens.
+- Replace the current legacy app palette with atelier dark plus quiet instrument light tokens.
 - Keep MUI and Tailwind aligned through a shared token source.
 - Prefer semantic tokens such as `--bg`, `--surface`, `--panel`, `--fg`, `--accent`, and `--line` over raw primitive values in product code.
 
