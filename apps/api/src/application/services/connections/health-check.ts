@@ -52,18 +52,18 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { ok, err, type AppResult } from "@connectai/result";
+import { ok, err, type AppResult } from '@connectai/result';
 import {
   ConnectionStatus as DbConnectionStatus,
   type ExternalProvider,
   type PrismaClient,
   runWithWorkspace,
-} from "@connectai/database";
-import { resolveLiveConnector } from "@connectai/connections";
+} from '@connectai/database';
+import { resolveLiveConnector } from '@connectai/connections';
 import type {
   Connector,
   ConnectionStatus as ConnectorConnectionStatus,
-} from "@connectai/connectors-core";
+} from '@connectai/connectors-core';
 
 // The result of mapping a connector verdict to a durable action. `dbStatus` is null
 // for the ERROR case (keep the prior status, only record lastError).
@@ -78,21 +78,19 @@ export interface StatusMappingResult {
  * THE SINGLE mapping point (exhaustive switch). Never assign a connector verdict to
  * a DB column anywhere else. Returns the durable action for a connector verdict.
  */
-export function mapConnectorVerdictToDb(
-  verdict: ConnectorConnectionStatus,
-): StatusMappingResult {
+export function mapConnectorVerdictToDb(verdict: ConnectorConnectionStatus): StatusMappingResult {
   switch (verdict.state) {
-    case "HEALTHY":
+    case 'HEALTHY':
       // Clean refresh: the source is live -> READY, clear any stale lastError.
       return { dbStatus: DbConnectionStatus.READY, lastError: null };
-    case "ACTION_REQUIRED":
+    case 'ACTION_REQUIRED':
       // Refresh failure (expired / revoked / invalid_grant): the canonical re-auth
       // signal. Flip to ACTION_REQUIRED and record the generic reason.
       return {
         dbStatus: DbConnectionStatus.ACTION_REQUIRED,
         lastError: verdict.reason,
       };
-    case "ERROR":
+    case 'ERROR':
       // A TRANSIENT upstream fault. NOT a re-auth signal: keep the prior status
       // (dbStatus null) and record lastError so the blip is visible without nagging.
       return { dbStatus: null, lastError: verdict.reason };
@@ -108,7 +106,7 @@ export function mapConnectorVerdictToDb(
 export interface SourceHealthVerdict {
   readonly provider: ExternalProvider;
   readonly connectorId: string;
-  readonly verdict: ConnectorConnectionStatus["state"];
+  readonly verdict: ConnectorConnectionStatus['state'];
   readonly dbStatusWritten: DbConnectionStatus | null;
 }
 
@@ -180,9 +178,9 @@ export async function runConnectionHealthPass(
   for (const pc of providerConnections) {
     const account = await runWithWorkspace(workspaceId, () =>
       client.providerAccount.findFirst({
-        where: { workspaceId, connectionId: pc.id, provider: pc.provider },
+        where: { workspaceId, connectionId: pc.id, provider: pc.provider, status: "READY" },
         select: { id: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: 'desc' },
       }),
     );
     if (!account) {
@@ -199,14 +197,22 @@ export async function runConnectionHealthPass(
       // Could not even build the connector (e.g. credential unreadable). Treat as a
       // transient ERROR: record lastError, do NOT flip to ACTION_REQUIRED.
       onWarn(`health: could not build connector for ${pc.provider}: ${built.error.code}`);
-      await persistHealth(client, workspaceId, pc.id, pc.provider, account.id, {
-        dbStatus: null,
-        lastError: `health probe could not build connector (${built.error.code})`,
-      }, checkedAt);
+      await persistHealth(
+        client,
+        workspaceId,
+        pc.id,
+        pc.provider,
+        account.id,
+        {
+          dbStatus: null,
+          lastError: `health probe could not build connector (${built.error.code})`,
+        },
+        checkedAt,
+      );
       verdicts.push({
         provider: pc.provider,
         connectorId: connectorIdForProvider(pc.provider),
-        verdict: "ERROR",
+        verdict: 'ERROR',
         dbStatusWritten: null,
       });
       continue;
@@ -218,11 +224,24 @@ export async function runConnectionHealthPass(
       // healthCheck() should not error (refreshProbeToStatus never throws), but if a
       // connector ever returns an AppError, treat it as a transient ERROR (no re-auth nag).
       onWarn(`health: healthCheck errored for ${pc.provider}: ${verdict.error.code}`);
-      await persistHealth(client, workspaceId, pc.id, pc.provider, account.id, {
-        dbStatus: null,
-        lastError: `health probe errored (${verdict.error.code})`,
-      }, checkedAt);
-      verdicts.push({ provider: pc.provider, connectorId, verdict: "ERROR", dbStatusWritten: null });
+      await persistHealth(
+        client,
+        workspaceId,
+        pc.id,
+        pc.provider,
+        account.id,
+        {
+          dbStatus: null,
+          lastError: `health probe errored (${verdict.error.code})`,
+        },
+        checkedAt,
+      );
+      verdicts.push({
+        provider: pc.provider,
+        connectorId,
+        verdict: 'ERROR',
+        dbStatusWritten: null,
+      });
       continue;
     }
 
@@ -239,7 +258,7 @@ export async function runConnectionHealthPass(
 
   if (providerConnections.length === 0) {
     return err({
-      code: "HEALTH_NO_CONNECTIONS",
+      code: 'HEALTH_NO_CONNECTIONS',
       message: `no ProviderConnection in scope for workspace ${workspaceId}`,
       statusHint: 404,
     });
@@ -260,9 +279,38 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "slack";
     case "NOTION":
       return "notion";
+    case "CALENDLY":
+      return "calendly";
+    case "LINEAR":
+      return "linear";
+    case "GITHUB":
+      return "github";
+    case "INTERCOM":
+      return "intercom";
+    case "QUICKBOOKS_ONLINE":
+      return "quickbooks-online";
+    case "JIRA":
+      return "jira";
+    case "ZOOM":
+      return "zoom";
+    case "ATTIO":
+      return "attio";
+    case "HUBSPOT":
+      return "hubspot";
     case "GMAIL":
+    case 'GOOGLE_CALENDAR':
+      return 'google-calendar';
+    case 'GRANOLA':
+      return 'granola';
+    case 'SLACK':
+      return 'slack';
+    case 'NOTION':
+      return 'notion';
+    case 'STRIPE':
+      return 'stripe';
+    case 'GMAIL':
     default:
-      return "gmail";
+      return 'gmail';
   }
 }
 
@@ -281,9 +329,38 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "slack";
     case "NOTION":
       return "notion";
+    case "CALENDLY":
+      return "calendly";
+    case "LINEAR":
+      return "linear";
+    case "GITHUB":
+      return "github";
+    case "INTERCOM":
+      return "intercom";
+    case "QUICKBOOKS_ONLINE":
+      return "quickbooks_online";
+    case "JIRA":
+      return "jira";
+    case "ZOOM":
+      return "zoom";
+    case "ATTIO":
+      return "attio";
+    case "HUBSPOT":
+      return "hubspot";
     case "GMAIL":
+    case 'GOOGLE_CALENDAR':
+      return 'google_calendar';
+    case 'GRANOLA':
+      return 'granola';
+    case 'SLACK':
+      return 'slack';
+    case 'NOTION':
+      return 'notion';
+    case 'STRIPE':
+      return 'stripe';
+    case 'GMAIL':
     default:
-      return "gmail";
+      return 'gmail';
   }
 }
 

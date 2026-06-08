@@ -5,12 +5,10 @@ import RequireAuth from "@/components/RequireAuth";
 import RequireSubscription from "@/components/RequireSubscription";
 import LoginPage from "@/features/auth/LoginPage";
 import SignupPage from "@/features/auth/SignupPage";
-import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import ConnectAssistantPage from "@/features/connect/ConnectAssistantPage";
-import FeedPage from "@/features/feed/FeedPage";
-import AskPage from "@/features/ask/AskPage";
 import BrainPage from "@/features/brain/BrainPage";
 import BillingPage from "@/features/billing/BillingPage";
+import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import OnboardingPage from "@/features/onboarding/OnboardingPage";
 
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
@@ -24,10 +22,11 @@ const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
  *   - /signup        public SignupPage (create account + provision a workspace).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
- *       - /dashboard   Feed (the take-action feed: insights + proposals).
- *       - /ask         Ask  (the query/chat surface: cited, freshness-stamped).
- *       - /brain       Brain (entities / facts / summaries over the read paths).
+ *       - /dashboard   legacy redirect to /brain (the query-only Brain workbench).
+ *       - /ask         legacy redirect to /brain (the query-only Brain workbench).
+ *       - /brain       Brain (the query-only workbench over the read paths).
  *       - /connections the connect + status + health + reconnect surface.
+ *       - /connect     connect your own agent (MCP server URL + tokens + status).
  *   - anything else -> redirect to /.
  *
  * No em dashes (CLAUDE.md).
@@ -73,8 +72,8 @@ export const router = createBrowserRouter([
       {
         element: <RequireSubscription />,
         children: [
-          { path: "/dashboard", element: <FeedPage /> },
-          { path: "/ask", element: <AskPage /> },
+          { path: "/dashboard", element: <Navigate to="/brain" replace /> },
+          { path: "/ask", element: <Navigate to="/brain" replace /> },
           { path: "/brain", element: <BrainPage /> },
           { path: "/connections", element: <ConnectionsPage /> },
           { path: "/connect", element: <ConnectAssistantPage /> },

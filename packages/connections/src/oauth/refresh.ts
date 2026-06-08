@@ -9,7 +9,7 @@ import { ok, err, type AppResult } from "@connectai/result";
 import {
   getOAuthConfig,
   getOAuthEnv,
-  type OAuthProvider,
+  type GoogleOAuthProvider,
 } from "./platforms.js";
 
 const GoogleRefreshResponseSchema = z
@@ -32,7 +32,7 @@ export async function refreshGoogleAccessToken({
   refreshToken,
   fetcher = fetch,
 }: {
-  provider?: OAuthProvider;
+  provider?: GoogleOAuthProvider;
   refreshToken: string;
   fetcher?: typeof fetch;
 }): Promise<AppResult<GoogleAccessTokenRefresh>> {
@@ -76,10 +76,9 @@ export async function refreshGoogleAccessToken({
   }
 
   if (!response.ok) {
-    const text = await response.text().catch(() => "");
     return err({
       code: "OAUTH_REFRESH_FAILED",
-      message: `Google token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      message: `Google token endpoint returned ${response.status}.`,
       statusHint: 502,
     });
   }
@@ -100,5 +99,387 @@ export async function refreshGoogleAccessToken({
     expiresAt: new Date(
       Date.now() + (parsed.expires_in ?? 3600) * 1_000,
     ).toISOString(),
+  });
+}
+
+const AtlassianRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type AtlassianAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken?: string;
+  expiresAt: string;
+};
+
+export async function refreshAtlassianAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<AtlassianAccessTokenRefresh>> {
+  const config = getOAuthConfig("jira");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for jira",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "JIRA_CLIENT_ID / JIRA_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({
+        grant_type: "refresh_token",
+        client_id: env.clientId,
+        client_secret: env.clientSecret,
+        refresh_token: refreshToken,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Jira OAuth refresh failed with HTTP ${response.status}.`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof AtlassianRefreshResponseSchema>;
+  try {
+    parsed = AtlassianRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 3600) * 1_000,
+    ).toISOString(),
+  });
+}
+
+export type ZoomAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken?: string;
+  /** ISO timestamp when the access token expires. */
+  expiresAt: string;
+};
+
+
+const ZoomRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export async function refreshZoomAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<ZoomAccessTokenRefresh>> {
+  const config = getOAuthConfig("zoom");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for zoom",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "ZOOM_CLIENT_ID / ZOOM_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+  const basic = Buffer.from(`${env.clientId}:${env.clientSecret}`).toString("base64");
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: refreshToken,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Zoom token endpoint returned HTTP ${response.status}.`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof ZoomRefreshResponseSchema>;
+  try {
+    parsed = ZoomRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed Zoom refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt: new Date(Date.now() + (parsed.expires_in ?? 3600) * 1_000).toISOString(),
+  });
+}
+
+// Refresh a Microsoft identity platform access token via the refresh_token grant against
+// https://login.microsoftonline.com/common/oauth2/v2.0/token (the same `microsoft-365` token endpoint
+// the exchange uses). Microsoft rotates the refresh token on every refresh, so the live factory must
+// write the returned `refreshToken` back to the vault. `scope` is echoed back; the request re-sends the
+// configured delegated scopes minus `offline_access` (the latter is implied by the grant).
+const MicrosoftRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type MicrosoftAccessTokenRefresh = {
+  accessToken: string;
+  refreshToken?: string;
+  /** ISO timestamp when the access token expires. */
+  expiresAt: string;
+};
+
+export async function refreshMicrosoftAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<MicrosoftAccessTokenRefresh>> {
+  const config = getOAuthConfig("microsoft-365");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for microsoft-365",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "MICROSOFT_CLIENT_ID / MICROSOFT_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  // Re-request the configured delegated scopes (sans offline_access, which the grant implies).
+  const scope = config.scopes
+    .filter((s) => s.toLowerCase() !== "offline_access")
+    .join(" ");
+
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+    ...(scope ? { scope } : {}),
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `Microsoft token endpoint returned HTTP ${response.status}.`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof MicrosoftRefreshResponseSchema>;
+  try {
+    parsed = MicrosoftRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed Microsoft refresh response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    expiresAt: new Date(Date.now() + (parsed.expires_in ?? 3600) * 1_000).toISOString(),
+  });
+}
+
+const HubSpotRefreshResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    refresh_token: z.string().min(1).optional(),
+    expires_in: z.number().int().positive().optional(),
+    hub_id: z.union([z.string(), z.number()]).optional(),
+    token_type: z.string().optional(),
+    scopes: z.array(z.string()).optional(),
+    scope: z.string().optional(),
+  })
+  .passthrough();
+
+export type HubSpotAccessTokenRefresh = {
+  accessToken: string;
+  expiresAt: string;
+  refreshToken?: string;
+  hubId?: string;
+  scopes?: string[];
+};
+
+export async function refreshHubSpotAccessToken({
+  refreshToken,
+  fetcher = fetch,
+}: {
+  refreshToken: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<HubSpotAccessTokenRefresh>> {
+  const config = getOAuthConfig("hubspot");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for hubspot",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "HUBSPOT_CLIENT_ID / HUBSPOT_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  const body = new URLSearchParams({
+    grant_type: "refresh_token",
+    refresh_token: refreshToken,
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+  });
+
+  let response: Response;
+  try {
+    response = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: cause instanceof Error ? cause.message : "refresh fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    const text = await response.text().catch(() => "");
+    return err({
+      code: "OAUTH_REFRESH_FAILED",
+      message: `HubSpot token endpoint returned ${response.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let parsed: z.infer<typeof HubSpotRefreshResponseSchema>;
+  try {
+    parsed = HubSpotRefreshResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REFRESH_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed refresh response",
+      statusHint: 502,
+    });
+  }
+
+  const scopes =
+    Array.isArray(parsed.scopes) && parsed.scopes.length > 0
+      ? parsed.scopes
+      : typeof parsed.scope === "string" && parsed.scope.length > 0
+        ? parsed.scope.split(/\s+/).filter(Boolean)
+        : undefined;
+
+  return ok({
+    accessToken: parsed.access_token,
+    expiresAt: new Date(
+      Date.now() + (parsed.expires_in ?? 1800) * 1_000,
+    ).toISOString(),
+    ...(parsed.refresh_token ? { refreshToken: parsed.refresh_token } : {}),
+    ...(parsed.hub_id !== undefined ? { hubId: String(parsed.hub_id) } : {}),
+    ...(scopes ? { scopes } : {}),
   });
 }

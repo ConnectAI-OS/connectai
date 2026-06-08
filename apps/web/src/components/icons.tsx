@@ -36,7 +36,9 @@ export type IconName =
   | "google"
   | "clock"
   | "search"
-  | "chevron";
+  | "video"
+  | "chevron"
+  | "refresh";
 
 const PATHS: Record<IconName, JSX.Element> = {
   inbox: (
@@ -110,6 +112,12 @@ const PATHS: Record<IconName, JSX.Element> = {
       <path d="M5 10a7 7 0 0 0 14 0M12 17v4" />
     </>
   ),
+  video: (
+    <>
+      <rect x="2" y="6" width="14" height="12" rx="2" />
+      <path d="m22 8-6 4 6 4z" />
+    </>
+  ),
   file: (
     <>
       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -157,6 +165,14 @@ const PATHS: Record<IconName, JSX.Element> = {
     </>
   ),
   chevron: <path d="m9 18 6-6-6-6" />,
+  refresh: (
+    <>
+      <path d="M21 12a9 9 0 0 1-15.5 6.2L3 15" />
+      <path d="M3 20v-5h5" />
+      <path d="M3 12A9 9 0 0 1 18.5 5.8L21 9" />
+      <path d="M21 4v5h-5" />
+    </>
+  ),
 };
 
 type IconProps = {

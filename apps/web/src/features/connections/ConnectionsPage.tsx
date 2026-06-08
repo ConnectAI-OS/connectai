@@ -2,6 +2,30 @@
  * ConnectionsPage: the connect + status surface, rebuilt to the Claude Design
  * handoff (the kit `.conn` rows).
  *
+ * Lists the connectable providers each with a Connect button.
+ *
+ * THE CONNECT FLOW (the productionized replacement for scripts/dev/connect-gmail.ts):
+ * the button does a TOP-LEVEL BROWSER NAVIGATION (window.location.assign) to the
+ * F4 authorize route:
+ *
+ *     ${API}/oauth/${slug}/authorize?returnTo=${WEB}/connections
+ *
+ * slugs: Gmail = "gmail", Calendar = "google-calendar" (confirmed in the F4
+ * callback's providerShape + OAUTH_CONFIG). This is a real GET navigation (NOT a
+ * fetch), so it CANNOT carry the Bearer header; it relies on the httpOnly
+ * __session cookie that POST /auth/session set at sign-in (see AuthContext). The
+ * api owns the authorize + callback exchange; the SPA does NOT re-implement it
+ * and does NOT lift the gmail-live temp-listener.
+ *
+ * On return, the F4 callback redirects to /connections?oauth=success (or a typed
+ * error: state_mismatch, unsupported, missing_config, error). This page reads
+ * that param on mount, renders the outcome, then clears it from the URL.
+ *
+ * UI/AGENT PARITY: connect = the same F4 GET /oauth/:provider/authorize route the
+ * agent loop can also drive. There is no UI-only connect path.
+ *
+ * PRIVACY (BINDING): the status list shows the PROVIDER + STATUS only (from GET
+ * /connections), never the mailbox address or a display name.
  * Connect flow unchanged (M5a): OAuth providers redirect to the F4 authorize
  * route via a top-level navigation (carrying the httpOnly __session cookie);
  * Granola takes a pasted grn_ key. On return the F4 callback redirects to
@@ -11,7 +35,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import { useAsync } from "@/hooks/useAsync";
@@ -19,26 +43,48 @@ import { apiBaseUrl } from "@/services/api";
 import {
   listConnections,
   connectGranola,
+  connectGitHub,
   disconnectConnection,
 } from "@/services/generated/api-client";
 import type { Connections } from "@/services/generated/api-types";
+
+// The provider catalog. The slug is the F4 :provider path segment; provider is
+// the ExternalProvider enum GET /connections returns. mechanism distinguishes the
+// connect affordance: "oauth" providers redirect to the F4 authorize route;
+// "key" providers (Granola) take a pasted API key submitted to a POST route.
 
 type Provider = Connections["connections"][number]["provider"];
 type Status = Connections["connections"][number]["status"];
 type ConnectionRow = Connections["connections"][number];
 
+// The provider catalog. The slug is the F4 :provider path segment; provider is
+// the ExternalProvider enum GET /connections returns. mechanism distinguishes the
+// connect affordance: "oauth" providers redirect to the F4 authorize route;
+// "key" providers (Granola) take a pasted API key submitted to a POST route;
+// "installation" providers (GitHub) take a provider App installation id.
 const PROVIDERS: ReadonlyArray<{
   slug: string;
   provider: Provider;
   label: string;
   icon: IconName;
-  mechanism: "oauth" | "key";
+  mechanism: "oauth" | "key" | "installation";
+  description: string;
 }> = [
-  { slug: "gmail", provider: "GMAIL", label: "Gmail", icon: "mail", mechanism: "oauth" },
-  { slug: "google-calendar", provider: "GOOGLE_CALENDAR", label: "Google Calendar", icon: "calendar", mechanism: "oauth" },
-  { slug: "granola", provider: "GRANOLA", label: "Granola", icon: "mic", mechanism: "key" },
-  { slug: "slack", provider: "SLACK", label: "Slack", icon: "slack", mechanism: "oauth" },
-  { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth" },
+  { slug: "gmail", provider: "GMAIL", label: "Gmail", icon: "mail", mechanism: "oauth", description: "Finds customer email context and follow-ups." },
+  { slug: "google-calendar", provider: "GOOGLE_CALENDAR", label: "Google Calendar", icon: "calendar", mechanism: "oauth", description: "Adds meetings, attendees, and schedule changes." },
+  { slug: "granola", provider: "GRANOLA", label: "Granola", icon: "mic", mechanism: "key", description: "Indexes meeting notes, decisions, and next steps." },
+  { slug: "slack", provider: "SLACK", label: "Slack", icon: "slack", mechanism: "oauth", description: "Captures decisions, blockers, and customer mentions." },
+  { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth", description: "Reads docs, policies, and operating notes." },
+  { slug: "calendly", provider: "CALENDLY", label: "Calendly", icon: "clock", mechanism: "oauth", description: "Adds bookings and customer meeting context." },
+  { slug: "linear", provider: "LINEAR", label: "Linear", icon: "file", mechanism: "oauth", description: "Tracks issues, projects, and roadmap updates." },
+  { slug: "github", provider: "GITHUB", label: "GitHub", icon: "plug", mechanism: "installation", description: "Surfaces pull requests, issues, and code activity." },
+  { slug: "intercom", provider: "INTERCOM", label: "Intercom", icon: "user", mechanism: "oauth", description: "Captures support conversations and customer questions." },
+  { slug: "quickbooks-online", provider: "QUICKBOOKS_ONLINE", label: "QuickBooks Online", icon: "file", mechanism: "oauth", description: "Adds invoices, payments, and accounting signals." },
+  { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth", description: "Tracks tickets, sprints, and project status." },
+  { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth", description: "Indexes meeting recordings and transcripts." },
+  { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth", description: "Adds payments, subscriptions, and revenue signals." },
+  { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth", description: "Reads CRM records, contacts, and deal context." },
+  { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
 ];
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
@@ -66,6 +112,27 @@ function timeAgo(iso: string | null): string {
   return hrs < 24 ? `synced ${hrs} hr ago` : `synced ${Math.round(hrs / 24)} d ago`;
 }
 
+function formatDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  }).format(date);
+}
+
+function reconnectCopy(row: ConnectionRow): string {
+  const date = formatDate(row?.lastSyncedAt ?? null);
+  return date ? `Reconnected ${date}` : "Reconnected";
+}
+
+function dataRangeCopy(row: ConnectionRow): string | null {
+  const date = formatDate(row?.lastSyncedAt ?? null);
+  return date ? `Data through ${date}` : null;
+}
+
 function statusView(row: ConnectionRow | undefined): { cls: "ok" | "warn" | "idle"; label: string; sub: string } {
   const status: Status = row?.status ?? "NOT_CONNECTED";
   switch (status) {
@@ -88,7 +155,7 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
 
   if (!open) {
     return (
-      <button className="btn btn-secondary" style={{ marginLeft: 12 }} onClick={() => setOpen(true)} type="button">
+      <button className="btn btn-secondary" onClick={() => setOpen(true)} type="button">
         Connect
       </button>
     );
@@ -115,7 +182,7 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   };
 
   return (
-    <div style={{ marginLeft: 12, display: "flex", gap: 8, alignItems: "center" }}>
+    <div className="conn-key">
       <input
         type="password"
         placeholder="grn_..."
@@ -147,10 +214,90 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   );
 }
 
+function GitHubInstallationConnect({ onConnected }: { onConnected: () => void }) {
+  const [installationId, setInstallationId] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const id = installationId.trim();
+    if (!/^\d+$/.test(id)) {
+      setError("Paste the numeric GitHub App installation id first.");
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
+    try {
+      await connectGitHub({ installationId: id });
+      setInstallationId("");
+      onConnected();
+    } catch (e) {
+      setError(
+        e instanceof Error
+          ? e.message
+          : "Could not connect GitHub. Check the installation and try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <div style={{ marginLeft: 12, display: "flex", gap: 8, alignItems: "center" }}>
+      <input
+        type="text"
+        inputMode="numeric"
+        placeholder="12345678"
+        value={installationId}
+        onChange={(e) => setInstallationId(e.target.value)}
+        disabled={submitting}
+        data-testid="github-installation-input"
+        aria-label="GitHub installation id"
+        aria-invalid={Boolean(error)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") void submit();
+        }}
+        style={{
+          height: 34,
+          padding: "0 10px",
+          border: "1px solid var(--line-strong)",
+          borderRadius: "var(--radius-md)",
+          background: "var(--panel)",
+          color: "var(--fg)",
+          fontFamily: "var(--font-mono)",
+          fontSize: 12,
+        }}
+      />
+      <button
+        className="btn btn-primary"
+        disabled={submitting}
+        data-testid="connect-github"
+        onClick={() => void submit()}
+        type="button"
+      >
+        {submitting ? "..." : "Connect"}
+      </button>
+      {error ? (
+        <span style={{ color: "var(--alert)", fontSize: 11 }}>{error}</span>
+      ) : null}
+    </div>
+  );
+}
+
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
   const [outcome, setOutcome] = useState<OauthOutcome | null>(null);
   const [busyProvider, setBusyProvider] = useState<Provider | null>(null);
+  const [syncingProvider, setSyncingProvider] = useState<Provider | null>(null);
+  const [toolSearch, setToolSearch] = useState("");
+  // Track the sync-indicator timer so it can be cleared on unmount and replaced
+  // on a subsequent sync (avoid a setState after unmount and overlapping timers).
+  const syncTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    return () => {
+      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -173,6 +320,14 @@ export default function ConnectionsPage() {
     return map;
   }, [data]);
 
+  const filteredProviders = useMemo(() => {
+    const query = toolSearch.trim().toLowerCase();
+    if (!query) return PROVIDERS;
+    return PROVIDERS.filter((p) => {
+      return `${p.label} ${p.description} ${p.slug}`.toLowerCase().includes(query);
+    });
+  }, [toolSearch]);
+
   async function disconnect(provider: "GMAIL" | "GOOGLE_CALENDAR") {
     setBusyProvider(provider);
     try {
@@ -181,6 +336,16 @@ export default function ConnectionsPage() {
     } finally {
       setBusyProvider(null);
     }
+  }
+
+  function syncNow(provider: Provider) {
+    setSyncingProvider(provider);
+    reload();
+    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = window.setTimeout(() => {
+      syncTimerRef.current = null;
+      setSyncingProvider((current) => (current === provider ? null : current));
+    }, 450);
   }
 
   return (
@@ -204,6 +369,16 @@ export default function ConnectionsPage() {
         </p>
       </div>
 
+      <label className="conn-search" aria-label="Search tools">
+        <Icon name="search" size={16} stroke={1.9} />
+        <input
+          type="search"
+          value={toolSearch}
+          onChange={(e) => setToolSearch(e.target.value)}
+          placeholder="Search tools"
+        />
+      </label>
+
       {outcome ? (
         <div
           className="pending"
@@ -218,64 +393,95 @@ export default function ConnectionsPage() {
       ) : null}
 
       <div className="conn-list">
-        {PROVIDERS.map((p) => {
+        {filteredProviders.map((p) => {
           const row = rowByProvider.get(p.provider);
           const view = statusView(row);
           const status = row?.status ?? "NOT_CONNECTED";
+          const connected = status === "READY";
           const disconnectable = p.provider === "GMAIL" || p.provider === "GOOGLE_CALENDAR";
+          const syncing = syncingProvider === p.provider;
+          const range = connected && row ? dataRangeCopy(row) : null;
           return (
             <div className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
               <div className="ic">
                 <Icon name={p.icon} size={18} stroke={1.8} />
               </div>
-              <div>
-                <div className="nm">{p.label}</div>
-                <div className="sub">{loading ? "checking status" : view.sub}</div>
+              <div className="conn-copy">
+                <div className="conn-title">
+                  <div className="nm">{p.label}</div>
+                  <span className={`st ${view.cls}`}>
+                    <span className="dot" />
+                    {view.label}
+                  </span>
+                </div>
+                <p className="desc">{p.description}</p>
+                {connected && row ? (
+                  <div className="conn-meta">
+                    <span>{loading ? "Checking" : view.sub}</span>
+                    <span>{reconnectCopy(row)}</span>
+                    {range ? <span>{range}</span> : null}
+                  </div>
+                ) : null}
               </div>
-              <span className={`st ${view.cls}`}>
-                <span className="dot" />
-                {view.label}
-              </span>
 
-              {status === "ACTION_REQUIRED" ? (
-                <button
-                  className="btn btn-secondary"
-                  style={{ marginLeft: 12 }}
-                  data-testid={`connect-${p.slug}`}
-                  onClick={() => window.location.assign(authorizeUrl(p.slug))}
-                  type="button"
-                >
-                  Reconnect
-                </button>
-              ) : status === "NOT_CONNECTED" ? (
-                p.mechanism === "key" ? (
-                  <GranolaConnect onConnected={reload} />
-                ) : (
+              <div className="conn-actions">
+                {connected ? (
+                  <button
+                    className={`conn-sync${syncing ? " is-syncing" : ""}`}
+                    data-testid={`sync-${p.slug}`}
+                    disabled={loading || syncing}
+                    onClick={() => syncNow(p.provider)}
+                    type="button"
+                  >
+                    <Icon name="refresh" size={16} stroke={1.9} />
+                    Sync now
+                  </button>
+                ) : null}
+
+                {status === "ACTION_REQUIRED" ? (
                   <button
                     className="btn btn-secondary"
-                    style={{ marginLeft: 12 }}
                     data-testid={`connect-${p.slug}`}
                     onClick={() => window.location.assign(authorizeUrl(p.slug))}
                     type="button"
                   >
-                    Connect
+                    Reconnect
                   </button>
-                )
-              ) : status === "READY" && disconnectable ? (
-                <button
-                  className="btn btn-ghost"
-                  style={{ marginLeft: 12 }}
-                  disabled={busyProvider === p.provider}
-                  data-testid={`disconnect-${p.slug}`}
-                  onClick={() => void disconnect(p.provider as "GMAIL" | "GOOGLE_CALENDAR")}
-                  type="button"
-                >
-                  Disconnect
-                </button>
-              ) : null}
+                ) : status === "NOT_CONNECTED" ? (
+                  p.mechanism === "key" ? (
+                    <GranolaConnect onConnected={reload} />
+                  ) : p.mechanism === "installation" ? (
+                    <GitHubInstallationConnect onConnected={reload} />
+                  ) : (
+                    <button
+                      className="btn btn-secondary"
+                      data-testid={`connect-${p.slug}`}
+                      onClick={() => window.location.assign(authorizeUrl(p.slug))}
+                      type="button"
+                    >
+                      Connect
+                    </button>
+                  )
+                ) : status === "READY" && disconnectable ? (
+                  <button
+                    className="btn btn-ghost"
+                    disabled={busyProvider === p.provider}
+                    data-testid={`disconnect-${p.slug}`}
+                    onClick={() => void disconnect(p.provider as "GMAIL" | "GOOGLE_CALENDAR")}
+                    type="button"
+                  >
+                    Disconnect
+                  </button>
+                ) : null}
+              </div>
             </div>
           );
         })}
+        {filteredProviders.length === 0 ? (
+          <div className="conn-empty" role="status">
+            No tools match that search.
+          </div>
+        ) : null}
       </div>
     </div>
   );

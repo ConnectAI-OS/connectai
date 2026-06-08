@@ -10,10 +10,10 @@
 // markEpisodesBackfilled all hand-carry { connectionId, workspaceId } so the backstop passes and a
 // cross-tenant write is impossible.
 
-import { ok, err, type AppResult } from "@connectai/result";
-import type { ReadQuery, ReadResult, ReadWindow } from "@connectai/connectors-core";
-import type { PrismaClient } from "@connectai/database";
-import { runWithWorkspace, type Prisma } from "@connectai/database";
+import { ok, err, type AppResult } from '@connectai/result';
+import type { LakeRecord, ReadQuery, ReadResult, ReadWindow } from '@connectai/connectors-core';
+import type { PrismaClient } from '@connectai/database';
+import { runWithWorkspace, type Prisma } from '@connectai/database';
 import {
   buildServerConnectors,
   resolveLiveConnector,
@@ -26,6 +26,7 @@ import {
   governedRawEnabled,
 } from "@connectai/inference";
 import { buildBrainSinks } from "../../../api/src/application/services/ingest/brain-sinks.js";
+import { makeOllamaCalendlySynthesize } from "../../../api/src/application/services/ingest/calendly-synthesize.js";
 import { makeOllamaGmailSynthesize } from "../../../api/src/application/services/ingest/gmail-synthesize.js";
 import { makeOllamaTextSynthesize } from "../../../api/src/application/services/ingest/text-synthesize.js";
 import type {
@@ -37,7 +38,12 @@ import {
   type SyncStateRepo,
   type WindowedRead,
 } from "./sync-connection.js";
-import { parseSyncCursor, type SyncCursor } from "./phases.js";
+import {
+  decodeCompositeCursor,
+  encodeCompositeCursor,
+  parseSyncCursor,
+  type SyncCursor,
+} from "./phases.js";
 
 // The F3 chokepoint dispatch + embed, adapted to the M1 ingest surface. No direct SDK import: all
 // LLM/embed routes through @connectai/inference (the chokepoint).
@@ -92,7 +98,14 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
         };
       }),
 
-    saveSyncResult: ({ workspaceId, connectionId, cursor, lastSyncAt, coverageWindowStart, client }) =>
+    saveSyncResult: ({
+      workspaceId,
+      connectionId,
+      cursor,
+      lastSyncAt,
+      coverageWindowStart,
+      client,
+    }) =>
       runWithWorkspace(workspaceId, async () => {
         // Run on the caller's interactive-tx client when one is supplied (atomic with the backfill
         // watermark write, FIX-7), else on the repo's base client. Both are $extends-wrapped, so the
@@ -112,7 +125,7 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
       runWithWorkspace(workspaceId, async () => {
         await prisma.episode.updateMany({
           where: { workspaceId, connectionId },
-          data: { coverageState: "BACKFILLED" },
+          data: { coverageState: 'BACKFILLED' },
         });
       }),
 
@@ -120,7 +133,7 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
       runWithWorkspace(workspaceId, async () => {
         const episode = await prisma.episode.findFirst({
           where: { workspaceId, connectionId },
-          orderBy: { occurredAt: "asc" },
+          orderBy: { occurredAt: 'asc' },
           select: { occurredAt: true },
         });
         return episode?.occurredAt ?? null;
@@ -137,14 +150,14 @@ async function resolveGmailProviderAccount(
 ): Promise<AppResult<{ id: string }>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
-      where: { workspaceId, provider: "GMAIL", kind: "GMAIL_MAILBOX", status: "READY" },
+      where: { workspaceId, provider: 'GMAIL', kind: 'GMAIL_MAILBOX', status: 'READY' },
       select: { id: true },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     }),
   );
   if (!account) {
     return err({
-      code: "SYNC_NO_READY_GMAIL_ACCOUNT",
+      code: 'SYNC_NO_READY_GMAIL_ACCOUNT',
       message: `no READY Gmail account for workspace ${workspaceId}`,
       statusHint: 412,
     });
@@ -153,33 +166,62 @@ async function resolveGmailProviderAccount(
 }
 
 // The connector-activation keystone. Brain ConnectorType.key -> the external provider for the
-// connector-platform connectors (Granola / Slack / Notion). Gmail / Calendar are intentionally NOT
-// here: they keep the existing Google path below unchanged. The provider -> wired-connector dispatch
-// itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
+// connector-platform connectors (Granola / Slack / Notion / Calendly / Linear / GitHub). Gmail / Calendar are
+// intentionally NOT here: they keep the existing Google path below unchanged. The provider -> wired-connector
+// dispatch itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
 // brain-key -> provider lookup.
-const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, "GRANOLA" | "SLACK" | "NOTION"> = {
+type ConnectorPlatformProvider =
+  | "GRANOLA"
+  | "SLACK"
+  | "NOTION"
+  | "CALENDLY"
+  | "LINEAR"
+  | "GITHUB"
+  | "INTERCOM"
+  | "QUICKBOOKS_ONLINE"
+  | "JIRA"
+  | "STRIPE"
+  | "ATTIO"
+  | "HUBSPOT"
+  | "ZOOM"
+  | "MICROSOFT_365"
+  | "DISCORD";
+
+const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
   granola: "GRANOLA",
   slack: "SLACK",
   notion: "NOTION",
+  calendly: "CALENDLY",
+  linear: "LINEAR",
+  github: "GITHUB",
+  intercom: "INTERCOM",
+  quickbooks_online: "QUICKBOOKS_ONLINE",
+  jira: "JIRA",
+  stripe: "STRIPE",
+  attio: "ATTIO",
+  hubspot: "HUBSPOT",
+  zoom: "ZOOM",
+  microsoft_365: "MICROSOFT_365",
+  discord: "DISCORD",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is
-// 1:1 with the connector here (GRANOLA / SLACK / NOTION), so provider + status is sufficient scope.
+// 1:1 with the connector here (GRANOLA / SLACK / NOTION / CALENDLY / LINEAR / GITHUB), so provider + status is sufficient scope.
 async function resolveProviderAccountId(
   prisma: PrismaClient,
   workspaceId: string,
-  provider: "GRANOLA" | "SLACK" | "NOTION",
+  provider: ConnectorPlatformProvider,
 ): Promise<AppResult<string>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
-      where: { workspaceId, provider, status: "READY" },
+      where: { workspaceId, provider, status: 'READY' },
       select: { id: true },
-      orderBy: { createdAt: "desc" },
+      orderBy: { createdAt: 'desc' },
     }),
   );
   if (!account) {
     return err({
-      code: "SYNC_NO_READY_PROVIDER_ACCOUNT",
+      code: 'SYNC_NO_READY_PROVIDER_ACCOUNT',
       message: `no READY ${provider} account for workspace ${workspaceId}`,
       statusHint: 412,
     });
@@ -188,9 +230,10 @@ async function resolveProviderAccountId(
 }
 
 // Build the live windowed read + M1 sinks for a connection. Returns the effect bundle the core
-// consumes. For Gmail the synthesizer is the Ollama-backed raw->derived summarizer; for the
-// connector-platform connectors the connector's own synthesizer runs (synthesize-and-discard either
-// way, so the connector drops the raw bodies and only the derived text reaches the LakeRecord).
+// consumes. For Gmail the synthesizer is the Ollama-backed raw->derived summarizer. Granola, Slack,
+// and Notion also receive the local text summarizer. GitHub stays on its connector-owned reduced
+// signal reducer so issue and PR titles, bodies, comments, reviews, and diffs never feed durable
+// output.
 export async function buildLiveSyncEffects(args: {
   prisma: PrismaClient;
   workspaceId: string;
@@ -213,23 +256,113 @@ export async function buildLiveSyncEffects(args: {
   );
   const connectorKey = connection?.connectorType.key;
 
-  // Connector-platform connectors (Granola / Slack / Notion): the generic activation path. The
+  // Connector-platform connectors (Granola / Slack / Notion / Linear): the generic activation path. The
   // provider -> wired-connector dispatch is shared with the health pass via resolveLiveConnector.
   const newProvider = connectorKey ? NEW_CONNECTOR_PROVIDER_BY_KEY[connectorKey] : undefined;
   if (newProvider) {
     const accountId = await resolveProviderAccountId(prisma, workspaceId, newProvider);
     if (!accountId.ok) return accountId;
     // The local-model raw->derived summarizer (same chokepoint as Gmail), injected into the connector
-    // so read() returns real derived CONTENT, not the body-free default placeholder.
-    const textSynthesize = makeOllamaTextSynthesize({ workspaceId, dispatch: liveDispatch });
+    // so read() returns real derived CONTENT, not the body-free default placeholder. Three intents:
+    //   - CALENDLY: a structured event+invitee synthesizer (calendlySynthesize).
+    //   - reduced-signal connectors (GITHUB, QUICKBOOKS_ONLINE, STRIPE, HUBSPOT): NO injected
+    //     synthesizer. Their read() never feeds a raw body to a synthesizer; they derive from a
+    //     reduced signal (titles / structured deal fields) via their connector-owned default. Passing
+    //     them a raw-feeding textSynthesize would be wrong (HubSpot's synthesize takes { deal }, not
+    //     { text }, and GitHub ignores the injection entirely), so we deliberately omit it to match
+    //     each connector's per-connector intent.
+    //   - everyone else (GRANOLA, SLACK, NOTION, LINEAR, INTERCOM, JIRA, ZOOM, ATTIO, MICROSOFT_365,
+    //     DISCORD): the generic { text } raw->derived summarizer (textSynthesize). resolveLiveConnector
+    //     adapts it to each connector's own synthesize shape.
+    const REDUCED_SIGNAL_PROVIDERS: ReadonlySet<ConnectorPlatformProvider> = new Set([
+      "GITHUB",
+      "QUICKBOOKS_ONLINE",
+      "STRIPE",
+      "HUBSPOT",
+    ]);
+    const synthesizers =
+      newProvider === "CALENDLY"
+        ? {
+            calendlySynthesize: makeOllamaCalendlySynthesize({
+              workspaceId,
+              dispatch: liveDispatch,
+            }),
+          }
+        : REDUCED_SIGNAL_PROVIDERS.has(newProvider)
+          ? {}
+          : {
+              textSynthesize: makeOllamaTextSynthesize({
+                workspaceId,
+                dispatch: liveDispatch,
+              }),
+            };
     const resolved = await resolveLiveConnector({
       workspaceId,
       providerAccountId: accountId.data,
       provider: newProvider,
-      synthesizers: { textSynthesize },
+      synthesizers,
     });
     if (!resolved.ok) return resolved;
     const { connector, readKind } = resolved.data;
+
+    // MULTI-KIND READ. A connector that advertises MORE THAN ONE read kind (Microsoft 365:
+    // email.thread / calendar.event / document / chat.thread) must ingest EVERY advertised surface
+    // each pass, not just the single primary readKind resolveLiveConnector returns. We drive off
+    // connector.capabilities().reads (the authoritative per-connector surface list).
+    //
+    // CURSOR DESIGN (composite per-kind cursor): the connection holds ONE opaque cursor string
+    // (window.sinceCursor in, ReadResult.nextCursor out, persisted as SyncCursor.historyId). Each
+    // surface has its OWN provider watermark, so we PACK a per-kind watermark map into that single
+    // string via encode/decodeCompositeCursor (a versioned JSON envelope). Inbound: decode the
+    // composite and hand each kind its own sub-cursor as that kind's window.sinceCursor (a single-kind
+    // legacy cursor decodes to null, so the first multi-kind pass simply runs every kind unbounded
+    // by sinceCursor, seeding the composite on the way out). Outbound: collect each kind's returned
+    // nextCursor; a kind that returns no cursor KEEPS its prior watermark (no surface is reset); emit
+    // the re-encoded composite as the single nextCursor. The composite is a plain string, so it
+    // round-trips through parseSyncCursor / Connection.syncCursor without losing any surface. Records
+    // are concatenated; per-record EpisodeKind already derives from each LakeRecord.kind downstream,
+    // so the sinks need no change. cursorReset is OR-ed (any surface reset reconciles the whole pass).
+    const reads = connector.capabilities().reads;
+    if (reads.length > 1) {
+      const read: WindowedRead = async (
+        window: ReadWindow,
+      ): Promise<AppResult<ReadResult>> => {
+        const priorByKind = decodeCompositeCursor(window.sinceCursor) ?? {};
+        const nextByKind: Record<string, string> = { ...priorByKind };
+        const records: LakeRecord[] = [];
+        let cursorReset = false;
+        for (const kind of reads) {
+          // Each kind gets its OWN sub-cursor as its window.sinceCursor; the date bounds / limit are
+          // shared from the orchestrator window. A kind with no prior sub-cursor omits sinceCursor.
+          const priorSub = priorByKind[kind];
+          const kindWindow: ReadWindow = {
+            ...window,
+            ...(priorSub !== undefined ? { sinceCursor: priorSub } : { sinceCursor: undefined }),
+          };
+          if (kindWindow.sinceCursor === undefined) delete kindWindow.sinceCursor;
+          const result = await connector.read({
+            kind,
+            workspaceId,
+            providerAccountId: accountId.data,
+            window: kindWindow,
+          } as ReadQuery);
+          if (!result.ok) return result;
+          records.push(...result.data.records);
+          // A kind returning a fresh watermark advances ONLY its own slot; a kind returning none
+          // keeps its prior watermark (already copied into nextByKind), so no surface is skipped.
+          if (result.data.nextCursor !== undefined) nextByKind[kind] = result.data.nextCursor;
+          if (result.data.cursorReset === true) cursorReset = true;
+        }
+        return ok({
+          records,
+          nextCursor: encodeCompositeCursor(nextByKind),
+          ...(cursorReset ? { cursorReset: true } : {}),
+        });
+      };
+      return ok({ read, sinks });
+    }
+
+    // SINGLE-KIND READ (the 15 single-kind connectors): EXACT prior behavior, unchanged.
     const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
       connector.read({
         kind: readKind,
@@ -265,7 +398,7 @@ export async function buildLiveSyncEffects(args: {
 
   const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
     built.data.gmail.read({
-      kind: "email.thread",
+      kind: 'email.thread',
       workspaceId,
       providerAccountId: account.data.id,
       window,

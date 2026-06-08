@@ -1,7 +1,7 @@
-// Google-only OAuth surface barrel. Importers consume from this path so the domain stays swappable
-// behind a single import. sendGmailMessage is exported here (ConnectAI has no dispatch-lockdown eslint
-// rule yet); all sends should still funnel through the gmail/send.ts orchestration so a future
-// action ledger has one call site.
+// OAuth surface barrel. Importers consume from this path so the domain stays swappable behind a
+// single import. sendGmailMessage is exported here (ConnectAI has no dispatch-lockdown eslint rule
+// yet); all sends should still funnel through the gmail/send.ts orchestration so a future action
+// ledger has one call site.
 
 export {
   OAUTH_CONFIG,
@@ -9,7 +9,7 @@ export {
   isOAuthProvider,
   getOAuthEnv,
 } from "./platforms.js";
-export type { OAuthProvider, OAuthProviderConfig } from "./platforms.js";
+export type { OAuthProvider, GoogleOAuthProvider, OAuthProviderConfig } from "./platforms.js";
 
 export {
   OAUTH_STATE_COOKIE,
@@ -22,17 +22,43 @@ export {
 } from "./state.js";
 export type { OAuthStatePayload } from "./state.js";
 
-export { exchangeGoogleCode, exchangeSlackCode, exchangeNotionCode } from "./token-exchange.js";
+export {
+  exchangeGoogleCode,
+  exchangeSlackCode,
+  exchangeNotionCode,
+  exchangeCalendlyCode,
+  exchangeLinearCode,
+  exchangeIntercomCode,
+  exchangeQuickBooksOnlineCode,
+  refreshQuickBooksOnlineAccessToken,
+  exchangeJiraCode,
+  exchangeZoomCode,
+  exchangeStripeCode,
+  exchangeAttioCode,
+  exchangeHubSpotCode,
+  exchangeMicrosoft365Code,
+} from "./token-exchange.js";
 export type {
   GoogleTokenExchangeResult,
   SlackTokenExchangeResult,
   NotionTokenExchangeResult,
+  CalendlyTokenExchangeResult,
+  LinearTokenExchangeResult,
+  IntercomTokenExchangeResult,
+  QuickBooksOnlineTokenExchangeResult,
+  QuickBooksOnlineAccessTokenRefresh,
+  JiraTokenExchangeResult,
+  ZoomTokenExchangeResult,
+  StripeTokenExchangeResult,
+  AttioTokenExchangeResult,
+  HubSpotTokenExchangeResult,
+  Microsoft365TokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken, refreshHubSpotAccessToken, refreshMicrosoftAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh, HubSpotAccessTokenRefresh, MicrosoftAccessTokenRefresh } from "./refresh.js";
 
-export { revokeGoogleToken } from "./revoke.js";
+export { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";
 
 export { buildRfc822Message, sendGmailMessage } from "./transport.js";

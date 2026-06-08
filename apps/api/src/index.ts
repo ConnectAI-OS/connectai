@@ -25,6 +25,7 @@ import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
 import { createQueryRoutes } from "./routes/query.js";
+import { createChatsRoutes } from "./routes/chats.js";
 import { createProposalsRoutes } from "./routes/proposals.js";
 import { createConnectionsRoutes } from "./routes/connections.js";
 import { createInsightsRoutes } from "./routes/insights.js";
@@ -192,6 +193,9 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // request.auth (SR-1, never the body) and dispatches answer_question through
     // the tool-bus binding under the ALS context.
     createQueryRoutes(),
+    // Persisted Brain chats. Reuses the query router for answer generation and
+    // stores workspace-scoped transcript snapshots for the chat UI.
+    createChatsRoutes(prisma),
     // F7: the approval-gate decision endpoint, driving the F5 act path once.
     // The act port routes PER ACT (gmail-live): a workspace with a REAL connected
     // Gmail (a non-placeholder refresh token in the vault) drives a REAL send;

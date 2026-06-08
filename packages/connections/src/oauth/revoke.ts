@@ -18,6 +18,7 @@
 // No em dashes (CLAUDE.md).
 
 import { ok, err, type AppResult } from "@connectai/result";
+import { getOAuthConfig, getOAuthEnv } from "./platforms.js";
 
 const GOOGLE_REVOKE_URL =
   process.env["GOOGLE_OAUTH_REVOKE_URL"] ?? "https://oauth2.googleapis.com/revoke";
@@ -68,6 +69,116 @@ export async function revokeGoogleToken({
   return err({
     code: "OAUTH_REVOKE_FAILED",
     message: `Google revoke endpoint returned ${response.status}`,
+    statusHint: 502,
+  });
+}
+
+const ZOOM_REVOKE_URL =
+  process.env["ZOOM_OAUTH_REVOKE_URL"] ?? "https://zoom.us/oauth/revoke";
+
+export async function revokeZoomToken({
+  token,
+  fetcher = fetch,
+}: {
+  token: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<RevokeResult>> {
+  if (!token) return ok({ acknowledged: false, httpStatus: 0 });
+
+  const clientId = process.env["ZOOM_CLIENT_ID"];
+  const clientSecret = process.env["ZOOM_CLIENT_SECRET"];
+  if (!clientId || !clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "ZOOM_CLIENT_ID / ZOOM_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+  const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+
+  let response: Response;
+  try {
+    response = await fetcher(ZOOM_REVOKE_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({ token }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REVOKE_UNREACHABLE",
+      message: cause instanceof Error ? cause.message : "revoke fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (response.ok || response.status === 400) {
+    return ok({ acknowledged: true, httpStatus: response.status });
+  }
+  return err({
+    code: "OAUTH_REVOKE_FAILED",
+    message: `Zoom revoke endpoint returned ${response.status}`,
+    statusHint: 502,
+  });
+}
+
+export async function revokeHubSpotToken({
+  token,
+  fetcher = fetch,
+}: {
+  token: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<RevokeResult>> {
+  if (!token) return ok({ acknowledged: false, httpStatus: 0 });
+
+  const config = getOAuthConfig("hubspot");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for hubspot",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "HUBSPOT_CLIENT_ID / HUBSPOT_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+  const revokeUrl =
+    process.env["HUBSPOT_OAUTH_REVOKE_URL"] ??
+    env.tokenUrl.replace(/\/token$/, "/token/revoke");
+
+  let response: Response;
+  try {
+    response = await fetcher(revokeUrl, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        client_id: env.clientId,
+        client_secret: env.clientSecret,
+        token,
+        token_type_hint: "refresh_token",
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_REVOKE_UNREACHABLE",
+      message: cause instanceof Error ? cause.message : "revoke fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (response.ok || response.status === 400) {
+    return ok({ acknowledged: true, httpStatus: response.status });
+  }
+  return err({
+    code: "OAUTH_REVOKE_FAILED",
+    message: `HubSpot revoke endpoint returned ${response.status}`,
     statusHint: 502,
   });
 }
