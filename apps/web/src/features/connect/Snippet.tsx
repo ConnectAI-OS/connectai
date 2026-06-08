@@ -7,6 +7,9 @@ import { CopyButton } from "@/features/connect/CopyButton";
 
 // The themed code surface (sunken panel, hairline border, mono). Shared by the inline
 // <code> in the hero and the <pre> snippet blocks so they stay visually identical.
+// Only the drift-prone visual identity lives here; per-element layout (padding, flex,
+// overflow) is applied at each call site on purpose, since the hero is a single-line
+// inline chip (tighter padding) and a snippet is a scrollable block.
 export const codeSurfaceStyle: CSSProperties = {
   background: "var(--panel-sunken)",
   border: "1px solid var(--line)",
