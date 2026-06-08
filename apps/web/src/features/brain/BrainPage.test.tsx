@@ -2,18 +2,19 @@
 // declineText output (the same helper AnswerView uses), so a no-grounding decline
 // never falsely says "nothing connected" when a source is connected. No em dashes.
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, act, within } from "@testing-library/react";
+import { screen, fireEvent, act, within, cleanup } from "@testing-library/react";
 
 import BrainPage from "@/features/brain/BrainPage";
 import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
 import { renderWithProviders } from "@/test/render";
 
-const { listChatsMock, createChatMock, getChatMock, createChatMessageMock, deleteChatMock } = vi.hoisted(() => ({
+const { listChatsMock, createChatMock, getChatMock, createChatMessageMock, deleteChatMock, gsapFromToMock } = vi.hoisted(() => ({
   listChatsMock: vi.fn(),
   createChatMock: vi.fn(),
   getChatMock: vi.fn(),
   createChatMessageMock: vi.fn(),
   deleteChatMock: vi.fn(),
+  gsapFromToMock: vi.fn(),
 }));
 
 vi.mock("@/services/generated/api-client", () => ({
@@ -22,6 +23,16 @@ vi.mock("@/services/generated/api-client", () => ({
   getChat: getChatMock,
   createChatMessage: createChatMessageMock,
   deleteChat: deleteChatMock,
+}));
+
+vi.mock("gsap", () => ({
+  default: {
+    context: (fn: () => void) => {
+      fn();
+      return { revert: vi.fn() };
+    },
+    fromTo: gsapFromToMock,
+  },
 }));
 
 function declinedAnswer(connected: boolean): QueryAnswer {
@@ -77,11 +88,30 @@ function chatDetail(question: string, answer: QueryAnswer, overrides: Partial<Ch
     createdAt: "2026-06-06T00:00:00.000Z",
     updatedAt: "2026-06-06T00:00:00.000Z",
     messages: [
-      { id: `${id}-user`, role: "USER", content: question, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
-      { id: `${id}-assistant`, role: "ASSISTANT", content: answer.answer, answerSnapshot: answer, createdAt: "2026-06-06T00:00:01.000Z" },
+      { id: `${id}-user`, turnId: `${id}-turn`, turnOrdinal: 0, role: "USER", content: question, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+      { id: `${id}-assistant`, turnId: `${id}-turn`, turnOrdinal: 0, role: "ASSISTANT", content: answer.answer, answerSnapshot: answer, createdAt: "2026-06-06T00:00:01.000Z" },
+    ],
+    turns: [
+      {
+        id: `${id}-turn`,
+        ordinal: 0,
+        question,
+        answer,
+        userMessageId: `${id}-user`,
+        assistantMessageId: `${id}-assistant`,
+        createdAt: "2026-06-06T00:00:00.000Z",
+        answeredAt: "2026-06-06T00:00:01.000Z",
+      },
     ],
     ...overrides,
   };
+}
+
+function threadAnimationCount(): number {
+  return gsapFromToMock.mock.calls.filter((call) => {
+    const fromVars = call[1] as { filter?: string; opacity?: number; y?: number } | undefined;
+    return fromVars?.opacity === 0 && fromVars.y === 10 && fromVars.filter === "blur(2px)";
+  }).length;
 }
 
 async function askOnBrain(): Promise<void> {
@@ -101,6 +131,8 @@ describe("BrainPage decline copy", () => {
     getChatMock.mockReset();
     createChatMessageMock.mockReset();
     deleteChatMock.mockReset();
+    gsapFromToMock.mockClear();
+    window.localStorage.clear();
     listChatsMock.mockResolvedValue({ chats: [] });
     deleteChatMock.mockResolvedValue({ id: "chat-refund", deletedAt: "2026-06-06T00:00:00.000Z" });
   });
@@ -110,9 +142,12 @@ describe("BrainPage decline copy", () => {
     await act(async () => {
       renderWithProviders(<BrainPage />);
     });
+    expect(screen.getByTestId("past-chat-rail-toggle")).toHaveTextContent("History");
     expect(screen.getByTestId("past-chat-rail")).toHaveAttribute("aria-hidden", "true");
     fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
     expect(screen.getByTestId("past-chat-rail")).toHaveAttribute("aria-hidden", "false");
+    expect(screen.getByText("Conversation history")).toBeInTheDocument();
+    expect(screen.getByTestId("new-chat-button")).toHaveTextContent("New chat");
   });
 
   it("hides the chats button when there are no previous chats", async () => {
@@ -155,9 +190,250 @@ describe("BrainPage decline copy", () => {
     await askOnBrain();
     expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
     expect(screen.getByTestId("answer-grounded")).toHaveTextContent("Two investor follow-ups landed this morning.");
+    expect(threadAnimationCount()).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
     expect(screen.getByRole("button", { name: /open how many emails this year/i })).toBeInTheDocument();
+  });
+
+  it("moves a submitted question into the thread while the answer is pending", async () => {
+    let resolveCreateChat!: (chat: ChatDetail) => void;
+    createChatMock.mockReturnValueOnce(
+      new Promise<ChatDetail>((resolve) => {
+        resolveCreateChat = resolve;
+      }),
+    );
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "how many emails this year" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("brain-ask-input")).toHaveValue("");
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+
+    await act(async () => {
+      resolveCreateChat(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning.")));
+    });
+
+    expect(screen.queryByTestId("answer-pending")).not.toBeInTheDocument();
+    expect(screen.getByTestId("answer-grounded")).toHaveTextContent("Two investor follow-ups landed this morning.");
+  });
+
+  it("reopens the active chat after navigating away and back", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await askOnBrain();
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+
+    cleanup();
+    listChatsMock.mockResolvedValueOnce({
+      chats: [
+        chatSummary({
+          id: "chat-new",
+          title: "how many emails this year",
+          preview: "Two investor follow-ups landed this morning.",
+        }),
+      ],
+    });
+    getChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+
+    expect(getChatMock).toHaveBeenCalledWith({ id: "chat-new" });
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+    expect(screen.getByTestId("answer-grounded")).toHaveTextContent("Two investor follow-ups landed this morning.");
+  });
+
+  it("keeps a pending first chat through navigation and restores the completed response", async () => {
+    let resolveCreateChat!: (chat: ChatDetail) => void;
+    createChatMock.mockReturnValueOnce(
+      new Promise<ChatDetail>((resolve) => {
+        resolveCreateChat = resolve;
+      }),
+    );
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "how many emails this year" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+
+    cleanup();
+    listChatsMock.mockResolvedValueOnce({ chats: [] });
+
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+
+    expect(screen.queryByTestId("query-empty-brand")).not.toBeInTheDocument();
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+
+    const completedChat = chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), {
+      id: "chat-new",
+    });
+    getChatMock.mockResolvedValueOnce(completedChat);
+    await act(async () => {
+      resolveCreateChat(completedChat);
+    });
+
+    expect(getChatMock).toHaveBeenCalledWith({ id: "chat-new" });
+    expect(await screen.findByTestId("answer-grounded")).toHaveTextContent("Two investor follow-ups landed this morning.");
+    expect(screen.queryByTestId("answer-pending")).not.toBeInTheDocument();
+  });
+
+  it("restores a completed first chat after returning with only a pending question stored", async () => {
+    window.localStorage.setItem(
+      "connectai-pending-chat",
+      JSON.stringify({ question: "how many emails this year", createdAt: "2026-06-06T00:00:00.000Z" }),
+    );
+    listChatsMock.mockResolvedValueOnce({
+      chats: [
+        chatSummary({
+          id: "chat-new",
+          title: "how many emails this year",
+          preview: "Two investor follow-ups landed this morning.",
+        }),
+      ],
+    });
+    getChatMock.mockResolvedValueOnce(
+      chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), {
+        id: "chat-new",
+      }),
+    );
+
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+
+    expect(getChatMock).toHaveBeenCalledWith({ id: "chat-new" });
+    expect(screen.queryByTestId("query-empty-brand")).not.toBeInTheDocument();
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+    expect(screen.getByTestId("answer-grounded")).toHaveTextContent("Two investor follow-ups landed this morning.");
+  });
+
+  it("keeps the pre-ask empty state hidden while restoring an active chat", async () => {
+    let resolveListChats!: (value: { chats: ChatSummary[] }) => void;
+    window.localStorage.setItem("connectai-active-chat-id", "chat-new");
+    listChatsMock.mockReturnValueOnce(
+      new Promise<{ chats: ChatSummary[] }>((resolve) => {
+        resolveListChats = resolve;
+      }),
+    );
+    let container!: HTMLElement;
+
+    await act(async () => {
+      container = renderWithProviders(<BrainPage />).container;
+    });
+
+    expect(screen.queryByTestId("query-empty-brand")).not.toBeInTheDocument();
+    expect(container.querySelector(".query-workbench")).toHaveClass("has-thread");
+
+    getChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await act(async () => {
+      resolveListChats({
+        chats: [
+          chatSummary({
+            id: "chat-new",
+            title: "how many emails this year",
+            preview: "Two investor follow-ups landed this morning.",
+          }),
+        ],
+      });
+    });
+
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
+  });
+
+  it("does not replay the whole thread animation for a pending follow-up response", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), { id: "chat-new" }));
+    await askOnBrain();
+    const initialTransitionCount = threadAnimationCount();
+    let resolveFollowUp!: (chat: ChatDetail) => void;
+    createChatMessageMock.mockReturnValueOnce(
+      new Promise<ChatDetail>((resolve) => {
+        resolveFollowUp = resolve;
+      }),
+    );
+
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what changed since then" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(screen.getByTestId("answer-pending")).toBeInTheDocument();
+    expect(threadAnimationCount()).toBe(initialTransitionCount);
+
+    await act(async () => {
+      resolveFollowUp(
+        chatDetail("how many emails this year", groundedAnswer("Two investor follow-ups landed this morning."), {
+          id: "chat-new",
+          turns: [
+            {
+              id: "chat-new-turn-1",
+              ordinal: 0,
+              question: "how many emails this year",
+              answer: groundedAnswer("Two investor follow-ups landed this morning."),
+              userMessageId: "chat-new-user-1",
+              assistantMessageId: "chat-new-assistant-1",
+              createdAt: "2026-06-06T00:00:00.000Z",
+              answeredAt: "2026-06-06T00:00:01.000Z",
+            },
+            {
+              id: "chat-new-turn-2",
+              ordinal: 1,
+              question: "what changed since then",
+              answer: groundedAnswer("One customer reply changed since then."),
+              userMessageId: "chat-new-user-2",
+              assistantMessageId: "chat-new-assistant-2",
+              createdAt: "2026-06-06T00:00:02.000Z",
+              answeredAt: "2026-06-06T00:00:03.000Z",
+            },
+          ],
+        }),
+      );
+    });
+
+    expect(screen.queryByTestId("answer-pending")).not.toBeInTheDocument();
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent("what changed since then");
+    expect(threadAnimationCount()).toBe(initialTransitionCount);
+  });
+
+  it("replays the active chat transition when the already-active chat is clicked", async () => {
+    listChatsMock.mockResolvedValueOnce({ chats: [chatSummary()] });
+    getChatMock
+      .mockResolvedValueOnce(chatDetail("What is our refund policy?", groundedAnswer("Customers can request a refund within 30 days."), { id: "chat-refund", title: "Refund policy" }))
+      .mockResolvedValueOnce(chatDetail("What is our refund policy?", groundedAnswer("Customers can request a refund within 30 days."), { id: "chat-refund", title: "Refund policy" }));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("past-chat-rail")).getByRole("button", { name: /open refund policy/i }));
+    });
+    const firstTransitionCount = threadAnimationCount();
+
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("past-chat-rail")).getByRole("button", { name: /open refund policy/i }));
+    });
+
+    expect(getChatMock).toHaveBeenCalledTimes(2);
+    expect(threadAnimationCount()).toBeGreaterThan(firstTransitionCount);
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent(/what is our refund policy/i);
   });
 
   it("starts a new chat from the chats rail action", async () => {
@@ -214,5 +490,70 @@ describe("BrainPage decline copy", () => {
     await askOnBrain();
     const el = await screen.findByTestId("decline-no-grounding");
     expect(el).toHaveTextContent(/connect a source/i);
+  });
+
+  it("renders typed and suggested queries from explicit API turns without re-pairing messages", async () => {
+    const first = "What do we know about AsterOps QA from connected tools?";
+    const suggested = "What changed this week?";
+    const third = "What do we know about the board prep?";
+    const chat = chatDetail(first, groundedAnswer("AsterOps QA has a blocked release review."), {
+      id: "chat-multi",
+      messages: [
+        { id: "msg-a2", turnId: "turn-2", turnOrdinal: 1, role: "ASSISTANT", content: "Two customer replies changed this week.", answerSnapshot: groundedAnswer("Two customer replies changed this week."), createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-u1", turnId: "turn-1", turnOrdinal: 0, role: "USER", content: first, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-u2", turnId: "turn-2", turnOrdinal: 1, role: "USER", content: suggested, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-a1", turnId: "turn-1", turnOrdinal: 0, role: "ASSISTANT", content: "AsterOps QA has a blocked release review.", answerSnapshot: groundedAnswer("AsterOps QA has a blocked release review."), createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-u3", turnId: "turn-3", turnOrdinal: 2, role: "USER", content: third, answerSnapshot: null, createdAt: "2026-06-06T00:00:00.000Z" },
+        { id: "msg-a3", turnId: "turn-3", turnOrdinal: 2, role: "ASSISTANT", content: "Board prep has three owner asks.", answerSnapshot: groundedAnswer("Board prep has three owner asks."), createdAt: "2026-06-06T00:00:00.000Z" },
+      ],
+      turns: [
+        {
+          id: "turn-1",
+          ordinal: 0,
+          question: first,
+          answer: groundedAnswer("AsterOps QA has a blocked release review."),
+          userMessageId: "msg-u1",
+          assistantMessageId: "msg-a1",
+          createdAt: "2026-06-06T00:00:00.000Z",
+          answeredAt: "2026-06-06T00:00:00.000Z",
+        },
+        {
+          id: "turn-2",
+          ordinal: 1,
+          question: suggested,
+          answer: groundedAnswer("Two customer replies changed this week."),
+          userMessageId: "msg-u2",
+          assistantMessageId: "msg-a2",
+          createdAt: "2026-06-06T00:00:00.000Z",
+          answeredAt: "2026-06-06T00:00:00.000Z",
+        },
+        {
+          id: "turn-3",
+          ordinal: 2,
+          question: third,
+          answer: groundedAnswer("Board prep has three owner asks."),
+          userMessageId: "msg-u3",
+          assistantMessageId: "msg-a3",
+          createdAt: "2026-06-06T00:00:00.000Z",
+          answeredAt: "2026-06-06T00:00:00.000Z",
+        },
+      ],
+    });
+    createChatMock.mockResolvedValueOnce(chat);
+
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: first } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("turn-question-0")).toHaveTextContent(first);
+    expect(screen.getByTestId("turn-question-1")).toHaveTextContent(suggested);
+    expect(screen.getByTestId("turn-question-2")).toHaveTextContent(third);
+    expect(screen.getAllByTestId("answer-grounded")[0]).toHaveTextContent("AsterOps QA has a blocked release review.");
+    expect(screen.getAllByTestId("answer-grounded")[1]).toHaveTextContent("Two customer replies changed this week.");
+    expect(screen.getAllByTestId("answer-grounded")[2]).toHaveTextContent("Board prep has three owner asks.");
   });
 });

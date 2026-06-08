@@ -1,6 +1,7 @@
 // Chats controller. Persists workspace-scoped Brain chat transcripts while
 // reusing the existing query router for answer generation.
 
+import { randomUUID } from "node:crypto";
 import type { PrismaClient } from "@connectai/database";
 import { ChatMessageRole, Prisma } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
@@ -24,8 +25,19 @@ type QueryAnswerSnapshot = {
   reason?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous";
 };
 
+type ChatTurnSnapshot = {
+  id: string;
+  ordinal: number;
+  question: string;
+  answer: QueryAnswerSnapshot;
+  userMessageId: string;
+  assistantMessageId: string;
+  createdAt: string;
+  answeredAt: string;
+};
+
 type ChatWithMessages = Prisma.ChatGetPayload<{
-  include: { messages: { orderBy: { createdAt: "asc" } } };
+  include: { messages: { orderBy: [{ turnOrdinal: "asc" }, { createdAt: "asc" }, { id: "asc" }] } };
 }>;
 
 function titleFromQuestion(question: string): string {
@@ -47,6 +59,7 @@ function notFound() {
 // avoid writing an unbounded TEXT row, and reject whitespace-only input (which
 // passes min(1) before trimming) so we do not run an answer pass on "".
 const MAX_QUESTION_LENGTH = 4000;
+const TURN_ORDINAL_RETRY_LIMIT = 3;
 
 function badRequest(message: string) {
   return {
@@ -54,6 +67,15 @@ function badRequest(message: string) {
     message,
     statusHint: STATUS.badRequest,
   };
+}
+
+function isUniqueViolation(e: unknown): boolean {
+  return (
+    typeof e === "object" &&
+    e !== null &&
+    "code" in e &&
+    (e as { code?: unknown }).code === "P2002"
+  );
 }
 
 function normalizeQuestion(
@@ -81,6 +103,149 @@ function toSnapshot(result: RoutedResult): QueryAnswerSnapshot {
   } as QueryAnswerSnapshot;
 }
 
+function compareMessages(a: ChatWithMessages["messages"][number], b: ChatWithMessages["messages"][number]): number {
+  const ordinalA = a.turnOrdinal ?? Number.MAX_SAFE_INTEGER;
+  const ordinalB = b.turnOrdinal ?? Number.MAX_SAFE_INTEGER;
+  if (ordinalA !== ordinalB) return ordinalA - ordinalB;
+  const timeA = a.createdAt.getTime();
+  const timeB = b.createdAt.getTime();
+  if (timeA !== timeB) return timeA - timeB;
+  return a.id.localeCompare(b.id);
+}
+
+function buildExplicitTurns(messages: ChatWithMessages["messages"]): ChatTurnSnapshot[] {
+  const groups = new Map<
+    string,
+    {
+      ordinal: number;
+      user?: ChatWithMessages["messages"][number];
+      assistant?: ChatWithMessages["messages"][number];
+    }
+  >();
+
+  for (const message of messages) {
+    if (!message.turnId) continue;
+    const group = groups.get(message.turnId) ?? {
+      ordinal: message.turnOrdinal ?? Number.MAX_SAFE_INTEGER,
+    };
+    group.ordinal = Math.min(group.ordinal, message.turnOrdinal ?? Number.MAX_SAFE_INTEGER);
+    if (message.role === ChatMessageRole.USER) group.user = message;
+    if (message.role === ChatMessageRole.ASSISTANT && message.answerSnapshot) group.assistant = message;
+    groups.set(message.turnId, group);
+  }
+
+  return [...groups.entries()]
+    .flatMap(([id, group]) => {
+      if (!group.user || !group.assistant?.answerSnapshot) return [];
+      return [
+        {
+          id,
+          ordinal: group.ordinal === Number.MAX_SAFE_INTEGER ? 0 : group.ordinal,
+          question: group.user.content,
+          answer: group.assistant.answerSnapshot as unknown as QueryAnswerSnapshot,
+          userMessageId: group.user.id,
+          assistantMessageId: group.assistant.id,
+          createdAt: group.user.createdAt.toISOString(),
+          answeredAt: group.assistant.createdAt.toISOString(),
+        },
+      ];
+    })
+    .sort((a, b) => {
+      if (a.ordinal !== b.ordinal) return a.ordinal - b.ordinal;
+      if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt);
+      return a.userMessageId.localeCompare(b.userMessageId);
+    });
+}
+
+function buildLegacyTurns(messages: ChatWithMessages["messages"]): ChatTurnSnapshot[] {
+  const sorted = [...messages].sort(compareMessages);
+  const usedAssistantIds = new Set<string>();
+  const turns: ChatTurnSnapshot[] = [];
+
+  for (const message of sorted) {
+    if (message.role !== ChatMessageRole.USER) continue;
+    const answer = sorted.find(
+      (candidate) =>
+        candidate.role === ChatMessageRole.ASSISTANT &&
+        Boolean(candidate.answerSnapshot) &&
+        !usedAssistantIds.has(candidate.id) &&
+        compareMessages(message, candidate) <= 0,
+    );
+    if (!answer?.answerSnapshot) continue;
+    usedAssistantIds.add(answer.id);
+    turns.push({
+      id: message.turnId ?? message.id,
+      ordinal: message.turnOrdinal ?? turns.length,
+      question: message.content,
+      answer: answer.answerSnapshot as unknown as QueryAnswerSnapshot,
+      userMessageId: message.id,
+      assistantMessageId: answer.id,
+      createdAt: message.createdAt.toISOString(),
+      answeredAt: answer.createdAt.toISOString(),
+    });
+  }
+
+  return turns;
+}
+
+function buildTurns(messages: ChatWithMessages["messages"]): ChatTurnSnapshot[] {
+  const explicit = buildExplicitTurns(messages);
+  const legacy = buildLegacyTurns(messages.filter((message) => !message.turnId));
+  return [...legacy, ...explicit].sort((a, b) => {
+    if (a.ordinal !== b.ordinal) return a.ordinal - b.ordinal;
+    if (a.createdAt !== b.createdAt) return a.createdAt.localeCompare(b.createdAt);
+    return a.userMessageId.localeCompare(b.userMessageId);
+  });
+}
+
+async function appendTurn(
+  prisma: PrismaClient,
+  args: {
+    chatId: string;
+    workspaceId: string;
+    question: string;
+    snapshot: QueryAnswerSnapshot;
+  },
+): Promise<void> {
+  const turnId = randomUUID();
+  for (let attempt = 0; attempt < TURN_ORDINAL_RETRY_LIMIT; attempt += 1) {
+    const turnOrdinal = await prisma.chatMessage.count({
+      where: { chatId: args.chatId, workspaceId: args.workspaceId, role: ChatMessageRole.USER },
+    });
+    try {
+      await prisma.chat.update({
+        where: { id_workspaceId: { id: args.chatId, workspaceId: args.workspaceId } },
+        data: {
+          messages: {
+            create: [
+              {
+                workspace: { connect: { id: args.workspaceId } },
+                turnId,
+                turnOrdinal,
+                role: ChatMessageRole.USER,
+                content: args.question,
+              },
+              {
+                workspace: { connect: { id: args.workspaceId } },
+                turnId,
+                turnOrdinal,
+                role: ChatMessageRole.ASSISTANT,
+                content: args.snapshot.answer,
+                answerSnapshot: args.snapshot as unknown as Prisma.InputJsonValue,
+              },
+            ],
+          },
+        },
+      });
+      return;
+    } catch (err) {
+      if (!isUniqueViolation(err) || attempt === TURN_ORDINAL_RETRY_LIMIT - 1) {
+        throw err;
+      }
+    }
+  }
+}
+
 function mapChat(chat: ChatWithMessages) {
   const assistant = [...chat.messages].reverse().find((message) => message.role === ChatMessageRole.ASSISTANT);
   return {
@@ -91,18 +256,21 @@ function mapChat(chat: ChatWithMessages) {
     updatedAt: chat.updatedAt.toISOString(),
     messages: chat.messages.map((message) => ({
       id: message.id,
+      turnId: message.turnId,
+      turnOrdinal: message.turnOrdinal,
       role: message.role,
       content: message.content,
       answerSnapshot: message.answerSnapshot as QueryAnswerSnapshot | null,
       createdAt: message.createdAt.toISOString(),
     })),
+    turns: buildTurns(chat.messages),
   };
 }
 
 async function loadChat(prisma: PrismaClient, workspaceId: string, id: string): Promise<ChatWithMessages | null> {
   return prisma.chat.findFirst({
     where: { id, workspaceId, deletedAt: null },
-    include: { messages: { orderBy: { createdAt: "asc" } } },
+    include: { messages: { orderBy: [{ turnOrdinal: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
   });
 }
 
@@ -142,12 +310,7 @@ export function createChatsController(prisma: PrismaClient) {
       const normalized = normalizeQuestion(req.body.question);
       if (!normalized.ok) return { ok: false, error: normalized.error };
       const question = normalized.value;
-      const routed = await routeAndAnswer(toAppContext(req), question);
-      if (!routed.ok) {
-        return { ok: false, error: routed.error };
-      }
-
-      const snapshot = toSnapshot(routed.data);
+      const turnId = randomUUID();
       const created = await prisma.chat.create({
         data: {
           workspaceId: req.workspaceId,
@@ -156,22 +319,42 @@ export function createChatsController(prisma: PrismaClient) {
             create: [
               {
                 workspace: { connect: { id: req.workspaceId } },
+                turnId,
+                turnOrdinal: 0,
                 role: ChatMessageRole.USER,
                 content: question,
-              },
-              {
-                workspace: { connect: { id: req.workspaceId } },
-                role: ChatMessageRole.ASSISTANT,
-                content: snapshot.answer,
-                answerSnapshot: snapshot as unknown as Prisma.InputJsonValue,
               },
             ],
           },
         },
-        include: { messages: { orderBy: { createdAt: "asc" } } },
+        include: { messages: { orderBy: [{ turnOrdinal: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
       });
 
-      return { ok: true, data: mapChat(created) };
+      const routed = await routeAndAnswer(toAppContext(req), question);
+      if (!routed.ok) {
+        return { ok: false, error: routed.error };
+      }
+
+      const snapshot = toSnapshot(routed.data);
+      await prisma.chat.update({
+        where: { id_workspaceId: { id: created.id, workspaceId: req.workspaceId } },
+        data: {
+          messages: {
+            create: {
+              workspace: { connect: { id: req.workspaceId } },
+              turnId,
+              turnOrdinal: 0,
+              role: ChatMessageRole.ASSISTANT,
+              content: snapshot.answer,
+              answerSnapshot: snapshot as unknown as Prisma.InputJsonValue,
+            },
+          },
+        },
+      });
+
+      const chat = await loadChat(prisma, req.workspaceId, created.id);
+      if (!chat) return { ok: false, error: notFound() };
+      return { ok: true, data: mapChat(chat) };
     },
 
     async get(req: ApiRequest<GetChatSchema>): Promise<ApiResponse<GetChatSchema>> {
@@ -203,25 +386,11 @@ export function createChatsController(prisma: PrismaClient) {
       }
 
       const snapshot = toSnapshot(routed.data);
-      await prisma.chat.update({
-        where: { id_workspaceId: { id: req.params.id, workspaceId: req.workspaceId } },
-        data: {
-          messages: {
-            create: [
-              {
-                workspace: { connect: { id: req.workspaceId } },
-                role: ChatMessageRole.USER,
-                content: question,
-              },
-              {
-                workspace: { connect: { id: req.workspaceId } },
-                role: ChatMessageRole.ASSISTANT,
-                content: snapshot.answer,
-                answerSnapshot: snapshot as unknown as Prisma.InputJsonValue,
-              },
-            ],
-          },
-        },
+      await appendTurn(prisma, {
+        chatId: req.params.id,
+        workspaceId: req.workspaceId,
+        question,
+        snapshot,
       });
 
       const chat = await loadChat(prisma, req.workspaceId, req.params.id);

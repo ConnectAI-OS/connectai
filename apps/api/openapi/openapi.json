@@ -260,6 +260,18 @@
           "id": {
             "type": "string"
           },
+          "turnId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnOrdinal": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "role": {
             "type": "string",
             "enum": [
@@ -289,10 +301,51 @@
         },
         "required": [
           "id",
+          "turnId",
+          "turnOrdinal",
           "role",
           "content",
           "answerSnapshot",
           "createdAt"
+        ]
+      },
+      "ChatTurn": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "ordinal": {
+            "type": "integer"
+          },
+          "question": {
+            "type": "string"
+          },
+          "answer": {
+            "$ref": "#/components/schemas/QueryAnswer"
+          },
+          "userMessageId": {
+            "type": "string"
+          },
+          "assistantMessageId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "answeredAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "ordinal",
+          "question",
+          "answer",
+          "userMessageId",
+          "assistantMessageId",
+          "createdAt",
+          "answeredAt"
         ]
       },
       "ChatSummary": {
@@ -335,10 +388,17 @@
                 "items": {
                   "$ref": "#/components/schemas/ChatMessage"
                 }
+              },
+              "turns": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatTurn"
+                }
               }
             },
             "required": [
-              "messages"
+              "messages",
+              "turns"
             ]
           }
         ]

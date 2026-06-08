@@ -42,6 +42,7 @@ function chatRow(overrides: Record<string, unknown> = {}) {
     messages: [
       {
         id: "msg_user",
+        turnId: "turn_1",
         workspaceId: "wsp_1",
         chatId: "chat_1",
         role: ChatMessageRole.USER,
@@ -51,6 +52,7 @@ function chatRow(overrides: Record<string, unknown> = {}) {
       },
       {
         id: "msg_assistant",
+        turnId: "turn_1",
         workspaceId: "wsp_1",
         chatId: "chat_1",
         role: ChatMessageRole.ASSISTANT,
@@ -84,14 +86,18 @@ describe("chats controller", () => {
     routeAndAnswer.mockResolvedValue(answerResult());
   });
 
-  it("creates a chat on first submitted question and persists user plus assistant messages", async () => {
+  it("creates a chat before answering the first submitted question", async () => {
     const create = vi.fn(async () => chatRow());
-    const prisma = { chat: { create } } as unknown as PrismaClient;
+    const update = vi.fn(async () => ({}));
+    const findFirst = vi.fn(async () => chatRow());
+    const prisma = { chat: { create, update, findFirst } } as unknown as PrismaClient;
     const controller = createChatsController(prisma);
 
     const result = await controller.create(req({ question: "  What is our refund policy?  " }));
 
     expect(result.ok).toBe(true);
+    expect(create.mock.invocationCallOrder[0]).toBeLessThan(routeAndAnswer.mock.invocationCallOrder[0]);
+    expect(routeAndAnswer.mock.invocationCallOrder[0]).toBeLessThan(update.mock.invocationCallOrder[0]);
     expect(routeAndAnswer).toHaveBeenCalledWith(
       expect.objectContaining({ actor: { userId: "usr_1", workspaceId: "wsp_1" } }),
       "What is our refund policy?",
@@ -101,18 +107,28 @@ describe("chats controller", () => {
     expect(args.data.title).toBe("What is our refund policy?");
     expect(args.data.messages.create).toMatchObject([
       { role: ChatMessageRole.USER, content: "What is our refund policy?" },
-      {
-        role: ChatMessageRole.ASSISTANT,
-        content: "Customers can request a refund within 30 days.",
-        answerSnapshot: expect.objectContaining({ answer: "Customers can request a refund within 30 days." }),
-      },
     ]);
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id_workspaceId: { id: "chat_1", workspaceId: "wsp_1" } },
+        data: {
+          messages: {
+            create: expect.objectContaining({
+              role: ChatMessageRole.ASSISTANT,
+              content: "Customers can request a refund within 30 days.",
+              answerSnapshot: expect.objectContaining({ answer: "Customers can request a refund within 30 days." }),
+            }),
+          },
+        },
+      }),
+    );
   });
 
   it("appends follow-up questions to the active chat", async () => {
     const findFirst = vi.fn().mockResolvedValueOnce({ id: "chat_1" }).mockResolvedValueOnce(chatRow());
     const update = vi.fn(async () => ({}));
-    const prisma = { chat: { findFirst, update } } as unknown as PrismaClient;
+    const count = vi.fn(async () => 1);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
     const controller = createChatsController(prisma);
 
     const result = await controller.append(req({ question: "Any exclusions?" }, { id: "chat_1" }));
@@ -135,6 +151,171 @@ describe("chats controller", () => {
         },
       }),
     );
+    expect(count).toHaveBeenCalledWith({
+      where: { chatId: "chat_1", workspaceId: "wsp_1", role: ChatMessageRole.USER },
+    });
+  });
+
+  it("retries append persistence when a concurrent request wins the same turn ordinal", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce({ id: "chat_1" }).mockResolvedValueOnce(chatRow());
+    const update = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }))
+      .mockResolvedValueOnce({});
+    const count = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.append(req({ question: "Any exclusions?" }, { id: "chat_1" }));
+
+    expect(result.ok).toBe(true);
+    expect(count).toHaveBeenCalledTimes(2);
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(update.mock.calls[0][0].data.messages.create).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: ChatMessageRole.USER, turnOrdinal: 1 }),
+        expect.objectContaining({ role: ChatMessageRole.ASSISTANT, turnOrdinal: 1 }),
+      ]),
+    );
+    expect(update.mock.calls[1][0].data.messages.create).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ role: ChatMessageRole.USER, turnOrdinal: 2 }),
+        expect.objectContaining({ role: ChatMessageRole.ASSISTANT, turnOrdinal: 2 }),
+      ]),
+    );
+  });
+
+  it("returns explicit turns paired by turn id even when message timestamps are tied", async () => {
+    const sameTime = new Date("2026-06-06T12:00:00.000Z");
+    const findFirst = vi.fn().mockResolvedValueOnce(
+      chatRow({
+        messages: [
+          {
+            id: "msg_a2",
+            turnId: "turn_2",
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.ASSISTANT,
+            content: "Board prep has three open asks.",
+            answerSnapshot: answerResult("Board prep has three open asks.").data,
+            createdAt: sameTime,
+          },
+          {
+            id: "msg_u1",
+            turnId: "turn_1",
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.USER,
+            content: "What changed this week?",
+            answerSnapshot: null,
+            createdAt: sameTime,
+          },
+          {
+            id: "msg_u2",
+            turnId: "turn_2",
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.USER,
+            content: "What do we know about the board prep?",
+            answerSnapshot: null,
+            createdAt: sameTime,
+          },
+          {
+            id: "msg_a1",
+            turnId: "turn_1",
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.ASSISTANT,
+            content: "Pipeline changed after two new replies.",
+            answerSnapshot: answerResult("Pipeline changed after two new replies.").data,
+            createdAt: sameTime,
+          },
+        ],
+      }),
+    );
+    const prisma = { chat: { findFirst } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.get(req({}, { id: "chat_1" }));
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.turns).toEqual([
+        expect.objectContaining({
+          id: "turn_1",
+          question: "What changed this week?",
+          answer: expect.objectContaining({ answer: "Pipeline changed after two new replies." }),
+        }),
+        expect.objectContaining({
+          id: "turn_2",
+          question: "What do we know about the board prep?",
+          answer: expect.objectContaining({ answer: "Board prep has three open asks." }),
+        }),
+      ]);
+    }
+  });
+
+  it("keeps legacy message-paired turns when a migrated chat also has explicit turns", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce(
+      chatRow({
+        messages: [
+          {
+            id: "msg_legacy_user",
+            turnId: null,
+            turnOrdinal: null,
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.USER,
+            content: "Legacy question?",
+            answerSnapshot: null,
+            createdAt: new Date("2026-06-06T12:00:00.000Z"),
+          },
+          {
+            id: "msg_legacy_assistant",
+            turnId: null,
+            turnOrdinal: null,
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.ASSISTANT,
+            content: "Legacy answer.",
+            answerSnapshot: answerResult("Legacy answer.").data,
+            createdAt: new Date("2026-06-06T12:00:01.000Z"),
+          },
+          {
+            id: "msg_new_user",
+            turnId: "turn_new",
+            turnOrdinal: 1,
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.USER,
+            content: "New question?",
+            answerSnapshot: null,
+            createdAt: new Date("2026-06-06T12:00:02.000Z"),
+          },
+          {
+            id: "msg_new_assistant",
+            turnId: "turn_new",
+            turnOrdinal: 1,
+            workspaceId: "wsp_1",
+            chatId: "chat_1",
+            role: ChatMessageRole.ASSISTANT,
+            content: "New answer.",
+            answerSnapshot: answerResult("New answer.").data,
+            createdAt: new Date("2026-06-06T12:00:03.000Z"),
+          },
+        ],
+      }),
+    );
+    const prisma = { chat: { findFirst } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.get(req({}, { id: "chat_1" }));
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data.turns.map((turn) => turn.question)).toEqual(["Legacy question?", "New question?"]);
+      expect(result.data.turns.map((turn) => turn.answer.answer)).toEqual(["Legacy answer.", "New answer."]);
+    }
   });
 
   it("lists only active chats, fetching one assistant message per chat for the preview", async () => {

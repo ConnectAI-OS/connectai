@@ -243,7 +243,7 @@ function GitHubInstallationConnect({ onConnected }: { onConnected: () => void })
   };
 
   return (
-    <div style={{ marginLeft: 12, display: "flex", gap: 8, alignItems: "center" }}>
+    <div className="conn-installation">
       <input
         type="text"
         inputMode="numeric"
@@ -257,16 +257,6 @@ function GitHubInstallationConnect({ onConnected }: { onConnected: () => void })
         onKeyDown={(e) => {
           if (e.key === "Enter") void submit();
         }}
-        style={{
-          height: 34,
-          padding: "0 10px",
-          border: "1px solid var(--line-strong)",
-          borderRadius: "var(--radius-md)",
-          background: "var(--panel)",
-          color: "var(--fg)",
-          fontFamily: "var(--font-mono)",
-          fontSize: 12,
-        }}
       />
       <button
         className="btn btn-primary"
@@ -278,7 +268,7 @@ function GitHubInstallationConnect({ onConnected }: { onConnected: () => void })
         {submitting ? "..." : "Connect"}
       </button>
       {error ? (
-        <span style={{ color: "var(--alert)", fontSize: 11 }}>{error}</span>
+        <span className="conn-installation-error">{error}</span>
       ) : null}
     </div>
   );
@@ -349,7 +339,7 @@ export default function ConnectionsPage() {
   }
 
   return (
-    <div className="page">
+    <div className="page connections-page">
       <div style={{ marginBottom: 20 }}>
         <div className="eyebrow">Connection management</div>
         <h2
