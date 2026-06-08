@@ -1,7 +1,7 @@
 // Section 2: MUI-style stacked, copyable per-client setup blocks, driven by the
 // CLIENT_CONFIGS data table. Static, no API dependency. Adding a client is a data
 // edit in clientConfigs.ts, not new markup here.
-import { CopyButton } from "@/features/connect/CopyButton";
+import { Snippet } from "@/features/connect/Snippet";
 import { CLIENT_CONFIGS, type ClientConfig } from "@/features/connect/clientConfigs";
 
 function ClientBlock({ cfg }: { cfg: ClientConfig }) {
@@ -20,14 +20,7 @@ function ClientBlock({ cfg }: { cfg: ClientConfig }) {
           Add to <code>{cfg.fileHint}</code>:
         </p>
       ) : null}
-      {cfg.snippet ? (
-        <div style={{ display: "flex", alignItems: "flex-start", gap: 12 }}>
-          <pre style={{ flex: 1, overflowX: "auto", padding: "0.8rem", background: "var(--panel-sunken)", border: "1px solid var(--line)", borderRadius: 8, fontFamily: "var(--font-mono)" }}>
-            {cfg.snippet}
-          </pre>
-          <CopyButton value={cfg.snippet} />
-        </div>
-      ) : null}
+      {cfg.snippet ? <Snippet value={cfg.snippet} /> : null}
     </div>
   );
 }

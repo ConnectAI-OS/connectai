@@ -2,12 +2,13 @@
 // no-browser clients (CI, server cron). Owns its own load/error state. The ONLY place a
 // static-token (--header) config snippet appears. Collapsed by default via React state
 // (not <details>) so the body is absent from the DOM until expanded. No em dashes (CLAUDE.md).
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import TextField from "@mui/material/TextField";
 import MenuItem from "@mui/material/MenuItem";
 
 import { apiRequest } from "@/services/api";
 import { CopyButton } from "@/features/connect/CopyButton";
+import { Snippet } from "@/features/connect/Snippet";
 import { MCP_URL } from "@/features/connect/clientConfigs";
 import { when, expiryNote } from "@/features/connect/format";
 
@@ -46,12 +47,19 @@ export function AdvancedTokens() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Monotonic request id: only the latest load() applies, so a load still in flight when
+  // the section collapses or the page unmounts cannot setState late (mirrors ConnectedAgents).
+  const latest = useRef(0);
+
   const load = useCallback(async () => {
+    const id = ++latest.current;
     try {
       const res = await apiRequest<{ tokens: Pat[] }>("/access-tokens", { method: "GET" });
+      if (id !== latest.current) return;
       setTokens(res.tokens);
       setError(null);
     } catch {
+      if (id !== latest.current) return;
       setError("Could not load tokens.");
     }
   }, []);
@@ -60,6 +68,10 @@ export function AdvancedTokens() {
   // pull token state (or surface its own error) for the OAuth-only majority.
   useEffect(() => {
     if (open) void load();
+    return () => {
+      // Invalidate any in-flight load so it cannot setState after collapse or unmount.
+      latest.current++;
+    };
   }, [open, load]);
 
   const mint = async () => {
@@ -107,11 +119,8 @@ export function AdvancedTokens() {
             For clients that cannot open a browser to sign in (CI jobs, server cron). Create a
             Personal Access Token, then add this to your client config:
           </p>
-          <div style={{ display: "flex", alignItems: "flex-start", gap: 12, marginBottom: 16 }}>
-            <pre style={{ flex: 1, overflowX: "auto", padding: "0.8rem", background: "var(--panel-sunken)", border: "1px solid var(--line)", borderRadius: 8, fontFamily: "var(--font-mono)" }}>
-              {PAT_SNIPPET}
-            </pre>
-            <CopyButton value={PAT_SNIPPET} />
+          <div style={{ marginBottom: 16 }}>
+            <Snippet value={PAT_SNIPPET} />
           </div>
 
           {error ? (
