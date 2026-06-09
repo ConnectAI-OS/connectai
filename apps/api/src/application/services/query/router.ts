@@ -1126,6 +1126,15 @@ const DECIDER_ADDENDUM =
   "intents ONLY when the rules above specifically call for them (a question ABOUT what is connected, " +
   "or a content kind no connected source produces): NEVER for an ordinary data/content question like " +
   "what meetings/emails/events the owner has. Never return a multi-step plan. " +
+  "LISTING FOLLOW-UP: if a follow-up asks to LIST, or for the TITLES, NAMES, SUBJECTS, or DETAILS of items " +
+  "a prior turn COUNTED or aggregated (e.g. after 'how many meetings' the owner asks 'what are their titles " +
+  "and times', or 'list them', or 'which ones'), use semantic_search (the LISTING / recall tool) to " +
+  "retrieve those items, NEVER structured_query (which counts/aggregates but cannot return the items' " +
+  "text, titles, or times). CRITICAL: build the semantic_search `query` arg from the ITEM KIND and TOPIC " +
+  "the prior turn was about (resolved from the prior turns), e.g. 'upcoming meetings' or 'meetings next " +
+  "two weeks', NOT from the follow-up's surface words ('their', 'titles', 'them', 'those'): a query of " +
+  "the bare pronoun phrase will not retrieve the items. Carry the dateFrom/dateTo window from the prior " +
+  "turn when it had one. " +
   "CLARIFY (use RARELY): ONLY when the question names MORE THAN ONE distinct plausible REFERENT (e.g. two " +
   "different accounts/people/deals) and neither the question nor the prior turns nor the evidence lets " +
   "you tell which the owner means, return EXACTLY " +
