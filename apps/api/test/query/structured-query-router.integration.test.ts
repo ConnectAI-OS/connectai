@@ -241,7 +241,7 @@ describe("structured_query via the full router (integration)", () => {
   it("answers 'how many emails did I receive this year' with wsA's real 2026 count, grounded on sq_agg", async () => {
     const ctx = ctxFor(wsA);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "how many emails did I receive this year", routerDeps),
+      routeAndAnswer(ctx, "how many emails did I receive this year", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -266,7 +266,7 @@ describe("structured_query via the full router (integration)", () => {
   it("answers with wsB's OWN count for a wsB ctx (GUC isolation holds through routeAndAnswer)", async () => {
     const ctx = ctxFor(wsB);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "how many emails did I receive this year", routerDeps),
+      routeAndAnswer(ctx, "how many emails did I receive this year", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;

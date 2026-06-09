@@ -175,7 +175,7 @@ export async function runEval(args: {
       },
     };
     const result = await args.runWithWorkspace(workspaceId, () =>
-      routeAndAnswer(ctx, row.phrasing, deps),
+      routeAndAnswer(ctx, row.phrasing, { deps }),
     );
 
     // The routed tool/args come from the captured EXECUTED dispatch (the real

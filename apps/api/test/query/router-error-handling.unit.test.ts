@@ -115,7 +115,7 @@ describe("query router error handling (M8-1)", () => {
       .mockResolvedValueOnce({ ok: true, data: { citations: [], declined: false } });
 
     const deps: RouterDeps = { dispatchLLM: classifyToInvalidFindStale() };
-    const result = await routeAndAnswer(CTX, "anything about account security?", deps);
+    const result = await routeAndAnswer(CTX, "anything about account security?", { deps });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -161,7 +161,7 @@ describe("query router error handling (M8-1)", () => {
       });
 
     const deps: RouterDeps = { dispatchLLM: classifyToInvalidFindStale() };
-    const result = await routeAndAnswer(CTX, "anything about account security?", deps);
+    const result = await routeAndAnswer(CTX, "anything about account security?", { deps });
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -210,7 +210,7 @@ describe("classifier prompt: structured_query arg schema + injected date", () =>
     };
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [] } });
 
-    await routeAndAnswer(CTX, "how many emails did I receive this year", deps);
+    await routeAndAnswer(CTX, "how many emails did I receive this year", { deps });
 
     // The arg schema is taught (source enum + the email->episodes mapping + the worked example),
     // so a real model emits valid args instead of guessing "emails"/"operator".

@@ -190,7 +190,7 @@ describe("query router (integration)", () => {
   it("(a) semantic-beats-keyword routes to semantic_search and grounds with a citation", async () => {
     const ctx = ctxFor(seeded.acme.workspaceId);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "Is there any logistics frustration from a customer?", routerDeps),
+      routeAndAnswer(ctx, "Is there any logistics frustration from a customer?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -207,7 +207,7 @@ describe("query router (integration)", () => {
   it("(b) temporal: whats_changed returns the deal-stage transition", async () => {
     const ctx = ctxFor(seeded.acme.workspaceId);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "What changed since the QBR?", routerDeps),
+      routeAndAnswer(ctx, "What changed since the QBR?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -220,7 +220,7 @@ describe("query router (integration)", () => {
   it("(b) temporal: as_of returns the earlier value valid at the past instant", async () => {
     const ctx = ctxFor(seeded.acme.workspaceId);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "What was the Initech deal stage as of mid April?", routerDeps),
+      routeAndAnswer(ctx, "What was the Initech deal stage as of mid April?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -234,7 +234,7 @@ describe("query router (integration)", () => {
   it("(c) policy: lookup_policy returns the one current refund policy", async () => {
     const ctx = ctxFor(seeded.acme.workspaceId);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "What is our refund policy?", routerDeps),
+      routeAndAnswer(ctx, "What is our refund policy?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -245,7 +245,7 @@ describe("query router (integration)", () => {
   it("(d) as_of BEFORE the coverage floor declines with coverage-limit + the earliest covered date (acc. d / Q15)", async () => {
     const ctx = ctxFor(seeded.acme.workspaceId);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "What was the Initech deal stage two years ago?", routerDeps),
+      routeAndAnswer(ctx, "What was the Initech deal stage two years ago?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -266,7 +266,7 @@ describe("query router (integration)", () => {
   it("(d) decline: an unanswerable question declines with texture + freshness, no fabrication", async () => {
     const ctx = ctxFor(seeded.acme.workspaceId);
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "Who won the 1998 world cup?", routerDeps),
+      routeAndAnswer(ctx, "Who won the 1998 world cup?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -304,7 +304,7 @@ describe("query router (integration)", () => {
       },
     };
     const result = await runWithWorkspace(ctx.actor.workspaceId, () =>
-      routeAndAnswer(ctx, "Is there any logistics frustration from a customer?", fabricatingDeps),
+      routeAndAnswer(ctx, "Is there any logistics frustration from a customer?", { deps: fabricatingDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;

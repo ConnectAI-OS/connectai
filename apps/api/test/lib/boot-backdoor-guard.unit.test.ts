@@ -35,6 +35,20 @@ vi.mock("@connectai/database", () => ({
     PROJECT: "PROJECT",
     OTHER: "OTHER",
   },
+  // The query ROUTER (#159) imports EpisodeKind (a value) at module load to inject
+  // the provider-agnostic kind vocabulary into the classifier prompt. buildServer's
+  // tree pulls it, so the mock must export it or module evaluation fails.
+  EpisodeKind: {
+    EMAIL_THREAD: "EMAIL_THREAD",
+    CHAT_THREAD: "CHAT_THREAD",
+    MEETING_TRANSCRIPT: "MEETING_TRANSCRIPT",
+    CALENDAR_EVENT: "CALENDAR_EVENT",
+    DOCUMENT: "DOCUMENT",
+    ISSUE_TRACKER_ITEM: "ISSUE_TRACKER_ITEM",
+    CRM_RECORD: "CRM_RECORD",
+    PAYMENT: "PAYMENT",
+    SUPPORT_TICKET: "SUPPORT_TICKET",
+  },
   EMBEDDING_DIM: 1024,
   ExternalProvider: { GOOGLE: "GOOGLE" },
   ProposedActionState: {

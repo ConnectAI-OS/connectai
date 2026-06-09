@@ -435,8 +435,10 @@ export const QueryDataSchema = registry.register(
     freshness: FreshnessStampSchema,
     coverage: CoverageStampSchema,
     declined: z.boolean(),
-    // Present only on a decline; names the decline texture.
-    reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous']).optional(),
+    // Present only on a decline; names the decline texture. Must stay in lockstep with the
+    // router's RoutedDecline["reason"] union (includes 'capability-gap', emitted when a question
+    // targets a kind/attribute no connected source can answer).
+    reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap']).optional(),
   }),
 );
 

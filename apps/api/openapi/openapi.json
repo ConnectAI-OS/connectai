@@ -242,7 +242,8 @@
               "no-grounding",
               "coverage-limit",
               "stale",
-              "ambiguous"
+              "ambiguous",
+              "capability-gap"
             ]
           }
         },

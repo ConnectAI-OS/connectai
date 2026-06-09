@@ -114,13 +114,27 @@ export interface RoutedAnswer {
   readonly declined: false;
 }
 
+/**
+ * The decline-reason vocabulary: the SINGLE runtime source of truth for the union.
+ * RoutedDecline.reason derives from it, and a contract test asserts the public QueryAnswer
+ * OpenAPI enum (apps/api/src/openapi/registry.ts) accepts exactly these values, so the wire
+ * contract cannot silently drift from the router (the bug S1a fixed for "capability-gap").
+ */
+export const DECLINE_REASONS = [
+  "no-grounding",
+  "coverage-limit",
+  "stale",
+  "ambiguous",
+  "capability-gap",
+] as const;
+
 export interface RoutedDecline {
   readonly answer: string;
   readonly citations: readonly RoutedCitation[];
   readonly freshness: FreshnessStamp;
   readonly coverage: CoverageStamp;
   readonly declined: true;
-  readonly reason: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap";
+  readonly reason: (typeof DECLINE_REASONS)[number];
 }
 
 export type RoutedResult = RoutedAnswer | RoutedDecline;
@@ -706,11 +720,22 @@ async function runPlan(
   return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback, retryFeedback };
 }
 
+/**
+ * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
+ * tests and proof scripts). This is the seam S1b extends with web-only conversation fields
+ * (priorTurns, loopMode); keeping it deps-only here avoids dead fields. AskRouter stays the 2-arg
+ * type, so MCP `ask` and POST /query structurally cannot pass options.
+ */
+export interface RouteOptions {
+  deps?: RouterDeps;
+}
+
 export async function routeAndAnswer(
   ctx: AppContext,
   question: string,
-  deps: RouterDeps = defaultDeps,
+  opts: RouteOptions = {},
 ): Promise<AppResult<RoutedResult>> {
+  const deps = opts.deps ?? defaultDeps;
   const workspaceId = ctx.actor.workspaceId;
   const client = getQueryPrisma();
 

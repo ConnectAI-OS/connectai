@@ -382,6 +382,40 @@ describe("chats controller", () => {
     expect(routeAndAnswer).not.toHaveBeenCalled();
   });
 
+  it("persists a capability-gap decline reason in the answer snapshot", async () => {
+    // Persistence-wiring check: the write path copies a "capability-gap" decline reason into
+    // the stored answerSnapshot. The wire-contract / read-path enum lock (the load-bearing
+    // runtime surface) lives in test/openapi/decline-reason-contract; the snapshot TYPE
+    // derives reason from RoutedDecline so it cannot drift at compile time.
+    const create = vi.fn(async () => chatRow());
+    const update = vi.fn(async () => ({}));
+    const findFirst = vi.fn(async () => chatRow());
+    const prisma = { chat: { create, update, findFirst } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+    routeAndAnswer.mockResolvedValue({
+      ok: true,
+      data: {
+        answer: "No sources are connected to this workspace yet.",
+        citations: [],
+        freshness: { label: "as of Jun 6, 2026", pending: false, asOfClock: now, perSource: [] },
+        coverage: { earliestCovered: null, backfilling: false },
+        declined: true,
+        reason: "capability-gap",
+      },
+    });
+
+    const result = await controller.create(req({ question: "what's on my calendar?" }));
+
+    expect(result.ok).toBe(true);
+    const updateArg = update.mock.calls[0][0] as {
+      data: { messages: { create: { answerSnapshot: { reason?: string; declined?: boolean } } } };
+    };
+    expect(updateArg.data.messages.create.answerSnapshot).toMatchObject({
+      declined: true,
+      reason: "capability-gap",
+    });
+  });
+
   it("soft deletes chats in the request workspace", async () => {
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const prisma = { chat: { updateMany } } as unknown as PrismaClient;

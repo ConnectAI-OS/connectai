@@ -14,7 +14,7 @@ import type {
 } from "../openapi/registry.js";
 import { ERROR_CODE, STATUS } from "../constants.js";
 import { toAppContext } from "../transport/context.js";
-import { routeAndAnswer, type RoutedResult } from "../application/services/query/router.js";
+import { routeAndAnswer, type RoutedResult, type RoutedDecline } from "../application/services/query/router.js";
 
 type QueryAnswerSnapshot = {
   answer: string;
@@ -22,7 +22,9 @@ type QueryAnswerSnapshot = {
   freshness: RoutedResult["freshness"];
   coverage: RoutedResult["coverage"];
   declined: boolean;
-  reason?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous";
+  // Single source of truth: the decline-reason union derives from the router's RoutedDecline,
+  // so a new reason (e.g. "capability-gap") cannot silently drift out of the persisted snapshot.
+  reason?: RoutedDecline["reason"];
 };
 
 type ChatTurnSnapshot = {
@@ -100,7 +102,7 @@ function toSnapshot(result: RoutedResult): QueryAnswerSnapshot {
     coverage: result.coverage,
     declined: result.declined,
     ...(result.declined ? { reason: result.reason } : {}),
-  } as QueryAnswerSnapshot;
+  };
 }
 
 function compareMessages(a: ChatWithMessages["messages"][number], b: ChatWithMessages["messages"][number]): number {
