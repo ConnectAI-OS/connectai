@@ -638,6 +638,69 @@ interface PlanExecution {
 }
 
 /**
+ * The outcome of dispatching ONE plan step through the bus: either a dispatch AppError
+ * (record the tool+code for re-plan feedback, never the raw message) or the inspected tool
+ * result plus any entity id it resolved. S1b: extracted from runPlan's loop body so the
+ * agent loop (runLoopExecution) reuses the exact same per-step dispatch (server-bound-key
+ * strip + sanitizeArgs + entity/query injection + the onToolDispatch observation seam +
+ * inspectResult) rather than duplicating the leak-safety + arg-binding logic.
+ */
+type StepDispatch =
+  | { readonly ok: false; readonly dispatchErrorFeedback: string }
+  | { readonly ok: true; readonly inspected: InspectedResult; readonly resolvedEntityId?: string };
+
+/**
+ * Prepare a single step's args (strip server-bound keys, sanitize, inject a threaded entityId
+ * or the question-as-query), report it at the observation seam, dispatch it through the bus,
+ * and inspect the result. Behavior is identical to the prior inline runPlan loop body.
+ */
+async function dispatchOneStep(
+  ctx: AppContext,
+  question: string,
+  step: PlanStep,
+  deps: RouterDeps,
+  resolvedEntityId: string | undefined,
+): Promise<StepDispatch> {
+  const args: Record<string, unknown> = { ...step.args };
+  // Strip any server-bound key the model may have smuggled in (defense in
+  // depth; the registry also rejects them structurally at registration).
+  delete args["workspaceId"];
+  delete args["as_of"];
+  delete args["asOfClock"];
+  sanitizeArgs(step.tool, args);
+  // Thread an earlier-resolved entityId into a later step that wants one.
+  if (resolvedEntityId && step.tool !== "semantic_search" && args["entityId"] === undefined) {
+    if (step.tool === "get_entity_history" || step.tool === "as_of" || step.tool === "get_entity") {
+      args["entityId"] = resolvedEntityId;
+    }
+  }
+  // For a bare semantic_search step, inject the question as the query.
+  if (step.tool === "semantic_search" && !args["query"]) {
+    args["query"] = question;
+  }
+
+  // Observation seam (M6 eval teeth): report the ACTUALLY-EXECUTED tool +
+  // args (post strip, post sanitize, post injection) right before the bus
+  // dispatch. Observation only; never alters `args` or the dispatch.
+  deps.onToolDispatch?.({ tool: step.tool, args: { ...args } });
+
+  const result = await dispatchQueryTool(ctx, step.tool, args);
+  if (!result.ok) {
+    // M8-1: a tool DISPATCH error (e.g. RUNTIME_ERROR_INVALID_TOOL_INPUT from
+    // the bus's schema validation, or an unmappable entityType). DROP this
+    // tool result. Do NOT retain result.error.message anywhere user-facing:
+    // the raw zod array / internal message must never reach the answer field.
+    // Record only the tool name + error CODE for an optional re-plan.
+    return { ok: false, dispatchErrorFeedback: `${step.tool} -> ${result.error.code}` };
+  }
+  const inspected = inspectResult(result.data);
+  // Capture a resolved entity id for downstream steps.
+  const d = result.data as Record<string, unknown>;
+  const ent = d["entity"] as { id?: string } | undefined;
+  return { ok: true, inspected, resolvedEntityId: ent?.id };
+}
+
+/**
  * Execute a validated plan through the bus, under the hard step budget. Threads
  * a resolved entityId between steps. M8-1: a tool DISPATCH AppError (validation
  * or otherwise) is recorded as `dispatchError` and the raw error text is NOT
@@ -662,59 +725,27 @@ async function runPlan(
 
   const steps = plan.steps.slice(0, MAX_STEPS);
   for (const step of steps) {
-    const args: Record<string, unknown> = { ...step.args };
-    // Strip any server-bound key the model may have smuggled in (defense in
-    // depth; the registry also rejects them structurally at registration).
-    delete args["workspaceId"];
-    delete args["as_of"];
-    delete args["asOfClock"];
-    sanitizeArgs(step.tool, args);
-    // Thread an earlier-resolved entityId into a later step that wants one.
-    if (resolvedEntityId && step.tool !== "semantic_search" && args["entityId"] === undefined) {
-      if (step.tool === "get_entity_history" || step.tool === "as_of" || step.tool === "get_entity") {
-        args["entityId"] = resolvedEntityId;
-      }
-    }
-    // For a bare semantic_search step, inject the question as the query.
-    if (step.tool === "semantic_search" && !args["query"]) {
-      args["query"] = question;
-    }
-
-    // Observation seam (M6 eval teeth): report the ACTUALLY-EXECUTED tool +
-    // args (post strip, post sanitize, post injection) right before the bus
-    // dispatch. Observation only; never alters `args` or the dispatch.
-    deps.onToolDispatch?.({ tool: step.tool, args: { ...args } });
-
-    const result = await dispatchQueryTool(ctx, step.tool, args);
-    if (!result.ok) {
-      // M8-1: a tool DISPATCH error (e.g. RUNTIME_ERROR_INVALID_TOOL_INPUT from
-      // the bus's schema validation, or an unmappable entityType). DROP this
-      // tool result. Do NOT retain result.error.message anywhere user-facing:
-      // the raw zod array / internal message must never reach the answer field.
-      // Record only the tool name + error CODE for an optional re-plan, end the
-      // sequence, and let the caller re-plan once or cleanly decline.
+    const r = await dispatchOneStep(ctx, question, step, deps, resolvedEntityId);
+    if (!r.ok) {
       dispatchError = true;
-      dispatchErrorFeedback = `${step.tool} -> ${result.error.code}`;
+      dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
-    const inspected = inspectResult(result.data);
-    citations.push(...inspected.citations);
-    evidenceBlocks.push(inspected.evidenceText);
-    if (inspected.retryFeedback) {
+    citations.push(...r.inspected.citations);
+    evidenceBlocks.push(r.inspected.evidenceText);
+    if (r.inspected.retryFeedback) {
       // S3: a self-correctable compile failure. Record the cause for the feedback retry, and do
       // NOT treat it as a surfaceable lastDecline (the generic "I could not turn that into a
       // supported query." string must not reach the user; the router retries or honest-declines).
-      retryFeedback = inspected.retryFeedback;
-    } else if (inspected.declined) {
+      retryFeedback = r.inspected.retryFeedback;
+    } else if (r.inspected.declined) {
       lastDecline = {
-        reason: inspected.declineReason ?? "no-grounding",
-        detail: inspected.declineDetail ?? "No grounding available.",
+        reason: r.inspected.declineReason ?? "no-grounding",
+        detail: r.inspected.declineDetail ?? "No grounding available.",
       };
     }
     // Capture a resolved entity id for downstream steps.
-    const d = result.data as Record<string, unknown>;
-    const ent = d["entity"] as { id?: string } | undefined;
-    if (ent?.id) resolvedEntityId = ent.id;
+    if (r.resolvedEntityId) resolvedEntityId = r.resolvedEntityId;
   }
 
   return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback, retryFeedback };
