@@ -38,7 +38,7 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer } = await import("../../src/application/services/query/router.js");
+const { routeAndAnswer, __hasReferentialCue_FOR_TESTS: hasReferentialCue } = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 
 const CTX = {
@@ -201,6 +201,33 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(JSON.stringify(result.data)).not.toContain("RUNTIME_ERROR_INVALID_TOOL_INPUT");
   });
 
+  it("the fallback does NOT fire on a resume turn whose question has NO referential cue (precision guard)", async () => {
+    // Pins the hasReferentialCue leg: a fresh, self-contained question ("what is the weather today") that
+    // merely happens to follow earlier chat must NOT pull the prior turn's mismatched evidence. With no
+    // pronoun / listing-continuation cue, the fallback is suppressed and the turn keeps its deterministic
+    // no-grounding decline (a mutation dropping the cue gate would fire a second dispatch and fail this).
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what is the weather today", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "weather" } }] } : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+      priorTurns: [{ question: "how many invoices are overdue", answer: "You have 5 overdue invoices." }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // No referential cue: the in-loop empty semantic_search is the ONLY dispatch, no prior-question retry.
+    expect(dispatchQueryTool.mock.calls.length).toBe(1);
+    expect(result.data.declined).toBe(true);
+  });
+
   it("terminal fallback ALSO fires when the decider ANSWERS immediately (never retrieves) on a resume turn", async () => {
     // The model variance the eval caught: on a resume turn the decider can answer straight from the prior
     // turn (action=answer at step 0) WITHOUT ever dispatching a retrieval, so an in-loop "empty
@@ -319,5 +346,36 @@ describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switc
     // The env override forced the oneshot query-ROUTER path; the loop decider never ran.
     expect(cap.systems.some((s) => s.includes("query ROUTER"))).toBe(true);
     expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(false);
+  });
+});
+
+describe("hasReferentialCue: the terminal-fallback precision guard", () => {
+  // The guard the terminal resume-fallback uses to tell a referential FOLLOW-UP (fire) from a fresh,
+  // self-contained question that merely follows earlier chat (skip, keep the deterministic decline).
+  it("fires for anaphoric pronouns and listing-continuations (genuine follow-ups)", () => {
+    for (const q of [
+      "What are their titles and times?",
+      "What are they worth in dollars?",
+      "list them",
+      "which ones are overdue?",
+      "what about last week?",
+      "show me those",
+      "are the ones from Acme included?",
+    ]) {
+      expect(hasReferentialCue(q), q).toBe(true);
+    }
+  });
+
+  it("does NOT fire for fresh, self-contained questions (no back-reference)", () => {
+    for (const q of [
+      "what is the weather today",
+      "how many invoices are overdue",
+      "what meetings do I have over the next two weeks",
+      "what is the revenue this year", // weak deictic "this" is deliberately excluded
+      "list my contacts",
+      "who emails me most",
+    ]) {
+      expect(hasReferentialCue(q), q).toBe(false);
+    }
   });
 });

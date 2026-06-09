@@ -1051,7 +1051,8 @@ type ExecutionPhase =
  * The oneshot execution pipeline: classify a whole plan, short-circuit a meta-intent, run the
  * plan, and SELF-CORRECT (S3) on a compile/dispatch failure with the typed cause fed back
  * (bounded), falling back once to a plain semantic_search. Extracted verbatim from the prior
- * inline routeAndAnswer body; behavior is unchanged (this is the default strategy).
+ * inline routeAndAnswer body; behavior is unchanged. Post-S5-flip this is the kill-switch
+ * strategy (selected by QUERY_LOOP_MODE=oneshot or opts.loopMode), not the default.
  */
 async function runOneShotExecution(
   ctx: AppContext,
@@ -1229,6 +1230,22 @@ function buildDeciderUser(question: string, todayIso: string, evidence: string, 
 }
 
 export const __DECIDER_ADDENDUM_FOR_TESTS = DECIDER_ADDENDUM;
+
+// S5b: does the question carry a REFERENTIAL / anaphoric cue, i.e. does it point BACK at a prior turn
+// (a pronoun like "their"/"they"/"those", or a listing-continuation like "list them"/"which ones"/"what
+// about", or a deictic time like "last week")? The terminal resume-fallback (runLoopExecution) retrieves
+// the PRIOR turn's items, which is correct for a referential follow-up but wrong for a fresh self-contained
+// question that merely follows earlier chat. Gating the fallback on this cue preserves the deterministic
+// no-grounding decline for non-referential turns. CONSERVATIVE by design: it omits the weak deictics
+// ("this"/"that"/"there") that also occur in fresh questions ("revenue THIS year"), so a missed cue just
+// defers to the decider's own retrieval (never a wrong answer), while a present cue is a strong follow-up
+// signal. Word-boundary, case-insensitive; no raw content is logged (it only tests the question string).
+const REFERENTIAL_CUE =
+  /\b(they|them|their|theirs|those|these|it|its|the (ones?|rest|same|latter|former|above))\b|\b(list|show) (them|these|those)\b|\bwhich ones?\b|\bwhat about\b|\blast (week|month|quarter|year)\b/i;
+function hasReferentialCue(question: string): boolean {
+  return REFERENTIAL_CUE.test(question);
+}
+export const __hasReferentialCue_FOR_TESTS = hasReferentialCue;
 
 /** Parse the decider output into a typed AgentStepDecision (reusing validatePlan's vocabulary check). */
 function parseAgentDecision(raw: unknown): AgentStepDecision | null {
@@ -1421,18 +1438,25 @@ async function runLoopExecution(
   }
 
   // S5b: the TERMINAL referent-resolution retrieval fallback. If the loop finished a RESUME turn with ZERO
-  // grounded evidence, the decider failed to retrieve the items the follow-up refers to. There are two
-  // ways that happens and BOTH end here: (a) it dispatched a semantic_search whose query/date-window it
-  // built from the follow-up's PRONOUN ("their titles", "list them") so nothing matched; (b) it never
+  // grounded evidence AND the current question carries a referential cue (a pronoun / listing-continuation
+  // pointing back at a prior turn), the decider failed to retrieve the items the follow-up refers to. There
+  // are two ways that happens and BOTH end here: (a) it dispatched a semantic_search whose query/date-window
+  // it built from the follow-up's PRONOUN ("their titles", "list them") so nothing matched; (b) it never
   // retrieved at all (answered straight from the prior turn, or routed to a count/aggregate). The items
   // were named by the most recent prior turn's QUESTION (e.g. "how many meetings next two weeks"), so do
   // ONE clean semantic_search keyed only on that question before the terminal compose declines. Loop-built
   // and deterministic: the resume no longer depends on the model reconstructing the query OR even choosing
   // to retrieve, which is what made multi-turn-after-count flaky across models. It is after the loop so it
   // runs once, and only on a resume turn that grounded nothing and did not hit a dispatch error (that path
-  // keeps its own typed texture). The deterministic faithfulness gate only checks cited-id EXISTENCE, not
-  // relevance, so the precision arbiter on what compose cites is its grounding discipline, not the gate.
-  if (acc.citations.length === 0 && priorTurns.length > 0 && !dispatchError) {
+  // keeps its own typed texture). The hasReferentialCue gate is the precision guard: WITHOUT it, a fresh,
+  // self-contained question that merely happens to follow earlier chat ("what's the weather" after "how
+  // many invoices") would ground the prior turn's MISMATCHED evidence and hand it to compose, replacing a
+  // deterministic no-grounding decline with a probabilistic one. Gating on the cue keeps the deterministic
+  // decline for non-referential turns while preserving the follow-up fix (conservative: a missed cue just
+  // defers to the decider's own retrieval, never a wrong answer). The deterministic faithfulness gate only
+  // checks cited-id EXISTENCE, not relevance, so the precision arbiter on what compose cites (for a genuine
+  // referential follow-up whose rescued evidence is on-topic) is its grounding discipline, not the gate.
+  if (acc.citations.length === 0 && priorTurns.length > 0 && !dispatchError && hasReferentialCue(question)) {
     const priorQuestion = priorTurns[priorTurns.length - 1]!.question.slice(0, 200);
     const retry = await dispatchOneStep(
       ctx,
