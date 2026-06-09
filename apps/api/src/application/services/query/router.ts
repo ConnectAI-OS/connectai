@@ -772,7 +772,7 @@ function netNewInspected(inspected: InspectedResult, newCitations: readonly Tool
  * still deduping a genuine identical re-fetch.
  */
 function citationKey(c: ToolCitation): string {
-  return `${c.id} ${c.statement}`;
+  return JSON.stringify([c.id, c.statement]);
 }
 
 /**
@@ -1256,11 +1256,18 @@ export async function routeAndAnswer(
 }
 
 function dedupeCitations(citations: readonly ToolCitation[]): ToolCitation[] {
+  // Dedup on CONTENT (citationKey), not bare id, so two distinct results that share a constant
+  // positional id (structured_query's sq_agg / sq_row_N for different aggregates) both survive into
+  // the returned citations, matching what the loop accumulated. A genuine identical re-fetch (same id
+  // AND statement) still collapses. NOTE: the faithfulness gate's returnedIds still resolves on bare
+  // id (the compose model can only cite the bare [id]); that is coarser for positional-id tools but
+  // remains sound (every cited id maps to real returned evidence), never a fabrication surface.
   const seen = new Set<string>();
   const out: ToolCitation[] = [];
   for (const c of citations) {
-    if (seen.has(c.id)) continue;
-    seen.add(c.id);
+    const key = citationKey(c);
+    if (seen.has(key)) continue;
+    seen.add(key);
     out.push(c);
   }
   return out;

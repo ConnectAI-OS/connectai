@@ -478,6 +478,9 @@ describe("S1b agent loop", () => {
     expect(composeEvidence).toContain("emails count: 12");
     expect(composeEvidence).toContain("meetings count: 5");
     expect(result.data.declined).toBe(false);
+    // ...and BOTH distinct-content sq_agg rows survive the terminal dedupe into the returned citations
+    // (content-keyed dedupeCitations), not collapsed to one by the shared positional id.
+    expect(result.data.citations.length).toBe(2);
   });
 
   it("a mid-loop decider inference failure stops cleanly and composes over what already grounded", async () => {
