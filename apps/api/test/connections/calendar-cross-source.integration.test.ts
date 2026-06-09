@@ -384,7 +384,7 @@ describe("Calendar live + cross-source (TASK-2, REQ-U1)", () => {
   it("a cross-source routeAndAnswer returns citations from BOTH GMAIL and GOOGLE_CALENDAR breadcrumbs", async () => {
     const ctx = ctxFor(workspaceId);
     const result = await runWithWorkspace(workspaceId, () =>
-      routeAndAnswer(ctx, "What is happening with the Initech renewal across email and calendar?", routerDeps),
+      routeAndAnswer(ctx, "What is happening with the Initech renewal across email and calendar?", { deps: routerDeps }),
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;

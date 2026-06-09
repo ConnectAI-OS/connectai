@@ -79,7 +79,7 @@ beforeEach(() => {
 describe("S2 capability gap", () => {
   it("a calendar question with NO calendar connected returns a capability-gap answer (deterministic, no dispatch)", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }]; // email only, no calendar
-    const result = await routeAndAnswer(CTX, "how many meetings do I have", depsReturning(CALENDAR_COUNT_PLAN));
+    const result = await routeAndAnswer(CTX, "how many meetings do I have", { deps: depsReturning(CALENDAR_COUNT_PLAN) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const r = result.data;
@@ -101,7 +101,7 @@ describe("S2 capability gap", () => {
       ok: true,
       data: { citations: [{ id: "sq_agg", statement: "count of episodes where kind = CALENDAR_EVENT: 2" }], declined: false },
     });
-    const result = await routeAndAnswer(CTX, "how many meetings do I have", depsReturning(CALENDAR_COUNT_PLAN));
+    const result = await routeAndAnswer(CTX, "how many meetings do I have", { deps: depsReturning(CALENDAR_COUNT_PLAN) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(false);
@@ -113,7 +113,7 @@ describe("S2 capability gap", () => {
     const result = await routeAndAnswer(
       CTX,
       "what's my schedule today",
-      depsReturning({ intent: "capability_gap", neededKind: "CALENDAR_EVENT" }),
+      { deps: depsReturning({ intent: "capability_gap", neededKind: "CALENDAR_EVENT" }) },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -130,7 +130,7 @@ describe("S2 capability gap", () => {
     const result = await routeAndAnswer(
       CTX,
       "how many emails",
-      depsReturning({ intent: "capability_gap", neededKind: "EMAIL_THREAD" }),
+      { deps: depsReturning({ intent: "capability_gap", neededKind: "EMAIL_THREAD" }) },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -144,7 +144,7 @@ describe("S2 capability gap", () => {
     const result = await routeAndAnswer(
       CTX,
       "do something weird",
-      depsReturning({ intent: "capability_gap", neededKind: "NOT_A_KIND" }),
+      { deps: depsReturning({ intent: "capability_gap", neededKind: "NOT_A_KIND" }) },
     );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -158,7 +158,7 @@ describe("S2 capability gap", () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const plan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "anything" } }] };
-    const result = await routeAndAnswer(CTX, "anything at all", depsReturning(plan));
+    const result = await routeAndAnswer(CTX, "anything at all", { deps: depsReturning(plan) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(true);
@@ -172,7 +172,7 @@ describe("S2 capability gap", () => {
     // the empty-workspace net catches it deterministically after the tool grounds nothing.
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const plan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "my schedule today" } }] };
-    const result = await routeAndAnswer(CTX, "what's my schedule today", depsReturning(plan));
+    const result = await routeAndAnswer(CTX, "what's my schedule today", { deps: depsReturning(plan) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(true);
@@ -188,7 +188,7 @@ describe("S2 list_connections", () => {
       { provider: "GMAIL", status: "READY" },
       { provider: "SLACK", status: "READY" },
     ];
-    const result = await routeAndAnswer(CTX, "what's connected?", depsReturning({ intent: "list_connections" }));
+    const result = await routeAndAnswer(CTX, "what's connected?", { deps: depsReturning({ intent: "list_connections" }) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(false);
@@ -198,7 +198,7 @@ describe("S2 list_connections", () => {
   });
 
   it("points at the setup link when nothing is connected", async () => {
-    const result = await routeAndAnswer(CTX, "what can you see?", depsReturning({ intent: "list_connections" }));
+    const result = await routeAndAnswer(CTX, "what can you see?", { deps: depsReturning({ intent: "list_connections" }) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(false);

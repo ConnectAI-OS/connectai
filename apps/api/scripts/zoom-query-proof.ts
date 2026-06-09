@@ -205,31 +205,33 @@ async function main(): Promise<void> {
     ): Promise<ProofResult> {
       const result = await db.runWithWorkspace(ctx.actor.workspaceId, () =>
         routeAndAnswer(ctx, question, {
-          dispatchLLM: async (input) => {
-            if (input.system.includes("query ROUTER")) {
-              return {
-                ok: true,
-                data: {
-                  finalText: JSON.stringify({
-                    intent: "trivial",
-                    steps: [
-                      {
-                        tool: "semantic_search",
-                        args: {
-                          query: question,
-                          topK: 8,
-                          ...(sourceTypes ? { sourceTypes } : {}),
+          deps: {
+            dispatchLLM: async (input) => {
+              if (input.system.includes("query ROUTER")) {
+                return {
+                  ok: true,
+                  data: {
+                    finalText: JSON.stringify({
+                      intent: "trivial",
+                      steps: [
+                        {
+                          tool: "semantic_search",
+                          args: {
+                            query: question,
+                            topK: 8,
+                            ...(sourceTypes ? { sourceTypes } : {}),
+                          },
                         },
-                      },
-                    ],
-                  }),
-                  finishReason: "end_turn",
-                  contractOk: true,
-                  contractRetries: 0,
-                },
-              };
-            }
-            return dispatchLLMCall(input);
+                      ],
+                    }),
+                    finishReason: "end_turn",
+                    contractOk: true,
+                    contractRetries: 0,
+                  },
+                };
+              }
+              return dispatchLLMCall(input);
+            },
           },
         }),
       );

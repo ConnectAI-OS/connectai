@@ -706,11 +706,22 @@ async function runPlan(
   return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback, retryFeedback };
 }
 
+/**
+ * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
+ * tests and proof scripts). This is the seam S1b extends with web-only conversation fields
+ * (priorTurns, loopMode); keeping it deps-only here avoids dead fields. AskRouter stays the 2-arg
+ * type, so MCP `ask` and POST /query structurally cannot pass options.
+ */
+export interface RouteOptions {
+  deps?: RouterDeps;
+}
+
 export async function routeAndAnswer(
   ctx: AppContext,
   question: string,
-  deps: RouterDeps = defaultDeps,
+  opts: RouteOptions = {},
 ): Promise<AppResult<RoutedResult>> {
+  const deps = opts.deps ?? defaultDeps;
   const workspaceId = ctx.actor.workspaceId;
   const client = getQueryPrisma();
 

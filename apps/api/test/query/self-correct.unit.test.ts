@@ -89,7 +89,7 @@ describe("S3 self-correcting compile-feedback loop", () => {
         data: { citations: [{ id: "sq_agg", statement: "count of episodes: 5" }], declined: false },
       });
     const { deps, classifyUserMsgs } = recordingDeps();
-    const result = await routeAndAnswer(CTX, "how many episodes", deps);
+    const result = await routeAndAnswer(CTX, "how many episodes", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(false); // grounded on the retry
@@ -128,7 +128,7 @@ describe("S3 self-correcting compile-feedback loop", () => {
         ? { ok: false, error: { code: "INVALID_TOOL_INPUT", message: "[raw zod]", statusHint: 400 } }
         : { ok: true, data: { citations: [], declined: false } },
     );
-    const result = await routeAndAnswer(CTX, "show cold leads", deps);
+    const result = await routeAndAnswer(CTX, "show cold leads", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // The retry carried the dispatch cause (tool -> code), never the raw zod message.
@@ -148,7 +148,7 @@ describe("S3 self-correcting compile-feedback loop", () => {
       tool === "structured_query" ? BAD_COMPILE : { ok: true, data: { citations: [], declined: false } },
     );
     const { deps, classifyUserMsgs } = recordingDeps();
-    const result = await routeAndAnswer(CTX, "how many episodes", deps);
+    const result = await routeAndAnswer(CTX, "how many episodes", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(true);

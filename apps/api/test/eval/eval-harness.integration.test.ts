@@ -301,7 +301,7 @@ describe("eval harness (the CI quality gate)", () => {
       now: new Date("2026-06-01T00:00:00Z"),
     };
     const res = await runWithWorkspace(workspaceId, () =>
-      routeAndAnswer(ctx, row.phrasing, misbindingDeps),
+      routeAndAnswer(ctx, row.phrasing, { deps: misbindingDeps }),
     );
     expect(res.ok).toBe(true);
 

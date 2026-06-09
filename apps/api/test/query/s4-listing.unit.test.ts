@@ -81,7 +81,7 @@ describe("S4 content listing with times", () => {
       },
     };
 
-    const result = await routeAndAnswer(CTX, "what meetings do I have coming up", deps);
+    const result = await routeAndAnswer(CTX, "what meetings do I have coming up", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(false);
@@ -108,7 +108,7 @@ describe("S4 content listing with times", () => {
         return { ok: true, data: { finalText: "The refund window is 14 days. [f1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
       },
     };
-    const result = await routeAndAnswer(CTX, "what is the refund policy", deps);
+    const result = await routeAndAnswer(CTX, "what is the refund policy", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(composeEvidence).toContain("[f1] The refund window is 14 days.");
