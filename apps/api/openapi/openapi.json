@@ -245,6 +245,27 @@
               "ambiguous",
               "capability-gap"
             ]
+          },
+          "clarifying": {
+            "type": "boolean"
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "ref": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "ref"
+              ]
+            }
           }
         },
         "required": [

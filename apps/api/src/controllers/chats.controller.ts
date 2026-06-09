@@ -14,7 +14,7 @@ import type {
 } from "../openapi/registry.js";
 import { ERROR_CODE, STATUS } from "../constants.js";
 import { toAppContext } from "../transport/context.js";
-import { routeAndAnswer, type RoutedResult, type RoutedDecline } from "../application/services/query/router.js";
+import { routeAndAnswer, isClarify, type RoutedResult, type RoutedDecline, type ChatTurn, type ClarifyOption } from "../application/services/query/router.js";
 
 type QueryAnswerSnapshot = {
   answer: string;
@@ -25,6 +25,10 @@ type QueryAnswerSnapshot = {
   // Single source of truth: the decline-reason union derives from the router's RoutedDecline,
   // so a new reason (e.g. "capability-gap") cannot silently drift out of the persisted snapshot.
   reason?: RoutedDecline["reason"];
+  // S4: a clarify turn persists its variant + the option chips so the UI renders them and the NEXT
+  // append can detect that the prior turn was a clarify (the one-clarify-per-turn bound).
+  clarifying?: boolean;
+  options?: ClarifyOption[];
 };
 
 type ChatTurnSnapshot = {
@@ -102,6 +106,7 @@ function toSnapshot(result: RoutedResult): QueryAnswerSnapshot {
     coverage: result.coverage,
     declined: result.declined,
     ...(result.declined ? { reason: result.reason } : {}),
+    ...(isClarify(result) ? { clarifying: true, options: [...result.options] } : {}),
   };
 }
 
@@ -276,6 +281,22 @@ async function loadChat(prisma: PrismaClient, workspaceId: string, id: string): 
   });
 }
 
+// S3: the chat's prior turns as the minimal { question, answer } shape the router threads. Built ONLY
+// from the RLS-scoped transcript already loaded here (Invariant 5: server-populated, never from caller
+// input). The answer TEXT only, no prior-turn evidence (the S2 minimization rule). The router caps to
+// the last N and ignores them entirely in oneshot mode.
+function priorTurnsFromChat(chat: ChatWithMessages): ChatTurn[] {
+  return buildTurns(chat.messages).map((t) => ({ question: t.question, answer: t.answer.answer }));
+}
+
+// S4: was the immediately-prior turn a clarify? Read from the last built turn's persisted snapshot, so
+// the one-clarify-per-turn bound is server-derived (never client-supplied). False on an empty chat.
+function lastTurnWasClarify(chat: ChatWithMessages): boolean {
+  const turns = buildTurns(chat.messages);
+  const last = turns[turns.length - 1];
+  return last?.answer.clarifying === true;
+}
+
 export function createChatsController(prisma: PrismaClient) {
   return {
     async list(req: ApiRequest<GetChatsSchema>): Promise<ApiResponse<GetChatsSchema>> {
@@ -373,16 +394,19 @@ export function createChatsController(prisma: PrismaClient) {
       // (the composite FK stays valid) and the appended messages are simply
       // hidden by the deletedAt filter on list/get. Not a tenancy concern:
       // workspaceId is in the composite key on every statement.
-      const existing = await prisma.chat.findFirst({
-        where: { id: req.params.id, workspaceId: req.workspaceId, deletedAt: null },
-        select: { id: true },
-      });
+      // Load the existing chat WITH its messages: the same query proves existence AND yields the prior
+      // turns the router threads (S3). priorTurns is therefore server-populated from the RLS-scoped
+      // transcript ONLY; the request body carries just `question`, so no client-supplied prior context
+      // can reach the router (Invariant 5).
+      const existing = await loadChat(prisma, req.workspaceId, req.params.id);
       if (!existing) return { ok: false, error: notFound() };
+      const priorTurns = priorTurnsFromChat(existing);
+      const priorTurnWasClarify = lastTurnWasClarify(existing);
 
       const normalized = normalizeQuestion(req.body.question);
       if (!normalized.ok) return { ok: false, error: normalized.error };
       const question = normalized.value;
-      const routed = await routeAndAnswer(toAppContext(req), question);
+      const routed = await routeAndAnswer(toAppContext(req), question, { priorTurns, priorTurnWasClarify });
       if (!routed.ok) {
         return { ok: false, error: routed.error };
       }

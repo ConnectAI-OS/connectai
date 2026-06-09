@@ -90,6 +90,39 @@ describe("toAskResult", () => {
     expect(JSON.stringify(r)).not.toContain("boom");
   });
 
+  it("S4: a clarify renders the question as text plus the option labels, and carries the chips in structuredContent", () => {
+    const r = toAskResult({
+      ok: true,
+      data: {
+        answer: "Which account do you mean?",
+        citations: [],
+        freshness: {},
+        coverage: {},
+        declined: false,
+        clarifying: true,
+        options: [{ label: "Acme Corp", ref: "acme" }, { label: "Acme LLC", ref: "acme-llc" }],
+      },
+    });
+    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
+    expect(text).toContain("Which account do you mean?");
+    expect(text).toContain("Acme Corp");
+    expect(text).toContain("Acme LLC");
+    const sc = r.structuredContent as { clarifying?: boolean; options?: Array<{ label: string }> };
+    expect(sc.clarifying).toBe(true);
+    expect(sc.options?.map((o) => o.label)).toEqual(["Acme Corp", "Acme LLC"]);
+  });
+
+  it("S4: a clarify with NO options (free-text) renders the bare question, no dangling 'Options:' suffix", () => {
+    const r = toAskResult({
+      ok: true,
+      data: { answer: "What specifically do you mean?", citations: [], freshness: {}, coverage: {}, declined: false, clarifying: true, options: [] },
+    });
+    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
+    expect(text).toBe("What specifically do you mean?");
+    expect(text).not.toContain("Options:");
+    expect((r.structuredContent as { options?: unknown[] }).options).toEqual([]);
+  });
+
   it("rawEgress=false: withholds the RAW citation statements (ask routes through semantic_search)", () => {
     const result: AppResult<unknown> = {
       ok: true,

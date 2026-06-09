@@ -7,7 +7,7 @@
 //     "I could not turn that into a supported query." string, never the raw cause);
 //   - the raw cause never appears in the surfaced answer.
 // No em dashes (CLAUDE.md).
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
   brain: [] as Array<{ status: string; connectorType: { key: string } }>,
@@ -75,9 +75,16 @@ function recordingDeps(): { deps: RouterDeps; classifyUserMsgs: string[] } {
 }
 
 beforeEach(() => {
+  // S3 self-correct is an ONESHOT-strategy behavior (compile-feedback retry within a single plan).
+  // The S5 flip made the loop the code default, so pin oneshot here. No em dashes (CLAUDE.md).
+  process.env["QUERY_LOOP_MODE"] = "oneshot";
   conn.brain = [];
   conn.provider = [{ provider: "GMAIL", status: "READY" }]; // connected, so empty-workspace net is off
   dispatchQueryTool.mockReset();
+});
+
+afterEach(() => {
+  delete process.env["QUERY_LOOP_MODE"];
 });
 
 describe("S3 self-correcting compile-feedback loop", () => {

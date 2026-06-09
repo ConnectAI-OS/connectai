@@ -16,7 +16,7 @@
 // No em dashes (CLAUDE.md).
 
 import { describe, expect, it } from "vitest";
-import { intentRoutingGate } from "../../src/application/services/eval/gates.js";
+import { intentRoutingGate, faithfulnessGate } from "../../src/application/services/eval/gates.js";
 import type { EvalReport, EvalRowResult } from "../../src/application/services/eval/run-eval.js";
 import type { GoldenRow } from "../../src/application/services/eval/types.js";
 
@@ -88,5 +88,44 @@ describe("intentRoutingGate teeth (arg-binding)", () => {
     );
     expect(gate.passed).toBe(false);
     expect(gate.failures[0]?.detail).toMatch(/workspaceId/);
+  });
+});
+
+describe("faithfulnessGate clarify handling (S5)", () => {
+  // A CLARIFY result: the loop asked one bounded question (declined:false, clarifying:true) and grounded
+  // NOTHING (zero citations). The gate must NOT flag it as an unbacked answer.
+  function clarifyResult(clarifying: boolean): EvalReport {
+    const row: GoldenRow = {
+      id: "clarify-row-0",
+      intentGroup: "entity",
+      flavor: "positive",
+      phrasing: "who owns it?",
+      workspace: "ws-acme",
+      expectedTools: [{ name: "get_entity", args: { name: "acme" } }],
+      expectedMembership: "NOT_FOUND",
+    };
+    const result: EvalRowResult = {
+      row,
+      routedTool: "get_entity",
+      routedArgs: { name: "acme" },
+      declined: false,
+      ...(clarifying ? { clarifying: true } : {}),
+      citedIds: [],
+      citationProviders: [],
+      answer: "Which Acme do you mean?",
+      providers: [],
+      staleByProvider: {},
+    };
+    return { rows: [result] };
+  }
+
+  it("a clarify (declined:false, clarifying:true, zero citations) PASSES the faithfulness gate", () => {
+    expect(faithfulnessGate(clarifyResult(true)).passed).toBe(true);
+  });
+
+  it("the SAME shape WITHOUT clarifying FAILS (proves the guard is load-bearing, not vacuous)", () => {
+    const gate = faithfulnessGate(clarifyResult(false));
+    expect(gate.passed).toBe(false);
+    expect(gate.failures.some((f) => f.rowId === "clarify-row-0")).toBe(true);
   });
 });
