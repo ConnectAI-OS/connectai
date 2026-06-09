@@ -279,8 +279,11 @@ describe("S1b agent loop", () => {
     if (!result.ok) return;
     expect(dispatchQueryTool).toHaveBeenCalledTimes(1); // one dispatch, then break (no unbounded retry)
     expect(result.data.declined).toBe(true);
-    // The raw zod / internal error text never reaches the user-facing answer.
+    // Neither the raw zod / internal error text NOR the error code reaches the user-facing answer;
+    // only the generic decline texture is surfaced (load-bearing: assert the generic text is present).
     expect(result.data.answer).not.toContain("secret zod detail");
+    expect(result.data.answer).not.toContain("RUNTIME_ERROR_INVALID_TOOL_INPUT");
+    expect(result.data.answer).toContain("could not ground");
   });
 
   it("S3 self-correction: a compile failure feeds the typed cause to the next decision, which grounds", async () => {
@@ -321,6 +324,122 @@ describe("S1b agent loop", () => {
     expect(sawFeedbackInDecider).toBe(true);
     expect(result.data.declined).toBe(false);
     expect(result.data.citations.length).toBe(1); // the corrected call grounded
+  });
+
+  it("S3 self-correction works on a LATER step too: a compile fail AFTER grounding still threads the cause", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    let dispatchN = 0;
+    dispatchQueryTool.mockImplementation(async () => {
+      dispatchN += 1;
+      if (dispatchN === 1) return { ok: true, data: { citations: [{ id: "a", statement: "first" }], declined: false } };
+      if (dispatchN === 2) return { ok: true, data: { citations: [], declined: false, retryFeedback: "bad orderBy key" } };
+      return { ok: true, data: { citations: [{ id: "b", statement: "second" }], declined: false } };
+    });
+    let feedbackSeenAfterGrounding = false;
+    const result = await routeAndAnswer(CTX, "compound", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            const text = input.messages.map((m) => m.content).join("\n");
+            // The cause must arrive AFTER step 0 already grounded "[a]" (proving the valve did not eat it).
+            if (text.includes("FAILED for this reason") && text.includes("[a]")) feedbackSeenAfterGrounding = true;
+            return { ok: true, data: { finalText: JSON.stringify(COUNT_PLAN), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "ok [a] [b]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The no-progress valve does NOT swallow a compile failure: step 1's retryFeedback (zero new
+    // citations) still threaded to step 2, which self-corrected and grounded.
+    expect(feedbackSeenAfterGrounding).toBe(true);
+    expect(result.data.declined).toBe(false);
+  });
+
+  it("partial-overlap: a re-fetch returning a SEEN + a NEW citation does not duplicate the seen evidence", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    let dispatchN = 0;
+    dispatchQueryTool.mockImplementation(async () => {
+      dispatchN += 1;
+      if (dispatchN === 1) {
+        return { ok: true, data: { citations: [{ id: "a", statement: "alpha" }, { id: "b", statement: "bravo" }], declined: false } };
+      }
+      // overlapping re-fetch: b is already seen, c is new.
+      return { ok: true, data: { citations: [{ id: "b", statement: "bravo" }, { id: "c", statement: "charlie" }], declined: false } };
+    });
+    let composeEvidence = "";
+    const result = await routeAndAnswer(CTX, "list things", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            const text = input.messages.map((m) => m.content).join("\n");
+            const decision = text.includes("[c]")
+              ? { intent: "answer" }
+              : { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "things" } }] };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          composeEvidence = input.messages.map((m) => m.content).join("\n");
+          return { ok: true, data: { finalText: "a, b, c [a] [b] [c]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    // The seen citation "b" appears EXACTLY once in the compose evidence (the re-fetch did not duplicate it).
+    expect((composeEvidence.match(/\[b\]/g) ?? []).length).toBe(1);
+    if (result.ok) expect(result.data.declined).toBe(false);
+  });
+
+  it("a mid-trajectory capability-gap does NOT discard already-grounded evidence", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // email yes, calendar no
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "e1", statement: "an email" }], declined: false } });
+    const emailPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "emails" } }] };
+    const calPlan = {
+      intent: "trivial",
+      steps: [{ tool: "structured_query", args: { source: "episodes", filters: [{ field: "kind", op: "eq", value: "CALENDAR_EVENT" }], aggregate: { fn: "count" } } }],
+    };
+    let n = 0;
+    const result = await routeAndAnswer(CTX, "summarize my emails and my meetings", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            n += 1;
+            // step 0: email (grounds e1). step 1: the calendar half (hits the unavailable-kind gap).
+            const decision = n === 1 ? emailPlan : calPlan;
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "Your emails: ... [e1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The calendar gap on step 1 must NOT throw away the email grounding from step 0: it composes the
+    // emails instead of returning a pure "nothing connected" capability-gap decline.
+    expect(result.data.declined).toBe(false);
+    expect(result.data.citations.length).toBe(1);
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(1); // only the email step dispatched; calendar gapped pre-dispatch
+  });
+
+  it("a bogus capability_gap (the decider names an AVAILABLE kind) does not produce a capability-gap decline", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // EMAIL_THREAD IS available
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    const result = await routeAndAnswer(CTX, "how many emails", {
+      deps: decidingDeps({ decide: () => ({ intent: "capability_gap", neededKind: "EMAIL_THREAD" }) }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The kind IS available, so capabilityGapKind returns null; the loop breaks and the terminal phase
+    // declines as no-grounding, NEVER a false capability-gap.
+    if (result.data.declined) expect(result.data.reason).not.toBe("capability-gap");
   });
 });
 
