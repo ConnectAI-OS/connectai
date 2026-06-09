@@ -3,13 +3,11 @@ import { screen, fireEvent, waitFor } from "@testing-library/react";
 
 const listConnections = vi.fn();
 const connectGranola = vi.fn();
-const connectGitHub = vi.fn();
 const disconnectConnection = vi.fn();
 
 vi.mock("@/services/generated/api-client", () => ({
   listConnections: (...a: unknown[]) => listConnections(...a),
   connectGranola: (...a: unknown[]) => connectGranola(...a),
-  connectGitHub: (...a: unknown[]) => connectGitHub(...a),
   disconnectConnection: (...a: unknown[]) => disconnectConnection(...a),
 }));
 
@@ -20,7 +18,6 @@ describe("ConnectionsPage", () => {
   beforeEach(() => {
     listConnections.mockReset();
     connectGranola.mockReset();
-    connectGitHub.mockReset();
     disconnectConnection.mockReset();
     window.history.replaceState({}, "", "/connections");
     listConnections.mockResolvedValue({
@@ -80,29 +77,17 @@ describe("ConnectionsPage", () => {
     expect(screen.getByText("Reads docs, policies, and operating notes.")).toBeInTheDocument();
   });
 
-  it("opens GitHub installation instructions before accepting the installation id", async () => {
-    connectGitHub.mockResolvedValue({ provider: "GITHUB", status: "READY" });
+  it("connects GitHub through the OAuth authorize route without showing an installation id prompt", async () => {
     renderWithProviders(<ConnectionsPage />);
 
-    const githubRow = await screen.findByTestId("connection-github");
+    await screen.findByTestId("connection-github");
     expect(screen.queryByTestId("github-installation-input")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Connect GitHub" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("connect-github-open"));
-
-    expect(screen.getByRole("dialog", { name: "Connect GitHub" })).toBeInTheDocument();
-    expect(screen.getByText("Open GitHub App installations in another tab.")).toBeInTheDocument();
-    expect(githubRow).toHaveTextContent("GitHub");
-
-    const submit = screen.getByTestId("connect-github");
-    expect(submit).toBeDisabled();
-
-    fireEvent.change(screen.getByTestId("github-installation-input"), { target: { value: "98765" } });
-    expect(submit).toBeEnabled();
-
-    fireEvent.click(submit);
-
-    await waitFor(() => expect(connectGitHub).toHaveBeenCalledWith({ installationId: "98765" }));
-    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId("connect-github")).toHaveAttribute(
+      "href",
+      "http://localhost:4000/oauth/github/authorize?returnTo=%2Fconnections",
+    );
   });
 
   it("shows the OAuth callback reason when Intercom fails after authorization", async () => {

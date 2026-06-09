@@ -1,7 +1,8 @@
-// Live GitHub connector factory. Resolves a READY GITHUB ProviderAccount, reads
-// its installation id from cred_<id>, reads the platform GitHub App id/private
-// key from a separate vault secret, wires the REST transport, and registers the
-// connector under 'github'.
+// Live GitHub connector factory. Resolves a READY GITHUB ProviderAccount and
+// wires the REST transport. New OAuth App connections read a user access token
+// from cred_<id>. Legacy GitHub App installation connections read an
+// installation id from cred_<id> and mint installation tokens from the platform
+// App secret.
 //
 // PRIVACY (database rules section 5): the workspace credential stores only the
 // installation id and non-sensitive permission labels. The platform private key
@@ -29,12 +30,24 @@ export function githubPlatformSecretName(): string {
 }
 
 const GitHubCredentialSecretSchema = z
-  .object({
-    provider: z.literal("github").optional(),
-    installationId: z.union([z.string().min(1), z.number().int().positive()]),
-    scopes: z.union([z.string(), z.array(z.string())]).optional(),
-  })
-  .passthrough();
+  .union([
+    z
+      .object({
+        provider: z.literal("github").optional(),
+        accessToken: z.string().min(1),
+        userId: z.union([z.string().min(1), z.number().int().positive()]).optional(),
+        login: z.string().min(1).optional(),
+        scopes: z.union([z.string(), z.array(z.string())]).optional(),
+      })
+      .passthrough(),
+    z
+      .object({
+        provider: z.literal("github").optional(),
+        installationId: z.union([z.string().min(1), z.number().int().positive()]),
+        scopes: z.union([z.string(), z.array(z.string())]).optional(),
+      })
+      .passthrough(),
+  ]);
 
 const GitHubPlatformAppSecretSchema = z
   .object({
@@ -164,15 +177,18 @@ export async function buildGitHubConnector(args: {
     );
   }
 
-  const platform = await readPlatformAppSecret();
-  if (!platform.ok) return platform;
-  const installationId = String(secret.installationId);
   const grantedScopes = normalizeGrantedScopes(secret.scopes, GITHUB_REQUIRED_PERMISSIONS);
+  const oauthAccessToken =
+    "accessToken" in secret && typeof secret.accessToken === "string"
+      ? secret.accessToken
+      : null;
+  const platform = oauthAccessToken ? null : await readPlatformAppSecret();
+  if (platform && !platform.ok) return platform;
 
   const parsedConfig = GitHubConnectionConfigSchema.safeParse(account.connection.metadata ?? {});
   const transportOptions: GitHubTransportOptions = {
-    ...(platform.data.apiBase ? { apiBase: platform.data.apiBase } : {}),
-    ...(platform.data.apiVersion ? { apiVersion: platform.data.apiVersion } : {}),
+    ...(platform?.data.apiBase ? { apiBase: platform.data.apiBase } : {}),
+    ...(platform?.data.apiVersion ? { apiVersion: platform.data.apiVersion } : {}),
   };
   if (parsedConfig.success) {
     const pageLimit = parsedConfig.data.github?.pageLimit;
@@ -181,10 +197,13 @@ export async function buildGitHubConnector(args: {
     if (maxRepositories) transportOptions.maxRepositories = maxRepositories;
   }
 
+  const usingOAuth = Boolean(oauthAccessToken);
   const getInstallationToken = async (): Promise<AppResult<string>> => {
+    if (oauthAccessToken) return ok(oauthAccessToken);
+
     const token = await createGitHubInstallationAccessToken({
-      installationId,
-      credentials: platform.data,
+      installationId: String(secret.installationId),
+      credentials: platform!.data,
       ...(args.fetcher ? { fetcher: args.fetcher } : {}),
     });
     if (!token.ok) return token;
@@ -194,7 +213,10 @@ export async function buildGitHubConnector(args: {
   const client = createGitHubTransport({
     getInstallationToken,
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
-    options: transportOptions,
+    options: {
+      ...transportOptions,
+      repositorySource: usingOAuth ? "user" : "installation",
+    },
   });
   const github = new GitHubConnector({
     client,

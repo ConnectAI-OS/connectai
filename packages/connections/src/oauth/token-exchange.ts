@@ -66,6 +66,15 @@ export type GoogleTokenExchangeResult = {
   scopes: string[];
 };
 
+export type GitHubTokenExchangeResult = {
+  accessToken: string;
+  userId: string;
+  login: string;
+  accountUrl: string;
+  displayName: string;
+  scopes: string[];
+};
+
 const GoogleTokenResponseSchema = z
   .object({
     access_token: z.string().min(1),
@@ -196,6 +205,145 @@ export async function exchangeGoogleCode({
     emailAddress,
     expiresAt,
     scopes: scopes.length > 0 ? scopes : [...GMAIL_OMNICHANNEL_SCOPES],
+  });
+}
+
+const GitHubTokenResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+const GitHubUserResponseSchema = z
+  .object({
+    id: z.union([z.number().int().positive(), z.string().min(1)]),
+    login: z.string().min(1),
+    html_url: z.string().url().optional(),
+    name: z.string().nullable().optional(),
+  })
+  .passthrough();
+
+export async function exchangeGitHubCode({
+  code,
+  redirectUri,
+  fetcher = fetch,
+}: {
+  code: string;
+  redirectUri: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<GitHubTokenExchangeResult>> {
+  const config = getOAuthConfig("github");
+  if (!config) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "OAuth provider config missing for github",
+      statusHint: 500,
+    });
+  }
+  const env = getOAuthEnv(config);
+  if (!env.clientId || !env.clientSecret) {
+    return err({
+      code: "CONFIG_MISSING",
+      message: "GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET not configured",
+      statusHint: 500,
+    });
+  }
+
+  const body = new URLSearchParams({
+    client_id: env.clientId,
+    client_secret: env.clientSecret,
+    code,
+    redirect_uri: redirectUri,
+  });
+
+  let tokenResponse: Response;
+  try {
+    tokenResponse = await fetcher(env.tokenUrl, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/x-www-form-urlencoded",
+      },
+      body,
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_TOKEN_EXCHANGE_FAILED",
+      message: cause instanceof Error ? cause.message : "GitHub token exchange fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!tokenResponse.ok) {
+    const text = await tokenResponse.text().catch(() => "");
+    return err({
+      code: "OAUTH_TOKEN_EXCHANGE_FAILED",
+      message: `GitHub token endpoint returned ${tokenResponse.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let token: z.infer<typeof GitHubTokenResponseSchema>;
+  try {
+    token = GitHubTokenResponseSchema.parse(await tokenResponse.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_TOKEN_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed GitHub token response",
+      statusHint: 502,
+    });
+  }
+
+  let profileResponse: Response;
+  try {
+    profileResponse = await fetcher(env.profileUrl, {
+      headers: {
+        accept: "application/vnd.github+json",
+        authorization: `Bearer ${token.access_token}`,
+      },
+    });
+  } catch (cause) {
+    return err({
+      code: "OAUTH_PROFILE_FAILED",
+      message: cause instanceof Error ? cause.message : "GitHub profile fetch failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!profileResponse.ok) {
+    const text = await profileResponse.text().catch(() => "");
+    return err({
+      code: "OAUTH_PROFILE_FAILED",
+      message: `GitHub profile endpoint returned ${profileResponse.status}: ${text.slice(0, 500)}`,
+      statusHint: 502,
+    });
+  }
+
+  let profile: z.infer<typeof GitHubUserResponseSchema>;
+  try {
+    profile = GitHubUserResponseSchema.parse(await profileResponse.json());
+  } catch (cause) {
+    return err({
+      code: "OAUTH_PROFILE_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed GitHub profile response",
+      statusHint: 502,
+    });
+  }
+
+  const scopes =
+    typeof token.scope === "string" && token.scope.length > 0
+      ? token.scope.split(",").map((scope) => scope.trim()).filter(Boolean)
+      : [...config.scopes];
+
+  return ok({
+    accessToken: token.access_token,
+    userId: String(profile.id),
+    login: profile.login,
+    accountUrl: profile.html_url ?? `https://github.com/${profile.login}`,
+    displayName: profile.name ?? profile.login,
+    scopes: scopes.length > 0 ? scopes : [...config.scopes],
   });
 }
 

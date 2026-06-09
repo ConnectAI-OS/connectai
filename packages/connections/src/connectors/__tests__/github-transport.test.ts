@@ -123,6 +123,58 @@ describe("GitHub App auth", () => {
 });
 
 describe("GitHub transport", () => {
+  it("uses user repository listing for GitHub OAuth tokens", async () => {
+    const seenPaths: string[] = [];
+    const fetcher: typeof fetch = async (url, init) => {
+      const parsed = new URL(String(url));
+      seenPaths.push(`${parsed.pathname}?${parsed.searchParams.toString()}`);
+      expect(init?.headers).toMatchObject({
+        accept: "application/vnd.github+json",
+        authorization: "Bearer oauth-token",
+      });
+
+      if (parsed.pathname === "/user/repos") {
+        return jsonResponse([
+          {
+            id: 1,
+            node_id: "R_repo_node",
+            full_name: "octo/repo",
+            archived: false,
+            disabled: false,
+          },
+        ]);
+      }
+      if (parsed.pathname === "/repos/octo/repo/issues") {
+        return jsonResponse([]);
+      }
+      if (parsed.pathname === "/repos/octo/repo/pulls") {
+        return jsonResponse([]);
+      }
+      return jsonResponse({ message: "not found" }, { status: 404 });
+    };
+
+    const client = createGitHubTransport({
+      getInstallationToken: async () => ok("oauth-token"),
+      fetcher,
+      options: {
+        apiBase: "https://api.github.test",
+        pageLimit: 1,
+        maxRepositories: 1,
+        repositorySource: "user",
+      },
+    });
+
+    const probe = await client.probe();
+    expect(probe.ok).toBe(true);
+    if (!probe.ok) return;
+    expect(probe.data).toBe("github-user");
+
+    const listed = await client.listItems({});
+    expect(listed.ok).toBe(true);
+    expect(seenPaths).toContain("/user/repos?per_page=1&page=1&sort=updated&direction=desc&affiliation=owner%2Ccollaborator%2Corganization_member");
+    expect(seenPaths).not.toContain("/installation/repositories?per_page=1&page=1");
+  });
+
   it("lists issue.item records and ranks issues and pull requests globally", async () => {
     const seenPaths: string[] = [];
     const fetcher: typeof fetch = async (url, init) => {

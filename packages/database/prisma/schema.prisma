@@ -216,6 +216,7 @@ enum ProviderAccountKind {
   CALENDLY_USER
   LINEAR_WORKSPACE
   GITHUB_INSTALLATION
+  GITHUB_USER
   QUICKBOOKS_ONLINE_COMPANY
   JIRA_SITE
   ZOOM_USER
@@ -252,6 +253,8 @@ enum CredentialType {
   LINEAR_OAUTH
   // GitHub App installation credential. Vault payload: `{ provider, installationId, scopes }`.
   GITHUB_APP
+  // GitHub OAuth App user token. Vault payload: `{ provider, accessToken, userId, login, scopes }`.
+  GITHUB_OAUTH
   // Intercom OAuth bearer token (connector-platform). Vault payload: `{ provider, accessToken, scopes }`.
   INTERCOM_OAUTH
   // QuickBooks Online OAuth refresh token. Vault payload: `{ provider, refreshToken, realmId, scopes }`.

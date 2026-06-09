@@ -25,33 +25,26 @@ the ingestion orchestrator, not by the connector.
 
 ## 3. Auth model
 - session kind: `OAUTH_TOKEN`
-- auth requirement: `OAUTH non-standard`, GitHub App installation token
-- capabilities().scopes value: `['metadata:read', 'issues:read', 'pull_requests:read']`
+- auth requirement: `OAUTH standard`, GitHub OAuth App authorization code flow
+- capabilities().scopes value: `['repo', 'read:org']` for OAuth App connections
 - New scopes / new secrets / new vault access beyond standard?: `YES`, new provider enum, new
-  `GITHUB_APP` credential type, new per-workspace `cred_<id>` payload, and a platform vault secret
-  for the GitHub App id and private key.
-- Vault custody: the per-workspace secret lives under `cred_<id>` and stores only
-  `{ provider: 'github', installationId, scopes }`. The DB holds only the vault key plus
-  non-sensitive metadata. The platform App id and private key live in a separate vault secret named
-  `github_app` by default, overrideable by `GITHUB_APP_SECRET_NAME`. Tokens are minted on demand and
-  are never stored in the DB.
-- Token refresh: GitHub App installation access tokens expire after one hour. The live factory signs
-  a short-lived app JWT, then creates a fresh installation token with
-  `POST /app/installations/{installation_id}/access_tokens` for reads and health checks.
+  `GITHUB_OAUTH` credential type, and a new per-workspace `cred_<id>` payload.
+- Vault custody: the per-workspace secret lives under `cred_<id>` and stores
+  `{ provider: 'github', accessToken, userId, login, scopes }`. The DB holds only the vault key plus
+  non-sensitive metadata. Legacy `GITHUB_APP` installation credentials are still accepted by the live
+  factory for existing rows, but new UI onboarding uses OAuth App user tokens.
+- Token refresh: GitHub OAuth App access tokens do not use the refresh-token path in V1. A failed
+  health check moves the connection to `ACTION_REQUIRED` and the owner reconnects.
 
 ## 3b. Provider provisioning (HUMAN work, out-of-band, blocks ACTIVATION not merge)
-- One-time platform app registration: create a GitHub App in the GitHub developer settings, configure
-  the setup URL or installation callback used by ConnectAI, request read-only `Metadata`, `Issues`,
-  and `Pull requests` repository permissions. Do not request `Contents` for V1 unless a later feature
-  proves it is needed. Generate the App private key and vault `{ appId, privateKey }` in `github_app`
-  or the secret named by `GITHUB_APP_SECRET_NAME`. Owner: human platform operator.
-- Per-user onboarding: an owner installs the GitHub App on an organization or user account and grants
-  repository access. The owner then connects the installation id through the ConnectAI GitHub connect
-  endpoint. ConnectAI validates the installation by minting an installation token and listing one
-  accessible repository.
-- Preconditions / gating: organization owners may need to approve the GitHub App installation. Private
-  repositories require the installation to be granted access. Enterprise policy may restrict third
-  party GitHub Apps.
+- One-time platform app registration: create a GitHub OAuth App in GitHub developer settings, set
+  homepage to the public ConnectAI URL, and register `https://<api>/oauth/github/callback` as the
+  callback URL. Store `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in the platform secret manager.
+- Per-user onboarding: an owner clicks Connect in ConnectAI, consents through GitHub OAuth, and the
+  callback stores the user token under `cred_<id>`.
+- Preconditions / gating: organization owners may need to approve OAuth App access. Private
+  repositories require the owner to grant scopes that can read them. Enterprise policy may restrict
+  third party OAuth Apps.
 - Approval / review lead time: usually instant for private/internal use, longer if a public marketplace
   listing or enterprise app approval is required. Human platform operator owns the submission.
 - Provisioning status: `NOT_STARTED`

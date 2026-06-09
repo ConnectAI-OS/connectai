@@ -43,7 +43,6 @@ import { apiBaseUrl } from "@/services/api";
 import {
   listConnections,
   connectGranola,
-  connectGitHub,
   disconnectConnection,
 } from "@/services/generated/api-client";
 import type { Connections } from "@/services/generated/api-types";
@@ -67,7 +66,7 @@ const PROVIDERS: ReadonlyArray<{
   provider: Provider;
   label: string;
   icon: IconName;
-  mechanism: "oauth" | "key" | "installation";
+  mechanism: "oauth" | "key";
   description: string;
 }> = [
   { slug: "gmail", provider: "GMAIL", label: "Gmail", icon: "mail", mechanism: "oauth", description: "Finds customer email context and follow-ups." },
@@ -77,7 +76,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "notion", provider: "NOTION", label: "Notion", icon: "file", mechanism: "oauth", description: "Reads docs, policies, and operating notes." },
   { slug: "calendly", provider: "CALENDLY", label: "Calendly", icon: "clock", mechanism: "oauth", description: "Adds bookings and customer meeting context." },
   { slug: "linear", provider: "LINEAR", label: "Linear", icon: "file", mechanism: "oauth", description: "Tracks issues, projects, and roadmap updates." },
-  { slug: "github", provider: "GITHUB", label: "GitHub", icon: "plug", mechanism: "installation", description: "Surfaces pull requests, issues, and code activity." },
+  { slug: "github", provider: "GITHUB", label: "GitHub", icon: "plug", mechanism: "oauth", description: "Surfaces pull requests, issues, and code activity." },
   { slug: "intercom", provider: "INTERCOM", label: "Intercom", icon: "user", mechanism: "oauth", description: "Captures support conversations and customer questions." },
   { slug: "quickbooks-online", provider: "QUICKBOOKS_ONLINE", label: "QuickBooks Online", icon: "file", mechanism: "oauth", description: "Adds invoices, payments, and accounting signals." },
   { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth", description: "Tracks tickets, sprints, and project status." },
@@ -261,124 +260,6 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   );
 }
 
-function GitHubInstallationConnect({ onConnected }: { onConnected: () => void }) {
-  const [open, setOpen] = useState(false);
-  const [installationId, setInstallationId] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const validInstallationId = /^\d+$/.test(installationId.trim());
-
-  const submit = async () => {
-    const id = installationId.trim();
-    if (!/^\d+$/.test(id)) {
-      setError("Paste the numeric GitHub App installation id first.");
-      return;
-    }
-    setSubmitting(true);
-    setError(null);
-    try {
-      await connectGitHub({ installationId: id });
-      setInstallationId("");
-      setOpen(false);
-      onConnected();
-    } catch (e) {
-      setError(
-        e instanceof Error
-          ? e.message
-          : "Could not connect GitHub. Check the installation and try again.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <>
-      <button
-        className="btn btn-secondary"
-        data-testid="connect-github-open"
-        onClick={() => {
-          setError(null);
-          setOpen(true);
-        }}
-        type="button"
-      >
-        Connect
-      </button>
-
-      {open ? (
-        <div className="conn-modal-backdrop" role="presentation">
-          <div className="conn-modal" role="dialog" aria-modal="true" aria-labelledby="github-connect-title">
-            <div className="conn-modal-head">
-              <div>
-                <div className="eyebrow">GitHub App</div>
-                <h3 id="github-connect-title">Connect GitHub</h3>
-              </div>
-              <button
-                className="btn btn-ghost"
-                disabled={submitting}
-                onClick={() => setOpen(false)}
-                type="button"
-                aria-label="Close GitHub connection dialog"
-              >
-                Close
-              </button>
-            </div>
-
-            <div className="conn-modal-body">
-              <ol className="conn-steps">
-                <li>Open GitHub App installations in another tab.</li>
-                <li>Select the ConnectAI app installation you want this workspace to use.</li>
-                <li>Copy the numeric installation value from the browser URL and paste it below.</li>
-              </ol>
-              <a className="conn-external" href="https://github.com/settings/installations" target="_blank" rel="noreferrer">
-                Open GitHub App installations
-              </a>
-
-              <label className="conn-field">
-                <span>Installation value</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="12345678"
-                  value={installationId}
-                  onChange={(e) => {
-                    setInstallationId(e.target.value);
-                    if (error) setError(null);
-                  }}
-                  disabled={submitting}
-                  data-testid="github-installation-input"
-                  aria-label="GitHub installation id"
-                  aria-invalid={Boolean(error)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && validInstallationId) void submit();
-                  }}
-                />
-              </label>
-              {error ? <span className="conn-installation-error">{error}</span> : null}
-            </div>
-
-            <div className="conn-modal-actions">
-              <button className="btn btn-ghost" disabled={submitting} onClick={() => setOpen(false)} type="button">
-                Cancel
-              </button>
-              <button
-                className="btn btn-primary"
-                disabled={submitting || !validInstallationId}
-                data-testid="connect-github"
-                onClick={() => void submit()}
-                type="button"
-              >
-                {submitting ? "..." : "Connect"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-    </>
-  );
-}
-
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
   const [notice, setNotice] = useState<OauthCallbackNotice | null>(null);
@@ -549,17 +430,14 @@ export default function ConnectionsPage() {
                 ) : status === "NOT_CONNECTED" ? (
                   p.mechanism === "key" ? (
                     <GranolaConnect onConnected={reload} />
-                  ) : p.mechanism === "installation" ? (
-                    <GitHubInstallationConnect onConnected={reload} />
                   ) : (
-                    <button
+                    <a
                       className="btn btn-secondary"
                       data-testid={`connect-${p.slug}`}
-                      onClick={() => window.location.assign(authorizeUrl(p.slug))}
-                      type="button"
+                      href={authorizeUrl(p.slug)}
                     >
                       Connect
-                    </button>
+                    </a>
                   )
                 ) : status === "READY" && disconnectable ? (
                   <button
