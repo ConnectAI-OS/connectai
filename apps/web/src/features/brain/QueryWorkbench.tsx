@@ -400,13 +400,19 @@ export default function QueryWorkbench({
   useEffect(() => {
     if (railOpen) {
       railCloseRef.current?.focus();
-    } else if (railWasOpenRef.current && !lastClarifyTurnId) {
-      // Restore focus to the toggle, or fall back to the composer input when the
-      // toggle has unmounted (the last chat was deleted, so the rail is gone). S4: YIELD to an active
-      // clarify: when closing the rail reveals a chat whose last turn is a fresh clarify, the
-      // clarify-focus effect owns focus (the owner should answer the question), so do not steal it.
-      const fallback = railToggleRef.current ?? composerRef.current?.querySelector("input");
-      (fallback as HTMLElement | null | undefined)?.focus();
+    } else if (railWasOpenRef.current) {
+      // On rail close, land focus deterministically (never orphan to document.body when railClose
+      // unmounts). S4: if the revealed chat ends on a clarify, hand focus to its first chip (the owner
+      // should answer it); otherwise restore the toggle, falling back to the composer input when the
+      // toggle has unmounted (the last chat was deleted, so the rail is gone). Self-contained so it does
+      // not depend on the separate clarify-focus effect having fired this commit.
+      if (lastClarifyTurnId) {
+        const chips = threadRef.current?.querySelectorAll<HTMLElement>('[data-testid="clarify-option-0"]');
+        chips?.[chips.length - 1]?.focus();
+      } else {
+        const fallback = railToggleRef.current ?? composerRef.current?.querySelector("input");
+        (fallback as HTMLElement | null | undefined)?.focus();
+      }
     }
     railWasOpenRef.current = railOpen;
   }, [railOpen, lastClarifyTurnId]);

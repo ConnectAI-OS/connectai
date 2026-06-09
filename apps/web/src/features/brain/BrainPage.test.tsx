@@ -685,6 +685,42 @@ describe("BrainPage decline copy", () => {
     expect(screen.getByTestId("clarify-option-0")).toHaveFocus();
   });
 
+  it("S4: re-opening then closing the rail over a clarify-ending chat keeps focus on the chip (no orphan to body)", async () => {
+    listChatsMock.mockResolvedValue({ chats: [chatSummary({ id: "chat-clarify", title: "Acme owner" })] });
+    getChatMock.mockResolvedValue(chatDetail("who owns the Acme account", clarifyAnswer(), { id: "chat-clarify" }));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("past-chat-rail")).getByRole("button", { name: /open acme owner/i }));
+    });
+    expect(screen.getByTestId("clarify-option-0")).toHaveFocus();
+
+    // Manually open then close the rail without picking a chat (the focus-orphan regression path).
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    });
+    // The rail-restore yields to the active clarify and lands focus on the chip, never on document.body.
+    expect(document.activeElement).not.toBe(document.body);
+    expect(screen.getByTestId("clarify-option-0")).toHaveFocus();
+  });
+
+  it("S4: closing the rail over a GROUNDED last turn still restores focus to the toggle (preserved behavior)", async () => {
+    listChatsMock.mockResolvedValue({ chats: [chatSummary({ id: "chat-g", title: "Grounded chat" })] });
+    getChatMock.mockResolvedValue(chatDetail("how many emails", groundedAnswer("Two landed."), { id: "chat-g" }));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("past-chat-rail")).getByRole("button", { name: /open grounded chat/i }));
+    });
+    // No clarify -> the rail close restores focus to the toggle (the pre-S4 behavior).
+    expect(screen.getByTestId("past-chat-rail-toggle")).toHaveFocus();
+  });
+
   it("S4: a PAST clarify turn (not the last turn) is display-only, so its chips cannot fire a spurious resume", async () => {
     // A two-turn chat: turn 0 is a clarify the owner already answered, turn 1 is the grounded resume.
     // Only the LAST turn is interactive; the past clarify's chips render display-only (not buttons).
