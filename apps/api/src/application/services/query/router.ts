@@ -764,6 +764,36 @@ function netNewInspected(inspected: InspectedResult, newCitations: readonly Tool
 }
 
 /**
+ * Content signature for the loop's seen-citation dedup. Keyed on id AND statement, NOT id alone:
+ * some tools reuse a CONSTANT positional id across calls (structured_query emits id "sq_agg" for
+ * every aggregate and "sq_row_N" per ranking row), so two DISTINCT aggregates in one trajectory share
+ * an id. Keying on id alone would misread the second as already-seen and the no-progress valve would
+ * drop its grounding. The (id, statement) pair distinguishes different content under a reused id while
+ * still deduping a genuine identical re-fetch.
+ */
+function citationKey(c: ToolCitation): string {
+  return `${c.id} ${c.statement}`;
+}
+
+/**
+ * A meta / capability-gap short-circuit fires ONLY when nothing has grounded yet; with prior grounding
+ * it returns null so the loop BREAKS and the terminal phase composes over what was gathered, never
+ * discarding it. Shared by the decider-meta path and the per-call_tool gap scan.
+ */
+function groundedShort(short: AppResult<RoutedResult> | null, acc: StepAcc): ExecutionPhase | null {
+  return short && acc.citations.length === 0 ? { kind: "short", result: short } : null;
+}
+
+/**
+ * The no-progress valve predicate: a step AFTER the first that gathered zero net-new grounding and is
+ * NOT a self-correctable compile failure (those thread a typed cause to the next decision, so they are
+ * progress-of-a-kind) cannot move the answer forward.
+ */
+function isNoProgressStep(step: number, newCount: number, inspected: InspectedResult): boolean {
+  return step > 0 && newCount === 0 && !inspected.retryFeedback;
+}
+
+/**
  * The meta short-circuit: a list_connections plan is answered from the connection context, and a
  * structured_query targeting a kind no connected source produces (or an explicit capability_gap
  * meta intent) is answered with the capability-gap texture. SINGLE source shared by oneshot (over
@@ -1001,10 +1031,8 @@ async function runLoopExecution(
         steps: [],
         ...(decision.neededKind ? { neededKind: decision.neededKind } : {}),
       };
-      const short = metaShortCircuit(synthetic, connCtx, freshness);
-      // Short-circuit ONLY when nothing has grounded yet. If earlier steps grounded real evidence, do
-      // NOT discard it for a meta answer: break and let the terminal phase compose over what we have.
-      if (short && acc.citations.length === 0) return { kind: "short", result: short };
+      const out = groundedShort(metaShortCircuit(synthetic, connCtx, freshness), acc);
+      if (out) return out;
       break; // a bogus gap (kind IS available), or already grounded: fall through to the terminal phase.
     }
 
@@ -1020,8 +1048,8 @@ async function runLoopExecution(
     const gapShort = metaShortCircuit(stepPlan, connCtx, freshness);
     if (gapShort) {
       trace(step, "meta");
-      // As above: a mid-trajectory gap must not throw away evidence earlier steps already grounded.
-      if (acc.citations.length === 0) return { kind: "short", result: gapShort };
+      const out = groundedShort(gapShort, acc); // do not discard evidence earlier steps already grounded
+      if (out) return out;
       break;
     }
 
@@ -1032,20 +1060,17 @@ async function runLoopExecution(
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
-    const newCitations = r.inspected.citations.filter((c) => !seenIds.has(c.id));
-    // The no-progress valve: a step AFTER the first that gathers zero NET-NEW grounding only re-fetched
-    // already-seen evidence, so it cannot move the answer forward -> terminate. A self-correctable
-    // compile failure (retryFeedback) is NOT no-progress: it yields a typed cause the next decision
-    // corrects, so it must fall through to thread the feedback. Signature-free, so it is robust to
-    // nested-arg variation a naive arg-signature would miss.
-    const noProgress = step > 0 && newCitations.length === 0 && !r.inspected.retryFeedback;
+    // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
+    // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
+    const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
+    const noProgress = isNoProgressStep(step, newCitations.length, r.inspected);
     trace(step, "call_tool", { tool: decision.tool, newCitationIds: newCitations.length, noProgress });
     if (noProgress) break;
 
     // Accumulate ONLY the net-new citations (netNewInspected rebuilds the evidence block to match), so
     // an overlapping re-fetch never pushes a seen passage into the compose evidence a second time.
     accumulateStep(acc, netNewInspected(r.inspected, newCitations));
-    for (const c of newCitations) seenIds.add(c.id);
+    for (const c of newCitations) seenIds.add(citationKey(c));
     if (r.inspected.retryFeedback) pendingFeedback = r.inspected.retryFeedback; // S3: correct on the next step.
     if (r.resolvedEntityId) resolvedEntityId = r.resolvedEntityId;
   }

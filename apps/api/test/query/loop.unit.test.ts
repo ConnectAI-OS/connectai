@@ -438,8 +438,75 @@ describe("S1b agent loop", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // The kind IS available, so capabilityGapKind returns null; the loop breaks and the terminal phase
-    // declines as no-grounding, NEVER a false capability-gap.
-    if (result.data.declined) expect(result.data.reason).not.toBe("capability-gap");
+    // declines as no-grounding (0 citations), NEVER a false capability-gap.
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("no-grounding");
+  });
+
+  it("two structured_query aggregates sharing a positional id are BOTH grounded (no false dedup)", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    let n = 0;
+    dispatchQueryTool.mockImplementation(async () => {
+      n += 1;
+      // Both calls return the CONSTANT positional id "sq_agg" but DIFFERENT statements (the real
+      // structured_query behavior). id-only dedup would drop the second; content-keyed dedup keeps it.
+      if (n === 1) return { ok: true, data: { citations: [{ id: "sq_agg", statement: "emails count: 12" }], declined: false } };
+      return { ok: true, data: { citations: [{ id: "sq_agg", statement: "meetings count: 5" }], declined: false } };
+    });
+    let composeEvidence = "";
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "how many emails and meetings", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            const decision = m <= 2 ? COUNT_PLAN : { intent: "answer" };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          composeEvidence = input.messages.map((mm) => mm.content).join("\n");
+          return { ok: true, data: { finalText: "12 and 5 [sq_agg]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The SECOND aggregate (meetings count: 5) must NOT be dropped as a false duplicate of the first.
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
+    expect(composeEvidence).toContain("emails count: 12");
+    expect(composeEvidence).toContain("meetings count: 5");
+    expect(result.data.declined).toBe(false);
+  });
+
+  it("a mid-loop decider inference failure stops cleanly and composes over what already grounded", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "g1", statement: "grounded" }], declined: false } });
+    let deciderCall = 0;
+    const result = await routeAndAnswer(CTX, "a question", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            deciderCall += 1;
+            // step 0 grounds; step 1's decider inference FAILS -> agentStep returns answer -> loop stops.
+            if (deciderCall === 1) {
+              return { ok: true, data: { finalText: JSON.stringify(COUNT_PLAN), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+            }
+            return { ok: false, error: { code: "INFERENCE_TIMEOUT", message: "boom" } };
+          }
+          return { ok: true, data: { finalText: "answer [g1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // A transient decider failure mid-loop stops (no throw, no unbounded retry) and composes the
+    // step-0 grounding rather than discarding it.
+    expect(result.data.declined).toBe(false);
+    expect(result.data.citations.length).toBe(1);
   });
 });
 
