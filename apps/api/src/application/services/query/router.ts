@@ -957,8 +957,8 @@ export const __unqueryableAttribute_FOR_TESTS = unqueryableAttribute;
 
 /**
  * The per-ATTRIBUTE capability gap, SHARED by oneshot and the loop so it declines IDENTICALLY on both
- * strategies (the loop is flag-gated OFF in prod until S5, so without this the guard would protect
- * nothing on the shipping oneshot path). If any step is a structured_query targeting a recognized-but-
+ * strategies (the loop is the shipping prod default post-S5-flip; oneshot is the QUERY_LOOP_MODE=oneshot
+ * kill-switch, so the guard must protect BOTH paths). If any step is a structured_query targeting a recognized-but-
  * unqueryable attribute, return the honest capability-gap decline. This ALWAYS dominates a partial
  * compose: the prior grounding for such a step is typically the RAW TEXT carrying the unqueryable value
  * (invoice bodies with amounts, events with times), and composing over it would let the model fabricate
@@ -1299,8 +1299,8 @@ async function agentStep(
 /**
  * The bounded agent loop (S1b): observe-then-decide one step at a time. The decider (agentStep)
  * chooses REACH (which tool, when to stop, a meta intent); the SHARED terminal phase decides TRUTH
- * (compose grounded ONLY in the accumulated evidence + the faithfulness gate). Flag-gated
- * (QUERY_LOOP_MODE), default OFF. Born-with-the-loop controls: the MAX_STEPS budget; the no-progress
+ * (compose grounded ONLY in the accumulated evidence + the faithfulness gate). The shipping prod default
+ * post-S5-flip (QUERY_LOOP_MODE=oneshot is the kill-switch). Born-with-the-loop controls: the MAX_STEPS budget; the no-progress
  * valve (a step AFTER the first that gathers zero net-new citations cannot move the answer forward,
  * so terminate, which also prevents accumulating an evidence block twice, a count-inflation surface);
  * the per-step capability-gap scan + meta short-circuit (shared with oneshot, so a gap declines
@@ -1430,7 +1430,8 @@ async function runLoopExecution(
   // and deterministic: the resume no longer depends on the model reconstructing the query OR even choosing
   // to retrieve, which is what made multi-turn-after-count flaky across models. It is after the loop so it
   // runs once, and only on a resume turn that grounded nothing and did not hit a dispatch error (that path
-  // keeps its own typed texture). The faithfulness gate stays the precision backstop on what compose cites.
+  // keeps its own typed texture). The deterministic faithfulness gate only checks cited-id EXISTENCE, not
+  // relevance, so the precision arbiter on what compose cites is its grounding discipline, not the gate.
   if (acc.citations.length === 0 && priorTurns.length > 0 && !dispatchError) {
     const priorQuestion = priorTurns[priorTurns.length - 1]!.question.slice(0, 200);
     const retry = await dispatchOneStep(
@@ -1464,22 +1465,24 @@ async function runLoopExecution(
 /**
  * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
  * tests and proof scripts); `loopMode` selects the execution strategy (S1b). AskRouter stays the
- * 2-arg type, so MCP `ask` and POST /query structurally cannot pass options (they are always
- * oneshot). S3 extends this with the web-only `priorTurns`.
+ * 2-arg type, so MCP `ask` and POST /query structurally cannot pass options: post-S5-flip they take the
+ * code DEFAULT, which is now the loop (QUERY_LOOP_MODE=oneshot is the kill-switch). S3 extends this with
+ * the web-only `priorTurns`.
  */
 export interface RouteOptions {
   deps?: RouterDeps;
   /**
-   * S1b: the execution strategy. "oneshot" (default) is the classify-then-execute pipeline;
-   * "loop" is the bounded agent loop. Defaults from QUERY_LOOP_MODE (OFF in prod until S5);
-   * opts.loopMode pins it for tests and the proof script.
+   * S1b: the execution strategy. "oneshot" is the classify-then-execute pipeline; "loop" (the post-S5-flip
+   * DEFAULT) is the bounded agent loop. With no opts.loopMode the default is loop unless
+   * QUERY_LOOP_MODE=oneshot (the kill-switch); opts.loopMode pins it for tests and the proof scripts.
    */
   loopMode?: "oneshot" | "loop";
   /**
    * S3: the prior conversation turns, WEB-ONLY by construction (server-populated from the RLS-scoped
    * transcript, Invariant 5). Threaded into the loop decider + the compose so a referent resolves; the
    * 2-arg AskRouter and POST /query pass no opts, so they cannot inject prior context. Ignored in
-   * oneshot mode (the prod default until S5), so flag OFF stays byte-identical parity.
+   * oneshot mode (whether selected by the QUERY_LOOP_MODE=oneshot kill-switch or opts.loopMode), so the
+   * oneshot path stays byte-identical to the no-prior-turns single-shot.
    */
   priorTurns?: readonly ChatTurn[];
   /**
@@ -1520,7 +1523,7 @@ export async function routeAndAnswer(
     opts.loopMode ?? (process.env["QUERY_LOOP_MODE"] === "oneshot" ? "oneshot" : "loop");
   // S3: prior turns take effect ONLY in loop mode (the decider resolves referents; the classify-only
   // oneshot path cannot, so threading them there would compose over evidence gathered without referent
-  // resolution). Empty in oneshot keeps the prod-default path byte-identical (parity).
+  // resolution). Empty in oneshot keeps the oneshot path byte-identical to a no-prior-turns single-shot.
   const priorTurns = mode === "loop" ? (opts.priorTurns ?? []) : [];
   const priorTurnWasClarify = mode === "loop" ? (opts.priorTurnWasClarify ?? false) : false;
   const phase =

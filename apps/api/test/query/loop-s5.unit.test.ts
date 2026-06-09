@@ -123,8 +123,9 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(result.data.declined).toBe(false);
   });
 
-  it("the fallback does NOT fire on a NON-resume turn (no prior turns) or a grounded semantic_search", async () => {
-    // Non-resume (priorTurns empty): even if semantic_search grounds nothing, no fallback retry.
+  it("the fallback does NOT fire on a NON-resume turn (no prior turns), even when nothing grounds", async () => {
+    // Non-resume (priorTurns empty): even if semantic_search grounds nothing, no fallback retry. Pins the
+    // `priorTurns.length > 0` leg of the guard.
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     let m = 0;
     await routeAndAnswer(CTX, "anything", {
@@ -141,6 +142,63 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
       priorTurns: [], // NON-resume
     });
     expect(dispatchQueryTool.mock.calls.length).toBe(1); // no fallback retry
+  });
+
+  it("the fallback does NOT fire on a resume turn that ALREADY grounded in-loop (suppressed by acc.citations)", async () => {
+    // Pins the `acc.citations.length === 0` leg of the terminal-fallback guard: a RESUME turn whose in-loop
+    // semantic_search DID ground must NOT issue the extra prior-question retrieval (it would be wasted work
+    // and could append off-topic prior-question citations). A mutation dropping the acc.citations===0
+    // condition would fire a second dispatch here and fail this test.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "c1", statement: "Quarterly Planning offsite" }], declined: false } });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what are their titles?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            // step 0 retrieves (grounds c1), step 1 answers.
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "their titles" } }] } : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "Quarterly Planning offsite [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+      priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The in-loop semantic_search already grounded, so the terminal fallback is suppressed: exactly ONE dispatch.
+    expect(dispatchQueryTool.mock.calls.length).toBe(1);
+    expect(result.data.declined).toBe(false);
+  });
+
+  it("the fallback does NOT fire after a tool DISPATCH ERROR on a resume turn (the !dispatchError guard)", async () => {
+    // Pins the `!dispatchError` leg: a tool dispatch error (the bus rejecting the args) sets dispatchError
+    // and breaks the loop, and that path keeps its OWN typed texture. The terminal fallback must NOT fire
+    // (it would mask the dispatch error as an ordinary no-grounding retry), so dispatchQueryTool is called
+    // exactly once (the failed dispatch), never a second prior-question retry.
+    dispatchQueryTool.mockResolvedValue({ ok: false, error: { code: "RUNTIME_ERROR_INVALID_TOOL_INPUT", message: "bus rejected args" } });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what are their titles?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes" } }] } : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+      priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // dispatchError suppressed the fallback: only the one failed dispatch ran, no prior-question retry.
+    expect(dispatchQueryTool.mock.calls.length).toBe(1);
+    expect(result.data.declined).toBe(true);
+    // And no raw bus error text leaks into the answer.
+    expect(JSON.stringify(result.data)).not.toContain("RUNTIME_ERROR_INVALID_TOOL_INPUT");
   });
 
   it("terminal fallback ALSO fires when the decider ANSWERS immediately (never retrieves) on a resume turn", async () => {
