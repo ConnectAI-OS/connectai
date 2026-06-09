@@ -14,7 +14,7 @@ import type {
 } from "../openapi/registry.js";
 import { ERROR_CODE, STATUS } from "../constants.js";
 import { toAppContext } from "../transport/context.js";
-import { routeAndAnswer, type RoutedResult, type RoutedDecline } from "../application/services/query/router.js";
+import { routeAndAnswer, type RoutedResult, type RoutedDecline, type ChatTurn } from "../application/services/query/router.js";
 
 type QueryAnswerSnapshot = {
   answer: string;
@@ -276,6 +276,14 @@ async function loadChat(prisma: PrismaClient, workspaceId: string, id: string): 
   });
 }
 
+// S3: the chat's prior turns as the minimal { question, answer } shape the router threads. Built ONLY
+// from the RLS-scoped transcript already loaded here (Invariant 5: server-populated, never from caller
+// input). The answer TEXT only, no prior-turn evidence (the S2 minimization rule). The router caps to
+// the last N and ignores them entirely in oneshot mode.
+function priorTurnsFromChat(chat: ChatWithMessages): ChatTurn[] {
+  return buildTurns(chat.messages).map((t) => ({ question: t.question, answer: t.answer.answer }));
+}
+
 export function createChatsController(prisma: PrismaClient) {
   return {
     async list(req: ApiRequest<GetChatsSchema>): Promise<ApiResponse<GetChatsSchema>> {
@@ -373,16 +381,18 @@ export function createChatsController(prisma: PrismaClient) {
       // (the composite FK stays valid) and the appended messages are simply
       // hidden by the deletedAt filter on list/get. Not a tenancy concern:
       // workspaceId is in the composite key on every statement.
-      const existing = await prisma.chat.findFirst({
-        where: { id: req.params.id, workspaceId: req.workspaceId, deletedAt: null },
-        select: { id: true },
-      });
+      // Load the existing chat WITH its messages: the same query proves existence AND yields the prior
+      // turns the router threads (S3). priorTurns is therefore server-populated from the RLS-scoped
+      // transcript ONLY; the request body carries just `question`, so no client-supplied prior context
+      // can reach the router (Invariant 5).
+      const existing = await loadChat(prisma, req.workspaceId, req.params.id);
       if (!existing) return { ok: false, error: notFound() };
+      const priorTurns = priorTurnsFromChat(existing);
 
       const normalized = normalizeQuestion(req.body.question);
       if (!normalized.ok) return { ok: false, error: normalized.error };
       const question = normalized.value;
-      const routed = await routeAndAnswer(toAppContext(req), question);
+      const routed = await routeAndAnswer(toAppContext(req), question, { priorTurns });
       if (!routed.ok) {
         return { ok: false, error: routed.error };
       }

@@ -27,6 +27,7 @@ import {
   dispatchLLMCall,
   type LLMDispatchInput,
   type LLMDispatchOutput,
+  type LLMMessage,
 } from "@connectai/inference";
 import type { AppContext } from "../../context.js";
 import { dispatchQueryTool } from "./tool-bus-binding.js";
@@ -464,6 +465,16 @@ function buildComposeUser(question: string, evidence: string): string {
 // (route named/raw compose to a LOCAL model + log redaction) is already flagged in
 // .claude/rules/database.md section 2 (identity-label carve-out "tracked-but-deferred")
 // and is tied to the encryption-at-rest go-live gate, not an S3 deliverable.
+
+// S3: appended to COMPOSE_SYSTEM ONLY when prior conversation turns are present (so the oneshot system
+// string stays byte-identical). Referent legibility: the answer restates what an earlier-conversation
+// reference resolved to, so "their titles" reads back as "the titles of your 5 Acme meetings".
+const REFERENT_ADDENDUM =
+  " CONVERSATION: the messages before this one are the prior turns of this chat. If the question refers " +
+  "to something earlier (a pronoun like 'their'/'those', or 'what about last week'), RESTATE what it " +
+  "resolves to in your answer (e.g. 'the titles of your 5 Acme meetings are ...'), so the owner sees " +
+  "what you understood. Still answer ONLY from the EVIDENCE block and cite ids; never invent from the " +
+  "prior turns alone.";
 
 /** Test-only handle on the compose prompt (asserts the numeric/aggregate guidance). */
 export const __COMPOSE_SYSTEM_FOR_TESTS = COMPOSE_SYSTEM;
@@ -1043,6 +1054,45 @@ const DECIDER_ADDENDUM =
   "or a content kind no connected source produces): NEVER for an ordinary data/content question like " +
   "what meetings/emails/events the owner has. Never return a multi-step plan.";
 
+// ---------------------------------------------------------------------------
+// S3: multi-turn threading. A prior turn is the owner's earlier QUESTION plus our gate-composed
+// ANSWER (TEXT only, never the prior turn's raw evidence: the S2 minimization rule, bounds the
+// per-hop subprocessor exposure the loop multiplies). priorTurns is WEB-ONLY by construction
+// (server-populated from the RLS transcript, Invariant 5); MCP `ask` and POST /query pass no opts.
+// ---------------------------------------------------------------------------
+
+/** A prior conversation turn: the owner's question and our composed answer (text only). */
+export interface ChatTurn {
+  readonly question: string;
+  readonly answer: string;
+}
+
+// The last N turns are threaded (the count repro needs 3; 6 gives a longer-conversation headroom while
+// bounding token cost), each message capped (a prior LISTING answer can be long; the question is the
+// owner's own short text).
+const PRIOR_TURNS_MAX = 6;
+const PRIOR_TURN_MAX_CHARS = 1000;
+
+const capTurnText = (s: string): string =>
+  s.length > PRIOR_TURN_MAX_CHARS ? `${s.slice(0, PRIOR_TURN_MAX_CHARS)} ...` : s;
+
+/**
+ * The last-N prior turns as alternating user/assistant chat history, prepended to the decider and the
+ * compose messages so a referent ("their titles", "what about last week") resolves against the real
+ * conversation. These are role-tagged HISTORY (the owner's own questions + our gate-composed answers),
+ * distinct from the untrusted delimiter-wrapped EVIDENCE; tool args are still derived from the question
+ * and prior citation ids, never lifted from turn text (Invariant 6). Empty in -> empty out.
+ */
+function priorTurnMessages(turns: readonly ChatTurn[]): LLMMessage[] {
+  return turns.slice(-PRIOR_TURNS_MAX).flatMap((t) => [
+    { role: "user" as const, content: capTurnText(t.question) },
+    { role: "assistant" as const, content: capTurnText(t.answer) },
+  ]);
+}
+
+export const __priorTurnMessages_FOR_TESTS = priorTurnMessages;
+export const __PRIOR_TURNS_MAX_FOR_TESTS = PRIOR_TURNS_MAX;
+
 function buildDeciderUser(question: string, todayIso: string, evidence: string, feedback?: string): string {
   const ev = evidence ? `\n\nEVIDENCE gathered so far:\n${evidence}` : "\n\n(No evidence gathered yet.)";
   // S3 in the loop: if the previous tool call returned a self-correctable compile cause, feed it to
@@ -1086,11 +1136,17 @@ async function agentStep(
   connCtx: ConnectionContext,
   deps: RouterDeps,
   feedback?: string,
+  priorTurns: readonly ChatTurn[] = [],
 ): Promise<AgentStepDecision> {
   const decision = await deps.dispatchLLM({
     workspaceId: ctx.actor.workspaceId,
     system: CLASSIFIER_SYSTEM + buildConnectionContextBlock(connCtx) + DECIDER_ADDENDUM,
-    messages: [{ role: "user", content: buildDeciderUser(question, ctx.now.toISOString(), evidence, feedback) }],
+    // S3: prior turns are prepended as chat history so the decider resolves a referent in the current
+    // question against the real conversation; the current step's user message stays last.
+    messages: [
+      ...priorTurnMessages(priorTurns),
+      { role: "user", content: buildDeciderUser(question, ctx.now.toISOString(), evidence, feedback) },
+    ],
     kind: "query",
     maxTokens: 512,
   });
@@ -1120,6 +1176,7 @@ async function runLoopExecution(
   deps: RouterDeps,
   connCtx: ConnectionContext,
   freshness: Freshness,
+  priorTurns: readonly ChatTurn[] = [],
 ): Promise<ExecutionPhase> {
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
@@ -1145,7 +1202,7 @@ async function runLoopExecution(
     });
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const decision = await agentStep(ctx, question, distilledBlocks.join("\n"), connCtx, deps, pendingFeedback);
+    const decision = await agentStep(ctx, question, distilledBlocks.join("\n"), connCtx, deps, pendingFeedback, priorTurns);
     pendingFeedback = undefined; // consumed by this step's decision
 
     if (decision.action === "meta") {
@@ -1239,6 +1296,13 @@ export interface RouteOptions {
    * opts.loopMode pins it for tests and the proof script.
    */
   loopMode?: "oneshot" | "loop";
+  /**
+   * S3: the prior conversation turns, WEB-ONLY by construction (server-populated from the RLS-scoped
+   * transcript, Invariant 5). Threaded into the loop decider + the compose so a referent resolves; the
+   * 2-arg AskRouter and POST /query pass no opts, so they cannot inject prior context. Ignored in
+   * oneshot mode (the prod default until S5), so flag OFF stays byte-identical parity.
+   */
+  priorTurns?: readonly ChatTurn[];
 }
 
 export async function routeAndAnswer(
@@ -1263,9 +1327,13 @@ export async function routeAndAnswer(
   // it for tests/proofs. MCP `ask` and POST /query never pass opts, so they are always oneshot.
   const mode: "oneshot" | "loop" =
     opts.loopMode ?? (process.env["QUERY_LOOP_MODE"] === "loop" ? "loop" : "oneshot");
+  // S3: prior turns take effect ONLY in loop mode (the decider resolves referents; the classify-only
+  // oneshot path cannot, so threading them there would compose over evidence gathered without referent
+  // resolution). Empty in oneshot keeps the prod-default path byte-identical (parity).
+  const priorTurns = mode === "loop" ? (opts.priorTurns ?? []) : [];
   const phase =
     mode === "loop"
-      ? await runLoopExecution(ctx, question, deps, connCtx, freshness)
+      ? await runLoopExecution(ctx, question, deps, connCtx, freshness, priorTurns)
       : await runOneShotExecution(ctx, question, deps, connCtx, freshness);
   if (phase.kind === "short") return phase.result;
   const exec = phase.exec;
@@ -1326,10 +1394,14 @@ export async function routeAndAnswer(
 
   // ---- Compose grounded ONLY in returned evidence.
   const evidence = evidenceBlocks.join("\n");
+  // S3: in loop mode, prepend the prior turns so the compose RESTATES what an earlier-conversation
+  // referent resolved to (referent legibility), and add the REFERENT_ADDENDUM. Empty in oneshot, so
+  // the system string + messages are byte-identical to the prior behavior (parity).
+  const composePriorTurns = priorTurnMessages(priorTurns);
   const compose = await deps.dispatchLLM({
     workspaceId,
-    system: COMPOSE_SYSTEM,
-    messages: [{ role: "user", content: buildComposeUser(question, evidence) }],
+    system: COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : ""),
+    messages: [...composePriorTurns, { role: "user", content: buildComposeUser(question, evidence) }],
     kind: "query",
     maxTokens: 768,
   });
