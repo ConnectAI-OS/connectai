@@ -35,7 +35,9 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer } = await import("../../src/application/services/query/router.js");
+const { routeAndAnswer, __parseAgentDecision_FOR_TESTS: parseAgentDecision } = await import(
+  "../../src/application/services/query/router.js"
+);
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 
 const CTX = {
@@ -88,6 +90,26 @@ function loopDeps(args: {
   };
 }
 
+/** A RouterDeps whose decider returns whatever `decide(userText)` yields; compose returns `composeText`. */
+function decidingDeps(args: { decide: (userText: string) => unknown; composeText?: string; trace?: Trace[] }): RouterDeps {
+  return {
+    ...(args.trace ? { onAgentStep: (o: unknown) => args.trace!.push(o as Trace) } : {}),
+    dispatchLLM: async (input) => {
+      if (input.system.includes("LOOP MODE")) {
+        const text = input.messages.map((m) => m.content).join("\n");
+        return {
+          ok: true,
+          data: { finalText: JSON.stringify(args.decide(text)), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+        };
+      }
+      return {
+        ok: true,
+        data: { finalText: args.composeText ?? "Answer. [sq_ok]", finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+      };
+    },
+  };
+}
+
 beforeEach(() => {
   conn.brain = [];
   conn.provider = [];
@@ -114,6 +136,10 @@ describe("S1b agent loop", () => {
     expect(trace.map((t) => t.action)).toEqual(["call_tool", "answer"]);
     expect(trace[0]?.tool).toBe("structured_query");
     expect(trace[0]?.newCitationIds).toBe(1);
+    // End-to-end: the loop reached the shared terminal phase and composed a GROUNDED answer over the
+    // one tool's evidence (not just the control counts), surfacing the citation.
+    expect(result.data.answer.length).toBeGreaterThan(0);
+    expect(result.data.citations.length).toBe(1);
   });
 
   it("no-progress valve: a repeated tool+args with no new citations terminates the loop", async () => {
@@ -154,6 +180,10 @@ describe("S1b agent loop", () => {
     // MAX_STEPS is 6: the loop dispatches exactly 6 times then terminates (no unbounded run).
     expect(dispatchQueryTool).toHaveBeenCalledTimes(6);
     expect(trace.filter((t) => t.action === "call_tool").length).toBe(6);
+    // Termination texture: it stopped by the BUDGET, not the valve (every step found new evidence) and
+    // not a decider "answer" (the for-bound ended it).
+    expect(trace.every((t) => !t.noProgress)).toBe(true);
+    expect(trace.some((t) => t.action === "answer")).toBe(false);
   });
 
   it("injection guard: an off-vocabulary tool decision is rejected (validatePlan backstop), never dispatched", async () => {
@@ -172,5 +202,143 @@ describe("S1b agent loop", () => {
     expect(dispatchQueryTool).not.toHaveBeenCalled();
     if (result.ok) expect(result.data.declined).toBe(true);
     expect(trace.map((t) => t.action)).toEqual(["answer"]);
+  });
+
+  it("meta: the decider's list_connections intent short-circuits to the connections answer", async () => {
+    conn.provider = [
+      { provider: "GMAIL", status: "READY" },
+      { provider: "SLACK", status: "READY" },
+    ];
+    const trace: Trace[] = [];
+    const result = await routeAndAnswer(CTX, "what's connected?", {
+      deps: decidingDeps({ decide: () => ({ intent: "list_connections" }), trace }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false);
+    expect(result.data.answer).toContain("Gmail");
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+    expect(trace.map((t) => t.action)).toEqual(["meta"]);
+  });
+
+  it("meta: the decider's capability_gap intent, re-verified against live connCtx, declines with the gap", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // email only, no calendar
+    const result = await routeAndAnswer(CTX, "what's my schedule", {
+      deps: decidingDeps({ decide: () => ({ intent: "capability_gap", neededKind: "CALENDAR_EVENT" }) }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("/connections");
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+
+  it("a call_tool structured_query for an UNAVAILABLE kind declines as capability-gap (parity), never dispatched", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }]; // no calendar connected
+    const calPlan = {
+      intent: "trivial",
+      steps: [
+        {
+          tool: "structured_query",
+          args: { source: "episodes", filters: [{ field: "kind", op: "eq", value: "CALENDAR_EVENT" }], aggregate: { fn: "count" } },
+        },
+      ],
+    };
+    const result = await routeAndAnswer(CTX, "how many meetings", {
+      deps: decidingDeps({ decide: () => calPlan }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    // The deterministic gap scan fires BEFORE dispatch, exactly as oneshot's metaShortCircuit does.
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+
+  it("a dispatch error mid-loop terminates cleanly and declines with the generic texture (no raw error leak)", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: false,
+      error: { code: "RUNTIME_ERROR_INVALID_TOOL_INPUT", message: '[{"path":["args"],"message":"secret zod detail"}]' },
+    });
+    const result = await routeAndAnswer(CTX, "how many emails do I have", {
+      deps: decidingDeps({ decide: () => COUNT_PLAN }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(1); // one dispatch, then break (no unbounded retry)
+    expect(result.data.declined).toBe(true);
+    // The raw zod / internal error text never reaches the user-facing answer.
+    expect(result.data.answer).not.toContain("secret zod detail");
+  });
+
+  it("S3 self-correction: a compile failure feeds the typed cause to the next decision, which grounds", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    let dispatchN = 0;
+    dispatchQueryTool.mockImplementation(async () => {
+      dispatchN += 1;
+      if (dispatchN === 1) {
+        // A self-correctable compile failure: no citations, a typed retry cause.
+        return { ok: true, data: { citations: [], declined: false, retryFeedback: "orderBy key not in the allowlist" } };
+      }
+      return { ok: true, data: { citations: [{ id: "sq_ok", statement: "count: 5" }], declined: false } };
+    });
+    let sawFeedbackInDecider = false;
+    const result = await routeAndAnswer(CTX, "how many emails do I have", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            const text = input.messages.map((m) => m.content).join("\n");
+            if (text.includes("FAILED for this reason")) sawFeedbackInDecider = true;
+            return {
+              ok: true,
+              data: { finalText: JSON.stringify(COUNT_PLAN), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+            };
+          }
+          return {
+            ok: true,
+            data: { finalText: "There are 5. [sq_ok]", finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+          };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The typed compile cause was fed to the NEXT decider (loop-mode S3 parity with oneshot).
+    expect(sawFeedbackInDecider).toBe(true);
+    expect(result.data.declined).toBe(false);
+    expect(result.data.citations.length).toBe(1); // the corrected call grounded
+  });
+});
+
+describe("parseAgentDecision contract (decider output -> typed action)", () => {
+  it("maps each decider intent to an action and rejects an off-vocabulary tool", () => {
+    expect(parseAgentDecision({ intent: "answer" })).toEqual({ action: "answer" });
+    expect(parseAgentDecision({ intent: "list_connections" })).toEqual({ action: "meta", intent: "list_connections" });
+    expect(parseAgentDecision({ intent: "capability_gap", neededKind: "CALENDAR_EVENT" })).toEqual({
+      action: "meta",
+      intent: "capability_gap",
+      neededKind: "CALENDAR_EVENT",
+    });
+    expect(
+      parseAgentDecision({ intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] }),
+    ).toEqual({ action: "call_tool", tool: "semantic_search", args: { query: "x" } });
+    // An off-vocabulary tool (an injected observation steering the decider) is rejected -> null,
+    // so the loop answers instead of dispatching it (the validatePlan backstop).
+    expect(parseAgentDecision({ intent: "trivial", steps: [{ tool: "exfiltrate", args: {} }] })).toBeNull();
+    expect(parseAgentDecision("not an object")).toBeNull();
   });
 });
