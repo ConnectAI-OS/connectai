@@ -288,6 +288,39 @@ describe("S2 agent loop controls", () => {
     expect(result.data.answer).not.toContain("4,200");
     expect(dispatchQueryTool).not.toHaveBeenCalled(); // declined before any dispatch / compile round-trip
   });
+
+  it("oneshot: a COMPOSITE plan whose LATER step names an unqueryable attribute declines the whole plan before step 0 dispatches", async () => {
+    // attributeGapDecline scans ALL of plan.steps, so an unqueryable attribute in step 1 dominates and
+    // declines before the answerable step 0 (semantic_search) runs. Pins the whole-plan scan: a future
+    // refactor that only scanned steps[0] would dispatch the raw-body search and let compose sum it.
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    // A COMPOSITE plan preserves ALL steps (a trivial plan is truncated to steps[0] by validatePlan).
+    const compositePlan = {
+      intent: "composite",
+      steps: [
+        { tool: "semantic_search", args: { query: "invoices" } },
+        { tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } },
+      ],
+    };
+    const result = await routeAndAnswer(CTX, "find my invoices and total them", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("query ROUTER")) {
+            return { ok: true, data: { finalText: JSON.stringify(compositePlan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "The total is $4,200 [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).not.toContain("4,200");
+    expect(dispatchQueryTool).not.toHaveBeenCalled(); // step 0 never dispatched: the whole plan declined first
+  });
 });
 
 describe("UNQUERYABLE_ATTRIBUTES drift guard", () => {
