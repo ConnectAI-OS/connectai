@@ -1,0 +1,39 @@
+import { describe, expect, it } from "vitest";
+import { QueryDataSchema } from "../../src/openapi/registry.js";
+import { DECLINE_REASONS } from "../../src/application/services/query/router.js";
+
+// The load-bearing runtime surface of the S1a drift fix is the READ path: a persisted
+// decline snapshot is validated against the public QueryAnswer OpenAPI schema
+// (QueryDataSchema, bound to POST /query and the chat answerSnapshot), so if its `reason`
+// enum lags the router's RoutedDecline union a real capability-gap answer fails response
+// validation on read. These tests couple the enum to the router's single source of truth
+// (DECLINE_REASONS) so the two cannot drift again.
+
+function declineAnswer(reason: string) {
+  return {
+    answer: "n/a",
+    citations: [],
+    freshness: { label: "as of now", pending: false, asOfClock: "2026-06-08T00:00:00.000Z", perSource: [] },
+    coverage: { earliestCovered: null, backfilling: false },
+    declined: true,
+    reason,
+  };
+}
+
+describe("QueryAnswer decline-reason contract", () => {
+  it("the OpenAPI QueryAnswer schema accepts EVERY router decline reason (drift guard)", () => {
+    for (const reason of DECLINE_REASONS) {
+      const parsed = QueryDataSchema.safeParse(declineAnswer(reason));
+      expect(parsed.success, `reason '${reason}' must be accepted by the QueryAnswer contract`).toBe(true);
+    }
+  });
+
+  it("accepts capability-gap, the reason the contract previously dropped on the read path", () => {
+    expect(DECLINE_REASONS).toContain("capability-gap");
+    expect(QueryDataSchema.safeParse(declineAnswer("capability-gap")).success).toBe(true);
+  });
+
+  it("rejects an unknown decline reason (the enum stays closed)", () => {
+    expect(QueryDataSchema.safeParse(declineAnswer("totally-made-up")).success).toBe(false);
+  });
+});

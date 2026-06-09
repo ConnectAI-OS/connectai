@@ -383,9 +383,10 @@ describe("chats controller", () => {
   });
 
   it("persists a capability-gap decline reason in the answer snapshot", async () => {
-    // Regression guard for the QueryAnswerSnapshot.reason drift: the router can emit a
-    // "capability-gap" decline (router.ts RoutedDecline), and the persisted snapshot must
-    // carry it. The snapshot type derives reason from RoutedDecline so this cannot drift.
+    // Persistence-wiring check: the write path copies a "capability-gap" decline reason into
+    // the stored answerSnapshot. The wire-contract / read-path enum lock (the load-bearing
+    // runtime surface) lives in test/openapi/decline-reason-contract; the snapshot TYPE
+    // derives reason from RoutedDecline so it cannot drift at compile time.
     const create = vi.fn(async () => chatRow());
     const update = vi.fn(async () => ({}));
     const findFirst = vi.fn(async () => chatRow());
