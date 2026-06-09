@@ -2,8 +2,9 @@
 // grounded answer; the typed `declined` textures render as first-class (never a
 // blank, never a thrown error); a stale source is flagged. No em dashes
 // (CLAUDE.md).
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import AnswerView from "@/features/ask/AnswerView";
 import type { QueryAnswer } from "@/services/generated/api-types";
@@ -139,6 +140,81 @@ describe("AnswerView", () => {
     };
     renderWithProviders(<AnswerView answer={answer} />);
     expect(screen.getByTestId("answer-stale-flag")).toHaveTextContent(/Stale: Gmail/);
+  });
+
+  it("S4: renders a CLARIFY as the question + option chips, with NO grounded-answer chrome", () => {
+    const answer: QueryAnswer = {
+      answer: "Which Acme do you mean, Acme Corp or Acme LLC?",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+      clarifying: true,
+      options: [{ label: "Acme Corp", ref: "corp" }, { label: "Acme LLC", ref: "llc" }],
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("answer-clarify-card")).toBeInTheDocument();
+    expect(screen.getByText(/Which Acme do you mean/)).toBeInTheDocument();
+    // The chips render as a labelled group of keyboard-operable buttons.
+    const group = screen.getByRole("group", { name: /clarifying question/i });
+    expect(group).toBeInTheDocument();
+    expect(screen.getByTestId("clarify-option-0")).toHaveTextContent("Acme Corp");
+    expect(screen.getByTestId("clarify-option-1")).toHaveTextContent("Acme LLC");
+    // It is NOT a grounded answer: no freshness/citation chrome.
+    expect(screen.queryByTestId("answer-grounded")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("freshness-stamp")).not.toBeInTheDocument();
+  });
+
+  it("S4: clicking a clarify chip resumes by calling onClarifyOption with that option", async () => {
+    const onClarifyOption = vi.fn();
+    const answer: QueryAnswer = {
+      answer: "Which one?",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+      clarifying: true,
+      options: [{ label: "Acme Corp", ref: "corp" }, { label: "Acme LLC", ref: "llc" }],
+    };
+    renderWithProviders(<AnswerView answer={answer} onClarifyOption={onClarifyOption} />);
+    await userEvent.click(screen.getByTestId("clarify-option-1"));
+    expect(onClarifyOption).toHaveBeenCalledTimes(1);
+    expect(onClarifyOption).toHaveBeenCalledWith({ label: "Acme LLC", ref: "llc" });
+  });
+
+  it("S4: a clarify chip is keyboard-operable (Enter activates it)", async () => {
+    const onClarifyOption = vi.fn();
+    const answer: QueryAnswer = {
+      answer: "Which one?",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+      clarifying: true,
+      options: [{ label: "Acme Corp", ref: "corp" }],
+    };
+    renderWithProviders(<AnswerView answer={answer} onClarifyOption={onClarifyOption} />);
+    const chip = screen.getByTestId("clarify-option-0");
+    chip.focus();
+    expect(chip).toHaveFocus();
+    await userEvent.keyboard("{Enter}");
+    expect(onClarifyOption).toHaveBeenCalledWith({ label: "Acme Corp", ref: "corp" });
+  });
+
+  it("S4: a free-text clarify (no options) renders just the question, no chips", () => {
+    const answer: QueryAnswer = {
+      answer: "What specifically do you mean?",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+      clarifying: true,
+      options: [],
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("answer-clarify-card")).toBeInTheDocument();
+    expect(screen.getByText(/What specifically/)).toBeInTheDocument();
+    expect(screen.queryByTestId("clarify-options")).not.toBeInTheDocument();
   });
 
   it("renders only derived text + breadcrumb links, never a raw field", () => {

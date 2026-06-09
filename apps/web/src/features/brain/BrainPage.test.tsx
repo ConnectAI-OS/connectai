@@ -68,6 +68,18 @@ function groundedAnswer(answer: string): QueryAnswer {
   };
 }
 
+function clarifyAnswer(): QueryAnswer {
+  return {
+    answer: "Which Acme do you mean, Acme Corp or Acme LLC?",
+    citations: [],
+    freshness: { label: "as of last sync", pending: false, asOfClock: "2026-06-06T00:00:00.000Z", perSource: [] },
+    coverage: { earliestCovered: null, backfilling: false },
+    declined: false,
+    clarifying: true,
+    options: [{ label: "Acme Corp", ref: "corp" }, { label: "Acme LLC", ref: "llc" }],
+  };
+}
+
 function chatSummary(overrides: Partial<ChatSummary> = {}): ChatSummary {
   return {
     id: "chat-refund",
@@ -621,6 +633,39 @@ describe("BrainPage decline copy", () => {
     expect(deleteChatMock).toHaveBeenCalledWith({ id: "chat-refund" });
     expect(screen.queryByTestId("turn-question-0")).not.toBeInTheDocument();
     expect(screen.getByTestId("query-empty-brand")).toHaveTextContent("ConnectAI");
+  });
+
+  it("S4: renders a clarify turn as chips, focuses the first chip, and resumes by submitting the chosen label", async () => {
+    createChatMock.mockResolvedValueOnce(chatDetail("who owns the Acme account", clarifyAnswer(), { id: "chat-clarify" }));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "who owns the Acme account" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    // The clarify renders as a question + chips, not a grounded answer.
+    expect(screen.getByTestId("answer-clarify-card")).toBeInTheDocument();
+    expect(screen.queryByTestId("answer-grounded")).not.toBeInTheDocument();
+    expect(screen.getByTestId("clarify-option-0")).toHaveTextContent("Acme Corp");
+    expect(screen.getByTestId("clarify-option-1")).toHaveTextContent("Acme LLC");
+    // A11y: a fresh clarify moves focus to its first chip (announces it + keyboard-answerable).
+    expect(screen.getByTestId("clarify-option-0")).toHaveFocus();
+
+    // Resume: clicking a chip submits its LABEL as the next turn (createChatMessage on the active chat).
+    createChatMessageMock.mockResolvedValueOnce(
+      chatDetail("Acme Corp", groundedAnswer("The Acme Corp account is owned by Dana Lee."), {
+        id: "chat-clarify",
+        turns: [
+          { id: "chat-clarify-turn-2", ordinal: 1, question: "Acme Corp", answer: groundedAnswer("The Acme Corp account is owned by Dana Lee."), userMessageId: "u2", assistantMessageId: "a2", createdAt: "2026-06-06T00:00:02.000Z", answeredAt: "2026-06-06T00:00:03.000Z" },
+        ],
+      }),
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("clarify-option-1"));
+    });
+    expect(createChatMessageMock).toHaveBeenCalledWith({ id: "chat-clarify" }, { question: "Acme LLC" });
   });
 
   it("no-grounding does NOT say 'nothing connected' when a source is connected", async () => {

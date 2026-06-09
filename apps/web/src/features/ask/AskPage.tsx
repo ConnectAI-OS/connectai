@@ -101,7 +101,8 @@ export default function AskPage() {
               {turn.question}
             </Typography>
             {turn.answer ? (
-              <AnswerView answer={turn.answer} />
+              // S4: a clarify chip resumes by submitting its label as the next question.
+              <AnswerView answer={turn.answer} onClarifyOption={(opt) => void submit(opt.label)} />
             ) : (
               <Paper sx={{ p: 3 }} data-testid={`turn-pending-${i}`}>
                 <Typography variant="body2" sx={{ color: palette.text.tertiary }}>
