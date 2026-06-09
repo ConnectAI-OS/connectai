@@ -38,6 +38,7 @@ import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 
 import ViewSourceLink from "@/components/ViewSourceLink";
+import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { providerLabel } from "@/hooks/useFreshness";
 import { declineText, hasConnectedSources } from "@/lib/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
@@ -89,7 +90,23 @@ function FreshnessStamp({ answer }: { answer: QueryAnswer }) {
   );
 }
 
-export default function AnswerView({ answer }: { answer: QueryAnswer }) {
+export default function AnswerView({
+  answer,
+  onClarifyOption,
+}: {
+  answer: QueryAnswer;
+  onClarifyOption?: (option: ClarifyOption) => void;
+}) {
+  // S4: a clarify is NOT a grounded answer (declined:false but clarifying:true). Render the question +
+  // option chips, never the freshness/citation chrome of a grounded answer.
+  if (!answer.declined && answer.clarifying) {
+    return (
+      <Paper sx={{ p: 3 }} data-testid="answer-clarify-card">
+        <ClarifyChips answer={answer} onOption={onClarifyOption} />
+      </Paper>
+    );
+  }
+
   if (answer.declined) {
     const reason = answer.reason ?? "no-grounding";
     return (
