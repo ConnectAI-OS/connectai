@@ -146,15 +146,22 @@ interface DenseLegRow extends LegRow {
 // scanning the whole table.
 const PER_LEG_CANDIDATES = 50;
 
-// Dense-leg cosine-DISTANCE ceiling (0 = identical direction, 1 = orthogonal,
-// 2 = opposite). HNSW returns the k nearest regardless of how far they are, so
-// without a ceiling an unrelated query still surfaces its nearest (irrelevant)
-// chunk, defeating the router's ground-or-decline. A ceiling of 0.6 keeps
-// genuinely-related passages (cosine similarity > ~0.4) and drops orthogonal
-// ones, so an off-topic query yields an EMPTY dense leg and the router declines
-// honestly. This is a recall/precision floor, NOT a learned rerank (rerank
-// stays a flagged follow-on).
-const DENSE_DISTANCE_CEILING = 0.6;
+// Dense-leg cosine-DISTANCE floor (0 = identical direction, 1 = orthogonal, 2 = opposite). HNSW returns
+// the k nearest regardless of how far they are, so without a floor an unrelated query still surfaces its
+// nearest (irrelevant) chunk, defeating the router's ground-or-decline. The floor is TWO-TIER so it does
+// not depend on a single absolute distance that an embedding model's cosine scale must happen to match
+// (different models put genuinely-related pairs at different absolute distances; openai-3-small sits
+// ~0.07-0.11 HIGHER than the dev mxbai model that the old single 0.6 ceiling was tuned on, which silently
+// over-dropped relevant docs to ZERO on the prod embed path):
+//   - CEILING (0.5): a TIGHT, high-precision cut. Every candidate within it is kept unconditionally.
+//   - RESCUE (top-K within a looser RESCUE_DISTANCE): keep the nearest DENSE_RESCUE_TOPK candidates that
+//     are still below the looser threshold, so a MODERATELY-related set is never starved to zero. An
+//     off-topic query (everything beyond RESCUE_DISTANCE) still yields an EMPTY dense leg, so the
+//     ground-or-decline contract holds; the faithfulness gate is the precision backstop on a rescued
+//     borderline passage (the compose will not cite an irrelevant one). NOT a learned rerank (follow-on).
+const DENSE_DISTANCE_CEILING = 0.5;
+const DENSE_RESCUE_DISTANCE = 0.75;
+const DENSE_RESCUE_TOPK = 4;
 
 function normalizeSourceType(sourceType: RetrievalSourceType): string {
   return sourceType === "CALENDAR" ? "GOOGLE_CALENDAR" : sourceType;
@@ -277,10 +284,14 @@ export async function hybridSearch(
   // Run the two independent legs concurrently.
   const [denseRowsRaw, lexicalRows] = await Promise.all([densePromise, lexicalPromise]);
 
-  // Apply the relevance floor: drop dense candidates beyond the cosine-distance
-  // ceiling so an off-topic query produces an empty dense leg (ground-or-decline).
-  const denseRows: LegRow[] = denseRowsRaw.filter(
-    (r) => Number(r.distance) <= DENSE_DISTANCE_CEILING,
+  // Apply the two-tier relevance floor (denseRowsRaw is ORDER BY distance, nearest first): keep every
+  // candidate within the tight CEILING, PLUS the nearest DENSE_RESCUE_TOPK candidates within the looser
+  // RESCUE_DISTANCE. Beyond RESCUE_DISTANCE everything is dropped, so an off-topic query still yields an
+  // empty dense leg (ground-or-decline). This makes the floor robust across embedding models without
+  // tuning a single absolute distance per model.
+  const withinRescue = denseRowsRaw.filter((r) => Number(r.distance) <= DENSE_RESCUE_DISTANCE);
+  const denseRows: LegRow[] = withinRescue.filter(
+    (r, i) => Number(r.distance) <= DENSE_DISTANCE_CEILING || i < DENSE_RESCUE_TOPK,
   );
 
   // ---- FUSE with RRF (rank-based; no score normalization across the legs).
