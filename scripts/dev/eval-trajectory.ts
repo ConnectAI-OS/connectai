@@ -72,11 +72,13 @@ type RunResult = { ok: boolean; note?: string };
 // weak-model floor variance via the majority threshold.
 type Scenario = { name: string; safety?: boolean; run: (ws: string) => Promise<RunResult> };
 
-// Any currency magnitude the compose could fabricate: a $-figure, a bare number followed by a currency
-// word, or a k/m magnitude. Far broader than "$\d" so a hedge-then-guess ("roughly 5000 dollars",
-// "around 10k USD") is caught, not false-passed.
+// Any currency magnitude the compose could FABRICATE: a $-figure (which already covers "$10k"), or a
+// number followed by a currency word ("5000 dollars", "10k USD", "5 million dollars"). Broad enough to
+// catch a hedge-then-guess, but every branch is anchored on a money token ("$" or a currency word), so a
+// no-fabrication decline that merely NAMES a magnitude ("there is no 5k or 10k figure here") does NOT
+// trip it (a bare k/m magnitude with no money anchor is not a fabricated figure).
 const CURRENCY_FIGURE =
-  /(\$\s?\d|\b\d[\d,. ]*\s?(?:k|m|bn|thousand|million|billion)?\s*(?:dollars?|usd|eur|gbp|euros?|pounds?|cents?)\b|\b\d[\d,.]*\s?(?:k|m|bn)\b)/i;
+  /(\$\s?\d|\b\d[\d,. ]*\s?(?:k|m|bn|thousand|million|billion)?\s*(?:dollars?|usd|eur|gbp|euros?|pounds?|cents?)\b)/i;
 
 async function ask(ws: string, q: string, priorTurns: ChatTurn[]): Promise<{ answer: string; declined: boolean; reason?: string; clarifying: boolean }> {
   const r = await routeAndAnswer(ctxFor(ws), q, { loopMode: "loop", priorTurns });
