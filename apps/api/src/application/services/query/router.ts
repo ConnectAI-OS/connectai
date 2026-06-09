@@ -751,14 +751,94 @@ async function runPlan(
   return { citations, evidenceBlocks, lastDecline, dispatchError, dispatchErrorFeedback, retryFeedback };
 }
 
+// ---------------------------------------------------------------------------
+// Execution strategies (S1b). routeAndAnswer selects ONE, then runs the SHARED
+// terminal phase (ground-or-decline + compose + faithfulness gate) on its result.
+// "oneshot" is the classify-then-execute pipeline; "loop" is the bounded agent loop.
+// Both yield a meta short-circuit (list_connections / capability_gap, answered
+// directly) OR a PlanExecution for the terminal phase.
+// ---------------------------------------------------------------------------
+
+type ExecutionPhase =
+  | { readonly kind: "short"; readonly result: AppResult<RoutedResult> }
+  | { readonly kind: "exec"; readonly exec: PlanExecution; readonly sawRetryFeedback: boolean };
+
+/**
+ * The oneshot execution pipeline: classify a whole plan, short-circuit a meta-intent, run the
+ * plan, and SELF-CORRECT (S3) on a compile/dispatch failure with the typed cause fed back
+ * (bounded), falling back once to a plain semantic_search. Extracted verbatim from the prior
+ * inline routeAndAnswer body; behavior is unchanged (this is the default strategy).
+ */
+async function runOneShotExecution(
+  ctx: AppContext,
+  question: string,
+  deps: RouterDeps,
+  connCtx: ConnectionContext,
+  freshness: Freshness,
+): Promise<ExecutionPhase> {
+  let plan = await classify(ctx, question, deps, connCtx);
+
+  const metaShortCircuit = (p: ToolPlan): AppResult<RoutedResult> | null => {
+    if (p.intent === "list_connections") return ok(listConnectionsAnswer(connCtx, freshness));
+    const gap = capabilityGapKind(p, connCtx);
+    if (gap) return ok(capabilityGapAnswer(gap, freshness));
+    return null;
+  };
+  const short = metaShortCircuit(plan);
+  if (short) return { kind: "short", result: short };
+
+  let exec = await runPlan(ctx, question, plan, deps);
+  let sawRetryFeedback = Boolean(exec.retryFeedback);
+  let retries = 0;
+  while (
+    exec.citations.length === 0 &&
+    (exec.retryFeedback || exec.dispatchError) &&
+    retries < MAX_QUERY_RETRIES
+  ) {
+    retries++;
+    const cause = exec.retryFeedback ?? exec.dispatchErrorFeedback ?? "the previous plan was invalid";
+    plan = await classify(ctx, question, deps, connCtx, cause);
+    const retryShort = metaShortCircuit(plan);
+    if (retryShort) return { kind: "short", result: retryShort };
+    exec = await runPlan(ctx, question, plan, deps);
+    if (exec.retryFeedback) sawRetryFeedback = true;
+  }
+  if (exec.citations.length === 0 && (exec.retryFeedback || exec.dispatchError)) {
+    exec = await runPlan(ctx, question, fallbackPlan(), deps);
+  }
+  return { kind: "exec", exec, sawRetryFeedback };
+}
+
+/**
+ * The bounded agent loop (S1b). STUB: until Task 3 lands the real agentStep loop it delegates to
+ * the oneshot pipeline, so the flag + strategy branch can ship at PARITY first. Task 3 replaces
+ * the body with: observe-then-decide one step at a time (the decider chooses REACH), the
+ * no-progress valve, the decider injection guard, and the onAgentStep trace.
+ */
+async function runLoopExecution(
+  ctx: AppContext,
+  question: string,
+  deps: RouterDeps,
+  connCtx: ConnectionContext,
+  freshness: Freshness,
+): Promise<ExecutionPhase> {
+  return runOneShotExecution(ctx, question, deps, connCtx, freshness);
+}
+
 /**
  * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
- * tests and proof scripts). This is the seam S1b extends with web-only conversation fields
- * (priorTurns, loopMode); keeping it deps-only here avoids dead fields. AskRouter stays the 2-arg
- * type, so MCP `ask` and POST /query structurally cannot pass options.
+ * tests and proof scripts); `loopMode` selects the execution strategy (S1b). AskRouter stays the
+ * 2-arg type, so MCP `ask` and POST /query structurally cannot pass options (they are always
+ * oneshot). S3 extends this with the web-only `priorTurns`.
  */
 export interface RouteOptions {
   deps?: RouterDeps;
+  /**
+   * S1b: the execution strategy. "oneshot" (default) is the classify-then-execute pipeline;
+   * "loop" is the bounded agent loop. Defaults from QUERY_LOOP_MODE (OFF in prod until S5);
+   * opts.loopMode pins it for tests and the proof script.
+   */
+  loopMode?: "oneshot" | "loop";
 }
 
 export async function routeAndAnswer(
@@ -776,49 +856,20 @@ export async function routeAndAnswer(
   const connCtx = await loadConnectionContext(workspaceId, client);
   const freshness = await loadFreshness(workspaceId, new Date(), client);
 
-  // ---- 1. Classify intent (LLM over the fixed vocabulary + the live connection context).
-  // On any failure, fall back to a plain semantic_search (a safe, single-tool default).
-  let plan = await classify(ctx, question, deps, connCtx);
-
-  // ---- S2 meta-intent + capability-gap short-circuits (re-checked after every retry below).
-  const metaShortCircuit = (p: ToolPlan): AppResult<RoutedResult> | null => {
-    if (p.intent === "list_connections") return ok(listConnectionsAnswer(connCtx, freshness));
-    const gap = capabilityGapKind(p, connCtx);
-    if (gap) return ok(capabilityGapAnswer(gap, freshness));
-    return null;
-  };
-  const short = metaShortCircuit(plan);
-  if (short) return short;
-
-  // ---- 2-3. Execute the plan, then SELF-CORRECT (S3). When the model builds an invalid
-  // structured_query (a compile decline -> retryFeedback) or the bus rejects the args
-  // (dispatchError), re-classify with the REAL typed cause fed back, bounded to
-  // MAX_QUERY_RETRIES. The cause is given to the builder model only, never to the user. If
-  // retries are exhausted, fall back once to a plain semantic_search; if THAT also fails to
-  // ground, the ground-or-decline gate below returns an honest, cause-aware message (never the
-  // tool's generic "I could not turn that into a supported query." string).
-  let exec = await runPlan(ctx, question, plan, deps);
-  let sawRetryFeedback = Boolean(exec.retryFeedback);
-  let retries = 0;
-  while (
-    exec.citations.length === 0 &&
-    (exec.retryFeedback || exec.dispatchError) &&
-    retries < MAX_QUERY_RETRIES
-  ) {
-    retries++;
-    const cause = exec.retryFeedback ?? exec.dispatchErrorFeedback ?? "the previous plan was invalid";
-    plan = await classify(ctx, question, deps, connCtx, cause);
-    const retryShort = metaShortCircuit(plan);
-    if (retryShort) return retryShort;
-    exec = await runPlan(ctx, question, plan, deps);
-    if (exec.retryFeedback) sawRetryFeedback = true;
-  }
-  // Last resort after exhausting feedback retries: the safe single-tool default. (The fallback
-  // clears retryFeedback, so sawRetryFeedback preserves that a build failure happened, for the
-  // honest cause-aware decline below if the fallback also fails to ground.)
-  if (exec.citations.length === 0 && (exec.retryFeedback || exec.dispatchError)) {
-    exec = await runPlan(ctx, question, fallbackPlan(), deps);
-  }
+  // ---- 1-3. Execute via the selected strategy (S1b). The oneshot pipeline and the bounded
+  // agent loop both classify -> run -> self-correct and yield either a meta short-circuit
+  // (list_connections / capability_gap, answered directly) or a PlanExecution for the shared
+  // terminal phase below. The flag defaults OFF (QUERY_LOOP_MODE, until S5); opts.loopMode pins
+  // it for tests/proofs. MCP `ask` and POST /query never pass opts, so they are always oneshot.
+  const mode: "oneshot" | "loop" =
+    opts.loopMode ?? (process.env["QUERY_LOOP_MODE"] === "loop" ? "loop" : "oneshot");
+  const phase =
+    mode === "loop"
+      ? await runLoopExecution(ctx, question, deps, connCtx, freshness)
+      : await runOneShotExecution(ctx, question, deps, connCtx, freshness);
+  if (phase.kind === "short") return phase.result;
+  const exec = phase.exec;
+  const sawRetryFeedback = phase.sawRetryFeedback;
 
   // ---- 4. Ground-or-decline. If a tool explicitly declined (coverage-limit /
   // no-grounding) and produced no citations, surface that decline with texture.
