@@ -36,4 +36,12 @@ describe("QueryAnswer decline-reason contract", () => {
   it("rejects an unknown decline reason (the enum stays closed)", () => {
     expect(QueryDataSchema.safeParse(declineAnswer("totally-made-up")).success).toBe(false);
   });
+
+  it("the contract enum is EXACTLY the router's reason set (bidirectional lockstep)", () => {
+    // The accept/reject cases prove DECLINE_REASONS is a subset of the enum; this asserts
+    // the reverse too, so an enum value the router can never emit (over-permissive drift)
+    // is also caught. Now the two are mechanically identical sets, matching the comments.
+    const enumOptions = QueryDataSchema.shape.reason.unwrap().options;
+    expect([...enumOptions].sort()).toEqual([...DECLINE_REASONS].sort());
+  });
 });
