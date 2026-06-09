@@ -168,6 +168,21 @@ describe("chats controller", () => {
     });
   });
 
+  it("first append on an empty chat threads NO prior turns (no crash on zero messages)", async () => {
+    // A brand-new chat: existence loads a chat with an empty messages array; priorTurns must be [].
+    const emptyChat = chatRow({ messages: [] });
+    const findFirst = vi.fn().mockResolvedValueOnce(emptyChat).mockResolvedValueOnce(chatRow());
+    const update = vi.fn(async () => ({}));
+    const count = vi.fn(async () => 0);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.append(req({ question: "First question?" }, { id: "chat_1" }));
+
+    expect(result.ok).toBe(true);
+    expect(routeAndAnswer).toHaveBeenCalledWith(expect.anything(), "First question?", { priorTurns: [] });
+  });
+
   it("retries append persistence when a concurrent request wins the same turn ordinal", async () => {
     const findFirst = vi.fn().mockResolvedValueOnce(chatRow()).mockResolvedValueOnce(chatRow());
     const update = vi
