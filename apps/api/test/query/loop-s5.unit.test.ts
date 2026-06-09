@@ -202,13 +202,14 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
   });
 
   it("the fallback does NOT fire on a resume turn whose question has NO referential cue (precision guard)", async () => {
-    // Pins the hasReferentialCue leg: a fresh, self-contained question ("what is the weather today") that
-    // merely happens to follow earlier chat must NOT pull the prior turn's mismatched evidence. With no
-    // pronoun / listing-continuation cue, the fallback is suppressed and the turn keeps its deterministic
-    // no-grounding decline (a mutation dropping the cue gate would fire a second dispatch and fail this).
+    // Pins the hasReferentialCue leg with an incidental-"it" fresh question ("how much does it cost to
+    // ship"): a self-contained question that merely follows earlier chat must NOT pull the prior turn's
+    // mismatched evidence. "it" is deliberately NOT a cue (it peppers fresh questions), so the fallback is
+    // suppressed and the turn keeps its deterministic no-grounding decline (a mutation dropping the cue gate
+    // OR re-adding bare "it" to the cue set would fire a second dispatch over the prior invoices and fail this).
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     let m = 0;
-    const result = await routeAndAnswer(CTX, "what is the weather today", {
+    const result = await routeAndAnswer(CTX, "how much does it cost to ship", {
       deps: {
         dispatchLLM: async (input) => {
           if (input.system.includes("LOOP MODE")) {
@@ -352,28 +353,41 @@ describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switc
 describe("hasReferentialCue: the terminal-fallback precision guard", () => {
   // The guard the terminal resume-fallback uses to tell a referential FOLLOW-UP (fire) from a fresh,
   // self-contained question that merely follows earlier chat (skip, keep the deterministic decline).
-  it("fires for anaphoric pronouns and listing-continuations (genuine follow-ups)", () => {
+  it("fires for anaphoric pronouns and listing-continuations (genuine follow-ups), one per cue family", () => {
     for (const q of [
-      "What are their titles and times?",
-      "What are they worth in dollars?",
-      "list them",
-      "which ones are overdue?",
-      "what about last week?",
-      "show me those",
-      "are the ones from Acme included?",
+      "What are their titles and times?", // possessive pronoun
+      "What are they worth in dollars?", // subject pronoun
+      "are theirs included too?", // theirs
+      "summarize them for me", // them
+      "who are these again?", // demonstrative these
+      "show me those", // demonstrative those
+      "are the ones from Acme included?", // the ones
+      "what is the rest of the list?", // the rest
+      "is the latter still open?", // the latter
+      "list them by date", // list-them continuation
+      "which ones are overdue?", // which ones
+      "what about last week?", // deictic time (week)
+      "summarize last month", // deictic time (month)
+      "recap last quarter", // deictic time (quarter)
     ]) {
       expect(hasReferentialCue(q), q).toBe(true);
     }
   });
 
-  it("does NOT fire for fresh, self-contained questions (no back-reference)", () => {
+  it("does NOT fire for fresh, self-contained questions (the deliberate under-fire bias)", () => {
     for (const q of [
       "what is the weather today",
       "how many invoices are overdue",
       "what meetings do I have over the next two weeks",
-      "what is the revenue this year", // weak deictic "this" is deliberately excluded
-      "list my contacts",
+      "what is the revenue this year", // weak deictic "this" deliberately excluded
+      "list my contacts", // "list" without them/these/those
       "who emails me most",
+      // The highest-frequency weak tokens are deliberately EXCLUDED so they do not over-fire on fresh turns:
+      "is it raining", // bare "it"
+      "how much does it cost to ship", // bare "it"
+      "what time is it", // bare "it"
+      "what is its capital", // bare "its"
+      "what about pricing", // bare "what about" (a fresh topic pivot, not an anaphor)
     ]) {
       expect(hasReferentialCue(q), q).toBe(false);
     }

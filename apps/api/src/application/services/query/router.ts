@@ -1232,16 +1232,22 @@ function buildDeciderUser(question: string, todayIso: string, evidence: string, 
 export const __DECIDER_ADDENDUM_FOR_TESTS = DECIDER_ADDENDUM;
 
 // S5b: does the question carry a REFERENTIAL / anaphoric cue, i.e. does it point BACK at a prior turn
-// (a pronoun like "their"/"they"/"those", or a listing-continuation like "list them"/"which ones"/"what
-// about", or a deictic time like "last week")? The terminal resume-fallback (runLoopExecution) retrieves
-// the PRIOR turn's items, which is correct for a referential follow-up but wrong for a fresh self-contained
-// question that merely follows earlier chat. Gating the fallback on this cue preserves the deterministic
-// no-grounding decline for non-referential turns. CONSERVATIVE by design: it omits the weak deictics
-// ("this"/"that"/"there") that also occur in fresh questions ("revenue THIS year"), so a missed cue just
-// defers to the decider's own retrieval (never a wrong answer), while a present cue is a strong follow-up
-// signal. Word-boundary, case-insensitive; no raw content is logged (it only tests the question string).
+// (a plural/possessive pronoun like "their"/"they"/"those", a demonstrative like "these", a listing-
+// continuation like "list them"/"which ones", or a deictic time like "last week")? The terminal resume-
+// fallback (runLoopExecution) retrieves the PRIOR turn's items, which is correct for a referential follow-up
+// but wrong for a fresh self-contained question that merely follows earlier chat. Gating the fallback on
+// this cue preserves the deterministic no-grounding decline for non-referential turns.
+// CONSERVATIVE by design, with a deliberate ASYMMETRY: an over-fire (a fresh question falsely matched)
+// reintroduces the mismatched-evidence risk the gate exists to remove, while an under-fire (a genuine
+// follow-up missed) only defers to the decider's own retrieval (never a wrong answer). So the cue set
+// favours under-firing: it OMITS the highest-frequency weak tokens that also pepper fresh questions, namely
+// the singular pronoun "it"/"its" ("is IT raining", "how much does IT cost", "what time is IT") and the
+// weak deictics "this"/"that"/"there" ("revenue THIS year"). It also omits a bare "what about", which is as
+// often a fresh topic pivot ("what about pricing") as an anaphor: the genuine anaphoric "what about X" forms
+// match anyway via X being a pronoun or deictic ("what about THEIR times" -> their; "what about LAST WEEK"
+// -> last week). Word-boundary, case-insensitive; no raw content is logged (it only tests the question).
 const REFERENTIAL_CUE =
-  /\b(they|them|their|theirs|those|these|it|its|the (ones?|rest|same|latter|former|above))\b|\b(list|show) (them|these|those)\b|\bwhich ones?\b|\bwhat about\b|\blast (week|month|quarter|year)\b/i;
+  /\b(they|them|their|theirs|those|these|the (ones?|rest|same|latter|former|above))\b|\b(list|show) (them|these|those)\b|\bwhich ones?\b|\blast (week|month|quarter|year)\b/i;
 function hasReferentialCue(question: string): boolean {
   return REFERENTIAL_CUE.test(question);
 }
