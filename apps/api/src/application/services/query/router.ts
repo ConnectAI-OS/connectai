@@ -835,29 +835,75 @@ const UNQUERYABLE_ATTRIBUTES: Record<string, string> = {
   assignee: "assignees or owners",
 };
 
-/** Scan a structured_query's field references for a recognized-but-unqueryable attribute; null if none. */
+// The match is EXACT-token by design (lowercased, separators stripped), not substring or synonym: a
+// novel token the model invents (totalAmount, unitPrice) is NOT caught here, but it is not a fabrication
+// risk because the compiler's COLUMNS allowlist (compile-structured-query.ts) is the BINDING backstop:
+// any field not in COLUMNS compile-fails before a number is ever produced. This scan is the HONEST
+// per-attribute texture on top of that backstop. The drift test pins every key here as absent from
+// COLUMNS, so making an attribute queryable (adding its column) without deleting its key fails CI.
+export const UNQUERYABLE_ATTRIBUTE_KEYS = Object.keys(UNQUERYABLE_ATTRIBUTES);
+
+/**
+ * Scan a structured_query's field references for a recognized-but-unqueryable attribute; null if none.
+ * MUST visit every field-bearing member of SqSpec (compile-structured-query.ts): filters, aggregate,
+ * groupBy, orderBy, timeRange, timeBucket, join.filters. A missed member lets an unqueryable attribute
+ * routed through it slip the honest decline (it still hits the COLUMNS backstop, so no fabrication, but
+ * the owner gets a generic decline instead of the honest texture). Kept defensive: args is UNVALIDATED
+ * model output, so a malformed shape yields no field rather than throwing (which would 500 the query).
+ */
 function unqueryableAttribute(tool: string, args: Record<string, unknown>): string | null {
   if (tool !== "structured_query") return null;
   const norm = (v: unknown): string | null =>
     typeof v === "string" ? v.toLowerCase().replace(/[_\s-]/g, "") : null;
-  const fields: string[] = [];
-  const add = (v: unknown): void => {
-    const n = norm(v);
-    if (n) fields.push(n);
+  const obj = (v: unknown): Record<string, unknown> | undefined =>
+    v && typeof v === "object" ? (v as Record<string, unknown>) : undefined;
+  const fields: unknown[] = [];
+  const eachField = (v: unknown, key: string): void => {
+    if (Array.isArray(v)) for (const e of v) fields.push(obj(e)?.[key]);
   };
-  if (Array.isArray(args["filters"])) for (const f of args["filters"]) add((f as Record<string, unknown> | null)?.["field"]);
-  add((args["aggregate"] as Record<string, unknown> | undefined)?.["field"]);
-  if (Array.isArray(args["groupBy"])) for (const g of args["groupBy"]) add(g);
-  if (Array.isArray(args["orderBy"])) for (const o of args["orderBy"]) add((o as Record<string, unknown> | null)?.["key"]);
-  add((args["timeRange"] as Record<string, unknown> | undefined)?.["field"]);
-  for (const f of fields) {
-    const label = UNQUERYABLE_ATTRIBUTES[f];
-    if (label) return label;
+  eachField(args["filters"], "field");
+  fields.push(obj(args["aggregate"])?.["field"]);
+  if (Array.isArray(args["groupBy"])) for (const g of args["groupBy"]) fields.push(g);
+  eachField(args["orderBy"], "key");
+  fields.push(obj(args["timeRange"])?.["field"]);
+  fields.push(obj(args["timeBucket"])?.["field"]);
+  eachField(obj(args["join"])?.["filters"], "field");
+  for (const v of fields) {
+    const n = norm(v);
+    if (n && UNQUERYABLE_ATTRIBUTES[n]) return UNQUERYABLE_ATTRIBUTES[n];
   }
   return null;
 }
 
 export const __unqueryableAttribute_FOR_TESTS = unqueryableAttribute;
+
+/**
+ * The per-ATTRIBUTE capability gap, SHARED by oneshot and the loop so it declines IDENTICALLY on both
+ * strategies (the loop is flag-gated OFF in prod until S5, so without this the guard would protect
+ * nothing on the shipping oneshot path). If any step is a structured_query targeting a recognized-but-
+ * unqueryable attribute, return the honest capability-gap decline. This ALWAYS dominates a partial
+ * compose: the prior grounding for such a step is typically the RAW TEXT carrying the unqueryable value
+ * (invoice bodies with amounts, events with times), and composing over it would let the model fabricate
+ * a total/ranking the faithfulness gate (a GROUNDING gate, not an arithmetic one) cannot catch. So the
+ * caller returns this WITHOUT groundedShort, and checks it BEFORE the kind gap so it wins even when the
+ * same step also names an unavailable kind (where the kind gap's groundedShort would otherwise compose
+ * over prior raw bodies and re-open the fabrication window).
+ */
+function attributeGapDecline(plan: ToolPlan, freshness: Freshness): AppResult<RoutedResult> | null {
+  for (const step of plan.steps) {
+    const attr = unqueryableAttribute(step.tool, step.args);
+    if (attr) {
+      return ok(
+        decline(
+          "capability-gap",
+          `I can't query ${attr} yet, only the text of those records. That is not available as a structured field to count, sum, or rank on.`,
+          freshness,
+        ),
+      );
+    }
+  }
+  return null;
+}
 
 /**
  * The meta short-circuit: a list_connections plan is answered from the connection context, and a
@@ -938,6 +984,11 @@ async function runOneShotExecution(
 ): Promise<ExecutionPhase> {
   let plan = await classify(ctx, question, deps, connCtx);
 
+  // The per-attribute gap is checked BEFORE the kind gap (it dominates) and BEFORE dispatch, so an
+  // unqueryable-attribute query declines honestly here instead of compile-failing, retrying, and
+  // falling back to a semantic_search whose raw bodies the compose could sum into a fabricated total.
+  const attrShort = attributeGapDecline(plan, freshness);
+  if (attrShort) return { kind: "short", result: attrShort };
   const short = metaShortCircuit(plan, connCtx, freshness);
   if (short) return { kind: "short", result: short };
 
@@ -952,6 +1003,8 @@ async function runOneShotExecution(
     retries++;
     const cause = exec.retryFeedback ?? exec.dispatchErrorFeedback ?? "the previous plan was invalid";
     plan = await classify(ctx, question, deps, connCtx, cause);
+    const retryAttr = attributeGapDecline(plan, freshness);
+    if (retryAttr) return { kind: "short", result: retryAttr };
     const retryShort = metaShortCircuit(plan, connCtx, freshness);
     if (retryShort) return { kind: "short", result: retryShort };
     exec = await runPlan(ctx, question, plan, deps);
@@ -1112,40 +1165,27 @@ async function runLoopExecution(
       break;
     }
 
-    // call_tool: apply the SAME deterministic capability-gap scan oneshot runs (over this one-step
-    // plan), so a structured_query filtered on an unavailable kind declines with the capability-gap
-    // texture (parity) instead of dispatching and degrading to a generic no-grounding.
+    // call_tool: apply the SAME deterministic capability-gap scans oneshot runs (over this one-step
+    // plan), so the loop and oneshot decline identically. The per-ATTRIBUTE gap (S2) is checked FIRST
+    // because it ALWAYS dominates: it never composes over prior grounding (see attributeGapDecline), so
+    // it must win even when the same structured_query also names an unavailable kind, where the kind
+    // gap's groundedShort would otherwise compose prior raw bodies into a fabricated total.
     const stepPlan: ToolPlan = { intent: "trivial", steps: [{ tool: decision.tool, args: decision.args }] };
+    const attrShort = attributeGapDecline(stepPlan, freshness);
+    if (attrShort) {
+      trace(step, "meta");
+      return { kind: "short", result: attrShort };
+    }
+
+    // The KIND gap: a structured_query filtered on an unavailable kind declines with the capability-gap
+    // texture instead of dispatching and degrading to a generic no-grounding. groundedShort here does
+    // NOT discard evidence earlier steps already grounded (unlike the per-attribute gap above).
     const gapShort = metaShortCircuit(stepPlan, connCtx, freshness);
     if (gapShort) {
       trace(step, "meta");
-      const out = groundedShort(gapShort, acc); // do not discard evidence earlier steps already grounded
+      const out = groundedShort(gapShort, acc);
       if (out) return out;
       break;
-    }
-
-    // S2: per-ATTRIBUTE capability gap. If the decider's structured_query targets a recognized but
-    // not-yet-queryable attribute (amount, duration, due date, assignee), decline HONESTLY with the
-    // attribute texture instead of dispatching to a generic no-grounding or a compile retry.
-    const attr = unqueryableAttribute(decision.tool, decision.args);
-    if (attr) {
-      trace(step, "meta");
-      // ALWAYS decline here, NOT groundedShort: unlike a KIND gap (where prior grounding can simply be
-      // summarized), the per-ATTRIBUTE gap's prior grounding is typically the RAW TEXT carrying the
-      // unqueryable value (invoice bodies with amounts, events with times). Composing over it would let
-      // the model fabricate a total/ranking by arithmetic the faithfulness gate cannot catch (the
-      // numbers ARE in cited evidence). The honest "I can't query <attr>" decline dominates a partial
-      // compound answer; the owner can re-ask the answerable part.
-      return {
-        kind: "short",
-        result: ok(
-          decline(
-            "capability-gap",
-            `I can't query ${attr} yet, only the text of those records. That is not available as a structured field to count, sum, or rank on.`,
-            freshness,
-          ),
-        ),
-      };
     }
 
     const r = await dispatchOneStep(ctx, question, { tool: decision.tool, args: decision.args }, deps, resolvedEntityId);

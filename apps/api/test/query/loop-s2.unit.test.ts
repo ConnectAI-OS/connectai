@@ -28,10 +28,11 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer, __unqueryableAttribute_FOR_TESTS: unqueryableAttribute } = await import(
+const { routeAndAnswer, __unqueryableAttribute_FOR_TESTS: unqueryableAttribute, UNQUERYABLE_ATTRIBUTE_KEYS } = await import(
   "../../src/application/services/query/router.js"
 );
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 
 const CTX = {
   requestId: "req_s2",
@@ -75,6 +76,30 @@ describe("unqueryableAttribute descriptor", () => {
     expect(unqueryableAttribute("structured_query", { filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }] })).toBeNull();
     // A non-structured tool never gaps on an attribute (the word amount in a search query is fine).
     expect(unqueryableAttribute("semantic_search", { query: "amount of money owed" })).toBeNull();
+  });
+
+  it("exercises EVERY descriptor key (a deleted/mistyped key or label would not be caught otherwise)", () => {
+    // One field-token per remaining map key, each through a different arg shape, asserting its label.
+    expect(unqueryableAttribute("structured_query", { aggregate: { fn: "sum", field: "revenue" } })).toContain("revenue");
+    expect(unqueryableAttribute("structured_query", { aggregate: { fn: "sum", field: "balance" } })).toContain("balances");
+    expect(unqueryableAttribute("structured_query", { aggregate: { fn: "avg", field: "price" } })).toContain("prices");
+    // 'end_time' exercises the separator-strip normalization onto the 'endtime' key.
+    expect(unqueryableAttribute("structured_query", { orderBy: [{ key: "end_time", dir: "desc" }] })).toContain("end times");
+    expect(unqueryableAttribute("structured_query", { filters: [{ field: "deadline", op: "lt", value: "x" }] })).toContain("due dates");
+  });
+
+  it("scans timeBucket.field and join.filters[].field (the field-bearing members the compiler also honors)", () => {
+    expect(unqueryableAttribute("structured_query", { timeBucket: { field: "duration", unit: "week" } })).toContain("durations");
+    expect(
+      unqueryableAttribute("structured_query", { join: { on: "participant_episode", filters: [{ field: "amount", op: "gt", value: 100 }] } }),
+    ).toContain("amounts");
+    // A queryable timeBucket field (a real date column) still gaps on nothing.
+    expect(unqueryableAttribute("structured_query", { timeBucket: { field: "occurredAt", unit: "month" } })).toBeNull();
+  });
+
+  it("does not throw on malformed (non-array / non-object) model output", () => {
+    // args is UNVALIDATED model output: a garbage shape must yield null, never a throw (which would 500).
+    expect(unqueryableAttribute("structured_query", { filters: "not-an-array", aggregate: 7, groupBy: { x: 1 }, join: "nope" })).toBeNull();
   });
 });
 
@@ -234,5 +259,95 @@ describe("S2 agent loop controls", () => {
     expect(composeEvidence).toContain("a topic");
     expect(composeEvidence).toContain("count: 9");
     expect(result.data.declined).toBe(false);
+  });
+
+  it("per-attribute gap fires on ONESHOT too (the production-default strategy), never fabricating a total", async () => {
+    // The whole point of the per-attribute guard is the confident-wrong-number safety; the loop is
+    // flag-gated OFF in prod until S5, so it MUST also fire on the oneshot path that actually ships.
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    const amountPlan = { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } }] };
+    const result = await routeAndAnswer(CTX, "what is the total of my invoices", {
+      deps: {
+        dispatchLLM: async (input) => {
+          // The classifier is identified by "query ROUTER"; compose would otherwise fabricate a figure.
+          if (input.system.includes("query ROUTER")) {
+            return { ok: true, data: { finalText: JSON.stringify(amountPlan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "The total is $4,200 [sq_agg]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      // No loopMode -> oneshot (the production default).
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("amounts");
+    expect(result.data.answer).not.toContain("4,200");
+    expect(dispatchQueryTool).not.toHaveBeenCalled(); // declined before any dispatch / compile round-trip
+  });
+});
+
+describe("UNQUERYABLE_ATTRIBUTES drift guard", () => {
+  it("every unqueryable key is absent from the compiler COLUMNS allowlist (so making one queryable fails CI)", () => {
+    // The map is a hand-curated SECOND list of fields the compiler CANNOT target. If the substrate epic
+    // makes an attribute queryable by adding its column to COLUMNS without deleting the key here, the
+    // router would wrongly keep declining a now-queryable field. This pins the invariant: keys disjoint
+    // from every COLUMNS[source] (compared under the same normalization unqueryableAttribute uses).
+    const norm = (v: string): string => v.toLowerCase().replace(/[_\s-]/g, "");
+    const queryable = new Set<string>();
+    for (const cols of Object.values(COLUMNS)) for (const c of cols) queryable.add(norm(c));
+    for (const key of UNQUERYABLE_ATTRIBUTE_KEYS) {
+      expect(queryable.has(key), `'${key}' is now in COLUMNS but still listed as unqueryable`).toBe(false);
+    }
+  });
+});
+
+describe("distill boundary", () => {
+  // distill truncates a citation statement at DISTILL_CHARS (240) and caps the decider view at
+  // DISTILL_MAX_LINES (12). Drive a single-hop loop and capture the step-1 decider evidence to assert
+  // the threshold behavior exactly (the existing tests only use 500 chars / 20 citations, well past it).
+  async function deciderViewFor(citations: Array<{ id: string; statement: string }>): Promise<string> {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations, declined: false } });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    let step1 = "";
+    let m = 0;
+    await routeAndAnswer(CTX, "q", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            if (m === 2) step1 = input.messages.map((mm) => mm.content).join("\n");
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? searchPlan : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "ok [c0]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+    return step1;
+  }
+
+  it("a statement AT the 240-char limit is NOT truncated; ONE over IS", async () => {
+    const at = await deciderViewFor([{ id: "c0", statement: "A".repeat(240) }]);
+    expect(at).toContain("A".repeat(240));
+    expect(at).not.toContain("..."); // exactly at the boundary, no ellipsis
+
+    const over = await deciderViewFor([{ id: "c0", statement: "B".repeat(241) }]);
+    expect(over).toContain("..."); // one past the boundary, truncated
+    expect(over).not.toContain("B".repeat(241));
+  });
+
+  it("exactly 12 citations show NO remainder footer; 13 show a '+1 more' footer", async () => {
+    const twelve = await deciderViewFor(Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, statement: `i${i}` })));
+    expect((twelve.match(/BEGIN EVIDENCE/g) ?? []).length).toBe(12);
+    expect(twelve).not.toContain("more results not shown");
+
+    const thirteen = await deciderViewFor(Array.from({ length: 13 }, (_, i) => ({ id: `c${i}`, statement: `i${i}` })));
+    expect((thirteen.match(/BEGIN EVIDENCE/g) ?? []).length).toBe(12);
+    expect(thirteen).toContain("+1 more results not shown");
   });
 });
