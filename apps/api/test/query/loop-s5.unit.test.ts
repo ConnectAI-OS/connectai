@@ -11,7 +11,7 @@
 // this epic). HERMETIC (the tests inject a denying dispatchLLM to drive the degradation paths). No em
 // dashes (CLAUDE.md).
 const MAX_STEPS = 6; // mirrors router.ts; the hard per-turn iteration bound.
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
   brain: [] as Array<{ status: string; connectorType: { key: string } }>,
@@ -53,6 +53,10 @@ beforeEach(() => {
   dispatchQueryTool.mockReset();
 });
 
+afterEach(() => {
+  delete process.env["QUERY_LOOP_MODE"];
+});
+
 describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
   it("a PATHOLOGICAL question (the decider never answers) is bounded: <= MAX_STEPS deciders + 1 compose", async () => {
     // The decider ALWAYS asks for another tool (never {intent:answer}); each dispatch returns NET-NEW
@@ -82,6 +86,61 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     // And the tool was dispatched at most MAX_STEPS times, never unbounded.
     expect(dispatchQueryTool.mock.calls.length).toBeLessThanOrEqual(MAX_STEPS);
     expect(dispatchQueryTool.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("resume retrieval fallback: a resume semantic_search that grounds nothing retries with the prior question", async () => {
+    // The decider builds a pronoun query ("their titles") that grounds NOTHING; the loop must retry ONCE
+    // with the most recent prior turn's QUESTION ("how many meetings...") as a clean semantic_search,
+    // which DOES ground. dispatchQueryTool(ctx, tool, args) -> key the result on args.query.
+    dispatchQueryTool.mockImplementation(async (...a: unknown[]) => {
+      const args = a[2] as { query?: string };
+      const q = args?.query ?? "";
+      if (q.includes("how many meetings")) return { ok: true, data: { citations: [{ id: "c1", statement: "Product Review: Q3 roadmap" }], declined: false } };
+      return { ok: true, data: { citations: [], declined: false } }; // the pronoun query grounds nothing
+    });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what are their titles?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            const decision = m === 1 ? { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "their titles" } }] } : { intent: "answer" };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "Product Review: Q3 roadmap [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+      priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The fallback fired: dispatchQueryTool was called TWICE (the pronoun query, then the prior-question retry).
+    expect(dispatchQueryTool.mock.calls.length).toBe(2);
+    expect((dispatchQueryTool.mock.calls[1]![2] as { query?: string }).query).toContain("how many meetings");
+    // And the fallback grounded, so the turn is NOT a no-grounding decline.
+    expect(result.data.declined).toBe(false);
+  });
+
+  it("the fallback does NOT fire on a NON-resume turn (no prior turns) or a grounded semantic_search", async () => {
+    // Non-resume (priorTurns empty): even if semantic_search grounds nothing, no fallback retry.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    let m = 0;
+    await routeAndAnswer(CTX, "anything", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] } : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+      priorTurns: [], // NON-resume
+    });
+    expect(dispatchQueryTool.mock.calls.length).toBe(1); // no fallback retry
   });
 
   it("a budget-denied DECIDER dispatch stops the loop gracefully (no tool dispatched, a clean decline)", async () => {
@@ -124,5 +183,51 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(dispatchQueryTool.mock.calls.length).toBeLessThanOrEqual(1);
     expect(result.data.declined).toBe(true);
     expect(JSON.stringify(result.data)).not.toContain("BUDGET_EXCEEDED");
+  });
+});
+
+describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switch)", () => {
+  // The S5 flip inverted the code default: with neither an explicit opts.loopMode nor the
+  // QUERY_LOOP_MODE env override, routeAndAnswer now runs the LOOP. QUERY_LOOP_MODE=oneshot is the
+  // kill-switch back to the single-plan path. These two tests pin both directions by inspecting which
+  // decider SYSTEM prompt the dispatch sees ("LOOP MODE" = loop, "query ROUTER" = oneshot).
+  function captureSystems(): { systems: string[]; deps: RouterDeps } {
+    const systems: string[] = [];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "c1", statement: "grounded" }], declined: false } });
+    return {
+      systems,
+      deps: {
+        dispatchLLM: async (input) => {
+          systems.push(input.system);
+          if (input.system.includes("LOOP MODE")) {
+            return { ok: true, data: { finalText: JSON.stringify({ intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          if (input.system.includes("query ROUTER")) {
+            return { ok: true, data: { finalText: JSON.stringify({ intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "composed [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+    };
+  }
+
+  it("env UNSET + no loopMode opt routes through the LOOP (the new default)", async () => {
+    delete process.env["QUERY_LOOP_MODE"];
+    const cap = captureSystems();
+    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt
+    expect(result.ok).toBe(true);
+    // The decider ran the LOOP MODE system (the new default). The oneshot path never emits LOOP MODE,
+    // so its presence is the proof the loop ran; the kill-switch test below pins the inverse.
+    expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(true);
+  });
+
+  it("QUERY_LOOP_MODE=oneshot is the kill-switch back to the single-plan path", async () => {
+    process.env["QUERY_LOOP_MODE"] = "oneshot";
+    const cap = captureSystems();
+    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt -> env decides
+    expect(result.ok).toBe(true);
+    // The env override forced the oneshot query-ROUTER path; the loop decider never ran.
+    expect(cap.systems.some((s) => s.includes("query ROUTER"))).toBe(true);
+    expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(false);
   });
 });

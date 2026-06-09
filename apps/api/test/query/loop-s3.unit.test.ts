@@ -209,7 +209,7 @@ describe("S3 multi-turn threading", () => {
   it("ONESHOT ignores prior turns: no history in compose, system byte-identical (parity)", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
     const cap = capturingDeps({});
-    await routeAndAnswer(CTX, "what about last week", { deps: cap.deps, priorTurns: PRIOR }); // no loopMode -> oneshot
+    await routeAndAnswer(CTX, "what about last week", { deps: cap.deps, loopMode: "oneshot", priorTurns: PRIOR }); // pin oneshot (S5 flip made loop the default)
 
     const c = cap.compose();
     expect(c).not.toBeNull();

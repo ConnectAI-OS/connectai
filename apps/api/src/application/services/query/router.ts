@@ -1505,13 +1505,17 @@ export async function routeAndAnswer(
   const connCtx = await loadConnectionContext(workspaceId, client);
   const freshness = await loadFreshness(workspaceId, new Date(), client);
 
-  // ---- 1-3. Execute via the selected strategy (S1b). The oneshot pipeline and the bounded
-  // agent loop both classify -> run -> self-correct and yield either a meta short-circuit
-  // (list_connections / capability_gap, answered directly) or a PlanExecution for the shared
-  // terminal phase below. The flag defaults OFF (QUERY_LOOP_MODE, until S5); opts.loopMode pins
-  // it for tests/proofs. MCP `ask` and POST /query never pass opts, so they are always oneshot.
+  // ---- 1-3. Execute via the selected strategy. The oneshot pipeline and the bounded agent loop both
+  // classify -> run -> self-correct and yield either a meta short-circuit (list_connections /
+  // capability_gap, answered directly) or a PlanExecution for the shared terminal phase below.
+  // S5 FLIP: the loop is now the proven DEFAULT (the golden-trajectory eval passes 4/4 on both the Ollama
+  // floor and the prod Anthropic model). `QUERY_LOOP_MODE=oneshot` is the kill-switch back to the
+  // classify-then-execute pipeline; `opts.loopMode` pins the strategy for tests/proofs (the hermetic
+  // eval-harness pins oneshot to keep its seeded-dispatch determinism). MCP `ask` and POST /query pass no
+  // opts, so they now run the loop (the 1-hop question is the loop's fast path: the decider answers after
+  // one tool call). priorTurns stays web-only by construction (the 2-arg AskRouter cannot pass it).
   const mode: "oneshot" | "loop" =
-    opts.loopMode ?? (process.env["QUERY_LOOP_MODE"] === "loop" ? "loop" : "oneshot");
+    opts.loopMode ?? (process.env["QUERY_LOOP_MODE"] === "oneshot" ? "oneshot" : "loop");
   // S3: prior turns take effect ONLY in loop mode (the decider resolves referents; the classify-only
   // oneshot path cannot, so threading them there would compose over evidence gathered without referent
   // resolution). Empty in oneshot keeps the prod-default path byte-identical (parity).

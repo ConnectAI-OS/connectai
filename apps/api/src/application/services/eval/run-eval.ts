@@ -180,8 +180,11 @@ export async function runEval(args: {
         if (executed === null) executed = { tool: d.tool, args: d.args };
       },
     };
+    // PIN ONESHOT: the hermetic gate asserts the SEEDED single-step routing determinism, so it must use
+    // the classify-then-execute pipeline regardless of the S5 loop-default flip. (The live LOOP routing
+    // is measured separately by the golden-trajectory eval over a real model.)
     const result = await args.runWithWorkspace(workspaceId, () =>
-      routeAndAnswer(ctx, row.phrasing, { deps }),
+      routeAndAnswer(ctx, row.phrasing, { deps, loopMode: "oneshot" }),
     );
 
     // The routed tool/args come from the captured EXECUTED dispatch (the real
