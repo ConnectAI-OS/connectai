@@ -27,6 +27,7 @@ export type OAuthProvider =
   | "stripe"
   | "attio"
   | "hubspot"
+  | "github"
   | "microsoft-365";
 export type GoogleOAuthProvider = Extract<OAuthProvider, "gmail" | "google-calendar">;
 
@@ -341,6 +342,20 @@ export const OAUTH_CONFIG: Record<OAuthProvider, OAuthProviderConfig> = {
     authorizationUrlEnv: "HUBSPOT_OAUTH_AUTHORIZATION_URL",
     tokenUrlEnv: "HUBSPOT_OAUTH_TOKEN_URL",
     profileUrlEnv: "HUBSPOT_OAUTH_INTROSPECT_URL",
+  },
+  github: {
+    provider: "github",
+    authorizationUrl: "https://github.com/login/oauth/authorize",
+    tokenUrl: "https://github.com/login/oauth/access_token",
+    profileUrl: "https://api.github.com/user",
+    sendUrl: "https://api.github.com",
+    scopes: ["repo", "read:org"],
+    clientIdEnv: "GITHUB_CLIENT_ID",
+    clientSecretEnv: "GITHUB_CLIENT_SECRET",
+    authorizationUrlEnv: "GITHUB_OAUTH_AUTHORIZATION_URL",
+    tokenUrlEnv: "GITHUB_OAUTH_TOKEN_URL",
+    profileUrlEnv: "GITHUB_USER_URL",
+    scopeSeparator: " ",
   },
   // Discord is intentionally NOT an OAuth provider: Discord user OAuth cannot read channel message
   // history over REST, so the Discord connector is a bot-token API connector that onboards via

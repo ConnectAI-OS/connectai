@@ -43,6 +43,10 @@ const MOCK_SCOPES = [
   "https://www.googleapis.com/auth/gmail.modify",
   "https://www.googleapis.com/auth/gmail.send",
 ];
+const MOCK_GITHUB_ACCESS_TOKEN = "github-access-token-mock";
+const MOCK_GITHUB_USER_ID = "12345";
+const MOCK_GITHUB_LOGIN = "octocat";
+const MOCK_GITHUB_SCOPES = ["repo", "read:org"];
 
 vi.mock("@connectai/connections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@connectai/connections")>();
@@ -56,6 +60,17 @@ vi.mock("@connectai/connections", async (importOriginal) => {
         emailAddress: MOCK_EMAIL,
         expiresAt: new Date(Date.now() + 3600_000).toISOString(),
         scopes: MOCK_SCOPES,
+      },
+    })),
+    exchangeGitHubCode: vi.fn(async () => ({
+      ok: true as const,
+      data: {
+        accessToken: MOCK_GITHUB_ACCESS_TOKEN,
+        userId: MOCK_GITHUB_USER_ID,
+        login: MOCK_GITHUB_LOGIN,
+        accountUrl: `https://github.com/${MOCK_GITHUB_LOGIN}`,
+        displayName: MOCK_GITHUB_LOGIN,
+        scopes: MOCK_GITHUB_SCOPES,
       },
     })),
   };
@@ -258,6 +273,81 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     expect(secret["scopes"]).toEqual(MOCK_SCOPES);
     // Refresh-token-only: no access token leaks into the durable secret.
     expect(secret["accessToken"]).toBeUndefined();
+  });
+
+  it("completes a GitHub OAuth callback and stores a user-token GitHub credential", async () => {
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
+      "@connectai/connections"
+    );
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections",
+        provider: "github",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    await prisma.connectorType.upsert({
+      where: { key: "github" },
+      update: {},
+      create: { key: "github", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "GitHub" },
+    });
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/oauth/github/callback?code=github-code-mock&state=${encodeURIComponent(state)}`,
+      headers: {
+        authorization: `Bearer token:${SUBJECT}`,
+        cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+      },
+    });
+
+    expect(res.statusCode).toBe(302);
+    const redirectUrl = new URL(res.headers["location"] as string);
+    expect(redirectUrl.origin).toBe(WEB_ORIGIN);
+    expect(redirectUrl.pathname).toBe("/connections");
+    expect(redirectUrl.searchParams.get("oauth")).toBe("success");
+    expect(redirectUrl.searchParams.get("provider")).toBe("github");
+
+    const credential = await prisma.credential.findFirst({
+      where: { workspaceId, label: `github:${MOCK_GITHUB_USER_ID}` },
+    });
+    expect(credential).not.toBeNull();
+    expect(credential?.type).toBe("GITHUB_OAUTH");
+
+    const connection = await prisma.providerConnection.findFirst({
+      where: { workspaceId, provider: "GITHUB" },
+    });
+    expect(connection).not.toBeNull();
+    expect(connection?.status).toBe("READY");
+    expect(connection?.credentialId).toBe(credential?.id);
+
+    const account = await prisma.providerAccount.findFirst({
+      where: { workspaceId, connectionId: connection!.id, kind: "GITHUB_USER" },
+    });
+    expect(account).not.toBeNull();
+    expect(account?.status).toBe("READY");
+    expect(account?.externalAccountId).toBe(MOCK_GITHUB_USER_ID);
+    expect(account?.credentialId).toBe(credential?.id);
+
+    const githubConnectorType = await prisma.connectorType.findUnique({
+      where: { key: "github" },
+    });
+    const brainConnection = await prisma.connection.findFirst({
+      where: { workspaceId, connectorTypeId: githubConnectorType!.id },
+    });
+    expect(brainConnection).not.toBeNull();
+    expect(brainConnection?.status).toBe("READY");
+
+    const { readSecret } = await import("@connectai/vault");
+    const raw = await readSecret(`cred_${credential!.id}`);
+    const secret = JSON.parse(raw) as Record<string, unknown>;
+    expect(secret["provider"]).toBe("github");
+    expect(secret["accessToken"]).toBe(MOCK_GITHUB_ACCESS_TOKEN);
+    expect(secret["userId"]).toBe(MOCK_GITHUB_USER_ID);
+    expect(secret["login"]).toBe(MOCK_GITHUB_LOGIN);
+    expect(secret["scopes"]).toEqual(MOCK_GITHUB_SCOPES);
   });
 
   it("is idempotent on reconnect: a second callback re-targets the same rows (no tenancy throw, still READY) and flips the brain Connection back to READY", async () => {

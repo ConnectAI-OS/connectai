@@ -2,9 +2,10 @@
 // mints a short-lived GitHub App installation token from the platform App
 // secret. The transport itself never reads the vault and never logs tokens.
 //
-// Enumerate -> issues -> pulls: GET /installation/repositories discovers the
-// installed repositories, GET /repos/{owner}/{repo}/issues reads issues, and
-// GET /repos/{owner}/{repo}/pulls reads pull requests. PR diffs, review bodies,
+// Enumerate -> issues -> pulls: GitHub App credentials use GET
+// /installation/repositories, while OAuth App user tokens use GET /user/repos.
+// GET /repos/{owner}/{repo}/issues reads issues, and GET
+// /repos/{owner}/{repo}/pulls reads pull requests. PR diffs, review bodies,
 // code snippets, and commit messages are not fetched. The transport assembles
 // each item's human-readable raw text (issue/PR title + body) into the
 // GitHubIssueItem.rawText field; under GOVERNED-RAW (database rules section 2,
@@ -31,6 +32,7 @@ interface GitHubTransportOptions {
   apiVersion?: string;
   pageLimit?: number;
   maxRepositories?: number;
+  repositorySource?: "installation" | "user";
 }
 
 interface GitHubRepo {
@@ -372,6 +374,7 @@ export function createGitHubTransport(args: {
     args.options?.maxRepositories && args.options.maxRepositories > 0
       ? args.options.maxRepositories
       : 25;
+  const repositorySource = args.options?.repositorySource ?? "installation";
 
   async function call(
     token: string,
@@ -418,13 +421,28 @@ export function createGitHubTransport(args: {
     const repos: GitHubRepo[] = [];
     let page = 1;
     for (;;) {
-      const res = await call(token, "/installation/repositories", {
+      const params: Record<string, string> = {
         per_page: String(pageLimit),
         page: String(page),
-      });
+      };
+      if (repositorySource === "user") {
+        params["sort"] = "updated";
+        params["direction"] = "desc";
+        params["affiliation"] = "owner,collaborator,organization_member";
+      }
+      const res = await call(
+        token,
+        repositorySource === "user" ? "/user/repos" : "/installation/repositories",
+        params,
+      );
       if (!res.ok) return res;
       const data = res.data.data as { repositories?: GitHubRepo[] };
-      const batch = Array.isArray(data.repositories) ? data.repositories : [];
+      const batch =
+        repositorySource === "user" && Array.isArray(res.data.data)
+          ? (res.data.data as GitHubRepo[])
+          : Array.isArray(data.repositories)
+            ? data.repositories
+            : [];
       for (const repo of batch) {
         if (repo.archived === true || repo.disabled === true) continue;
         if (!repoPath(repo)) continue;
@@ -520,12 +538,22 @@ export function createGitHubTransport(args: {
   return {
     async probe(): Promise<AppResult<string>> {
       return withToken(async (token) => {
-        const repos = await call(token, "/installation/repositories", {
+        const params: Record<string, string> = {
           per_page: "1",
           page: "1",
-        });
+        };
+        if (repositorySource === "user") {
+          params["sort"] = "updated";
+          params["direction"] = "desc";
+          params["affiliation"] = "owner,collaborator,organization_member";
+        }
+        const repos = await call(
+          token,
+          repositorySource === "user" ? "/user/repos" : "/installation/repositories",
+          params,
+        );
         if (!repos.ok) return repos;
-        return ok("github-installation");
+        return ok(repositorySource === "user" ? "github-user" : "github-installation");
       });
     },
 
