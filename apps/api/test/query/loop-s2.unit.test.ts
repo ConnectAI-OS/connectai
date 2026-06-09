@@ -1,0 +1,162 @@
+// Unit (S2): the agent loop's S2 controls -- per-step distillation (the decider sees a bounded view),
+// the deterministic per-attribute capability gap, and multi-hop composition. HERMETIC (bus dispatch +
+// freshness + prisma mocked; the decider + compose injected via RouterDeps). No em dashes (CLAUDE.md).
+import { describe, expect, it, vi, beforeEach } from "vitest";
+
+const conn = vi.hoisted(() => ({
+  brain: [] as Array<{ status: string; connectorType: { key: string } }>,
+  provider: [] as Array<{ provider: string; status: string }>,
+}));
+
+const dispatchQueryTool = vi.fn();
+vi.mock("../../src/application/services/query/tool-bus-binding.js", () => ({
+  dispatchQueryTool: (...a: unknown[]) => dispatchQueryTool(...a),
+}));
+vi.mock("../../src/application/services/query/freshness.js", () => ({
+  loadFreshness: async () => ({
+    perSource: [],
+    asOfClock: new Date("2026-06-08T00:00:00Z"),
+    coverage: { earliestCovered: null, backfilling: false },
+    pending: false,
+    label: "as of last sync",
+  }),
+}));
+vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
+  getQueryPrisma: () => ({
+    connection: { findMany: async () => conn.brain },
+    providerConnection: { findMany: async () => conn.provider },
+  }),
+}));
+
+const { routeAndAnswer, __unqueryableAttribute_FOR_TESTS: unqueryableAttribute } = await import(
+  "../../src/application/services/query/router.js"
+);
+import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+const CTX = {
+  requestId: "req_s2",
+  actor: { userId: "usr_test", workspaceId: "wsp_test" },
+  now: new Date("2026-06-08T00:00:00Z"),
+} as const;
+
+const COUNT_PLAN = {
+  intent: "trivial",
+  steps: [{ tool: "structured_query", args: { source: "episodes", filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }], aggregate: { fn: "count" } } }],
+};
+
+/** A RouterDeps whose decider returns `decide(userText)` and whose compose echoes `composeText`. */
+function decidingDeps(args: { decide: (userText: string) => unknown; composeText?: string }): RouterDeps {
+  return {
+    dispatchLLM: async (input) => {
+      if (input.system.includes("LOOP MODE")) {
+        const text = input.messages.map((m) => m.content).join("\n");
+        return { ok: true, data: { finalText: JSON.stringify(args.decide(text)), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+      }
+      return { ok: true, data: { finalText: args.composeText ?? "ok [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+    },
+  };
+}
+
+beforeEach(() => {
+  conn.brain = [];
+  conn.provider = [];
+  dispatchQueryTool.mockReset();
+});
+
+describe("unqueryableAttribute descriptor", () => {
+  it("recognizes unqueryable business attributes and ignores queryable fields / non-structured tools", () => {
+    expect(unqueryableAttribute("structured_query", { aggregate: { fn: "sum", field: "amount" } })).toContain("amounts");
+    expect(unqueryableAttribute("structured_query", { filters: [{ field: "due_date", op: "lt", value: "x" }] })).toContain("due dates");
+    expect(unqueryableAttribute("structured_query", { orderBy: [{ key: "duration", dir: "desc" }] })).toContain("durations");
+    expect(unqueryableAttribute("structured_query", { groupBy: ["assignee"] })).toContain("assignees");
+    // Queryable fields -> null.
+    expect(unqueryableAttribute("structured_query", { aggregate: { fn: "sum", field: "messageCount" } })).toBeNull();
+    expect(unqueryableAttribute("structured_query", { filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }] })).toBeNull();
+    // A non-structured tool never gaps on an attribute (the word amount in a search query is fine).
+    expect(unqueryableAttribute("semantic_search", { query: "amount of money owed" })).toBeNull();
+  });
+});
+
+describe("S2 agent loop controls", () => {
+  it("per-attribute gap: a structured_query on an unqueryable attribute (amount) declines honestly, never dispatched", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    const amountPlan = { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } }] };
+    const result = await routeAndAnswer(CTX, "what revenue did we book", {
+      deps: decidingDeps({ decide: () => amountPlan }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("amounts");
+    // The honest per-attribute decline fires BEFORE dispatch (no compile-fail / no-grounding round-trip).
+    expect(dispatchQueryTool).not.toHaveBeenCalled();
+  });
+
+  it("distill: the decider sees a TRUNCATED, line-capped view of the evidence, not the full raw body", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    const longBody = "X".repeat(500);
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "c1", statement: longBody }], declined: false } });
+    let step1DeciderEvidence = "";
+    let composeEvidence = "";
+    let m = 0;
+    await routeAndAnswer(CTX, "q", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            if (m === 2) step1DeciderEvidence = input.messages.map((mm) => mm.content).join("\n");
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? COUNT_PLAN : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          composeEvidence = input.messages.map((mm) => mm.content).join("\n");
+          return { ok: true, data: { finalText: "ok [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    // The DECIDER's view is truncated (the full 500-char body is absent; the truncation marker is present).
+    expect(step1DeciderEvidence).not.toContain("X".repeat(300));
+    expect(step1DeciderEvidence).toContain("...");
+    expect(step1DeciderEvidence).toContain("[c1]");
+    // The terminal COMPOSE still grounds on the FULL body (distillation is decider-only).
+    expect(composeEvidence).toContain("X".repeat(500));
+  });
+
+  it("multi-hop: the loop chains two distinct tools and composes over BOTH", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    let n = 0;
+    dispatchQueryTool.mockImplementation(async () => {
+      n += 1;
+      if (n === 1) return { ok: true, data: { citations: [{ id: "s1", statement: "a topic" }], declined: false } };
+      return { ok: true, data: { citations: [{ id: "q1", statement: "count: 9" }], declined: false } };
+    });
+    let composeEvidence = "";
+    let m = 0;
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "topics" } }] };
+    const result = await routeAndAnswer(CTX, "what topics and how many", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            const decision = m === 1 ? searchPlan : m === 2 ? COUNT_PLAN : { intent: "answer" };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          composeEvidence = input.messages.map((mm) => mm.content).join("\n");
+          return { ok: true, data: { finalText: "topics and 9 [s1] [q1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(2); // two distinct hops
+    expect(composeEvidence).toContain("a topic");
+    expect(composeEvidence).toContain("count: 9");
+    expect(result.data.declined).toBe(false);
+  });
+});

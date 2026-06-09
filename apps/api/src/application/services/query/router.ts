@@ -793,6 +793,71 @@ function isNoProgressStep(step: number, newCount: number, inspected: InspectedRe
   return step > 0 && newCount === 0 && !inspected.retryFeedback;
 }
 
+// ---------------------------------------------------------------------------
+// S2: per-step distillation + the per-attribute capability descriptor.
+// ---------------------------------------------------------------------------
+
+// The decider (agentStep) sees a DISTILLED view of the gathered evidence, NOT the full raw bodies the
+// terminal compose grounds on: each citation truncated to DISTILL_CHARS, at most DISTILL_MAX_LINES per
+// hop. This bounds the per-hop subprocessor exposure + token cost the loop multiplies, while reusing
+// formatEvidenceBlock keeps the BEGIN/END EVIDENCE delimiter wrapping (the decider injection guard).
+const DISTILL_CHARS = 240;
+const DISTILL_MAX_LINES = 12;
+
+function distill(citations: readonly ToolCitation[]): string {
+  if (citations.length === 0) return "(no matching evidence)";
+  const capped = citations.slice(0, DISTILL_MAX_LINES).map((c) => ({
+    ...c,
+    statement: c.statement.length > DISTILL_CHARS ? `${c.statement.slice(0, DISTILL_CHARS)} ...` : c.statement,
+  }));
+  const block = formatEvidenceBlock(capped);
+  return citations.length > DISTILL_MAX_LINES
+    ? `${block}\n(+${citations.length - DISTILL_MAX_LINES} more results not shown to the planner)`
+    : block;
+}
+
+// The DETERMINISTIC per-attribute capability descriptor: business attributes the brain RECOGNIZES but
+// cannot yet query as structured facets. When the decider builds a structured_query that filters /
+// aggregates / groups on one of these, the loop declines with an HONEST per-attribute texture
+// ("I can't query amounts yet") instead of dispatching to a generic no-grounding or a compile retry.
+// The substrate epic GROWS the queryable set (shrinking this map) by emitting real facet columns;
+// until then these are the known gaps the 50-question analysis surfaced (finance / calendar-math).
+// Code DECIDES from the model's field token; the model only PROPOSES.
+const UNQUERYABLE_ATTRIBUTES: Record<string, string> = {
+  amount: "amounts (invoice, deal, or payment values)",
+  revenue: "revenue or amounts",
+  balance: "balances or amounts",
+  price: "prices or amounts",
+  duration: "meeting durations or end times",
+  endtime: "meeting durations or end times",
+  duedate: "due dates or deadlines",
+  deadline: "due dates or deadlines",
+  assignee: "assignees or owners",
+};
+
+/** Scan a structured_query's field references for a recognized-but-unqueryable attribute; null if none. */
+function unqueryableAttribute(tool: string, args: Record<string, unknown>): string | null {
+  if (tool !== "structured_query") return null;
+  const norm = (v: unknown): string | null =>
+    typeof v === "string" ? v.toLowerCase().replace(/[_\s-]/g, "") : null;
+  const fields: string[] = [];
+  const add = (v: unknown): void => {
+    const n = norm(v);
+    if (n) fields.push(n);
+  };
+  if (Array.isArray(args["filters"])) for (const f of args["filters"]) add((f as Record<string, unknown> | null)?.["field"]);
+  add((args["aggregate"] as Record<string, unknown> | undefined)?.["field"]);
+  if (Array.isArray(args["groupBy"])) for (const g of args["groupBy"]) add(g);
+  if (Array.isArray(args["orderBy"])) for (const o of args["orderBy"]) add((o as Record<string, unknown> | null)?.["key"]);
+  for (const f of fields) {
+    const label = UNQUERYABLE_ATTRIBUTES[f];
+    if (label) return label;
+  }
+  return null;
+}
+
+export const __unqueryableAttribute_FOR_TESTS = unqueryableAttribute;
+
 /**
  * The meta short-circuit: a list_connections plan is answered from the connection context, and a
  * structured_query targeting a kind no connected source produces (or an explicit capability_gap
@@ -991,7 +1056,9 @@ async function agentStep(
  * the per-step capability-gap scan + meta short-circuit (shared with oneshot, so a gap declines
  * identically); S3 self-correction (a compile cause feeds the next decision); the decider injection
  * guard (DECIDER_ADDENDUM + delimiter-wrapped evidence + the validatePlan backstop); the onAgentStep
- * trace. Multi-hop composition + per-step distillation/size-cap are S2.
+ * trace; S2 per-step distillation (the decider sees a truncated, line-capped view of the evidence) and
+ * the per-attribute capability gap (an honest decline for a recognized-but-unqueryable attribute).
+ * Entity-cross-source composition ("catch me up on Acme") awaits the substrate epic's entity linkage.
  */
 async function runLoopExecution(
   ctx: AppContext,
@@ -1006,6 +1073,9 @@ async function runLoopExecution(
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
   const seenIds = new Set<string>();
+  // S2: the DISTILLED evidence the DECIDER sees each step (truncated + line-capped), separate from
+  // acc.evidenceBlocks (the FULL evidence the terminal compose grounds on). Bounds per-hop exposure.
+  const distilledBlocks: string[] = [];
 
   const trace = (
     step: number,
@@ -1021,7 +1091,7 @@ async function runLoopExecution(
     });
 
   for (let step = 0; step < MAX_STEPS; step++) {
-    const decision = await agentStep(ctx, question, acc.evidenceBlocks.join("\n"), connCtx, deps, pendingFeedback);
+    const decision = await agentStep(ctx, question, distilledBlocks.join("\n"), connCtx, deps, pendingFeedback);
     pendingFeedback = undefined; // consumed by this step's decision
 
     if (decision.action === "meta") {
@@ -1053,6 +1123,24 @@ async function runLoopExecution(
       break;
     }
 
+    // S2: per-ATTRIBUTE capability gap. If the decider's structured_query targets a recognized but
+    // not-yet-queryable attribute (amount, duration, due date, assignee), decline HONESTLY with the
+    // attribute texture instead of dispatching to a generic no-grounding or a compile retry.
+    const attr = unqueryableAttribute(decision.tool, decision.args);
+    if (attr) {
+      trace(step, "meta");
+      const attrDecline = ok(
+        decline(
+          "capability-gap",
+          `I can't query ${attr} yet, only the text of those records. That is not available as a structured field to count or rank on.`,
+          freshness,
+        ),
+      );
+      const out = groundedShort(attrDecline, acc); // preserve any evidence earlier steps grounded
+      if (out) return out;
+      break;
+    }
+
     const r = await dispatchOneStep(ctx, question, { tool: decision.tool, args: decision.args }, deps, resolvedEntityId);
     if (!r.ok) {
       trace(step, "call_tool", { tool: decision.tool });
@@ -1070,6 +1158,7 @@ async function runLoopExecution(
     // Accumulate ONLY the net-new citations (netNewInspected rebuilds the evidence block to match), so
     // an overlapping re-fetch never pushes a seen passage into the compose evidence a second time.
     accumulateStep(acc, netNewInspected(r.inspected, newCitations));
+    distilledBlocks.push(distill(newCitations)); // S2: the decider's bounded view of this step's net-new evidence
     for (const c of newCitations) seenIds.add(citationKey(c));
     if (r.inspected.retryFeedback) pendingFeedback = r.inspected.retryFeedback; // S3: correct on the next step.
     if (r.resolvedEntityId) resolvedEntityId = r.resolvedEntityId;
