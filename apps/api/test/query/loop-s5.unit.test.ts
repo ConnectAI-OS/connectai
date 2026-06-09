@@ -1,9 +1,16 @@
-// Unit (S5): the loop's COST CEILING is inherited, not bolted on. Every per-step dispatch flows through
-// the same workspace budget gate (checkWorkspaceBudget in dispatchLLMCall) the oneshot path uses, and
-// MAX_STEPS hard-bounds the step count. These tests prove the two safety properties the S5 spec names:
-// (1) a PATHOLOGICAL question (the decider never stops) terminates within MAX_STEPS; (2) the loop
-// DEGRADES GRACEFULLY when the budget gate denies a dispatch (a denied decider stops the loop; a denied
-// compose declines cleanly), never an unbounded spend or a crash. HERMETIC. No em dashes (CLAUDE.md).
+// Unit (S5): the loop's per-turn COST CEILING. Two things bound a turn's spend, and these tests pin
+// both. (a) A HARD per-turn bound: the loop cannot exceed MAX_STEPS iterations (the for-loop), so it
+// makes at most MAX_STEPS decider calls + 1 terminal compose call, each capped at its own maxTokens.
+// That is a deterministic ceiling on the per-turn LLM spend regardless of the workspace budget. (b) Every
+// one of those dispatches is ROUTED THROUGH the same workspace budget gate (checkWorkspaceBudget in
+// dispatchLLMCall) the oneshot path uses, so an exhausted/unentitled workspace is denied and the loop
+// DEGRADES GRACEFULLY (a denied decider stops the loop; a denied compose declines cleanly), never a crash.
+// NOTE: checkWorkspaceBudget is a static gate (a tokenBudget<=0 kill-switch + an optional per-call
+// estimate), NOT a running cumulative token counter, so it is the per-call gate + the MAX_STEPS bound
+// that ceil the turn, not a decrementing workspace ledger (that ledger is a billing-infra item, out of
+// this epic). HERMETIC (the tests inject a denying dispatchLLM to drive the degradation paths). No em
+// dashes (CLAUDE.md).
+const MAX_STEPS = 6; // mirrors router.ts; the hard per-turn iteration bound.
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
@@ -47,16 +54,19 @@ beforeEach(() => {
 });
 
 describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
-  it("a PATHOLOGICAL question (the decider never answers) terminates within MAX_STEPS", async () => {
+  it("a PATHOLOGICAL question (the decider never answers) is bounded: <= MAX_STEPS deciders + 1 compose", async () => {
     // The decider ALWAYS asks for another tool (never {intent:answer}); each dispatch returns NET-NEW
-    // content so the no-progress valve cannot stop it early. The loop MUST still terminate at MAX_STEPS.
+    // content so the no-progress valve cannot stop it early. The per-turn spend MUST still be bounded:
+    // at most MAX_STEPS decider calls + 1 terminal compose call, and at most MAX_STEPS tool dispatches.
     let n = 0;
+    let llmCalls = 0;
     dispatchQueryTool.mockImplementation(async () => {
       n += 1;
       return { ok: true, data: { citations: [{ id: `c${n}`, statement: `fresh item ${n}` }], declined: false } };
     });
     const deps: RouterDeps = {
       dispatchLLM: async (input) => {
+        llmCalls += 1;
         if (input.system.includes("LOOP MODE")) {
           // never answer: a perpetual call_tool (the injection-maximizing pathological case).
           return { ok: true, data: { finalText: JSON.stringify({ intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "more" } }] }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
@@ -66,8 +76,11 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     };
     const result = await routeAndAnswer(CTX, "pathological", { deps, loopMode: "loop" });
     expect(result.ok).toBe(true);
-    // MAX_STEPS = 6: the tool was dispatched at most that many times, never unbounded.
-    expect(dispatchQueryTool.mock.calls.length).toBeLessThanOrEqual(6);
+    // The REAL per-turn spend bound: the LLM was called at most MAX_STEPS (deciders) + 1 (compose).
+    expect(llmCalls).toBeLessThanOrEqual(MAX_STEPS + 1);
+    expect(llmCalls).toBeGreaterThan(0);
+    // And the tool was dispatched at most MAX_STEPS times, never unbounded.
+    expect(dispatchQueryTool.mock.calls.length).toBeLessThanOrEqual(MAX_STEPS);
     expect(dispatchQueryTool.mock.calls.length).toBeGreaterThan(0);
   });
 
@@ -87,7 +100,7 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(JSON.stringify(result.data)).not.toContain("BUDGET_EXCEEDED");
   });
 
-  it("a budget exhausted MID-loop composes over what was already grounded, bounded (graceful, not a crash)", async () => {
+  it("a budget exhausted MID-loop yields a bounded clean decline (graceful, not a crash or unbounded spend)", async () => {
     // Step 0 grounds real evidence; the budget gate then denies every subsequent dispatch (decider +
     // compose). The loop must terminate and surface a bounded result over the gathered evidence or a
     // clean decline, never spin or throw.
