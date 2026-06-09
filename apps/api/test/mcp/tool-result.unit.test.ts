@@ -45,6 +45,25 @@ describe("toGenericToolResult", () => {
     expect(r.isError).toBeFalsy();
     expect((r.content as Array<Record<string, unknown>>).filter((c) => c["type"] === "resource_link")).toHaveLength(0);
   });
+
+  it("strips the router-internal retryFeedback (S3) so it never egresses to an MCP client", () => {
+    const r = toGenericToolResult("Structured query", {
+      ok: true,
+      data: {
+        citations: [],
+        declined: true,
+        reason: "no-grounding",
+        detail: "I could not turn that into a supported query.",
+        retryFeedback: "orderBy key not in the allowlist for this source",
+        freshness: {},
+      },
+    });
+    const sc = r.structuredContent as Record<string, unknown>;
+    expect(sc["retryFeedback"]).toBeUndefined();
+    expect(JSON.stringify(sc)).not.toContain("orderBy key");
+    // the rest of the payload still surfaces
+    expect(sc["declined"]).toBe(true);
+  });
 });
 
 describe("toAskResult", () => {

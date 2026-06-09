@@ -512,3 +512,83 @@ describe("structured_query (integration, GUC-scoped through the bus)", () => {
     );
   });
 });
+
+// S1 (cohesive-query-planner): the classifier now routes calendar/meeting questions on
+// the provider-agnostic kind=CALENDAR_EVENT instead of a hardcoded provider=GOOGLE_CALENDAR.
+// This proves WHY: a kind filter spans EVERY connected calendar source (Google Calendar AND
+// Calendly here), where the old provider filter saw only one. Seeded in a FRESH workspace so
+// it cannot perturb the GMAIL fixtures above.
+describe("structured_query: kind spans providers (S1 provider-agnostic routing)", () => {
+  let wsCal = "";
+  beforeAll(async () => {
+    const ws = await prisma.workspace.create({ data: { name: "SQ WS Calendar" } });
+    wsCal = ws.id;
+    const ct = await prisma.connectorType.create({
+      data: {
+        key: "google_calendar",
+        mechanism: "API",
+        capabilities: {},
+        tosRisk: "LOW",
+        displayName: "Google Calendar",
+      },
+    });
+    const conn = await prisma.connection.create({
+      data: { workspaceId: wsCal, connectorTypeId: ct.id, status: "READY", config: {} },
+    });
+    // Two calendar events (SAME kind, DIFFERENT providers) PLUS one non-calendar
+    // (EMAIL_THREAD) episode. The email row makes the kind filter DISCRIMINATING: a
+    // no-op kind filter would wrongly count 3, so kind=CALENDAR_EVENT -> 2 proves the
+    // predicate is actually applied and excludes the email, not just satisfied by a
+    // homogeneous fixture.
+    const rows = [
+      { externalId: "cal-gcal-1", provider: "GOOGLE_CALENDAR", kind: "CALENDAR_EVENT" as const },
+      { externalId: "cal-cally-1", provider: "CALENDLY", kind: "CALENDAR_EVENT" as const },
+      { externalId: "eml-gmail-1", provider: "GMAIL", kind: "EMAIL_THREAD" as const },
+    ];
+    for (const { externalId, provider, kind } of rows) {
+      await prisma.episode.create({
+        data: {
+          workspaceId: wsCal,
+          connectionId: conn.id,
+          provider,
+          externalId,
+          kind,
+          occurredAt: new Date("2026-06-15T10:00:00Z"),
+          breadcrumb: { provider, externalId, permalink: `https://x/${externalId}` },
+        },
+      });
+    }
+  }, 60_000);
+
+  it("kind=CALENDAR_EVENT spans providers and EXCLUDES non-calendar; provider filter counts ONE", async () => {
+    // No-filter total: 3 (2 calendar + 1 email). If the kind filter were a no-op it would
+    // also return 3, so this is the discriminating baseline.
+    const total = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
+      source: "episodes",
+      aggregate: { fn: "count" },
+    });
+    expect(total.ok).toBe(true);
+    if (!total.ok) return;
+    expect(aggCount(total.data)).toBe(3);
+
+    // kind=CALENDAR_EVENT spans Google Calendar + Calendly AND excludes the email row.
+    const byKind = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
+      source: "episodes",
+      filters: [{ field: "kind", op: "eq", value: "CALENDAR_EVENT" }],
+      aggregate: { fn: "count" },
+    });
+    expect(byKind.ok).toBe(true);
+    if (!byKind.ok) return;
+    expect(aggCount(byKind.data)).toBe(2); // 2 calendar, email excluded -> predicate is applied
+
+    // The old provider-hardcoded behavior saw only ONE of the two calendar sources.
+    const byProvider = await dispatchQueryTool(makeCtx(wsCal), "structured_query", {
+      source: "episodes",
+      filters: [{ field: "provider", op: "eq", value: "GOOGLE_CALENDAR" }],
+      aggregate: { fn: "count" },
+    });
+    expect(byProvider.ok).toBe(true);
+    if (!byProvider.ok) return;
+    expect(aggCount(byProvider.data)).toBe(1); // the old provider-blind-spot behavior
+  });
+});

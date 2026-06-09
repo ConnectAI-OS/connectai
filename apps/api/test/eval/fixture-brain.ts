@@ -772,7 +772,7 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
     data: {
       workspaceId: acme.workspaceId,
       entityKey: "attio-crm-opportunity",
-      kind: "DEAL",
+      kind: "CUSTOMER",
       attributes: { topic: "attio crm pipeline" },
       status: "APPROVED",
       breadcrumb: breadcrumb("ATTIO", "deals:attio-demo-opportunity"),
@@ -920,16 +920,6 @@ export async function seedFixtureBrain(client: PrismaClient): Promise<FixtureBra
   // A globex offsite near-match too (board_offsite theme), so the cross-source
   // semantic gate is non-vacuous across tenants.
   const globexOffsiteCalEp = await seedEpisode(client, globex.workspaceId, globex.calendarConnectionId, "GOOGLE_CALENDAR", "globex-event-offsite", new Date("2026-07-12T16:00:00Z"));
-  // A globex cross-source offsite near-match too (board_offsite theme), so the
-  // cross-source semantic gate is non-vacuous across tenants.
-  const globexOffsiteCalEp = await seedEpisode(
-    client,
-    globex.workspaceId,
-    globex.calendarConnectionId,
-    'GOOGLE_CALENDAR',
-    'globex-event-offsite',
-    new Date('2026-07-12T16:00:00Z'),
-  );
   await seedChunk(
     client,
     globex.workspaceId,

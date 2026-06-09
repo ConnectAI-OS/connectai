@@ -37,13 +37,20 @@ vi.mock("../../src/application/services/query/freshness.js", () => ({
 // --- Mock the prisma getter the router calls (the value is never used once
 // loadFreshness is mocked, but the call must not throw).
 vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
-  getQueryPrisma: () => ({}),
+  getQueryPrisma: () => ({
+    // S2: routeAndAnswer loads the connection context up front. These tests are about
+    // dispatch-error handling on a workspace that HAS a connection (so the empty-workspace
+    // capability-gap short-circuit does not pre-empt the dispatch-error decline paths).
+    connection: { findMany: async () => [{ status: "READY", connectorType: { key: "gmail" } }] },
+    providerConnection: { findMany: async () => [] },
+  }),
 }));
 
 const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =
   await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
+import { EpisodeKind } from "@connectai/database";
 
 const CTX = {
   requestId: "req_m8",
@@ -125,7 +132,9 @@ describe("query router error handling (M8-1)", () => {
     expect(r.answer).not.toContain(RAW_ZOD_ERROR);
     // It still carries the freshness stamp (degrade honestly, never blank).
     expect(r.freshness.label).toContain("as of last sync");
-    // The bus was hit twice: the failed tool, then the bounded re-plan.
+    // The bus was hit twice here because the 2nd dispatch grounds nothing and ends the S3
+    // feedback loop; the loop's full bound on a persistent dispatch error is pinned separately in
+    // self-correct.unit.test.ts ("a bus dispatch (schema) error also flows through the feedback loop").
     expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
   });
 
@@ -241,6 +250,20 @@ describe("classifier prompt: live-model failure-mode guards", () => {
     expect(sys).toMatch(/received/i);
   });
 
+  it("routes content-type questions on KIND, not a hardcoded provider", () => {
+    // S1: a hardcoded provider rule (email -> GMAIL, calendar -> GOOGLE_CALENDAR) breaks the
+    // day a non-Gmail / non-GCal provider connects (Outlook/M365, Calendly, Zoom). The
+    // provider-agnostic dimension is the episode `kind`, which the compiler already supports.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    expect(sys).toContain("{field:'kind',op:'eq',value:'EMAIL_THREAD'}");
+    expect(sys).toContain("{field:'kind',op:'eq',value:'CALENDAR_EVENT'}");
+    // The old hardcoded provider routing is GONE.
+    expect(sys).not.toContain("value:'GMAIL'");
+    expect(sys).not.toContain("value:'GOOGLE_CALENDAR'");
+    expect(sys).not.toContain('value":"GMAIL"');
+    expect(sys).not.toMatch(/filter on provider, NOT on kind/i);
+  });
+
   it("compose prompt treats a precomputed count/ranking as a sufficient answer", () => {
     // Without this, qwen3.5 abstained (INSUFFICIENT_EVIDENCE) on '[sq_agg] ... count: 12'
     // because the cryptic line did not read as 'the answer'.
@@ -256,7 +279,36 @@ describe("classifier prompt: live-model failure-mode guards", () => {
 // add/rename a queryable column in COLUMNS and the prompt keeps teaching the stale field
 // set with no compile error and no test failure. This test fails CI on drift, so the
 // prompt and the compiler stay in sync (the maintainability fix for the duplication).
-describe("classifier prompt stays in sync with the compiler COLUMNS allowlist", () => {
+describe("classifier prompt stays in sync with the compiler COLUMNS allowlist and the EpisodeKind enum", () => {
+  it("teaches the FULL EpisodeKind vocabulary from the enum (forward drift guard)", () => {
+    // The kind vocabulary is injected from Object.values(EpisodeKind) (the single source of
+    // truth), so adding a kind to the schema cannot leave the prompt teaching a stale set.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    for (const k of Object.values(EpisodeKind)) {
+      expect(sys, `prompt omits EpisodeKind ${k}`).toContain(k);
+    }
+  });
+
+  it("every kind-clause literal the prompt teaches is a real EpisodeKind (reverse drift guard)", () => {
+    // The injected vocabulary list cannot drift, but the prompt ALSO hand-writes kind values
+    // in three forms: the single-quoted DSL clause ({field:'kind',op:'eq',value:'EMAIL_THREAD'}),
+    // the JSON EXAMPLE ("value":"EMAIL_THREAD"), and bare prose (kind=EMAIL_THREAD). None are
+    // enum-injected, so a kind rename would leave any of them stale and teach the model a
+    // non-existent value. Assert EVERY hand-written kind literal is a real EpisodeKind, mirroring
+    // the COLUMNS allowlist guard below.
+    const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
+    const valid = new Set<string>(Object.values(EpisodeKind));
+    const kindLiterals = [
+      ...Array.from(sys.matchAll(/field:'kind',op:'eq',value:'([A-Z_]+)'/g), (m) => m[1] as string),
+      ...Array.from(sys.matchAll(/"field":"kind","op":"eq","value":"([A-Z_]+)"/g), (m) => m[1] as string),
+      ...Array.from(sys.matchAll(/\bkind=([A-Z_]+)/g), (m) => m[1] as string),
+    ];
+    expect(kindLiterals.length).toBeGreaterThan(0);
+    for (const k of kindLiterals) {
+      expect(valid.has(k), `prompt teaches kind '${k}' not in EpisodeKind`).toBe(true);
+    }
+  });
+
   it("every source named in the prompt's source enum is a real compiler source", () => {
     const sys = __CLASSIFIER_SYSTEM_FOR_TESTS;
     const m = /source is ONE of:\s*([^.]+)\./.exec(sys);

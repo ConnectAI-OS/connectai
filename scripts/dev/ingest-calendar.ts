@@ -43,6 +43,17 @@ function resolveDays(): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 30;
 }
 
+/**
+ * S4: days to ingest FORWARD of now (default 0 = backward-only, the historical default). With
+ * `--forward-days N` the window is [now - days, now + N], so future calendar events (e.g. "what
+ * meetings do I have coming up over the next two weeks") become ingested, dated, recallable Chunks.
+ */
+function resolveForwardDays(): number {
+  const idx = process.argv.indexOf("--forward-days");
+  const raw = idx >= 0 ? Number(process.argv[idx + 1]) : NaN;
+  return Number.isFinite(raw) && raw > 0 ? raw : 0;
+}
+
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
   const days = resolveDays();
@@ -109,8 +120,11 @@ async function main(): Promise<void> {
     return created.id;
   });
 
-  const timeMax = new Date();
-  const timeMin = new Date(timeMax.getTime() - days * 24 * 60 * 60 * 1000);
+  // S4: extend the window forward by --forward-days so upcoming events are ingested too.
+  const forwardDays = resolveForwardDays();
+  const now = new Date();
+  const timeMax = new Date(now.getTime() + forwardDays * 24 * 60 * 60 * 1000);
+  const timeMin = new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
 
   // Resolve a live access token (the same refresh the connector uses) for the
   // pre-compute pass.

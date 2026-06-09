@@ -127,6 +127,38 @@ const EVENTS = [
       { email: ACCOUNT_EMAIL, displayName: "Dave Owner", responseStatus: "accepted" },
     ],
   },
+  // FUTURE events (S4): provable "what meetings do I have coming up over the next two weeks".
+  // Each falls inside a now..+14d window; occurredAt = the future start, title+description in rawChunks.
+  {
+    id: "evt-product-review",
+    summary: "Product Review: Q3 roadmap",
+    description: "Review the Q3 product roadmap and the open launch decisions with the team.",
+    htmlLink: "https://calendar.google.com/event?eid=evt-product-review",
+    start: { dateTime: isoFromNow(2, 17) },
+    end: { dateTime: isoFromNow(2, 18) },
+    attendees: [{ email: ACCOUNT_EMAIL, displayName: "Dave Owner", responseStatus: "accepted" }],
+  },
+  {
+    id: "evt-quarterly-planning",
+    summary: "Quarterly Planning offsite",
+    description: "Day-long planning offsite for next quarter's objectives and headcount.",
+    htmlLink: "https://calendar.google.com/event?eid=evt-quarterly-planning",
+    start: { dateTime: isoFromNow(5, 14) },
+    end: { dateTime: isoFromNow(5, 22) },
+    attendees: [{ email: ACCOUNT_EMAIL, displayName: "Dave Owner", responseStatus: "accepted" }],
+  },
+  {
+    id: "evt-erin-1on1",
+    summary: "1:1 with Erin",
+    description: "Weekly check-in with Erin on engineering priorities and blockers.",
+    htmlLink: "https://calendar.google.com/event?eid=evt-erin-1on1",
+    start: { dateTime: isoFromNow(9, 15) },
+    end: { dateTime: isoFromNow(9, 16) },
+    attendees: [
+      { email: ADDR_ERIN, displayName: NAME_ERIN, responseStatus: "accepted" },
+      { email: ACCOUNT_EMAIL, displayName: "Dave Owner", responseStatus: "accepted" },
+    ],
+  },
 ];
 
 // events.list response (single page, no nextPageToken): { items: [...] }. The connector loops on

@@ -20,6 +20,13 @@ export interface ToolCitation {
   readonly statement: string;
   /** { provider, externalId, permalink } for best-effort live re-fetch. */
   readonly breadcrumb: unknown;
+  /**
+   * S4: the item's occurrence time (ISO), when the backing row has one (a semantic_search passage
+   * over a dated Episode). Folded into the compose evidence so an answer to a listing question
+   * ("what meetings do I have coming up") can state the TIME of each item, not just its title.
+   * Derived metadata (a timestamp), never a raw body.
+   */
+  readonly occurredAt?: string;
 }
 
 /** Common envelope fields every tool result carries. */
