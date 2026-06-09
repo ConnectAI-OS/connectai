@@ -12,7 +12,7 @@
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { toAppContext } from "../transport/context.js";
 import { appErr } from "../transport/result.js";
-import { routeAndAnswer } from "../application/services/query/router.js";
+import { routeAndAnswer, isClarify } from "../application/services/query/router.js";
 import type { PostQuerySchema } from "../openapi/registry.js";
 
 export function createQueryController() {
@@ -40,6 +40,11 @@ export function createQueryController() {
           coverage: r.coverage,
           declined: r.declined,
           ...(r.declined ? { reason: r.reason } : {}),
+          // S4: forward-compat. POST /query is oneshot today (no clarify), but once QUERY_LOOP_MODE
+          // flips ON (S5) a single-shot ambiguous question can clarify; surface the variant + chips so
+          // the consumer can render them. The WEB rendering of a clarify (chips, question bubble, no
+          // freshness chrome) is the deferred S4-FRONTEND stage and must land before the S5 flip.
+          ...(isClarify(r) ? { clarifying: true, options: [...r.options] } : {}),
         },
       };
     },
