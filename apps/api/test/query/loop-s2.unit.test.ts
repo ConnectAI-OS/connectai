@@ -69,6 +69,7 @@ describe("unqueryableAttribute descriptor", () => {
     expect(unqueryableAttribute("structured_query", { filters: [{ field: "due_date", op: "lt", value: "x" }] })).toContain("due dates");
     expect(unqueryableAttribute("structured_query", { orderBy: [{ key: "duration", dir: "desc" }] })).toContain("durations");
     expect(unqueryableAttribute("structured_query", { groupBy: ["assignee"] })).toContain("assignees");
+    expect(unqueryableAttribute("structured_query", { timeRange: { field: "dueDate", from: "x" } })).toContain("due dates");
     // Queryable fields -> null.
     expect(unqueryableAttribute("structured_query", { aggregate: { fn: "sum", field: "messageCount" } })).toBeNull();
     expect(unqueryableAttribute("structured_query", { filters: [{ field: "kind", op: "eq", value: "EMAIL_THREAD" }] })).toBeNull();
@@ -124,6 +125,81 @@ describe("S2 agent loop controls", () => {
     expect(step1DeciderEvidence).toContain("[c1]");
     // The terminal COMPOSE still grounds on the FULL body (distillation is decider-only).
     expect(composeEvidence).toContain("X".repeat(500));
+  });
+
+  it("per-attribute gap declines EVEN WITH prior grounding (never fabricates a total from raw bodies)", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    // Step 0 grounds raw invoice TEXT containing a dollar amount.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "inv1", statement: "Invoice from Acme: total $4,200 due" }], declined: false } });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "invoices" } }] };
+    const sumPlan = { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } }] };
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what is the total of my Acme invoices", {
+      deps: decidingDeps({ decide: () => (++m === 1 ? searchPlan : sumPlan), composeText: "The total is $4,200 [inv1]" }),
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The step-1 amount gap declines honestly even though step 0 grounded invoice text with a figure;
+    // it must NOT fall through to a compose that sums the raw amounts (the confident-wrong-number guard).
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("amounts");
+    expect(result.data.answer).not.toContain("4,200");
+  });
+
+  it("distill caps the decider view at the line limit and notes the remainder; compose still sees all", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    const many = Array.from({ length: 20 }, (_, i) => ({ id: `c${i}`, statement: `item ${i}` }));
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: many, declined: false } });
+    let step1DeciderEvidence = "";
+    let composeEvidence = "";
+    let m = 0;
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    await routeAndAnswer(CTX, "q", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            if (m === 2) step1DeciderEvidence = input.messages.map((mm) => mm.content).join("\n");
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? searchPlan : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          composeEvidence = input.messages.map((mm) => mm.content).join("\n");
+          return { ok: true, data: { finalText: "ok [c0]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    // The decider sees at most 12 evidence blocks + a remainder note; the terminal compose sees all 20.
+    expect((step1DeciderEvidence.match(/BEGIN EVIDENCE/g) ?? []).length).toBe(12);
+    expect(step1DeciderEvidence).toContain("more results not shown");
+    expect((composeEvidence.match(/BEGIN EVIDENCE/g) ?? []).length).toBe(20);
+  });
+
+  it("distill on a 0-citation step shows the decider an explicit empty marker", async () => {
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    let step1Ev = "";
+    let m = 0;
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    await routeAndAnswer(CTX, "q", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            if (m === 2) step1Ev = input.messages.map((mm) => mm.content).join("\n");
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? searchPlan : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(step1Ev).toContain("(no matching evidence)");
   });
 
   it("multi-hop: the loop chains two distinct tools and composes over BOTH", async () => {

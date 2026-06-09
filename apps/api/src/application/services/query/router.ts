@@ -849,6 +849,7 @@ function unqueryableAttribute(tool: string, args: Record<string, unknown>): stri
   add((args["aggregate"] as Record<string, unknown> | undefined)?.["field"]);
   if (Array.isArray(args["groupBy"])) for (const g of args["groupBy"]) add(g);
   if (Array.isArray(args["orderBy"])) for (const o of args["orderBy"]) add((o as Record<string, unknown> | null)?.["key"]);
+  add((args["timeRange"] as Record<string, unknown> | undefined)?.["field"]);
   for (const f of fields) {
     const label = UNQUERYABLE_ATTRIBUTES[f];
     if (label) return label;
@@ -1129,16 +1130,22 @@ async function runLoopExecution(
     const attr = unqueryableAttribute(decision.tool, decision.args);
     if (attr) {
       trace(step, "meta");
-      const attrDecline = ok(
-        decline(
-          "capability-gap",
-          `I can't query ${attr} yet, only the text of those records. That is not available as a structured field to count or rank on.`,
-          freshness,
+      // ALWAYS decline here, NOT groundedShort: unlike a KIND gap (where prior grounding can simply be
+      // summarized), the per-ATTRIBUTE gap's prior grounding is typically the RAW TEXT carrying the
+      // unqueryable value (invoice bodies with amounts, events with times). Composing over it would let
+      // the model fabricate a total/ranking by arithmetic the faithfulness gate cannot catch (the
+      // numbers ARE in cited evidence). The honest "I can't query <attr>" decline dominates a partial
+      // compound answer; the owner can re-ask the answerable part.
+      return {
+        kind: "short",
+        result: ok(
+          decline(
+            "capability-gap",
+            `I can't query ${attr} yet, only the text of those records. That is not available as a structured field to count, sum, or rank on.`,
+            freshness,
+          ),
         ),
-      );
-      const out = groundedShort(attrDecline, acc); // preserve any evidence earlier steps grounded
-      if (out) return out;
-      break;
+      };
     }
 
     const r = await dispatchOneStep(ctx, question, { tool: decision.tool, args: decision.args }, deps, resolvedEntityId);
