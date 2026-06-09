@@ -31,7 +31,6 @@ export default function MarketingQueryPreview({ submitTo = "/login" }: Marketing
                 Connect<b>AI</b>
               </span>
             </div>
-            <h2>Ask your company anything</h2>
           </div>
 
           <form
