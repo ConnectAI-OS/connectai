@@ -35,6 +35,11 @@ function installLocalStorageShim(): void {
 
 beforeEach(() => {
   installLocalStorageShim();
+  // jsdom does not implement scrollIntoView; several transcript surfaces scroll the latest turn into
+  // view after a submit. Shim it once for all jsdom tests (matches the localStorage shim convention).
+  if (typeof Element.prototype.scrollIntoView !== "function") {
+    Element.prototype.scrollIntoView = () => undefined;
+  }
 });
 
 afterEach(() => {

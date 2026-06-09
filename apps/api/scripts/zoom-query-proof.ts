@@ -233,6 +233,12 @@ async function main(): Promise<void> {
               return dispatchLLMCall(input);
             },
           },
+          // PIN ONESHOT: this proof deterministically routes EVERY question to semantic_search via the
+          // ONESHOT classifier (the injected dispatchLLM gates on the "query ROUTER" system prompt). After
+          // the S5 flip the code default is the loop (which emits a "LOOP MODE" prompt the injection does
+          // not match), so without this pin the injection would fall through to a real model call and the
+          // proof would no longer prove the deterministic zoom-retrieval path.
+          loopMode: "oneshot",
         }),
       );
       if (!result.ok) {

@@ -45,3 +45,38 @@ describe("QueryAnswer decline-reason contract", () => {
     expect([...enumOptions].sort()).toEqual([...DECLINE_REASONS].sort());
   });
 });
+
+describe("QueryAnswer clarify variant contract (S4)", () => {
+  function clarifyAnswer(extra: Record<string, unknown> = {}) {
+    return {
+      answer: "Which account do you mean?",
+      citations: [],
+      freshness: { label: "as of now", pending: false, asOfClock: "2026-06-09T00:00:00.000Z", perSource: [] },
+      coverage: { earliestCovered: null, backfilling: false },
+      declined: false,
+      clarifying: true,
+      options: [{ label: "Acme", ref: "acme" }, { label: "Beta", ref: "beta" }],
+      ...extra,
+    };
+  }
+
+  it("accepts a clarify answer with question + option chips on the read path", () => {
+    const parsed = QueryDataSchema.safeParse(clarifyAnswer());
+    expect(parsed.success).toBe(true);
+  });
+
+  it("accepts a clarify with no options (free-text answer expected)", () => {
+    expect(QueryDataSchema.safeParse(clarifyAnswer({ options: [] })).success).toBe(true);
+  });
+
+  it("rejects a malformed option chip (missing ref)", () => {
+    expect(QueryDataSchema.safeParse(clarifyAnswer({ options: [{ label: "Acme" }] })).success).toBe(false);
+  });
+
+  it("a normal answer omits the clarify fields and still validates", () => {
+    const { clarifying, options, ...rest } = clarifyAnswer();
+    void clarifying;
+    void options;
+    expect(QueryDataSchema.safeParse({ ...rest, answer: "Here is your answer [c1]" }).success).toBe(true);
+  });
+});

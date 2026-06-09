@@ -58,6 +58,20 @@ describe("makeAskHandler", () => {
     expect(JSON.stringify(r)).not.toContain("router boom");
   });
 
+  it("a caller priorTurns can NEVER reach the router (S3 typed-impossibility, Invariant 5)", async () => {
+    const router = vi.fn(async (_ctx: AppContext, question: string): Promise<AppResult<unknown>> => ({
+      ok: true,
+      data: { answer: `echo: ${question}`, citations: [], freshness: {}, coverage: {}, declined: false },
+    }));
+    // A hostile caller smuggles a priorTurns field. The 2-arg AskRouter handler reads ONLY args.question,
+    // so the router is invoked with exactly (ctx, question): no third arg, no prior context, structurally.
+    await makeAskHandler(principal, router)({ question: "x", priorTurns: [{ question: "leak", answer: "leak" }] } as unknown as { question: string });
+    expect(router).toHaveBeenCalledTimes(1);
+    expect(router.mock.calls[0]!).toHaveLength(2);
+    expect(router.mock.calls[0]![1]).toBe("x");
+    expect(JSON.stringify(router.mock.calls[0])).not.toContain("leak");
+  });
+
   it("rawEgress=false withholds the raw citation statements from the ask result", async () => {
     const router = async (): Promise<AppResult<unknown>> => ({
       ok: true,
