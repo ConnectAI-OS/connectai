@@ -26,7 +26,7 @@ describe("MarketingPage query preview", () => {
     expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
     expect(screen.queryByTestId("brain-ask-input")).not.toBeInTheDocument();
     expect(document.querySelector(".query-preview .query-compact-brand")).not.toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /ask your company anything/i })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /ask your company anything/i })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("Ask your company anything")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /make your company queryable in minutes/i })).toBeInTheDocument();
     expect(screen.getByText("minutes.")).toHaveClass("query-hero-green");
