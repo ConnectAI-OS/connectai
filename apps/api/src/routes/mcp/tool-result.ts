@@ -69,9 +69,19 @@ export function toAskResult(result: AppResult<unknown>, rawEgress = true): CallT
   const answer = typeof r["answer"] === "string" ? r["answer"] : "";
   const rawCitations = Array.isArray(r["citations"]) ? r["citations"] : [];
 
+  // S4: a clarify carries its bounded question in `answer`; surface the option labels in the text too so
+  // the external MCP agent (which owns cross-turn) can present the choice. The full chips stay in
+  // structuredContent (spread below). This is loop-only; oneshot ask never clarifies.
+  const options = Array.isArray(r["options"]) ? r["options"] : [];
+  const optionLabels =
+    r["clarifying"] === true
+      ? options.map((o) => (o as { label?: unknown } | null)?.["label"]).filter((l): l is string => typeof l === "string")
+      : [];
+  const text = optionLabels.length > 0 ? `${answer}\nOptions: ${optionLabels.join(", ")}` : answer;
+
   if (rawEgress) {
     return {
-      content: [{ type: "text", text: answer }, ...citationLinks(rawCitations)],
+      content: [{ type: "text", text }, ...citationLinks(rawCitations)],
       structuredContent: { ...r, rawEgress: true },
     };
   }
@@ -82,7 +92,7 @@ export function toAskResult(result: AppResult<unknown>, rawEgress = true): CallT
     .filter((link): link is ResourceLinkBlock => link !== null);
   const citationsNoRaw = rawCitations.map((c) => ({ breadcrumb: (c as { breadcrumb?: unknown } | null)?.breadcrumb }));
   return {
-    content: [{ type: "text", text: answer }, ...links],
+    content: [{ type: "text", text }, ...links],
     structuredContent: { ...r, citations: citationsNoRaw, rawEgress: false },
   };
 }

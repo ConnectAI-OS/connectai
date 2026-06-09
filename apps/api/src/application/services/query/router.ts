@@ -152,7 +152,36 @@ export interface RoutedDecline {
   readonly reason: (typeof DECLINE_REASONS)[number];
 }
 
-export type RoutedResult = RoutedAnswer | RoutedDecline;
+/** A clarify option chip: a human `label` and an opaque `ref` the UI can echo back. Display-only. */
+export interface ClarifyOption {
+  readonly label: string;
+  readonly ref: string;
+}
+
+/**
+ * S4: the loop asked ONE bounded clarifying question instead of guessing on a genuinely ambiguous turn.
+ * It is NOT a decline (the turn is recoverable by answering): `declined: false`, discriminated by
+ * `clarifying: true`. `answer` carries the clarify QUESTION (so an existing `.answer` reader renders it
+ * as an assistant question bubble); `options` are display-only chips. Resume is an ordinary next turn
+ * (the clarify is threaded as a prior turn, S3). One clarify per turn: a still-ambiguous resume falls
+ * back to the `ambiguous` decline (never a clarify loop). Loop-only (oneshot never clarifies).
+ */
+export interface RoutedClarify {
+  readonly answer: string;
+  readonly citations: readonly RoutedCitation[];
+  readonly freshness: FreshnessStamp;
+  readonly coverage: CoverageStamp;
+  readonly declined: false;
+  readonly clarifying: true;
+  readonly options: readonly ClarifyOption[];
+}
+
+export type RoutedResult = RoutedAnswer | RoutedDecline | RoutedClarify;
+
+/** Narrow a RoutedResult to the clarify variant (a non-decline carrying `clarifying: true`). */
+export function isClarify(r: RoutedResult): r is RoutedClarify {
+  return !r.declined && "clarifying" in r && r.clarifying === true;
+}
 
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
@@ -551,6 +580,25 @@ function decline(
     coverage: toCoverageStamp(freshness),
     declined: true,
     reason,
+  };
+}
+
+// S4: the decline used when a clarify would loop (a still-ambiguous resume of a prior clarify). Reuses
+// the existing `ambiguous` decline texture so a partial answer is never dressed as complete.
+const AMBIGUOUS_DECLINE_TEXT =
+  "I asked which one you meant and still cannot tell from your reply. Could you name it more specifically?";
+
+// S4: build a RoutedClarify. `question` + `options` are ALREADY sanitized by parseAgentDecision (capped,
+// fence-stripped), so this just stamps freshness/coverage. citations are empty (a clarify grounds nothing).
+function clarify(question: string, options: readonly ClarifyOption[], freshness: Freshness): RoutedClarify {
+  return {
+    answer: question,
+    citations: [],
+    freshness: toFreshnessStamp(freshness),
+    coverage: toCoverageStamp(freshness),
+    declined: false,
+    clarifying: true,
+    options,
   };
 }
 
@@ -1044,7 +1092,13 @@ async function runOneShotExecution(
 type AgentStepDecision =
   | { readonly action: "call_tool"; readonly tool: string; readonly args: Record<string, unknown> }
   | { readonly action: "answer" }
+  | { readonly action: "clarify"; readonly question: string; readonly options: readonly ClarifyOption[] }
   | { readonly action: "meta"; readonly intent: "list_connections" | "capability_gap"; readonly neededKind?: string };
+
+// S4 clarify sanitization bounds (the question + chips are MODEL output surfaced to the owner).
+const CLARIFY_QUESTION_MAX = 280;
+const CLARIFY_OPTION_MAX = 80;
+const CLARIFY_OPTIONS_MAX = 5;
 
 // S1b: the decider addendum, appended to the PROVEN CLASSIFIER_SYSTEM so tool routing matches the
 // oneshot classifier. It (a) lets the decider STOP with {"intent":"answer"} once the gathered
@@ -1065,7 +1119,15 @@ const DECIDER_ADDENDUM =
   "next step: a ONE-step plan with a single tool. Use the list_connections or capability_gap META " +
   "intents ONLY when the rules above specifically call for them (a question ABOUT what is connected, " +
   "or a content kind no connected source produces): NEVER for an ordinary data/content question like " +
-  "what meetings/emails/events the owner has. Never return a multi-step plan.";
+  "what meetings/emails/events the owner has. Never return a multi-step plan. " +
+  "CLARIFY (use RARELY): ONLY when the question names MORE THAN ONE distinct plausible REFERENT (e.g. two " +
+  "different accounts/people/deals) and neither the question nor the prior turns nor the evidence lets " +
+  "you tell which the owner means, return EXACTLY " +
+  '{"intent":"clarify","question":"<one short question naming the choice>","options":[{"label":"<short>","ref":"<short>"}]}. ' +
+  "Do NOT clarify when the prior turns ALREADY make the referent clear, nor when the obstacle is that a " +
+  "data type is not connected or a value cannot be queried (ROUTE or decline for that per the rules " +
+  "above, never clarify). PREFER to answer or to gather more evidence. Ask at most ONE clarifying " +
+  "question; if you have already asked one this conversation, do NOT ask again.";
 
 // ---------------------------------------------------------------------------
 // S3: multi-turn threading. A prior turn is the owner's earlier QUESTION plus our gate-composed
@@ -1160,6 +1222,21 @@ function parseAgentDecision(raw: unknown): AgentStepDecision | null {
     const neededKind = typeof obj["neededKind"] === "string" ? (obj["neededKind"] as string) : undefined;
     return { action: "meta", intent: "capability_gap", ...(neededKind ? { neededKind } : {}) };
   }
+  // S4: clarify. The question + chips are MODEL output surfaced to the owner, so they are SANITIZED here
+  // (capped + fence-stripped) at the parse boundary; a clarify with no usable question falls through.
+  if (obj["intent"] === "clarify") {
+    const q = typeof obj["question"] === "string" ? stripFenceMarkers(obj["question"]).trim().slice(0, CLARIFY_QUESTION_MAX) : "";
+    if (!q) return null;
+    const rawOptions = Array.isArray(obj["options"]) ? obj["options"] : [];
+    const options: ClarifyOption[] = [];
+    for (const o of rawOptions.slice(0, CLARIFY_OPTIONS_MAX)) {
+      const rec = o && typeof o === "object" ? (o as Record<string, unknown>) : undefined;
+      const label = typeof rec?.["label"] === "string" ? stripFenceMarkers(rec["label"] as string).trim().slice(0, CLARIFY_OPTION_MAX) : "";
+      const ref = typeof rec?.["ref"] === "string" ? stripFenceMarkers(rec["ref"] as string).trim().slice(0, CLARIFY_OPTION_MAX) : label;
+      if (label) options.push({ label, ref: ref || label });
+    }
+    return { action: "clarify", question: q, options };
+  }
   // trivial / composite -> the call_tool action is the FIRST step (validatePlan rejects an
   // off-vocabulary tool, so an injected observation cannot smuggle a non-tool action through).
   const plan = validatePlan(raw);
@@ -1222,6 +1299,7 @@ async function runLoopExecution(
   connCtx: ConnectionContext,
   freshness: Freshness,
   priorTurns: readonly ChatTurn[] = [],
+  priorTurnWasClarify = false,
 ): Promise<ExecutionPhase> {
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
@@ -1265,6 +1343,17 @@ async function runLoopExecution(
     if (decision.action === "answer") {
       trace(step, "answer");
       break;
+    }
+
+    if (decision.action === "clarify") {
+      trace(step, "clarify");
+      // One clarify per turn / no clarify loop: if THIS turn is itself a resume of a prior clarify and the
+      // decider STILL cannot resolve the referent, asking again would loop, so fall back to the existing
+      // `ambiguous` decline (a partial is never dressed as complete). Otherwise ask the ONE bounded question.
+      if (priorTurnWasClarify) {
+        return { kind: "short", result: ok(decline("ambiguous", AMBIGUOUS_DECLINE_TEXT, freshness)) };
+      }
+      return { kind: "short", result: ok(clarify(decision.question, decision.options, freshness)) };
     }
 
     // call_tool: apply the SAME deterministic capability-gap scans oneshot runs (over this one-step
@@ -1348,6 +1437,13 @@ export interface RouteOptions {
    * oneshot mode (the prod default until S5), so flag OFF stays byte-identical parity.
    */
   priorTurns?: readonly ChatTurn[];
+  /**
+   * S4: true when the immediately-prior turn was itself a clarify (server-set by the chats `append`
+   * controller from the prior turn's persisted snapshot). It bounds clarify to one-per-turn: a
+   * still-ambiguous resume falls back to the `ambiguous` decline instead of asking again (no clarify
+   * loop). Loop-only; oneshot never clarifies.
+   */
+  priorTurnWasClarify?: boolean;
 }
 
 export async function routeAndAnswer(
@@ -1376,9 +1472,10 @@ export async function routeAndAnswer(
   // oneshot path cannot, so threading them there would compose over evidence gathered without referent
   // resolution). Empty in oneshot keeps the prod-default path byte-identical (parity).
   const priorTurns = mode === "loop" ? (opts.priorTurns ?? []) : [];
+  const priorTurnWasClarify = mode === "loop" ? (opts.priorTurnWasClarify ?? false) : false;
   const phase =
     mode === "loop"
-      ? await runLoopExecution(ctx, question, deps, connCtx, freshness, priorTurns)
+      ? await runLoopExecution(ctx, question, deps, connCtx, freshness, priorTurns, priorTurnWasClarify)
       : await runOneShotExecution(ctx, question, deps, connCtx, freshness);
   if (phase.kind === "short") return phase.result;
   const exec = phase.exec;
