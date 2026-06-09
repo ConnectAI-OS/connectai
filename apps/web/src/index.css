@@ -4245,6 +4245,7 @@ button:disabled {
   .blog-grid {
     grid-template-columns: 1fr;
   }
+
 }
 
 @media (max-width: 560px) {
@@ -4332,6 +4333,7 @@ button:disabled {
   .blog-article-body li {
     font-size: 16.5px;
   }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
