@@ -108,13 +108,18 @@ function check(name: string, ok: boolean, detail: string): void {
 
 async function main(): Promise<void> {
   registerQueryToolBodies();
+  // S1b: --loop runs the SAME proof through the bounded agent loop (opts.loopMode) instead of the
+  // oneshot pipeline, proving the loop reproduces the oneshot answers in the running app.
+  const loopMode = process.argv.includes("--loop") ? ("loop" as const) : ("oneshot" as const);
+  const ROUTE_OPTS = loopMode === "loop" ? { loopMode } : {};
+  console.log(`\n==== COHESIVE QUERY PROOF (mode=${loopMode}) ====`);
   const calWs = await seedCalendarWorkspace();
   const emptyWs = (await prisma.workspace.create({ data: { name: "CohesiveQueryProof Empty" } })).id;
 
   try {
     // S4 + S1: the calendar listing repro -> titles + times.
     const q1 = "What meetings or events do I have coming up on my calendar over the next two weeks?";
-    const r1 = await routeAndAnswer(ctxFor(calWs), q1);
+    const r1 = await routeAndAnswer(ctxFor(calWs), q1, ROUTE_OPTS);
     if (!r1.ok) throw new Error("routeAndAnswer failed");
     const a1 = r1.data.answer;
     const titlesHit = IN_WINDOW.filter((e) => a1.includes(e.match)).length;
@@ -135,7 +140,7 @@ async function main(): Promise<void> {
     );
 
     // S2: empty workspace -> capability gap with the setup link.
-    const r2 = await routeAndAnswer(ctxFor(emptyWs), "What is my schedule like today?");
+    const r2 = await routeAndAnswer(ctxFor(emptyWs), "What is my schedule like today?", ROUTE_OPTS);
     if (!r2.ok) throw new Error("routeAndAnswer failed");
     const a2 = r2.data.answer;
     check(
@@ -145,7 +150,7 @@ async function main(): Promise<void> {
     );
 
     // S2: what's connected -> lists Google Calendar.
-    const r3 = await routeAndAnswer(ctxFor(calWs), "What is connected to this workspace?");
+    const r3 = await routeAndAnswer(ctxFor(calWs), "What is connected to this workspace?", ROUTE_OPTS);
     if (!r3.ok) throw new Error("routeAndAnswer failed");
     const a3 = r3.data.answer;
     check(
