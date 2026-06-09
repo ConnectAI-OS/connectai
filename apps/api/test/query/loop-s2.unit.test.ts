@@ -311,6 +311,7 @@ describe("S2 agent loop controls", () => {
           return { ok: true, data: { finalText: "The total is $4,200 [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
+      loopMode: "oneshot", // S5 flip made loop the default; this test pins the oneshot whole-plan scan
     });
 
     expect(result.ok).toBe(true);

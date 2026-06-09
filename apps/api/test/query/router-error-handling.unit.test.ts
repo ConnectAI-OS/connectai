@@ -13,7 +13,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 // --- Mock the bus dispatch seam so we can force an INVALID_TOOL_INPUT error or
 // a grounded result without a DB. The router imports dispatchQueryTool from
@@ -66,7 +66,14 @@ const RAW_ZOD_ERROR =
   '"message":"expected one of COLD_LEAD|OVERDUE|UNANSWERED"}]';
 
 beforeEach(() => {
+  // These M8-1 error-leak tests assert the ONESHOT compose path's typed-decline texture. The S5
+  // flip made the loop the code default, so pin oneshot here. No em dashes (CLAUDE.md).
+  process.env["QUERY_LOOP_MODE"] = "oneshot";
   dispatchQueryTool.mockReset();
+});
+
+afterEach(() => {
+  delete process.env["QUERY_LOOP_MODE"];
 });
 
 // A classifier that routes the security question to find_stale with an off-enum
