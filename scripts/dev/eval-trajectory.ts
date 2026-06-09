@@ -14,10 +14,13 @@
 // AI_GATEWAY_API_KEY; leaving COBRAIN_INFERENCE_PROVIDER UNSET selects DEFAULT_MODEL = Sonnet):
 //   DATABASE_URL=... AI_GATEWAY_API_KEY=... NODE_ENV=development npx tsx scripts/dev/eval-trajectory.ts
 //
-// MIXED-PROVIDER EMBEDDINGS NOTE: the retrieval substrate is embedded with OLLAMA_EMBED (mxbai, 1024-dim)
-// for BOTH the seed docs and the query, so the vector space matches regardless of the COMPOSE/decider
-// provider. So the Anthropic run STILL needs a local Ollama for embeddings (Anthropic composes, Ollama
-// embeds). The per-run cost is the COMPOSE/decider tokens only; the embeddings are free/local.
+// EMBEDDINGS MUST MATCH THE QUERY: routeAndAnswer embeds the retrieval query via the inference DEFAULT
+// embed model (resolveDefaultEmbeddingModel: OLLAMA_EMBED when COBRAIN_INFERENCE_PROVIDER=ollama, else the
+// gateway PROD_EMBED). The seed below embeds the docs with the SAME provider-matched model, so the vector
+// space matches on BOTH paths: the Ollama floor is all-Ollama (mxbai); the Anthropic run is all-gateway
+// (PROD_EMBED for embeddings + CLAUDE_SONNET for compose). A mismatched seed would break retrieval (the
+// failure mode S5b found before this fix). The Anthropic run's per-run cost is the gateway embed + compose
+// tokens.
 //
 // K and the threshold are env-overridable (EVAL_K, EVAL_PASS_RATE). No em dashes (CLAUDE.md).
 import { prisma } from "@connectai/database";
@@ -30,6 +33,9 @@ const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date();
 const K = Number(process.env["EVAL_K"] ?? 3);
 const PASS_RATE = Number(process.env["EVAL_PASS_RATE"] ?? 0.66); // majority per scenario
+// The seed embeds with the SAME model the retrieval query uses (resolveDefaultEmbeddingModel), so the
+// doc + query vector spaces match: OLLAMA_EMBED on the floor, the gateway PROD_EMBED on the prod run.
+const EMBED_MODEL = process.env["COBRAIN_INFERENCE_PROVIDER"] === "ollama" ? "OLLAMA_EMBED" : "PROD_EMBED";
 
 function ctxFor(workspaceId: string): AppContext {
   return { requestId: "req_eval_traj", actor: { userId: "usr_eval", workspaceId }, now: NOW } as unknown as AppContext;
@@ -56,7 +62,7 @@ async function seed(): Promise<string> {
     });
     const rawText = `${e.title}\n\n${e.desc}`;
     const chunk = await prisma.chunk.create({ data: { workspaceId: ws.id, episodeId: episode.id, rawText, derivedText: rawText, breadcrumb: { provider: "GOOGLE_CALENDAR", externalId: e.id, permalink: `https://m/${e.id}` }, tokenCount: rawText.split(/\s+/).length } });
-    const embedded = await embed({ workspaceId: ws.id, texts: [rawText], model: "OLLAMA_EMBED" });
+    const embedded = await embed({ workspaceId: ws.id, texts: [rawText], model: EMBED_MODEL });
     if (!embedded.ok) throw new Error(`embed failed: ${JSON.stringify(embedded.error)}`);
     await prisma.$executeRawUnsafe(
       `INSERT INTO "Embedding" ("id","workspaceId","chunkId","vector","model","embeddingSource","createdAt") VALUES ($1,$2,$3,$4::vector,$5,'raw',now())`,
