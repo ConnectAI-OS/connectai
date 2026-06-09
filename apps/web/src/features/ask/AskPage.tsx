@@ -48,7 +48,10 @@ export default function AskPage() {
 
   const submit = async (q: string): Promise<void> => {
     const trimmed = q.trim();
-    if (!trimmed) return;
+    // Guard against concurrent submits (a clarify chip click while a turn is already in flight would
+    // otherwise append a second turn that races on the closure-captured index). The form button is
+    // disabled while busy; this guards the chip path too.
+    if (!trimmed || busy) return;
     setBusy(true);
     const index = turns.length;
     setTurns((prev) => [...prev, { question: trimmed, answer: null }]);
@@ -101,8 +104,12 @@ export default function AskPage() {
               {turn.question}
             </Typography>
             {turn.answer ? (
-              // S4: a clarify chip resumes by submitting its label as the next question.
-              <AnswerView answer={turn.answer} onClarifyOption={(opt) => void submit(opt.label)} />
+              // S4: a clarify chip resumes by submitting its label. Only the LAST turn's clarify is
+              // interactive; a past clarify in scrollback is display-only (no spurious resume).
+              <AnswerView
+                answer={turn.answer}
+                onClarifyOption={i === turns.length - 1 ? (opt) => void submit(opt.label) : undefined}
+              />
             ) : (
               <Paper sx={{ p: 3 }} data-testid={`turn-pending-${i}`}>
                 <Typography variant="body2" sx={{ color: palette.text.tertiary }}>

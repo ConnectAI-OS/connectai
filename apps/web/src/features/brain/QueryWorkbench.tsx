@@ -400,14 +400,16 @@ export default function QueryWorkbench({
   useEffect(() => {
     if (railOpen) {
       railCloseRef.current?.focus();
-    } else if (railWasOpenRef.current) {
+    } else if (railWasOpenRef.current && !lastClarifyTurnId) {
       // Restore focus to the toggle, or fall back to the composer input when the
-      // toggle has unmounted (the last chat was deleted, so the rail is gone).
+      // toggle has unmounted (the last chat was deleted, so the rail is gone). S4: YIELD to an active
+      // clarify: when closing the rail reveals a chat whose last turn is a fresh clarify, the
+      // clarify-focus effect owns focus (the owner should answer the question), so do not steal it.
       const fallback = railToggleRef.current ?? composerRef.current?.querySelector("input");
       (fallback as HTMLElement | null | undefined)?.focus();
     }
     railWasOpenRef.current = railOpen;
-  }, [railOpen]);
+  }, [railOpen, lastClarifyTurnId]);
 
   useEffect(() => {
     const handleNewChat = () => startNewChat();
@@ -659,7 +661,13 @@ export default function QueryWorkbench({
                     <p>{turn.question}</p>
                   </div>
                   {"answer" in turn ? (
-                    <AnswerPanel answer={turn.answer} onClarifyOption={(opt) => void ask(opt.label)} />
+                    // S4: only the LAST turn's clarify is interactive (the one the resume is waiting on);
+                    // a past, already-answered clarify in scrollback renders display-only (no onOption),
+                    // so clicking its chip cannot submit a spurious turn.
+                    <AnswerPanel
+                      answer={turn.answer}
+                      onClarifyOption={index === renderTurns.length - 1 ? (opt) => void ask(opt.label) : undefined}
+                    />
                   ) : turn.pending ? (
                     <PendingAnswerPanel />
                   ) : null}

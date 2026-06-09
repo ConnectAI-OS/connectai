@@ -668,6 +668,50 @@ describe("BrainPage decline copy", () => {
     expect(createChatMessageMock).toHaveBeenCalledWith({ id: "chat-clarify" }, { question: "Acme LLC" });
   });
 
+  it("S4: opening a saved chat that ENDS on a clarify focuses the first chip (rail focus-restore yields)", async () => {
+    // Regression for the focus fight: openConversation closes the rail (which restores focus to the
+    // toggle) AND reveals a clarify whose chip the clarify-focus effect wants. The rail-restore must
+    // YIELD so the owner lands on the answerable chip.
+    listChatsMock.mockResolvedValueOnce({ chats: [chatSummary({ id: "chat-clarify", title: "Acme owner" })] });
+    getChatMock.mockResolvedValueOnce(chatDetail("who owns the Acme account", clarifyAnswer(), { id: "chat-clarify" }));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
+    await act(async () => {
+      fireEvent.click(within(screen.getByTestId("past-chat-rail")).getByRole("button", { name: /open acme owner/i }));
+    });
+    expect(screen.getByTestId("answer-clarify-card")).toBeInTheDocument();
+    expect(screen.getByTestId("clarify-option-0")).toHaveFocus();
+  });
+
+  it("S4: a PAST clarify turn (not the last turn) is display-only, so its chips cannot fire a spurious resume", async () => {
+    // A two-turn chat: turn 0 is a clarify the owner already answered, turn 1 is the grounded resume.
+    // Only the LAST turn is interactive; the past clarify's chips render display-only (not buttons).
+    const chat = chatDetail("who owns the Acme account", clarifyAnswer(), {
+      id: "chat-clarify",
+      turns: [
+        { id: "t1", ordinal: 0, question: "who owns the Acme account", answer: clarifyAnswer(), userMessageId: "u1", assistantMessageId: "a1", createdAt: "2026-06-06T00:00:00.000Z", answeredAt: "2026-06-06T00:00:01.000Z" },
+        { id: "t2", ordinal: 1, question: "Acme Corp", answer: groundedAnswer("The Acme Corp account is owned by Dana Lee."), userMessageId: "u2", assistantMessageId: "a2", createdAt: "2026-06-06T00:00:02.000Z", answeredAt: "2026-06-06T00:00:03.000Z" },
+      ],
+    });
+    createChatMock.mockResolvedValueOnce(chat);
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "who owns the Acme account" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    // The past clarify (turn 0) renders its chips display-only: the text is there, but they are not buttons.
+    expect(screen.getByTestId("answer-clarify-card")).toBeInTheDocument();
+    expect(screen.getByTestId("clarify-option-0")).toHaveTextContent("Acme Corp");
+    expect(screen.queryByRole("button", { name: /choose acme corp/i })).not.toBeInTheDocument();
+    // The last turn is the grounded resume.
+    expect(screen.getByTestId("answer-grounded")).toHaveTextContent("Dana Lee");
+  });
+
   it("no-grounding does NOT say 'nothing connected' when a source is connected", async () => {
     createChatMock.mockResolvedValueOnce(chatDetail("how many emails this year", declinedAnswer(true)));
     await askOnBrain();

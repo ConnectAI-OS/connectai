@@ -3,7 +3,7 @@
 // blank, never a thrown error); a stale source is flagged. No em dashes
 // (CLAUDE.md).
 import { describe, it, expect, vi } from "vitest";
-import { screen } from "@testing-library/react";
+import { screen, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import AnswerView from "@/features/ask/AnswerView";
@@ -195,10 +195,28 @@ describe("AnswerView", () => {
     };
     renderWithProviders(<AnswerView answer={answer} onClarifyOption={onClarifyOption} />);
     const chip = screen.getByTestId("clarify-option-0");
-    chip.focus();
+    // It is a real button (MUI Chip with onClick), so it is focusable + Enter/Space activated.
+    expect(chip).toHaveAttribute("role", "button");
+    act(() => chip.focus());
     expect(chip).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     expect(onClarifyOption).toHaveBeenCalledWith({ label: "Acme Corp", ref: "corp" });
+  });
+
+  it("S4: a DISPLAY-ONLY clarify (no onClarifyOption) renders the chips but they are NOT interactive", () => {
+    const answer: QueryAnswer = {
+      answer: "Which one?",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+      clarifying: true,
+      options: [{ label: "Acme Corp", ref: "corp" }],
+    };
+    renderWithProviders(<AnswerView answer={answer} />); // no onClarifyOption -> past/resolved clarify
+    // The chip text still renders, but it is not a button (no resume from an old, already-answered clarify).
+    expect(screen.getByTestId("clarify-option-0")).toHaveTextContent("Acme Corp");
+    expect(screen.queryByRole("button", { name: /choose acme corp/i })).not.toBeInTheDocument();
   });
 
   it("S4: a free-text clarify (no options) renders just the question, no chips", () => {
