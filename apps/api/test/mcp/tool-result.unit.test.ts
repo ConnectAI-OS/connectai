@@ -112,6 +112,17 @@ describe("toAskResult", () => {
     expect(sc.options?.map((o) => o.label)).toEqual(["Acme Corp", "Acme LLC"]);
   });
 
+  it("S4: a clarify with NO options (free-text) renders the bare question, no dangling 'Options:' suffix", () => {
+    const r = toAskResult({
+      ok: true,
+      data: { answer: "What specifically do you mean?", citations: [], freshness: {}, coverage: {}, declined: false, clarifying: true, options: [] },
+    });
+    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
+    expect(text).toBe("What specifically do you mean?");
+    expect(text).not.toContain("Options:");
+    expect((r.structuredContent as { options?: unknown[] }).options).toEqual([]);
+  });
+
   it("rawEgress=false: withholds the RAW citation statements (ask routes through semantic_search)", () => {
     const result: AppResult<unknown> = {
       ok: true,

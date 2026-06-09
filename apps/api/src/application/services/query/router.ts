@@ -163,8 +163,14 @@ export interface ClarifyOption {
  * It is NOT a decline (the turn is recoverable by answering): `declined: false`, discriminated by
  * `clarifying: true`. `answer` carries the clarify QUESTION (so an existing `.answer` reader renders it
  * as an assistant question bubble); `options` are display-only chips. Resume is an ordinary next turn
- * (the clarify is threaded as a prior turn, S3). One clarify per turn: a still-ambiguous resume falls
- * back to the `ambiguous` decline (never a clarify loop). Loop-only (oneshot never clarifies).
+ * (the clarify is threaded as a prior turn, S3). Bounding: EVERY call emits at most ONE clarify (the
+ * loop returns on the clarify decision, so there is never a second clarify WITHIN a call). The
+ * CROSS-turn "no clarify loop" guarantee (a still-ambiguous resume declines `ambiguous` instead of
+ * clarifying again) holds only on the chat `append` surface, where WE own cross-turn state and set
+ * `priorTurnWasClarify`. MCP `ask` and POST /query are stateless single-shot (the spec surface
+ * asymmetry): each call is one-clarify-bounded, and the external agent / caller owns whether to resume
+ * or re-ask, exactly as the non-goal "the customer's own agent stays the cross-turn orchestrator" says.
+ * Loop-only (oneshot never clarifies).
  */
 export interface RoutedClarify {
   readonly answer: string;
@@ -1438,10 +1444,11 @@ export interface RouteOptions {
    */
   priorTurns?: readonly ChatTurn[];
   /**
-   * S4: true when the immediately-prior turn was itself a clarify (server-set by the chats `append`
-   * controller from the prior turn's persisted snapshot). It bounds clarify to one-per-turn: a
-   * still-ambiguous resume falls back to the `ambiguous` decline instead of asking again (no clarify
-   * loop). Loop-only; oneshot never clarifies.
+   * S4: true when the immediately-prior turn was itself a clarify. Set ONLY by the chats `append`
+   * controller from the prior turn's persisted snapshot (the surface that owns cross-turn state); a
+   * still-ambiguous resume then falls back to the `ambiguous` decline instead of clarifying again. MCP
+   * `ask` and POST /query are stateless single-shot and never set it (the caller owns cross-turn), so
+   * they are bounded to one clarify PER CALL but not across calls. Loop-only; oneshot never clarifies.
    */
   priorTurnWasClarify?: boolean;
 }

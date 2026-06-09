@@ -159,10 +159,44 @@ describe("S4 clarify loop action", () => {
           return { ok: true, data: { finalText: "The owner is on the deal [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
+      loopMode: "oneshot", // pin explicitly so the parity assertion does not depend on the ambient QUERY_LOOP_MODE
       priorTurnWasClarify: true, // ignored in oneshot
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(isClarify(result.data)).toBe(false);
+  });
+
+  it("a clarify at step>0 (after a tool gathered citations) DISCARDS the accumulated grounding (asks, never guesses)", async () => {
+    // The DECIDER_ADDENDUM invites "gather evidence then clarify". When the decider runs a tool (step 0,
+    // grounding citations) then clarifies (step 1), the clarify must discard that grounding: a clarify is
+    // asking about an unresolved referent, so composing the gathered evidence would be a guess.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "g1", statement: "Acme Corp owned by Dana" }], declined: false } });
+    const queue: unknown[] = [
+      { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "acme" } }] },
+      { intent: "clarify", question: "Which Acme do you mean?", options: [{ label: "Corp", ref: "corp" }] },
+    ];
+    let i = 0;
+    const result = await routeAndAnswer(CTX, "who owns it?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            const d = queue[Math.min(i, queue.length - 1)];
+            i += 1;
+            return { ok: true, data: { finalText: JSON.stringify(d), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "should not compose", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(isClarify(result.data)).toBe(true);
+    if (!isClarify(result.data)) return;
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(1); // the step-0 tool DID run
+    expect(result.data.citations).toEqual([]); // but the clarify discards the grounding (no guess)
+    expect(result.data.answer).toBe("Which Acme do you mean?");
   });
 });

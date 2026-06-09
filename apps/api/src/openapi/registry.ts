@@ -440,7 +440,9 @@ export const QueryDataSchema = registry.register(
     // targets a kind/attribute no connected source can answer).
     reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap']).optional(),
     // S4: present only on a CLARIFY (the loop asked one bounded question instead of guessing). `answer`
-    // carries the question; `options` are display-only chips. Mutually exclusive with a decline reason.
+    // carries the question; `options` are display-only chips. The PRODUCER emits exactly one variant
+    // (answer / decline / clarify), so `clarifying` and `reason` are never both present; the schema keeps
+    // both optional rather than refining, since the router is the single source of that disjointness.
     clarifying: z.boolean().optional(),
     options: z.array(z.object({ label: z.string(), ref: z.string() })).optional(),
   }),

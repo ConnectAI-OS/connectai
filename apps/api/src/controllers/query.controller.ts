@@ -41,7 +41,9 @@ export function createQueryController() {
           declined: r.declined,
           ...(r.declined ? { reason: r.reason } : {}),
           // S4: forward-compat. POST /query is oneshot today (no clarify), but once QUERY_LOOP_MODE
-          // flips ON (S5) a single-shot ambiguous question can clarify; surface the variant + chips.
+          // flips ON (S5) a single-shot ambiguous question can clarify; surface the variant + chips so
+          // the consumer can render them. The WEB rendering of a clarify (chips, question bubble, no
+          // freshness chrome) is the deferred S4-FRONTEND stage and must land before the S5 flip.
           ...(isClarify(r) ? { clarifying: true, options: [...r.options] } : {}),
         },
       };

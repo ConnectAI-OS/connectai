@@ -70,8 +70,10 @@ export function toAskResult(result: AppResult<unknown>, rawEgress = true): CallT
   const rawCitations = Array.isArray(r["citations"]) ? r["citations"] : [];
 
   // S4: a clarify carries its bounded question in `answer`; surface the option labels in the text too so
-  // the external MCP agent (which owns cross-turn) can present the choice. The full chips stay in
-  // structuredContent (spread below). This is loop-only; oneshot ask never clarifies.
+  // the external MCP agent (which owns cross-turn, per the non-goal) can present the choice and decide
+  // whether to resume or re-ask. The full chips stay in structuredContent (spread below). One clarify per
+  // `ask` call; cross-call bounding is the external agent's job (ask is stateless). Loop-only; oneshot
+  // ask never clarifies.
   const options = Array.isArray(r["options"]) ? r["options"] : [];
   const optionLabels =
     r["clarifying"] === true
