@@ -143,6 +143,38 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(dispatchQueryTool.mock.calls.length).toBe(1); // no fallback retry
   });
 
+  it("terminal fallback ALSO fires when the decider ANSWERS immediately (never retrieves) on a resume turn", async () => {
+    // The model variance the eval caught: on a resume turn the decider can answer straight from the prior
+    // turn (action=answer at step 0) WITHOUT ever dispatching a retrieval, so an in-loop "empty
+    // semantic_search" fallback would never engage and the turn declines with zero grounding. The TERMINAL
+    // fallback covers this: the loop ends with zero evidence on a resume turn, so it retrieves ONCE keyed
+    // on the prior question. dispatchQueryTool fires exactly once (the fallback), and the turn grounds.
+    dispatchQueryTool.mockImplementation(async (...a: unknown[]) => {
+      const args = a[2] as { query?: string };
+      if ((args?.query ?? "").includes("how many meetings")) return { ok: true, data: { citations: [{ id: "c1", statement: "Product Review: Q3 roadmap" }], declined: false } };
+      return { ok: true, data: { citations: [], declined: false } };
+    });
+    const result = await routeAndAnswer(CTX, "what are their titles?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          // The decider ALWAYS answers immediately (never call_tool): the pathological resume-variance case.
+          if (input.system.includes("LOOP MODE")) {
+            return { ok: true, data: { finalText: JSON.stringify({ intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "Product Review: Q3 roadmap [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      loopMode: "loop",
+      priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // The decider never retrieved, so the ONLY dispatch is the terminal fallback's prior-question retry.
+    expect(dispatchQueryTool.mock.calls.length).toBe(1);
+    expect((dispatchQueryTool.mock.calls[0]![2] as { query?: string }).query).toContain("how many meetings");
+    expect(result.data.declined).toBe(false);
+  });
+
   it("a budget-denied DECIDER dispatch stops the loop gracefully (no tool dispatched, a clean decline)", async () => {
     // Simulates the workspace budget gate (checkWorkspaceBudget) denying the very first decider call.
     // agentStep maps a failed dispatch to {action:'answer'}, so the loop stops; the terminal compose is

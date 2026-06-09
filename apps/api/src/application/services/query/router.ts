@@ -1324,7 +1324,6 @@ async function runLoopExecution(
   let dispatchError = false;
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
-  let resumeFallbackUsed = false; // S5b: the referent-resolution retrieval fallback fires at most once per turn.
   const seenIds = new Set<string>();
   // S2: the DISTILLED evidence the DECIDER sees each step (truncated + line-capped), separate from
   // acc.evidenceBlocks (the FULL evidence the terminal compose grounds on). Bounds per-hop exposure.
@@ -1398,36 +1397,12 @@ async function runLoopExecution(
       break;
     }
 
-    let r = await dispatchOneStep(ctx, question, { tool: decision.tool, args: decision.args }, deps, resolvedEntityId);
+    const r = await dispatchOneStep(ctx, question, { tool: decision.tool, args: decision.args }, deps, resolvedEntityId);
     if (!r.ok) {
       trace(step, "call_tool", { tool: decision.tool });
       dispatchError = true;
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
-    }
-    // S5b: the referent-resolution retrieval fallback. On a RESUME turn, a semantic_search that grounded
-    // NOTHING is usually the model having built the search query (and/or its date window) from the
-    // follow-up's PRONOUN ("their titles", "list them") instead of the items. The items were named by the
-    // most recent prior turn's QUESTION (e.g. "how many meetings next two weeks"), so retry ONCE with a
-    // CLEAN semantic_search keyed only on that question (NOT inheriting the decider's args, which may
-    // carry a wrong window/filter that excluded the items). Loop-built + deterministic: the resume no
-    // longer depends on the model reconstructing the query, which fixed the flaky multi-turn-after-count.
-    if (
-      decision.tool === "semantic_search" &&
-      r.inspected.citations.length === 0 &&
-      priorTurns.length > 0 &&
-      !resumeFallbackUsed
-    ) {
-      resumeFallbackUsed = true;
-      const priorQuestion = priorTurns[priorTurns.length - 1]!.question.slice(0, 200);
-      const retry = await dispatchOneStep(
-        ctx,
-        question,
-        { tool: "semantic_search", args: { query: priorQuestion } },
-        deps,
-        resolvedEntityId,
-      );
-      if (retry.ok && retry.inspected.citations.length > 0) r = retry;
     }
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
@@ -1443,6 +1418,33 @@ async function runLoopExecution(
     for (const c of newCitations) seenIds.add(citationKey(c));
     if (r.inspected.retryFeedback) pendingFeedback = r.inspected.retryFeedback; // S3: correct on the next step.
     if (r.resolvedEntityId) resolvedEntityId = r.resolvedEntityId;
+  }
+
+  // S5b: the TERMINAL referent-resolution retrieval fallback. If the loop finished a RESUME turn with ZERO
+  // grounded evidence, the decider failed to retrieve the items the follow-up refers to. There are two
+  // ways that happens and BOTH end here: (a) it dispatched a semantic_search whose query/date-window it
+  // built from the follow-up's PRONOUN ("their titles", "list them") so nothing matched; (b) it never
+  // retrieved at all (answered straight from the prior turn, or routed to a count/aggregate). The items
+  // were named by the most recent prior turn's QUESTION (e.g. "how many meetings next two weeks"), so do
+  // ONE clean semantic_search keyed only on that question before the terminal compose declines. Loop-built
+  // and deterministic: the resume no longer depends on the model reconstructing the query OR even choosing
+  // to retrieve, which is what made multi-turn-after-count flaky across models. It is after the loop so it
+  // runs once, and only on a resume turn that grounded nothing and did not hit a dispatch error (that path
+  // keeps its own typed texture). The faithfulness gate stays the precision backstop on what compose cites.
+  if (acc.citations.length === 0 && priorTurns.length > 0 && !dispatchError) {
+    const priorQuestion = priorTurns[priorTurns.length - 1]!.question.slice(0, 200);
+    const retry = await dispatchOneStep(
+      ctx,
+      question,
+      { tool: "semantic_search", args: { query: priorQuestion } },
+      deps,
+      resolvedEntityId,
+    );
+    if (retry.ok && retry.inspected.citations.length > 0) {
+      const fresh = retry.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
+      accumulateStep(acc, netNewInspected(retry.inspected, fresh));
+      for (const c of fresh) seenIds.add(citationKey(c));
+    }
   }
 
   return {
