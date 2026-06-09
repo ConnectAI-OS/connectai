@@ -35,7 +35,6 @@ const TITLES: Record<string, { h: string; s: string }> = {
   "/brain": { h: "Query", s: "" },
   "/connections": { h: "Connections", s: "tool health" },
   "/connect": { h: "Connect agent", s: "your agent, your bank" },
-  "/billing": { h: "Billing", s: "subscription" },
 };
 
 function initials(email: string | null | undefined): string {

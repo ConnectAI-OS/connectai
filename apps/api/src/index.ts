@@ -20,7 +20,6 @@ import {
 } from "@connectai/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
-import { createEntitlementHook } from "./middleware/entitlement.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
@@ -142,13 +141,13 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
   app.addHook("onRequest", createAuthHook(prisma));
 
-  // Billing hard gate (enforcement point 1 of 2; the loop-svc ingest/synthesis
-  // gate is the other). Registered IMMEDIATELY AFTER the auth hook so it runs
-  // second: request.auth is populated and the request continuation is already
-  // inside runWithWorkspace, so isWorkspaceEntitled reads under the tenant ALS
-  // context. The hook allowlists /health, /auth/*, /billing/*, /oauth/* so an
-  // unpaid or brand-new workspace can still log in and reach checkout.
-  app.addHook("onRequest", createEntitlementHook(prisma));
+  // Billing enforcement is OFF: the paywall has been removed from the new-user
+  // flow (signup lands straight on /connections, no /billing route). The
+  // entitlement hook (createEntitlementHook) is intentionally NOT registered, so
+  // a brand-new workspace's core routes are never 403'd. The billing infra
+  // (entitlement.ts, Stripe checkout/portal/webhook, isWorkspaceEntitled) stays
+  // in tree, dormant, ready to re-wire here if the paywall is reinstated. The MCP
+  // bank-access endpoint keeps its OWN entitlement check inside its handler.
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.

@@ -183,8 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // which idempotently creates the User + Workspace (OWNER) rows for a fresh
   // Firebase identity. This runs BEFORE establishSession so the User row exists
   // before the SPA hits any gated read. The endpoint does not set the cookie
-  // (that stays establishSession) and does not start the trial (that starts at
-  // /billing, by design). Used by both signup paths.
+  // (that stays establishSession). Used by both signup paths.
   const provision = useCallback(
     async (workspaceName?: string): Promise<void> => {
       const current = auth.currentUser;

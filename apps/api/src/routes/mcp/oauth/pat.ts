@@ -176,15 +176,12 @@ export function registerAccessTokenRoutes(app: FastifyInstance, prisma: PrismaCl
   app.post<{ Body: { label?: unknown; ttlDays?: unknown } }>("/access-tokens", async (request, reply) => {
     const auth = request.auth;
     if (!auth) return replyUnauthorized(reply);
-    // The /access-tokens prefix is allow-listed from the global entitlement gate so
-    // a lapsed owner can still LIST and REVOKE their tokens. Minting a NEW long-lived
-    // credential is gated here, consistent with the /mcp read path (a lapsed
-    // workspace cannot use a PAT, so it should not be able to create one either).
-    // The web connect page is itself behind RequireSubscription, so the only way to
-    // reach this 403 from the SPA is a mid-session lapse, where the shared
-    // subscription_required handler routes the owner to /billing (the intended
-    // belt-and-suspenders paywall behavior, not a dead-end). Direct API callers get
-    // a clean 403 they can act on.
+    // Minting a NEW long-lived credential is gated here, consistent with the /mcp
+    // read path (a lapsed workspace cannot use a PAT, so it should not be able to
+    // create one either). LIST and REVOKE stay open so a lapsed owner can still
+    // manage existing tokens. This is the MCP surface's OWN entitlement check; it
+    // is independent of the (now-removed) signup paywall and is dormant unless
+    // BILLING_ENABLED is set. Callers get a clean 403 they can act on.
     if (!(await isWorkspaceEntitled(prisma, auth.workspaceId))) {
       void reply
         .code(STATUS.forbidden)

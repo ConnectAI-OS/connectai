@@ -4,8 +4,8 @@
  *
  * A brand-new identity creates an account (email/password or Google), which
  * provisions a User + Workspace (OWNER) via POST /auth/signup, establishes the
- * api session cookie, and lands on /dashboard. RequireSubscription then routes a
- * brand-new workspace to /billing to start the 14-day trial.
+ * api session cookie, and lands straight on /connections (connecting a tool is
+ * how the brain gets seeded).
  *
  * No em dashes (CLAUDE.md).
  */
@@ -38,7 +38,7 @@ export default function SignupPage() {
   const [busy, setBusy] = useState(false);
 
   if (status === "authenticated") {
-    return <Navigate to="/dashboard" replace />;
+    return <Navigate to="/connections" replace />;
   }
 
   const doSignUp = async () => {
@@ -47,7 +47,7 @@ export default function SignupPage() {
     setBusy(true);
     try {
       await signUp(email, password, workspaceName);
-      navigate("/onboarding", { replace: true });
+      navigate("/connections", { replace: true });
     } catch (err) {
       const message = signupErrorMessage(err);
       if (message) setError(message);
@@ -62,7 +62,7 @@ export default function SignupPage() {
     setBusy(true);
     try {
       await signUpWithGoogle(workspaceName || undefined);
-      navigate("/onboarding", { replace: true });
+      navigate("/connections", { replace: true });
     } catch (err) {
       const message = signupErrorMessage(err);
       if (message) setError(message);

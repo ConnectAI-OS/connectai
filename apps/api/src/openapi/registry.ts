@@ -1607,9 +1607,11 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
-// Billing (single platform plan: $200/mo, 14-day trial). POST /billing/checkout
-// and POST /billing/portal return a Stripe-hosted URL the SPA redirects to; GET
-// /billing/status drives the Billing page and the RequireSubscription guard.
+// Billing (single platform plan: $200/mo, 14-day trial). Dormant: the signup
+// paywall has been removed (no /billing route, no RequireSubscription guard), so
+// these endpoints are unwired from the web flow but kept for re-enablement. POST
+// /billing/checkout and POST /billing/portal return a Stripe-hosted URL; GET
+// /billing/status returns subscription status + entitlement.
 // All authRequired:true and session-scoped (SR-1: workspaceId from the session,
 // never the body). The Stripe webhook (POST /billing/webhook) is registered
 // directly on Fastify (raw body + signature verify) and is intentionally NOT in

@@ -26,7 +26,6 @@
 
 import type PgBoss from "pg-boss";
 import type { PrismaClient } from "@connectai/database";
-import { loopEntitled } from "./billing-gate.js";
 import { runInsightPass } from "../../api/src/application/insights/run-insight-pass.js";
 import { QUEUE_INSIGHT_TICK, QUEUE_INSIGHT_PASS, JOB_RETRY_POLICY } from "./pgboss.js";
 
@@ -74,10 +73,6 @@ export function registerInsightHandlers(boss: PgBoss, prisma: PrismaClient): voi
   // --- insight.pass: run the read-only deterministic pass for ONE workspace ---
   boss.work<InsightPassJob>(QUEUE_INSIGHT_PASS, async ([job]) => {
     const { workspaceId } = job.data;
-    // Billing hard gate (synthesis): an unentitled workspace runs no insight pass.
-    if (!(await loopEntitled(prisma, workspaceId, "insight.pass", info))) {
-      return;
-    }
     try {
       const result = await runInsightPass({ workspaceId, deps: { prisma } });
       info(
