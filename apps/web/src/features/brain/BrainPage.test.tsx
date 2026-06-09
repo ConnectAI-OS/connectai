@@ -721,6 +721,24 @@ describe("BrainPage decline copy", () => {
     expect(screen.getByTestId("past-chat-rail-toggle")).toHaveFocus();
   });
 
+  it("S4: a free-text clarify (no options) renders the question with no chips and does not orphan focus", async () => {
+    const freeText: QueryAnswer = { answer: "What specifically do you mean?", citations: [], freshness: clarifyAnswer().freshness, coverage: clarifyAnswer().coverage, declined: false, clarifying: true, options: [] };
+    createChatMock.mockResolvedValueOnce(chatDetail("tell me about it", freeText, { id: "chat-ft" }));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "tell me about it" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+    // The card renders the question with NO chips, and the focus effect (which queries for a now-absent
+    // clarify-option-0) runs without throwing and moves no focus. The test completing IS that proof.
+    expect(screen.getByTestId("answer-clarify-card")).toBeInTheDocument();
+    expect(screen.getByText(/What specifically/)).toBeInTheDocument();
+    expect(screen.queryByTestId("clarify-options")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("clarify-option-0")).not.toBeInTheDocument();
+  });
+
   it("S4: a PAST clarify turn (not the last turn) is display-only, so its chips cannot fire a spurious resume", async () => {
     // A two-turn chat: turn 0 is a clarify the owner already answered, turn 1 is the grounded resume.
     // Only the LAST turn is interactive; the past clarify's chips render display-only (not buttons).

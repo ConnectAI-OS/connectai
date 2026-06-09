@@ -201,6 +201,9 @@ describe("AnswerView", () => {
     expect(chip).toHaveFocus();
     await userEvent.keyboard("{Enter}");
     expect(onClarifyOption).toHaveBeenCalledWith({ label: "Acme Corp", ref: "corp" });
+    // Space also activates it (the documented Enter/Space contract).
+    await userEvent.keyboard(" ");
+    expect(onClarifyOption).toHaveBeenCalledTimes(2);
   });
 
   it("S4: a DISPLAY-ONLY clarify (no onClarifyOption) renders the chips but they are NOT interactive", () => {
