@@ -124,8 +124,9 @@ describe("chats controller", () => {
     );
   });
 
-  it("appends follow-up questions to the active chat", async () => {
-    const findFirst = vi.fn().mockResolvedValueOnce({ id: "chat_1" }).mockResolvedValueOnce(chatRow());
+  it("appends follow-up questions to the active chat, threading the prior turns (S3)", async () => {
+    // S3: the existence query now loads the chat WITH messages so the prior turns can be threaded.
+    const findFirst = vi.fn().mockResolvedValueOnce(chatRow()).mockResolvedValueOnce(chatRow());
     const update = vi.fn(async () => ({}));
     const count = vi.fn(async () => 1);
     const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
@@ -134,10 +135,21 @@ describe("chats controller", () => {
     const result = await controller.append(req({ question: "Any exclusions?" }, { id: "chat_1" }));
 
     expect(result.ok).toBe(true);
+    // The existence query is now the message-loading shape (loadChat), not select-id.
     expect(findFirst).toHaveBeenCalledWith({
       where: { id: "chat_1", workspaceId: "wsp_1", deletedAt: null },
-      select: { id: true },
+      include: { messages: { orderBy: [{ turnOrdinal: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
     });
+    // The prior turn (the seeded refund Q+A) is passed to the router as server-populated priorTurns.
+    expect(routeAndAnswer).toHaveBeenCalledWith(
+      expect.anything(),
+      "Any exclusions?",
+      {
+        priorTurns: [
+          { question: "What is our refund policy?", answer: "Customers can request a refund within 30 days." },
+        ],
+      },
+    );
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id_workspaceId: { id: "chat_1", workspaceId: "wsp_1" } },
@@ -156,8 +168,23 @@ describe("chats controller", () => {
     });
   });
 
+  it("first append on an empty chat threads NO prior turns (no crash on zero messages)", async () => {
+    // A brand-new chat: existence loads a chat with an empty messages array; priorTurns must be [].
+    const emptyChat = chatRow({ messages: [] });
+    const findFirst = vi.fn().mockResolvedValueOnce(emptyChat).mockResolvedValueOnce(chatRow());
+    const update = vi.fn(async () => ({}));
+    const count = vi.fn(async () => 0);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    const result = await controller.append(req({ question: "First question?" }, { id: "chat_1" }));
+
+    expect(result.ok).toBe(true);
+    expect(routeAndAnswer).toHaveBeenCalledWith(expect.anything(), "First question?", { priorTurns: [] });
+  });
+
   it("retries append persistence when a concurrent request wins the same turn ordinal", async () => {
-    const findFirst = vi.fn().mockResolvedValueOnce({ id: "chat_1" }).mockResolvedValueOnce(chatRow());
+    const findFirst = vi.fn().mockResolvedValueOnce(chatRow()).mockResolvedValueOnce(chatRow());
     const update = vi
       .fn()
       .mockRejectedValueOnce(Object.assign(new Error("Unique constraint failed"), { code: "P2002" }))
