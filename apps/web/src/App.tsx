@@ -12,12 +12,15 @@ import ConnectionsPage from "@/features/connections/ConnectionsPage";
 import OnboardingPage from "@/features/onboarding/OnboardingPage";
 
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
+const BlogPage = lazy(() => import("@/pages/BlogPage"));
 
 /**
  * App router (M5b: the placeholders are replaced by the real feature pages).
  *
  *   - /             public marketing landing (pricing + supported tools + request-tool form).
  *   - /marketing     public alias for the marketing landing.
+ *   - /blog          public blog index.
+ *   - /blog/:slug    public blog article.
  *   - /login         public LoginPage (Firebase emulator sign-in locally).
  *   - /signup        public SignupPage (create account + provision a workspace).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
@@ -45,6 +48,22 @@ export const router = createBrowserRouter([
     element: (
       <Suspense fallback={<main className="route-loading">Loading ConnectAI</main>}>
         <MarketingPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/blog",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI blog</main>}>
+        <BlogPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/blog/:slug",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI blog</main>}>
+        <BlogPage />
       </Suspense>
     ),
   },
