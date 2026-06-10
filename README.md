@@ -70,6 +70,10 @@ The simplest way to run ConnectAI in production is our **managed cloud**: we run
 
 Self-hosted and on-prem deployment is available under a commercial license. The repository ships a production-faithful self-host stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) used for licensed deployments; running it in production requires a license (see [Licensing](#licensing)). To discuss self-hosted, on-prem, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
+## Managed production deploy
+
+Managed Railway deploys need three separate services: `api`, `loop-svc`, and `web`. The loop worker is required for ingestion: the API can enqueue `sync.connection` jobs, but only `loop-svc` registers `sync.tick`, consumes the jobs, and writes the brain. Use [`deploy/README.md`](./deploy/README.md) and the service configs in [`deploy/railway/`](./deploy/railway/) before shipping production changes.
+
 ## Local development
 
 For contributing (running the apps from source with hot reload), the repo ships a one-command dev stack that boots everything in Docker and starts the API + web dev servers. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full setup.
