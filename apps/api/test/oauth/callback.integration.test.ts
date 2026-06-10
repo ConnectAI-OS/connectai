@@ -200,6 +200,54 @@ afterAll(async () => {
 });
 
 describe("GET /oauth/gmail/callback (integration, os-0)", () => {
+  it("creates the brain ConnectorType catalog row before reporting OAuth success", async () => {
+    const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(
+      "@connectai/connections"
+    );
+    const state = signOAuthState(
+      createOAuthStatePayload({
+        workspaceId,
+        returnTo: "/connections/gmail",
+        provider: "gmail",
+      }),
+      OAUTH_STATE_SECRET,
+    );
+
+    await prisma.connection.deleteMany({ where: { workspaceId } });
+    await prisma.connectorType.deleteMany({ where: { key: "gmail" } });
+    sentSyncJobs.length = 0;
+
+    const res = await app.inject({
+      method: "GET",
+      url: `/oauth/gmail/callback?code=auth-code-mock&state=${encodeURIComponent(state)}`,
+      headers: {
+        authorization: `Bearer token:${SUBJECT}`,
+        cookie: `${OAUTH_STATE_COOKIE}=${state}`,
+      },
+    });
+
+    expect(res.statusCode).toBe(302);
+    const redirectUrl = new URL(res.headers["location"] as string);
+    expect(redirectUrl.searchParams.get("oauth")).toBe("success");
+    const connectorType = await prisma.connectorType.findUnique({
+      where: { key: "gmail" },
+    });
+    expect(connectorType).not.toBeNull();
+    const brainConnection = await prisma.connection.findFirst({
+      where: { workspaceId, connectorTypeId: connectorType!.id, status: "READY" },
+    });
+    expect(brainConnection).not.toBeNull();
+    expect(sentSyncJobs).toContainEqual({
+      queue: "sync.connection",
+      data: {
+        workspaceId,
+        connectionId: brainConnection!.id,
+        phase: "COLD_START_RECENT",
+      },
+      options: expect.objectContaining({ singletonKey: `sync:${brainConnection!.id}` }),
+    });
+  });
+
   it("completes the round-trip under the ALS context WITHOUT a tenancy violation and writes Credential + ProviderConnection(READY) + ProviderAccount(READY) + the refresh-token-only vault secret", async () => {
     // Sign a valid state for THIS workspace, exactly as the authorize route would.
     const { signOAuthState, createOAuthStatePayload, OAUTH_STATE_COOKIE } = await import(

@@ -63,15 +63,6 @@ beforeAll(async () => {
 
   const ws = await prisma.workspace.create({ data: { name: "Acme GitHub" } });
   workspaceId = ws.id;
-  await prisma.connectorType.create({
-    data: {
-      key: "github",
-      mechanism: "API",
-      capabilities: {},
-      tosRisk: "LOW",
-      displayName: "GitHub",
-    },
-  });
 }, 180_000);
 
 afterAll(async () => {
@@ -112,6 +103,9 @@ describe("connectGitHubInstallation", () => {
       saveCredentialFn,
     });
     expect(first.ok).toBe(true);
+    await expect(
+      prisma.connectorType.findUnique({ where: { key: "github" } }),
+    ).resolves.toMatchObject({ displayName: "GitHub" });
 
     const second = await connectGitHubInstallation(prisma, {
       workspaceId,
