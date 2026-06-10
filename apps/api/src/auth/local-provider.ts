@@ -1,0 +1,58 @@
+// LocalIdentityProvider: the self-host (AUTH_MODE=local) auth path. First-party credentials, no
+// Firebase project. Passwords are hashed with argon2id (@node-rs/argon2, prebuilt, no node-gyp) at
+// OWASP-minimum params; sessions are jose HS256 tokens signed with the vault-sourced instance key
+// and carried in the __session cookie. verify never throws to the client (any failure -> { ok:false }).
+
+import { hash, verify as argonVerify } from "@node-rs/argon2";
+import { SignJWT, jwtVerify } from "jose";
+import { getSessionSigningKey } from "./session-key.js";
+import type { CredentialSource, IdentityProvider, VerifyResult } from "./identity-provider.js";
+
+// OWASP minimum for argon2id (memory 19 MiB, 2 iterations, single lane). The @node-rs option names
+// map directly to the argon2 cost parameters.
+const ARGON = { memoryCost: 19456, timeCost: 2, parallelism: 1 } as const;
+// Session TTL: 5 days, matching the Firebase session cookie maxAge in routes/auth/session.ts.
+const SESSION_TTL_S = 60 * 60 * 24 * 5;
+
+export async function hashPassword(pw: string): Promise<string> {
+  return hash(pw, ARGON);
+}
+
+export async function verifyPassword(hashStr: string, pw: string): Promise<boolean> {
+  // argonVerify throws on a malformed hash string; treat that as a non-match (never leak the reason).
+  try {
+    return await argonVerify(hashStr, pw);
+  } catch {
+    return false;
+  }
+}
+
+export async function issueSession(subject: string): Promise<string> {
+  const key = await getSessionSigningKey();
+  return new SignJWT({ sub: subject })
+    .setProtectedHeader({ alg: "HS256" })
+    .setIssuedAt()
+    .setExpirationTime(`${SESSION_TTL_S}s`)
+    .sign(key);
+}
+
+export class LocalIdentityProvider implements IdentityProvider {
+  readonly mode = "local" as const;
+
+  async verify(credential: string, source: CredentialSource): Promise<VerifyResult> {
+    // The local session JWT verifies identically whether it arrived as a Bearer token or the
+    // __session cookie (it is the same signed value), so `source` does not branch the logic here;
+    // it stays in the signature to satisfy the IdentityProvider seam.
+    void source;
+    try {
+      const key = await getSessionSigningKey();
+      const { payload } = await jwtVerify(credential, key, { algorithms: ["HS256"] });
+      if (typeof payload.sub !== "string") return { ok: false, error: "no subject" };
+      return { ok: true, subject: payload.sub };
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : "verify failed" };
+    }
+  }
+}
+
+export const SESSION_TTL_SECONDS = SESSION_TTL_S;
