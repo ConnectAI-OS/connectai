@@ -30,6 +30,29 @@ import { disconnectProvider } from "../application/services/connections/disconne
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
 import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
 import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
+import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
+
+async function enqueueConnectedBrainColdStart(args: {
+  workspaceId: string;
+  connectionId: string;
+  logger?: ApiRequest["logger"];
+}): Promise<void> {
+  const enqueued = await enqueueColdStartSync({
+    workspaceId: args.workspaceId,
+    connectionId: args.connectionId,
+    logger: args.logger,
+  });
+  if (!enqueued.ok) {
+    args.logger?.error(
+      {
+        connectionId: args.connectionId,
+        code: enqueued.error.code,
+        message: enqueued.error.message,
+      },
+      "connection cold-start enqueue failed",
+    );
+  }
+}
 
 export function createConnectionsController(prisma: PrismaClient) {
   return {
@@ -82,6 +105,7 @@ export function createConnectionsController(prisma: PrismaClient) {
         ATTIO: "attio",
         HUBSPOT: "hubspot",
         DISCORD: "discord",
+        MICROSOFT_365: "microsoft_365",
       };
       const lastSyncByProvider = (provider: string): Date | null => {
         const want = KEY_SUBSTRING_BY_PROVIDER[provider];
@@ -178,6 +202,11 @@ export function createConnectionsController(prisma: PrismaClient) {
           },
         };
       }
+      await enqueueConnectedBrainColdStart({
+        workspaceId: req.workspaceId,
+        connectionId: result.data.brainConnectionId,
+        logger: req.logger,
+      });
       return { ok: true, data: result.data };
     },
 
@@ -201,6 +230,11 @@ export function createConnectionsController(prisma: PrismaClient) {
           },
         };
       }
+      await enqueueConnectedBrainColdStart({
+        workspaceId: req.workspaceId,
+        connectionId: result.data.brainConnectionId,
+        logger: req.logger,
+      });
       return { ok: true, data: result.data };
     },
 
@@ -228,6 +262,11 @@ export function createConnectionsController(prisma: PrismaClient) {
           },
         };
       }
+      await enqueueConnectedBrainColdStart({
+        workspaceId: req.workspaceId,
+        connectionId: result.data.brainConnectionId,
+        logger: req.logger,
+      });
       return { ok: true, data: result.data };
     },
   };

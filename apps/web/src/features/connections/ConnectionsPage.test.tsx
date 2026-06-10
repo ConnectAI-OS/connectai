@@ -90,6 +90,18 @@ describe("ConnectionsPage", () => {
     );
   });
 
+  it("shows Microsoft 365 as a connectable OAuth source", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByTestId("connection-microsoft-365")).toBeInTheDocument();
+    expect(screen.getByText("Microsoft 365")).toBeInTheDocument();
+    expect(screen.getByText("Reads Microsoft mail, calendar, documents, and Teams context.")).toBeInTheDocument();
+    expect(screen.getByTestId("connect-microsoft-365")).toHaveAttribute(
+      "href",
+      "http://localhost:4000/oauth/microsoft-365/authorize?returnTo=%2Fconnections",
+    );
+  });
+
   it("shows the OAuth callback reason when Intercom fails after authorization", async () => {
     window.history.replaceState(
       {},

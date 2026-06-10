@@ -5,7 +5,10 @@
 
 import { describe, expect, it } from "vitest";
 import { ConnectionStatus as DbConnectionStatus } from "@connectai/database";
-import { mapConnectorVerdictToDb } from "../../src/application/services/connections/health-check.js";
+import {
+  brainConnectorKeyForProvider,
+  mapConnectorVerdictToDb,
+} from "../../src/application/services/connections/health-check.js";
 
 describe("connector verdict -> DB ConnectionStatus mapping (the footgun)", () => {
   it("HEALTHY -> READY, clears lastError", () => {
@@ -42,5 +45,9 @@ describe("connector verdict -> DB ConnectionStatus mapping (the footgun)", () =>
       const r = mapConnectorVerdictToDb(verdict);
       if (r.dbStatus !== null) expect(dbValues.has(r.dbStatus)).toBe(true);
     }
+  });
+
+  it("maps Microsoft 365 to the microsoft_365 brain connector key", () => {
+    expect(brainConnectorKeyForProvider("MICROSOFT_365")).toBe("microsoft_365");
   });
 });
