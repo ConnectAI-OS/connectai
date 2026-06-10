@@ -97,7 +97,6 @@ export default function MarketingPage() {
         </a>
         <div className="query-marketing-links" aria-label="Page sections">
           <Link to="/blog">Blog</Link>
-          <a href="#access">Access</a>
         </div>
         <a className="query-github-button" href={GITHUB_URL} target="_blank" rel="noreferrer">
           <GithubMark />
