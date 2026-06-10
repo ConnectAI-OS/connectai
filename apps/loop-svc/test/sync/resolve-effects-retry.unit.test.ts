@@ -70,18 +70,20 @@ function mockBuildFailure(code: string): void {
   } as never);
 }
 
-describe("resolveEffects classifies transient vs terminal build failures", () => {
-  let prior: string | undefined;
-  beforeEach(() => {
-    prior = process.env[FLAG];
-    delete process.env[FLAG];
-  });
-  afterEach(() => {
-    if (prior === undefined) delete process.env[FLAG];
-    else process.env[FLAG] = prior;
-    vi.clearAllMocks();
-  });
+// File-scope lifecycle (vitest applies top-level hooks to every describe): isolate the governed-raw
+// flag and reset mocks between cases.
+let priorFlag: string | undefined;
+beforeEach(() => {
+  priorFlag = process.env[FLAG];
+  delete process.env[FLAG];
+});
+afterEach(() => {
+  if (priorFlag === undefined) delete process.env[FLAG];
+  else process.env[FLAG] = priorFlag;
+  vi.clearAllMocks();
+});
 
+describe("resolveEffects classifies transient vs terminal build failures", () => {
   it.each(TRANSIENT_CODES)(
     "THROWS on transient %s (carrying the code) so pg-boss retries instead of completing the job",
     async (code) => {
@@ -132,17 +134,6 @@ const COLD_START_JOB = [
 ];
 
 describe("sync.connection handler propagates the resolveEffects throw to pg-boss", () => {
-  let prior: string | undefined;
-  beforeEach(() => {
-    prior = process.env[FLAG];
-    delete process.env[FLAG];
-  });
-  afterEach(() => {
-    if (prior === undefined) delete process.env[FLAG];
-    else process.env[FLAG] = prior;
-    vi.clearAllMocks();
-  });
-
   it.each(TRANSIENT_CODES)(
     "REJECTS (job fails -> pg-boss retries) when the build fails with transient %s",
     async (code) => {
