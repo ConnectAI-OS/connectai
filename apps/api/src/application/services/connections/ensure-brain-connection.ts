@@ -7,13 +7,21 @@
 // Connection row would otherwise never be picked up for sync. A reconnect updates the existing row back
 // to READY. No em dashes (CLAUDE.md).
 
-import { type PrismaClient, type ExternalProvider } from "@connectai/database";
+import { Prisma, type ExternalProvider } from "@connectai/database";
 import { brainConnectorKeyForProvider } from "./health-check.js";
 
 /** The minimal logger surface this helper needs (satisfied by the Fastify request logger). */
 export interface EnsureBrainConnectionLogger {
   error(obj: Record<string, unknown>, msg: string): void;
 }
+
+/**
+ * The DB client this helper runs on: either the base PrismaClient or an interactive-transaction client
+ * (Prisma.TransactionClient). Typed as the transaction client so the OAuth callback can run the
+ * ProviderConnection write AND this brain-Connection write inside one `prisma.$transaction`, keeping the
+ * two sides atomic (a full PrismaClient is assignable to Prisma.TransactionClient).
+ */
+export type BrainConnectionDb = Prisma.TransactionClient;
 
 /**
  * Resolve (creating or reactivating) the brain Connection for `provider` in `workspaceId`, returning its
@@ -23,7 +31,7 @@ export interface EnsureBrainConnectionLogger {
  * was not seeded for this environment (run `db:seed:catalog`; prod boot does this automatically).
  */
 export async function ensureBrainConnection(
-  prisma: PrismaClient,
+  prisma: BrainConnectionDb,
   args: { workspaceId: string; provider: ExternalProvider; logger: EnsureBrainConnectionLogger },
 ): Promise<string | null> {
   const { workspaceId, provider, logger } = args;

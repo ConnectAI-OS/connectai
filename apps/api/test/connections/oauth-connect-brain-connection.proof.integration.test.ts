@@ -137,4 +137,32 @@ describe("OAuth connect brain Connection: reproduce then fix (real DB)", () => {
     await Promise.all([seedConnectorCatalog(prisma), seedConnectorCatalog(prisma), seedConnectorCatalog(prisma)]);
     expect(await prisma.connectorType.count()).toBeGreaterThanOrEqual(17);
   });
+
+  it("ACT 3 (atomicity): a failure AFTER the ProviderConnection upsert but in the same tx rolls BOTH back", async () => {
+    // The callback now wraps the ProviderConnection write + the brain Connection write in ONE
+    // prisma.$transaction. This proves the guarantee the way the callback relies on it: if anything after
+    // the ProviderConnection upsert throws inside the tx (a crash/DB error between the two writes), the
+    // ProviderConnection is rolled back too, so we can never persist the OAuth side without the brain side.
+    const ws = await prisma.workspace.create({ data: { name: "Atomicity WS" } });
+    const wsId = ws.id;
+
+    await expect(
+      runWithWorkspace(wsId, () =>
+        prisma.$transaction(async (tx) => {
+          await tx.providerConnection.upsert({
+            where: { workspaceId_provider: { workspaceId: wsId, provider: "GMAIL" } },
+            create: { workspaceId: wsId, provider: "GMAIL", status: "READY" },
+            update: { status: "READY" },
+            select: { id: true },
+          });
+          // Simulate a mid-flight failure between the OAuth-side write and the brain Connection write.
+          throw new Error("boom: crash between ProviderConnection and brain Connection");
+        }),
+      ),
+    ).rejects.toThrow(/boom/);
+
+    // The ProviderConnection upsert was rolled back: no orphaned OAuth-side row, so no out-of-sync state.
+    const orphanCount = await prisma.providerConnection.count({ where: { workspaceId: wsId } });
+    expect(orphanCount, "ProviderConnection rolled back with the failed tx").toBe(0);
+  });
 });
