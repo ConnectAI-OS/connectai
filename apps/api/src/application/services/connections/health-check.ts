@@ -299,6 +299,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "attio";
     case "HUBSPOT":
       return "hubspot";
+    case "MICROSOFT_365":
+      return "microsoft_365";
     case "GMAIL":
     default:
       return 'gmail';
@@ -340,6 +342,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "attio";
     case "HUBSPOT":
       return "hubspot";
+    case "MICROSOFT_365":
+      return "microsoft_365";
     case "GMAIL":
     default:
       return 'gmail';

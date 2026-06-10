@@ -48,6 +48,25 @@ const MOCK_GITHUB_USER_ID = "12345";
 const MOCK_GITHUB_LOGIN = "octocat";
 const MOCK_GITHUB_SCOPES = ["repo", "read:org"];
 
+const sentSyncJobs: Array<{
+  queue: string;
+  data: unknown;
+  options: unknown;
+}> = [];
+
+vi.mock("pg-boss", () => ({
+  default: vi.fn().mockImplementation(() => ({
+    start: vi.fn(async () => undefined),
+    createQueue: vi.fn(async () => undefined),
+    send: vi.fn(async (queue: string, data: unknown, options: unknown) => {
+      sentSyncJobs.push({ queue, data, options });
+      return "job-id";
+    }),
+    stop: vi.fn(async () => undefined),
+    on: vi.fn(),
+  })),
+}));
+
 vi.mock("@connectai/connections", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@connectai/connections")>();
   return {
@@ -204,6 +223,7 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
       create: { key: "gmail", mechanism: "API", capabilities: {}, tosRisk: "LOW", displayName: "Gmail" },
     });
 
+    sentSyncJobs.length = 0;
     const res = await app.inject({
       method: "GET",
       url: `/oauth/gmail/callback?code=auth-code-mock&state=${encodeURIComponent(state)}`,
@@ -262,6 +282,15 @@ describe("GET /oauth/gmail/callback (integration, os-0)", () => {
     });
     expect(brainConnection).not.toBeNull();
     expect(brainConnection?.status).toBe("READY");
+    expect(sentSyncJobs).toContainEqual({
+      queue: "sync.connection",
+      data: {
+        workspaceId,
+        connectionId: brainConnection!.id,
+        phase: "COLD_START_RECENT",
+      },
+      options: expect.objectContaining({ singletonKey: `sync:${brainConnection!.id}` }),
+    });
 
     // (c) The vault holds the refresh-token-only secret keyed cred_<id> (no access token persisted).
     const { readSecret } = await import("@connectai/vault");

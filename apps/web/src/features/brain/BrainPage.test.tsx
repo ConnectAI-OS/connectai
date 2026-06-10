@@ -2,6 +2,7 @@
 // declineText output (the same helper AnswerView uses), so a no-grounding decline
 // never falsely says "nothing connected" when a source is connected. No em dashes.
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { readFileSync } from "node:fs";
 import { screen, fireEvent, act, within, cleanup } from "@testing-library/react";
 
 import BrainPage from "@/features/brain/BrainPage";
@@ -126,6 +127,10 @@ function threadAnimationCount(): number {
   }).length;
 }
 
+function appKitCss(): string {
+  return readFileSync("src/styles/app-kit.css", "utf8");
+}
+
 async function askOnBrain(): Promise<void> {
   await act(async () => {
     renderWithProviders(<BrainPage />);
@@ -191,10 +196,29 @@ describe("BrainPage decline copy", () => {
     });
     expect(screen.getByTestId("turn-question-0")).toHaveTextContent(/what is our refund policy/i);
     expect(screen.getByTestId("answer-grounded")).toHaveTextContent(/30 days/i);
+    expect(screen.getByTestId("answer-grounded")).toHaveClass("query-answer-text");
+    expect(screen.getByTestId("answer-grounded")).not.toHaveClass("query-answer-card");
+    expect(within(screen.getByTestId("answer-grounded")).queryByText("ConnectAI")).not.toBeInTheDocument();
+    expect(container.querySelector(".query-assistant-avatar img")).toBeInTheDocument();
+    expect(appKitCss()).toMatch(/\.query-assistant-turn\s*\{[^}]*grid-template-columns:\s*42px minmax\(0,\s*1fr\);/s);
+    expect(appKitCss()).toMatch(/\.query-answer-text\s*\{[^}]*border-radius:\s*6px 20px 20px 20px;/s);
+    expect(appKitCss()).not.toMatch(/\.query-answer-text::before,\s*\.query-answer-stream::before\s*\{/s);
     expect(screen.getByTestId("past-chat-rail")).toHaveAttribute("aria-hidden", "true");
     const thread = container.querySelector(".query-thread");
     const composer = container.querySelector(".query-composer");
     expect(thread?.compareDocumentPosition(composer!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("keeps the scrollable conversation clear of the fixed ask bar", () => {
+    const css = appKitCss();
+
+    expect(css).toMatch(/\.scroll\s*\{[^}]*min-height:\s*0;/s);
+    expect(css).toMatch(/\.query-workbench\s*\{[^}]*height:\s*100%;/s);
+    expect(css).toMatch(
+      /\.query-workbench\.has-thread\s+\.query-thread\s*\{[^}]*padding-bottom:\s*calc\(var\(--query-composer-bottom\) \+ 100px\);/s,
+    );
+    expect(css).toMatch(/\.scroll,\s*\.query-thread,\s*\.past-chat-list\s*\{[^}]*scrollbar-color:/s);
+    expect(css).toMatch(/\.scroll::-webkit-scrollbar-thumb,\s*\.query-thread::-webkit-scrollbar-thumb,\s*\.past-chat-list::-webkit-scrollbar-thumb\s*\{[^}]*border-radius:\s*var\(--radius-full\);/s);
   });
 
   it("stores a newly answered query as the active conversation", async () => {
@@ -206,6 +230,29 @@ describe("BrainPage decline copy", () => {
 
     fireEvent.click(screen.getByTestId("past-chat-rail-toggle"));
     expect(screen.getByRole("button", { name: /open how many emails this year/i })).toBeInTheDocument();
+  });
+
+  it("renders connections setup URLs as a here link instead of raw localhost text", async () => {
+    createChatMock.mockResolvedValueOnce(
+      chatDetail(
+        "hi",
+        groundedAnswer("No sources are connected to this workspace yet. Connect one at http://localhost:5173/connections."),
+      ),
+    );
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "hi" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.queryByText(/http:\/\/localhost:5173\/connections/i)).not.toBeInTheDocument();
+    const link = screen.getByRole("link", { name: "here" });
+    expect(link).toHaveAttribute("href", "/connections");
+    expect(screen.getByTestId("answer-grounded")).toHaveTextContent(
+      "No sources are connected to this workspace yet. Connect one here.",
+    );
   });
 
   it("moves a submitted question into the thread while the answer is pending without using the global pending class", async () => {
@@ -228,6 +275,13 @@ describe("BrainPage decline copy", () => {
     expect(screen.getByTestId("brain-ask-input")).toHaveValue("");
     expect(screen.getByTestId("turn-question-0")).toHaveTextContent("how many emails this year");
     expect(screen.getByTestId("answer-pending")).toHaveTextContent("Searching the brain");
+    expect(screen.getByTestId("answer-pending")).toHaveClass("query-answer-stream");
+    expect(screen.getByTestId("answer-pending")).not.toHaveClass("query-answer-card");
+    expect(within(screen.getByTestId("answer-pending")).queryByText("ConnectAI")).not.toBeInTheDocument();
+    expect(screen.getByTestId("answer-pending")).toHaveTextContent("Searching the brain");
+    expect(container.querySelector(".query-assistant-avatar img")).toBeInTheDocument();
+    expect(appKitCss()).toMatch(/\.query-answer-stream\s*\{[^}]*border-radius:\s*6px 20px 20px 20px;/s);
+    expect(appKitCss()).toMatch(/\.query-pending-text\s*\{[^}]*animation:\s*query-text-reveal/s);
     expect(container.querySelector(".query-turn.pending")).not.toBeInTheDocument();
     expect(container.querySelector(".query-turn.is-pending")).toBeInTheDocument();
 
