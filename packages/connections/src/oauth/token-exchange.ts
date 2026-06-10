@@ -1709,6 +1709,7 @@ const MicrosoftTokenResponseSchema = z
     expires_in: z.number().int().positive().optional(),
     scope: z.string().optional(),
     token_type: z.string().optional(),
+    id_token: z.string().optional(),
   })
   .passthrough();
 
@@ -1729,6 +1730,43 @@ export type Microsoft365TokenExchangeResult = {
   expiresAt: string;
   scopes: string[];
 };
+
+function extractMicrosoftIdentityFromIdToken(
+  idToken: string,
+  clientId: string,
+): { userId: string; displayName: string } | null {
+  const parts = idToken.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
+    const payload = JSON.parse(payloadJson) as Record<string, unknown>;
+    if (payload["aud"] !== clientId) return null;
+
+    const oid = payload["oid"];
+    const sub = payload["sub"];
+    const userId =
+      typeof oid === "string" && oid.length > 0
+        ? oid
+        : typeof sub === "string" && sub.length > 0
+          ? sub
+          : "";
+    if (!userId) return null;
+
+    const display =
+      typeof payload["name"] === "string" && payload["name"].length > 0
+        ? payload["name"]
+        : typeof payload["preferred_username"] === "string" &&
+            payload["preferred_username"].length > 0
+          ? payload["preferred_username"]
+          : typeof payload["email"] === "string" && payload["email"].length > 0
+            ? payload["email"]
+            : userId;
+
+    return { userId, displayName: display };
+  } catch {
+    return null;
+  }
+}
 
 export async function exchangeMicrosoft365Code({
   code,
@@ -1786,6 +1824,27 @@ export async function exchangeMicrosoft365Code({
     });
   }
 
+  const scopes =
+    typeof parsed.scope === "string" && parsed.scope.length > 0
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [...config.scopes];
+
+  const idTokenIdentity = parsed.id_token
+    ? extractMicrosoftIdentityFromIdToken(parsed.id_token, env.clientId)
+    : null;
+  if (idTokenIdentity) {
+    return ok({
+      accessToken: parsed.access_token,
+      refreshToken: parsed.refresh_token,
+      userId: idTokenIdentity.userId,
+      displayName: idTokenIdentity.displayName,
+      expiresAt: new Date(
+        Date.now() + (parsed.expires_in ?? 3600) * 1_000,
+      ).toISOString(),
+      scopes,
+    });
+  }
+
   let profileResponse: Response;
   try {
     profileResponse = await fetcher(env.profileUrl, {
@@ -1809,10 +1868,6 @@ export async function exchangeMicrosoft365Code({
     return err({ code: "OAUTH_PROFILE_RESPONSE_MALFORMED", message: cause instanceof Error ? cause.message : "malformed profile response", statusHint: 502 });
   }
 
-  const scopes =
-    typeof parsed.scope === "string" && parsed.scope.length > 0
-      ? parsed.scope.split(/\s+/).filter(Boolean)
-      : [...config.scopes];
   const displayName = user.displayName ?? user.mail ?? user.userPrincipalName ?? user.id;
 
   return ok({

@@ -17,7 +17,7 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 ## 3. Auth model
 - session kind: `OAUTH_TOKEN`
 - auth requirement: `OAUTH standard`, authorization code with refresh token.
-- capabilities().scopes value: `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`, `Chat.Read`, `ChannelMessage.Read.All`.
+- capabilities().scopes value: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`, `Chat.Read`, `ChannelMessage.Read.All`.
 - New scopes / new secrets / new vault access beyond standard?: `YES`, Microsoft platform OAuth app credentials and per-user refresh tokens.
 - Vault custody: refresh tokens live only in the vault under `cred_<id>`. The DB stores only the credential key.
 - Token refresh: Microsoft identity platform refresh token flow.

@@ -24,6 +24,14 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
+function makeIdToken(claims: Record<string, unknown>): string {
+  const header = Buffer.from(JSON.stringify({ alg: "RS256", typ: "JWT" }), "utf8").toString(
+    "base64url",
+  );
+  const payload = Buffer.from(JSON.stringify(claims), "utf8").toString("base64url");
+  return `${header}.${payload}.sig`;
+}
+
 const prev = {
   slackId: process.env["SLACK_CLIENT_ID"],
   slackSecret: process.env["SLACK_CLIENT_SECRET"],
@@ -701,12 +709,46 @@ describe("exchangeAttioCode", () => {
 // discord-transport.test.ts; the prior exchangeDiscordCode test was removed with the helper.
 
 describe("exchangeMicrosoft365Code", () => {
-  it("requests User.Read because the callback resolves identity through Graph /me", () => {
+  it("requests OIDC identity scopes because the callback resolves identity from id_token", () => {
     const config = getOAuthConfig("microsoft-365");
 
     expect(config?.scopes).toEqual(
-      expect.arrayContaining(["offline_access", "User.Read", "Mail.Read"]),
+      expect.arrayContaining(["openid", "profile", "email", "offline_access", "Mail.Read"]),
     );
+  });
+
+  it("uses the Microsoft id_token for identity when Graph /me rejects the fresh access token", async () => {
+    const calls: string[] = [];
+    const fetcher = (async (url: string) => {
+      calls.push(url);
+      if (url.endsWith("/oauth2/v2.0/token")) {
+        return jsonResponse({
+          access_token: "microsoft-access",
+          refresh_token: "microsoft-refresh",
+          expires_in: 3600,
+          scope: "openid profile email offline_access Mail.Read",
+          token_type: "Bearer",
+          id_token: makeIdToken({
+            aud: "microsoft-id",
+            oid: "graph-user-from-token",
+            sub: "subject-fallback",
+            name: "Founder",
+            preferred_username: "founder@example.com",
+          }),
+        });
+      }
+      return jsonResponse({ error: { code: "UnknownError", message: "" } }, 401);
+    }) as unknown as typeof fetch;
+
+    const r = await exchangeMicrosoft365Code({ code: "c", redirectUri: "https://x/cb", fetcher });
+
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.data.refreshToken).toBe("microsoft-refresh");
+      expect(r.data.userId).toBe("graph-user-from-token");
+      expect(r.data.displayName).toBe("Founder");
+    }
+    expect(calls).toEqual(["https://login.microsoftonline.com/common/oauth2/v2.0/token"]);
   });
 
   it("returns a refresh token, scopes, and a Graph user identity", async () => {

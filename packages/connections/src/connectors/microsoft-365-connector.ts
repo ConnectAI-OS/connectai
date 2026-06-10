@@ -29,6 +29,9 @@ const MICROSOFT_365_CONNECTOR_ID = "microsoft-365";
 const MICROSOFT_365_PROVIDER = "MICROSOFT_365";
 
 export const MICROSOFT_365_CONNECTOR_SCOPES = [
+  "openid",
+  "profile",
+  "email",
   "offline_access",
   "User.Read",
   "Mail.Read",

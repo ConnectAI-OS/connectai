@@ -96,6 +96,9 @@ const ZOOM_SCOPES = [
 ] as const;
 
 const MICROSOFT_365_SCOPES = [
+  "openid",
+  "profile",
+  "email",
   "offline_access",
   "User.Read",
   "Mail.Read",
