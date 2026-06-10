@@ -62,7 +62,7 @@ import { publicBase, webBase } from '../request-origin.js';
 // M8-5: the single ExternalProvider -> brain ConnectorType.key mapping
 // ("gmail" / "google_calendar"), shared with the health pass so the reconnect
 // and the health flip resolve the SAME brain Connection row freshness reads.
-import { brainConnectorKeyForProvider } from '../../../application/services/connections/health-check.js';
+import { ensureBrainConnection } from '../../../application/services/connections/ensure-brain-connection.js';
 import { enqueueColdStartSync } from '../../../application/services/connections/enqueue-cold-start-sync.js';
 
 type ProviderParams = { provider: string };
@@ -596,142 +596,106 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
         );
       }
 
-      // Upsert ProviderConnection(READY) on (workspaceId, provider).
-      const connection = await prisma.providerConnection.upsert({
-        where: {
-          workspaceId_provider: {
+      // ATOMICITY (os-sync): the OAuth-side rows (ProviderConnection + ProviderAccount) and the BRAIN
+      // Connection are written in ONE interactive transaction, so a crash or DB error mid-flight can no
+      // longer commit the OAuth side while leaving the brain side absent (the exact out-of-sync state
+      // that made a "connected" source never sync). The credential row + vault secret are written BEFORE
+      // this tx on purpose: the vault write is not transactional, and both are idempotent on retry, so a
+      // tx rollback at worst orphans a credential/secret that the next reconnect re-targets. The pg-boss
+      // cold-start enqueue stays AFTER commit (it must not enqueue for a connection that rolled back, and
+      // the scheduler/health pass scans committed brain Connection rows anyway).
+      const brainConnectionId = await prisma.$transaction(async (tx) => {
+        // Upsert ProviderConnection(READY) on (workspaceId, provider).
+        const connection = await tx.providerConnection.upsert({
+          where: {
+            workspaceId_provider: {
+              workspaceId: auth.workspaceId,
+              provider: shape.externalProvider,
+            },
+          },
+          create: {
             workspaceId: auth.workspaceId,
             provider: shape.externalProvider,
-          },
-        },
-        create: {
-          workspaceId: auth.workspaceId,
-          provider: shape.externalProvider,
-          status: 'READY',
-          accountLabel: shape.displayName,
-          accountUrl: shape.accountUrl,
-          credentialId,
-          metadata: { source: 'oauth' },
-        },
-        update: {
-          status: 'READY',
-          accountLabel: shape.displayName,
-          accountUrl: shape.accountUrl,
-          credentialId,
-          metadata: { source: 'oauth' },
-        },
-        select: { id: true },
-      });
-
-      // Upsert ProviderAccount(READY) on (connectionId, kind, externalAccountId).
-      //
-      // os-0: do NOT call prisma.providerAccount.upsert keyed on
-      // `connectionId_kind_externalAccountId` here. That composite-unique carries NO workspaceId,
-      // so under the F1 auth-hook ALS context the tenancy backstop (isScopedToWorkspace) sees a
-      // where that does not guarantee `workspaceId === ctx` and throws `Tenancy violation` AFTER
-      // the vault secret is already written, orphaning `cred_<id>`. Instead split into a
-      // workspace-scoped findFirst (where carries workspaceId -> passes the backstop) followed by
-      // an update-by-id (the row id is workspace-safe, the composite-unique `id_workspaceId`
-      // guarantees scope) or a create (create asserts `data.workspaceId === ctx`).
-      const existingAccount = await prisma.providerAccount.findFirst({
-        where: {
-          workspaceId: auth.workspaceId,
-          connectionId: connection.id,
-          kind: shape.kind,
-          externalAccountId,
-        },
-        select: { id: true },
-      });
-      if (existingAccount) {
-        await prisma.providerAccount.update({
-          where: { id_workspaceId: { id: existingAccount.id, workspaceId: auth.workspaceId } },
-          data: {
-            credentialId,
             status: 'READY',
-            displayName: shape.displayName,
+            accountLabel: shape.displayName,
             accountUrl: shape.accountUrl,
-            metadata: { source: 'oauth', scopes },
-            lastError: null,
+            credentialId,
+            metadata: { source: 'oauth' },
+          },
+          update: {
+            status: 'READY',
+            accountLabel: shape.displayName,
+            accountUrl: shape.accountUrl,
+            credentialId,
+            metadata: { source: 'oauth' },
           },
           select: { id: true },
         });
-      } else {
-        await prisma.providerAccount.create({
-          data: {
+
+        // Upsert ProviderAccount(READY) on (connectionId, kind, externalAccountId).
+        //
+        // os-0: do NOT call providerAccount.upsert keyed on `connectionId_kind_externalAccountId` here.
+        // That composite-unique carries NO workspaceId, so under the F1 auth-hook ALS context the tenancy
+        // backstop (isScopedToWorkspace) sees a where that does not guarantee `workspaceId === ctx` and
+        // throws `Tenancy violation`. Instead split into a workspace-scoped findFirst (where carries
+        // workspaceId -> passes the backstop) followed by an update-by-id (the composite-unique
+        // `id_workspaceId` guarantees scope) or a create (create asserts `data.workspaceId === ctx`).
+        const existingAccount = await tx.providerAccount.findFirst({
+          where: {
             workspaceId: auth.workspaceId,
             connectionId: connection.id,
-            credentialId,
-            provider: shape.externalProvider,
             kind: shape.kind,
-            status: "READY",
             externalAccountId,
-            displayName: shape.displayName,
-            accountUrl: shape.accountUrl,
-            metadata: { source: 'oauth', scopes },
-            lastError: null,
           },
           select: { id: true },
         });
-      }
-
-      // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must
-      // clear the staleness flag immediately. Freshness reads the BRAIN Connection's
-      // status (joined to this OAuth side by (workspaceId, provider) -> the
-      // ConnectorType.key, the connector id). So flip the matching brain Connection(s)
-      // back to READY here too: a prior failed health pass set them ACTION_REQUIRED,
-      // and a successful reconnect means the source is live again, so the next
-      // /query is no longer flagged stale (it does not have to wait for the next
-      // scheduled health pass).
-      //
-      // M8-5 / M8-2: resolve the brain Connection by its BRAIN ConnectorType.key
-      // ("gmail" / "google_calendar", UNDERSCORE for calendar), the key the
-      // ingest path + the lean seed write and the key loadFreshness joins on. The
-      // OAuth provider slug is "gmail" / "google-calendar" (HYPHEN), so using it
-      // verbatim left the calendar brain Connection unmatched and a reconnect did
-      // not clear the calendar stale flag (the divergence the health pass also
-      // hit). brainConnectorKeyForProvider is the single mapping point. The
-      // ingest scheduler (sync.tick) scans brain Connection rows for due work, so a
-      // first-time OAuth connect must CREATE the brain Connection (mirroring
-      // connect-granola.ts), not merely updateMany: a workspace without a brain
-      // Connection row yet would otherwise never be picked up for sync (the demo
-      // seed masked this locally; real signups in prod hit it). A reconnect updates
-      // the existing row back to READY.
-      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
-      const connectorType = await prisma.connectorType.findUnique({
-        where: { key: connectorKey },
-        select: { id: true },
-      });
-      let brainConnectionId: string | null = null;
-      if (connectorType) {
-        // updateMany (not update-by-id): the tenant guard (SR-2 default-deny) requires the
-        // where to scope every matched row to the active workspace, which a bare unique-id
-        // where cannot. No row means no brain Connection exists yet -> create one.
-        const existingBrainConnection = await prisma.connection.findFirst({
-          where: { workspaceId: auth.workspaceId, connectorTypeId: connectorType.id },
-          select: { id: true },
-        });
-        if (existingBrainConnection) {
-          await prisma.connection.updateMany({
-            where: {
-              workspaceId: auth.workspaceId,
-              connectorTypeId: connectorType.id,
-            },
-            data: { status: "READY" },
-          });
-          brainConnectionId = existingBrainConnection.id;
-        } else {
-          const createdBrainConnection = await prisma.connection.create({
+        if (existingAccount) {
+          await tx.providerAccount.update({
+            where: { id_workspaceId: { id: existingAccount.id, workspaceId: auth.workspaceId } },
             data: {
-              workspaceId: auth.workspaceId,
-              connectorTypeId: connectorType.id,
-              status: "READY",
-              config: {},
+              credentialId,
+              status: 'READY',
+              displayName: shape.displayName,
+              accountUrl: shape.accountUrl,
+              metadata: { source: 'oauth', scopes },
+              lastError: null,
             },
             select: { id: true },
           });
-          brainConnectionId = createdBrainConnection.id;
+        } else {
+          await tx.providerAccount.create({
+            data: {
+              workspaceId: auth.workspaceId,
+              connectionId: connection.id,
+              credentialId,
+              provider: shape.externalProvider,
+              kind: shape.kind,
+              status: "READY",
+              externalAccountId,
+              displayName: shape.displayName,
+              accountUrl: shape.accountUrl,
+              metadata: { source: 'oauth', scopes },
+              lastError: null,
+            },
+            select: { id: true },
+          });
         }
-      }
+
+        // M6 RECONNECT (REQ-S2 / W3): a reconnect re-points the credential and must
+        // clear the staleness flag immediately. Freshness reads the BRAIN Connection's status (joined to
+        // this OAuth side by (workspaceId, provider) -> the ConnectorType.key). The ingest scheduler
+        // (sync.tick) scans brain Connection rows for due work, so a first-time OAuth connect must CREATE
+        // the brain Connection (mirroring connect-granola.ts), not merely updateMany: a workspace without
+        // a brain Connection row would otherwise never be picked up for sync. A reconnect updates the
+        // existing row back to READY. Returns null when the ConnectorType catalog is unseeded (logged
+        // loudly); that does NOT roll the tx back, so the OAuth side is still recorded and the loud log
+        // surfaces the degraded state (the catalog is seeded on prod boot, so this is the rare path).
+        return ensureBrainConnection(tx, {
+          workspaceId: auth.workspaceId,
+          provider: shape.externalProvider,
+          logger: request.log,
+        });
+      });
 
       if (brainConnectionId) {
         const enqueued = await enqueueColdStartSync({
