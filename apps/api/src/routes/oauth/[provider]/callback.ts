@@ -63,6 +63,7 @@ import { publicBase, webBase } from '../request-origin.js';
 // ("gmail" / "google_calendar"), shared with the health pass so the reconnect
 // and the health flip resolve the SAME brain Connection row freshness reads.
 import { brainConnectorKeyForProvider } from '../../../application/services/connections/health-check.js';
+import { enqueueColdStartSync } from '../../../application/services/connections/enqueue-cold-start-sync.js';
 
 type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string; realmId?: string };
@@ -700,26 +701,54 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
         where: { key: connectorKey },
         select: { id: true },
       });
+      let brainConnectionId: string | null = null;
       if (connectorType) {
         // updateMany (not update-by-id): the tenant guard (SR-2 default-deny) requires the
         // where to scope every matched row to the active workspace, which a bare unique-id
-        // where cannot. count===0 means no brain Connection exists yet -> create one.
-        const flipped = await prisma.connection.updateMany({
-          where: {
-            workspaceId: auth.workspaceId,
-            connectorTypeId: connectorType.id,
-          },
-          data: { status: "READY" },
+        // where cannot. No row means no brain Connection exists yet -> create one.
+        const existingBrainConnection = await prisma.connection.findFirst({
+          where: { workspaceId: auth.workspaceId, connectorTypeId: connectorType.id },
+          select: { id: true },
         });
-        if (flipped.count === 0) {
-          await prisma.connection.create({
+        if (existingBrainConnection) {
+          await prisma.connection.updateMany({
+            where: {
+              workspaceId: auth.workspaceId,
+              connectorTypeId: connectorType.id,
+            },
+            data: { status: "READY" },
+          });
+          brainConnectionId = existingBrainConnection.id;
+        } else {
+          const createdBrainConnection = await prisma.connection.create({
             data: {
               workspaceId: auth.workspaceId,
               connectorTypeId: connectorType.id,
               status: "READY",
               config: {},
             },
+            select: { id: true },
           });
+          brainConnectionId = createdBrainConnection.id;
+        }
+      }
+
+      if (brainConnectionId) {
+        const enqueued = await enqueueColdStartSync({
+          workspaceId: auth.workspaceId,
+          connectionId: brainConnectionId,
+          logger: request.log,
+        });
+        if (!enqueued.ok) {
+          request.log.error(
+            {
+              provider,
+              connectionId: brainConnectionId,
+              code: enqueued.error.code,
+              message: enqueued.error.message,
+            },
+            "connection cold-start enqueue failed",
+          );
         }
       }
 

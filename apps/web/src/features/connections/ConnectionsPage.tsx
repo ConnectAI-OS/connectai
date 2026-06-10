@@ -84,6 +84,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth", description: "Adds payments, subscriptions, and revenue signals." },
   { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth", description: "Reads CRM records, contacts, and deal context." },
   { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
+  { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", icon: "file", mechanism: "oauth", description: "Reads Microsoft mail, calendar, documents, and Teams context." },
 ];
 
 const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
