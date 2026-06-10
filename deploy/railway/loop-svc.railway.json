@@ -1,0 +1,25 @@
+{
+  "$schema": "https://railway.app/railway.schema.json",
+  "build": {
+    "builder": "DOCKERFILE",
+    "dockerfilePath": "Dockerfile.loop-svc",
+    "watchPatterns": [
+      "Dockerfile.loop-svc",
+      "package.json",
+      "package-lock.json",
+      "turbo.json",
+      "tsconfig.base.json",
+      "apps/loop-svc/**",
+      "apps/api/src/application/services/ingest/**",
+      "apps/api/src/application/services/connections/health-pass.job.ts",
+      "apps/api/src/application/services/connections/health-check.ts",
+      "packages/**"
+    ]
+  },
+  "deploy": {
+    "healthcheckPath": "/healthz",
+    "healthcheckTimeout": 120,
+    "restartPolicyType": "ALWAYS",
+    "restartPolicyMaxRetries": 10
+  }
+}
