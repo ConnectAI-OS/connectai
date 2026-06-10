@@ -3470,6 +3470,11 @@ button:disabled {
   grid-template-rows: minmax(0, 1fr) auto;
   align-items: center;
   max-width: none;
+  /* The shared `.query-hero` base (app-kit.css) sets `overflow: hidden`, which
+     clips the full-bleed `.query-tool-strip` (width: 100vw) back to the hero's
+     content width. Marketing wants the strip to bleed edge-to-edge; the
+     page-level `overflow-x: hidden` is the backstop against horizontal scroll. */
+  overflow: visible;
 }
 
 .query-marketing-page > .query-hero .query-marketing-wrap {
