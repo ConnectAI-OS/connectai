@@ -97,7 +97,7 @@ function BlogNav() {
         <Link to="/#access">Access</Link>
       </div>
       <Link className="query-nav-button" to="/signup">
-        Start free trial
+        Get started
       </Link>
     </nav>
   );
@@ -213,7 +213,7 @@ function BlogArticle({ post }: { post: BlogPost }) {
         <footer className="blog-article-cta">
           <p>{post.cta}</p>
           <Link className="query-primary-button" to="/signup">
-            Start free trial
+            Get started
           </Link>
         </footer>
       </article>
