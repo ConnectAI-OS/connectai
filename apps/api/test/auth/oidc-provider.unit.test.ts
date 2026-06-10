@@ -70,16 +70,39 @@ const importFresh = async () => {
   return import("../../src/auth/oidc-provider.js");
 };
 
+// The downstream gate the OIDC subject must satisfy (middleware/auth.ts UID_PATTERN). A subject that
+// fails this is silently rejected at the auth hook, so the whole OIDC path would be broken (cor-1).
+const UID_PATTERN = /^[a-zA-Z0-9_:-]{1,128}$/;
+const b64url = (s: string) => Buffer.from(s, "utf8").toString("base64url");
+
 describe("OidcIdentityProvider", () => {
   it("has mode 'oidc'", async () => {
     const { OidcIdentityProvider } = await importFresh();
     expect(new OidcIdentityProvider().mode).toBe("oidc");
   });
 
-  it("verifies a good token to a namespaced subject oidc:<iss>:<sub>", async () => {
+  it("verifies a good token to a namespaced, base64url-encoded subject", async () => {
     const { OidcIdentityProvider } = await importFresh();
     const res = await new OidcIdentityProvider().verify("good-token", "bearer");
-    expect(res).toEqual({ ok: true, subject: "oidc:https://issuer.example.com:user-123" });
+    expect(res).toEqual({
+      ok: true,
+      subject: `oidc:${b64url("https://issuer.example.com")}:${b64url("user-123")}`,
+    });
+  });
+
+  it("cor-1: the emitted subject matches UID_PATTERN even for a URL issuer and a URI/email sub", async () => {
+    // A raw `oidc:<iss>:<sub>` with a URL issuer ('/', '.') or an email/URI sub ('@', '/') would
+    // fail the downstream UID_PATTERN gate and silently break OIDC. base64url encoding must keep it
+    // inside the allowed alphabet.
+    jwtVerifyResult = {
+      payload: { sub: "user@example.com", iss: "https://issuer.example.com/realms/main" },
+      protectedHeader: { alg: "RS256" },
+    };
+    process.env[ISS] = "https://issuer.example.com/realms/main";
+    const { OidcIdentityProvider } = await importFresh();
+    const res = await new OidcIdentityProvider().verify("good-token", "bearer");
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(UID_PATTERN.test(res.subject)).toBe(true);
   });
 
   it("passes issuer + audience to jwtVerify (so wrong iss/aud is rejected by jose)", async () => {
@@ -120,10 +143,36 @@ describe("OidcIdentityProvider", () => {
     expect(res.ok).toBe(false);
   });
 
+  it("test-5: returns { ok:false } on an empty-string sub", async () => {
+    jwtVerifyResult = {
+      payload: { sub: "", iss: "https://issuer.example.com" },
+      protectedHeader: { alg: "RS256" },
+    };
+    const { OidcIdentityProvider } = await importFresh();
+    const res = await new OidcIdentityProvider().verify("empty-sub-token", "bearer");
+    expect(res.ok).toBe(false);
+  });
+
   it("returns { ok:false } when the OIDC env is not configured", async () => {
     delete process.env[ISS];
     const { OidcIdentityProvider } = await importFresh();
     const res = await new OidcIdentityProvider().verify("token", "bearer");
     expect(res.ok).toBe(false);
+  });
+
+  it("test-5: returns { ok:false } when OIDC_JWKS_URI is unset (and never calls jose)", async () => {
+    delete process.env[JWKS];
+    const { OidcIdentityProvider } = await importFresh();
+    const res = await new OidcIdentityProvider().verify("token", "bearer");
+    expect(res.ok).toBe(false);
+    expect(joseCalls.jwtVerify).toHaveLength(0);
+  });
+
+  it("test-5: returns { ok:false } when OIDC_AUDIENCE is unset (and never calls jose)", async () => {
+    delete process.env[AUD];
+    const { OidcIdentityProvider } = await importFresh();
+    const res = await new OidcIdentityProvider().verify("token", "bearer");
+    expect(res.ok).toBe(false);
+    expect(joseCalls.jwtVerify).toHaveLength(0);
   });
 });
