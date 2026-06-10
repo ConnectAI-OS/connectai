@@ -209,13 +209,11 @@ function stripTagsLinear(s: string): string {
 // newline (0x0A), and carriage return (0x0D) (collapseWhitespace normalizes those) and drop the rest of
 // the C0 range plus DEL (0x7F), which are noise that also poisons embeddings and FTS. Runs AFTER the
 // quoted-printable decode in cleanRawText so a `=00` escape that decodes to a NUL byte is also removed.
-// Idempotent. The class is built from char codes so no raw control byte is embedded in this source.
-const ctrl = (lo: number, hi: number): string =>
-  `${String.fromCharCode(lo)}-${String.fromCharCode(hi)}`;
-const CONTROL_CHARS = new RegExp(
-  `[${ctrl(0, 8)}${String.fromCharCode(11)}${String.fromCharCode(12)}${ctrl(14, 31)}${String.fromCharCode(127)}]`,
-  "g",
-);
+// Idempotent. The class uses \u escapes (no raw control byte is embedded in this source file).
+// The \u escapes keep this byte-clean in source (same style as collapseWhitespace's /\u00A0/g below).
+// Class = C0 controls (0x00-0x1F) minus tab/LF/CR, plus DEL (0x7F).
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g;
 function stripControlChars(input: string): string {
   return input.replace(CONTROL_CHARS, "");
 }

@@ -124,7 +124,10 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
         role: EpisodeParticipantRole[p.role],
         isOwnerSide: p.isOwnerSide,
         rawRoleTag: p.rawRoleTag ?? null,
-        label: p.label ?? null,
+        // The label is a display name / email from a provider header, the one durable text field that
+        // does NOT pass through cleanRawText. Strip NUL so a malformed header can't trip the same
+        // Postgres 22021 and roll back the whole episode transaction (keeps the guard categorical).
+        label: p.label != null ? stripNul(p.label) : null,
         // The DENORMALIZED person-merge key + bulk flag (FOLLOWUP Phase 2), computed at the connector
         // seam (deriveMergeKey) where the raw identifier is available, mapped straight through here.
         // deriveMergeKey always sets personKey; the `handle:` fallback guarantees a non-null grouping

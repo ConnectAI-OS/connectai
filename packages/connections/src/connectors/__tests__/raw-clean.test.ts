@@ -182,6 +182,7 @@ describe("cleanRawText (edge cases)", () => {
 describe("cleanRawText (control characters)", () => {
   const NUL = String.fromCharCode(0); // 0x00, the byte Postgres text columns reject (error 22021)
   const BEL = String.fromCharCode(7); // 0x07, a representative other C0 control char
+  const CR = String.fromCharCode(13); // 0x0D, deliberately PRESERVED by the control-strip
   const DEL = String.fromCharCode(127); // 0x7F
 
   it("strips a NUL byte so a Postgres text column never rejects the chunk (error 22021)", () => {
@@ -202,6 +203,12 @@ describe("cleanRawText (control characters)", () => {
     expect(cleanRawText(`ab${BEL}cd${DEL}`)).toBe("abcd");
     // Tab collapses to a space (existing whitespace rule); newline is preserved.
     expect(cleanRawText("line1\nline2\tcol")).toBe("line1\nline2 col");
+  });
+
+  it("preserves CR (0x0D), which collapseWhitespace then normalizes to a newline", () => {
+    // The strip deliberately keeps CR. If CR were dropped instead, the output would be "ab" (no
+    // newline); preserving it lets collapseWhitespace normalize CR -> LF, so the line break survives.
+    expect(cleanRawText(`a${CR}b`)).toBe("a\nb");
   });
 
   it("is idempotent on text containing a control char", () => {
