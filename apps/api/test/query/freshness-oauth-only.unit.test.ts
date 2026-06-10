@@ -87,4 +87,38 @@ describe("loadFreshness OAuth-only union (regression)", () => {
     expect(s.actionRequired).toBe(true);
     expect(s.reconnectPrompt).toMatch(/Gmail/);
   });
+
+  it("mixes a synced READY brain source with an ACTION_REQUIRED OAuth-only source correctly", async () => {
+    const synced = new Date("2026-06-10T18:00:00Z");
+    const client = fakeClient(
+      [{ lastSyncAt: synced, status: "READY", coverageWindowStart: null, connectorType: { key: "gmail", displayName: "Gmail" } }],
+      [{ provider: "NOTION", status: "ACTION_REQUIRED" }],
+    );
+
+    const f = await loadFreshness("wsp_test", ASOF, client);
+
+    const gmail = f.perSource.find((s) => s.provider === "gmail")!;
+    const notion = f.perSource.find((s) => s.provider === "notion")!;
+    // The healthy brain source is current; the OAuth-only source is stale with a prompt; the two coexist.
+    expect(gmail.stale).toBe(false);
+    expect(gmail.lastSyncedAt).toEqual(synced);
+    expect(notion.stale).toBe(true);
+    expect(notion.actionRequired).toBe(true);
+    expect(notion.reconnectPrompt).toMatch(/Notion/);
+    // A real sync exists (gmail), so the stamp is NOT pending despite the unsynced OAuth source.
+    expect(f.pending).toBe(false);
+  });
+
+  it("dedupes an OAuth source against a brain Connection carrying the SAME connector key", async () => {
+    // Key-based dedupe: brain 'gmail' (the seeded key) and OAuth GMAIL (-> 'gmail') are the same source.
+    const synced = new Date("2026-06-10T18:00:00Z");
+    const client = fakeClient(
+      [{ lastSyncAt: synced, status: "READY", coverageWindowStart: null, connectorType: { key: "gmail", displayName: "Gmail" } }],
+      [{ provider: "GMAIL", status: "READY" }],
+    );
+    const f = await loadFreshness("wsp_test", ASOF, client);
+    expect(f.perSource).toHaveLength(1);
+    expect(f.perSource[0]!.provider).toBe("gmail");
+    expect(f.perSource[0]!.lastSyncedAt).toEqual(synced); // the brain row (with the real sync) wins
+  });
 });

@@ -10,12 +10,26 @@
 
 import { ConnectorMechanism, TosRisk, type PrismaClient } from './generated/prisma/index.js';
 
+// The closed read-kind vocabulary the seeded `capabilities.read` column may use (underscore form, the
+// connector-platform convention). Typed as a union so a typo (e.g. 'issuse_item') is a COMPILE error
+// rather than silently-seeded garbage. Mirrors the read surfaces each connector produces.
+export type ConnectorReadKind =
+  | "email_thread"
+  | "calendar_event"
+  | "meeting_transcript"
+  | "chat_thread"
+  | "document"
+  | "payment"
+  | "issue_item"
+  | "support_ticket"
+  | "crm_record";
+
 interface CatalogRow {
   readonly key: string;
   readonly displayName: string;
   readonly mechanism: ConnectorMechanism;
   readonly tosRisk: TosRisk;
-  readonly capabilities: { read: string[]; act: string[] };
+  readonly capabilities: { read: readonly ConnectorReadKind[]; act: readonly string[] };
 }
 
 // The KEYS MUST match brainConnectorKeyForProvider (apps/api health-check.ts) and
@@ -43,20 +57,35 @@ export const CONNECTOR_CATALOG_ROWS: readonly CatalogRow[] = [
 /**
  * Upsert every ConnectorType in the catalog. Idempotent (upsert on key), pollution-free (no Workspace
  * or User writes), so it is safe to run on prod boot after `prisma migrate deploy`.
+ *
+ * RACE SAFETY: the prod boot CMD runs this on EVERY replica start, so N replicas can run it
+ * concurrently against a freshly-wiped (empty) DB. Prisma `upsert` is a non-atomic SELECT-then-INSERT,
+ * so two replicas can both miss the row and both INSERT the same key, and the loser hits a P2002 unique
+ * violation. P2002 here is BENIGN (a peer just inserted the identical reference row), so we swallow it
+ * rather than let it reject and crash-loop the replica's boot (the `&&` boot chain would otherwise never
+ * start the API). Any OTHER error still propagates. The retry-as-update is unnecessary: the winning
+ * insert wrote identical values, and a later redeploy with changed values finds the row and takes the
+ * UPDATE path (no conflict).
  */
 export async function seedConnectorCatalog(prisma: PrismaClient): Promise<string[]> {
   for (const row of CONNECTOR_CATALOG_ROWS) {
-    await prisma.connectorType.upsert({
-      where: { key: row.key },
-      update: { displayName: row.displayName, mechanism: row.mechanism, tosRisk: row.tosRisk, capabilities: row.capabilities },
-      create: {
-        key: row.key,
-        mechanism: row.mechanism,
-        capabilities: row.capabilities,
-        tosRisk: row.tosRisk,
-        displayName: row.displayName,
-      },
-    });
+    try {
+      await prisma.connectorType.upsert({
+        where: { key: row.key },
+        update: { displayName: row.displayName, mechanism: row.mechanism, tosRisk: row.tosRisk, capabilities: row.capabilities },
+        create: {
+          key: row.key,
+          mechanism: row.mechanism,
+          capabilities: row.capabilities,
+          tosRisk: row.tosRisk,
+          displayName: row.displayName,
+        },
+      });
+    } catch (e) {
+      // P2002 = unique constraint violation: a concurrent replica inserted this exact reference row
+      // first. Benign, treat as success. Re-throw anything else.
+      if ((e as { code?: string }).code !== "P2002") throw e;
+    }
   }
   return CONNECTOR_CATALOG_ROWS.map((r) => r.key);
 }

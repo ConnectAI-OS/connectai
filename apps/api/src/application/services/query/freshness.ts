@@ -25,7 +25,6 @@
 import { prisma, ConnectionStatus, type PrismaClient } from "@connectai/database";
 import {
   CONNECTOR_CATALOG,
-  CONNECTOR_ID_TO_PROVIDER,
   PROVIDER_TO_CONNECTOR_KEY,
   isConnectionPresent,
 } from "./connection-context.js";
@@ -128,21 +127,24 @@ export async function loadFreshness(
 
   // Union in OAuth-only sources: a present ProviderConnection whose provider has NO brain Connection
   // yet. It has never synced (lastSyncedAt: null -> it does NOT flip `pending` to false below), so it
-  // is an honest "connected, sync pending" entry, not a fabricated last-sync. Deduped by provider so a
-  // source with BOTH a brain Connection and a ProviderConnection is counted once (the brain row wins,
-  // since it carries the real lastSyncAt).
-  const coveredProviders = new Set<string>();
-  for (const c of connections) {
-    const p = CONNECTOR_ID_TO_PROVIDER[c.connectorType.key];
-    if (p) coveredProviders.add(p);
-  }
+  // is an honest "connected, sync pending" entry, not a fabricated last-sync.
+  //
+  // Dedupe by the brain ConnectorType.key (NOT the provider): a source with BOTH a brain Connection and
+  // a ProviderConnection is counted once, and reconciliation happens on the exact key string the rest
+  // of the system joins on (PROVIDER_TO_CONNECTOR_KEY[provider] == the seeded brain key for every
+  // catalog connector). Keying on the connector id rather than the ExternalProvider means an OAuth
+  // source can never phantom-duplicate a brain row that already carries the same key, and it drops the
+  // forward CONNECTOR_ID_TO_PROVIDER lookup entirely. The brain row wins (it carries the real lastSyncAt).
+  const coveredKeys = new Set<string>(connections.map((c) => c.connectorType.key));
   for (const pc of providerConnections) {
-    if (!isConnectionPresent(pc.status) || coveredProviders.has(pc.provider)) continue;
-    coveredProviders.add(pc.provider); // dedupe duplicate ProviderConnection rows for the same provider
+    if (!isConnectionPresent(pc.status)) continue;
+    const key = PROVIDER_TO_CONNECTOR_KEY[pc.provider] ?? pc.provider.toLowerCase();
+    if (coveredKeys.has(key)) continue;
+    coveredKeys.add(key); // dedupe duplicate ProviderConnection rows for the same provider
     const actionRequired = pc.status === ConnectionStatus.ACTION_REQUIRED;
     const displayName = CONNECTOR_CATALOG[pc.provider]?.displayName ?? pc.provider;
     perSource.push({
-      provider: PROVIDER_TO_CONNECTOR_KEY[pc.provider] ?? pc.provider.toLowerCase(),
+      provider: key,
       status: pc.status,
       lastSyncedAt: null,
       actionRequired,

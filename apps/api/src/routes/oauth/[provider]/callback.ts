@@ -62,7 +62,7 @@ import { publicBase, webBase } from '../request-origin.js';
 // M8-5: the single ExternalProvider -> brain ConnectorType.key mapping
 // ("gmail" / "google_calendar"), shared with the health pass so the reconnect
 // and the health flip resolve the SAME brain Connection row freshness reads.
-import { brainConnectorKeyForProvider } from '../../../application/services/connections/health-check.js';
+import { ensureBrainConnection } from '../../../application/services/connections/ensure-brain-connection.js';
 import { enqueueColdStartSync } from '../../../application/services/connections/enqueue-cold-start-sync.js';
 
 type ProviderParams = { provider: string };
@@ -696,52 +696,13 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       // Connection row yet would otherwise never be picked up for sync (the demo
       // seed masked this locally; real signups in prod hit it). A reconnect updates
       // the existing row back to READY.
-      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
-      const connectorType = await prisma.connectorType.findUnique({
-        where: { key: connectorKey },
-        select: { id: true },
+      // Create or reactivate the brain Connection (null when the ConnectorType catalog is unseeded, which
+      // ensureBrainConnection logs loudly). Extracted so both branches are unit-tested in isolation.
+      const brainConnectionId = await ensureBrainConnection(prisma, {
+        workspaceId: auth.workspaceId,
+        provider: shape.externalProvider,
+        logger: request.log,
       });
-      let brainConnectionId: string | null = null;
-      if (connectorType) {
-        // updateMany (not update-by-id): the tenant guard (SR-2 default-deny) requires the
-        // where to scope every matched row to the active workspace, which a bare unique-id
-        // where cannot. No row means no brain Connection exists yet -> create one.
-        const existingBrainConnection = await prisma.connection.findFirst({
-          where: { workspaceId: auth.workspaceId, connectorTypeId: connectorType.id },
-          select: { id: true },
-        });
-        if (existingBrainConnection) {
-          await prisma.connection.updateMany({
-            where: {
-              workspaceId: auth.workspaceId,
-              connectorTypeId: connectorType.id,
-            },
-            data: { status: "READY" },
-          });
-          brainConnectionId = existingBrainConnection.id;
-        } else {
-          const createdBrainConnection = await prisma.connection.create({
-            data: {
-              workspaceId: auth.workspaceId,
-              connectorTypeId: connectorType.id,
-              status: "READY",
-              config: {},
-            },
-            select: { id: true },
-          });
-          brainConnectionId = createdBrainConnection.id;
-        }
-      } else {
-        // A missing ConnectorType row is NOT benign: the OAuth side is now READY but no brain Connection
-        // exists, so the ingest scheduler never picks the source up and it silently never syncs (the owner
-        // sees "connected" but every query grounds nothing). This means the ConnectorType catalog was not
-        // seeded for this environment (run `db:seed:catalog`; prod boot now does this automatically). Log
-        // loudly so the dead-connection state is diagnosable instead of silent.
-        request.log.error(
-          { provider, connectorKey, workspaceId: auth.workspaceId },
-          "no ConnectorType row for connector key: brain Connection NOT created and this source will NOT sync (seed the connector catalog)",
-        );
-      }
 
       if (brainConnectionId) {
         const enqueued = await enqueueColdStartSync({

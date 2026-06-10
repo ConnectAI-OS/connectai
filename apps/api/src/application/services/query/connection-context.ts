@@ -114,8 +114,6 @@ export interface ConnectionContext {
   readonly availableKinds: ReadonlySet<EpisodeKind>;
 }
 
-/** A connection row exists but is unset; everything else means the capability is present. */
-const isPresent = isConnectionPresent;
 
 /**
  * Load the workspace's connection context. A capability is "present" if EITHER source indicates it:
@@ -142,7 +140,7 @@ export async function loadConnectionContext(
   // Best present status per provider (so a READY row beats an ACTION_REQUIRED one for the same provider).
   const byProvider = new Map<ExternalProvider, string>();
   const note = (provider: ExternalProvider, status: string): void => {
-    if (!isPresent(status)) return;
+    if (!isConnectionPresent(status)) return;
     const prev = byProvider.get(provider);
     if (prev === undefined || (prev !== "READY" && status === "READY")) byProvider.set(provider, status);
   };

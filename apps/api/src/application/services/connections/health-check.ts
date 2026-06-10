@@ -299,12 +299,21 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "attio";
     case "HUBSPOT":
       return "hubspot";
+    case "DISCORD":
+      return "discord";
     case "MICROSOFT_365":
       return "microsoft_365";
     case "GMAIL":
+      return "gmail";
     default:
-      return 'gmail';
+      // Exhaustive: a new ExternalProvider is a COMPILE error, not a silent fall-through to "gmail".
+      return assertNeverProvider(provider);
   }
+}
+
+/** Exhaustiveness guard: forces a compile error if an ExternalProvider case is missing in the switches above. */
+function assertNeverProvider(provider: never): never {
+  throw new Error(`unhandled ExternalProvider ${String(provider)}`);
 }
 
 // M8-5: the BRAIN ConnectorType.key (what the ingest path + the lean seed write,
@@ -342,11 +351,17 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "attio";
     case "HUBSPOT":
       return "hubspot";
+    case "DISCORD":
+      return "discord";
     case "MICROSOFT_365":
       return "microsoft_365";
     case "GMAIL":
+      return "gmail";
     default:
-      return 'gmail';
+      // Exhaustive: a new ExternalProvider is a COMPILE error here, not a silent fall-through to
+      // "gmail" (which previously misrouted DISCORD to a Gmail-typed brain Connection). The connector
+      // catalog parity test also asserts this mapping is injective so a future collapse fails loudly.
+      return assertNeverProvider(provider);
   }
 }
 
