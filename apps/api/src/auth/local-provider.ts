@@ -3,8 +3,10 @@
 // OWASP-minimum params; sessions are jose HS256 tokens signed with the vault-sourced instance key
 // and carried in the __session cookie. verify never throws to the client (any failure -> { ok:false }).
 
+import { randomUUID } from "node:crypto";
 import { hash, verify as argonVerify } from "@node-rs/argon2";
 import { SignJWT, jwtVerify } from "jose";
+import type { PrismaClient } from "@connectai/database";
 import { getSessionSigningKey } from "./session-key.js";
 import type { CredentialSource, IdentityProvider, VerifyResult } from "./identity-provider.js";
 
@@ -56,3 +58,46 @@ export class LocalIdentityProvider implements IdentityProvider {
 }
 
 export const SESSION_TTL_SECONDS = SESSION_TTL_S;
+
+// The result of provisioning the first self-host admin (S2 will gate the call site).
+export interface CreateLocalAdminResult {
+  workspaceId: string;
+  userId: string;
+  authSubjectId: string;
+}
+
+/**
+ * Provision the self-host first admin: a Workspace + an OWNER User (subject `local:<uuid>`) + the
+ * User's LocalCredential (argon2id hash, never plaintext). Atomic in a single transaction so a
+ * partial provision can never leave a User without its credential (or vice versa).
+ *
+ * SECURITY (S1 scope, plan section "Scope & boundaries"): this is an INTERNAL seam only. No route
+ * calls it in S1; the hardened bootstrap surface (one-time token + first-admin gating) is S2. It is
+ * exported solely for S2 and for tests, so a self-host instance never ships a default admin.
+ *
+ * The password is hashed OUTSIDE the transaction (argon2 is CPU-bound; keep the DB txn short).
+ */
+export async function createLocalAdmin(
+  prisma: PrismaClient,
+  params: { email: string; password: string; workspaceName: string },
+): Promise<CreateLocalAdminResult> {
+  const { email, password, workspaceName } = params;
+  const passwordHash = await hashPassword(password);
+  const authSubjectId = `local:${randomUUID()}`;
+
+  return prisma.$transaction(async (tx) => {
+    const workspace = await tx.workspace.create({ data: { name: workspaceName } });
+    const user = await tx.user.create({
+      data: {
+        workspaceId: workspace.id,
+        authSubjectId,
+        email,
+        role: "OWNER",
+      },
+    });
+    await tx.localCredential.create({
+      data: { userId: user.id, email, passwordHash },
+    });
+    return { workspaceId: workspace.id, userId: user.id, authSubjectId };
+  });
+}

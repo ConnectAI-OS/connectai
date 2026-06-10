@@ -22,9 +22,14 @@ import { getIdentityProvider } from "../auth/provider-registry.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
 // Firebase Auth UIDs are alphanumeric, typically 28 chars. Allow up to 128 to accommodate
-// custom auth / SAML / OIDC / emulator-generated UIDs. Hyphen and underscore are permitted
-// (safe in composite keys, no path-traversal chars). Excluded: / . ~ * [ ] whitespace.
-const UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+// custom auth / SAML / OIDC / emulator-generated UIDs. Hyphen, underscore, and COLON are permitted:
+// colon namespaces the self-host subjects (local:<uuid>, oidc:<iss>:<sub>) the IdentityProvider
+// seam emits, and is safe in composite keys (no path-traversal). The OIDC issuer in the subject is
+// a URL whose "https://" introduces "/" and "." which the pattern still excludes, so the OIDC
+// subject is length-bounded here; that is acceptable because the subject is used only as an exact
+// User.authSubjectId lookup key (never a path), and a too-long / disallowed-char subject simply
+// fails the lookup. Excluded: / . ~ * [ ] whitespace.
+const UID_PATTERN = /^[a-zA-Z0-9_:-]{1,128}$/;
 const BEARER_PREFIX = "Bearer ";
 
 // State-changing HTTP methods. For these the auth hook requires a Bearer token
