@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1280, initial-scale=1" />
+<title>ConnectAI :: Self-Host Operator Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #10140F;
+    --surface: #141A16;
+    --panel: #1B231E;
+    --panel-raised: #212B25;
+    --fg: #F3F1E8;
+    --fg-muted: #9CA89F;
+    --accent: #3F9B82;
+    --accent-ink: #BFE6D9;
+    --clay: #CF7350;
+    --gold: #E0B860;
+    --red: #D9534F;
+    --slate: #6F8FD6;
+    --line: #2C382F;
+    --line-bright: #3A4A3E;
+    --mono: 'Geist Mono', ui-monospace, 'SF Mono', 'Menlo', monospace;
+    --sans: 'Geist', system-ui, sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    width: 1280px;
+    height: 800px;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 13px;
+    line-height: 1.35;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  .console {
+    width: 1280px;
+    height: 800px;
+    display: grid;
+    grid-template-rows: 46px 1fr 52px;
+    background:
+      repeating-linear-gradient(0deg, transparent 0, transparent 23px, rgba(60,74,62,0.18) 23px, rgba(60,74,62,0.18) 24px),
+      var(--bg);
+  }
+
+  /* ============ TOP BAR ============ */
+  .topbar {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 2px solid var(--line-bright);
+    background: var(--surface);
+  }
+  .topbar .seg {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 16px;
+    border-right: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .topbar .seg.grow { flex: 1; border-right: none; }
+  .brand {
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--fg);
+  }
+  .brand .mark { color: var(--accent); }
+  .instance {
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .kv { color: var(--fg-muted); font-size: 12px; }
+  .kv b { color: var(--fg); font-weight: 600; }
+  .health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 11px;
+    border: 1px solid var(--accent);
+    background: rgba(63,155,130,0.12);
+    color: var(--accent-ink);
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.4px;
+  }
+  .health-pill .dot {
+    width: 8px; height: 8px; background: var(--accent);
+    display: inline-block;
+  }
+  .health-pill.warn {
+    border-color: var(--clay);
+    background: rgba(207,115,80,0.12);
+    color: var(--clay);
+  }
+  .health-pill.warn .dot { background: var(--clay); }
+
+  /* ============ MAIN GRID ============ */
+  .main {
+    display: grid;
+    grid-template-columns: 408px 1fr;
+    overflow: hidden;
+  }
+
+  .col-left {
+    border-right: 2px solid var(--line-bright);
+    display: grid;
+    grid-template-rows: auto 1fr;
+    overflow: hidden;
+  }
+  .col-right {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    overflow: hidden;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 14px;
+    background: var(--panel-raised);
+    border-bottom: 1px solid var(--line-bright);
+    font-size: 11px;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    font-weight: 600;
+  }
+  .panel-head .tag {
+    color: var(--accent);
+  }
+  .panel-head .meta { color: var(--fg-muted); font-size: 10.5px; letter-spacing: 0.5px; text-transform: none;}
+
+  .ascii-rule {
+    color: var(--line-bright);
+    font-size: 11px;
+    letter-spacing: 0;
+    user-select: none;
+  }
+
+  /* ============ HEALTH PANEL ============ */
+  .health-panel { padding: 12px 14px 14px; }
+  .health-grid {
+    display: flex;
+    flex-direction: column;
+  }
+  .hrow {
+    display: grid;
+    grid-template-columns: 16px 152px 92px 1fr;
+    align-items: center;
+    gap: 8px;
+    padding: 9px 8px;
+    border: 1px solid var(--line);
+    border-bottom: none;
+    background: var(--panel);
+  }
+  .hrow:last-child { border-bottom: 1px solid var(--line); }
+  .hrow .glyph {
+    text-align: center;
+    font-weight: 700;
+    font-size: 12px;
+  }
+  .hrow .name {
+    font-weight: 600;
+    color: var(--fg);
+    letter-spacing: 0.3px;
+  }
+  .hrow .name small { color: var(--fg-muted); font-weight: 400; display: block; font-size: 10.5px; }
+  .token {
+    display: inline-block;
+    text-align: center;
+    width: 84px;
+    padding: 3px 0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 1px;
+    border: 1px solid;
+  }
+  .token.ok { color: var(--accent-ink); border-color: var(--accent); background: rgba(63,155,130,0.10); }
+  .token.degraded { color: var(--clay); border-color: var(--clay); background: rgba(207,115,80,0.12); }
+  .token.down { color: var(--red); border-color: var(--red); background: rgba(217,83,79,0.12); }
+  .hrow .detail {
+    color: var(--fg-muted);
+    font-size: 11px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .hrow.is-degraded { background: rgba(207,115,80,0.06); border-color: var(--clay); }
+  .hrow.is-degraded .glyph { color: var(--clay); }
+  .hrow.is-degraded .detail { color: var(--clay); }
+  .hrow.is-ok .glyph { color: var(--accent); }
+
+  .cause {
+    margin-top: -1px;
+    border: 1px solid var(--clay);
+    border-top: 1px dashed var(--line-bright);
+    background: rgba(207,115,80,0.06);
+    padding: 8px 10px 8px 36px;
+    color: var(--clay);
+    font-size: 11px;
+  }
+  .cause b { color: var(--gold); }
+  .cause .remedy { color: var(--fg-muted); display:block; margin-top: 3px; }
+  .cause .remedy kbd {
+    border: 1px solid var(--line-bright);
+    padding: 0 5px;
+    color: var(--accent-ink);
+    background: var(--panel-raised);
+  }
+
+  .health-foot {
+    margin-top: 12px;
+    display: flex;
+    gap: 0;
+    border: 1px solid var(--line);
+  }
+  .health-foot .stat {
+    flex: 1;
+    padding: 8px 10px;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .health-foot .stat:last-child { border-right: none; }
+  .health-foot .stat .n { font-size: 18px; font-weight: 700; color: var(--fg); }
+  .health-foot .stat .n.warn { color: var(--clay); }
+  .health-foot .stat .l { font-size: 10px; color: var(--fg-muted); letter-spacing: 1px; text-transform: uppercase; }
+
+  /* ============ CONNECTIONS ROSTER ============ */
+  .roster { overflow-y: auto; padding: 0; }
+  .roster::-webkit-scrollbar { width: 10px; }
+  .roster::-webkit-scrollbar-track { background: var(--surface); }
+  .roster::-webkit-scrollbar-thumb { background: var(--line-bright); }
+
+  .conn {
+    border-bottom: 1px solid var(--line);
+    padding: 0;
+  }
+  .conn-head {
+    display: grid;
+    grid-template-columns: 28px 150px 132px 1fr auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+  }
+  .conn-head .idx { color: var(--line-bright); font-weight: 700; font-size: 12px; }
+  .conn-head .cname { font-weight: 700; letter-spacing: 0.5px; color: var(--fg); }
+  .conn-head .cname .scope { display:block; color: var(--fg-muted); font-weight: 400; font-size: 10.5px; letter-spacing: 0; }
+
+  .cstate {
+    display: inline-block;
+    text-align: center;
+    padding: 3px 9px;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+    border: 1px solid;
+    white-space: nowrap;
+  }
+  .cstate.connected { color: var(--accent-ink); border-color: var(--accent); background: rgba(63,155,130,0.10); }
+  .cstate.needs { color: var(--gold); border-color: var(--gold); background: rgba(224,184,96,0.10); }
+  .cstate.error { color: var(--red); border-color: var(--red); background: rgba(217,83,79,0.12); }
+
+  .conn-meta { color: var(--fg-muted); font-size: 11px; }
+  .conn-meta b { color: var(--fg); }
+  .conn-meta .err { color: var(--red); }
+
+  .conn-actions { display: flex; gap: 6px; }
+  .btn {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: var(--fg-muted);
+    background: transparent;
+    border: 1px solid var(--line-bright);
+    padding: 4px 9px;
+    cursor: pointer;
+  }
+  .btn:hover { color: var(--fg); border-color: var(--fg-muted); }
+  .btn.accent { color: var(--accent-ink); border-color: var(--accent); }
+  .btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+  .btn.warn { color: var(--gold); border-color: var(--gold); }
+
+  /* setup drawer */
+  .setup {
+    border-top: 1px dashed var(--line-bright);
+    background: var(--surface);
+    padding: 12px 16px 14px 50px;
+  }
+  .setup .grp-label {
+    font-size: 10px;
+    color: var(--fg-muted);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 7px;
+  }
+  .redirect-row {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--line-bright);
+    margin-bottom: 11px;
+    background: var(--panel);
+  }
+  .redirect-row .label {
+    padding: 6px 10px;
+    background: var(--panel-raised);
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 600;
+    border-right: 1px solid var(--line-bright);
+    display: flex; align-items: center;
+    white-space: nowrap;
+  }
+  .redirect-row .url {
+    flex: 1;
+    padding: 6px 10px;
+    color: var(--accent-ink);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: flex; align-items: center;
+  }
+  .redirect-row .copy {
+    border: none;
+    border-left: 1px solid var(--line-bright);
+    background: var(--panel-raised);
+    color: var(--fg-muted);
+    padding: 0 12px;
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+  }
+  .redirect-row .copy:hover { color: var(--accent-ink); }
+
+  .inputs-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 10px;
+    align-items: end;
+  }
+  .field { display: flex; flex-direction: column; gap: 4px; }
+  .field label {
+    font-size: 10px;
+    color: var(--fg-muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .field input {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: var(--panel);
+    border: 1px solid var(--line-bright);
+    color: var(--fg);
+    padding: 7px 9px;
+    outline: none;
+  }
+  .field input::placeholder { color: #5C6A60; }
+  .field input:focus { border-color: var(--accent); }
+  .verify-btn {
+    height: 32px;
+    padding: 0 18px;
+    font-size: 11px;
+    letter-spacing: 1px;
+  }
+
+  .err-detail {
+    margin-top: 2px;
+    border: 1px solid var(--red);
+    background: rgba(217,83,79,0.06);
+    padding: 8px 10px 8px 50px;
+    color: var(--red);
+    font-size: 11px;
+  }
+  .err-detail b { color: var(--gold); }
+  .err-detail .fix { color: var(--fg-muted); display:block; margin-top: 3px; }
+  .err-detail .fix code { color: var(--accent-ink); }
+
+  /* ============ ASK QUERY BAR ============ */
+  .askbar {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    align-items: stretch;
+    border-top: 2px solid var(--line-bright);
+    background: var(--surface);
+  }
+  .askbar .prompt {
+    display: flex; align-items: center;
+    padding: 0 14px;
+    color: var(--accent);
+    font-weight: 700;
+    border-right: 1px solid var(--line);
+    letter-spacing: 0.5px;
+  }
+  .askbar input {
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 14px;
+    padding: 0 14px;
+    outline: none;
+  }
+  .askbar input::placeholder { color: #5C6A60; }
+  .askbar .provider {
+    display: flex; align-items: center; gap: 8px;
+    padding: 0 16px;
+    border-left: 1px solid var(--line);
+    color: var(--fg-muted);
+    font-size: 11px;
+  }
+  .askbar .provider .k { color: var(--fg-muted); }
+  .askbar .provider .v { color: var(--accent-ink); font-weight: 600; }
+  .askbar .provider .v .local { color: var(--gold); }
+  .askbar .send {
+    display: flex; align-items: center;
+    padding: 0 22px;
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+    border-left: 1px solid var(--accent);
+  }
+
+  .cursor {
+    display: inline-block;
+    width: 8px; height: 15px;
+    background: var(--accent);
+    margin-left: 2px;
+    vertical-align: -2px;
+  }
+</style>
+</head>
+<body>
+<div class="console">
+
+  <!-- ============ TOP BAR ============ -->
+  <div class="topbar">
+    <div class="seg">
+      <span class="brand"><span class="mark">▚</span> CONNECTAI</span>
+      <span class="kv">operator-console</span>
+    </div>
+    <div class="seg">
+      <span class="kv">instance=</span><span class="instance">acme-self-host</span>
+    </div>
+    <div class="seg grow"></div>
+    <div class="seg">
+      <span class="health-pill warn"><span class="dot"></span>SYSTEM: DEGRADED · 1/6</span>
+    </div>
+    <div class="seg">
+      <span class="kv">ver=<b>v0.9.4</b></span>
+    </div>
+    <div class="seg">
+      <span class="kv">uptime=<b>06d:14h:22m</b></span>
+    </div>
+  </div>
+
+  <!-- ============ MAIN ============ -->
+  <div class="main">
+
+    <!-- LEFT: HEALTH -->
+    <div class="col-left">
+      <div class="panel-head">
+        <span>[ <span class="tag">HEALTH</span> ] :: system_status</span>
+        <span class="meta">probe@10s · last=2s ago</span>
+      </div>
+      <div class="health-panel">
+        <div class="ascii-rule" style="margin-bottom:8px;">┌─ component ──────── token ──────── detail ────────────┐</div>
+        <div class="health-grid">
+
+          <div class="hrow is-ok">
+            <span class="glyph">▸</span>
+            <span class="name">database<small>postgres / pgvector</small></span>
+            <span><span class="token ok">OK</span></span>
+            <span class="detail">migrated=true · pool 4/20 · rls=on</span>
+          </div>
+
+          <div class="hrow is-ok">
+            <span class="glyph">▸</span>
+            <span class="name">vault<small>infisical</small></span>
+            <span><span class="token ok">OK</span></span>
+            <span class="detail">reachable · creds=12 · leases ok</span>
+          </div>
+
+          <div class="hrow is-ok">
+            <span class="glyph">▸</span>
+            <span class="name">inference<small>ollama (local)</small></span>
+            <span><span class="token ok">OK</span></span>
+            <span class="detail">qwen3.5 responding · p50=412ms</span>
+          </div>
+
+          <div class="hrow is-ok">
+            <span class="glyph">▸</span>
+            <span class="name">migrations<small>prisma</small></span>
+            <span><span class="token ok">OK</span></span>
+            <span class="detail">head=20260609_chunk_seq · pending=0</span>
+          </div>
+
+          <div class="hrow is-degraded">
+            <span class="glyph">▴</span>
+            <span class="name">connector_sync<small>worker queue</small></span>
+            <span><span class="token degraded">DEGRADED</span></span>
+            <span class="detail">slack token expired</span>
+          </div>
+          <div class="cause">
+            cause: <b>slack token expired</b> — refresh failed at 04:18Z, 1 connector blocked, 3 healthy.
+            <span class="remedy">remedy: re-run OAuth on slack below, or <kbd>conn:reauth slack</kbd></span>
+          </div>
+
+          <div class="hrow is-ok" style="border-top:1px solid var(--line);">
+            <span class="glyph">▸</span>
+            <span class="name">recall_index<small>ann + fts</small></span>
+            <span><span class="token ok">OK</span></span>
+            <span class="detail">vectors=18.4k · fts fresh</span>
+          </div>
+
+        </div>
+        <div class="ascii-rule" style="margin-top:8px;">└───────────────────────────────────────────────────────┘</div>
+
+        <div class="health-foot">
+          <div class="stat"><div class="n">5</div><div class="l">OK</div></div>
+          <div class="stat"><div class="n warn">1</div><div class="l">Degraded</div></div>
+          <div class="stat"><div class="n">0</div><div class="l">Down</div></div>
+          <div class="stat"><div class="n">18.4k</div><div class="l">Chunks</div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT: CONNECTIONS -->
+    <div class="col-right">
+      <div class="panel-head">
+        <span>[ <span class="tag">CONNECTIONS</span> ] :: roster — wire every source</span>
+        <span class="meta">4 sources · 1 connected · 2 needs_setup · 1 error</span>
+      </div>
+      <div class="roster">
+
+        <!-- GMAIL : CONNECTED -->
+        <div class="conn">
+          <div class="conn-head">
+            <span class="idx">01</span>
+            <span class="cname">gmail<span class="scope">mail · contacts</span></span>
+            <span><span class="cstate connected">● CONNECTED</span></span>
+            <span class="conn-meta">last_sync=<b>4m</b> · scope=read · msgs=<b>9,412</b> · err=0</span>
+            <span class="conn-actions">
+              <button class="btn">[sync]</button>
+              <button class="btn">[logs]</button>
+            </span>
+          </div>
+        </div>
+
+        <!-- SLACK : NEEDS_SETUP w/ OAuth wiring -->
+        <div class="conn">
+          <div class="conn-head">
+            <span class="idx">02</span>
+            <span class="cname">slack<span class="scope">channels · dms</span></span>
+            <span><span class="cstate needs">◐ NEEDS_SETUP</span></span>
+            <span class="conn-meta">token expired · re-wire oauth app to resume sync</span>
+            <span class="conn-actions">
+              <button class="btn">[docs]</button>
+            </span>
+          </div>
+          <div class="setup">
+            <div class="grp-label">// oauth redirect — paste this into your slack app config</div>
+            <div class="redirect-row">
+              <span class="label">redirect_url=</span>
+              <span class="url">https://acme-self-host.local/oauth/slack/callback</span>
+              <button class="copy">[COPY ⧉]</button>
+            </div>
+            <div class="grp-label">// app credentials</div>
+            <div class="inputs-row">
+              <div class="field">
+                <label>client_id</label>
+                <input type="text" placeholder="e.g. 7204918273.84920…" value="7204918273.849201" />
+              </div>
+              <div class="field">
+                <label>client_secret</label>
+                <input type="password" placeholder="••••••••••••••••" value="xoxs-secret-redacted" />
+              </div>
+              <div class="field">
+                <button class="btn primary verify-btn">[ VERIFY → ]</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- NOTION : ERROR -->
+        <div class="conn">
+          <div class="conn-head">
+            <span class="idx">03</span>
+            <span class="cname">notion<span class="scope">pages · databases</span></span>
+            <span><span class="cstate error">✕ ERROR</span></span>
+            <span class="conn-meta"><span class="err">redirect_url_mismatch</span> · oauth handshake rejected</span>
+            <span class="conn-actions">
+              <button class="btn warn">[fix]</button>
+              <button class="btn">[logs]</button>
+            </span>
+          </div>
+          <div class="err-detail">
+            error=<b>redirect_url_mismatch</b> — the redirect registered in your Notion integration does not match this instance.
+            <span class="fix">expected=<code>https://acme-self-host.local/oauth/notion/callback</code> · set this exact value in the Notion app, then re-verify.</span>
+          </div>
+        </div>
+
+        <!-- GITHUB : NEEDS_SETUP -->
+        <div class="conn">
+          <div class="conn-head">
+            <span class="idx">04</span>
+            <span class="cname">github<span class="scope">repos · issues · prs</span></span>
+            <span><span class="cstate needs">◐ NEEDS_SETUP</span></span>
+            <span class="conn-meta">no app installed · expand to wire client_id / secret</span>
+            <span class="conn-actions">
+              <button class="btn accent">[+ wire]</button>
+              <button class="btn">[docs]</button>
+            </span>
+          </div>
+        </div>
+
+        <!-- ADD MORE -->
+        <div class="conn" style="border-bottom:none;">
+          <div class="conn-head" style="opacity:0.72;">
+            <span class="idx">+</span>
+            <span class="cname" style="color:var(--fg-muted);">add_connector<span class="scope">linear · hubspot · drive · calendar · stripe · …</span></span>
+            <span></span>
+            <span class="conn-meta">42 available in registry</span>
+            <span class="conn-actions">
+              <button class="btn accent">[ browse registry → ]</button>
+            </span>
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ============ ASK QUERY BAR ============ -->
+  <div class="askbar">
+    <div class="prompt">ask&nbsp;❯</div>
+    <input type="text" placeholder="query the company brain — e.g. who emails me most about the acme renewal?" value="what changed in the slack #ops channel since the last sync" />
+    <div class="provider">
+      <span class="k">answered_by=</span>
+      <span class="v">ollama:qwen3.5<span class="local">(local)</span></span>
+    </div>
+    <div class="send">RUN [↵]</div>
+  </div>
+
+</div>
+</body>
+</html>

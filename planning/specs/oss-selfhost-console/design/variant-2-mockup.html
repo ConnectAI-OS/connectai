@@ -1,0 +1,1386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ConnectAI — Self-Host Operator Console · Full Flow (Swiss-Grid · Ops, light)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* Quiet Instrument (light) — inherited verbatim from variant-2.html */
+    --bg:#F6F4ED;
+    --panel:#FFFFFF;
+    --panel-sunken:#EFECE3;
+    --fg:#17201B;
+    --fg-muted:#617068;
+    --fg-subtle:#8A978F;
+    --accent:#256D5A;
+    --accent-wash:#256D5A14;
+    /* Semantic (functional color only) */
+    --gold:#D7A842;
+    --clay:#B75B38;
+    --slate:#314D86;
+    --down:#A22E22;
+    --hair:#E2DED2;
+    --hair-strong:#D2CCBC;
+    --grid-rule:#00000008;
+    --focus:#256D5A;
+
+    --sans:"Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;
+    --serif:"Newsreader",Georgia,serif;
+  }
+
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:#ECE8DC;
+    color:var(--fg);
+    font-family:var(--sans);
+    font-size:13px;
+    line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:46px 0 90px;
+  }
+
+  /* ===== document chrome: title + frame captions ===== */
+  .doc-head{
+    width:1280px;margin-bottom:34px;
+    display:flex;align-items:flex-end;gap:18px;
+  }
+  .doc-head .dh-mark{
+    width:30px;height:30px;border-radius:7px;background:var(--accent);position:relative;flex:none;
+  }
+  .doc-head .dh-mark::after{content:"";position:absolute;inset:8px;border:2px solid #fff;border-radius:3px;}
+  .doc-head h1{font-family:var(--serif);font-weight:400;font-size:30px;letter-spacing:-.015em;line-height:1;}
+  .doc-head .dh-sub{font-family:var(--mono);font-size:11px;color:var(--fg-subtle);letter-spacing:.02em;margin-top:6px;}
+  .doc-head .spacer{flex:1;}
+  .doc-head .dh-meta{font-family:var(--mono);font-size:10.5px;color:var(--fg-subtle);text-align:right;line-height:1.5;}
+  .doc-head .dh-meta b{color:var(--fg-muted);font-weight:500;}
+
+  .frame-wrap{width:1280px;margin-bottom:48px;}
+  .frame-caption{
+    display:flex;align-items:baseline;gap:12px;margin-bottom:12px;padding-left:2px;
+  }
+  .frame-caption .fc-no{
+    font-family:var(--mono);font-size:11px;font-weight:600;color:#fff;background:var(--fg);
+    padding:2px 8px;border-radius:5px;letter-spacing:.04em;flex:none;
+  }
+  .frame-caption .fc-title{font-weight:600;font-size:14px;letter-spacing:-.01em;color:var(--fg);}
+  .frame-caption .fc-desc{font-size:11.5px;color:var(--fg-muted);}
+  .frame-caption .spacer{flex:1;}
+  .frame-caption .fc-tag{
+    font-family:var(--mono);font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;
+    color:var(--fg-subtle);border:1px solid var(--hair-strong);border-radius:5px;padding:2px 7px;
+  }
+
+  /* ===== device card (the 1280px frame) ===== */
+  .console{
+    width:1280px;
+    height:800px;
+    background:var(--bg);
+    display:grid;
+    grid-template-columns:188px 1fr;
+    grid-template-rows:54px 1fr;
+    overflow:hidden;
+    position:relative;
+    border:1px solid var(--hair-strong);
+    border-radius:12px;
+    box-shadow:0 1px 0 #ffffff80 inset, 0 18px 48px -28px #00000040, 0 4px 14px -8px #00000026;
+  }
+  .console.tall{height:880px;}
+
+  /* ============ TOP BAR ============ */
+  .topbar{
+    grid-column:1 / 3;grid-row:1;
+    background:var(--panel);
+    border-bottom:1px solid var(--hair-strong);
+    display:flex;align-items:center;
+    padding:0 22px 0 20px;gap:20px;
+  }
+  .brand{display:flex;align-items:center;gap:10px;width:168px;flex:none;}
+  .brand .mark{width:22px;height:22px;border-radius:5px;background:var(--accent);position:relative;flex:none;}
+  .brand .mark::after{content:"";position:absolute;inset:6px;border:1.5px solid #fff;border-radius:2px;}
+  .brand .name{font-weight:600;letter-spacing:-.01em;font-size:13.5px;}
+  .brand .name small{display:block;font-size:9.5px;font-weight:500;color:var(--fg-subtle);letter-spacing:.06em;text-transform:uppercase;line-height:1;margin-top:1px;}
+
+  .instance{display:flex;align-items:center;gap:11px;padding-left:20px;border-left:1px solid var(--hair);height:30px;}
+  .instance .inst-label{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);}
+  .instance .inst-name{font-family:var(--mono);font-size:13px;font-weight:500;color:var(--fg);letter-spacing:-.01em;}
+
+  .health-pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px 5px 9px;border-radius:6px;background:#F0D87A22;border:1px solid #E0C66A;}
+  .health-pill .dot{width:8px;height:8px;border-radius:50%;background:var(--gold);box-shadow:0 0 0 3px #D7A84226;}
+  .health-pill .txt{font-weight:600;font-size:12px;color:#8A6A18;}
+  .health-pill .sub{font-family:var(--mono);font-size:10.5px;color:#A9842C;letter-spacing:-.01em;}
+  /* setup-mode pill (slate, neutral) */
+  .health-pill.setup{background:#314D8616;border:1px solid #314D8640;}
+  .health-pill.setup .dot{background:var(--slate);box-shadow:0 0 0 3px #314D8626;}
+  .health-pill.setup .txt{color:var(--slate);}
+  .health-pill.setup .sub{color:#56689c;}
+  /* operational pill (accent) */
+  .health-pill.ok{background:#256D5A14;border:1px solid #256D5A40;}
+  .health-pill.ok .dot{background:var(--accent);box-shadow:0 0 0 3px #256D5A26;}
+  .health-pill.ok .txt{color:var(--accent);}
+  .health-pill.ok .sub{color:#3f7d6c;}
+
+  .topbar .spacer{flex:1;}
+  .meta-cluster{display:flex;align-items:stretch;gap:0;}
+  .meta-item{display:flex;flex-direction:column;justify-content:center;padding:0 16px;border-left:1px solid var(--hair);text-align:right;}
+  .meta-item .k{font-size:9px;text-transform:uppercase;letter-spacing:.09em;color:var(--fg-subtle);}
+  .meta-item .v{font-family:var(--mono);font-size:12px;font-weight:500;color:var(--fg);letter-spacing:-.01em;}
+
+  /* ============ LEFT NAV ============ */
+  .nav{
+    grid-column:1;grid-row:2;background:var(--panel);
+    border-right:1px solid var(--hair-strong);padding:18px 14px;
+    display:flex;flex-direction:column;
+  }
+  .nav-section{margin-bottom:22px;}
+  .nav-section > .lbl{font-size:9px;text-transform:uppercase;letter-spacing:.1em;color:var(--fg-subtle);padding:0 8px;margin-bottom:8px;font-weight:600;}
+  .nav-item{display:flex;align-items:center;gap:10px;padding:7px 8px;border-radius:6px;font-size:12.5px;color:var(--fg-muted);font-weight:500;cursor:pointer;position:relative;}
+  .nav-item .ico{width:15px;height:15px;flex:none;color:var(--fg-subtle);}
+  .nav-item.active{background:var(--accent-wash);color:var(--accent);}
+  .nav-item.active .ico{color:var(--accent);}
+  .nav-item.active::before{content:"";position:absolute;left:-14px;top:6px;bottom:6px;width:3px;background:var(--accent);border-radius:0 2px 2px 0;}
+  .nav-item.focus-ring{outline:2px solid var(--focus);outline-offset:2px;}
+  .nav-item .badge{margin-left:auto;font-family:var(--mono);font-size:10px;background:var(--clay);color:#fff;border-radius:4px;padding:1px 5px;font-weight:600;}
+  .nav-item .badge.ok{background:var(--panel-sunken);color:var(--fg-muted);}
+  .nav-item .badge.setup{background:var(--slate);color:#fff;}
+  /* nav locked during setup */
+  .nav-item.locked{opacity:.45;cursor:default;}
+  .nav-item.locked .lock{margin-left:auto;width:11px;height:11px;color:var(--fg-subtle);}
+
+  .nav .foot{margin-top:auto;padding:10px 8px 0;border-top:1px solid var(--hair);}
+  .nav .foot .row{display:flex;justify-content:space-between;font-size:10px;color:var(--fg-subtle);font-family:var(--mono);margin-top:3px;}
+  .nav .foot .row span:first-child{font-family:var(--sans);}
+
+  /* ============ MAIN ============ */
+  .main{
+    grid-column:2;grid-row:2;overflow:hidden;position:relative;
+    background-image:repeating-linear-gradient(to right,transparent,transparent calc(8.3333% - 1px),var(--grid-rule) calc(8.3333% - 1px),var(--grid-rule) 8.3333%);
+    display:grid;grid-template-rows:auto 1fr auto;
+  }
+  .main.no-foot{grid-template-rows:auto 1fr;}
+
+  .page-head{
+    padding:16px 26px 12px;border-bottom:1px solid var(--hair);
+    display:flex;align-items:baseline;gap:14px;background:linear-gradient(var(--bg),var(--bg));
+  }
+  .page-head h1{font-family:var(--serif);font-weight:400;font-size:24px;letter-spacing:-.01em;color:var(--fg);line-height:1;}
+  .page-head .crumb{font-size:11px;color:var(--fg-subtle);font-family:var(--mono);letter-spacing:.02em;}
+  .page-head .spacer{flex:1;}
+  .page-head .stamp{font-family:var(--mono);font-size:10.5px;color:var(--fg-subtle);text-align:right;}
+  .page-head .stamp b{color:var(--fg-muted);font-weight:500;}
+
+  .content{
+    overflow-y:auto;padding:18px 26px 20px;
+    display:grid;grid-template-columns:repeat(12,1fr);grid-auto-rows:min-content;gap:16px;align-content:start;
+  }
+  .content::-webkit-scrollbar{width:9px;}
+  .content::-webkit-scrollbar-thumb{background:var(--hair-strong);border-radius:6px;}
+
+  /* Panels */
+  .panel{background:var(--panel);border:1px solid var(--hair-strong);border-radius:9px;overflow:hidden;}
+  .panel-head{display:flex;align-items:center;gap:9px;padding:11px 15px;border-bottom:1px solid var(--hair);}
+  .panel-head .ph-title{font-size:11px;text-transform:uppercase;letter-spacing:.08em;font-weight:600;color:var(--fg);}
+  .panel-head .ph-count{font-family:var(--mono);font-size:10.5px;color:var(--fg-subtle);}
+  .panel-head .spacer{flex:1;}
+  .panel-head .ph-action{font-size:11px;color:var(--accent);font-weight:500;cursor:pointer;}
+
+  /* column spans */
+  .span-12{grid-column:1 / 13;}
+  .span-8{grid-column:1 / 9;}
+  .span-7{grid-column:1 / 8;}
+  .span-6l{grid-column:1 / 7;}
+  .span-6r{grid-column:7 / 13;}
+  .span-5r{grid-column:8 / 13;}
+  .span-4r{grid-column:9 / 13;}
+  .span-health{grid-column:1 / 6;}
+  .span-conn{grid-column:6 / 13;}
+
+  /* ============ STEP INDICATOR (wizard) ============ */
+  .stepbar{
+    grid-column:1 / 13;display:flex;align-items:stretch;
+    background:var(--panel);border:1px solid var(--hair-strong);border-radius:9px;overflow:hidden;
+  }
+  .step{
+    flex:1;display:flex;align-items:center;gap:9px;padding:12px 14px;border-right:1px solid var(--hair);position:relative;
+  }
+  .step:last-child{border-right:none;}
+  .step .num{
+    width:20px;height:20px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;
+    font-family:var(--mono);font-size:10.5px;font-weight:700;border:1.5px solid var(--hair-strong);color:var(--fg-subtle);background:var(--panel);
+  }
+  .step .stxt{display:flex;flex-direction:column;line-height:1.2;}
+  .step .stxt .sk{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);}
+  .step .stxt .sv{font-size:12px;font-weight:600;color:var(--fg-muted);letter-spacing:-.005em;}
+  .step.done .num{background:var(--accent);border-color:var(--accent);color:#fff;}
+  .step.done .stxt .sv{color:var(--fg);}
+  .step.active{background:var(--accent-wash);}
+  .step.active .num{border-color:var(--accent);color:var(--accent);background:var(--panel);}
+  .step.active .stxt .sk{color:var(--accent);}
+  .step.active .stxt .sv{color:var(--accent);}
+  .step.active::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--accent);}
+
+  /* wizard intro note */
+  .wiz-note{
+    grid-column:1 / 13;display:flex;gap:10px;align-items:flex-start;
+    background:#314D860a;border:1px solid #314D8626;border-radius:8px;padding:11px 14px;
+  }
+  .wiz-note .wn-ico{width:16px;height:16px;flex:none;color:var(--slate);margin-top:1px;}
+  .wiz-note .wn-b{font-size:12px;color:var(--fg-muted);line-height:1.5;}
+  .wiz-note .wn-b b{color:var(--fg);font-weight:600;}
+  .wiz-note .wn-b code{font-family:var(--mono);font-size:11px;background:#314D8612;color:var(--slate);padding:1px 5px;border-radius:3px;}
+
+  /* ============ AUTH OPTION ROWS ============ */
+  .opt-list{display:flex;flex-direction:column;}
+  .opt{
+    border-bottom:1px solid var(--hair);padding:14px 16px;display:grid;
+    grid-template-columns:22px 1fr auto;gap:13px;align-items:start;
+  }
+  .opt:last-child{border-bottom:none;}
+  .opt .radio{
+    width:18px;height:18px;border-radius:50%;border:1.5px solid var(--hair-strong);flex:none;margin-top:1px;position:relative;background:var(--panel);
+  }
+  .opt.sel .radio{border-color:var(--accent);}
+  .opt.sel .radio::after{content:"";position:absolute;inset:4px;border-radius:50%;background:var(--accent);}
+  .opt.sel{background:var(--accent-wash);}
+  .opt.focus-ring{outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px;}
+  .opt .o-head{display:flex;align-items:center;gap:10px;}
+  .opt .o-name{font-weight:600;font-size:13.5px;letter-spacing:-.01em;}
+  .opt .o-pill{font-family:var(--mono);font-size:9px;text-transform:uppercase;letter-spacing:.06em;padding:2px 6px;border-radius:4px;font-weight:600;}
+  .opt .o-pill.rec{background:#256D5A14;color:var(--accent);border:1px solid #256D5A33;}
+  .opt .o-pill.sel{background:var(--accent);color:#fff;}
+  .opt .o-pill.opt-tag{background:var(--panel-sunken);color:var(--fg-muted);}
+  .opt .o-desc{font-size:11.5px;color:var(--fg-muted);margin-top:3px;line-height:1.5;max-width:560px;}
+  .opt .o-desc code{font-family:var(--mono);font-size:10.5px;color:var(--clay);}
+  .opt .o-meta{font-family:var(--mono);font-size:10px;color:var(--fg-subtle);text-align:right;align-self:center;}
+
+  /* fields inside an option */
+  .o-fields{grid-column:2 / 3;margin-top:13px;display:grid;gap:11px;}
+  .o-fields.two{grid-template-columns:1fr 1fr;}
+  .o-fields.full{grid-template-columns:1fr;}
+  .field .fl{font-size:9.5px;text-transform:uppercase;letter-spacing:.07em;color:var(--fg-subtle);margin-bottom:4px;font-weight:600;display:flex;align-items:center;gap:6px;}
+  .field .fl .req{color:var(--clay);}
+  .field .fi{
+    background:var(--panel);border:1px solid var(--hair-strong);border-radius:6px;padding:7px 10px;
+    font-family:var(--mono);font-size:11.5px;color:var(--fg);display:flex;align-items:center;height:34px;letter-spacing:-.01em;
+  }
+  .field .fi.empty{color:var(--fg-subtle);}
+  .field .fi.secret{letter-spacing:.12em;color:var(--fg-muted);}
+  .field .fi.active{border-color:var(--accent);outline:2px solid var(--focus);outline-offset:1px;}
+  .field .fi.disabled{background:var(--panel-sunken);color:var(--fg-subtle);}
+  .field .fh{font-size:10px;color:var(--fg-subtle);margin-top:4px;font-family:var(--mono);}
+  .field .fh.good{color:var(--accent);}
+
+  /* ============ INFERENCE: download progress ============ */
+  .dl-card{grid-column:2 / 3;margin-top:13px;background:var(--panel-sunken);border:1px solid var(--hair-strong);border-radius:8px;padding:13px 14px;}
+  .dl-top{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+  .dl-top .dl-model{font-family:var(--mono);font-size:12px;font-weight:600;color:var(--fg);}
+  .dl-top .dl-state{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--accent);background:#256D5A14;border:1px solid #256D5A33;border-radius:4px;padding:2px 7px;letter-spacing:.04em;}
+  .dl-top .spacer{flex:1;}
+  .dl-top .dl-pct{font-family:var(--mono);font-size:13px;font-weight:600;color:var(--fg);letter-spacing:-.02em;}
+  .dl-track{height:8px;background:#00000010;border-radius:5px;overflow:hidden;position:relative;}
+  .dl-fill{position:absolute;inset:0 55% 0 0;background:linear-gradient(90deg,var(--accent),#2f8770);border-radius:5px;}
+  .dl-meta{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:11px;border-top:1px solid var(--hair);padding-top:10px;}
+  .dl-meta .dm{padding-right:14px;border-right:1px solid var(--hair);}
+  .dl-meta .dm:last-child{border-right:none;}
+  .dl-meta .dm .k{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);}
+  .dl-meta .dm .v{font-family:var(--mono);font-size:12.5px;font-weight:600;color:var(--fg);letter-spacing:-.02em;margin-top:1px;}
+  .dl-meta .dm .v.accent{color:var(--accent);}
+
+  /* ============ WIZARD FOOTER ACTIONS ============ */
+  .wiz-foot{
+    grid-row:3;border-top:1px solid var(--hair-strong);background:var(--panel);
+    padding:13px 26px;display:flex;align-items:center;gap:14px;
+  }
+  .wiz-foot .wf-prog{font-family:var(--mono);font-size:10.5px;color:var(--fg-subtle);}
+  .wiz-foot .wf-prog b{color:var(--fg-muted);font-weight:500;}
+  .wiz-foot .spacer{flex:1;}
+  .btn{font-size:12.5px;font-weight:600;border-radius:7px;padding:9px 18px;cursor:pointer;border:1px solid var(--hair-strong);background:var(--panel);color:var(--fg-muted);display:inline-flex;align-items:center;gap:7px;}
+  .btn svg{width:14px;height:14px;}
+  .btn.primary{background:var(--accent);color:#fff;border-color:var(--accent);}
+  .btn.primary.focus-ring{outline:2px solid var(--focus);outline-offset:2px;}
+  .btn.ghost{background:none;}
+
+  /* ============ HEALTH PANEL (inherited) ============ */
+  .health-table{display:flex;flex-direction:column;}
+  .h-row{display:grid;grid-template-columns:18px 1fr auto;align-items:center;gap:11px;padding:11px 15px;border-bottom:1px solid var(--hair);}
+  .h-row:last-child{border-bottom:none;}
+  .h-glyph{width:18px;height:18px;border-radius:5px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:11px;font-weight:700;flex:none;}
+  .h-glyph.ok{background:#256D5A18;color:var(--accent);}
+  .h-glyph.degraded{background:#B75B3818;color:var(--clay);}
+  .h-glyph.down{background:#A22E2218;color:var(--down);}
+  .h-main .h-name{font-weight:600;font-size:13px;color:var(--fg);letter-spacing:-.005em;}
+  .h-main .h-detail{font-family:var(--mono);font-size:10.5px;color:var(--fg-muted);margin-top:2px;letter-spacing:-.01em;}
+  .h-main .h-detail.warn{color:var(--clay);}
+  .h-main .h-detail.bad{color:var(--down);}
+  .h-status{display:flex;flex-direction:column;align-items:flex-end;gap:3px;}
+  .h-tag{font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.05em;padding:2px 7px;border-radius:4px;display:inline-flex;align-items:center;gap:5px;}
+  .h-tag .g{font-size:10px;line-height:1;}
+  .h-tag.ok{background:#256D5A14;color:var(--accent);border:1px solid #256D5A33;}
+  .h-tag.degraded{background:#B75B3814;color:var(--clay);border:1px solid #B75B3840;}
+  .h-tag.down{background:#A22E2212;color:var(--down);border:1px solid #A22E2238;}
+  .h-latency{font-family:var(--mono);font-size:9.5px;color:var(--fg-subtle);}
+  .health-foot{display:grid;grid-template-columns:repeat(3,1fr);border-top:1px solid var(--hair);background:var(--panel-sunken);}
+  .health-foot .hf{padding:9px 15px;border-right:1px solid var(--hair);}
+  .health-foot .hf:last-child{border-right:none;}
+  .health-foot .hf .k{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);}
+  .health-foot .hf .v{font-family:var(--mono);font-size:14px;font-weight:600;color:var(--fg);letter-spacing:-.02em;}
+  .health-foot .hf .v.ok{color:var(--accent);}
+  .health-foot .hf .v.warn{color:var(--clay);}
+  .health-foot .hf .v.bad{color:var(--down);}
+  .health-foot.four{grid-template-columns:repeat(4,1fr);}
+
+  /* ============ CONNECTIONS (inherited + extended) ============ */
+  .conn-list{display:flex;flex-direction:column;}
+  .conn-row{border-bottom:1px solid var(--hair);padding:12px 15px;}
+  .conn-row:last-child{border-bottom:none;}
+  .conn-row.focus-ring{outline:2px solid var(--focus);outline-offset:-2px;border-radius:6px;}
+  .conn-top{display:flex;align-items:center;gap:11px;}
+  .conn-logo{width:30px;height:30px;border-radius:7px;flex:none;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:13px;color:#fff;}
+  .lg-gmail{background:#D44638;}
+  .lg-slack{background:#3F0E40;}
+  .lg-linear{background:#5E6AD2;}
+  .lg-notion{background:#0F0F0F;}
+  .lg-hubspot{background:#FF7A59;}
+  .lg-github{background:#1B1F23;}
+  .conn-id{flex:1;min-width:0;}
+  .conn-id .cn{font-weight:600;font-size:13.5px;letter-spacing:-.01em;}
+  .conn-id .cs{font-family:var(--mono);font-size:10.5px;color:var(--fg-muted);margin-top:1px;letter-spacing:-.01em;}
+  .conn-id .cs.warn{color:var(--clay);}
+  .conn-id .cs.bad{color:var(--down);}
+  .conn-id .cs.pending{color:var(--slate);}
+
+  .conn-state{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;font-weight:600;letter-spacing:.04em;padding:3px 9px;border-radius:5px;flex:none;}
+  .conn-state .d{width:6px;height:6px;border-radius:50%;}
+  .conn-state .g{font-size:10px;line-height:1;}
+  .cstate-ok{background:#256D5A12;color:var(--accent);}
+  .cstate-ok .d{background:var(--accent);}
+  .cstate-setup{background:#314D8612;color:var(--slate);}
+  .cstate-setup .d{background:var(--slate);}
+  .cstate-error{background:#A22E2210;color:var(--down);}
+  .cstate-error .d{background:var(--down);}
+  .cstate-verify{background:#D7A84218;color:#8A6A18;}
+  .cstate-verify .d{background:var(--gold);}
+  /* spinner glyph for verifying */
+  .spin{width:9px;height:9px;border-radius:50%;border:1.6px solid #D7A84255;border-top-color:#8A6A18;display:inline-block;}
+
+  .conn-cta{flex:none;font-size:11.5px;font-weight:600;padding:6px 13px;border-radius:6px;cursor:pointer;border:1px solid var(--hair-strong);background:var(--panel);color:var(--fg-muted);}
+
+  /* OAuth wiring inline */
+  .oauth-wire{margin-top:11px;background:var(--panel-sunken);border:1px solid var(--hair-strong);border-radius:7px;padding:12px 13px;}
+  .ow-head{display:flex;align-items:center;gap:8px;margin-bottom:9px;}
+  .ow-head .ow-step{font-family:var(--mono);font-size:9.5px;font-weight:600;color:#fff;background:var(--slate);padding:1px 6px;border-radius:4px;letter-spacing:.04em;}
+  .ow-head .ow-t{font-size:11px;font-weight:600;color:var(--fg);}
+  .ow-redirect-lbl{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);margin-bottom:5px;font-weight:600;}
+  .redirect-box{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--hair-strong);border-radius:6px;padding:7px 8px 7px 11px;margin-bottom:11px;}
+  .redirect-box code{font-family:var(--mono);font-size:11px;color:var(--fg);flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;letter-spacing:-.01em;}
+  .copy-btn{flex:none;display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;font-family:var(--sans);background:var(--accent);color:#fff;border:none;border-radius:5px;padding:5px 10px;cursor:pointer;}
+  .copy-btn svg{width:11px;height:11px;}
+  .ow-fields{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-bottom:11px;}
+  .ow-actions{display:flex;align-items:center;gap:10px;}
+  .verify-btn{font-size:11.5px;font-weight:600;background:var(--accent);color:#fff;border:none;border-radius:6px;padding:7px 16px;cursor:pointer;}
+  .verify-btn.focus-ring{outline:2px solid var(--focus);outline-offset:2px;}
+  .ow-hint{font-size:10.5px;color:var(--fg-muted);}
+  .ow-hint code{font-family:var(--mono);color:var(--clay);font-size:10px;}
+
+  /* error expand */
+  .conn-error{margin-top:9px;background:#A22E2208;border:1px solid #A22E2226;border-radius:7px;padding:10px 12px;display:flex;gap:9px;align-items:flex-start;}
+  .conn-error .ce-ico{width:16px;height:16px;flex:none;color:var(--down);margin-top:1px;}
+  .conn-error .ce-body{flex:1;}
+  .conn-error .ce-body .ce-t{font-size:11.5px;font-weight:600;color:var(--down);}
+  .conn-error .ce-body .ce-d{font-size:11px;color:var(--fg-muted);margin-top:3px;line-height:1.5;}
+  .conn-error .ce-body .ce-d code{font-family:var(--mono);font-size:10.5px;color:var(--down);background:#A22E2210;padding:1px 4px;border-radius:3px;letter-spacing:-.01em;}
+  .conn-error .ce-fix{margin-left:auto;flex:none;font-size:11px;font-weight:600;color:var(--down);border:1px solid #A22E2240;background:#fff;border-radius:6px;padding:6px 12px;cursor:pointer;align-self:center;}
+  /* escalation variant (stronger) */
+  .conn-error.escalate{background:#A22E2210;border:1px solid #A22E2240;}
+  .conn-error .ce-attempts{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:9.5px;font-weight:600;color:var(--down);background:#A22E2214;border:1px solid #A22E2238;border-radius:4px;padding:1px 6px;margin-top:6px;letter-spacing:.04em;}
+  .ce-actions{margin-left:auto;display:flex;flex-direction:column;gap:6px;align-self:center;flex:none;}
+  .ce-actions button{font-size:10.5px;font-weight:600;border-radius:6px;padding:6px 11px;cursor:pointer;white-space:nowrap;}
+  .ce-actions .trouble{color:#fff;background:var(--down);border:1px solid var(--down);}
+  .ce-actions .logs{color:var(--down);background:#fff;border:1px solid #A22E2240;}
+
+  /* verifying row inline */
+  .verify-inline{margin-top:10px;background:#D7A8420c;border:1px solid #D7A84233;border-radius:7px;padding:9px 12px;display:flex;align-items:center;gap:9px;}
+  .verify-inline .vi-spin{width:13px;height:13px;border-radius:50%;border:2px solid #D7A84255;border-top-color:#8A6A18;flex:none;}
+  .verify-inline .vi-t{font-size:11.5px;font-weight:600;color:#8A6A18;}
+  .verify-inline .vi-d{font-family:var(--mono);font-size:10.5px;color:#A9842C;margin-left:auto;}
+
+  /* connections progress summary bar */
+  .conn-progress{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:14px;padding:12px 16px;border-bottom:1px solid var(--hair);background:var(--panel-sunken);}
+  .conn-progress .cp-count{font-family:var(--mono);font-size:18px;font-weight:600;letter-spacing:-.02em;color:var(--fg);}
+  .conn-progress .cp-count b{color:var(--accent);}
+  .conn-progress .cp-track{height:7px;background:#00000010;border-radius:5px;overflow:hidden;position:relative;}
+  .conn-progress .cp-fill{position:absolute;inset:0 75% 0 0;background:var(--accent);border-radius:5px;}
+  .conn-progress .cp-seg{display:flex;gap:13px;}
+  .conn-progress .cp-seg .s{font-family:var(--mono);font-size:10px;color:var(--fg-subtle);display:flex;align-items:center;gap:5px;}
+  .conn-progress .cp-seg .s .d{width:7px;height:7px;border-radius:50%;}
+
+  .conn-add{padding:11px 15px;display:flex;align-items:center;gap:10px;color:var(--fg-muted);font-size:12px;}
+  .conn-add .plus{width:26px;height:26px;border-radius:6px;border:1.5px dashed var(--hair-strong);display:flex;align-items:center;justify-content:center;color:var(--fg-subtle);font-size:16px;font-weight:300;flex:none;}
+  .conn-add .more{font-family:var(--mono);font-size:10px;color:var(--fg-subtle);margin-left:auto;}
+
+  /* ============ ASK / ANSWER (screen 5) ============ */
+  .askbar{
+    grid-row:3;border-top:1px solid var(--hair-strong);background:var(--panel);
+    padding:13px 26px;display:flex;align-items:center;gap:14px;
+  }
+  .ask-input{flex:1;display:flex;align-items:center;gap:11px;background:var(--bg);border:1px solid var(--accent);border-radius:8px;padding:10px 14px;height:42px;outline:2px solid var(--focus);outline-offset:1px;}
+  .ask-input .qi{width:17px;height:17px;color:var(--fg-subtle);flex:none;}
+  .ask-input input{flex:1;border:none;background:none;outline:none;font-family:var(--sans);font-size:13.5px;color:var(--fg);}
+  .ask-input input::placeholder{color:var(--fg-subtle);}
+  .ask-input .kbd{font-family:var(--mono);font-size:10px;color:var(--fg-subtle);border:1px solid var(--hair-strong);border-radius:4px;padding:2px 6px;background:var(--panel);}
+  .provider-chip{display:inline-flex;align-items:center;gap:8px;flex:none;background:var(--accent-wash);border:1px solid #256D5A2e;border-radius:8px;padding:8px 13px;height:42px;}
+  .provider-chip .pc-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 3px #256D5A1e;}
+  .provider-chip .pc-txt{display:flex;flex-direction:column;line-height:1.25;}
+  .provider-chip .pc-k{font-size:9px;text-transform:uppercase;letter-spacing:.07em;color:var(--accent);font-weight:600;}
+  .provider-chip .pc-v{font-family:var(--mono);font-size:11px;color:var(--fg);font-weight:500;letter-spacing:-.01em;}
+  .provider-chip .pc-v .local{color:var(--accent);}
+  .ask-send{flex:none;background:var(--accent);color:#fff;border:none;border-radius:8px;height:42px;padding:0 18px;font-size:13px;font-weight:600;cursor:pointer;display:inline-flex;align-items:center;gap:7px;}
+  .ask-send svg{width:14px;height:14px;}
+
+  /* answer card */
+  .answer{grid-column:1 / 9;}
+  .answer .panel-head .ph-q{font-family:var(--serif);font-size:15px;color:var(--fg);font-weight:500;font-style:italic;}
+  .ans-body{padding:15px 18px;}
+  .ans-text{font-size:14px;line-height:1.65;color:var(--fg);}
+  .ans-text .cite{font-family:var(--mono);font-size:10px;color:var(--accent);background:#256D5A12;border:1px solid #256D5A2e;border-radius:4px;padding:0 5px;vertical-align:1px;cursor:pointer;}
+  .ans-text b{font-weight:600;}
+  .breadcrumbs{margin-top:15px;border-top:1px solid var(--hair);padding-top:13px;}
+  .bc-lbl{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);font-weight:600;margin-bottom:9px;}
+  .bc-row{display:grid;grid-template-columns:auto 1fr auto;gap:11px;align-items:center;padding:8px 10px;border:1px solid var(--hair);border-radius:7px;margin-bottom:8px;background:var(--panel);}
+  .bc-row:last-child{margin-bottom:0;}
+  .bc-cite{font-family:var(--mono);font-size:10px;font-weight:600;color:var(--accent);background:#256D5A12;border:1px solid #256D5A2e;border-radius:4px;padding:2px 7px;flex:none;}
+  .bc-src{min-width:0;}
+  .bc-src .bs-t{font-size:12px;font-weight:600;color:var(--fg);letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .bc-src .bs-m{font-family:var(--mono);font-size:10px;color:var(--fg-muted);margin-top:1px;letter-spacing:-.01em;}
+  .bc-link{font-family:var(--mono);font-size:10px;color:var(--accent);display:inline-flex;align-items:center;gap:5px;flex:none;}
+  .bc-link svg{width:11px;height:11px;}
+
+  /* answer-side rail */
+  .ans-rail{grid-column:9 / 13;display:flex;flex-direction:column;gap:16px;}
+  .stat-grid{display:grid;grid-template-columns:1fr 1fr;}
+  .stat{padding:13px 15px;border-right:1px solid var(--hair);border-bottom:1px solid var(--hair);}
+  .stat:nth-child(2n){border-right:none;}
+  .stat:nth-last-child(-n+2){border-bottom:none;}
+  .stat .k{font-size:9px;text-transform:uppercase;letter-spacing:.08em;color:var(--fg-subtle);}
+  .stat .v{font-family:var(--mono);font-size:18px;font-weight:600;color:var(--fg);letter-spacing:-.03em;margin-top:2px;}
+  .stat .v.accent{color:var(--accent);}
+  .stat .u{font-size:10px;color:var(--fg-subtle);font-family:var(--mono);}
+
+  .recall-list{display:flex;flex-direction:column;}
+  .recall-row{display:flex;align-items:center;gap:9px;padding:9px 15px;border-bottom:1px solid var(--hair);}
+  .recall-row:last-child{border-bottom:none;}
+  .recall-row .rl-logo{width:18px;height:18px;border-radius:5px;flex:none;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:700;color:#fff;}
+  .recall-row .rl-n{font-size:11.5px;font-weight:500;color:var(--fg);flex:1;}
+  .recall-row .rl-c{font-family:var(--mono);font-size:10.5px;color:var(--fg-muted);}
+
+  /* footer of document */
+  .doc-foot{width:1280px;margin-top:8px;display:flex;align-items:center;gap:16px;font-family:var(--mono);font-size:10.5px;color:var(--fg-subtle);}
+  .doc-foot .legend{display:flex;gap:16px;margin-left:auto;}
+  .doc-foot .legend .lg{display:flex;align-items:center;gap:6px;}
+  .doc-foot .legend .d{width:8px;height:8px;border-radius:50%;}
+</style>
+</head>
+<body>
+
+  <!-- ===================== DOC HEADER ===================== -->
+  <div class="doc-head">
+    <div class="dh-mark"></div>
+    <div>
+      <h1>Self-Host Operator Console</h1>
+      <div class="dh-sub">SWISS-GRID · OPS-DASHBOARD (LIGHT) · variant-2 · full first-run → live flow · 1280px frames</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="dh-meta">5 screens · admin tool<br><b>strict 12-col</b> · semantic color only<br>status = text + glyph, never color-only</div>
+  </div>
+
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 1 — SETUP WIZARD · AUTH STEP                          -->
+  <!-- ============================================================ -->
+  <div class="frame-wrap">
+    <div class="frame-caption">
+      <span class="fc-no">SCREEN 1</span>
+      <span class="fc-title">First-run setup wizard — Auth</span>
+      <span class="fc-desc">step 2 of 5 · choose how operators sign in · first admin via one-time setup token</span>
+      <div class="spacer"></div>
+      <span class="fc-tag">wizard inside shell</span>
+    </div>
+
+    <div class="console">
+      <!-- top bar -->
+      <header class="topbar">
+        <div class="brand"><div class="mark"></div><div class="name">ConnectAI<small>Operator Console</small></div></div>
+        <div class="instance"><span class="inst-label">Instance</span><span class="inst-name">acme-self-host</span></div>
+        <div class="health-pill setup"><span class="dot"></span><span class="txt">First-run setup</span><span class="sub">step 2/5</span></div>
+        <div class="spacer"></div>
+        <div class="meta-cluster">
+          <div class="meta-item"><span class="k">Mode</span><span class="v">self-host</span></div>
+          <div class="meta-item"><span class="k">Version</span><span class="v">v0.9.4-bsl</span></div>
+          <div class="meta-item"><span class="k">Host</span><span class="v">acme-self-host.local</span></div>
+        </div>
+      </header>
+
+      <!-- nav (locked during setup) -->
+      <nav class="nav">
+        <div class="nav-section">
+          <div class="lbl">Operate</div>
+          <div class="nav-item active">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            Setup
+          </div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+            Health
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            Connections
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Ask
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Brain</div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>
+            Substrate
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2v6h6"/><path d="M4 2h10l6 6v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/></svg>
+            Ledger
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Admin</div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+            Vault
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <div class="nav-item locked">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            Settings
+            <svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+        </div>
+        <div class="foot">
+          <div class="row"><span>Node</span><span>local · 8c / 32G</span></div>
+          <div class="row"><span>DB</span><span>pg16 · pgvector</span></div>
+          <div class="row"><span>Region</span><span>on-prem</span></div>
+        </div>
+      </nav>
+
+      <!-- main -->
+      <div class="main">
+        <div class="page-head">
+          <h1>Configure authentication</h1>
+          <span class="crumb">setup / step 2 — auth</span>
+          <div class="spacer"></div>
+          <div class="stamp">install started <b>14:31:09Z</b><br>compose <b>v0.9.4-bsl</b></div>
+        </div>
+
+        <div class="content">
+          <!-- STEP INDICATOR -->
+          <div class="stepbar">
+            <div class="step done"><div class="num">✓</div><div class="stxt"><span class="sk">Step 1</span><span class="sv">Welcome</span></div></div>
+            <div class="step active"><div class="num">2</div><div class="stxt"><span class="sk">Step 2</span><span class="sv">Auth</span></div></div>
+            <div class="step"><div class="num">3</div><div class="stxt"><span class="sk">Step 3</span><span class="sv">Inference</span></div></div>
+            <div class="step"><div class="num">4</div><div class="stxt"><span class="sk">Step 4</span><span class="sv">Vault</span></div></div>
+            <div class="step"><div class="num">5</div><div class="stxt"><span class="sk">Step 5</span><span class="sv">Connect</span></div></div>
+          </div>
+
+          <!-- setup token note -->
+          <div class="wiz-note">
+            <svg class="wn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <div class="wn-b"><b>The first admin is bootstrapped with the one-time setup token from your install logs.</b> Run <code>docker compose logs api | grep SETUP_TOKEN</code> and paste it below. The token is invalidated the moment this admin is created.</div>
+          </div>
+
+          <!-- AUTH OPTIONS PANEL -->
+          <section class="panel span-12">
+            <div class="panel-head">
+              <span class="ph-title">Authentication Provider</span>
+              <span class="ph-count">3 options · 1 selected</span>
+              <div class="spacer"></div>
+              <span class="ph-action">Docs ↗</span>
+            </div>
+
+            <div class="opt-list">
+
+              <!-- LOCAL — selected -->
+              <div class="opt sel focus-ring">
+                <div class="radio"></div>
+                <div>
+                  <div class="o-head">
+                    <span class="o-name">Local — first-party</span>
+                    <span class="o-pill sel">Selected</span>
+                    <span class="o-pill rec">Recommended for self-host</span>
+                  </div>
+                  <div class="o-desc">ConnectAI issues and verifies credentials itself. No external IdP. Passwords are argon2id-hashed; sessions live in the vault. Best for a single-tenant on-prem install.</div>
+
+                  <div class="o-fields full" style="margin-top:13px;">
+                    <div class="field">
+                      <div class="fl">One-time setup token <span class="req">required</span></div>
+                      <div class="fi" style="color:var(--fg);">st_7Q2f·9haK·4mLp·zR0e</div>
+                      <div class="fh good">✓ matches token in install logs · 1 use remaining</div>
+                    </div>
+                  </div>
+                  <div class="o-fields two" style="margin-top:11px;">
+                    <div class="field">
+                      <div class="fl">Admin email <span class="req">required</span></div>
+                      <div class="fi">joi@acme.co</div>
+                    </div>
+                    <div class="field">
+                      <div class="fl">Workspace name</div>
+                      <div class="fi">Acme Operations</div>
+                    </div>
+                    <div class="field">
+                      <div class="fl">Password <span class="req">required</span></div>
+                      <div class="fi secret active">••••••••••••••</div>
+                      <div class="fh">min 12 chars · 1 number · 1 symbol — <span style="color:var(--accent);">strong</span></div>
+                    </div>
+                    <div class="field">
+                      <div class="fl">Confirm password <span class="req">required</span></div>
+                      <div class="fi secret">••••••••••••••</div>
+                      <div class="fh good">✓ passwords match</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="o-meta">writes:<br>cred_admin_acme<br>argon2id · vault</div>
+              </div>
+
+              <!-- OIDC -->
+              <div class="opt">
+                <div class="radio"></div>
+                <div>
+                  <div class="o-head">
+                    <span class="o-name">OIDC</span>
+                    <span class="o-pill opt-tag">SSO</span>
+                  </div>
+                  <div class="o-desc">Delegate sign-in to your identity provider (Okta, Authentik, Keycloak, Entra). ConnectAI validates ID tokens against the issuer's JWKS. Provisioning is just-in-time on first login.</div>
+                  <div class="o-fields full" style="margin-top:13px;">
+                    <div class="field">
+                      <div class="fl">Issuer URL</div>
+                      <div class="fi empty disabled">https://idp.acme.co/realms/ops</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="o-meta">discovery:<br>/.well-known/<br>openid-config</div>
+              </div>
+
+              <!-- FIREBASE -->
+              <div class="opt">
+                <div class="radio"></div>
+                <div>
+                  <div class="o-head">
+                    <span class="o-name">Firebase</span>
+                    <span class="o-pill opt-tag">Hosted IdP</span>
+                  </div>
+                  <div class="o-desc">Use Google Firebase Authentication (Google sign-in + email/password). Carried over from the hosted product; requires a Firebase project and service-account JSON in the vault.</div>
+                  <div class="o-fields two" style="margin-top:13px;">
+                    <div class="field">
+                      <div class="fl">Firebase project ID</div>
+                      <div class="fi empty disabled">acme-connectai</div>
+                    </div>
+                    <div class="field">
+                      <div class="fl">Service account (JSON)</div>
+                      <div class="fi empty disabled">drop credentials.json …</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="o-meta">writes:<br>cred_firebase_sa<br>vault</div>
+              </div>
+
+            </div>
+          </section>
+        </div>
+
+        <!-- wizard footer -->
+        <div class="wiz-foot">
+          <span class="wf-prog">SETUP <b>2 / 5</b> · auth · est. remaining <b>~4 min</b></span>
+          <div class="spacer"></div>
+          <button class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</button>
+          <button class="btn primary focus-ring">Continue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 2 — SETUP WIZARD · INFERENCE STEP                     -->
+  <!-- ============================================================ -->
+  <div class="frame-wrap">
+    <div class="frame-caption">
+      <span class="fc-no">SCREEN 2</span>
+      <span class="fc-title">First-run setup wizard — Inference</span>
+      <span class="fc-desc">step 3 of 5 · local Ollama (recommended) · model pull in progress · ConnectAI hosted inference never used</span>
+      <div class="spacer"></div>
+      <span class="fc-tag">download state</span>
+    </div>
+
+    <div class="console">
+      <header class="topbar">
+        <div class="brand"><div class="mark"></div><div class="name">ConnectAI<small>Operator Console</small></div></div>
+        <div class="instance"><span class="inst-label">Instance</span><span class="inst-name">acme-self-host</span></div>
+        <div class="health-pill setup"><span class="dot"></span><span class="txt">First-run setup</span><span class="sub">step 3/5</span></div>
+        <div class="spacer"></div>
+        <div class="meta-cluster">
+          <div class="meta-item"><span class="k">Mode</span><span class="v">self-host</span></div>
+          <div class="meta-item"><span class="k">GPU</span><span class="v">1× · 24 GB</span></div>
+          <div class="meta-item"><span class="k">Host</span><span class="v">acme-self-host.local</span></div>
+        </div>
+      </header>
+
+      <nav class="nav">
+        <div class="nav-section">
+          <div class="lbl">Operate</div>
+          <div class="nav-item active"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>Setup</div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Connections<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Ask<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Brain</div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>Substrate<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2v6h6"/><path d="M4 2h10l6 6v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/></svg>Ledger<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Admin</div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>Vault<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div class="nav-item locked"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>Settings<svg class="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+        </div>
+        <div class="foot">
+          <div class="row"><span>Node</span><span>local · 8c / 32G</span></div>
+          <div class="row"><span>GPU</span><span>cuda · 24 GB</span></div>
+          <div class="row"><span>Region</span><span>on-prem</span></div>
+        </div>
+      </nav>
+
+      <div class="main">
+        <div class="page-head">
+          <h1>Configure inference</h1>
+          <span class="crumb">setup / step 3 — inference</span>
+          <div class="spacer"></div>
+          <div class="stamp">pulling model<br>started <b>14:33:51Z</b></div>
+        </div>
+
+        <div class="content">
+          <div class="stepbar">
+            <div class="step done"><div class="num">✓</div><div class="stxt"><span class="sk">Step 1</span><span class="sv">Welcome</span></div></div>
+            <div class="step done"><div class="num">✓</div><div class="stxt"><span class="sk">Step 2</span><span class="sv">Auth</span></div></div>
+            <div class="step active"><div class="num">3</div><div class="stxt"><span class="sk">Step 3</span><span class="sv">Inference</span></div></div>
+            <div class="step"><div class="num">4</div><div class="stxt"><span class="sk">Step 4</span><span class="sv">Vault</span></div></div>
+            <div class="step"><div class="num">5</div><div class="stxt"><span class="sk">Step 5</span><span class="sv">Connect</span></div></div>
+          </div>
+
+          <div class="wiz-note">
+            <svg class="wn-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+            <div class="wn-b"><b>ConnectAI's hosted inference is never used in self-host mode.</b> All generation and embeddings run on the model you configure here — either local Ollama or your own hosted endpoint. No prompt or document content leaves this instance for ConnectAI.</div>
+          </div>
+
+          <section class="panel span-12">
+            <div class="panel-head">
+              <span class="ph-title">Inference Provider</span>
+              <span class="ph-count">2 options · 1 selected · model pull active</span>
+              <div class="spacer"></div>
+              <span class="ph-action">Model catalog ↗</span>
+            </div>
+
+            <div class="opt-list">
+
+              <!-- LOCAL OLLAMA selected + download -->
+              <div class="opt sel focus-ring">
+                <div class="radio"></div>
+                <div>
+                  <div class="o-head">
+                    <span class="o-name">Local — Ollama</span>
+                    <span class="o-pill sel">Selected</span>
+                    <span class="o-pill rec">Recommended</span>
+                  </div>
+                  <div class="o-desc">Runs entirely on this node's GPU. Generation, embeddings, and re-rank all served by Ollama at <code>http://ollama:11434</code>. Zero egress.</div>
+
+                  <!-- DOWNLOAD PROGRESS -->
+                  <div class="dl-card">
+                    <div class="dl-top">
+                      <span class="dl-model">qwen3.5:14b-instruct-q4</span>
+                      <span class="dl-state">⬇ PULLING</span>
+                      <div class="spacer"></div>
+                      <span class="dl-pct">45%</span>
+                    </div>
+                    <div class="dl-track"><div class="dl-fill"></div></div>
+                    <div class="dl-meta">
+                      <div class="dm"><div class="k">Downloaded</div><div class="v">2.1 GB</div></div>
+                      <div class="dm"><div class="k">Total</div><div class="v">4.7 GB</div></div>
+                      <div class="dm"><div class="k">Throughput</div><div class="v">38 MB/s</div></div>
+                      <div class="dm"><div class="k">ETA</div><div class="v accent">~1m 09s</div></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="o-meta">endpoint:<br>ollama:11434<br>egress: none</div>
+              </div>
+
+              <!-- BYO hosted -->
+              <div class="opt">
+                <div class="radio"></div>
+                <div>
+                  <div class="o-head">
+                    <span class="o-name">Bring your own hosted</span>
+                    <span class="o-pill opt-tag">OpenAI-compatible</span>
+                  </div>
+                  <div class="o-desc">Point at any OpenAI-compatible endpoint you control (vLLM, TGI, Together, Azure OpenAI). ConnectAI sends requests directly to your base URL with your key; the key is stored in the vault, never logged.</div>
+                  <div class="o-fields two" style="margin-top:13px;">
+                    <div class="field">
+                      <div class="fl">Base URL</div>
+                      <div class="fi empty disabled">https://llm.acme.co/v1</div>
+                    </div>
+                    <div class="field">
+                      <div class="fl">API key</div>
+                      <div class="fi empty disabled secret">sk-… (writes cred_byo_llm)</div>
+                    </div>
+                  </div>
+                </div>
+                <div class="o-meta">writes:<br>cred_byo_llm<br>vault</div>
+              </div>
+
+            </div>
+          </section>
+        </div>
+
+        <div class="wiz-foot">
+          <span class="wf-prog">SETUP <b>3 / 5</b> · inference · model pull <b>45%</b> · continue enables on first token</span>
+          <div class="spacer"></div>
+          <button class="btn ghost"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>Back</button>
+          <button class="btn primary focus-ring">Continue<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 3 — CONNECT EVERYTHING (HERO)                         -->
+  <!-- ============================================================ -->
+  <div class="frame-wrap">
+    <div class="frame-caption">
+      <span class="fc-no">SCREEN 3</span>
+      <span class="fc-title">Connect everything — connections roster</span>
+      <span class="fc-desc">every state · connected / needs setup / verifying / error / escalation · text-labeled, never color-only</span>
+      <div class="spacer"></div>
+      <span class="fc-tag">hero · 3 / 12 connected</span>
+    </div>
+
+    <div class="console tall">
+      <header class="topbar">
+        <div class="brand"><div class="mark"></div><div class="name">ConnectAI<small>Operator Console</small></div></div>
+        <div class="instance"><span class="inst-label">Instance</span><span class="inst-name">acme-self-host</span></div>
+        <div class="health-pill setup"><span class="dot"></span><span class="txt">Connecting sources</span><span class="sub">3/12 connected</span></div>
+        <div class="spacer"></div>
+        <div class="meta-cluster">
+          <div class="meta-item"><span class="k">Mode</span><span class="v">self-host</span></div>
+          <div class="meta-item"><span class="k">Version</span><span class="v">v0.9.4-bsl</span></div>
+          <div class="meta-item"><span class="k">Host</span><span class="v">acme-self-host.local</span></div>
+        </div>
+      </header>
+
+      <nav class="nav">
+        <div class="nav-section">
+          <div class="lbl">Operate</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Home</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health<span class="badge ok">OK</span></div>
+          <div class="nav-item active focus-ring"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Connections<span class="badge">3</span></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Ask</div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Brain</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>Substrate</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2v6h6"/><path d="M4 2h10l6 6v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/></svg>Ledger</div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Admin</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>Vault</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>Settings</div>
+        </div>
+        <div class="foot">
+          <div class="row"><span>Node</span><span>local · 8c / 32G</span></div>
+          <div class="row"><span>DB</span><span>pg16 · pgvector</span></div>
+          <div class="row"><span>Region</span><span>on-prem</span></div>
+        </div>
+      </nav>
+
+      <div class="main no-foot">
+        <div class="page-head">
+          <h1>Connect your tools</h1>
+          <span class="crumb">connections / roster</span>
+          <div class="spacer"></div>
+          <div class="stamp">sync starts on verify<br>auto-poll <b>10s</b></div>
+        </div>
+
+        <div class="content">
+          <section class="panel span-12">
+            <div class="panel-head">
+              <span class="ph-title">Connections Roster</span>
+              <span class="ph-count">12 sources · 1 connected · 2 setup · 1 verifying · 2 error</span>
+              <div class="spacer"></div>
+              <span class="ph-action">+ Add source</span>
+            </div>
+
+            <!-- PROGRESS SUMMARY -->
+            <div class="conn-progress">
+              <div class="cp-count"><b>3</b> / 12 connected</div>
+              <div class="cp-track"><div class="cp-fill"></div></div>
+              <div class="cp-seg">
+                <span class="s"><span class="d" style="background:var(--accent);"></span>3 OK</span>
+                <span class="s"><span class="d" style="background:var(--slate);"></span>2 setup</span>
+                <span class="s"><span class="d" style="background:var(--gold);"></span>1 verifying</span>
+                <span class="s"><span class="d" style="background:var(--down);"></span>2 error</span>
+              </div>
+            </div>
+
+            <div class="conn-list">
+
+              <!-- GMAIL connected -->
+              <div class="conn-row">
+                <div class="conn-top">
+                  <div class="conn-logo lg-gmail">M</div>
+                  <div class="conn-id">
+                    <div class="cn">Gmail</div>
+                    <div class="cs">last sync 4m ago · 1,284 episodes · 9,610 chunks · 8.2k embeddings</div>
+                  </div>
+                  <span class="conn-state cstate-ok"><span class="g">✓</span><span class="d"></span>CONNECTED</span>
+                </div>
+              </div>
+
+              <!-- SLACK needs setup + inline oauth -->
+              <div class="conn-row focus-ring">
+                <div class="conn-top">
+                  <div class="conn-logo lg-slack">S</div>
+                  <div class="conn-id">
+                    <div class="cn">Slack</div>
+                    <div class="cs warn">needs setup · wire OAuth app to finish</div>
+                  </div>
+                  <span class="conn-state cstate-setup"><span class="g">⚙</span><span class="d"></span>NEEDS SETUP</span>
+                </div>
+
+                <div class="oauth-wire">
+                  <div class="ow-head">
+                    <span class="ow-step">STEP 1</span>
+                    <span class="ow-t">Add this redirect URL to your Slack app's OAuth &amp; Permissions</span>
+                  </div>
+                  <div class="ow-redirect-lbl">Redirect URL</div>
+                  <div class="redirect-box">
+                    <code>https://acme-self-host.local/oauth/slack/callback</code>
+                    <button class="copy-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>Copy</button>
+                  </div>
+
+                  <div class="ow-fields">
+                    <div class="field"><div class="fl">Client ID</div><div class="fi">2914.882047331.5</div></div>
+                    <div class="field"><div class="fl">Client Secret</div><div class="fi secret active">••••••••••••••••••••</div></div>
+                  </div>
+
+                  <div class="ow-actions">
+                    <button class="verify-btn focus-ring">Verify &amp; connect</button>
+                    <span class="ow-hint">writes to vault as <code>cred_slack_acme</code> · scopes: channels:history, users:read</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- LINEAR verifying -->
+              <div class="conn-row">
+                <div class="conn-top">
+                  <div class="conn-logo lg-linear">L</div>
+                  <div class="conn-id">
+                    <div class="cn">Linear</div>
+                    <div class="cs pending">verifying · exchanging code, validating scopes</div>
+                  </div>
+                  <span class="conn-state cstate-verify"><span class="spin"></span>VERIFYING</span>
+                </div>
+                <div class="verify-inline">
+                  <span class="vi-spin"></span>
+                  <span class="vi-t">Checking credentials…</span>
+                  <span class="vi-d">step 2/3 · token exchange OK · probing GraphQL · 1.4s</span>
+                </div>
+              </div>
+
+              <!-- NOTION error -->
+              <div class="conn-row">
+                <div class="conn-top">
+                  <div class="conn-logo lg-notion">N</div>
+                  <div class="conn-id">
+                    <div class="cn">Notion</div>
+                    <div class="cs bad">error · OAuth callback rejected</div>
+                  </div>
+                  <span class="conn-state cstate-error"><span class="g">✕</span><span class="d"></span>ERROR</span>
+                </div>
+                <div class="conn-error">
+                  <svg class="ce-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+                  <div class="ce-body">
+                    <div class="ce-t">Redirect URL mismatch</div>
+                    <div class="ce-d">Notion returned <code>redirect_uri_mismatch</code>. The integration must register exactly <code>https://acme-self-host.local/oauth/notion/callback</code> — the value on file does not match this instance host.</div>
+                  </div>
+                  <button class="ce-fix">Fix redirect</button>
+                </div>
+              </div>
+
+              <!-- HUBSPOT error escalation -->
+              <div class="conn-row">
+                <div class="conn-top">
+                  <div class="conn-logo lg-hubspot">H</div>
+                  <div class="conn-id">
+                    <div class="cn">HubSpot</div>
+                    <div class="cs bad">error · verification failed 3× — escalated</div>
+                  </div>
+                  <span class="conn-state cstate-error"><span class="g">✕</span><span class="d"></span>ERROR</span>
+                </div>
+                <div class="conn-error escalate">
+                  <svg class="ce-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.46 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                  <div class="ce-body">
+                    <div class="ce-t">Verification failed 3× — needs attention</div>
+                    <div class="ce-d">Token exchange keeps returning <code>invalid_client</code>. Auto-retry is paused after 3 attempts to avoid lockout. Open troubleshooting or inspect the raw connector logs.</div>
+                    <span class="ce-attempts"><svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>3 / 3 attempts · last 14:36:02Z · next retry paused</span>
+                  </div>
+                  <div class="ce-actions">
+                    <button class="trouble">Open troubleshooting</button>
+                    <button class="logs">View logs ↗</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- GITHUB needs setup collapsed -->
+              <div class="conn-row">
+                <div class="conn-top">
+                  <div class="conn-logo lg-github">G</div>
+                  <div class="conn-id">
+                    <div class="cn">GitHub</div>
+                    <div class="cs warn">needs setup · OAuth app + PAT not wired</div>
+                  </div>
+                  <span class="conn-state cstate-setup"><span class="g">⚙</span><span class="d"></span>NEEDS SETUP</span>
+                  <button class="conn-cta" style="margin-left:11px;">Set up</button>
+                </div>
+              </div>
+
+              <!-- add more -->
+              <div class="conn-add">
+                <div class="plus">+</div>
+                <span>Connect another source — wire OAuth in under a minute, sync starts on verify.</span>
+                <span class="more">6 of 12 connectors remaining</span>
+              </div>
+
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 4 — HEALTH DASHBOARD                                  -->
+  <!-- ============================================================ -->
+  <div class="frame-wrap">
+    <div class="frame-caption">
+      <span class="fc-no">SCREEN 4</span>
+      <span class="fc-title">Health dashboard</span>
+      <span class="fc-desc">tabular status with latency/units · OK / DEGRADED / DOWN · three text-labeled states + metrics footer</span>
+      <div class="spacer"></div>
+      <span class="fc-tag">5 up / 7 · 1 degraded · 1 down</span>
+    </div>
+
+    <div class="console">
+      <header class="topbar">
+        <div class="brand"><div class="mark"></div><div class="name">ConnectAI<small>Operator Console</small></div></div>
+        <div class="instance"><span class="inst-label">Instance</span><span class="inst-name">acme-self-host</span></div>
+        <div class="health-pill"><span class="dot"></span><span class="txt">Degraded</span><span class="sub">5/7 OK · 1 degraded · 1 down</span></div>
+        <div class="spacer"></div>
+        <div class="meta-cluster">
+          <div class="meta-item"><span class="k">Mode</span><span class="v">self-host</span></div>
+          <div class="meta-item"><span class="k">Version</span><span class="v">v0.9.4-bsl</span></div>
+          <div class="meta-item"><span class="k">Uptime</span><span class="v">6d 14h 22m</span></div>
+          <div class="meta-item"><span class="k">Commit</span><span class="v">1033fa9</span></div>
+        </div>
+      </header>
+
+      <nav class="nav">
+        <div class="nav-section">
+          <div class="lbl">Operate</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Home</div>
+          <div class="nav-item active focus-ring"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health<span class="badge">2</span></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Connections<span class="badge">2</span></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Ask</div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Brain</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>Substrate</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2v6h6"/><path d="M4 2h10l6 6v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/></svg>Ledger</div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Admin</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>Vault</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>Settings</div>
+        </div>
+        <div class="foot">
+          <div class="row"><span>Node</span><span>local · 8c / 32G</span></div>
+          <div class="row"><span>DB</span><span>pg16 · pgvector</span></div>
+          <div class="row"><span>Region</span><span>on-prem</span></div>
+        </div>
+      </nav>
+
+      <div class="main no-foot">
+        <div class="page-head">
+          <h1>System Health</h1>
+          <span class="crumb">health / probes</span>
+          <div class="spacer"></div>
+          <div class="stamp">last probe <b>2026-06-10 14:38:02Z</b><br>auto-poll <b>10s</b></div>
+        </div>
+
+        <div class="content">
+          <section class="panel span-12">
+            <div class="panel-head">
+              <span class="ph-title">Service Probes</span>
+              <span class="ph-count">7 checks · 5 OK · 1 degraded · 1 down</span>
+              <div class="spacer"></div>
+              <span class="ph-action">Run all probes ↻</span>
+            </div>
+
+            <div class="health-table">
+
+              <div class="h-row">
+                <div class="h-glyph ok">✓</div>
+                <div class="h-main"><div class="h-name">Database — PostgreSQL 16</div><div class="h-detail">migrated · 412 tables · pool 6 / 20 · pgvector 0.7</div></div>
+                <div class="h-status"><span class="h-tag ok"><span class="g">✓</span>OK</span><span class="h-latency">3.1 ms</span></div>
+              </div>
+
+              <div class="h-row">
+                <div class="h-glyph ok">✓</div>
+                <div class="h-main"><div class="h-name">Vault — Infisical</div><div class="h-detail">reachable · 14 secrets · machine identity ok · ttl 12h</div></div>
+                <div class="h-status"><span class="h-tag ok"><span class="g">✓</span>OK</span><span class="h-latency">11 ms</span></div>
+              </div>
+
+              <div class="h-row">
+                <div class="h-glyph ok">✓</div>
+                <div class="h-main"><div class="h-name">Inference — Ollama (local)</div><div class="h-detail">qwen3.5:14b responding · ctx 32k · gpu cuda · queue 0</div></div>
+                <div class="h-status"><span class="h-tag ok"><span class="g">✓</span>OK</span><span class="h-latency">182 ms</span></div>
+              </div>
+
+              <div class="h-row">
+                <div class="h-glyph ok">✓</div>
+                <div class="h-main"><div class="h-name">Migrations</div><div class="h-detail">up to date · head 20260609_1 · 0 pending</div></div>
+                <div class="h-status"><span class="h-tag ok"><span class="g">✓</span>OK</span><span class="h-latency">0 pending</span></div>
+              </div>
+
+              <div class="h-row">
+                <div class="h-glyph ok">✓</div>
+                <div class="h-main"><div class="h-name">Recall index — pgvector ANN</div><div class="h-detail">8,210 vectors · hnsw m16 · recall@10 0.94 · RLS scoped</div></div>
+                <div class="h-status"><span class="h-tag ok"><span class="g">✓</span>OK</span><span class="h-latency">27 ms</span></div>
+              </div>
+
+              <!-- DEGRADED -->
+              <div class="h-row">
+                <div class="h-glyph degraded">!</div>
+                <div class="h-main"><div class="h-name">Connector sync</div><div class="h-detail warn">degraded: Slack token expired · last ok 41m ago · 1 of 3 connectors stalled</div></div>
+                <div class="h-status"><span class="h-tag degraded"><span class="g">▲</span>DEGRADED</span><span class="h-latency">retry in 2m</span></div>
+              </div>
+
+              <!-- DOWN -->
+              <div class="h-row">
+                <div class="h-glyph down">✕</div>
+                <div class="h-main"><div class="h-name">Object store — backups (S3-compatible)</div><div class="h-detail bad">down: connection refused at minio:9000 · last snapshot 6h ago</div></div>
+                <div class="h-status"><span class="h-tag down"><span class="g">✕</span>DOWN</span><span class="h-latency">timeout 5000 ms</span></div>
+              </div>
+
+            </div>
+
+            <div class="health-foot four">
+              <div class="hf"><div class="k">Services up</div><div class="v ok">5 / 7</div></div>
+              <div class="hf"><div class="k">Degraded</div><div class="v warn">1</div></div>
+              <div class="hf"><div class="k">Down</div><div class="v bad">1</div></div>
+              <div class="hf"><div class="k">p95 latency</div><div class="v">182 ms</div></div>
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 5 — CONSOLE HOME + ASK (grounded answer)             -->
+  <!-- ============================================================ -->
+  <div class="frame-wrap">
+    <div class="frame-caption">
+      <span class="fc-no">SCREEN 5</span>
+      <span class="fc-title">Console home — Ask the company brain</span>
+      <span class="fc-desc">query bar · provider chip "answered by: Ollama qwen3.5 (local)" · grounded answer with source breadcrumbs + counts</span>
+      <div class="spacer"></div>
+      <span class="fc-tag">live · local inference</span>
+    </div>
+
+    <div class="console tall">
+      <header class="topbar">
+        <div class="brand"><div class="mark"></div><div class="name">ConnectAI<small>Operator Console</small></div></div>
+        <div class="instance"><span class="inst-label">Instance</span><span class="inst-name">acme-self-host</span></div>
+        <div class="health-pill ok"><span class="dot"></span><span class="txt">Operational</span><span class="sub">6/7 OK · 1 degraded</span></div>
+        <div class="spacer"></div>
+        <div class="meta-cluster">
+          <div class="meta-item"><span class="k">Mode</span><span class="v">self-host</span></div>
+          <div class="meta-item"><span class="k">Version</span><span class="v">v0.9.4-bsl</span></div>
+          <div class="meta-item"><span class="k">Uptime</span><span class="v">6d 14h 22m</span></div>
+          <div class="meta-item"><span class="k">Commit</span><span class="v">1033fa9</span></div>
+        </div>
+      </header>
+
+      <nav class="nav">
+        <div class="nav-section">
+          <div class="lbl">Operate</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>Home</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health<span class="badge">1</span></div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>Connections<span class="badge ok">3</span></div>
+          <div class="nav-item active focus-ring"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>Ask</div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Brain</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5a3 3 0 1 0-5.997.142 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.142 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/></svg>Substrate</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2v6h6"/><path d="M4 2h10l6 6v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Z"/></svg>Ledger</div>
+        </div>
+        <div class="nav-section">
+          <div class="lbl">Admin</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>Vault</div>
+          <div class="nav-item"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>Settings</div>
+        </div>
+        <div class="foot">
+          <div class="row"><span>Node</span><span>local · 8c / 32G</span></div>
+          <div class="row"><span>DB</span><span>pg16 · pgvector</span></div>
+          <div class="row"><span>Region</span><span>on-prem</span></div>
+        </div>
+      </nav>
+
+      <div class="main">
+        <div class="page-head">
+          <h1>Ask the company brain</h1>
+          <span class="crumb">ask / grounded answer</span>
+          <div class="spacer"></div>
+          <div class="stamp">answered in <b>1.9 s</b><br>local · 0 egress</div>
+        </div>
+
+        <div class="content">
+
+          <!-- ANSWER -->
+          <section class="panel answer">
+            <div class="panel-head">
+              <span class="ph-title">Answer</span>
+              <span class="ph-q">“what did the team decide about pricing last week?”</span>
+              <div class="spacer"></div>
+              <span class="ph-count">7 sources · 23 chunks</span>
+            </div>
+            <div class="ans-body">
+              <div class="ans-text">
+                The team settled on a <b>single self-host plan at $200/mo</b> with a <b>14-day trial</b>, replacing the earlier tiered proposal. The decision was made in the <b>#pricing</b> thread on Jun 4 <span class="cite">[1]</span> and confirmed on the Jun 5 founders' sync <span class="cite">[2]</span>. Sebastian flagged that the marketing CTA should change from "Start free trial" to "Get started" <span class="cite">[3]</span>, which shipped the same week. No annual or seat-based pricing was approved; that was explicitly deferred <span class="cite">[2]</span>.
+              </div>
+
+              <div class="breadcrumbs">
+                <div class="bc-lbl">Grounded in — durable chunks (governed-raw substrate)</div>
+
+                <div class="bc-row">
+                  <span class="bc-cite">[1]</span>
+                  <div class="bc-src">
+                    <div class="bs-t">Slack · #pricing — "let's lock $200 single plan + 14d trial"</div>
+                    <div class="bs-m">slack/C0294 · 2026-06-04 · 9 chunks · score 0.91</div>
+                  </div>
+                  <a class="bc-link">open ↗<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+                </div>
+
+                <div class="bc-row">
+                  <span class="bc-cite">[2]</span>
+                  <div class="bc-src">
+                    <div class="bs-t">Gmail · "Founders sync notes — pricing confirmed, annual deferred"</div>
+                    <div class="bs-m">gmail/18f2a · 2026-06-05 · 8 chunks · score 0.88</div>
+                  </div>
+                  <a class="bc-link">open ↗<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+                </div>
+
+                <div class="bc-row">
+                  <span class="bc-cite">[3]</span>
+                  <div class="bc-src">
+                    <div class="bs-t">GitHub · PR #182 — "change marketing CTA to Get started"</div>
+                    <div class="bs-m">github/pr-182 · 2026-06-06 · 6 chunks · score 0.84</div>
+                  </div>
+                  <a class="bc-link">open ↗<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg></a>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- RAIL -->
+          <div class="ans-rail">
+            <section class="panel">
+              <div class="panel-head"><span class="ph-title">Retrieval</span><span class="ph-count">this answer</span></div>
+              <div class="stat-grid">
+                <div class="stat"><div class="k">Sources</div><div class="v accent">7</div><div class="u">connectors hit</div></div>
+                <div class="stat"><div class="k">Chunks</div><div class="v">23</div><div class="u">retrieved</div></div>
+                <div class="stat"><div class="k">Cited</div><div class="v">3</div><div class="u">in answer</div></div>
+                <div class="stat"><div class="k">Latency</div><div class="v">1.9<span class="u" style="font-size:11px;"> s</span></div><div class="u">end-to-end</div></div>
+              </div>
+            </section>
+
+            <section class="panel">
+              <div class="panel-head"><span class="ph-title">By source</span><span class="ph-count">chunks</span></div>
+              <div class="recall-list">
+                <div class="recall-row"><div class="rl-logo lg-slack">S</div><div class="rl-n">Slack</div><div class="rl-c">11</div></div>
+                <div class="recall-row"><div class="rl-logo lg-gmail">M</div><div class="rl-n">Gmail</div><div class="rl-c">8</div></div>
+                <div class="recall-row"><div class="rl-logo lg-github">G</div><div class="rl-n">GitHub</div><div class="rl-c">4</div></div>
+              </div>
+            </section>
+          </div>
+
+        </div>
+
+        <!-- ASK BAR -->
+        <div class="askbar">
+          <div class="ask-input">
+            <svg class="qi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" value="what did the team decide about pricing last week?">
+            <span class="kbd">↵ to ask</span>
+          </div>
+
+          <div class="provider-chip">
+            <span class="pc-dot"></span>
+            <span class="pc-txt">
+              <span class="pc-k">Answered by</span>
+              <span class="pc-v">Ollama qwen3.5 <span class="local">(local)</span></span>
+            </span>
+          </div>
+
+          <button class="ask-send">Ask<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- ===================== DOC FOOTER ===================== -->
+  <div class="doc-foot">
+    <span>ConnectAI · Self-Host Operator Console · variant-2 full flow</span>
+    <div class="legend">
+      <span class="lg"><span class="d" style="background:var(--accent);"></span>OK / connected</span>
+      <span class="lg"><span class="d" style="background:var(--slate);"></span>needs setup</span>
+      <span class="lg"><span class="d" style="background:var(--gold);"></span>verifying / degraded</span>
+      <span class="lg"><span class="d" style="background:var(--down);"></span>error / down</span>
+    </div>
+  </div>
+
+</body>
+</html>

@@ -1,0 +1,675 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1280, initial-scale=1" />
+<title>acme-self-host — Operator Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #F6F4ED;
+    --surface: #FFFFFF;
+    --sunken: #EFECE3;
+    --fg: #17201B;
+    --fg-muted: #617068;
+    --fg-subtle: #8A978F;
+    --accent: #256D5A;
+    --accent-ink: #1B5446;
+
+    --gold: #D7A842;
+    --clay: #B75B38;       /* degraded / amber-warning, leans warm */
+    --clay-soft: #CF7350;
+    --slate: #314D86;
+    --down: #A8392B;       /* red-leaning down */
+
+    --hair: #E3DFD3;
+    --hair-strong: #D6D1C4;
+
+    --r: 7px;
+    --r-sm: 5px;
+
+    --ui: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --serif: "Newsreader", Georgia, serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    width: 1280px;
+    min-height: 800px;
+    margin: 0 auto;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--ui);
+    font-size: 13px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    letter-spacing: -0.005em;
+  }
+
+  .mono { font-family: var(--mono); font-variant-ligatures: none; letter-spacing: 0; }
+  .muted { color: var(--fg-muted); }
+  .subtle { color: var(--fg-subtle); }
+
+  /* ---------- fade-in orchestration ---------- */
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: none; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .stagger > * { opacity: 0; animation: rise .28s cubic-bezier(.16,1,.3,1) forwards; }
+    .stagger > *:nth-child(1){ animation-delay: .02s; }
+    .stagger > *:nth-child(2){ animation-delay: .08s; }
+    .stagger > *:nth-child(3){ animation-delay: .14s; }
+    .topbar { opacity: 0; animation: rise .26s cubic-bezier(.16,1,.3,1) forwards; }
+  }
+
+  /* ============ TOP BAR ============ */
+  .topbar {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 28px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--hair-strong);
+  }
+  .brand {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+  }
+  .brand .mark {
+    font-family: var(--serif);
+    font-size: 17px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .brand .mark .dot { color: var(--accent); }
+  .instance {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--fg);
+    background: var(--sunken);
+    border: 1px solid var(--hair);
+    padding: 3px 9px;
+    border-radius: var(--r-sm);
+  }
+  .topbar .spacer { flex: 1; }
+
+  .health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 11px 5px 9px;
+    border-radius: 100px;
+    border: 1px solid color-mix(in oklab, var(--clay) 32%, var(--hair));
+    background: color-mix(in oklab, var(--clay-soft) 9%, var(--surface));
+    color: color-mix(in oklab, var(--clay) 75%, var(--fg));
+  }
+  .health-pill .lamp {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--clay);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--clay) 18%, transparent);
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: var(--fg-muted);
+  }
+  .meta b { color: var(--fg); font-weight: 500; }
+
+  /* ============ LAYOUT ============ */
+  .console {
+    display: grid;
+    grid-template-columns: 392px 1fr;
+    gap: 0;
+    min-height: calc(800px - 56px);
+  }
+  .col-left {
+    padding: 26px 26px 30px 28px;
+    border-right: 1px solid var(--hair-strong);
+  }
+  .col-right {
+    padding: 26px 28px 30px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 22px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .section-head h2 {
+    margin: 0;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .section-head .count {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-subtle);
+  }
+
+  /* ============ HEALTH PANEL ============ */
+  .health {
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r);
+    overflow: hidden;
+  }
+  .hrow {
+    display: grid;
+    grid-template-columns: 22px 1fr auto;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--hair);
+  }
+  .hrow:last-child { border-bottom: 0; }
+
+  .glyph {
+    width: 18px; height: 18px;
+    display: grid; place-items: center;
+    border-radius: 50%;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .glyph.ok   { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); }
+  .glyph.deg  { background: color-mix(in oklab, var(--clay) 16%, transparent); color: var(--clay); }
+  .glyph.down { background: color-mix(in oklab, var(--down) 14%, transparent); color: var(--down); }
+
+  .hrow .label { font-weight: 500; color: var(--fg); }
+  .hrow .desc {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--fg-subtle);
+    line-height: 1.45;
+    margin-top: 1px;
+  }
+  .hrow .desc.warn { color: color-mix(in oklab, var(--clay) 78%, var(--fg)); }
+
+  .stat {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    padding: 2px 8px;
+    border-radius: 100px;
+    white-space: nowrap;
+  }
+  .stat.ok   { color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--hair)); background: color-mix(in oklab, var(--accent) 7%, var(--surface)); }
+  .stat.deg  { color: var(--clay);   border: 1px solid color-mix(in oklab, var(--clay) 34%, var(--hair));  background: color-mix(in oklab, var(--clay) 8%, var(--surface)); }
+  .stat.down { color: var(--down);   border: 1px solid color-mix(in oklab, var(--down) 30%, var(--hair));  background: color-mix(in oklab, var(--down) 7%, var(--surface)); }
+
+  /* ============ ASK BAR ============ */
+  .ask {
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r);
+    padding: 16px 16px 14px;
+  }
+  .ask .askhead {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 11px;
+  }
+  .ask h3 {
+    margin: 0;
+    font-size: 11px; font-weight: 600;
+    letter-spacing: 0.09em; text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .provider-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--accent-ink);
+    background: color-mix(in oklab, var(--accent) 8%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--accent) 26%, var(--hair));
+    padding: 3px 9px 3px 8px;
+    border-radius: 100px;
+  }
+  .provider-chip .pv {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent);
+  }
+  .provider-chip .lbl { color: var(--fg-muted); }
+  .askfield {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--sunken);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm);
+    padding: 0 6px 0 13px;
+    transition: border-color .15s ease;
+  }
+  .askfield:focus-within { border-color: color-mix(in oklab, var(--accent) 45%, var(--hair-strong)); }
+  .askfield .pr { color: var(--fg-subtle); font-family: var(--mono); }
+  .askfield input {
+    flex: 1; border: 0; background: transparent; outline: none;
+    font-family: var(--ui); font-size: 13.5px; color: var(--fg);
+    padding: 11px 0;
+  }
+  .askfield input::placeholder { color: var(--fg-subtle); }
+  .ask-go {
+    font-family: var(--ui); font-size: 12px; font-weight: 500;
+    color: var(--fg-muted);
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm);
+    padding: 6px 12px;
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .ask-go:hover { color: var(--fg); background: #fff; }
+  .ask .hint { margin-top: 9px; font-size: 11.5px; color: var(--fg-subtle); }
+  .ask .hint kbd {
+    font-family: var(--mono); font-size: 10.5px;
+    border: 1px solid var(--hair-strong); border-radius: 3px;
+    padding: 0 4px; color: var(--fg-muted); background: var(--surface);
+  }
+
+  /* ============ CONNECTIONS ============ */
+  .roster-intro {
+    font-size: 12px; color: var(--fg-muted);
+    margin: -4px 0 14px;
+    max-width: 560px;
+  }
+  .roster {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+  }
+  .conn {
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r);
+    padding: 15px 16px 15px;
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+  }
+  .conn.attn { border-color: color-mix(in oklab, var(--down) 40%, var(--hair-strong)); }
+  .conn.setup { border-color: color-mix(in oklab, var(--slate) 32%, var(--hair-strong)); }
+
+  .conn-top { display: flex; align-items: center; gap: 11px; }
+  .logo {
+    width: 30px; height: 30px; flex: none;
+    border-radius: 7px;
+    display: grid; place-items: center;
+    font-weight: 600; font-size: 13px;
+    background: var(--sunken);
+    border: 1px solid var(--hair);
+    color: var(--fg);
+  }
+  .logo.gmail  { color: #B23A2E; background: color-mix(in oklab, #B23A2E 9%, var(--surface)); border-color: color-mix(in oklab,#B23A2E 22%, var(--hair)); }
+  .logo.slack  { color: #5B3A66; background: color-mix(in oklab, #5B3A66 8%, var(--surface)); border-color: color-mix(in oklab,#5B3A66 20%, var(--hair)); }
+  .logo.notion { color: var(--fg); }
+  .logo.github { color: var(--fg); }
+
+  .conn-id { flex: 1; min-width: 0; }
+  .conn-id .nm { font-weight: 600; font-size: 13.5px; color: var(--fg); }
+  .conn-id .sub { font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); }
+  .conn-id .sub.synced { color: var(--accent); }
+  .conn-id .sub.err { color: var(--down); }
+
+  .ctag {
+    font-family: var(--mono); font-size: 9.5px; font-weight: 500;
+    letter-spacing: 0.07em;
+    padding: 2px 7px; border-radius: 100px; white-space: nowrap;
+  }
+  .ctag.ok    { color: var(--accent); border: 1px solid color-mix(in oklab,var(--accent) 30%, var(--hair)); background: color-mix(in oklab,var(--accent) 7%, var(--surface)); }
+  .ctag.setup { color: var(--slate);  border: 1px solid color-mix(in oklab,var(--slate) 30%, var(--hair));  background: color-mix(in oklab,var(--slate) 7%, var(--surface)); }
+  .ctag.err   { color: var(--down);   border: 1px solid color-mix(in oklab,var(--down) 30%, var(--hair));   background: color-mix(in oklab,var(--down) 7%, var(--surface)); }
+
+  .conn .divider { height: 1px; background: var(--hair); margin: 13px -16px 13px; }
+
+  /* OAuth wiring affordance */
+  .wire { display: flex; flex-direction: column; gap: 9px; }
+  .field-lbl {
+    font-size: 10.5px; font-weight: 500; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--fg-muted);
+    margin-bottom: 4px;
+  }
+  .redirect {
+    display: flex; align-items: stretch;
+    background: var(--sunken);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+  }
+  .redirect code {
+    flex: 1; min-width: 0;
+    font-family: var(--mono); font-size: 10.5px; color: var(--fg);
+    padding: 7px 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    line-height: 1.8;
+  }
+  .copy {
+    flex: none;
+    border: 0; border-left: 1px solid var(--hair-strong);
+    background: var(--surface);
+    font-family: var(--ui); font-size: 11px; font-weight: 500;
+    color: var(--fg-muted);
+    padding: 0 11px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: color .15s ease;
+  }
+  .copy:hover { color: var(--accent); }
+  .copy svg { width: 12px; height: 12px; }
+
+  .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .inp {
+    width: 100%;
+    font-family: var(--mono); font-size: 11px; color: var(--fg);
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm);
+    padding: 8px 10px;
+    outline: none;
+    transition: border-color .15s ease;
+  }
+  .inp::placeholder { color: var(--fg-subtle); }
+  .inp:focus { border-color: color-mix(in oklab, var(--accent) 45%, var(--hair-strong)); }
+
+  .wire-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+  .btn-primary {
+    font-family: var(--ui); font-size: 12px; font-weight: 500;
+    color: #fff; background: var(--accent);
+    border: 1px solid var(--accent-ink);
+    border-radius: var(--r-sm);
+    padding: 8px 16px; cursor: pointer;
+    transition: background .15s ease;
+  }
+  .btn-primary:hover { background: var(--accent-ink); }
+  .btn-ghost {
+    font-family: var(--ui); font-size: 12px; font-weight: 500;
+    color: var(--fg-muted); background: transparent;
+    border: 0; padding: 8px 4px; cursor: pointer;
+    transition: color .15s ease;
+  }
+  .btn-ghost:hover { color: var(--fg); }
+
+  .err-note {
+    display: flex; gap: 8px; align-items: flex-start;
+    background: color-mix(in oklab, var(--down) 6%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--down) 24%, var(--hair));
+    border-radius: var(--r-sm);
+    padding: 9px 11px;
+    margin-top: 2px;
+  }
+  .err-note .x { color: var(--down); font-weight: 600; line-height: 1.5; }
+  .err-note .body { font-size: 11.5px; color: var(--fg-muted); }
+  .err-note .body .exp { font-family: var(--mono); font-size: 10.5px; color: var(--down); word-break: break-all; }
+
+  .setup-cta {
+    display: flex; align-items: center; gap: 8px;
+    margin-top: 2px;
+  }
+  .btn-setup {
+    font-family: var(--ui); font-size: 12px; font-weight: 500;
+    color: var(--slate); background: color-mix(in oklab, var(--slate) 6%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--slate) 28%, var(--hair));
+    border-radius: var(--r-sm);
+    padding: 7px 14px; cursor: pointer;
+    transition: background .15s ease;
+  }
+  .btn-setup:hover { background: color-mix(in oklab, var(--slate) 11%, var(--surface)); }
+  .setup-meta { font-family: var(--mono); font-size: 10.5px; color: var(--fg-subtle); }
+
+  /* spanning span for full-width error/setup cards */
+  .span2 { grid-column: 1 / -1; }
+</style>
+</head>
+<body>
+
+  <!-- ============ TOP BAR ============ -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark">Connect<span class="dot">AI</span></span>
+    </div>
+    <span class="instance">acme-self-host</span>
+
+    <span class="spacer"></span>
+
+    <span class="health-pill">
+      <span class="lamp"></span>
+      4 / 5 healthy · 1 degraded
+    </span>
+
+    <div class="meta">
+      <span><span class="subtle">ver</span> <b>v0.9.4</b></span>
+      <span><span class="subtle">uptime</span> <b>6d 04:21</b></span>
+      <span><span class="subtle">commit</span> <b>1033fa9</b></span>
+    </div>
+  </header>
+
+  <!-- ============ CONSOLE ============ -->
+  <div class="console">
+
+    <!-- ---------- LEFT: HEALTH + ASK ---------- -->
+    <aside class="col-left stagger">
+
+      <!-- HEALTH PANEL -->
+      <section>
+        <div class="section-head">
+          <h2>System Health</h2>
+          <span class="count">checked 8s ago</span>
+        </div>
+
+        <div class="health">
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Database</div>
+              <div class="desc">postgres · pgvector · RLS enforced · migrated</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Vault</div>
+              <div class="desc">Infisical reachable · 4 secrets resolved</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Inference</div>
+              <div class="desc">Ollama · qwen3.5 responding · 41 tok/s</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Migrations</div>
+              <div class="desc">up to date · 0 pending · head 20260609_1</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph deg" aria-hidden="true">!</span>
+            <div>
+              <div class="label">Connector sync</div>
+              <div class="desc warn">degraded: Slack token expired — reauthorize to resume sync</div>
+            </div>
+            <span class="stat deg">DEGRADED</span>
+          </div>
+
+        </div>
+      </section>
+
+      <!-- ASK QUERY BAR -->
+      <section style="margin-top: 26px;">
+        <div class="ask">
+          <div class="askhead">
+            <h3>Ask the brain</h3>
+            <span class="provider-chip" title="Inference runs on your own provider">
+              <span class="pv"></span>
+              <span class="lbl">answered by:</span> Ollama qwen3.5 <span class="lbl">(local)</span>
+            </span>
+          </div>
+
+          <div class="askfield">
+            <span class="pr">&gt;</span>
+            <input type="text" placeholder="Who has the latest on the Q3 vendor renewal?" />
+            <button class="ask-go">Ask</button>
+          </div>
+
+          <div class="hint">
+            Queries never leave this instance. <kbd>↵</kbd> to run, <kbd>⌘</kbd>+<kbd>K</kbd> for command palette.
+          </div>
+        </div>
+      </section>
+
+    </aside>
+
+    <!-- ---------- RIGHT: CONNECTIONS ROSTER ---------- -->
+    <main class="col-right">
+      <section>
+        <div class="section-head">
+          <h2>Connections</h2>
+          <span class="count">1 connected · 2 need setup · 1 error</span>
+        </div>
+        <p class="roster-intro">
+          Wire every source you want the brain to read. Paste OAuth credentials inline, verify, and the connector
+          starts syncing into the governed store. No data leaves <span class="mono">acme-self-host.local</span>.
+        </p>
+
+        <div class="roster">
+
+          <!-- GMAIL — connected -->
+          <article class="conn">
+            <div class="conn-top">
+              <div class="logo gmail">M</div>
+              <div class="conn-id">
+                <div class="nm">Gmail</div>
+                <div class="sub synced">last sync 4m ago · 2,418 messages</div>
+              </div>
+              <span class="ctag ok">CONNECTED</span>
+            </div>
+          </article>
+
+          <!-- GITHUB — needs setup (compact) -->
+          <article class="conn setup">
+            <div class="conn-top">
+              <div class="logo github">⌥</div>
+              <div class="conn-id">
+                <div class="nm">GitHub</div>
+                <div class="sub">app not installed · read-only scopes</div>
+              </div>
+              <span class="ctag setup">NEEDS SETUP</span>
+            </div>
+            <div class="divider"></div>
+            <div class="setup-cta">
+              <button class="btn-setup">Begin OAuth setup</button>
+              <span class="setup-meta">~2 min · paste app credentials</span>
+            </div>
+          </article>
+
+          <!-- SLACK — needs setup with full inline OAuth wiring -->
+          <article class="conn setup span2">
+            <div class="conn-top">
+              <div class="logo slack">#</div>
+              <div class="conn-id">
+                <div class="nm">Slack</div>
+                <div class="sub">create a Slack app, then wire the redirect URL and credentials below</div>
+              </div>
+              <span class="ctag setup">NEEDS SETUP</span>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="wire">
+              <div>
+                <div class="field-lbl">Redirect URL — paste into your Slack app's OAuth &amp; Permissions</div>
+                <div class="redirect">
+                  <code class="mono">https://acme-self-host.local/oauth/slack/callback</code>
+                  <button class="copy" title="Copy redirect URL">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    Copy
+                  </button>
+                </div>
+              </div>
+
+              <div class="inputs">
+                <div>
+                  <div class="field-lbl">Client ID</div>
+                  <input class="inp" type="text" value="" placeholder="e.g. 70241338…" />
+                </div>
+                <div>
+                  <div class="field-lbl">Client Secret</div>
+                  <input class="inp" type="password" value="••••••••••••••••" placeholder="paste secret" />
+                </div>
+              </div>
+
+              <div class="wire-actions">
+                <button class="btn-primary">Verify &amp; connect</button>
+                <button class="btn-ghost">Save for later</button>
+                <span class="setup-meta" style="margin-left:auto;">stored in Vault · never written to the database</span>
+              </div>
+            </div>
+          </article>
+
+          <!-- NOTION — error -->
+          <article class="conn attn span2">
+            <div class="conn-top">
+              <div class="logo notion">N</div>
+              <div class="conn-id">
+                <div class="nm">Notion</div>
+                <div class="sub err">redirect URL mismatch · last verify failed 11m ago</div>
+              </div>
+              <span class="ctag err">ERROR</span>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="err-note">
+              <span class="x" aria-hidden="true">✕</span>
+              <div class="body">
+                The redirect URL registered in your Notion integration does not match this instance. Update it to
+                exactly:<br />
+                <span class="exp">https://acme-self-host.local/oauth/notion/callback</span>
+              </div>
+            </div>
+
+            <div class="wire-actions" style="margin-top: 12px;">
+              <button class="btn-primary">Re-verify</button>
+              <button class="btn-ghost">Edit redirect URL</button>
+              <span class="setup-meta" style="margin-left:auto;">docs · oauth/notion troubleshooting</span>
+            </div>
+          </article>
+
+        </div>
+      </section>
+    </main>
+
+  </div>
+
+</body>
+</html>
