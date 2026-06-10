@@ -140,9 +140,11 @@ EXPOSE 4000
 #     intentionally present because boot goes through tsx.
 # ---------------------------------------------------------------------------
 
-# Boot: apply migrations from the @connectai/database workspace, then start the
-# api. We invoke the LOCAL tsx binary (node_modules/.bin/tsx), not `npx tsx`, so
-# the boot step performs NO network/registry resolution. The api is booted via
-# tsx (not plain node) because its @connectai/database import is TypeScript source
-# (see header); apps/api/dist/index.js is the api's own tsc output.
-CMD ["sh", "-c", "npm run db:migrate -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]
+# Boot: apply migrations, seed the ConnectorType CATALOG (reference data the OAuth connect callback
+# resolves the brain Connection by; without it a fresh prod DB silently creates no brain Connection and
+# the source never syncs), then start the api. db:seed:catalog is idempotent (upserts) and pollution-free
+# (no demo Workspace/User, unlike db:seed). We invoke the LOCAL tsx binary (node_modules/.bin/tsx), not
+# `npx tsx`, so the boot step performs NO network/registry resolution. The api is booted via tsx (not
+# plain node) because its @connectai/database import is TypeScript source (see header); apps/api/dist/index.js
+# is the api's own tsc output.
+CMD ["sh", "-c", "npm run db:migrate -w @connectai/database && npm run db:seed:catalog -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]

@@ -731,6 +731,16 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
           });
           brainConnectionId = createdBrainConnection.id;
         }
+      } else {
+        // A missing ConnectorType row is NOT benign: the OAuth side is now READY but no brain Connection
+        // exists, so the ingest scheduler never picks the source up and it silently never syncs (the owner
+        // sees "connected" but every query grounds nothing). This means the ConnectorType catalog was not
+        // seeded for this environment (run `db:seed:catalog`; prod boot now does this automatically). Log
+        // loudly so the dead-connection state is diagnosable instead of silent.
+        request.log.error(
+          { provider, connectorKey, workspaceId: auth.workspaceId },
+          "no ConnectorType row for connector key: brain Connection NOT created and this source will NOT sync (seed the connector catalog)",
+        );
       }
 
       if (brainConnectionId) {

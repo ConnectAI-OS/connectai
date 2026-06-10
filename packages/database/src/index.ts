@@ -33,6 +33,10 @@ export {
 // plus the kill-switch (isBillingEnabled) that opens the whole product when off.
 export { isWorkspaceEntitled, ENTITLED_STATUSES, isBillingEnabled } from "./entitlement.js";
 
+// The ConnectorType catalog (reference data) + its idempotent seeder. Exposed so the seed scripts
+// (prisma/seed.ts, prisma/seed-catalog.ts) and the connector-key drift guard share one source of truth.
+export { CONNECTOR_CATALOG_ROWS, seedConnectorCatalog } from "./connector-catalog.js";
+
 // F7: the hashed ActionLedgerEntry chain helpers (computeIntegrityHash,
 // appendLedgerEntry under the per-workspace advisory lock, the tool-bus
 // LedgerPort adapter, and verifyWorkspaceChain).
