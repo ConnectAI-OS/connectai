@@ -30,6 +30,7 @@ const MICROSOFT_365_PROVIDER = "MICROSOFT_365";
 
 export const MICROSOFT_365_CONNECTOR_SCOPES = [
   "offline_access",
+  "User.Read",
   "Mail.Read",
   "Calendars.Read",
   "Files.Read.All",
