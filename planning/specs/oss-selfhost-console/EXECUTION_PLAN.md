@@ -51,3 +51,12 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 2. Base a stage worktree on `plan/oss-selfhost-console`.
 3. Implement -> prove in the named app -> `/review` to zero -> (SEC: `/cso`) -> open PR into `plan/oss-selfhost-console`.
 4. Human merge gate. Then the next dependent stage rebases on the updated epic branch.
+
+## Progress log
+
+| Stage | PR | Proven | Review=0 | CSO | Status |
+|-------|----|--------|----------|-----|--------|
+| S0 README recall | #195 | n/a (docs) | n/a | n/a | OPEN (into epic) |
+| S1 Auth foundation | #198 | yes (live API, no Firebase) | yes (6 lenses, 3 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic (bfa86cc) |
+
+Next up: S2 (bootstrap surface + migration ownership, SEC) and the parallel-safe S3 (inference guard), S4 (health), S5 (packages/ui).
