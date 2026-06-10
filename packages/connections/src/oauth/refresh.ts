@@ -420,9 +420,10 @@ export async function refreshMicrosoftAccessToken({
     });
   }
 
-  // Re-request the configured delegated scopes (sans offline_access, which the grant implies).
+  // Re-request the Graph delegated scopes. `offline_access` is implied by the refresh grant, and
+  // OIDC identity scopes are only needed during the initial callback id_token exchange.
   const scope = config.scopes
-    .filter((s) => s.toLowerCase() !== "offline_access")
+    .filter((s) => !["offline_access", "openid", "profile", "email"].includes(s.toLowerCase()))
     .join(" ");
 
   const body = new URLSearchParams({

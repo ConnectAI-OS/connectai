@@ -17,7 +17,7 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 ## 3. Auth model
 - session kind: `OAUTH_TOKEN`
 - auth requirement: `OAUTH standard`, authorization code with refresh token.
-- capabilities().scopes value: `offline_access`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`, `Chat.Read`, `ChannelMessage.Read.All`.
+- capabilities().scopes value: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `Mail.Read`, `Calendars.Read`, `Files.Read.All`, `Sites.Read.All`, `Chat.Read`, `ChannelMessage.Read.All`.
 - New scopes / new secrets / new vault access beyond standard?: `YES`, Microsoft platform OAuth app credentials and per-user refresh tokens.
 - Vault custody: refresh tokens live only in the vault under `cred_<id>`. The DB stores only the credential key.
 - Token refresh: Microsoft identity platform refresh token flow.
@@ -39,8 +39,8 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 ## 5. Record mapping
 - Outlook mail: conversation thread maps to `email.thread`.
 - Outlook calendar: event maps to `calendar.event`.
-- OneDrive/SharePoint: drive item or SharePoint document maps to `document`.
-- Teams: chat or channel thread maps to `chat.thread`.
+- OneDrive: drive items are enumerated from `/me/drive/root/delta`, so an unbounded read can crawl the user's drive hierarchy rather than only recent files.
+- Teams: user chats are listed from `/me/chats`; chat messages are read from `/chats/{chat-id}/messages`.
 - externalId: stable Graph object id or composed team/channel/message id.
 - occurredAt: provider updated or created timestamp.
 - participantsHash basis: transient user ids or addresses, hashed and discarded.
@@ -53,8 +53,8 @@ Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard and
 - Confirm: harness fixtures assert forbidden raw strings are absent.
 
 ## 7. Sync / backfill
-- incremental delta: Graph delta APIs where available, or updated-time windows through the injected client.
-- cold-start window: recent mail, calendar, document, and Teams activity.
+- incremental delta: Graph delta APIs where available, or updated-time windows through the injected client. Documents persist the OneDrive root delta link when Graph returns it.
+- cold-start window: windowed mail, calendar, document, and Teams activity.
 - backfill: older windows throttled by provider quota.
 - cursor: Graph delta token or provider-specific watermark returned as `nextCursor`.
 - cadence: source-dependent polling by ingestion orchestrator.

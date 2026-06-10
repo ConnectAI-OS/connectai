@@ -4,6 +4,7 @@ import { runConnectorContractTests } from "@connectai/connector-factory/harness"
 import { lintLakeRecords } from "@connectai/connector-factory";
 import {
   Microsoft365Connector,
+  MICROSOFT_365_CONNECTOR_SCOPES,
   type Microsoft365Client,
   type Microsoft365Record,
 } from "../microsoft-365-connector.js";
@@ -92,6 +93,17 @@ function fixtureClient(): Microsoft365Client {
 
 const synthesize = () =>
   "Microsoft 365 source indicates a renewal risk and assigns an owner for mitigation.";
+
+describe("Microsoft365Connector capabilities", () => {
+  it("advertises User.Read because OAuth connect resolves the Graph /me profile", () => {
+    expect(MICROSOFT_365_CONNECTOR_SCOPES).toEqual(
+      expect.arrayContaining(["offline_access", "User.Read", "Mail.Read"]),
+    );
+    expect(new Microsoft365Connector().capabilities().scopes).toEqual(
+      expect.arrayContaining(["offline_access", "User.Read", "Mail.Read"]),
+    );
+  });
+});
 
 runConnectorContractTests({
   makeConnector: () =>
