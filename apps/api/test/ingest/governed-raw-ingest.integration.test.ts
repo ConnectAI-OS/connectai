@@ -832,4 +832,58 @@ describe("governed-raw ingest (S2 integration)", () => {
     }, 0);
     expect(occurrences).toBe(1);
   });
+
+  it("strips NUL bytes from rawText and derivedText so chunk.create never trips Postgres 22021", async () => {
+    // THE EXACT PROD FAILURE: a live Gmail body with an embedded NUL (0x00) crashed prisma.chunk.create
+    // ("invalid byte sequence for encoding UTF8: 0x00", error 22021) and the derive stage skipped the
+    // record. This case injects rawChunks directly (bypassing the connector's cleanRawText), so it
+    // exercises the persistChunk stripNul write-boundary guard on BOTH rawText and derivedText. Without
+    // that guard the create throws, recordsSkipped becomes 1, and chunksWritten stays 0.
+    const NUL = String.fromCharCode(0);
+    const record: LakeRecord = {
+      connectorId: "gmail",
+      kind: "email.thread",
+      derived: `Body-free summary with a stray${NUL} NUL byte.`,
+      breadcrumb: {
+        provider: "GMAIL",
+        externalId: "raw-thread-nul",
+        permalink: "https://mail.google.com/mail/u/0/#all/raw-thread-nul",
+      },
+      occurredAt: new Date("2026-05-30T10:00:00Z"),
+      participantsHash: "ph_opaque_nul",
+      rawChunks: [
+        { text: `Body before${NUL}body after the embedded NUL.`, seq: 0, startOffset: 0, endOffset: 0 },
+      ],
+    };
+    const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
+    const result = await ingestGmailBrain({
+      workspaceId,
+      read: async () => ok([record]),
+      dispatch: makeStubDispatch({ statement: "A NUL-bearing thread.", kind: "DECISION", confidence: 0.9 }),
+      embed: stubEmbed,
+      embedRaw: stubEmbedRaw,
+      sinks,
+    });
+    // The record is NOT skipped: the create succeeds instead of throwing 22021.
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.recordsSkipped).toBe(0);
+    expect(result.data.chunksWritten).toBeGreaterThanOrEqual(1);
+
+    const episode = await prisma.episode.findFirstOrThrow({
+      where: { workspaceId, provider: "GMAIL", externalId: "raw-thread-nul" },
+      select: { id: true },
+    });
+    const chunks = await prisma.chunk.findMany({
+      where: { workspaceId, episodeId: episode.id },
+      select: { rawText: true, derivedText: true },
+    });
+    expect(chunks.length).toBeGreaterThanOrEqual(1);
+    // No persisted text field carries a NUL, and the surrounding content survived the strip.
+    for (const c of chunks) {
+      expect(c.rawText ?? "").not.toContain(NUL);
+      expect(c.derivedText).not.toContain(NUL);
+    }
+    expect(chunks.some((c) => c.rawText?.includes("Body beforebody after the embedded NUL."))).toBe(true);
+  });
 });
