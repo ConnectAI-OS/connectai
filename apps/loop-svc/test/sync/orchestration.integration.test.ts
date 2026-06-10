@@ -546,6 +546,29 @@ describe("M3 ingestion orchestration (integration)", () => {
     expect(dueIdsForWs).toHaveLength(1);
   });
 
+  it("FIX-3b: runSyncTick marks never-synced READY connections as cold-start work", async () => {
+    const ws = await freshWorkspace("M3 WS cold-start due-scan");
+    const cadenceMs = 15 * 60 * 1000;
+    const now = new Date("2026-06-02T12:00:00Z");
+
+    const neverSynced = await freshConnection({ workspaceId: ws, status: "READY", lastSyncAt: null });
+    const staleSynced = await freshConnection({
+      workspaceId: ws,
+      status: "READY",
+      lastSyncAt: new Date(now.getTime() - cadenceMs * 2),
+    });
+
+    const tick = await runSyncTick({ prisma: db.prisma, now, cadenceMs });
+    expect(tick.ranTick).toBe(true);
+    const dueForWs = tick.due.filter((d) => d.workspaceId === ws);
+    expect(dueForWs).toEqual(
+      expect.arrayContaining([
+        { workspaceId: ws, connectionId: neverSynced, phase: "COLD_START_RECENT" },
+        { workspaceId: ws, connectionId: staleSynced, phase: "INCREMENTAL" },
+      ]),
+    );
+  });
+
   // FIX-4 (AC-5): the RECENT_WINDOW -> BACKFILLED transition end to end. A first backfill page over an
   // old-thread corpus + sufficient budget ADVANCES (episodesWritten>0, backfillCursor set,
   // coverageWindowStart widened backward); a final empty page COMPLETES, flipping every relevant

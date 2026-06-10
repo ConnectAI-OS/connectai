@@ -15,6 +15,7 @@
 // PRIVACY: the scan reads only Connection metadata (id, workspaceId, lastSyncAt, status). No bodies.
 
 import type { PrismaClient } from "@connectai/database";
+import type { SyncPhase } from "./phases.js";
 
 export const SYNC_TICK_LOCK_KEY = "sync-tick";
 
@@ -31,18 +32,20 @@ export function syncCadenceMs(): number {
 export interface DueConnection {
   connectionId: string;
   workspaceId: string;
+  phase: Extract<SyncPhase, "COLD_START_RECENT" | "INCREMENTAL">;
 }
 
 export interface SyncTickResult {
   // False when another replica held the advisory lock (this replica did not run the scan).
   ranTick: boolean;
-  // The connections due for an INCREMENTAL re-sync this tick (enqueued OUTSIDE the lock by the caller).
+  // The connections due for sync work this tick (enqueued OUTSIDE the lock by the caller). A
+  // never-synced READY connection must cold-start so it gets the phase-1 recent ingest plus backfill.
   due: DueConnection[];
 }
 
 // Run one due-connection scan under the advisory lock. Returns the due connections; the caller
-// enqueues a sync.connection { phase: 'INCREMENTAL' } per connection OUTSIDE the lock. The lock is
-// taken + released by the transaction (commit auto-releases the xact-scoped advisory lock).
+// enqueues a sync.connection per connection OUTSIDE the lock. The lock is taken + released by the
+// transaction (commit auto-releases the xact-scoped advisory lock).
 export async function runSyncTick(args: {
   prisma: PrismaClient;
   now?: Date;
@@ -70,13 +73,17 @@ export async function runSyncTick(args: {
         status: "READY",
         OR: [{ lastSyncAt: null }, { lastSyncAt: { lt: dueBefore } }],
       },
-      select: { id: true, workspaceId: true },
+      select: { id: true, workspaceId: true, lastSyncAt: true },
       orderBy: { lastSyncAt: { sort: "asc", nulls: "first" } },
     });
 
     return {
       ranTick: true,
-      due: connections.map((c) => ({ connectionId: c.id, workspaceId: c.workspaceId })),
+      due: connections.map((c) => ({
+        connectionId: c.id,
+        workspaceId: c.workspaceId,
+        phase: c.lastSyncAt === null ? "COLD_START_RECENT" : "INCREMENTAL",
+      })),
     };
   });
 }

@@ -110,12 +110,13 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
       return;
     }
     info(`sync.tick due connections: ${tick.due.length}`);
-    // Enqueue OUTSIDE the advisory lock (the tick tx already committed). Each due connection runs an
-    // INCREMENTAL sync. singletonKey = connectionId so pg-boss de-dupes a connection across ticks.
+    // Enqueue OUTSIDE the advisory lock (the tick tx already committed). Never-synced connections
+    // cold-start; previously synced stale connections run incremental. singletonKey = connectionId
+    // so pg-boss de-dupes a connection across ticks.
     for (const due of tick.due) {
       await boss.send(
         QUEUE_SYNC_CONNECTION,
-        { workspaceId: due.workspaceId, connectionId: due.connectionId, phase: "INCREMENTAL" },
+        { workspaceId: due.workspaceId, connectionId: due.connectionId, phase: due.phase },
         { ...JOB_RETRY_POLICY, singletonKey: `sync:${due.connectionId}` },
       );
     }
