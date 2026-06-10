@@ -4007,6 +4007,12 @@ button:disabled {
   gap: 28px;
 }
 
+.query-marketing-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
 .blog-page {
   min-height: 100vh;
   overflow-x: hidden;
