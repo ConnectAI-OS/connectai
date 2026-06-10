@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
+import { Link } from "react-router-dom";
 
+import connectaiMark from "@/assets/connectai-mark.svg";
 import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon } from "@/components/icons";
 import { ApiError } from "@/services/api";
@@ -123,24 +125,52 @@ function AnswerPanel({ answer }: { answer: QueryAnswer }) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
 
   return (
-    <section className="query-answer-card" data-testid={declined ? "answer-declined" : "answer-grounded"}>
+    <section className="query-answer-text" data-testid={declined ? "answer-declined" : "answer-grounded"}>
       {declined ? (
         <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
       ) : (
-        <p>{answer.answer}</p>
+        <p>{renderAnswerText(answer.answer)}</p>
       )}
     </section>
   );
 }
 
+function AssistantTurn({ children }: { children: ReactNode }) {
+  return (
+    <div className="query-assistant-turn">
+      <div className="query-assistant-avatar" aria-hidden="true">
+        <img src={connectaiMark} alt="" />
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function renderAnswerText(text: string) {
+  const setupUrl = /^(.*?)(?:\s+at\s+)(https?:\/\/\S+\/connections)\.(.*)$/i.exec(text);
+  if (setupUrl) {
+    return (
+      <>
+        {setupUrl[1]}{" "}
+        <Link to="/connections">here</Link>
+        .{setupUrl[3]}
+      </>
+    );
+  }
+
+  return text;
+}
+
 function PendingAnswerPanel() {
   return (
-    <section className="query-answer-pending" data-testid="answer-pending" aria-live="polite">
-      <div className="query-answer-brand">Searching the brain</div>
-      <span className="typing" aria-label="generating response">
-        <i />
-        <i />
-        <i />
+    <section className="query-answer-stream" data-testid="answer-pending" aria-live="polite">
+      <span className="query-answer-stream-row">
+        <span className="query-pending-text">Searching the brain</span>
+        <span className="typing" aria-label="generating response">
+          <i />
+          <i />
+          <i />
+        </span>
       </span>
     </section>
   );
@@ -628,7 +658,15 @@ export default function QueryWorkbench({
                   <div className="query-user-turn" data-testid={`turn-question-${index}`}>
                     <p>{turn.question}</p>
                   </div>
-                  {"answer" in turn ? <AnswerPanel answer={turn.answer} /> : turn.pending ? <PendingAnswerPanel /> : null}
+                  {"answer" in turn ? (
+                    <AssistantTurn>
+                      <AnswerPanel answer={turn.answer} />
+                    </AssistantTurn>
+                  ) : turn.pending ? (
+                    <AssistantTurn>
+                      <PendingAnswerPanel />
+                    </AssistantTurn>
+                  ) : null}
                 </div>
               ))}
             </div>
