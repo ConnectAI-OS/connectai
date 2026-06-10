@@ -5,6 +5,12 @@
 > human intervention, per the `/specToProvenPR` discipline (plan -> implement -> prove in the running
 > app -> `/review` to zero -> open PR). No stage is "done" on green unit tests alone.
 
+## Granted authority (founder, 2026-06-10)
+
+- **Merge:** I merge each stage PR into `plan/oss-selfhost-console` myself once it is app-proven + review-zero (+ `/cso` clean for SEC stages). The founder keeps the gate only on the final epic -> `main` PR.
+- **Run depth:** run S1 -> S10 straight through; pause only on a genuine stop condition below.
+- **Proof env:** I may boot `npm run dev:stack` (docker + postgres/pgvector + Infisical + Ollama) here to prove stages against a real running app, managing boot/teardown. Known hazards: host OOM pressure, the stale-worktree vite :5173/:5174 port-CORS gotcha.
+
 ## Autonomy contract
 
 For each stage, autonomously:
