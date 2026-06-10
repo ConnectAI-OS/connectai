@@ -39,6 +39,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -67,6 +68,19 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
   // survives a page reload instead of bouncing to /login.
   const [status, setStatus] = useState<AuthStatus>("loading");
 
+  // cor-5: the boot probe may only ever resolve the INITIAL boot decision; it
+  // must never overwrite a newer auth decision made by signIn/signOut. The
+  // provider is mounted above the router (main.tsx AuthRoot -> AuthBridge ->
+  // RouterProvider), so it does NOT unmount on navigation: the unmount-only
+  // `cancelled` guard is insufficient. Without this gate there is a race: status
+  // starts `loading`, the probe fires before any cookie exists, the user logs in
+  // (signIn -> authenticated -> navigate to /dashboard), then the stale probe
+  // 401 resolves and clobbers status back to unauthenticated, bouncing the
+  // just-logged-in user to /login. A stale 200 probe could symmetrically re-auth
+  // after signOut. signIn/signOut set this ref; the probe's continuation bails if
+  // a decision has already been made (status is no longer the boot `loading`).
+  const authDecisionMade = useRef(false);
+
   // Boot probe (cor-4): restore a cookie-backed session on reload. The httpOnly
   // __session cookie is unreadable from JS, so we ask the server with one cheap
   // authRequired GET. /connections is session-scoped (SR-1), returns minimal
@@ -80,13 +94,18 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
       credentials: "include",
     })
       .then((res) => {
-        if (cancelled) return;
+        // Bail if unmounted OR a newer auth decision (signIn/signOut) already
+        // resolved the boot `loading` state: the probe only settles the initial
+        // boot, never overwrites a fresher decision (cor-5).
+        if (cancelled || authDecisionMade.current) return;
         setStatus(res.ok ? "authenticated" : "unauthenticated");
       })
       .catch(() => {
         // Network/transient failure: treat as no session rather than hanging on
-        // the boot spinner. The user can re-login.
-        if (!cancelled) setStatus("unauthenticated");
+        // the boot spinner. The user can re-login. Same gate: never clobber a
+        // signIn/signOut decision (cor-5).
+        if (cancelled || authDecisionMade.current) return;
+        setStatus("unauthenticated");
       });
     return () => {
       cancelled = true;
@@ -102,6 +121,9 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
     async (loginEmail: string, password: string): Promise<void> => {
       // localLogin sets the __session cookie (credentials:'include' in api.ts).
       await localLogin({ email: loginEmail, password });
+      // Mark the auth decision BEFORE setStatus so a still-in-flight boot probe
+      // that resolves later cannot clobber it (cor-5).
+      authDecisionMade.current = true;
       setEmail(loginEmail);
       setStatus("authenticated");
     },
@@ -114,6 +136,9 @@ export function LocalAuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore: tear the local session down regardless.
     }
+    // Mark the auth decision so a late boot-probe 200 cannot re-authenticate a
+    // session the user just signed out of (cor-5).
+    authDecisionMade.current = true;
     setEmail(null);
     setStatus("unauthenticated");
   }, []);

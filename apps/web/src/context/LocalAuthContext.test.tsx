@@ -178,4 +178,79 @@ describe("LocalAuthProvider", () => {
     );
     expect(signout).toHaveBeenCalledTimes(1);
   });
+
+  // cor-5 regression: the provider is mounted above the router and never
+  // unmounts on navigation, so the unmount-only `cancelled` guard cannot close
+  // this race. If the boot probe is still in flight when the user logs in (or
+  // out), its late resolution MUST NOT overwrite the fresher signIn/signOut
+  // decision. Each test holds the probe open with a deferred promise, makes the
+  // auth decision, THEN resolves the stale probe with the WRONG answer and
+  // asserts the decision survived.
+  it("cor-5: a late boot-probe 401 does NOT clobber an authenticated signIn", async () => {
+    // Hold the boot probe open: it has not resolved when signIn happens.
+    let resolveProbe!: (res: { ok: boolean; status: number }) => void;
+    fetchMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveProbe = resolve;
+      }),
+    );
+    localLogin.mockResolvedValue({ ok: true });
+    render(
+      <LocalAuthProvider>
+        <Probe />
+      </LocalAuthProvider>,
+    );
+    // Probe is in flight, so we are still on the boot `loading` state.
+    expect(screen.getByTestId("status").textContent).toBe("loading");
+
+    // User logs in before the probe resolves.
+    await userEvent.click(screen.getByRole("button", { name: "login" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("status").textContent).toBe("authenticated"),
+    );
+
+    // Now the stale probe resolves with a 401 (no cookie existed when it fired).
+    resolveProbe({ ok: false, status: 401 });
+    // Give the resolved-promise microtask/continuation a chance to run.
+    await Promise.resolve();
+    await Promise.resolve();
+    // The just-logged-in user must REMAIN authenticated, not be clobbered.
+    await waitFor(() =>
+      expect(screen.getByTestId("status").textContent).toBe("authenticated"),
+    );
+    expect(screen.getByTestId("status").textContent).toBe("authenticated");
+  });
+
+  it("cor-5: a late boot-probe 200 does NOT re-authenticate after signOut", async () => {
+    // Hold the boot probe open while the user signs out.
+    let resolveProbe!: (res: { ok: boolean; status: number }) => void;
+    fetchMock.mockReturnValue(
+      new Promise((resolve) => {
+        resolveProbe = resolve;
+      }),
+    );
+    signout.mockResolvedValue({ ok: true });
+    render(
+      <LocalAuthProvider>
+        <Probe />
+      </LocalAuthProvider>,
+    );
+    expect(screen.getByTestId("status").textContent).toBe("loading");
+
+    // User signs out before the probe resolves.
+    await userEvent.click(screen.getByRole("button", { name: "logout" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("status").textContent).toBe("unauthenticated"),
+    );
+
+    // The stale probe now resolves with a valid-session 200.
+    resolveProbe({ ok: true, status: 200 });
+    await Promise.resolve();
+    await Promise.resolve();
+    // The signed-out user must REMAIN unauthenticated, not be re-authed.
+    await waitFor(() =>
+      expect(screen.getByTestId("status").textContent).toBe("unauthenticated"),
+    );
+    expect(screen.getByTestId("status").textContent).toBe("unauthenticated");
+  });
 });
