@@ -35,6 +35,7 @@ import { registerQueryToolBodies } from "./application/services/query/tools/inde
 import { disconnectSourceToolBody } from "./application/services/connections/disconnect-tool.js";
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
+import { registerConfigRoute } from "./routes/config.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
@@ -152,6 +153,11 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.
   registerAuthRoutes(app, prisma);
+
+  // GET /config: the unauthenticated runtime-config endpoint (authMode / publicBaseUrl /
+  // inferenceMode). The SPA reads it at load so auth mode is a runtime fact, not a build-time
+  // VITE_*. No secrets in the body. authRequired:false.
+  registerConfigRoute(app);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);

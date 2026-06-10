@@ -50,6 +50,23 @@ export async function signout(options: ApiCallOptions = {}): Promise<ApiTypes.Au
   });
 }
 
+export async function localLogin(body: { "email": string; "password": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/local/login`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function getConfig(options: ApiCallOptions = {}): Promise<ApiTypes.RuntimeConfig> {
+  return apiRequest<ApiTypes.RuntimeConfig>(`/config`, {
+    method: "GET",
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
 export async function decideProposal(params: { id: string }, body: { "decision": "APPROVE" | "EDIT" | "REJECT"; "editedPayload"?: unknown; }, options: ApiCallOptions = {}): Promise<ApiTypes.ProposalDecision> {
   return apiRequest<ApiTypes.ProposalDecision>(`/proposals/${params.id}/decision`, {
     method: "POST",
