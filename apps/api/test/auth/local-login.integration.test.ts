@@ -251,6 +251,22 @@ describe("POST /auth/local/login (AUTH_MODE=local)", () => {
     }
   });
 
+  it("cso A07: rejects an over-long password with 400 (no argon2 over a ~1MB body)", async () => {
+    const app = buildApp();
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/auth/local/login",
+        payload: { email: "admin@example.com", password: "x".repeat(2000) },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("validation_failed");
+    } finally {
+      await app.close();
+    }
+  });
+
   it("test-1: sets the Secure cookie flag on an https self-host (PUBLIC_BASE_URL=https://...)", async () => {
     // The container test runs with the emulator flag (so the cookie jar can read http cookies), so
     // positively prove the PRODUCTION posture by setting a COOKIE_SECURE override / https base URL:

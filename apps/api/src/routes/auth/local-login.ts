@@ -30,8 +30,11 @@ import { cookieSecure } from "../../auth/cookie-secure.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../constants.js";
 
 const LoginBodySchema = z.object({
-  email: z.string().min(1),
-  password: z.string().min(1),
+  // Bound both fields: an unbounded password would let an attacker push ~1MB (the Fastify
+  // body cap) through argon2 per request, a cheap CPU/memory DoS amplifier (cso A07). 1024
+  // is far above any real passphrase. Email is bounded for the same hygiene.
+  email: z.string().min(1).max(320),
+  password: z.string().min(1).max(1024),
 });
 
 // A fixed, well-formed argon2id hash for the unknown-email dummy verify (a real hash of a random
