@@ -11,8 +11,15 @@
 import { ConnectorMechanism, TosRisk, type PrismaClient } from './generated/prisma/index.js';
 
 // The closed read-kind vocabulary the seeded `capabilities.read` column may use (underscore form, the
-// connector-platform convention). Typed as a union so a typo (e.g. 'issuse_item') is a COMPILE error
-// rather than silently-seeded garbage. Mirrors the read surfaces each connector produces.
+// connector-platform convention). Typed as a union ONLY so a typo (e.g. 'issuse_item') is a COMPILE
+// error rather than silently-seeded garbage.
+//
+// SCOPE (do not overstate): `capabilities` is DESCRIPTIVE metadata on the ConnectorType row. It is NOT
+// the authoritative ingest read-kind taxonomy (that is apps/api EPISODE_KIND_BY_READ_KIND, dotted form
+// like 'email.thread'), and nothing reads this column at query time (the planner answers over the
+// EpisodeKind-typed CONNECTOR_CATALOG in apps/api connection-context.ts). This package is BELOW apps/api
+// in the dependency graph, so it cannot reference that taxonomy; this union is therefore a self-
+// consistent local allowlist, not a cross-checked mirror of what each connector actually ingests.
 export type ConnectorReadKind =
   | "email_thread"
   | "calendar_event"

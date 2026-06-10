@@ -12,7 +12,7 @@
 import { describe, expect, it } from "vitest";
 import { CONNECTOR_CATALOG_ROWS, ExternalProvider } from "@connectai/database";
 import { brainConnectorKeyForProvider } from "../../src/application/services/connections/health-check.js";
-import { CONNECTOR_ID_TO_PROVIDER, PROVIDER_TO_CONNECTOR_KEY } from "../../src/application/services/query/connection-context.js";
+import { CONNECTOR_CATALOG, CONNECTOR_ID_TO_PROVIDER, PROVIDER_TO_CONNECTOR_KEY } from "../../src/application/services/query/connection-context.js";
 
 const catalogKeys = new Set(CONNECTOR_CATALOG_ROWS.map((r) => r.key));
 const providers = Object.values(ExternalProvider);
@@ -58,6 +58,17 @@ describe("connector catalog parity (connect-time brain Connection creation)", ()
       const key = PROVIDER_TO_CONNECTOR_KEY[provider];
       expect(key, `provider ${provider} has no PROVIDER_TO_CONNECTOR_KEY entry`).toBeDefined();
       expect(key).toBe(brainConnectorKeyForProvider(provider));
+    }
+  });
+
+  it("displayName agrees between the seeded catalog and the planner CONNECTOR_CATALOG (one user-facing string)", () => {
+    // displayName lives in two places: CONNECTOR_CATALOG_ROWS (seeded into ConnectorType.displayName) and
+    // the planner CONNECTOR_CATALOG (used for connect-option copy + freshness reconnect prompts). They must
+    // agree, else the DB-seeded name and the name the user sees diverge.
+    for (const row of CONNECTOR_CATALOG_ROWS) {
+      const provider = CONNECTOR_ID_TO_PROVIDER[row.key];
+      expect(provider, `catalog key "${row.key}" has no CONNECTOR_ID_TO_PROVIDER entry`).toBeDefined();
+      expect(CONNECTOR_CATALOG[provider!].displayName, `displayName mismatch for "${row.key}"`).toBe(row.displayName);
     }
   });
 
