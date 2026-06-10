@@ -22,6 +22,7 @@ import {
 } from "@connectai/database";
 import { saveCredential } from "@connectai/vault";
 import { createGranolaTransport } from "@connectai/connections";
+import { ensureConnectorType } from "./connector-type-catalog.js";
 
 const GRANOLA_CONNECTOR_KEY = "granola";
 // One Granola account per workspace for MVP; a stable externalAccountId for the account unique key.
@@ -138,19 +139,10 @@ export async function connectGranolaWithKey(
     }
 
     // Ensure the brain Connection (connectorType 'granola', READY) so the generic sync tick picks it up.
-    const connectorType = await prisma.connectorType.findUnique({
-      where: { key: GRANOLA_CONNECTOR_KEY },
-      select: { id: true },
-    });
-    if (!connectorType) {
-      return err({
-        code: "GRANOLA_CONNECTOR_TYPE_MISSING",
-        message: "The Granola connector type is not seeded.",
-        statusHint: 500,
-      });
-    }
+    const connectorType = await ensureConnectorType(prisma, GRANOLA_CONNECTOR_KEY);
+    if (!connectorType.ok) return err(connectorType.error);
     const existingConn = await prisma.connection.findFirst({
-      where: { workspaceId, connectorTypeId: connectorType.id },
+      where: { workspaceId, connectorTypeId: connectorType.data.id },
       select: { id: true },
     });
     let brainConnectionId: string;
@@ -162,7 +154,7 @@ export async function connectGranolaWithKey(
       brainConnectionId = existingConn.id;
     } else {
       const created = await prisma.connection.create({
-        data: { workspaceId, connectorTypeId: connectorType.id, status: "READY", config: {} },
+        data: { workspaceId, connectorTypeId: connectorType.data.id, status: "READY", config: {} },
         select: { id: true },
       });
       brainConnectionId = created.id;

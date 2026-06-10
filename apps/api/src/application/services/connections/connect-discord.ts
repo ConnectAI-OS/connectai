@@ -23,6 +23,7 @@ import {
 } from "@connectai/database";
 import { saveCredential } from "@connectai/vault";
 import { createDiscordTransport } from "@connectai/connections";
+import { ensureConnectorType } from "./connector-type-catalog.js";
 
 const DISCORD_CONNECTOR_KEY = "discord";
 // One Discord bot per workspace for MVP; a stable externalAccountId for the account unique key.
@@ -153,19 +154,10 @@ export async function connectDiscordWithBotToken(
     }
 
     // Ensure the brain Connection (connectorType 'discord', READY) so the generic sync tick picks it up.
-    const connectorType = await prisma.connectorType.findUnique({
-      where: { key: DISCORD_CONNECTOR_KEY },
-      select: { id: true },
-    });
-    if (!connectorType) {
-      return err({
-        code: "DISCORD_CONNECTOR_TYPE_MISSING",
-        message: "The Discord connector type is not seeded.",
-        statusHint: 500,
-      });
-    }
+    const connectorType = await ensureConnectorType(prisma, DISCORD_CONNECTOR_KEY);
+    if (!connectorType.ok) return err(connectorType.error);
     const existingConn = await prisma.connection.findFirst({
-      where: { workspaceId, connectorTypeId: connectorType.id },
+      where: { workspaceId, connectorTypeId: connectorType.data.id },
       select: { id: true },
     });
     let brainConnectionId: string;
@@ -177,7 +169,7 @@ export async function connectDiscordWithBotToken(
       brainConnectionId = existingConn.id;
     } else {
       const created = await prisma.connection.create({
-        data: { workspaceId, connectorTypeId: connectorType.id, status: "READY", config: {} },
+        data: { workspaceId, connectorTypeId: connectorType.data.id, status: "READY", config: {} },
         select: { id: true },
       });
       brainConnectionId = created.id;

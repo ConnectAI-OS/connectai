@@ -64,6 +64,7 @@ import { publicBase, webBase } from '../request-origin.js';
 // and the health flip resolve the SAME brain Connection row freshness reads.
 import { brainConnectorKeyForProvider } from '../../../application/services/connections/health-check.js';
 import { enqueueColdStartSync } from '../../../application/services/connections/enqueue-cold-start-sync.js';
+import { ensureConnectorType } from '../../../application/services/connections/connector-type-catalog.js';
 
 type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string; realmId?: string };
@@ -529,6 +530,23 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
         accountUrl: grant.accountUrl,
         displayName: grant.displayName,
       };
+      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
+      const connectorType = await ensureConnectorType(prisma, connectorKey);
+      if (!connectorType.ok) {
+        request.log.error(
+          { provider, connectorKey, code: connectorType.error.code },
+          "oauth.callback brain connector type ensure failed",
+        );
+        clearStateCookie(reply);
+        return redirectWithStatus(
+          reply,
+          redirectBase,
+          returnTo,
+          "error",
+          provider,
+          "connector_type_unavailable",
+        );
+      }
 
       // Stable credential key (NOT a display label): workspace + provider + account id. Reconnect
       // re-targets the same row (no UNIQUE collision, no extractEmailFromLabel coupling).
@@ -696,60 +714,51 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       // Connection row yet would otherwise never be picked up for sync (the demo
       // seed masked this locally; real signups in prod hit it). A reconnect updates
       // the existing row back to READY.
-      const connectorKey = brainConnectorKeyForProvider(shape.externalProvider);
-      const connectorType = await prisma.connectorType.findUnique({
-        where: { key: connectorKey },
+      // updateMany (not update-by-id): the tenant guard (SR-2 default-deny) requires the
+      // where to scope every matched row to the active workspace, which a bare unique-id
+      // where cannot. No row means no brain Connection exists yet -> create one.
+      const existingBrainConnection = await prisma.connection.findFirst({
+        where: { workspaceId: auth.workspaceId, connectorTypeId: connectorType.data.id },
         select: { id: true },
       });
-      let brainConnectionId: string | null = null;
-      if (connectorType) {
-        // updateMany (not update-by-id): the tenant guard (SR-2 default-deny) requires the
-        // where to scope every matched row to the active workspace, which a bare unique-id
-        // where cannot. No row means no brain Connection exists yet -> create one.
-        const existingBrainConnection = await prisma.connection.findFirst({
-          where: { workspaceId: auth.workspaceId, connectorTypeId: connectorType.id },
+      let brainConnectionId: string;
+      if (existingBrainConnection) {
+        await prisma.connection.updateMany({
+          where: {
+            workspaceId: auth.workspaceId,
+            connectorTypeId: connectorType.data.id,
+          },
+          data: { status: "READY" },
+        });
+        brainConnectionId = existingBrainConnection.id;
+      } else {
+        const createdBrainConnection = await prisma.connection.create({
+          data: {
+            workspaceId: auth.workspaceId,
+            connectorTypeId: connectorType.data.id,
+            status: "READY",
+            config: {},
+          },
           select: { id: true },
         });
-        if (existingBrainConnection) {
-          await prisma.connection.updateMany({
-            where: {
-              workspaceId: auth.workspaceId,
-              connectorTypeId: connectorType.id,
-            },
-            data: { status: "READY" },
-          });
-          brainConnectionId = existingBrainConnection.id;
-        } else {
-          const createdBrainConnection = await prisma.connection.create({
-            data: {
-              workspaceId: auth.workspaceId,
-              connectorTypeId: connectorType.id,
-              status: "READY",
-              config: {},
-            },
-            select: { id: true },
-          });
-          brainConnectionId = createdBrainConnection.id;
-        }
+        brainConnectionId = createdBrainConnection.id;
       }
 
-      if (brainConnectionId) {
-        const enqueued = await enqueueColdStartSync({
-          workspaceId: auth.workspaceId,
-          connectionId: brainConnectionId,
-          logger: request.log,
-        });
-        if (!enqueued.ok) {
-          request.log.error(
-            {
-              provider,
-              connectionId: brainConnectionId,
-              code: enqueued.error.code,
-              message: enqueued.error.message,
-            },
-            "connection cold-start enqueue failed",
-          );
-        }
+      const enqueued = await enqueueColdStartSync({
+        workspaceId: auth.workspaceId,
+        connectionId: brainConnectionId,
+        logger: request.log,
+      });
+      if (!enqueued.ok) {
+        request.log.error(
+          {
+            provider,
+            connectionId: brainConnectionId,
+            code: enqueued.error.code,
+            message: enqueued.error.message,
+          },
+          "connection cold-start enqueue failed",
+        );
       }
 
       // Do NOT register a Gmail Pub/Sub watch (deferred). The connection is READY without it; ingest

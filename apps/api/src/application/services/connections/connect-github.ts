@@ -24,6 +24,7 @@ import {
   GITHUB_REQUIRED_PERMISSIONS,
   validateGitHubInstallation,
 } from "@connectai/connections";
+import { ensureConnectorType } from "./connector-type-catalog.js";
 
 const GITHUB_CONNECTOR_KEY = "github";
 const ACCOUNT_URL = "https://github.com/settings/installations";
@@ -168,20 +169,11 @@ export async function connectGitHubInstallation(
       });
     }
 
-    const connectorType = await prisma.connectorType.findUnique({
-      where: { key: GITHUB_CONNECTOR_KEY },
-      select: { id: true },
-    });
-    if (!connectorType) {
-      return err({
-        code: "GITHUB_CONNECTOR_TYPE_MISSING",
-        message: "The GitHub connector type is not seeded.",
-        statusHint: 500,
-      });
-    }
+    const connectorType = await ensureConnectorType(prisma, GITHUB_CONNECTOR_KEY);
+    if (!connectorType.ok) return err(connectorType.error);
 
     const existingConn = await prisma.connection.findFirst({
-      where: { workspaceId, connectorTypeId: connectorType.id },
+      where: { workspaceId, connectorTypeId: connectorType.data.id },
       select: { id: true },
     });
     let brainConnectionId: string;
@@ -193,7 +185,7 @@ export async function connectGitHubInstallation(
       brainConnectionId = existingConn.id;
     } else {
       const created = await prisma.connection.create({
-        data: { workspaceId, connectorTypeId: connectorType.id, status: "READY", config: {} },
+        data: { workspaceId, connectorTypeId: connectorType.data.id, status: "READY", config: {} },
         select: { id: true },
       });
       brainConnectionId = created.id;
