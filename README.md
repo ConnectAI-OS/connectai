@@ -5,7 +5,7 @@
 **The self-improving company OS.** Connect the tools a business already uses, derive a durable company brain, and run a continuous agent loop that proposes the next action, with the owner approving each one by one tap, and learns from every edit.
 
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-blue.svg)](./LICENSE)
-[![Self-host](https://img.shields.io/badge/self--host-docker%20compose-2496ED.svg)](#self-host)
+[![Source available](https://img.shields.io/badge/source-available-informational.svg)](#licensing)
 [![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)](#status)
 
 </div>
@@ -56,59 +56,19 @@ Gmail · Google Calendar · Microsoft 365 · Slack · Discord · Notion · Grano
 
 Alpha. The full loop runs end to end (ingest → brain → query → propose → approve → real send → ledger) on live accounts, and the connectors above are wired against the shared contract. Interfaces still move week to week. The strategy and the data model live in [`planning/`](./planning/) (start with `SELF_IMPROVING_COMPANY_PIVOT.md` and `ERD.md`).
 
-## Open core
+## Licensing
 
-ConnectAI is **source-available under the [Business Source License 1.1](./LICENSE)**, the same model Redis (historically), CockroachDB, and Sentry use.
+ConnectAI is a commercial product with published source under the [Business Source License 1.1](./LICENSE).
 
-- **Self-host it for free** to run your own business or internal operations. Self-hosting is permitted production use.
-- **You may not** offer ConnectAI to third parties as a competing hosted or managed service.
-- **It converts to Apache-2.0** four years after each version's release (Change Date `2030-06-09` for the current version). The code becomes fully open source on a timer.
-- A **managed cloud** (we run it for you) and **enterprise** options exist for teams that don't want to operate it. For commercial licensing, contact `joi@stafr.app` or `sebastian@stafr.app`.
+- **Read, modify, and evaluate the source freely.** Development, testing, and evaluation use need no license.
+- **Production use requires a paid license.** Any production use of ConnectAI, whether on our cloud or self-hosted, requires a commercial license or subscription. (The BSL Additional Use Grant is set to "None".)
+- **It converts to Apache-2.0** on the Change Date (`2030-06-09` for the current version), at which point it becomes fully open source.
 
-## Self-host
+The simplest way to run ConnectAI in production is our **managed cloud**: we run it for you. For cloud, self-hosted, or enterprise licensing, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
-The self-host stack is production-faithful: the app talks to a bundled Infisical vault exactly as the managed cloud does, so credential plaintext lives only in the vault and never in the brain DB. One `docker compose` file brings up Postgres (pgvector), the vault, the API, the loop worker, the web app, and a local Ollama for fully-offline inference.
+## Self-hosting & enterprise
 
-### Prerequisites
-
-- **Docker** + the Compose plugin
-- **`python3`, `curl`, `openssl`** on PATH (the one-time vault provisioning step uses them)
-- A **Firebase project** (free). ConnectAI currently verifies every request through Firebase Authentication; pluggable / self-hosted auth is on the roadmap. You need a project's service-account JSON (API side) and web config (SPA side).
-
-### Quick start
-
-```bash
-# 1. Configure
-cp deploy/selfhost/.env.example deploy/selfhost/.env
-#    Edit deploy/selfhost/.env: set the Postgres password, the two Infisical
-#    secrets (openssl rand -hex 16 / -base64 32), your Firebase values, and the
-#    OAuth app credentials for the providers you want to connect.
-
-# 2. Bring up the vault first
-docker compose -f docker-compose.selfhost.yml up -d infisical
-
-# 3. Provision the vault machine identity (writes INFISICAL_* into your .env)
-./scripts/selfhost/provision-infisical.sh
-
-# 4. Bring up the whole stack
-docker compose -f docker-compose.selfhost.yml up -d
-
-# 5. Pull the local inference models (first run only)
-docker compose -f docker-compose.selfhost.yml exec ollama ollama pull qwen3.5:latest
-docker compose -f docker-compose.selfhost.yml exec ollama ollama pull mxbai-embed-large
-```
-
-Then open the web app at **http://localhost:5173** (API at **http://localhost:4000**, vault UI at **http://localhost:8082**).
-
-### Inference: local or hosted
-
-The default is the bundled **Ollama** service: fully offline, no external key, using `qwen3.5:latest` for text and `mxbai-embed-large` for the 1024-dim embeddings the brain schema pins. To use a hosted model instead, remove the `ollama` service, set `COBRAIN_INFERENCE_PROVIDER` to a non-`ollama` value, and provide a `AI_GATEWAY_API_KEY` (one Vercel AI Gateway key serves both `anthropic/*` text and `openai/*` embeddings).
-
-### Notes
-
-- **No app Redis.** The durable queue (pg-boss) runs inside the app Postgres in its own `pgboss` schema. The Redis in the compose belongs to Infisical only.
-- **Billing is off by default.** Leave `BILLING_ENABLED` unset to run with no paywall. Stripe is wired but opt-in.
-- **The vault provisioning step is one-time.** `provision-infisical.sh` is idempotent and skips if the `INFISICAL_*` values are already filled in.
+Self-hosted and on-prem deployment is available under a commercial license. The repository ships a production-faithful self-host stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) used for licensed deployments; running it in production requires a license (see [Licensing](#licensing)). To discuss self-hosted, on-prem, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
 ## Local development
 
