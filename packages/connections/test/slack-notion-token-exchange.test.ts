@@ -701,16 +701,27 @@ describe("exchangeAttioCode", () => {
 // discord-transport.test.ts; the prior exchangeDiscordCode test was removed with the helper.
 
 describe("exchangeMicrosoft365Code", () => {
+  it("requests User.Read because the callback resolves identity through Graph /me", () => {
+    const config = getOAuthConfig("microsoft-365");
+
+    expect(config?.scopes).toEqual(
+      expect.arrayContaining(["offline_access", "User.Read", "Mail.Read"]),
+    );
+  });
+
   it("returns a refresh token, scopes, and a Graph user identity", async () => {
     const calls: string[] = [];
-    const fetcher = (async (url: string) => {
+    const requestedScopes: string[] = [];
+    const fetcher = (async (url: string, init?: RequestInit) => {
       calls.push(url);
       if (url.endsWith("/oauth2/v2.0/token")) {
+        const params = new URLSearchParams(String(init?.body));
+        requestedScopes.push(...(params.get("scope") ?? "").split(/\s+/).filter(Boolean));
         return jsonResponse({
           access_token: "microsoft-access",
           refresh_token: "microsoft-refresh",
           expires_in: 3600,
-          scope: "offline_access Mail.Read Calendars.Read Files.Read.All Sites.Read.All Chat.Read ChannelMessage.Read.All",
+          scope: "offline_access User.Read Mail.Read Calendars.Read Files.Read.All Sites.Read.All Chat.Read ChannelMessage.Read.All",
           token_type: "Bearer",
         });
       }
@@ -730,6 +741,7 @@ describe("exchangeMicrosoft365Code", () => {
       expect(r.data.displayName).toBe("Founder");
       expect(r.data.scopes).toEqual([
         "offline_access",
+        "User.Read",
         "Mail.Read",
         "Calendars.Read",
         "Files.Read.All",
@@ -742,5 +754,8 @@ describe("exchangeMicrosoft365Code", () => {
       "https://login.microsoftonline.com/common/oauth2/v2.0/token",
       "https://graph.microsoft.com/v1.0/me",
     ]);
+    expect(requestedScopes).toEqual(
+      expect.arrayContaining(["offline_access", "User.Read", "Mail.Read"]),
+    );
   });
 });
