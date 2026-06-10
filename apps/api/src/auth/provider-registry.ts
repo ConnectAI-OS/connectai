@@ -20,7 +20,15 @@ function build(mode: AuthMode): IdentityProvider {
       return new LocalIdentityProvider();
     case "oidc":
       return new OidcIdentityProvider();
+    default:
+      // Exhaustive: a new AuthMode member is a COMPILE error here, not a silent missing provider.
+      return assertNeverMode(mode);
   }
+}
+
+/** Exhaustiveness guard: forces a compile error if an AuthMode case is missing in build() above. */
+function assertNeverMode(mode: never): never {
+  throw new Error(`unhandled AuthMode ${String(mode)}`);
 }
 
 /**
