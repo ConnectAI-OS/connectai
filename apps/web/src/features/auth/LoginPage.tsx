@@ -17,6 +17,7 @@ import TextField from "@mui/material/TextField";
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { GoogleIcon } from "@/components/icons/GoogleIcon";
 import { useAuth } from "@/context/AuthContext";
+import { useAuthMode } from "@/context/RuntimeConfigContext";
 import { firebaseAuthMessage } from "@/features/auth/authErrors";
 import { apiBaseUrl } from "@/services/api";
 
@@ -49,6 +50,7 @@ const fullBtn = { width: "100%", justifyContent: "center" } as const;
 
 export default function LoginPage() {
   const { status, signIn, signInWithGoogle } = useAuth();
+  const authMode = useAuthMode();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState(IS_EMULATOR ? DEV_OWNER_EMAIL : "");
@@ -110,6 +112,65 @@ export default function LoginPage() {
     ev.preventDefault();
     void doSignIn(email, password);
   };
+
+  // Self-host (AUTH_MODE=local): a password-only form that POSTs
+  // /auth/local/login (via the LocalAuthProvider's signIn). No Firebase SDK, no
+  // Google button, no public self-signup (first-admin provisioning is the S2
+  // bootstrap path). doSignIn surfaces a generic error via the shared map.
+  if (authMode === "local") {
+    return (
+      <div className="onb">
+        <div className="onb-card">
+          <div className="onb-brand">
+            <img src={connectaiMark} alt="" />
+            <span className="wm">
+              Connect<b>AI</b>
+            </span>
+          </div>
+          <h1>Sign in to your ConnectAI instance.</h1>
+          <p className="lead">Self-hosted ConnectAI. Sign in with your administrator credentials.</p>
+
+          {error ? (
+            <div className="pending" role="alert" style={{ marginBottom: 16 }}>
+              <span className="txt">{error}</span>
+            </div>
+          ) : null}
+
+          <form
+            onSubmit={handleSubmit}
+            style={{ display: "flex", flexDirection: "column", gap: 16 }}
+            data-testid="local-login-form"
+          >
+            <TextField
+              label="Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              autoComplete="username"
+              fullWidth
+              required
+              size="small"
+              inputProps={{ "aria-label": "Email" }}
+            />
+            <TextField
+              label="Password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoComplete="current-password"
+              fullWidth
+              required
+              size="small"
+              inputProps={{ "aria-label": "Password" }}
+            />
+            <button className="btn btn-primary btn-lg" style={fullBtn} type="submit" disabled={busy}>
+              {busy ? "Signing in..." : "Sign in"}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="onb">

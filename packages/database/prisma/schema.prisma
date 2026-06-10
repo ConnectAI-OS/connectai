@@ -338,6 +338,7 @@ model User {
   approvedActions ProposedAction[]    @relation("ProposedActionApprover")
   approvedLedger  ActionLedgerEntry[] @relation("LedgerApprover")
   decidedSignals  LearningSignal[]    @relation("LearningDecider")
+  localCredential LocalCredential?
 
   // F1 defense-in-depth: the composite unique backs the default-deny scoped lookup
   // (where: { id, workspaceId }) with an index and makes a cross-tenant id collision
@@ -345,6 +346,22 @@ model User {
   // (which only carry @@index([workspaceId]) today) are a follow-up.
   @@unique([id, workspaceId])
   @@index([workspaceId])
+}
+
+/// Self-host first-party credential for a User (AUTH_MODE=local). Holds an argon2id hash, never
+/// plaintext. `email` is the login handle (mirrors User.email). One per user. Cloud (firebase)
+/// instances simply have no rows here. Privacy: hash + email are account-identity, not a forbidden raw value.
+model LocalCredential {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  // Global-unique assumes single-tenant self-host (one workspace per instance). A future SHARED
+  // (multi-tenant) deployment would collide here and must move to a tenant-composed key, e.g.
+  // @@unique([workspaceId, email]) instead of a bare @unique. No migration change in S1.
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }
 
 // ---------------------------------------------------------------------------

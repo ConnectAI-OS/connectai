@@ -105,6 +105,34 @@
           "ok"
         ]
       },
+      "RuntimeConfig": {
+        "type": "object",
+        "properties": {
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "firebase",
+              "local",
+              "oidc"
+            ]
+          },
+          "publicBaseUrl": {
+            "type": "string"
+          },
+          "inferenceMode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "hosted"
+            ]
+          }
+        },
+        "required": [
+          "authMode",
+          "publicBaseUrl",
+          "inferenceMode"
+        ]
+      },
       "ProposalDecision": {
         "type": "object",
         "properties": {
@@ -1290,6 +1318,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Firebase session exchange is disabled (the instance is not in AUTH_MODE=firebase)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -1359,6 +1397,16 @@
               }
             }
           },
+          "404": {
+            "description": "Firebase signup is disabled (the instance is not in AUTH_MODE=firebase)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Email already registered to a different identity",
             "content": {
@@ -1395,6 +1443,141 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/AuthOk"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/local/login": {
+      "post": {
+        "operationId": "localLogin",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Self-host password login: exchange email+password for a session cookie (AUTH_MODE=local)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session established (the __session cookie is set)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthOk"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid email/password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials (wrong password or unknown email; generic, no factor leak)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Local login is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts for this email (throttled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "operationId": "getConfig",
+        "tags": [
+          "meta"
+        ],
+        "summary": "Runtime instance config (auth mode, public base URL, inference mode); no secrets",
+        "responses": {
+          "200": {
+            "description": "The runtime configuration the SPA reads at load",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RuntimeConfig"
                     }
                   },
                   "required": [

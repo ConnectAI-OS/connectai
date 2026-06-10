@@ -18,13 +18,18 @@
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from "fastify";
 import type { PrismaClient } from "@connectai/database";
 import { runWithWorkspace } from "@connectai/database";
-import { getFirebaseAuth } from "../lib/firebase-admin.js";
+import { getIdentityProvider } from "../auth/provider-registry.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
 // Firebase Auth UIDs are alphanumeric, typically 28 chars. Allow up to 128 to accommodate
-// custom auth / SAML / OIDC / emulator-generated UIDs. Hyphen and underscore are permitted
-// (safe in composite keys, no path-traversal chars). Excluded: / . ~ * [ ] whitespace.
-const UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+// custom auth / SAML / OIDC / emulator-generated UIDs. Hyphen, underscore, and COLON are permitted:
+// colon namespaces the self-host subjects (local:<uuid>, oidc:<iss>:<sub>) the IdentityProvider
+// seam emits, and is safe in composite keys (no path-traversal). The OIDC issuer in the subject is
+// a URL whose "https://" introduces "/" and "." which the pattern still excludes, so the OIDC
+// subject is length-bounded here; that is acceptable because the subject is used only as an exact
+// User.authSubjectId lookup key (never a path), and a too-long / disallowed-char subject simply
+// fails the lookup. Excluded: / . ~ * [ ] whitespace.
+const UID_PATTERN = /^[a-zA-Z0-9_:-]{1,128}$/;
 const BEARER_PREFIX = "Bearer ";
 
 // State-changing HTTP methods. For these the auth hook requires a Bearer token
@@ -84,32 +89,28 @@ function sendUnauthorized(reply: FastifyReply): void {
 }
 
 /**
- * Verify a credential to a Firebase uid, swallowing any failure to null (never leak why a token
- * was rejected). The credential is EITHER a Bearer id token OR the `__session` cookie:
- *   - Bearer header: always an id token -> verifyIdToken.
- *   - `__session` cookie: in the emulator path the session route stores the raw id token
- *     (the emulator cannot createSessionCookie), so verifyIdToken; in production the route
- *     stores a real session cookie, so verifySessionCookie(cookie, true) with revocation check.
- * The emulator branch is the SAME branch the session route uses (FIREBASE_AUTH_EMULATOR_HOST),
- * keeping the set and the read coherent (ts-0 / sec-3 / cor-1).
+ * Verify a credential to a stable subject (uid), swallowing any failure to an { error } string
+ * (never leak why a credential was rejected). The credential is EITHER a Bearer token OR the
+ * `__session` cookie; the active IdentityProvider (selected by AUTH_MODE via the registry) owns the
+ * per-source branch logic:
+ *   - firebase (default): Bearer -> verifyIdToken; cookie -> verifySessionCookie (or verifyIdToken
+ *     under the emulator). This is byte-identical to the prior inline Firebase path.
+ *   - local: the jose HS256 __session JWT verifies the same whether Bearer or cookie.
+ *   - oidc: the OIDC id token verifies against the issuer JWKS.
+ * The provider's verify NEVER throws to the client (it returns { ok:false, error }); we map that to
+ * { error } so the hook can log it server-side while the response stays a generic 401.
  */
 async function verifyToUid(
   credential: string,
   source: "bearer" | "cookie",
 ): Promise<{ uid: string } | { error: string }> {
+  // The provider's verify already swallows its own throws to { ok:false, error }. The try/catch
+  // here is a defensive backstop (e.g. a provider construction throw) so a verify failure is always
+  // an { error } the hook logs, never a thrown leak.
   try {
-    const auth = getFirebaseAuth();
-    const usingEmulator = Boolean(process.env["FIREBASE_AUTH_EMULATOR_HOST"]);
-    if (source === "cookie" && !usingEmulator) {
-      const decoded = await auth.verifySessionCookie(credential, true);
-      return { uid: decoded.uid };
-    }
-    const decoded = await auth.verifyIdToken(credential);
-    return { uid: decoded.uid };
+    const res = await getIdentityProvider().verify(credential, source);
+    return res.ok ? { uid: res.subject } : { error: res.error };
   } catch (cause) {
-    // Swallow the reason out of the RESPONSE (never leak why a token was rejected), but RETURN it
-    // so the hook can log it server-side. This is the line that distinguishes a wrong-project /
-    // expired token from a misconfigured firebase-admin (the init throw lands here too).
     return { error: cause instanceof Error ? cause.message : String(cause) };
   }
 }

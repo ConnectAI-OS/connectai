@@ -228,6 +228,10 @@ registry.registerPath({
       description: 'Invalid token',
       ...apiError,
     },
+    404: {
+      description: 'Firebase session exchange is disabled (the instance is not in AUTH_MODE=firebase)',
+      ...apiError,
+    },
   },
 });
 
@@ -257,6 +261,10 @@ registry.registerPath({
       description: 'Invalid token',
       ...apiError,
     },
+    404: {
+      description: 'Firebase signup is disabled (the instance is not in AUTH_MODE=firebase)',
+      ...apiError,
+    },
     409: {
       description: 'Email already registered to a different identity',
       ...apiError,
@@ -276,6 +284,105 @@ registry.registerPath({
       content: {
         'application/json': {
           schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+  },
+});
+
+// S1 self-host: POST /auth/local/login is the AUTH_MODE=local password login. It exchanges an
+// email+password (argon2id verified against LocalCredential) for the signed __session cookie. It is
+// always mounted but returns 404 outside local mode (a cloud instance has no password endpoint).
+// authRequired:false; it never reads workspaceId from input (the cookie carries the verified
+// subject). A generic 401 covers both wrong-password and unknown-email (no factor leak); a 429 is
+// the per-email throttle.
+export const LocalLoginBodySchema = z.object({
+  email: z.string().min(1),
+  password: z.string().min(1),
+});
+
+export const PostLocalLoginSchema = {
+  body: LocalLoginBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostLocalLoginSchema = typeof PostLocalLoginSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/auth/local/login',
+  operationId: 'localLogin',
+  tags: ['auth'],
+  summary: 'Self-host password login: exchange email+password for a session cookie (AUTH_MODE=local)',
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: LocalLoginBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Session established (the __session cookie is set)',
+      content: {
+        'application/json': {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    400: {
+      description: 'Missing or invalid email/password',
+      ...apiError,
+    },
+    401: {
+      description: 'Invalid credentials (wrong password or unknown email; generic, no factor leak)',
+      ...apiError,
+    },
+    404: {
+      description: 'Local login is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+    429: {
+      description: 'Too many failed attempts for this email (throttled)',
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Config (S1 self-host): GET /config is the unauthenticated runtime-config endpoint the SPA reads
+// at load so the auth mode (and inference mode) are RUNTIME facts, not build-time VITE_*. The body
+// carries ONLY non-sensitive instance facts (no secrets). authRequired:false.
+// ---------------------------------------------------------------------------
+
+export const ConfigDataSchema = registry.register(
+  'RuntimeConfig',
+  z.object({
+    // How this instance authenticates, so the SPA renders the right sign-in flow.
+    authMode: z.enum(['firebase', 'local', 'oidc']),
+    // The production-correct public base URL (PUBLIC_BASE_URL) else WEB_ORIGIN.
+    publicBaseUrl: z.string(),
+    // "local" when on-box (ollama) inference, else "hosted". A display fact, never a secret.
+    inferenceMode: z.enum(['local', 'hosted']),
+  }),
+);
+
+export const GetConfigSchema = {
+  response: ConfigDataSchema,
+} satisfies RouteSchema;
+export type GetConfigSchema = typeof GetConfigSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/config',
+  operationId: 'getConfig',
+  tags: ['meta'],
+  summary: 'Runtime instance config (auth mode, public base URL, inference mode); no secrets',
+  responses: {
+    200: {
+      description: 'The runtime configuration the SPA reads at load',
+      content: {
+        'application/json': {
+          schema: okEnvelope(ConfigDataSchema),
         },
       },
     },

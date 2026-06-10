@@ -15,6 +15,8 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { getFirebaseAuth } from "../../lib/firebase-admin.js";
+import { resolveAuthMode } from "../../auth/auth-mode.js";
+import { cookieSecure } from "../../auth/cookie-secure.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../constants.js";
 
 const SESSION_DURATION_MS = 60 * 60 * 24 * 5 * 1000; // 5 days
@@ -26,6 +28,17 @@ export function registerSessionRoute(app: FastifyInstance): void {
     url: "/auth/session",
     config: { authRequired: false },
     handler: async (request, reply) => {
+      // Firebase-only: in a self-host (local/oidc) instance a client establishes its session via
+      // POST /auth/local/login (or the OIDC flow), so the Firebase id-token exchange is disabled
+      // (404). The firebase code path below is left byte-identical. Guarded first, before any body
+      // parse, so the disabled route reveals nothing about the request.
+      if (resolveAuthMode() !== "firebase") {
+        return reply.code(STATUS.notFound).send({
+          ok: false,
+          error: { code: ERROR_CODE.notFound, message: ERROR_MESSAGE.notFound },
+        });
+      }
+
       const parsed = SessionBodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         return reply.code(STATUS.badRequest).send({
@@ -66,7 +79,9 @@ export function registerSessionRoute(app: FastifyInstance): void {
 
       reply.setCookie("__session", cookieValue, {
         httpOnly: true,
-        secure: !authEmulatorHost,
+        // Shared with local-login.ts so the set and the read agree (cookieSecure derives Secure from
+        // the deployment scheme, falling back to the emulator-aware default for the dev path).
+        secure: cookieSecure(),
         sameSite: "lax",
         maxAge: SESSION_DURATION_MS / 1000,
         path: "/",

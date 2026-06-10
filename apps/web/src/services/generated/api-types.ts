@@ -9,6 +9,8 @@ export type Workspace = { "id": string; "name": string; "createdAt": string; };
 
 export type AuthOk = { "ok": true; };
 
+export type RuntimeConfig = { "authMode": "firebase" | "local" | "oidc"; "publicBaseUrl": string; "inferenceMode": "local" | "hosted"; };
+
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 
 export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; };
