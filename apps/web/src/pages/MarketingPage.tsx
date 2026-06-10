@@ -10,6 +10,7 @@ import MarketingQueryPreview from "./MarketingQueryPreview";
 gsap.registerPlugin(useGSAP);
 
 const GITHUB_URL = "https://github.com/joi-fairshare/connectai";
+const CALENDLY_URL = "https://calendly.com/joi-stafr/new-meeting";
 
 function GithubMark() {
   return (
@@ -97,6 +98,9 @@ export default function MarketingPage() {
         </a>
         <div className="query-marketing-links" aria-label="Page sections">
           <Link to="/blog">Blog</Link>
+          <a href={CALENDLY_URL} target="_blank" rel="noreferrer">
+            Schedule a demo
+          </a>
         </div>
         <a className="query-github-button" href={GITHUB_URL} target="_blank" rel="noreferrer">
           <GithubMark />
@@ -137,9 +141,19 @@ export default function MarketingPage() {
             <h2>Ask from real business context.</h2>
             <p>Connect sources, ask questions, and approve the next action from one focused surface.</p>
           </div>
-          <Link className="query-primary-button" to="/signup">
-            Get started
-          </Link>
+          <div className="query-marketing-footer-actions">
+            <a
+              className="query-secondary-button"
+              href={CALENDLY_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Schedule a demo
+            </a>
+            <Link className="query-primary-button" to="/signup">
+              Get started
+            </Link>
+          </div>
         </div>
       </footer>
     </main>
