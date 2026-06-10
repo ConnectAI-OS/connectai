@@ -29,6 +29,11 @@ docs/superpowers/
 # git worktrees (epic-branch workflow)
 .worktrees/
 
+# local agent / tooling artifacts (Claude Code, Playwright MCP)
+.claude/worktrees/
+.claude/*.lock
+.playwright-mcp/
+
 # Firebase Auth emulator debug log (churns wherever the emulator is launched).
 firebase-debug.log
 

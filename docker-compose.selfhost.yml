@@ -1,0 +1,159 @@
+# ConnectAI self-host stack. Production-faithful: the app talks to a bundled
+# Infisical vault exactly as the managed cloud does (cred_<id> plaintext lives
+# only in Infisical, never in the brain DB).
+#
+# Services:
+#   db              pgvector Postgres  -> the company-brain database
+#   infisical-db    Postgres           -> Infisical's own store (kept separate)
+#   infisical-redis Redis              -> Infisical's cache/queue
+#   infisical       secrets vault      -> credential + session plaintext
+#   api             Fastify API        -> the brain API (booted via tsx)
+#   loop-svc        pg-boss worker     -> continuous ingest / sync / insight loop
+#   web             static SPA         -> the owner-facing app
+#   ollama          local inference    -> offline text + embeddings (no API key)
+#
+# First-run order (see README "Self-host"):
+#   1. cp deploy/selfhost/.env.example deploy/selfhost/.env  (fill it in)
+#   2. docker compose -f docker-compose.selfhost.yml up -d infisical
+#   3. ./scripts/selfhost/provision-infisical.sh   (writes INFISICAL_* to the .env)
+#   4. docker compose -f docker-compose.selfhost.yml up -d
+#
+# Note: pg-boss is the durable queue and runs INSIDE the app Postgres (its own
+# `pgboss` schema), so the app needs no separate Redis. The Redis below belongs
+# to Infisical only.
+
+name: connectai
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-connectai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-connectai}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-connectai} -d ${POSTGRES_DB:-connectai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: infisical
+      POSTGRES_PASSWORD: infisical
+      POSTGRES_DB: infisical
+    volumes:
+      - infisical-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infisical -d infisical"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - infisical-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical:
+    image: infisical/infisical:latest
+    restart: unless-stopped
+    depends_on:
+      infisical-db:
+        condition: service_healthy
+      infisical-redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      ENCRYPTION_KEY: ${INFISICAL_ENCRYPTION_KEY}
+      AUTH_SECRET: ${INFISICAL_AUTH_SECRET}
+      DB_CONNECTION_URI: postgres://infisical:infisical@infisical-db:5432/infisical
+      REDIS_URL: redis://infisical-redis:6379
+      SITE_URL: ${INFISICAL_SITE_URL:-http://localhost:8082}
+    ports:
+      - "8082:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/api/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      infisical:
+        condition: service_healthy
+    env_file:
+      - deploy/selfhost/.env
+    environment:
+      # Override the .env DATABASE_URL host with the in-network service name.
+      DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
+      INFISICAL_SITE_URL: http://infisical:8080
+    ports:
+      - "4000:4000"
+
+  loop-svc:
+    build:
+      context: .
+      dockerfile: Dockerfile.loop-svc
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      infisical:
+        condition: service_healthy
+    env_file:
+      - deploy/selfhost/.env
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
+      INFISICAL_SITE_URL: http://infisical:8080
+    ports:
+      - "4100:4100"
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4000}
+        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID}
+        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY}
+    restart: unless-stopped
+    environment:
+      PORT: 5173
+    ports:
+      - "5173:5173"
+
+  # Local, offline inference (text + 1024-dim embeddings). Remove this service
+  # and set AI_GATEWAY_API_KEY in the .env to use a hosted model instead.
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+    ports:
+      - "11434:11434"
+
+volumes:
+  db-data:
+  infisical-db-data:
+  infisical-redis-data:
+  ollama-data:
