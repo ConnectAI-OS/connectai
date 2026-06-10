@@ -1,0 +1,53 @@
+# Execution Plan: Self-Host Operator Console (epic orchestrator)
+
+> Entry point for building the standalone self-host operator console. Read [`README.md`](./README.md)
+> for the spec index and decisions of record first.
+
+## Operating model
+
+- **Epic branch:** `plan/oss-selfhost-console` (this worktree, `.worktrees/oss-selfhost-console`).
+- **Each stage below is a standalone PR into the epic branch**, driven by `/specToProvenPR`:
+  spec/plan -> implement -> app-proven in the running app -> `/review` to zero -> human merge gate.
+- **PRs target the epic branch, not `main`.** The epic merges to `main` as one human-gated review at the end.
+- **Stages stack:** a later stage branches from the epic branch after its prerequisite stages have merged into it.
+- **Proof app:** backend stages prove in the running `apps/api` (+ tests); frontend stages prove in the
+  running `apps/selfhost-console` once it exists (Stage 6). No stage is "done" on green tests alone.
+- **Security gate:** stages marked (SEC) must pass `/cso` before the PR opens (auth, bootstrap, inference, vault).
+- **Design feeds code:** the design stages (D1, D2) produce the mockups/state-matrix that Stages 7-8 build to.
+
+## Stage map
+
+Ordered by dependency. Each row = one `/specToProvenPR` run = one PR into `plan/oss-selfhost-console`.
+
+| Stage | Scope (TASK ids) | Proves in | Depends on | Notes |
+|-------|------------------|-----------|------------|-------|
+| **S0** | README "How recall works" section (TASK-14) | n/a (docs) | none | Independent docs PR. Not app-proven; a plain reviewed doc PR. Good warm-up or can target `main` directly. |
+| **D1** | Refine chosen Swiss-grid direction + accessibility subsection + per-moment state matrix (TASK-7, TASK-22) | design mockups | none | Design deliverable, not code. Feeds S7/S8. |
+| **S1** (SEC) | Pluggable auth: IdentityProvider seam, first-party local provider (argon2id, `LocalCredential`, vault-signed session), OIDC-by-config; runtime-config endpoint (TASK-1, TASK-18) | apps/api | none | The #1 blocker. First-admin creation seam stubbed here, gated by S2's token. |
+| **S2** (SEC) | Hardened bootstrap/setup surface (one-time token, tamper-evident latch) + single migration runner (TASK-3, TASK-16, TASK-17) | apps/api | S1 | Resolves the migration-ownership race; closes the bootstrap Criticals. |
+| **S3** (SEC) | Inference fail-closed guard at the gateway chokepoint (text + embeddings) + BYO hosted provider (TASK-5, TASK-23) | apps/api | none | AC-5 proven by outbound-traffic check on a query AND an embedding. |
+| **S4** | Component-level health aggregator endpoint (TASK-4) | apps/api | none | Decompose `/health` into db / migration / vault / inference / per-connector. |
+| **S5** | Extract shared `packages/ui` (primitives + data-fetching components) from `apps/web` (TASK-2) | apps/web | none | Refactor; prove cloud SPA unchanged + green tests. Large. |
+| **S6** | Scaffold standalone `apps/selfhost-console` (shell, routing, auth wiring, OpenAPI client, consumes packages/ui) (TASK-6) | apps/selfhost-console | S1, S5 | First stage that creates the console app. |
+| **S7** | Setup wizard UI (auth + inference steps) + Ollama model-pull step/state (TASK-8, TASK-20) | apps/selfhost-console | S2, S6, D1 | Zero-hand-edited-config path (AC-1, AC-2). |
+| **S8** | Operator surfaces: connect-everything OAuth flow (TASK-9), health dashboard (TASK-10), Ask query bar on own inference (TASK-11) | apps/selfhost-console | S3, S4, S6, D1 | May split S8a (connect) / S8b (health+query) for PR size. |
+| **S9** | Day-2 config editing (TASK-21) | apps/selfhost-console | S7 (and runtime-config from S1) | Config is not write-once. |
+| **S10** | One-command boot + console in compose + prebuilt images (TASK-13, TASK-19) + `SELF_HOSTING.md` (TASK-15) | cold `docker compose up` | S7, S8 | The DX win that beats macro; lite vault stays deferred (Infisical default). |
+
+## Critical path
+
+S1 -> S2 -> S6 -> S7 -> S8 -> S10. S3, S4, S5 run in parallel off the epic branch. S0/D1 anytime.
+
+## Recommended first stage
+
+**S1 (auth)** is the true foundation: it unblocks the console (S6) and removes the Firebase wall, and its
+seam is small and well-understood from the code read. **S3 (inference guard)** is a strong parallel first
+pick because it closes a Critical security finding with a contained blast radius. **S0 (README)** is the
+lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
+
+## Per-stage `/specToProvenPR` checklist
+
+1. Write/confirm the stage plan (scope = the TASK ids above, acceptance = the traced REQ/AC in `product.md`).
+2. Base a stage worktree on `plan/oss-selfhost-console`.
+3. Implement -> prove in the named app -> `/review` to zero -> (SEC: `/cso`) -> open PR into `plan/oss-selfhost-console`.
+4. Human merge gate. Then the next dependent stage rebases on the updated epic branch.
