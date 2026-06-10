@@ -97,6 +97,7 @@ const ZOOM_SCOPES = [
 
 const MICROSOFT_365_SCOPES = [
   "offline_access",
+  "User.Read",
   "Mail.Read",
   "Calendars.Read",
   "Files.Read.All",
