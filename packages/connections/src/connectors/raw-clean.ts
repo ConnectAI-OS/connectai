@@ -203,6 +203,23 @@ function stripTagsLinear(s: string): string {
   return out;
 }
 
+// Strip ASCII control characters. The load-bearing case is a literal NUL (0x00): a Postgres `text`
+// column rejects it ("invalid byte sequence for encoding UTF8: 0x00", error 22021), so an embedded NUL
+// in a raw provider body crashes the durable Chunk write and drops the record. We preserve tab (0x09),
+// newline (0x0A), and carriage return (0x0D) (collapseWhitespace normalizes those) and drop the rest of
+// the C0 range plus DEL (0x7F), which are noise that also poisons embeddings and FTS. Runs AFTER the
+// quoted-printable decode in cleanRawText so a `=00` escape that decodes to a NUL byte is also removed.
+// Idempotent. The class is built from char codes so no raw control byte is embedded in this source.
+const ctrl = (lo: number, hi: number): string =>
+  `${String.fromCharCode(lo)}-${String.fromCharCode(hi)}`;
+const CONTROL_CHARS = new RegExp(
+  `[${ctrl(0, 8)}${String.fromCharCode(11)}${String.fromCharCode(12)}${ctrl(14, 31)}${String.fromCharCode(127)}]`,
+  "g",
+);
+function stripControlChars(input: string): string {
+  return input.replace(CONTROL_CHARS, "");
+}
+
 /**
  * Collapse and normalize whitespace: non-breaking spaces to normal spaces, runs of spaces/tabs to one
  * space, 3-or-more newlines to two, trim each line, trim the ends.
@@ -244,5 +261,8 @@ export function cleanRawText(raw: string): string {
   // a second clean leaves alone (it carries no known tag name, so looksLikeHtml is false and stripHtml
   // never runs on it). Entities in genuinely plain text (a stray `&amp;`) are still decoded.
   text = decodeHtmlEntities(text);
+  // After QP decode + HTML strip + entity decode, drop control chars (incl. a NUL from a `=00` escape)
+  // so the durable substrate is text a Postgres `text` column can store and embeddings/FTS stay clean.
+  text = stripControlChars(text);
   return collapseWhitespace(text);
 }

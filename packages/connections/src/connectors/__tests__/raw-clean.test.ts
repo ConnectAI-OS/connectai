@@ -178,3 +178,35 @@ describe("cleanRawText (edge cases)", () => {
     expect(out.startsWith("hi")).toBe(true);
   });
 });
+
+describe("cleanRawText (control characters)", () => {
+  const NUL = String.fromCharCode(0); // 0x00, the byte Postgres text columns reject (error 22021)
+  const BEL = String.fromCharCode(7); // 0x07, a representative other C0 control char
+  const DEL = String.fromCharCode(127); // 0x7F
+
+  it("strips a NUL byte so a Postgres text column never rejects the chunk (error 22021)", () => {
+    const out = cleanRawText(`hello${NUL}world`);
+    expect(out).toBe("helloworld");
+    expect(out).not.toContain(NUL);
+  });
+
+  it("strips a quoted-printable =00 escape that decodes to a NUL byte", () => {
+    // =00 is detected as QP, decoded to a literal 0x00 byte, then stripped. This proves control-char
+    // removal runs AFTER quoted-printable decode (the live-mailbox vector).
+    const out = cleanRawText("a=00b");
+    expect(out).toBe("ab");
+    expect(out).not.toContain(NUL);
+  });
+
+  it("strips other C0 control chars and DEL while preserving tab and newline", () => {
+    expect(cleanRawText(`ab${BEL}cd${DEL}`)).toBe("abcd");
+    // Tab collapses to a space (existing whitespace rule); newline is preserved.
+    expect(cleanRawText("line1\nline2\tcol")).toBe("line1\nline2 col");
+  });
+
+  it("is idempotent on text containing a control char", () => {
+    const once = cleanRawText(`x${NUL}yz`);
+    expect(cleanRawText(once)).toBe(once);
+    expect(once).toBe("xyz");
+  });
+});

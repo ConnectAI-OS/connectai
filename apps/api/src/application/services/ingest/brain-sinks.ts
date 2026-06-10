@@ -50,6 +50,17 @@ export interface BrainSinksDeps {
   connectionId: string;
 }
 
+// Categorical write-boundary guard for Chunk text. A Postgres `text` column cannot store a NUL byte
+// (0x00) even though it is valid UTF-8 ("invalid byte sequence for encoding UTF8: 0x00", error 22021),
+// and an embedded NUL crashes chunk.create and drops the record at the derive stage. cleanRawText
+// strips control chars from the raw substrate at the connector boundary, but derivedText (LLM output)
+// and the ingest-side windowRawString fallback do not pass through it, so persistChunk strips NUL from
+// every text field here as the last line of defense. Cheap and idempotent (no allocation when clean).
+export function stripNul(s: string): string {
+  const NUL = String.fromCharCode(0);
+  return s.includes(NUL) ? s.split(NUL).join("") : s;
+}
+
 const EPISODE_KIND_BY_READ_KIND: Record<ReadQuery["kind"], EpisodeKind> = {
   "email.thread": EpisodeKind.EMAIL_THREAD,
   "calendar.event": EpisodeKind.CALENDAR_EVENT,
@@ -243,7 +254,9 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           // episode in document order (search small, answer big) instead of losing the answer span to
           // per-episode dedupe. Stamped from the shared windower on the raw path.
           seq: chunk.seq,
-          derivedText: chunk.derivedText,
+          // stripNul: a Postgres `text` column rejects a NUL byte (0x00), which crashes this create and
+          // drops the record. Guard every text field at the durable write (see stripNul above).
+          derivedText: stripNul(chunk.derivedText),
           // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content).
           // The durable raw retrieval substrate. Null on the legacy derived-only path; set when the
           // connector emitted rawChunks and the raw embedder is wired. This is the FIRST durable raw
@@ -256,7 +269,7 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
           // BEFORE the Chunk rows: the Embedding.chunkId FK is ON DELETE RESTRICT, so deleting a Chunk
           // with a surviving Embedding fails. Reuse the embeddings-then-chunks ordering already in
           // clearEpisodeChunks (above).
-          ...(chunk.rawText !== undefined ? { rawText: chunk.rawText } : {}),
+          ...(chunk.rawText !== undefined ? { rawText: stripNul(chunk.rawText) } : {}),
           breadcrumb: chunk.breadcrumb,
           tokenCount: chunk.tokenCount,
         },
