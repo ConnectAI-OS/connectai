@@ -439,6 +439,12 @@ export const QueryDataSchema = registry.register(
     // router's RoutedDecline["reason"] union (includes 'capability-gap', emitted when a question
     // targets a kind/attribute no connected source can answer).
     reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap']).optional(),
+    // S4: present only on a CLARIFY (the loop asked one bounded question instead of guessing). `answer`
+    // carries the question; `options` are display-only chips. The PRODUCER emits exactly one variant
+    // (answer / decline / clarify), so `clarifying` and `reason` are never both present; the schema keeps
+    // both optional rather than refining, since the router is the single source of that disjointness.
+    clarifying: z.boolean().optional(),
+    options: z.array(z.object({ label: z.string(), ref: z.string() })).optional(),
   }),
 );
 
@@ -1601,9 +1607,11 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
-// Billing (single platform plan: $200/mo, 14-day trial). POST /billing/checkout
-// and POST /billing/portal return a Stripe-hosted URL the SPA redirects to; GET
-// /billing/status drives the Billing page and the RequireSubscription guard.
+// Billing (single platform plan: $200/mo, 14-day trial). Dormant: the signup
+// paywall has been removed (no /billing route, no RequireSubscription guard), so
+// these endpoints are unwired from the web flow but kept for re-enablement. POST
+// /billing/checkout and POST /billing/portal return a Stripe-hosted URL; GET
+// /billing/status returns subscription status + entitlement.
 // All authRequired:true and session-scoped (SR-1: workspaceId from the session,
 // never the body). The Stripe webhook (POST /billing/webhook) is registered
 // directly on Fastify (raw body + signature verify) and is intentionally NOT in

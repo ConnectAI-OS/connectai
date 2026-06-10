@@ -5,6 +5,7 @@ import { Link } from "react-router-dom";
 import connectaiMark from "@/assets/connectai-mark.svg";
 import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon } from "@/components/icons";
+import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
 import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
@@ -121,8 +122,24 @@ function stampFromDate(value: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function AnswerPanel({ answer }: { answer: QueryAnswer }) {
+function AnswerPanel({
+  answer,
+  onClarifyOption,
+}: {
+  answer: QueryAnswer;
+  onClarifyOption?: (option: ClarifyOption) => void;
+}) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
+
+  // S4: a clarify is the loop asking one bounded question. Render the question + option chips, not a
+  // grounded-answer paragraph; clicking a chip resumes by submitting its label.
+  if (!declined && answer.clarifying) {
+    return (
+      <section className="query-answer-card" data-testid="answer-clarify-card">
+        <ClarifyChips answer={answer} onOption={onClarifyOption} />
+      </section>
+    );
+  }
 
   return (
     <section className="query-answer-text" data-testid={declined ? "answer-declined" : "answer-grounded"}>
@@ -232,6 +249,19 @@ export default function QueryWorkbench({
   );
   const hasThread = renderTurns.length > 0;
   const hasThreadLayout = hasThread || restoringActiveChat;
+
+  // S4 a11y: when a FRESH clarify turn arrives (its id is new), move focus to its first option chip, so
+  // a screen reader announces the bounded question and the owner can answer by keyboard. Keyed on the
+  // clarify turn id, so it fires once per clarify, not on every render.
+  const lastTurn = renderTurns[renderTurns.length - 1];
+  const lastClarifyTurnId =
+    lastTurn && "answer" in lastTurn && lastTurn.answer.clarifying ? lastTurn.id : null;
+  useEffect(() => {
+    if (!lastClarifyTurnId) return;
+    const chips = threadRef.current?.querySelectorAll<HTMLElement>('[data-testid="clarify-option-0"]');
+    const chip = chips?.[chips.length - 1];
+    if (chip && document.activeElement !== chip) chip.focus();
+  }, [lastClarifyTurnId]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -401,13 +431,21 @@ export default function QueryWorkbench({
     if (railOpen) {
       railCloseRef.current?.focus();
     } else if (railWasOpenRef.current) {
-      // Restore focus to the toggle, or fall back to the composer input when the
-      // toggle has unmounted (the last chat was deleted, so the rail is gone).
-      const fallback = railToggleRef.current ?? composerRef.current?.querySelector("input");
-      (fallback as HTMLElement | null | undefined)?.focus();
+      // On rail close, land focus deterministically (never orphan to document.body when railClose
+      // unmounts). S4: if the revealed chat ends on a clarify, hand focus to its first chip (the owner
+      // should answer it); otherwise restore the toggle, falling back to the composer input when the
+      // toggle has unmounted (the last chat was deleted, so the rail is gone). Self-contained so it does
+      // not depend on the separate clarify-focus effect having fired this commit.
+      if (lastClarifyTurnId) {
+        const chips = threadRef.current?.querySelectorAll<HTMLElement>('[data-testid="clarify-option-0"]');
+        chips?.[chips.length - 1]?.focus();
+      } else {
+        const fallback = railToggleRef.current ?? composerRef.current?.querySelector("input");
+        (fallback as HTMLElement | null | undefined)?.focus();
+      }
     }
     railWasOpenRef.current = railOpen;
-  }, [railOpen]);
+  }, [railOpen, lastClarifyTurnId]);
 
   useEffect(() => {
     const handleNewChat = () => startNewChat();
@@ -660,7 +698,13 @@ export default function QueryWorkbench({
                   </div>
                   {"answer" in turn ? (
                     <AssistantTurn>
-                      <AnswerPanel answer={turn.answer} />
+                      {/* S4: only the LAST turn's clarify is interactive (the one the resume is waiting on);
+                         a past, already-answered clarify in scrollback renders display-only (no onOption),
+                         so clicking its chip cannot submit a spurious turn. */}
+                      <AnswerPanel
+                        answer={turn.answer}
+                        onClarifyOption={index === renderTurns.length - 1 ? (opt) => void ask(opt.label) : undefined}
+                      />
                     </AssistantTurn>
                   ) : turn.pending ? (
                     <AssistantTurn>

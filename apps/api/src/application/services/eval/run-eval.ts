@@ -23,7 +23,7 @@ import type {
   LLMDispatchOutput,
 } from "@connectai/inference";
 import type { AppContext } from "../../context.js";
-import { routeAndAnswer, type RouterDeps } from "../query/router.js";
+import { routeAndAnswer, isClarify, type RouterDeps } from "../query/router.js";
 import type { GoldenRow } from "./types.js";
 
 // The per-row evaluation record the gates read.
@@ -47,6 +47,12 @@ export interface EvalRowResult {
   readonly routedArgs: Record<string, unknown>;
   /** Whether the router declined. */
   readonly declined: boolean;
+  /**
+   * S5: whether this was a CLARIFY (declined:false + the loop asked one bounded question). A clarify
+   * is legitimately UNCITED (it grounds nothing, it asks), so the faithfulnessGate must NOT flag it as
+   * an unbacked answer. Only the loop emits clarify; oneshot rows are never clarifying.
+   */
+  readonly clarifying?: boolean;
   /** The decline reason class, when declined. */
   readonly declineReason?: string;
   /** The fixture ids cited inline in the answer (the faithfulness claims-cited evidence). */
@@ -174,8 +180,11 @@ export async function runEval(args: {
         if (executed === null) executed = { tool: d.tool, args: d.args };
       },
     };
+    // PIN ONESHOT: the hermetic gate asserts the SEEDED single-step routing determinism, so it must use
+    // the classify-then-execute pipeline regardless of the S5 loop-default flip. (The live LOOP routing
+    // is measured separately by the golden-trajectory eval over a real model.)
     const result = await args.runWithWorkspace(workspaceId, () =>
-      routeAndAnswer(ctx, row.phrasing, { deps }),
+      routeAndAnswer(ctx, row.phrasing, { deps, loopMode: "oneshot" }),
     );
 
     // The routed tool/args come from the captured EXECUTED dispatch (the real
@@ -201,7 +210,8 @@ export async function runEval(args: {
       continue;
     }
     const r = result.data;
-    const citedIds = r.declined ? [] : citedIdsFromAnswer(r.answer);
+    const clarifying = isClarify(r);
+    const citedIds = r.declined || clarifying ? [] : citedIdsFromAnswer(r.answer);
     const citationProviders = r.citations
       .map((c) => providerOfBreadcrumb(c.breadcrumb))
       .filter((p): p is string => p !== null);
@@ -212,6 +222,7 @@ export async function runEval(args: {
       routedTool,
       routedArgs,
       declined: r.declined,
+      ...(clarifying ? { clarifying: true } : {}),
       ...(r.declined ? { declineReason: r.reason } : {}),
       citedIds,
       citationProviders,

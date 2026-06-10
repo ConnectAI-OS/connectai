@@ -6,7 +6,7 @@
 //   - the model's capability_gap meta-intent -> capability-gap answer;
 //   - list_connections -> a direct answer listing connected sources (or the setup link when none).
 // No em dashes (CLAUDE.md).
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
   brain: [] as Array<{ status: string; connectorType: { key: string } }>,
@@ -71,9 +71,17 @@ const CALENDAR_COUNT_PLAN = {
 };
 
 beforeEach(() => {
+  // These tests assert the ONESHOT single-plan routing strategy (validatePlan -> dispatch).
+  // The S5 flip made the loop the code default, so pin oneshot here to keep asserting the
+  // oneshot semantics directly (the loop's own capability-gap behavior is covered in loop-s*).
+  process.env["QUERY_LOOP_MODE"] = "oneshot";
   conn.brain = [];
   conn.provider = [];
   dispatchQueryTool.mockReset();
+});
+
+afterEach(() => {
+  delete process.env["QUERY_LOOP_MODE"];
 });
 
 describe("S2 capability gap", () => {

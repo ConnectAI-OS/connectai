@@ -139,6 +139,9 @@ export function faithfulnessGate(report: EvalReport): GateResult {
       }
       continue;
     }
+    // S5: a CLARIFY is declined:false but legitimately UNCITED (it asks one bounded question, it does
+    // not ground), so it is not an unbacked answer. Only the loop emits clarify; oneshot rows never are.
+    if (r.clarifying) continue;
     // positive + cross_workspace: a non-declined answer must cite backing evidence.
     if (!r.declined && r.citedIds.length === 0) {
       failures.push({

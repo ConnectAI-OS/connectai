@@ -10,7 +10,7 @@
 // email is a 409 (Firebase can collide email across providers). Create is atomic in a transaction.
 //
 // This route does NOT set the __session cookie (that stays POST /auth/session) and does NOT
-// create a Subscription (the 14-day trial starts at /billing, by design). authRequired:false:
+// create a Subscription. authRequired:false:
 // the identity is established in Firebase, but no User row exists yet, so the onRequest auth hook
 // would 401 it. Privacy: the only durable values are Workspace.name and User.email plus the
 // opaque authSubjectId, which is owner account-identity, outside the forbidden-fields scope.
