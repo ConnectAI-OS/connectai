@@ -9,6 +9,8 @@ import MarketingQueryPreview from "./MarketingQueryPreview";
 
 gsap.registerPlugin(useGSAP);
 
+const GITHUB_URL = "https://github.com/joi-fairshare/connectai";
+
 const connectionTools = [
   "Gmail",
   "Calendar",
@@ -88,6 +90,9 @@ export default function MarketingPage() {
         <div className="query-marketing-links" aria-label="Page sections">
           <Link to="/blog">Blog</Link>
           <a href="#access">Access</a>
+          <a href={GITHUB_URL} target="_blank" rel="noreferrer">
+            GitHub
+          </a>
         </div>
         <Link className="query-nav-button" to="/signup">
           Start free trial
