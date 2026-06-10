@@ -347,8 +347,9 @@ describe("createMicrosoft365Transport.listDocuments", () => {
   it("builds rawText from name + path + downloaded text, and NEVER leaks the SAS downloadUrl", async () => {
     const recorder: Array<{ url: string; auth: string | null }> = [];
     const { transport } = makeTransport((p) => {
-      if (p.pathname.endsWith("/me/drive/recent")) {
+      if (p.pathname.endsWith("/me/drive/root/delta")) {
         return jsonResponse({
+          "@odata.deltaLink": `${GRAPH}/me/drive/root/delta?token=drive-delta-1`,
           value: [
             {
               id: "drive-1",
@@ -400,11 +401,12 @@ describe("createMicrosoft365Transport.listDocuments", () => {
     const sasReq = recorder.find((r) => r.url.includes("download.aspx"));
     expect(sasReq).toBeDefined();
     expect(sasReq!.auth).toBeNull();
+    expect(res.data.nextCursor).toBe(`${GRAPH}/me/drive/root/delta?token=drive-delta-1`);
   });
 
   it("filters documents by window bounds", async () => {
     const { transport } = makeTransport((p) => {
-      if (p.pathname.endsWith("/me/drive/recent")) {
+      if (p.pathname.endsWith("/me/drive/root/delta")) {
         return jsonResponse({
           value: [
             {
@@ -439,6 +441,42 @@ describe("createMicrosoft365Transport.listDocuments", () => {
     if (!res.ok) return;
     expect(res.data.items.map((i) => i.externalId)).toEqual(["new"]);
   });
+
+  it("uses a prior drive delta link for incremental document reads", async () => {
+    const deltaLink = `${GRAPH}/me/drive/root/delta?token=prior`;
+    const { transport } = makeTransport((p) => {
+      expect(p.toString()).not.toContain("/me/drive/recent");
+      if (p.toString() === deltaLink) {
+        return jsonResponse({
+          "@odata.deltaLink": `${GRAPH}/me/drive/root/delta?token=next`,
+          value: [
+            {
+              id: "changed",
+              name: "changed.txt",
+              webUrl: "https://contoso.sharepoint.com/changed",
+              lastModifiedDateTime: "2026-06-08T00:00:00Z",
+              file: { mimeType: "text/plain" },
+              parentReference: { path: "/drive/root:" },
+              "@microsoft.graph.downloadUrl": "https://contoso-my.sharepoint.com/changed?sig=c",
+            },
+            {
+              id: "deleted",
+              deleted: {},
+            },
+          ],
+        });
+      }
+      if (p.hostname === "contoso-my.sharepoint.com") return textResponse("changed body");
+      return undefined;
+    });
+
+    const res = await transport.listDocuments({ window: { sinceCursor: deltaLink } });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.items.map((i) => i.externalId)).toEqual(["changed"]);
+    expect(res.data.nextCursor).toBe(`${GRAPH}/me/drive/root/delta?token=next`);
+  });
 });
 
 describe("createMicrosoft365Transport.listTeamsThreads", () => {
@@ -447,7 +485,8 @@ describe("createMicrosoft365Transport.listTeamsThreads", () => {
       if (p.pathname.endsWith("/me/chats")) {
         return jsonResponse({ value: [{ id: "chat-1" }] });
       }
-      if (p.pathname.includes("/me/chats/chat-1/messages")) {
+      if (p.pathname.includes("/chats/chat-1/messages")) {
+        expect(p.pathname).not.toContain("/me/chats/chat-1/messages");
         return jsonResponse({
           value: [
             {
@@ -496,6 +535,7 @@ describe("createMicrosoft365Transport.listTeamsThreads", () => {
         return jsonResponse({ value: [{ id: "chat-2" }] });
       }
       if (p.pathname.includes("/messages")) {
+        expect(p.pathname).not.toContain("/me/chats/");
         const chat = p.pathname.includes("chat-1") ? "chat-1" : "chat-2";
         return jsonResponse({
           value: [

@@ -382,9 +382,13 @@ export function createMicrosoft365Transport(args: {
       window?: ReadWindow;
     }): Promise<AppResult<{ items: Microsoft365Record[]; nextCursor?: string }>> {
       const { lowerBound, upperBound, cap } = resolveBounds(window);
-      // /me/drive/recent surfaces recently used drive items; it does not page by date, so we filter by
-      // lastModifiedDateTime client-side and page via @odata.nextLink when present.
-      let next: string | undefined = `/me/drive/recent?$top=${PAGE_SIZE}`;
+      // /me/drive/root/delta enumerates the user's drive hierarchy on the first call and returns a
+      // deltaLink for later incremental reads. /me/drive/recent only returns recently used items and
+      // misses older accessible files, so it is not sufficient for "read this user's documents."
+      let next: string | undefined =
+        window?.sinceCursor && window.sinceCursor.startsWith("http")
+          ? window.sinceCursor
+          : `/me/drive/root/delta?$top=${PAGE_SIZE}`;
 
       const items: Microsoft365Record[] = [];
       let watermark = lowerBound?.toISOString();
@@ -399,6 +403,8 @@ export function createMicrosoft365Transport(args: {
           const item = asRecord(raw);
           const externalId = asString(item.id);
           if (!externalId) continue;
+          // Delta emits tombstones; they are useful for a sync engine but not ingestible documents.
+          if ("deleted" in item) continue;
           // Skip folders (no `file` facet).
           if (!("file" in item)) continue;
 
@@ -438,6 +444,8 @@ export function createMicrosoft365Transport(args: {
 
         if (cap && items.length >= cap) break;
         next = asString(body["@odata.nextLink"]) || undefined;
+        const deltaLink = asString(body["@odata.deltaLink"]);
+        if (!next && deltaLink) watermark = deltaLink;
       }
 
       return ok({
@@ -478,7 +486,7 @@ export function createMicrosoft365Transport(args: {
 
       for (const chatId of chatIds) {
         const msgsRes = await getJson(
-          `/me/chats/${encodeURIComponent(chatId)}/messages?$top=${PAGE_SIZE}`,
+          `/chats/${encodeURIComponent(chatId)}/messages?$top=${PAGE_SIZE}`,
         );
         if (!msgsRes.ok) return msgsRes;
         const msgBody = asRecord(msgsRes.data);
