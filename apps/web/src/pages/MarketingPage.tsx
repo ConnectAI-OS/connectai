@@ -104,7 +104,7 @@ export default function MarketingPage() {
           GitHub
         </a>
         <Link className="query-nav-button" to="/signup">
-          Start free trial
+          Get started
         </Link>
       </nav>
 
@@ -139,7 +139,7 @@ export default function MarketingPage() {
             <p>Connect sources, ask questions, and approve the next action from one focused surface.</p>
           </div>
           <Link className="query-primary-button" to="/signup">
-            Start free trial
+            Get started
           </Link>
         </div>
       </footer>
