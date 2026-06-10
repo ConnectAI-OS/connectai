@@ -3421,6 +3421,47 @@ button:disabled {
   transform: scale(0.98);
 }
 
+/* GitHub button for the marketing nav. Follows the marketing design language:
+   a light secondary pill (warm editorial palette, body font, normal case) with
+   the octocat mark and a green accent on hover, consistent with the other
+   secondary actions on the page. */
+.query-github-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid rgba(23, 32, 27, 0.16);
+  border-radius: var(--radius-full);
+  color: #17201b;
+  background: rgba(255, 255, 255, 0.58);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out);
+}
+
+.query-github-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.query-github-button:hover {
+  transform: translateY(-1px);
+  color: #256d5a;
+  border-color: rgba(37, 109, 90, 0.4);
+  background: rgba(255, 255, 255, 0.82);
+}
+
+.query-github-button:active {
+  transform: scale(0.98);
+}
+
 .query-marketing-page > .query-hero {
   height: calc(100svh - 68px);
   min-height: 620px;
