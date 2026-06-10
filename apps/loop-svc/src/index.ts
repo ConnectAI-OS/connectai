@@ -12,7 +12,13 @@
 
 import { createServer, type Server } from "node:http";
 import { prisma } from "@connectai/database";
-import { createBoss, registerSchedules, type BossHandle } from "./pgboss.js";
+import {
+  createBoss,
+  registerSchedules,
+  QUEUE_SYNC_TICK,
+  JOB_RETRY_POLICY,
+  type BossHandle,
+} from "./pgboss.js";
 import { registerHandlers } from "./handlers.js";
 import { registerInsightHandlers } from "./insight-pass.js";
 import { releaseStaleLeases } from "./sync/claim.js";
@@ -55,6 +61,7 @@ async function main(): Promise<void> {
   registerHandlers(handle.boss, prisma);
   registerInsightHandlers(handle.boss, prisma);
   await registerSchedules(handle.boss);
+  await handle.boss.send(QUEUE_SYNC_TICK, {}, JOB_RETRY_POLICY);
   registerConnectionFreshnessTool(prisma);
 
   const health = startHealthServer();
