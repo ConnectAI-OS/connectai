@@ -63,15 +63,34 @@ function info(message: string): void {
   console.log(`[loop-svc] ${message}`);
 }
 
-// TRANSIENT effect-build failures: the provider account is not READY yet. This is the race right
-// after an OAuth connect, where the connect callback immediately enqueues a cold-start sync.connection
-// but the just-written account is not yet resolvable when the job runs. These MUST fail the job so
-// pg-boss retries with backoff (seconds), NOT no-op as a successful completion, which would defer
-// recovery to the next */15 sync.tick (up to 15 minutes). Any other build failure (an unwired
-// connector, a config error) is terminal: it will not self-heal on retry, so it stays a logged no-op.
+// TRANSIENT effect-build failures: the provider account / credential is not resolvable YET. This is
+// the race right after an OAuth connect, where the connect callback immediately enqueues a cold-start
+// sync.connection but the just-written account is not yet visible (read-replica lag) or not yet flipped
+// to READY when the job runs. These MUST fail the job so pg-boss retries with backoff (seconds), NOT
+// no-op as a successful completion, which would defer recovery to the next */15 sync.tick (up to 15
+// minutes). Any other build failure (an unwired connector via UNSUPPORTED_PROVIDER, a structural config
+// error) is terminal: it will not self-heal on retry, so it stays a logged no-op.
+//
+// buildLiveSyncEffects resolves the account TWICE, so the transient race surfaces under two code
+// families and BOTH must be covered (the first version of this fix listed only the first family and
+// left the race half-open):
+//   - First lookup (apps/loop-svc/src/sync/live.ts): SYNC_NO_READY_GMAIL_ACCOUNT /
+//     SYNC_NO_READY_PROVIDER_ACCOUNT, when no READY account matches the provider+status filter.
+//   - Second lookup (packages/connections .../server-connectors.ts resolveAccountSecret, run inside
+//     every connector factory): PROVIDER_ACCOUNT_NOT_FOUND (the by-id re-read misses a row a lagging
+//     replica has not seen yet) / PROVIDER_ACCOUNT_NOT_READY (status re-check) /
+//     PROVIDER_CREDENTIAL_UNREADABLE (a transient vault readSecret blip; statusHint 500). The latter
+//     also covers a genuinely malformed stored secret, which will burn the bounded retries then
+//     dead-letter, an acceptable cost versus stranding every real transient vault hiccup.
+// NOTE: this Set is decoupled from those inline err() codes (no shared union exists; AppError.code is
+// `string`), so the resolve-effects-retry unit test asserts the EXACT real codes to catch drift if a
+// producer renames one.
 const RETRYABLE_BUILD_ERROR_CODES = new Set<string>([
   "SYNC_NO_READY_GMAIL_ACCOUNT",
   "SYNC_NO_READY_PROVIDER_ACCOUNT",
+  "PROVIDER_ACCOUNT_NOT_READY",
+  "PROVIDER_ACCOUNT_NOT_FOUND",
+  "PROVIDER_CREDENTIAL_UNREADABLE",
 ]);
 
 // Assemble the full effects bundle (live read + sinks + repo) for a connection sync.
