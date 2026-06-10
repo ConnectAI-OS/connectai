@@ -6,16 +6,24 @@
 // extension) AND the `pgboss` schema (the job queue, recreated by loop-svc on its next boot), then
 // recreates an empty `public`. The subsequent db:migrate rebuilds the schema from scratch.
 //
+// MARKER HOME (critical): the consume-once bookkeeping table lives in a DEDICATED `cobrain_reset` schema,
+// NOT in `public`. v1 of this script put it in `public`, which left `public` non-empty after a wipe and
+// made `prisma migrate deploy` abort with P3005 ("schema not empty"), so the rebuild never ran. Keeping
+// the marker out of `public` means `public` is genuinely empty after a wipe and migrate deploy rebuilds
+// cleanly. The dedicated schema also survives the wipe, so idempotency does not depend on re-creating it.
+//
+// SELF-HEAL: on EVERY boot (even with no token) the script reconciles any legacy `public._DbResetMarker`
+// left by v1 (copies its tokens into `cobrain_reset` then drops it), so a DB stuck in the v1-broken
+// state heals on the next deploy whether or not the wipe token is still set.
+//
 // SAFETY (this is destructive and irreversible):
-//   1. NO-OP by default: does nothing unless COBRAIN_DB_HARD_RESET_TOKEN is set to a non-empty value.
-//      So leaving this step permanently in the boot CMD is safe; a normal deploy never wipes.
-//   2. IDEMPOTENT PER TOKEN: after a reset it records the token in public._DbResetMarker, and a token
-//      already present there is skipped. So a stale env var left set across many deploys wipes EXACTLY
-//      ONCE, never repeatedly. To intentionally wipe again, set the env var to a NEW token value.
-//   3. SINGLE-FLIGHT: the drop runs under a transaction-scoped advisory lock, so N concurrently
-//      booting api replicas cannot race the drop (the losers acquire the lock after, see the token
-//      consumed, and skip).
-//   4. LOUD: every branch logs, so an armed wipe is visible (and diagnosable) in the deploy logs.
+//   1. NO WIPE by default: never drops anything unless COBRAIN_DB_HARD_RESET_TOKEN is a non-empty value.
+//   2. IDEMPOTENT PER TOKEN: records the token in cobrain_reset._DbResetMarker and skips a token already
+//      present, so a stale env var left set across deploys wipes EXACTLY ONCE. Set a NEW value to wipe
+//      again.
+//   3. SINGLE-FLIGHT: all of it runs under a txn-scoped advisory lock, so concurrent api replicas cannot
+//      race the drop.
+//   4. LOUD: every branch logs.
 //
 // No em dashes (CLAUDE.md).
 
@@ -24,6 +32,8 @@ import { PrismaClient } from "../src/generated/prisma/index.js";
 // A fixed advisory-lock key so all replicas serialize on the same lock (any constant works).
 const RESET_LOCK_KEY = 776_2532;
 const ENV_TOKEN = "COBRAIN_DB_HARD_RESET_TOKEN";
+const RESET_SCHEMA = "cobrain_reset";
+const MARKER = `"${RESET_SCHEMA}"."_DbResetMarker"`;
 
 export type ResetReason = "no-token" | "already-consumed" | "armed";
 
@@ -35,49 +45,63 @@ export function decideReset(token: string, consumed: boolean): { reset: boolean;
   return { reset: true, reason: "armed" };
 }
 
-// Has this token already wiped the DB? to_regclass returns NULL (no error) when the marker table does
-// not exist yet (a fresh DB or a pre-marker schema), so the check never aborts the transaction.
-async function tokenConsumed(tx: PrismaClient, token: string): Promise<boolean> {
+// The marker lives in its own schema so it survives a wipe and never makes `public` look non-empty.
+async function ensureMarkerHome(tx: PrismaClient): Promise<void> {
+  await tx.$executeRawUnsafe(`CREATE SCHEMA IF NOT EXISTS "${RESET_SCHEMA}"`);
+  await tx.$executeRawUnsafe(
+    `CREATE TABLE IF NOT EXISTS ${MARKER} (token text PRIMARY KEY, "resetAt" timestamptz NOT NULL DEFAULT now())`,
+  );
+}
+
+// Self-heal: v1 stored the marker in `public`, which broke migrate deploy (P3005) after a wipe. Move any
+// such legacy marker's tokens into the dedicated schema and drop it from `public`, so `public` is clean
+// for migrate. to_regclass returns NULL (no error) when the legacy table is absent, so this is a no-op on
+// a healthy DB. Runs inside the same advisory-locked transaction as the decision.
+async function reconcileLegacyMarker(tx: PrismaClient): Promise<void> {
   const reg = await tx.$queryRawUnsafe<Array<{ t: string | null }>>(
     `SELECT to_regclass('public."_DbResetMarker"')::text AS t`,
   );
-  if (!reg[0]?.t) return false;
+  if (!reg[0]?.t) return;
+  await tx.$executeRawUnsafe(
+    `INSERT INTO ${MARKER} (token, "resetAt") SELECT token, "resetAt" FROM public."_DbResetMarker" ON CONFLICT (token) DO NOTHING`,
+  );
+  await tx.$executeRawUnsafe(`DROP TABLE public."_DbResetMarker"`);
+}
+
+async function tokenConsumed(tx: PrismaClient, token: string): Promise<boolean> {
   const rows = await tx.$queryRawUnsafe<Array<{ one: number }>>(
-    `SELECT 1 AS one FROM public."_DbResetMarker" WHERE token = $1 LIMIT 1`,
+    `SELECT 1 AS one FROM ${MARKER} WHERE token = $1 LIMIT 1`,
     token,
   );
   return rows.length > 0;
 }
 
-// Perform the guarded reset against the given client. Returns the decision actually taken. Exported so
+// Perform the guarded reset against the given client. Always reconciles the legacy marker first (so a
+// v1-broken DB heals even with no token), then decides. Returns the decision actually taken. Exported so
 // the integration test can drive it against a throwaway Postgres and assert the wipe + the idempotency.
 export async function hardReset(
   prisma: PrismaClient,
   token: string,
 ): Promise<{ reset: boolean; reason: ResetReason }> {
-  if (token.trim().length === 0) {
-    return { reset: false, reason: "no-token" };
-  }
-  // The whole check-then-drop runs in one interactive transaction holding a txn-scoped advisory lock,
-  // so it is single-flight across replicas and the lock auto-releases on commit. DDL is transactional
-  // in Postgres, so the drop + recreate + marker insert commit atomically (or roll back together).
   return prisma.$transaction(
     async (tx) => {
-      await tx.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${RESET_LOCK_KEY})`);
-      const decision = decideReset(token, await tokenConsumed(tx as PrismaClient, token));
+      const t = tx as PrismaClient;
+      await t.$executeRawUnsafe(`SELECT pg_advisory_xact_lock(${RESET_LOCK_KEY})`);
+      await ensureMarkerHome(t);
+      await reconcileLegacyMarker(t);
+
+      const decision = decideReset(token, await tokenConsumed(t, token));
       if (!decision.reset) return decision;
 
-      await tx.$executeRawUnsafe(`DROP SCHEMA IF EXISTS public CASCADE`);
-      await tx.$executeRawUnsafe(`DROP SCHEMA IF EXISTS pgboss CASCADE`);
-      await tx.$executeRawUnsafe(`CREATE SCHEMA public`);
+      await t.$executeRawUnsafe(`DROP SCHEMA IF EXISTS public CASCADE`);
+      await t.$executeRawUnsafe(`DROP SCHEMA IF EXISTS pgboss CASCADE`);
+      await t.$executeRawUnsafe(`CREATE SCHEMA public`);
       // Restore the conventional default grant on a freshly recreated public schema so the subsequent
       // migrate (and the least-privilege role grants in manual-rls.sql) apply cleanly.
-      await tx.$executeRawUnsafe(`GRANT ALL ON SCHEMA public TO public`);
-      // Record the token so this exact token cannot wipe again on a later boot.
-      await tx.$executeRawUnsafe(
-        `CREATE TABLE public."_DbResetMarker" (token text PRIMARY KEY, "resetAt" timestamptz NOT NULL DEFAULT now())`,
-      );
-      await tx.$executeRawUnsafe(`INSERT INTO public."_DbResetMarker" (token) VALUES ($1)`, token);
+      await t.$executeRawUnsafe(`GRANT ALL ON SCHEMA public TO public`);
+      // Record the token in the dedicated schema (which survived the DROP), so this exact token cannot
+      // wipe again on a later boot.
+      await t.$executeRawUnsafe(`INSERT INTO ${MARKER} (token) VALUES ($1) ON CONFLICT (token) DO NOTHING`, token);
       return decision;
     },
     { timeout: 120_000 },
@@ -86,13 +110,17 @@ export async function hardReset(
 
 async function main(): Promise<void> {
   const token = (process.env[ENV_TOKEN] ?? "").trim();
-  if (token.length === 0) {
-    console.log(`[db:reset] ${ENV_TOKEN} not set; skipping hard reset (normal boot).`);
+  if (!process.env["DATABASE_URL"]) {
+    console.log(`[db:reset] DATABASE_URL not set; skipping.`);
     return;
   }
   const prisma = new PrismaClient();
   try {
-    console.warn(`[db:reset] ${ENV_TOKEN} is set (token=${token}); evaluating hard reset...`);
+    if (token.length === 0) {
+      console.log(`[db:reset] ${ENV_TOKEN} not set; reconciling any legacy state (no wipe).`);
+    } else {
+      console.warn(`[db:reset] ${ENV_TOKEN} is set (token=${token}); evaluating hard reset...`);
+    }
     const outcome = await hardReset(prisma, token);
     if (outcome.reset) {
       console.warn(
