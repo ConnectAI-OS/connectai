@@ -1,6 +1,9 @@
 // Freshness + coverage stamp (REQ-S4, M2).
 //
 // loadFreshness reads, for a workspace, the per-Connection last-sync timestamps
+// (unioned with OAuth-only ProviderConnection sources whose brain Connection has
+// not been created yet, stamped as never-synced/pending, so the freshness signal
+// agrees with loadConnectionContext on what is connected)
 // and the per-Episode coverageState (RECENT_WINDOW vs BACKFILLED), and assembles
 // the stamp the router puts on EVERY answer and EVERY decline ("as of last
 // sync", plus the coverage window). A stale / action-required source is flagged
@@ -20,6 +23,12 @@
 // reads, not raw SQL).
 
 import { prisma, ConnectionStatus, type PrismaClient } from "@connectai/database";
+import {
+  CONNECTOR_CATALOG,
+  CONNECTOR_ID_TO_PROVIDER,
+  PROVIDER_TO_CONNECTOR_KEY,
+  isConnectionPresent,
+} from "./connection-context.js";
 
 export interface PerSourceFreshness {
   readonly provider: string;
@@ -76,15 +85,27 @@ export async function loadFreshness(
   asOfClock: Date,
   client: PrismaClient = prisma,
 ): Promise<Freshness> {
-  const connections = await client.connection.findMany({
-    where: { workspaceId },
-    select: {
-      lastSyncAt: true,
-      status: true,
-      coverageWindowStart: true,
-      connectorType: { select: { key: true, displayName: true } },
-    },
-  });
+  // The two connection models key differently (brain Connection.connectorType.key vs OAuth
+  // ProviderConnection.provider), so a source can be CONNECTED via OAuth while its brain Connection
+  // does not exist yet (the cold-start sync has not run). loadConnectionContext already unions both
+  // sides; the freshness stamp MUST agree, else an OAuth-connected workspace whose brain Connections
+  // lag is falsely stamped "nothing connected" (perSource empty -> the UI's "Nothing is connected
+  // yet" decline copy) even though it has connected sources. So we read both and union by provider.
+  const [connections, providerConnections] = await Promise.all([
+    client.connection.findMany({
+      where: { workspaceId },
+      select: {
+        lastSyncAt: true,
+        status: true,
+        coverageWindowStart: true,
+        connectorType: { select: { key: true, displayName: true } },
+      },
+    }),
+    client.providerConnection.findMany({
+      where: { workspaceId },
+      select: { provider: true, status: true },
+    }),
+  ]);
 
   const perSource: PerSourceFreshness[] = connections.map((c) => {
     const actionRequired = c.status === ConnectionStatus.ACTION_REQUIRED;
@@ -104,6 +125,35 @@ export async function loadFreshness(
         : {}),
     };
   });
+
+  // Union in OAuth-only sources: a present ProviderConnection whose provider has NO brain Connection
+  // yet. It has never synced (lastSyncedAt: null -> it does NOT flip `pending` to false below), so it
+  // is an honest "connected, sync pending" entry, not a fabricated last-sync. Deduped by provider so a
+  // source with BOTH a brain Connection and a ProviderConnection is counted once (the brain row wins,
+  // since it carries the real lastSyncAt).
+  const coveredProviders = new Set<string>();
+  for (const c of connections) {
+    const p = CONNECTOR_ID_TO_PROVIDER[c.connectorType.key];
+    if (p) coveredProviders.add(p);
+  }
+  for (const pc of providerConnections) {
+    if (!isConnectionPresent(pc.status) || coveredProviders.has(pc.provider)) continue;
+    coveredProviders.add(pc.provider); // dedupe duplicate ProviderConnection rows for the same provider
+    const actionRequired = pc.status === ConnectionStatus.ACTION_REQUIRED;
+    const displayName = CONNECTOR_CATALOG[pc.provider]?.displayName ?? pc.provider;
+    perSource.push({
+      provider: PROVIDER_TO_CONNECTOR_KEY[pc.provider] ?? pc.provider.toLowerCase(),
+      status: pc.status,
+      lastSyncedAt: null,
+      actionRequired,
+      stale: actionRequired,
+      ...(actionRequired
+        ? {
+            reconnectPrompt: `Your ${displayName} connection needs to be reconnected. This answer draws on the last synced data and may be out of date.`,
+          }
+        : {}),
+    });
+  }
 
   // Coverage floor: the earliest episode occurrence synthesized so far, and
   // whether any episode is still in the BACKFILLED window (backfill ongoing).

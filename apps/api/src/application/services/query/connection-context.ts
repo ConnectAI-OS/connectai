@@ -84,6 +84,22 @@ export const CONNECTOR_ID_TO_PROVIDER: Record<string, ExternalProvider> = {
   granola: ExternalProvider.GRANOLA,
 };
 
+/**
+ * The inverse of CONNECTOR_ID_TO_PROVIDER: ExternalProvider -> brain ConnectorType.key. Used by the
+ * freshness reader to stamp an OAuth-only source (a ProviderConnection with no brain Connection row
+ * yet, e.g. sync still pending) with the SAME key form a brain Connection would carry, so the two
+ * connection signals (connection context vs freshness) agree on what is connected. The map is a pure
+ * inverse (every provider has exactly one key), so it cannot drift from the forward map.
+ */
+export const PROVIDER_TO_CONNECTOR_KEY: Partial<Record<ExternalProvider, string>> = Object.fromEntries(
+  Object.entries(CONNECTOR_ID_TO_PROVIDER).map(([key, provider]) => [provider, key]),
+) as Partial<Record<ExternalProvider, string>>;
+
+/** A connection row exists when its status is anything other than NOT_CONNECTED (shared with freshness). */
+export function isConnectionPresent(status: string): boolean {
+  return status !== "NOT_CONNECTED";
+}
+
 export interface ConnectedSource {
   readonly provider: ExternalProvider;
   readonly displayName: string;
@@ -99,9 +115,7 @@ export interface ConnectionContext {
 }
 
 /** A connection row exists but is unset; everything else means the capability is present. */
-function isPresent(status: string): boolean {
-  return status !== "NOT_CONNECTED";
-}
+const isPresent = isConnectionPresent;
 
 /**
  * Load the workspace's connection context. A capability is "present" if EITHER source indicates it:
