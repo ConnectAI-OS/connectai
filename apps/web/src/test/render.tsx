@@ -7,11 +7,28 @@ import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 
 import theme from "@/theme";
+import { RuntimeConfigValueProvider } from "@/context/RuntimeConfigContext";
+import type { RuntimeConfig } from "@/services/generated/api-types";
 
-export function renderWithProviders(ui: ReactElement): RenderResult {
+// Default to the cloud Firebase mode so existing tests (which assert the
+// Firebase login surface) are unaffected. Pass `config: { authMode: "local" }`
+// to render a component under the self-host path.
+const FIREBASE_CONFIG: RuntimeConfig = {
+  authMode: "firebase",
+  publicBaseUrl: "",
+  inferenceMode: "hosted",
+};
+
+export function renderWithProviders(
+  ui: ReactElement,
+  options: { config?: Partial<RuntimeConfig> } = {},
+): RenderResult {
+  const config: RuntimeConfig = { ...FIREBASE_CONFIG, ...options.config };
   return render(
     <ThemeProvider theme={theme}>
-      <MemoryRouter>{ui}</MemoryRouter>
+      <RuntimeConfigValueProvider config={config}>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </RuntimeConfigValueProvider>
     </ThemeProvider>,
   );
 }

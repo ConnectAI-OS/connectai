@@ -12,6 +12,8 @@ import { RouterProvider } from "react-router-dom";
 import { ThemeModeProvider } from "@/context/ThemeModeContext";
 import { router } from "@/App";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { LocalAuthProvider } from "@/context/LocalAuthContext";
+import { RuntimeConfigProvider } from "@/context/RuntimeConfigContext";
 import { setAuthTokenGetter, setOnUnauthorized } from "@/services/api";
 
 const rootElement = document.getElementById("root");
@@ -49,12 +51,35 @@ function AuthBridge() {
   return <RouterProvider router={router} />;
 }
 
+// Pick the auth provider at runtime from GET /config. authMode="firebase" (the
+// cloud default) renders the UNCHANGED Firebase AuthProvider; authMode="local"
+// (self-host) renders LocalAuthProvider, which never imports the Firebase SDK.
+// Both publish the same AuthContextValue, so AuthBridge + the router are
+// identical regardless of mode.
+function AuthRoot() {
+  return (
+    <RuntimeConfigProvider
+      loading={<main className="route-loading">Loading ConnectAI</main>}
+    >
+      {(config) =>
+        config.authMode === "local" ? (
+          <LocalAuthProvider>
+            <AuthBridge />
+          </LocalAuthProvider>
+        ) : (
+          <AuthProvider>
+            <AuthBridge />
+          </AuthProvider>
+        )
+      }
+    </RuntimeConfigProvider>
+  );
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <ThemeModeProvider>
-      <AuthProvider>
-        <AuthBridge />
-      </AuthProvider>
+      <AuthRoot />
     </ThemeModeProvider>
   </StrictMode>,
 );
