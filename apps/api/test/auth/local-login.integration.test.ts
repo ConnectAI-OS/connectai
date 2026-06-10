@@ -13,7 +13,7 @@
 // @connectai/vault is mocked with a deterministic in-memory store so the session signing key is
 // stable and no Infisical / file store is touched. No em dashes (CLAUDE.md).
 
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { FastifyInstance } from "fastify";
@@ -46,7 +46,9 @@ const ADMIN_PASSWORD = "correct horse battery staple";
 let prisma: PrismaClient;
 let buildServer: (p: PrismaClient) => FastifyInstance;
 let createLocalAdmin: typeof import("../../src/auth/local-provider.js")["createLocalAdmin"];
+let localProvider: typeof import("../../src/auth/local-provider.js");
 let resetThrottle: () => void;
+let setLoginNow: (fn: () => number) => void;
 let resetRegistry: () => void;
 let adminSubject = "";
 
@@ -91,10 +93,11 @@ beforeAll(async () => {
   prisma = db.createPrismaClient(DB_URL);
 
   ({ buildServer } = await import("../../src/index.js"));
-  const localProvider = await import("../../src/auth/local-provider.js");
+  localProvider = await import("../../src/auth/local-provider.js");
   createLocalAdmin = localProvider.createLocalAdmin;
   const loginRoute = await import("../../src/routes/auth/local-login.js");
   resetThrottle = loginRoute.__resetLocalLoginThrottleForTest;
+  setLoginNow = loginRoute.__setLocalLoginNowForTest;
   const registry = await import("../../src/auth/provider-registry.js");
   resetRegistry = registry.__resetProviderRegistryForTest;
 
@@ -132,6 +135,12 @@ beforeEach(() => {
   // Drop the cached provider so this file's mode change is observed (the firebase-mode test below
   // re-resets too), and so a provider cached by a prior file does not leak in.
   resetRegistry();
+});
+
+afterEach(() => {
+  // Undo any per-test spy on the local-provider namespace (test-8) and restore the real clock.
+  vi.restoreAllMocks();
+  resetThrottle();
 });
 
 function restoreMode() {
@@ -237,6 +246,118 @@ describe("POST /auth/local/login (AUTH_MODE=local)", () => {
       const res = await app.inject({ method: "POST", url: "/auth/local/login", payload: {} });
       expect(res.statusCode).toBe(400);
       expect(res.json().error.code).toBe("validation_failed");
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("test-1: sets the Secure cookie flag on an https self-host (PUBLIC_BASE_URL=https://...)", async () => {
+    // The container test runs with the emulator flag (so the cookie jar can read http cookies), so
+    // positively prove the PRODUCTION posture by setting a COOKIE_SECURE override / https base URL:
+    // a real https self-host MUST emit Secure (a missing Secure on https would let the cookie ride
+    // an accidental http downgrade).
+    const prevBase = process.env["PUBLIC_BASE_URL"];
+    process.env["PUBLIC_BASE_URL"] = "https://selfhost.example.com";
+    const app = buildApp();
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/auth/local/login",
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      });
+      expect(res.statusCode).toBe(200);
+      const setCookie = res.headers["set-cookie"];
+      const cookieStr = Array.isArray(setCookie) ? setCookie.join("\n") : String(setCookie ?? "");
+      expect(cookieStr).toMatch(/__session=/);
+      expect(cookieStr.toLowerCase()).toContain("secure");
+    } finally {
+      await app.close();
+      if (prevBase === undefined) delete process.env["PUBLIC_BASE_URL"];
+      else process.env["PUBLIC_BASE_URL"] = prevBase;
+    }
+  });
+
+  it("does NOT set Secure on an http self-host (PUBLIC_BASE_URL=http://...)", async () => {
+    const prevBase = process.env["PUBLIC_BASE_URL"];
+    const prevEmu = process.env["FIREBASE_AUTH_EMULATOR_HOST"];
+    process.env["PUBLIC_BASE_URL"] = "http://192.168.1.50:8080";
+    // Unset the emulator so the decision is driven purely by the http scheme, not the fallback.
+    delete process.env["FIREBASE_AUTH_EMULATOR_HOST"];
+    const app = buildApp();
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/auth/local/login",
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      });
+      expect(res.statusCode).toBe(200);
+      const setCookie = res.headers["set-cookie"];
+      const cookieStr = Array.isArray(setCookie) ? setCookie.join("\n") : String(setCookie ?? "");
+      expect(cookieStr).toMatch(/__session=/);
+      expect(cookieStr.toLowerCase()).not.toContain("secure");
+    } finally {
+      await app.close();
+      if (prevBase === undefined) delete process.env["PUBLIC_BASE_URL"];
+      else process.env["PUBLIC_BASE_URL"] = prevBase;
+      if (prevEmu === undefined) delete process.env["FIREBASE_AUTH_EMULATOR_HOST"];
+      else process.env["FIREBASE_AUTH_EMULATOR_HOST"] = prevEmu;
+    }
+  });
+
+  it("test-8: runs the dummy argon2 verify on an UNKNOWN email (timing-oracle defense)", async () => {
+    // Pin the defense: an unknown email must still cost one argon2 verify, else response latency
+    // leaks which emails are registered. Spy on verifyPassword and assert it IS invoked.
+    const spy = vi.spyOn(localProvider, "verifyPassword");
+    const app = buildApp();
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/auth/local/login",
+        payload: { email: "definitely-not-registered@example.com", password: "whatever" },
+      });
+      expect(res.statusCode).toBe(401);
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("test-4: the throttle window SLIDES (a previously-throttled email is allowed again after WINDOW_MS)", async () => {
+    // Drive the route clock so the throttle window can pass deterministically. A permanent-lockout
+    // regression (filtering by the wrong sign, or never pruning) fails this test: after the window,
+    // the email must be allowed again AND a correct password must succeed.
+    let clock = 1_000_000;
+    setLoginNow(() => clock);
+    const app = buildApp();
+    await app.ready();
+    try {
+      // Burn past MAX_FAILURES at t0 to trip the throttle.
+      let last = 0;
+      for (let i = 0; i < 12; i++) {
+        const res = await app.inject({
+          method: "POST",
+          url: "/auth/local/login",
+          payload: { email: ADMIN_EMAIL, password: "wrong password" },
+        });
+        last = res.statusCode;
+        if (res.statusCode === 429) break;
+      }
+      expect(last).toBe(429);
+
+      // Advance past the 5-minute window: every recorded failure now falls outside it.
+      clock += 5 * 60 * 1000 + 1;
+
+      // (a) the previously-throttled email is allowed again (no 429), and (b) a CORRECT password
+      // now succeeds (failures below threshold), proving the window slid rather than locking out.
+      const ok = await app.inject({
+        method: "POST",
+        url: "/auth/local/login",
+        payload: { email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      });
+      expect(ok.statusCode).toBe(200);
     } finally {
       await app.close();
     }

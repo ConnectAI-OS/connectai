@@ -97,4 +97,25 @@ describe("issueSession + LocalIdentityProvider.verify", () => {
     const res = await new LocalIdentityProvider().verify("not.a.jwt", "bearer");
     expect(res.ok).toBe(false);
   });
+
+  it("test-2: rejects an alg:none (unsigned) token, proving the algorithms:['HS256'] pin", async () => {
+    // Forge a token whose header claims alg:none and carries NO signature (the classic alg-confusion
+    // downgrade). jose's jwtVerify is pinned to HS256, so it must reject this rather than accept the
+    // attacker-controlled, unsigned payload. Hand-assemble the token (jose's SignJWT will not emit
+    // an unsigned token for us).
+    const header = Buffer.from(JSON.stringify({ alg: "none", typ: "JWT" }), "utf8").toString("base64url");
+    const payload = Buffer.from(
+      JSON.stringify({
+        sub: "local:attacker",
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 3600,
+      }),
+      "utf8",
+    ).toString("base64url");
+    const unsigned = `${header}.${payload}.`;
+    const res = await new LocalIdentityProvider().verify(unsigned, "cookie");
+    expect(res.ok).toBe(false);
+    // And the forged subject must NOT have been admitted.
+    expect(res).not.toMatchObject({ ok: true, subject: "local:attacker" });
+  });
 });

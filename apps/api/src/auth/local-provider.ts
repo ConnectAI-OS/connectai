@@ -8,7 +8,7 @@ import { hash, verify as argonVerify } from "@node-rs/argon2";
 import { SignJWT, jwtVerify } from "jose";
 import type { PrismaClient } from "@connectai/database";
 import { getSessionSigningKey } from "./session-key.js";
-import type { CredentialSource, IdentityProvider, VerifyResult } from "./identity-provider.js";
+import type { IdentityProvider, VerifyResult } from "./identity-provider.js";
 
 // OWASP minimum for argon2id (memory 19 MiB, 2 iterations, single lane). The @node-rs option names
 // map directly to the argon2 cost parameters.
@@ -41,11 +41,11 @@ export async function issueSession(subject: string): Promise<string> {
 export class LocalIdentityProvider implements IdentityProvider {
   readonly mode = "local" as const;
 
-  async verify(credential: string, source: CredentialSource): Promise<VerifyResult> {
-    // The local session JWT verifies identically whether it arrived as a Bearer token or the
-    // __session cookie (it is the same signed value), so `source` does not branch the logic here;
-    // it stays in the signature to satisfy the IdentityProvider seam.
-    void source;
+  // The local session JWT verifies identically whether it arrived as a Bearer token or the __session
+  // cookie (it is the same signed value), so `source` does not branch the logic. TS lets an
+  // implementing method take FEWER params than the IdentityProvider.verify seam, so it is dropped
+  // (the repo eslint flags an unused arg even when underscore-prefixed; ts-4).
+  async verify(credential: string): Promise<VerifyResult> {
     try {
       const key = await getSessionSigningKey();
       const { payload } = await jwtVerify(credential, key, { algorithms: ["HS256"] });
@@ -81,7 +81,11 @@ export async function createLocalAdmin(
   prisma: PrismaClient,
   params: { email: string; password: string; workspaceName: string },
 ): Promise<CreateLocalAdminResult> {
-  const { email, password, workspaceName } = params;
+  const { password, workspaceName } = params;
+  // Normalize the stored email identically to the login path (trim + lowercase) so the persisted
+  // handle matches the normalized lookup in routes/auth/local-login.ts (sec-2). Without this a
+  // login with the canonical-cased address would miss a mixed-case stored handle.
+  const email = params.email.trim().toLowerCase();
   const passwordHash = await hashPassword(password);
   const authSubjectId = `local:${randomUUID()}`;
 
