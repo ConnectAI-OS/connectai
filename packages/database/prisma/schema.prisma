@@ -354,6 +354,9 @@ model User {
 model LocalCredential {
   id           String   @id @default(cuid())
   userId       String   @unique
+  // Global-unique assumes single-tenant self-host (one workspace per instance). A future SHARED
+  // (multi-tenant) deployment would collide here and must move to a tenant-composed key, e.g.
+  // @@unique([workspaceId, email]) instead of a bare @unique. No migration change in S1.
   email        String   @unique
   passwordHash String
   createdAt    DateTime @default(now())

@@ -1318,6 +1318,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Firebase session exchange is disabled (the instance is not in AUTH_MODE=firebase)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -1379,6 +1389,16 @@
           },
           "401": {
             "description": "Invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Firebase signup is disabled (the instance is not in AUTH_MODE=firebase)",
             "content": {
               "application/json": {
                 "schema": {

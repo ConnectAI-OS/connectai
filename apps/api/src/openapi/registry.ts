@@ -228,6 +228,10 @@ registry.registerPath({
       description: 'Invalid token',
       ...apiError,
     },
+    404: {
+      description: 'Firebase session exchange is disabled (the instance is not in AUTH_MODE=firebase)',
+      ...apiError,
+    },
   },
 });
 
@@ -255,6 +259,10 @@ registry.registerPath({
     },
     401: {
       description: 'Invalid token',
+      ...apiError,
+    },
+    404: {
+      description: 'Firebase signup is disabled (the instance is not in AUTH_MODE=firebase)',
       ...apiError,
     },
     409: {
