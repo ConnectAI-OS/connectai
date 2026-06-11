@@ -143,7 +143,7 @@ export class AttioConnector implements Connector {
       // out of every NON-rawChunks field; the derived line is synthesized.
       const derived = await synthesize({ record: crmRecord });
       // The record rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
-      // chunked raw provider content) via the shared windowRawText. Omitted when the record has no text.
+      // chunked raw provider content) via the shared windowRawText. An empty array when the record has no text.
       const rawChunks = windowRawText(crmRecord.rawText);
       const participantsHash = hashParticipants(crmRecord.participantHandles);
 
@@ -158,7 +158,7 @@ export class AttioConnector implements Connector {
         },
         occurredAt: crmRecord.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

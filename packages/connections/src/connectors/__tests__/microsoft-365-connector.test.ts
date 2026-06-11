@@ -157,6 +157,7 @@ runConnectorContractTests({
             permalink: "https://outlook.office.com/mail/inbox/id/outlook-thread-1",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -220,7 +221,7 @@ describe("Microsoft365Connector.read (governed raw)", () => {
     });
   }
 
-  it("OMITS rawChunks (and still emits a derived record) when the item carries no raw text", async () => {
+  it("emits an EMPTY rawChunks array (and still a derived record) when the item carries no raw text", async () => {
     const emptyClient: Microsoft365Client = {
       async listMailThreads() {
         return ok({
@@ -259,8 +260,8 @@ describe("Microsoft365Connector.read (governed raw)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const record = result.data.records[0]!;
-    // No raw text -> the rawChunks key is absent entirely (not an empty array).
-    expect("rawChunks" in record).toBe(false);
+    // No raw text -> rawChunks is an empty array now (the key is always present).
+    expect(record.rawChunks).toEqual([]);
     // The derived record is still produced (synthesized), with breadcrumb + opaque handle intact.
     expect(record.derived.length).toBeGreaterThan(0);
     expect(record.breadcrumb.externalId).toBe("outlook-thread-empty");
