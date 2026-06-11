@@ -27,6 +27,12 @@ export function declineText(reason: DeclineReason, connected: boolean): string {
       return "A source this would draw on needs reconnecting, so I cannot answer it as current.";
     case "ambiguous":
       return "That could mean a few things. Could you narrow the question?";
+    case "capability-gap":
+      // A source the question needs is not connected. The API answer payload carries the
+      // specific provider + connect URL; this is the shell copy + CTA when only the reason
+      // is available. Never the generic no-grounding string (that conflates "not connected"
+      // with "searched and found nothing").
+      return "That needs a source you have not connected yet. Connect it to enable this answer.";
     case "no-grounding":
     default:
       return connected

@@ -43,6 +43,14 @@ describe("declineText", () => {
     const text = declineText("no-grounding", false);
     expect(text).toMatch(/connect a source/i);
   });
+  it("capability-gap prompts to connect the missing source, NOT the generic no-grounding copy", () => {
+    // A question naming an unconnected provider ("...in Slack?") must read as an honest
+    // capability gap, never the scary "I could not find an answer in your connected data".
+    const text = declineText("capability-gap", true);
+    expect(text).toMatch(/connect/i);
+    expect(text).not.toMatch(/connected data/i);
+    expect(text).not.toMatch(/could not find an answer/i);
+  });
   it("coverage-limit, stale, ambiguous are unchanged regardless of connection", () => {
     expect(declineText("coverage-limit", true)).toMatch(/outside the window/i);
     expect(declineText("stale", false)).toMatch(/reconnecting/i);
