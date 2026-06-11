@@ -296,6 +296,41 @@ export function buildGoldenSet(fx: FixtureBrain): GoldenRow[] {
       fx.acme.offsiteCalendarChunkId,
     ],
   });
+
+  // ---- S1c: capability-gap rows. The prod screenshot's Slack and Notion questions are
+  // named-but-unconnected-provider gaps in the fixture (ws-acme connects Gmail/Calendar/GitHub/
+  // Intercom/Jira/Stripe/Attio/QuickBooks, NOT Slack or Notion). Each routes to semantic_search
+  // with a query arg engineered to land EMPTY on BOTH retrieval legs so the terminal-phase
+  // namedProviderGapKind fires (not a stray ground): the dense leg maps to the `unrelated` theme
+  // (no fixture chunk uses it, so it is cut by the rescue floor) and the lexical plainto_tsquery
+  // ANDs the provider word (slack/notion, 0 occurrences in fixture rawText) so the FTS leg matches
+  // nothing. With zero citations and connected.length > 0, the router returns a capability-gap
+  // decline. expectedDecline 'capability-gap' is asserted by declineClassGate (real teeth: a
+  // regression to a generic no-grounding fails the gate). NOTE: the prod Notion exchange was
+  // over-restriction with Notion CONNECTED (an S3 late-judgment case); this fixture row faithfully
+  // represents only the named-but-UNCONNECTED Notion case.
+  const CAPABILITY_GAP_PHRASINGS: ReadonlyArray<{
+    provider: 'slack' | 'notion';
+    phrasing: string;
+    query: string;
+  }> = [
+    { provider: 'slack', phrasing: 'What recent customer or product decisions came up in Slack?', query: 'Slack channel decisions' },
+    { provider: 'slack', phrasing: 'Summarize what the team discussed in Slack this week.', query: 'Slack team discussion summary' },
+    { provider: 'notion', phrasing: 'Summarize the latest Notion notes about our strategy and operations.', query: 'Notion strategy operations notes' },
+    { provider: 'notion', phrasing: 'What is written up in Notion about our roadmap?', query: 'Notion roadmap writeup' },
+  ];
+  CAPABILITY_GAP_PHRASINGS.forEach(({ provider, phrasing, query }, i) => {
+    rows.push({
+      id: `capability-gap-${provider}-${i}`,
+      intentGroup: 'fact_filter',
+      flavor: 'decline',
+      phrasing,
+      workspace: 'ws-acme',
+      expectedTools: [{ name: 'semantic_search', args: { query, topK: 10 } }],
+      expectedMembership: 'DECLINE',
+      expectedDecline: 'capability-gap',
+    });
+  });
   return rows;
 }
 
