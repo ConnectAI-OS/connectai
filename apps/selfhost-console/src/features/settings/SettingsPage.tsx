@@ -1,0 +1,266 @@
+/**
+ * SettingsPage (S9, TASK-21; REQ-U1, the day-2 "config is not write-once" promise). The operator's
+ * day-2 config surface. ADR-5 self-disables the first-run wizard once configured, so without this
+ * surface any later config change would regress to hand-editing .env (the exact thing the spec set
+ * out to eliminate). This page proves config is NOT write-once via the ONE value that is genuinely
+ * runtime-editable, the admin password, and frames the rest HONESTLY: env-pinned values are shown
+ * read-only with a clear "change these in your compose/.env and redeploy" note.
+ *
+ *   a. Change password (the runtime-editable surface): current + new + confirm, inline-validated
+ *      (new min length, confirm match, current non-empty), submit -> POST /auth/local/password
+ *      (changeLocalPassword). The change takes effect immediately (the next login uses the new
+ *      password) with NO rebuild. Error mapping (name the cause, never a trace, design-brief C-5):
+ *      401 -> "Your current password is incorrect.", 429 -> "Too many attempts...", 400 -> field
+ *      errors, else a plain top-line. mountedRef + AbortController + a double-submit guard (the S7/S8
+ *      review discipline: no setState after unmount).
+ *
+ *   b. Instance configuration (read-only): authMode, inference mode/provider, and publicBaseUrl from
+ *      the runtime config (GET /config), with the truthful note that these are pinned by env and
+ *      changing them needs a compose/.env edit + redeploy. This is what makes the day-2 story honest:
+ *      not everything is runtime-editable, but the password is.
+ *
+ * The password surface is only meaningful in AUTH_MODE=local (the endpoint 404s otherwise); off
+ * local we hide the form and say so.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import Box from "@mui/material/Box";
+import Paper from "@mui/material/Paper";
+import TextField from "@mui/material/TextField";
+import Button from "@mui/material/Button";
+import Typography from "@mui/material/Typography";
+import Alert from "@mui/material/Alert";
+
+import { useRuntimeConfig } from "@/context/RuntimeConfigContext";
+import { ApiError } from "@/services/api";
+import { changeLocalPassword } from "@/services/generated/api-client";
+
+const PASSWORD_MIN = 8;
+
+interface FieldErrors {
+  current?: string;
+  next?: string;
+  confirm?: string;
+}
+
+// The human-readable label for each runtime inference mode (the read-only config row).
+const INFERENCE_LABEL: Record<string, string> = {
+  local: "Local (on-box Ollama)",
+  byo: "Bring-your-own hosted provider",
+  hosted: "ConnectAI managed provider",
+};
+
+const AUTH_LABEL: Record<string, string> = {
+  local: "Local password (first-party)",
+  firebase: "Firebase",
+  oidc: "OIDC (external IdP)",
+};
+
+function changeErrorMessage(err: unknown): { top?: string; fields?: FieldErrors } {
+  if (err instanceof ApiError) {
+    if (err.status === 401) return { fields: { current: "Your current password is incorrect." } };
+    if (err.status === 429) return { top: "Too many attempts. Wait a moment and try again." };
+    if (err.status === 400) return { top: "Some fields are invalid. Check the highlighted fields and try again." };
+    return { top: err.message || "Could not change the password. Check the API is reachable." };
+  }
+  return { top: "Could not change the password. Check the API is reachable." };
+}
+
+function ConfigRow({ label, value }: { label: string; value: string }) {
+  return (
+    <Box sx={{ display: "grid", gridTemplateColumns: { sm: "200px 1fr" }, gap: { xs: 0.25, sm: 2 }, py: 1, borderBottom: "1px solid", borderColor: "divider" }}>
+      <Typography sx={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.disabled", pt: 0.25 }}>
+        {label}
+      </Typography>
+      <Typography sx={{ fontFamily: "var(--con-mono)", fontSize: 13, wordBreak: "break-all" }} data-testid={`config-${label.toLowerCase().replace(/\s+/g, "-")}`}>
+        {value || "(not set)"}
+      </Typography>
+    </Box>
+  );
+}
+
+export default function SettingsPage() {
+  const config = useRuntimeConfig();
+  const isLocal = config.authMode === "local";
+
+  const [current, setCurrent] = useState("");
+  const [next, setNext] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const [topError, setTopError] = useState<string | null>(null);
+  const [success, setSuccess] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  function validate(): FieldErrors {
+    const errs: FieldErrors = {};
+    if (!current) errs.current = "Enter your current password.";
+    if (next.length < PASSWORD_MIN) errs.next = `Use at least ${PASSWORD_MIN} characters.`;
+    if (confirm !== next) errs.confirm = "Passwords do not match.";
+    return errs;
+  }
+
+  async function doSubmit() {
+    if (busy) return; // double-submit guard
+    setTopError(null);
+    setSuccess(false);
+    const errs = validate();
+    setFieldErrors(errs);
+    if (Object.keys(errs).length > 0) return;
+
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setBusy(true);
+    try {
+      await changeLocalPassword({ currentPassword: current, newPassword: next }, { signal: controller.signal });
+      if (!mountedRef.current || controller.signal.aborted) return;
+      setSuccess(true);
+      setFieldErrors({});
+      setCurrent("");
+      setNext("");
+      setConfirm("");
+    } catch (err) {
+      if (controller.signal.aborted || !mountedRef.current) return;
+      const mapped = changeErrorMessage(err);
+      if (mapped.fields) setFieldErrors(mapped.fields);
+      if (mapped.top) setTopError(mapped.top);
+    } finally {
+      if (mountedRef.current && abortRef.current === controller) setBusy(false);
+    }
+  }
+
+  const handleSubmit = (ev: FormEvent) => {
+    ev.preventDefault();
+    void doSubmit();
+  };
+
+  return (
+    <Box component="section" aria-labelledby="settings-title" sx={{ maxWidth: 720 }}>
+      <Typography
+        component="span"
+        sx={{ fontFamily: "var(--con-mono)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "text.secondary" }}
+      >
+        Admin
+      </Typography>
+      <Typography id="settings-title" variant="h1" sx={{ mt: 0.5, mb: 1 }}>
+        Settings
+      </Typography>
+      <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
+        Change values that take effect at runtime, and review the env-pinned configuration of this instance.
+      </Typography>
+
+      {/* a. Change password: the runtime-editable surface (config is not write-once). */}
+      <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
+        <Typography variant="h2" sx={{ mb: 0.5 }}>
+          Change administrator password
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 2 }}>
+          Takes effect immediately. The next sign-in uses your new password, with no restart or redeploy.
+        </Typography>
+
+        {!isLocal ? (
+          <Alert severity="info" role="status">
+            Password change is available only for local-auth instances. This instance uses{" "}
+            <code className="con-mono">{config.authMode}</code> auth, so credentials are managed by that
+            provider.
+          </Alert>
+        ) : (
+          <>
+            {success ? (
+              <Alert severity="success" role="status" sx={{ mb: 2 }} onClose={() => setSuccess(false)} data-testid="password-success">
+                Your password has been changed. Use the new password the next time you sign in.
+              </Alert>
+            ) : null}
+            {topError ? (
+              <Alert severity="error" role="alert" sx={{ mb: 2 }}>
+                {topError}
+              </Alert>
+            ) : null}
+
+            <Box
+              component="form"
+              onSubmit={handleSubmit}
+              data-testid="change-password-form"
+              sx={{ display: "grid", gap: 2, maxWidth: 420 }}
+            >
+              <TextField
+                label="Current password"
+                type="password"
+                value={current}
+                onChange={(e) => setCurrent(e.target.value)}
+                error={Boolean(fieldErrors.current)}
+                helperText={fieldErrors.current}
+                fullWidth
+                required
+                size="small"
+                autoComplete="current-password"
+                inputProps={{ "aria-label": "Current password" }}
+              />
+              <TextField
+                label="New password"
+                type="password"
+                value={next}
+                onChange={(e) => setNext(e.target.value)}
+                error={Boolean(fieldErrors.next)}
+                helperText={fieldErrors.next ?? `At least ${PASSWORD_MIN} characters.`}
+                fullWidth
+                required
+                size="small"
+                autoComplete="new-password"
+                inputProps={{ "aria-label": "New password" }}
+              />
+              <TextField
+                label="Confirm new password"
+                type="password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                error={Boolean(fieldErrors.confirm)}
+                helperText={fieldErrors.confirm}
+                fullWidth
+                required
+                size="small"
+                autoComplete="new-password"
+                inputProps={{ "aria-label": "Confirm new password" }}
+              />
+              <Box>
+                <Button type="submit" variant="contained" disabled={busy} data-testid="change-password-submit">
+                  {busy ? "Changing..." : "Change password"}
+                </Button>
+              </Box>
+            </Box>
+          </>
+        )}
+      </Paper>
+
+      {/* b. Instance configuration: read-only, env-pinned. The honest day-2 framing. */}
+      <Paper variant="outlined" sx={{ p: 3 }}>
+        <Typography variant="h2" sx={{ mb: 0.5 }}>
+          Instance configuration
+        </Typography>
+        <Typography color="text.secondary" sx={{ mb: 2 }}>
+          These values are pinned by this instance's environment. To change them, edit your{" "}
+          <code className="con-mono">compose</code> / <code className="con-mono">.env</code> and redeploy. They are
+          not editable at runtime.
+        </Typography>
+
+        <Box>
+          <ConfigRow label="Auth mode" value={AUTH_LABEL[config.authMode] ?? config.authMode} />
+          <ConfigRow label="Inference" value={INFERENCE_LABEL[config.inferenceMode] ?? config.inferenceMode} />
+          <ConfigRow label="Public base URL" value={config.publicBaseUrl} />
+        </Box>
+      </Paper>
+    </Box>
+  );
+}

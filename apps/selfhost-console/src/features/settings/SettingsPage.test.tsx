@@ -1,0 +1,124 @@
+/**
+ * SettingsPage tests (S9 verification, TASK-21; REQ-U1 "config is not write-once"). Drives the page
+ * with a mocked generated client + a mocked runtime config:
+ *   - the change-password form validates inline (short new password, confirm mismatch) and does NOT
+ *     call the API until valid;
+ *   - a valid submit calls changeLocalPassword with the right body and shows a clear success
+ *     confirmation, clearing the fields;
+ *   - a wrong-current 401 maps to "Your current password is incorrect." (the inline field error);
+ *   - the read-only Instance configuration section renders authMode / inference / publicBaseUrl from
+ *     the runtime config plus the env-pinned redeploy note (the honest day-2 framing);
+ *   - off local auth, the password form is hidden with a clear note.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import SettingsPage from "@/features/settings/SettingsPage";
+import { ApiError } from "@/services/api";
+
+const changeLocalPassword = vi.fn();
+vi.mock("@/services/generated/api-client", () => ({
+  changeLocalPassword: (...a: unknown[]) => changeLocalPassword(...a),
+}));
+
+const runtimeConfig = vi.hoisted(() => ({
+  value: { authMode: "local" as string, publicBaseUrl: "https://ops.example.com", inferenceMode: "local" as string },
+}));
+vi.mock("@/context/RuntimeConfigContext", () => ({
+  useRuntimeConfig: () => runtimeConfig.value,
+}));
+
+describe("SettingsPage", () => {
+  beforeEach(() => {
+    changeLocalPassword.mockReset().mockResolvedValue({ ok: true });
+    runtimeConfig.value = { authMode: "local", publicBaseUrl: "https://ops.example.com", inferenceMode: "local" };
+  });
+
+  it("renders the read-only instance configuration with the env-pinned redeploy note", () => {
+    render(<SettingsPage />);
+    expect(screen.getByText("Instance configuration")).toBeInTheDocument();
+    // The three runtime facts.
+    expect(screen.getByTestId("config-auth-mode")).toHaveTextContent(/local password/i);
+    expect(screen.getByTestId("config-inference")).toHaveTextContent(/on-box ollama/i);
+    expect(screen.getByTestId("config-public-base-url")).toHaveTextContent("https://ops.example.com");
+    // The honest note: env-pinned, change via compose/.env + redeploy.
+    expect(screen.getByText(/pinned by this instance's environment/i)).toBeInTheDocument();
+  });
+
+  it("validates: a too-short new password blocks submit (no API call)", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.type(screen.getByLabelText("Current password"), "current-secret");
+    await user.type(screen.getByLabelText("New password"), "short");
+    await user.type(screen.getByLabelText("Confirm new password"), "short");
+    await user.click(screen.getByTestId("change-password-submit"));
+    expect(await screen.findByText(/at least 8 characters/i)).toBeInTheDocument();
+    expect(changeLocalPassword).not.toHaveBeenCalled();
+  });
+
+  it("validates: a confirm mismatch blocks submit (no API call)", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.type(screen.getByLabelText("Current password"), "current-secret");
+    await user.type(screen.getByLabelText("New password"), "a-long-enough-secret");
+    await user.type(screen.getByLabelText("Confirm new password"), "different-secret");
+    await user.click(screen.getByTestId("change-password-submit"));
+    expect(await screen.findByText(/do not match/i)).toBeInTheDocument();
+    expect(changeLocalPassword).not.toHaveBeenCalled();
+  });
+
+  it("submits a valid change, calls the API with the right body, shows success, clears fields", async () => {
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.type(screen.getByLabelText("Current password"), "current-secret");
+    await user.type(screen.getByLabelText("New password"), "a-long-enough-secret");
+    await user.type(screen.getByLabelText("Confirm new password"), "a-long-enough-secret");
+    await user.click(screen.getByTestId("change-password-submit"));
+
+    await waitFor(() => {
+      expect(changeLocalPassword).toHaveBeenCalledTimes(1);
+    });
+    expect(changeLocalPassword).toHaveBeenCalledWith(
+      { currentPassword: "current-secret", newPassword: "a-long-enough-secret" },
+      expect.objectContaining({ signal: expect.anything() }),
+    );
+    expect(await screen.findByTestId("password-success")).toBeInTheDocument();
+    // Fields cleared.
+    expect(screen.getByLabelText("Current password")).toHaveValue("");
+    expect(screen.getByLabelText("New password")).toHaveValue("");
+    expect(screen.getByLabelText("Confirm new password")).toHaveValue("");
+  });
+
+  it("maps a wrong-current 401 to the inline 'current password is incorrect' error", async () => {
+    changeLocalPassword.mockRejectedValueOnce(new ApiError("Missing or invalid auth token.", 401, "unauthorized"));
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.type(screen.getByLabelText("Current password"), "wrong-current");
+    await user.type(screen.getByLabelText("New password"), "a-long-enough-secret");
+    await user.type(screen.getByLabelText("Confirm new password"), "a-long-enough-secret");
+    await user.click(screen.getByTestId("change-password-submit"));
+    expect(await screen.findByText(/current password is incorrect/i)).toBeInTheDocument();
+  });
+
+  it("maps a 429 to a throttle message", async () => {
+    changeLocalPassword.mockRejectedValueOnce(new ApiError("rate limited", 429, "rate_limited"));
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+    await user.type(screen.getByLabelText("Current password"), "current-secret");
+    await user.type(screen.getByLabelText("New password"), "a-long-enough-secret");
+    await user.type(screen.getByLabelText("Confirm new password"), "a-long-enough-secret");
+    await user.click(screen.getByTestId("change-password-submit"));
+    expect(await screen.findByText(/too many attempts/i)).toBeInTheDocument();
+  });
+
+  it("hides the password form off local auth with a clear note", () => {
+    runtimeConfig.value = { authMode: "firebase", publicBaseUrl: "", inferenceMode: "hosted" };
+    render(<SettingsPage />);
+    expect(screen.queryByTestId("change-password-form")).not.toBeInTheDocument();
+    expect(screen.getByText(/available only for local-auth/i)).toBeInTheDocument();
+  });
+});
