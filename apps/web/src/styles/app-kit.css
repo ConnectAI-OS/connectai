@@ -1273,3 +1273,25 @@
     padding: 17px 18px;
   }
 }
+
+/* S3b: best-effort caveat banner (founder decision D1). The NON-COLOR trust signal is the
+   "Best-effort answer" label + the warning-triangle glyph (a shape); the amber (--warn) is
+   reinforcement only. Text uses --fg for >= 4.5:1 contrast against the faint wash in BOTH themes.
+   Static (role="note"), non-interactive (no tab stop). Shared by /ask and /brain via <AnswerCaveat>. */
+.answer-caveat {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-left: 3px solid var(--warn);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--fg);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.answer-caveat__glyph { color: var(--warn); flex: none; margin-top: 1px; }
+.answer-caveat__label { color: var(--fg-strong); font-weight: 700; }
+.answer-caveat__text { color: var(--fg); }
