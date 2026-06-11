@@ -34,6 +34,7 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Health", to: "/health" },
       { label: "Connections", to: "/connections" },
       { label: "Ask", to: "/ask" },
+      { label: "Agents", to: "/agents" },
     ],
   },
   {

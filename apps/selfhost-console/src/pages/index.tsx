@@ -3,6 +3,7 @@
  *   - HealthPage  -> the component health dashboard (S8, TASK-10)
  *   - ConnectionsPage -> the connect-everything flow (S8, TASK-9)
  *   - AskPage     -> the Ask query bar on operator inference (S8, TASK-11)
+ *   - AgentTokensPage -> mint/list/revoke read-only agent tokens for POST /mcp (S11, TASK-2)
  *   - SettingsPage -> day-2 config editing (S9, TASK-21): the change-password runtime
  *     surface + the read-only env-pinned config note ("config is not write-once").
  *
@@ -15,4 +16,5 @@
 export { default as HealthPage } from "@/features/health/HealthPage";
 export { default as ConnectionsPage } from "@/features/connections/ConnectionsPage";
 export { default as AskPage } from "@/features/ask/AskPage";
+export { default as AgentTokensPage } from "@/features/agents/AgentTokensPage";
 export { default as SettingsPage } from "@/features/settings/SettingsPage";

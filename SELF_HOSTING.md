@@ -278,6 +278,69 @@ These take effect immediately, with no `.env` edit and no restart.
 
 ---
 
+## Connect your agents
+
+Once data is flowing, your own AI agents can query the company brain over a
+read-only **MCP server** the instance already exposes at `POST {PUBLIC_BASE_URL}/mcp`
+(JSON-RPC 2.0, Streamable HTTP). The agent reads under this workspace's RLS and
+governed-raw egress controls, through the same recall layer the console's Ask bar
+uses. It is read-only: an agent can `search` and `ask`, never mutate, and never
+touches your provider APIs directly.
+
+**Authentication is a Personal Access Token (PAT)**, the headless-friendly path
+(no browser sign-in for the agent). In the console, open **Agents**, give the
+token a name, and create it. The `cmcp_...` value is shown **once**: copy it then.
+Revoking it in the same page cuts the agent off immediately.
+
+Point any MCP client at the endpoint with the token as a Bearer. For a client that
+speaks remote MCP (for example via `mcp-remote`):
+
+```jsonc
+{
+  "mcpServers": {
+    "connectai-bank": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote",
+        "https://your-instance.example.com/mcp",
+        "--header", "Authorization:${AUTH}"
+      ],
+      "env": { "AUTH": "Bearer cmcp_your_token_here" }
+    }
+  }
+}
+```
+
+Or call it directly to confirm access (this is exactly what the agent does):
+
+```bash
+curl -s -X POST https://your-instance.example.com/mcp \
+  -H "Authorization: Bearer cmcp_your_token_here" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+# -> the read-only tool catalog (search, ask, ...). A revoked/absent token -> 401.
+```
+
+> The `Accept: application/json, text/event-stream` header is required: the MCP
+> Streamable HTTP transport returns `406 Not Acceptable` to a client that does not
+> advertise both content types. Real MCP clients (for example `mcp-remote` above)
+> set this themselves; a hand-rolled curl must include it.
+
+> The endpoint URL is built from `PUBLIC_BASE_URL` (the same value the OAuth
+> redirects use), so on a real deployment it is your https API origin, not
+> `localhost`. The Agents page shows the exact URL for your instance.
+
+**Third-party agent apps (OAuth, advanced).** For agents that should do a proper
+per-user OAuth handshake instead of sharing a token (dynamic client registration +
+an authorize/consent screen), the instance also ships a full OAuth flow, dark by
+default behind `MCP_OAUTH_ENABLED`. PAT covers the single-operator self-host case;
+the OAuth flow is the multi-client path. See the MCP bank-access design in
+[`planning/specs/mcp-bank-access/`](./planning/specs/mcp-bank-access/) for the
+protocol detail.
+
+---
+
 ## The vault
 
 Self-host runs the **bundled Infisical** vault by default. Credential and session
@@ -411,6 +474,7 @@ access; switching to images is an opt-in for operators who want a fast `up`.
 | Ask returns "inference unavailable" or is greyed out | The Ollama model has not finished pulling, or the BYO endpoint/key is wrong. | Watch the model-pull progress in the wizard / health; for BYO, verify the endpoint, key, and that the embed model emits 1024-dim vectors. |
 | The console loads but every API call fails / CORS errors in the browser console | `WEB_ORIGIN` does not byte-match the console origin, or `VITE_API_BASE_URL` (baked at build time) points at the wrong API. | Set `WEB_ORIGIN` to the console origin (default `http://localhost:5273`); rebuild the console image if `VITE_API_BASE_URL` changed. |
 | Login fails / "auth mode" looks like Firebase | `AUTH_MODE` is not `local`. | It is pinned to `local` in the compose `environment:`; if you overrode it, set it back. |
+| Minting an agent token (Agents page) returns 403 `subscription_required` | `BILLING_ENABLED=true` is set, so the MCP surface applies the cloud paywall to token minting. | Self-host runs with no paywall: leave `BILLING_ENABLED` unset in `deploy/selfhost/.env` (the default). Listing and revoking existing tokens stay open regardless. |
 | Postgres / vector errors on boot | Wrong Postgres image. | The brain needs `pgvector/pgvector:pg16` (a `vector(1024)` column + HNSW index); the compose pins it. |
 | `make selfhost` aborts with `ports are not available: ... 11434 ... address already in use` (or another port) | Something on the host already uses that port (most often a native `ollama serve` on `11434`; Postgres on `5432`, etc.). A failed port bind aborts the whole `up`, so the API/console never start. | The bundled Ollama no longer publishes `11434` to the host (the API reaches it over the compose network at `http://ollama:11434`), so a host Ollama no longer conflicts. If you re-enabled a host port, or another service collides, stop the host process (`pkill ollama`) or remap the host side in `docker-compose.selfhost.yml` (e.g. `5433:5432`). |
 | First `make selfhost` is very slow / a build step (`chown -R ... /repo`) takes minutes | First run builds three images from source (`npm ci` + `tsc`/`vite` x3) and pulls Ollama (multi-GB). One image step recursively `chown`s the repo, which is slow on a large tree. | Expected on the first build only (later runs hit the layer cache). For repeat boots use the prebuilt-image path (`make selfhost-images` then the commented `image:` refs), which skips the source build entirely. |
