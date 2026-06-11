@@ -390,6 +390,116 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Bootstrap (S2 self-host, AUTH_MODE=local): the hardened first-admin provisioning surface.
+// POST /bootstrap/setup provisions the first operator, gated by the one-time setup token and a
+// tamper-evident "operator exists" latch (410 once configured). GET /bootstrap/status reports
+// whether the instance is configured so the wizard can decide whether to show setup. Both are
+// authRequired:false and return 404 outside AUTH_MODE=local. NO secrets / token in any response.
+// ---------------------------------------------------------------------------
+
+export const BootstrapSetupBodySchema = z.object({
+  // The one-time setup token (operator copies it from `docker logs`). Request-only; never echoed.
+  token: z.string().min(1),
+  email: z.string().min(1),
+  password: z.string().min(8),
+  workspaceName: z.string().max(120).optional(),
+});
+
+export const BootstrapSetupDataSchema = registry.register(
+  'BootstrapSetup',
+  z.object({
+    ok: z.literal(true),
+  }),
+);
+
+export const PostBootstrapSetupSchema = {
+  body: BootstrapSetupBodySchema,
+  response: BootstrapSetupDataSchema,
+} satisfies RouteSchema;
+export type PostBootstrapSetupSchema = typeof PostBootstrapSetupSchema;
+
+export const BootstrapStatusDataSchema = registry.register(
+  'BootstrapStatus',
+  z.object({
+    // True once an operator (any User) exists. The wizard shows setup only when false.
+    configured: z.boolean(),
+    authMode: z.enum(['firebase', 'local', 'oidc']),
+  }),
+);
+
+export const GetBootstrapStatusSchema = {
+  response: BootstrapStatusDataSchema,
+} satisfies RouteSchema;
+export type GetBootstrapStatusSchema = typeof GetBootstrapStatusSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/bootstrap/setup',
+  operationId: 'bootstrapSetup',
+  tags: ['bootstrap'],
+  summary: 'Provision the first self-host admin (one-time, token-gated; 410 once configured)',
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: BootstrapSetupBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The first operator was provisioned (the setup token is consumed)',
+      content: {
+        'application/json': {
+          schema: okEnvelope(BootstrapSetupDataSchema),
+        },
+      },
+    },
+    400: {
+      description: 'Missing or invalid email/password/token',
+      ...apiError,
+    },
+    401: {
+      description: 'Invalid setup token (generic; no detail leak)',
+      ...apiError,
+    },
+    404: {
+      description: 'Bootstrap is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+    410: {
+      description: 'The instance is already configured (an operator exists); the surface is closed',
+      ...apiError,
+    },
+    429: {
+      description: 'Too many setup-token attempts (throttled)',
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/bootstrap/status',
+  operationId: 'bootstrapStatus',
+  tags: ['bootstrap'],
+  summary: 'Whether the self-host instance is configured (no secrets, no token)',
+  responses: {
+    200: {
+      description: 'The configured flag + auth mode',
+      content: {
+        'application/json': {
+          schema: okEnvelope(BootstrapStatusDataSchema),
+        },
+      },
+    },
+    404: {
+      description: 'Bootstrap is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Proposals (F7): the approval-gate decision endpoint. POST /proposals/:id/decision
 // drives the F5 act path exactly once on APPROVE/EDIT and writes a hash-chained
 // ActionLedgerEntry; REJECT is terminal with no execution. authRequired:true;

@@ -67,6 +67,23 @@ export async function getConfig(options: ApiCallOptions = {}): Promise<ApiTypes.
   });
 }
 
+export async function bootstrapSetup(body: { "token": string; "email": string; "password": string; "workspaceName"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.BootstrapSetup> {
+  return apiRequest<ApiTypes.BootstrapSetup>(`/bootstrap/setup`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function bootstrapStatus(options: ApiCallOptions = {}): Promise<ApiTypes.BootstrapStatus> {
+  return apiRequest<ApiTypes.BootstrapStatus>(`/bootstrap/status`, {
+    method: "GET",
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
 export async function decideProposal(params: { id: string }, body: { "decision": "APPROVE" | "EDIT" | "REJECT"; "editedPayload"?: unknown; }, options: ApiCallOptions = {}): Promise<ApiTypes.ProposalDecision> {
   return apiRequest<ApiTypes.ProposalDecision>(`/proposals/${params.id}/decision`, {
     method: "POST",
