@@ -572,13 +572,6 @@ function buildComposeUser(question: string, evidence: string): string {
  * cited set, or undefined when no citation carries one (exact-lookup tools, or an empty set). The router
  * compares this to the thin floor to decide best-effort-with-caveat vs honest decline.
  */
-function bestRelevanceOf(citations: readonly ToolCitation[]): number | undefined {
-  return citations.reduce<number | undefined>((max, c) => {
-    const r = c.relevance;
-    return typeof r === "number" ? (max === undefined ? r : Math.max(max, r)) : max;
-  }, undefined);
-}
-
 /**
  * S4: the per-provider drill-down options for a THIN terminal state = every CONNECTED provider the owner
  * can "search deeper" in. Returns [] when nothing is connected (the connected==0 setup decline owns that
@@ -586,19 +579,6 @@ function bestRelevanceOf(citations: readonly ToolCitation[]): number | undefined
  */
 function thinPassDrillDown(connCtx: ConnectionContext): DrillDownOption[] {
   return connCtx.connected.map((c) => ({ provider: c.provider, displayName: c.displayName }));
-}
-
-// S3 (D1, best-effort-with-caveat). The thin relevance floor: the MINIMUM best-candidate dense cosine
-// similarity at which the system attempts a best-effort answer instead of declining. Below it (or with
-// no similarity-ranked evidence) a no-grounding situation stays an honest decline. Conservative start
-// (per the design spec + the post-S1 RE-MEASURE: relevant content sits at sim ~0.68-0.80, off-topic that
-// the rescue tier still surfaces at ~0.25-0.40, so 0.5 separates them). Env-tunable; loosening is a
-// deliberate, evidence-backed follow-on. See planning/specs/query-usability-redirection/S3_CAVEAT_DESIGN.md.
-const THIN_RELEVANCE_FLOOR_DEFAULT = 0.5;
-function thinRelevanceFloor(): number {
-  const raw = process.env["COBRAIN_THIN_RELEVANCE_FLOOR"];
-  const n = raw ? Number(raw) : NaN;
-  return Number.isFinite(n) ? n : THIN_RELEVANCE_FLOOR_DEFAULT;
 }
 
 // The FIXED caveat sentence (not model-authored, so it cannot be prompt-injected and reads consistently).
@@ -1771,24 +1751,23 @@ export async function routeAndAnswer(
   const composePriorTurns = priorTurnMessages(priorTurns);
   const returnedIds = new Set(uniqueCitations.map((c) => c.id));
 
-  // S3 (D1): the best-candidate relevance = the MAX dense cosine similarity over the cited set (set by
-  // semantic_search; absent for exact-lookup tools). Gates the best-effort rescue below.
-  const bestRelevance = bestRelevanceOf(uniqueCitations);
   const honestNoGrounding = (): AppResult<RoutedResult> =>
     ok({
       ...decline("no-grounding", "I don't have enough connected information to answer that confidently.", freshness),
       ...thinDrill,
     });
 
-  // S3 (D1): instead of declining when the primary compose could not confidently ground, attempt a
-  // BEST-EFFORT answer IF the best-candidate relevance is at or above the thin floor (else honest
-  // decline). A dedicated rescue compose (the primary COMPOSE_SYSTEM is untouched, so confident-answer
-  // behavior is unchanged); the faithfulness gate still applies, so best-effort never means fabricate.
-  // The caveat is the FIXED CAVEAT_TEXT (load-bearing UI), never model-authored.
+  // D1 (LLM-as-arbiter, floor rethink 2026-06-11): when the primary compose could not confidently
+  // ground, ALWAYS attempt a BEST-EFFORT answer over the retrieved evidence. There is NO absolute
+  // relevance threshold: "genuinely off-topic" is the compose model's judgment (its
+  // INSUFFICIENT_EVIDENCE signal below), not a cosine-similarity cutoff. The old absolute floor was
+  // calibrated for mxbai and silently declined related-but-thin content on prod's openai-3-small@1024
+  // (see planning/specs/relevance-floor-llm-arbiter/DESIGN.md). The "is there any related data?" gate is
+  // upstream: this runs only when retrieval already returned >=1 candidate. A dedicated rescue compose
+  // (the primary COMPOSE_SYSTEM is untouched, so confident-answer behavior is unchanged); the
+  // faithfulness gate still applies, so best-effort never means fabricate. The caveat is the FIXED
+  // CAVEAT_TEXT (load-bearing UI), never model-authored.
   async function declineOrBestEffort(): Promise<AppResult<RoutedResult>> {
-    if (bestRelevance === undefined || bestRelevance < thinRelevanceFloor()) {
-      return honestNoGrounding();
-    }
     const rescue = await deps.dispatchLLM({
       workspaceId,
       system: BESTEFFORT_COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : ""),
@@ -1908,7 +1887,5 @@ export const __formatEvidenceBlock_FOR_TESTS = formatEvidenceBlock;
 export const __faithfulnessOk_FOR_TESTS = faithfulnessOk;
 export const __dedupeCitations_FOR_TESTS = dedupeCitations;
 // S3 (D1): the thin-relevance-floor gate logic (best-candidate relevance + the floor reader).
-export const __bestRelevanceOf_FOR_TESTS = bestRelevanceOf;
-export const __thinRelevanceFloor_FOR_TESTS = thinRelevanceFloor;
 export const __CAVEAT_TEXT_FOR_TESTS = CAVEAT_TEXT;
 export const __thinPassDrillDown_FOR_TESTS = thinPassDrillDown;
