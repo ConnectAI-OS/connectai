@@ -80,3 +80,29 @@ describe("QueryAnswer clarify variant contract (S4)", () => {
     expect(QueryDataSchema.safeParse({ ...rest, answer: "Here is your answer [c1]" }).success).toBe(true);
   });
 });
+
+describe("QueryAnswer caveat variant contract (S3, D1)", () => {
+  function baseAnswer(extra: Record<string, unknown> = {}) {
+    return {
+      answer: "Best-effort: a database outage occurred [c1]",
+      citations: [{ statement: "outage report", breadcrumb: { provider: "GMAIL", externalId: "x", permalink: "https://x" } }],
+      freshness: { label: "as of now", pending: false, asOfClock: "2026-06-11T00:00:00.000Z", perSource: [] },
+      coverage: { earliestCovered: null, backfilling: false },
+      declined: false,
+      ...extra,
+    };
+  }
+
+  it("accepts a best-effort answer carrying a caveat (declined === false)", () => {
+    const parsed = QueryDataSchema.safeParse(baseAnswer({ caveat: "Heads up: this is a best-effort answer." }));
+    expect(parsed.success).toBe(true);
+  });
+
+  it("a confident answer omits caveat and still validates", () => {
+    expect(QueryDataSchema.safeParse(baseAnswer()).success).toBe(true);
+  });
+
+  it("rejects a non-string caveat (the field is typed string)", () => {
+    expect(QueryDataSchema.safeParse(baseAnswer({ caveat: 42 })).success).toBe(false);
+  });
+});

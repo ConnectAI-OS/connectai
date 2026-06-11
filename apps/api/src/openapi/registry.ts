@@ -445,6 +445,9 @@ export const QueryDataSchema = registry.register(
     // both optional rather than refining, since the router is the single source of that disjointness.
     clarifying: z.boolean().optional(),
     options: z.array(z.object({ label: z.string(), ref: z.string() })).optional(),
+    // S3 (D1): present ONLY on a best-effort-with-caveat answer (declined === false). A fixed sentence
+    // the renderer shows as an accessible caveat banner. Never present on a decline or a clarify.
+    caveat: z.string().optional(),
   }),
 );
 

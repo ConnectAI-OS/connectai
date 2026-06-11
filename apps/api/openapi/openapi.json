@@ -266,6 +266,9 @@
                 "ref"
               ]
             }
+          },
+          "caveat": {
+            "type": "string"
           }
         },
         "required": [

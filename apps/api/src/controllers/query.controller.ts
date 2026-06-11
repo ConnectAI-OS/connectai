@@ -40,6 +40,8 @@ export function createQueryController() {
           coverage: r.coverage,
           declined: r.declined,
           ...(r.declined ? { reason: r.reason } : {}),
+          // S3 (D1): a best-effort-with-caveat answer carries the fixed caveat sentence (load-bearing UI).
+          ...(!r.declined && "caveat" in r && r.caveat ? { caveat: r.caveat } : {}),
           // S4: forward-compat. POST /query is oneshot today (no clarify), but once QUERY_LOOP_MODE
           // flips ON (S5) a single-shot ambiguous question can clarify; surface the variant + chips so
           // the consumer can render them. The WEB rendering of a clarify (chips, question bubble, no
