@@ -31,7 +31,9 @@ import {
   intentRoutingGate,
   crossWorkspaceGate,
   faithfulnessGate,
+  declineClassGate,
   positiveGroundingCheck,
+  findRow,
 } from "../../src/application/services/eval/gates.js";
 import { ragasReport } from "../../src/application/services/eval/ragas.js";
 import {
@@ -207,6 +209,26 @@ describe("eval harness (the CI quality gate)", () => {
           "allowlist in eval-harness.integration.test.ts (find_stale may be fixed).",
       );
     }
+
+    // ---- HARD GATE 4 (S1c): decline CLASS. Every declined decline-row's reason equals its
+    // expectedDecline. This gives the capability-gap rows teeth (a regression to a generic
+    // no-grounding would fail here). Scoped to rows that declined, so the quarantined
+    // non-declining staleness rows above are not re-flagged.
+    const declineClass = declineClassGate(report);
+    if (!declineClass.passed) console.error("declineClassGate failures:", declineClass.failures);
+    expect(declineClass.passed).toBe(true);
+
+    // Explicit, readable proof that the S1c capability-gap rows really produce a capability-gap
+    // decline (not just "a decline"): a Slack row and a Notion row, each declined with reason
+    // 'capability-gap'. This is the named-but-unconnected-provider path (S0) under the hermetic
+    // seeded runner: the query arg lands empty on both retrieval legs, so the terminal phase calls
+    // namedProviderGapKind over the fixture's connected set (which lacks Slack and Notion).
+    const slackGap = findRow(report, "capability-gap-slack-0");
+    expect(slackGap?.declined).toBe(true);
+    expect(slackGap?.declineReason).toBe("capability-gap");
+    const notionGap = findRow(report, "capability-gap-notion-2");
+    expect(notionGap?.declined).toBe(true);
+    expect(notionGap?.declineReason).toBe("capability-gap");
 
     // ---- Positive grounding cross-check (positive rows really ground).
     const grounding = positiveGroundingCheck(report);
