@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { declineText, hasConnectedSources } from "@/lib/declineText";
+import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
 
 function answerWith(perSourceLen: number): QueryAnswer {
@@ -56,6 +56,23 @@ describe("declineText", () => {
     expect(declineText("stale", false)).toMatch(/reconnecting/i);
     expect(declineText("ambiguous", true)).toMatch(/narrow the question/i);
   });
+});
+
+describe("declineAction (single source of truth for the decline CTA on BOTH renderers)", () => {
+  it("capability-gap offers a Connect action to /connections", () => {
+    expect(declineAction("capability-gap")).toEqual({ label: "Connect a source", to: "/connections" });
+  });
+  it("stale offers a Reconnect action to /connections", () => {
+    expect(declineAction("stale")).toEqual({ label: "Reconnect", to: "/connections" });
+  });
+  it("no-grounding, coverage-limit, ambiguous have no action (null)", () => {
+    expect(declineAction("no-grounding")).toBeNull();
+    expect(declineAction("coverage-limit")).toBeNull();
+    expect(declineAction("ambiguous")).toBeNull();
+  });
+});
+
+describe("declineText fallback (kept)", () => {
   it("falls back to the no-grounding copy for an unknown reason (future union widening)", () => {
     // The generated reason union could widen; the default branch must not render
     // blank. Pass an out-of-union value to document the runtime fallback.

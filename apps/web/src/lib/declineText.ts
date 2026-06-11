@@ -8,6 +8,29 @@ import type { QueryAnswer } from "@/services/generated/api-types";
 
 export type DeclineReason = NonNullable<QueryAnswer["reason"]>;
 
+/** A clickable call-to-action for a decline reason (rendered natively by each surface). */
+export interface DeclineAction {
+  readonly label: string;
+  readonly to: string;
+}
+
+/**
+ * Single source of truth for the decline CTA, consumed by BOTH decline renderers
+ * (AnswerView on /ask and QueryWorkbench on /brain) so the action never drifts and
+ * a capability-gap is never dead text on one surface. Reasons without a remedy the
+ * owner can act on return null (no button).
+ */
+export function declineAction(reason: DeclineReason): DeclineAction | null {
+  switch (reason) {
+    case "capability-gap":
+      return { label: "Connect a source", to: "/connections" };
+    case "stale":
+      return { label: "Reconnect", to: "/connections" };
+    default:
+      return null;
+  }
+}
+
 /** A workspace has connected sources when the freshness stamp lists at least one. */
 export function hasConnectedSources(answer: QueryAnswer): boolean {
   return answer.freshness.perSource.length > 0;

@@ -9,7 +9,7 @@ import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
 import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
-import { declineText, hasConnectedSources } from "@/lib/declineText";
+import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
 import {
   ACTIVE_CHAT_CHANGED_EVENT,
   clearStoredActiveChatId,
@@ -144,7 +144,17 @@ function AnswerPanel({
   return (
     <section className="query-answer-text" data-testid={declined ? "answer-declined" : "answer-grounded"}>
       {declined ? (
-        <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
+        <p data-testid={`decline-${declined}`}>
+          {declineText(declined, hasConnectedSources(answer))}
+          {declineAction(declined) ? (
+            <>
+              {" "}
+              <Link to={declineAction(declined)!.to} data-testid="decline-action">
+                {declineAction(declined)!.label}
+              </Link>
+            </>
+          ) : null}
+        </p>
       ) : (
         <p>{renderAnswerText(answer.answer)}</p>
       )}

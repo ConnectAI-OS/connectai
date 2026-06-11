@@ -40,7 +40,7 @@ import Divider from "@mui/material/Divider";
 import ViewSourceLink from "@/components/ViewSourceLink";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { providerLabel } from "@/hooks/useFreshness";
-import { declineText, hasConnectedSources } from "@/lib/declineText";
+import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
 import { palette } from "@/theme";
 
@@ -109,6 +109,7 @@ export default function AnswerView({
 
   if (answer.declined) {
     const reason = answer.reason ?? "no-grounding";
+    const action = declineAction(reason);
     return (
       <Paper sx={{ p: 3 }} data-testid="answer-declined">
         <Alert
@@ -116,9 +117,15 @@ export default function AnswerView({
           icon={false}
           data-testid={`decline-${reason}`}
           action={
-            reason === "stale" ? (
-              <Button color="inherit" size="small" component={RouterLink} to="/connections">
-                Reconnect
+            action ? (
+              <Button
+                color="inherit"
+                size="small"
+                component={RouterLink}
+                to={action.to}
+                data-testid="decline-action"
+              >
+                {action.label}
               </Button>
             ) : undefined
           }

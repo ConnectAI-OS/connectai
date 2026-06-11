@@ -130,6 +130,22 @@ describe("AnswerView", () => {
     expect(screen.getByTestId("decline-no-grounding")).toHaveTextContent(/connect a source/i);
   });
 
+  it("capability-gap renders a clickable Connect action to /connections (not dead text)", () => {
+    const answer: QueryAnswer = {
+      answer: "",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: true,
+      reason: "capability-gap",
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("decline-capability-gap")).toBeInTheDocument();
+    const action = screen.getByTestId("decline-action");
+    expect(action).toHaveTextContent(/connect a source/i);
+    expect(action.closest("a")).toHaveAttribute("href", "/connections");
+  });
+
   it("flags a contributing stale source inline (REQ-S2: never present stale as current)", () => {
     const answer: QueryAnswer = {
       answer: "An answer that draws on a stale source. [fct_1]",
