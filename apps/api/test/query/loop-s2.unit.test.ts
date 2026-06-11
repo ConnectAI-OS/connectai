@@ -554,4 +554,31 @@ describe("Floor rethink: best-effort is gated by the model's judgment, not an ab
     expect(result.data.declined).toBe(true);
     expect(result.data.reason).toBe("service-unavailable");
   });
+
+  it("a NON-outage rescue-compose failure stays an honest no-grounding decline (not service-unavailable)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Staffing plan: 7 full-time employees.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("BEST-EFFORT")) {
+            // A NON-outage failure (not an overload/credit/embedding code) must NOT map to
+            // service-unavailable; it stays an honest no-grounding decline.
+            return { ok: false, error: { code: "SOME_OTHER_FAILURE", message: "transient", statusHint: 500 } };
+          }
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("no-grounding");
+  });
 });
