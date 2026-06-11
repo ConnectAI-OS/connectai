@@ -29,9 +29,10 @@ export interface ToolCitation {
   readonly occurredAt?: string;
   /**
    * S3: the pre-rerank dense cosine SIMILARITY of this passage to the query (0..1), when the citation
-   * came from a similarity-ranked retrieval (semantic_search). The router reads the MAX relevance over
-   * the cited set as the D1 thin-relevance-floor signal that gates best-effort-with-caveat vs honest
-   * decline. Absent for exact-lookup tools (lookup_policy, get_entity), where there is no similarity.
+   * came from a similarity-ranked retrieval (semantic_search). Inert retrieval metadata: the router no
+   * longer gates on it (the absolute thin-relevance floor was removed, see
+   * planning/specs/relevance-floor-llm-arbiter/DESIGN.md); kept for ranking/debugging and a possible
+   * future caveat-wording refinement. Absent for exact-lookup tools (lookup_policy, get_entity).
    */
   readonly relevance?: number;
 }

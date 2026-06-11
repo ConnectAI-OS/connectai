@@ -144,10 +144,10 @@ export interface RoutedAnswer {
   /** S4: per-provider drill-down options, present only on a thin best-effort (caveated) answer. */
   readonly drillDown?: readonly DrillDownOption[];
   /**
-   * S3 (D1): present ONLY on a best-effort-with-caveat answer (the evidence was thin or loosely
-   * related, best-candidate relevance was at or above the thin floor, and the rescue compose grounded).
-   * A fixed, non-model-authored sentence (load-bearing UI: the renderer shows it as an accessible
-   * caveat banner). Absent on a confident answer. Never present on a decline (those carry `reason`).
+   * S3 (D1): present ONLY on a best-effort-with-caveat answer (the primary compose could not confidently
+   * ground the thin or loosely-related evidence, but the rescue compose did). A fixed, non-model-authored
+   * sentence (load-bearing UI: the renderer shows it as an accessible caveat banner). Absent on a
+   * confident answer. Never present on a decline (those carry `reason`).
    */
   readonly caveat?: string;
 }
@@ -1770,7 +1770,16 @@ export async function routeAndAnswer(
       kind: "query",
       maxTokens: 768,
     });
-    if (!rescue.ok) return honestNoGrounding();
+    if (!rescue.ok) {
+      // Floor rethink made the rescue compose run on every insufficient-primary query, so an inference
+      // OUTAGE during the rescue is now reachable here. Mirror the primary compose path (Fix 3): a
+      // gateway overload/credit failure is "temporarily down", not "no data", so it carries the distinct
+      // service-unavailable decline; any other rescue failure stays an honest no-grounding.
+      if (isInferenceOutageCode(rescue.error.code)) {
+        return ok(decline("service-unavailable", OUTAGE_DECLINE_TEXT, freshness, uniqueCitations));
+      }
+      return honestNoGrounding();
+    }
     const rescueText = rescue.data.finalText.trim();
     if (/^INSUFFICIENT_EVIDENCE\b/i.test(rescueText)) return honestNoGrounding();
     const rfaith = faithfulnessOk(rescueText, returnedIds);
@@ -1825,8 +1834,9 @@ export async function routeAndAnswer(
 
   const answerText = compose.data.finalText.trim();
 
-  // The model may explicitly signal it lacked grounding. S3 (D1): rather than decline outright, try a
-  // best-effort answer when the best-candidate relevance is at/above the thin floor (else honest decline).
+  // The model may explicitly signal it lacked grounding. D1: rather than decline outright, attempt a
+  // best-effort answer; the rescue compose's own INSUFFICIENT_EVIDENCE judgment (not a relevance floor)
+  // decides whether it grounds or declines.
   if (/^INSUFFICIENT_EVIDENCE\b/i.test(answerText)) {
     return declineOrBestEffort();
   }
@@ -1834,8 +1844,8 @@ export async function routeAndAnswer(
   // ---- 4 (cont). Deterministic faithfulness self-check.
   const faith = faithfulnessOk(answerText, returnedIds);
   if (!faith.ok) {
-    // An unbacked or fabricated-citation answer is a GATE FAILURE. S3 (D1): attempt a faithful
-    // best-effort answer above the thin floor (its own faithfulness gate guards it); else honest decline.
+    // An unbacked or fabricated-citation answer is a GATE FAILURE. D1: attempt a faithful best-effort
+    // answer (its own faithfulness gate guards it); else honest decline.
     return declineOrBestEffort();
   }
 

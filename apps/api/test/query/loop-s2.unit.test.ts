@@ -28,9 +28,12 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer, __unqueryableAttribute_FOR_TESTS: unqueryableAttribute, UNQUERYABLE_ATTRIBUTE_KEYS } = await import(
-  "../../src/application/services/query/router.js"
-);
+const {
+  routeAndAnswer,
+  __unqueryableAttribute_FOR_TESTS: unqueryableAttribute,
+  UNQUERYABLE_ATTRIBUTE_KEYS,
+  __CAVEAT_TEXT_FOR_TESTS: CAVEAT_TEXT,
+} = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 
@@ -461,6 +464,8 @@ describe("Floor rethink: best-effort is gated by the model's judgment, not an ab
           dispatchLLM: async (input) => {
             if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
             // The primary compose cannot confidently ground; the BEST-EFFORT rescue grounds + cites.
+            // The "BEST-EFFORT" token is the distinguishing marker in BESTEFFORT_COMPOSE_SYSTEM (router.ts)
+            // and is absent from the primary COMPOSE_SYSTEM; a prompt reword would fail this test loudly.
             if (input.system.includes("BEST-EFFORT")) return textResp("The team is 7 full-time employees. [c1]");
             return textResp("INSUFFICIENT_EVIDENCE");
           },
@@ -468,10 +473,11 @@ describe("Floor rethink: best-effort is gated by the model's judgment, not an ab
       });
       expect(result.ok).toBe(true);
       if (!result.ok) return;
-      const d = result.data as { declined: boolean; caveat?: string; citations: unknown[] };
-      expect(d.declined).toBe(false); // NOT declined, even at low/undefined relevance (the old floor would have)
-      expect(d.caveat).toBeTruthy(); // a best-effort answer carries the caveat
-      expect(d.citations.length).toBeGreaterThan(0);
+      // NOT declined, even at low/undefined relevance (the old floor would have declined here).
+      expect(result.data.declined).toBe(false);
+      if (result.data.declined) return; // narrows the RoutedResult union (no structural cast)
+      expect(result.data.caveat).toBe(CAVEAT_TEXT); // the FIXED, non-model-authored caveat sentence
+      expect(result.data.citations.length).toBeGreaterThan(0);
     },
   );
 
@@ -496,5 +502,56 @@ describe("Floor rethink: best-effort is gated by the model's judgment, not an ab
     if (!result.ok) return;
     expect(result.data.declined).toBe(true);
     expect(result.data.reason).toBe("no-grounding");
+  });
+
+  it("the faithfulness gate still holds: a rescue answer citing a non-returned id is DROPPED, not surfaced", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Staffing plan: 7 full-time employees.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const fabricated = "The team has 42 people and a $9M budget. [c_FABRICATED]";
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // Primary insufficient; the rescue cites an id NOT in the returned set (fabrication attempt).
+          if (input.system.includes("BEST-EFFORT")) return textResp(fabricated);
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true); // the unfaithful answer is rejected, not surfaced
+    expect(result.data.reason).toBe("no-grounding");
+    expect(result.data.answer).not.toContain("42"); // the fabricated content never reaches the user
+  });
+
+  it("a rescue-compose inference OUTAGE surfaces service-unavailable, not no-grounding (mirrors the primary path)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Staffing plan: 7 full-time employees.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("BEST-EFFORT")) {
+            return { ok: false, error: { code: "LLM_PROVIDER_OVERLOAD", message: "overload circuit open", statusHint: 429 } };
+          }
+          return textResp("INSUFFICIENT_EVIDENCE"); // primary insufficient -> rescue runs -> rescue outage
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("service-unavailable");
   });
 });
