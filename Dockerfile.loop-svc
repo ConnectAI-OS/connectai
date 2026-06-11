@@ -29,9 +29,12 @@ ENV LOOP_SVC_HEALTH_PORT=4100
 # apps/web, planning, .git, .turbo, .worktrees).
 COPY . .
 
-# Lockfile-deterministic install (devDeps included: tsx is the runtime loader),
-# then generate the Prisma client into packages/database/src/generated.
-RUN npm ci \
+# Lockfile-deterministic install. --include=dev is REQUIRED: ENV NODE_ENV=production
+# above makes `npm ci` omit devDependencies by default, but tsx (the runtime loader
+# this image boots through, see CMD) is a devDependency. Without --include=dev the
+# image builds fine but crash-loops at boot with "Cannot find module .../.bin/tsx".
+# Then generate the Prisma client into packages/database/src/generated.
+RUN npm ci --include=dev \
   && npm run db:generate -w @connectai/database
 
 RUN groupadd --system --gid 1001 nodejs \

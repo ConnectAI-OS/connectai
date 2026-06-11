@@ -238,8 +238,14 @@ services:
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama
-    ports:
-      - "11434:11434"
+    # NOTE: the bundled Ollama is reached by the api/loop-svc over the compose network
+    # at http://ollama:11434 (OLLAMA_BASE_URL in deploy/selfhost/.env), so it does NOT
+    # need a host port. Publishing 11434 to the host collides with a native `ollama
+    # serve` (very common on a dev box) and aborts the whole `up`. Left unpublished by
+    # default; uncomment + remap to a free host port (e.g. 11435:11434) only if you want
+    # to reach this Ollama from the host. See SELF_HOSTING.md troubleshooting.
+    # ports:
+    #   - "11435:11434"
 
 volumes:
   db-data:

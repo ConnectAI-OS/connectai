@@ -113,8 +113,11 @@ log "Bringing up the full stack (db, api, loop-svc, console, ollama)."
 log "Rebuilding the console so its baked VITE_API_BASE_URL matches the current .env."
 "${COMPOSE[@]}" up -d --build console
 
-log "Waiting for the API /health to come up (it runs migrations on boot)."
-for _ in $(seq 1 60); do
+log "Waiting for the API /health (it runs migrations + catalog seed on boot; first boot can take several minutes)."
+# 120 x 5s = 600s. On a cold machine the API image build + npm ci + Prisma
+# migrations + connector-catalog seed has been measured at ~240s, so the prior
+# 300s cap was too close to the edge; 600s gives real headroom on slow disks.
+for _ in $(seq 1 120); do
   if curl -fsS "${API_HEALTH_URL}" >/dev/null 2>&1; then
     api_up=1
     break
