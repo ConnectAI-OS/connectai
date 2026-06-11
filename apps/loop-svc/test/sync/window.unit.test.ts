@@ -29,6 +29,19 @@ describe("resolveReadWindow (phase -> window)", () => {
     expect(w.after!.getTime()).toBe(expected);
   });
 
+  it("S1b contract: non-BACKFILL phases produce a backward-only window (no `before`) so the calendar forward default fires; BACKFILL carries `before` so the forward default does NOT bleed into backward paging", () => {
+    // The calendar connector's forward default (effectiveCalendarTimeWindow) only applies the
+    // now+forwardDays upper bound when the window has no `before`. This pins the cross-module premise:
+    // a regression that started injecting `before` on the recent/incremental/reconcile phases would
+    // silently disable the forward read (upcoming events stop being ingested) - this test would catch it.
+    for (const phase of ["COLD_START_RECENT", "INCREMENTAL", "RECONCILE"] as const) {
+      const w = resolveReadWindow({ phase, cursor: {}, now: NOW });
+      expect(w.before, `${phase} must carry NO upper bound so the calendar forward default applies`).toBeUndefined();
+    }
+    const backfill = resolveReadWindow({ phase: "BACKFILL", cursor: {}, now: NOW });
+    expect(backfill.before).toBeInstanceOf(Date);
+  });
+
   it("INCREMENTAL with a historyId reads the changed-only delta (sinceCursor)", () => {
     const w = resolveReadWindow({
       phase: "INCREMENTAL",
