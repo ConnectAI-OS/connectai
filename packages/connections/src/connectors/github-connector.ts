@@ -145,7 +145,7 @@ export class GitHubConnector implements Connector {
       // text. The raw issue/PR title + body (+ comment/review bodies the transport
       // carries) is token-windowed onto rawChunks below (GOVERNED-RAW, database
       // rules section 2, allowed durable: chunked raw provider content) and stays
-      // OFF every NON-rawChunks field. Omitted when the item has no raw text.
+      // OFF every NON-rawChunks field. An empty array when the item has no raw text.
       const derived = await synthesize({
         signals: item.signals,
       });
@@ -163,7 +163,7 @@ export class GitHubConnector implements Connector {
         occurredAt: item.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
         messageCount: Math.max(1, item.signals.commentCount),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

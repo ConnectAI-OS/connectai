@@ -17,6 +17,7 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:seed": "tsx prisma/seed.ts",
     "db:seed:catalog": "tsx prisma/seed-catalog.ts",
+    "db:reset:hard": "tsx prisma/reset-hard.ts",
     "db:seed:demo": "tsx prisma/demo-seed.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"

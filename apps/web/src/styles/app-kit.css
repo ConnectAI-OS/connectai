@@ -247,7 +247,20 @@
 .conn-sync:active:not(:disabled) { transform: scale(0.97); }
 .conn-sync:disabled { cursor: not-allowed; opacity: 0.55; }
 .conn-sync.is-syncing svg { animation: kit-spin 0.8s linear infinite; }
-.conn-key { display: flex; gap: 8px; align-items: center; }
+.conn-modal-backdrop { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; padding: 20px; background: rgba(0, 0, 0, 0.58); }
+.conn-modal { width: min(100%, 540px); max-height: min(720px, calc(100vh - 40px)); overflow: auto; border: 1px solid var(--line-strong); border-radius: var(--radius-xl); background: var(--panel); box-shadow: var(--shadow-pop); padding: 22px; color: var(--fg); }
+.conn-modal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.conn-modal h3 { margin: 6px 0 0; color: var(--fg-strong); font-family: var(--font-serif); font-size: 26px; font-weight: 500; line-height: 1.05; }
+.conn-modal-steps { margin: 0; padding-left: 21px; color: var(--fg); font-size: 13px; line-height: 1.55; }
+.conn-modal-steps li + li { margin-top: 6px; }
+.conn-modal-note { margin: 14px 0 18px; padding: 12px 13px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel-sunken); color: var(--fg-muted); font-size: 12px; line-height: 1.45; }
+.conn-modal-field { display: grid; gap: 7px; margin-top: 6px; color: var(--fg-muted); font-size: 12px; font-weight: 600; }
+.conn-modal-field input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: var(--radius-md); outline: 0; background: var(--panel-sunken); color: var(--fg); font-family: var(--font-mono); font-size: 13px; }
+.conn-modal-field input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-wash); }
+.conn-modal-error { margin-top: 10px; color: var(--alert); font-size: 12px; }
+.conn-modal-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; }
+.conn-modal-actions a { color: var(--accent-ink); font-size: 12px; font-weight: 700; text-decoration: none; }
+.conn-modal-actions a:hover { text-decoration: underline; }
 .conn-empty { padding: 22px 16px; border: 1px dashed var(--line-strong); border-radius: var(--radius-lg); color: var(--fg-muted); font-size: 13px; text-align: center; }
 .st.ok { color: var(--ok); }
 .st.ok .dot { background: var(--ok); }
@@ -260,8 +273,9 @@
   .conn-list { grid-template-columns: 1fr; }
   .conn { grid-template-columns: 42px minmax(0, 1fr); }
   .conn-actions { grid-column: 2; justify-content: flex-start; flex-wrap: wrap; min-width: 0; }
-  .conn-key { flex-wrap: wrap; }
-  .conn-key input { max-width: 100%; }
+  .conn-modal { padding: 18px; }
+  .conn-modal-head,
+  .conn-modal-actions { flex-direction: column; align-items: stretch; }
 }
 
 /* ---- Onboarding --------------------------------------------------------- */
@@ -1273,3 +1287,49 @@
     padding: 17px 18px;
   }
 }
+
+/* S3b: best-effort caveat banner (founder decision D1). The NON-COLOR trust signal is the
+   "Best-effort answer" label + the warning-triangle glyph (a shape); the amber (--warn) is
+   reinforcement only. Text uses --fg for >= 4.5:1 contrast against the faint wash in BOTH themes.
+   Static (role="note"), non-interactive (no tab stop). Shared by /ask and /brain via <AnswerCaveat>. */
+.answer-caveat {
+  display: flex;
+  gap: 9px;
+  align-items: flex-start;
+  margin-bottom: 14px;
+  padding: 11px 13px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, transparent);
+  border-left: 3px solid var(--warn);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--warn) 12%, transparent);
+  color: var(--fg);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.answer-caveat__glyph { color: var(--warn); flex: none; margin-top: 1px; }
+.answer-caveat__label { color: var(--fg-strong); font-weight: 700; }
+.answer-caveat__text { color: var(--fg); }
+
+/* S4: per-provider "search deeper" drill-down chips on a thin pass. Shared by /ask and /brain. */
+.drilldown-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+}
+.drilldown-chips__label { color: var(--fg-muted); font-size: 12.5px; }
+.drilldown-chip {
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 5px 11px;
+  border-radius: 999px;
+  transition: border-color var(--ease, 0.18s), background var(--ease, 0.18s);
+}
+.drilldown-chip:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.drilldown-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

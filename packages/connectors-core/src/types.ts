@@ -137,9 +137,11 @@ export interface LakeRecord {
   // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). The
   // token-windowed raw provider content for this episode unit, the ONLY LakeRecord field that may
   // carry raw bodies. Ingest persists each as Chunk.rawText (encrypted, key-separated zone) and embeds
-  // + FTS-indexes over it (the recall substrate). Optional + additive: a connector that has not
-  // adopted governed-raw yet omits it (synthesize-and-discard), and ingest then stores derived-only.
-  rawChunks?: RawChunkRef[];
+  // + FTS-indexes over it (the recall substrate). REQUIRED (founder rule 2026-06-10: every connector
+  // emits queryable raw; there are no derived-only connectors). A connector with genuinely no raw body
+  // for an episode unit emits an empty array, never omits the field, so a derived-only regression is a
+  // COMPILE error here rather than a silently-unqueryable source. (Was optional + additive pre-S1.)
+  rawChunks: RawChunkRef[];
 }
 
 export interface ActionOutcome {

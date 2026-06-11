@@ -76,7 +76,7 @@ Persisted LakeRecord fields:
 - `breadcrumb`: `{ "provider": "HUBSPOT", "externalId": "<deal-id>", "permalink": "<optional-live-url>" }`.
 - `occurredAt`: HubSpot `hs_lastmodifieddate` or object `updatedAt`.
 - `participantsHash`: optional opaque hash over owner id, associated company ids, and associated contact ids.
-- `rawChunks`: GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). Token-windowed raw of the deal's human-readable free text (deal name + description / note body), assembled by the transport into a `rawText` blob and windowed via the shared `windowRawText`. This is the durable retrieval substrate. Raw is carried ONLY here; it is omitted when the deal has no free text.
+- `rawChunks`: GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). Token-windowed raw of the deal's human-readable free text (deal name + description / note body), assembled by the transport into a `rawText` blob and windowed via the shared `windowRawText`. This is the durable retrieval substrate. Raw is carried ONLY here; it is an empty array when the deal has no free text.
 
 Raw fields carried ONLY on `rawChunks` (never on any other LakeRecord field):
 

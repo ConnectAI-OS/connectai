@@ -220,3 +220,78 @@ describe("buildLiveSyncEffects multi-kind read", () => {
     expect(composite).toEqual({ "email.thread": "mail-3", "document": "doc-7" });
   });
 });
+
+// REGRESSION (calendar zero-episodes bug): Gmail and Google Calendar now route through the SAME
+// resolveLiveConnector dispatch as every other connector (no special-case Google fall-through). The
+// prior fall-through ALWAYS wired gmail.read(email.thread), so a google_calendar connection re-read
+// Gmail (advancing to Gmail's historyId) and never emitted a CALENDAR_EVENT. buildLiveSyncEffects must
+// resolve the connection key to the right provider and hand it to resolveLiveConnector.
+describe("buildLiveSyncEffects routes EVERY connector (incl gmail + google_calendar) through resolveLiveConnector", () => {
+  beforeEach(() => {
+    mocks.resolveLiveConnector.mockReset();
+    mocks.buildServerConnectors.mockReset();
+    mocks.buildBrainSinks.mockReset().mockReturnValue({});
+    mocks.dispatchLLMCall.mockReset();
+    mocks.embed.mockReset();
+  });
+
+  it("a google_calendar connection resolves the GOOGLE_CALENDAR provider and reads calendar.event", async () => {
+    const connector = stubConnector(["calendar.event"], async (q) =>
+      ok({ records: [lakeRecord("google-calendar", q.kind, "ev1")] }),
+    );
+    mocks.resolveLiveConnector.mockResolvedValue(
+      ok({ connectorId: "google-calendar", readKind: "calendar.event", connector }),
+    );
+    const result = await buildLiveSyncEffects({
+      prisma: prismaWithConnectorKey("google_calendar") as never,
+      workspaceId: "ws-1",
+      connectionId: "conn-cal",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    await result.data.read({ after: new Date("2026-05-01T00:00:00.000Z") } as ReadWindow);
+
+    // The single dispatch was asked for the CALENDAR provider, not Gmail (the bug).
+    expect(mocks.resolveLiveConnector).toHaveBeenCalledTimes(1);
+    expect((mocks.resolveLiveConnector.mock.calls[0]![0] as { provider: string }).provider).toBe("GOOGLE_CALENDAR");
+    const readFn = connector.read as ReturnType<typeof vi.fn>;
+    expect(readFn).toHaveBeenCalledTimes(1);
+    expect((readFn.mock.calls[0]![0] as ReadQuery).kind).toBe("calendar.event");
+    // buildServerConnectors is no longer called directly by the sync path (no bypass).
+    expect(mocks.buildServerConnectors).not.toHaveBeenCalled();
+  });
+
+  it("a gmail connection resolves the GMAIL provider and reads email.thread", async () => {
+    const connector = stubConnector(["email.thread"], async (q) =>
+      ok({ records: [lakeRecord("gmail", q.kind, "t1")], nextCursor: "gmail-hist" }),
+    );
+    mocks.resolveLiveConnector.mockResolvedValue(
+      ok({ connectorId: "gmail", readKind: "email.thread", connector }),
+    );
+    const result = await buildLiveSyncEffects({
+      prisma: prismaWithConnectorKey("gmail") as never,
+      workspaceId: "ws-1",
+      connectionId: "conn-gm",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    await result.data.read({ after: new Date("2026-05-01T00:00:00.000Z") } as ReadWindow);
+
+    expect((mocks.resolveLiveConnector.mock.calls[0]![0] as { provider: string }).provider).toBe("GMAIL");
+    const readFn = connector.read as ReturnType<typeof vi.fn>;
+    expect(readFn).toHaveBeenCalledTimes(1);
+    expect((readFn.mock.calls[0]![0] as ReadQuery).kind).toBe("email.thread");
+  });
+
+  it("an UNMAPPED connector key fails closed (no silent gmail fall-through)", async () => {
+    const result = await buildLiveSyncEffects({
+      prisma: prismaWithConnectorKey("totally_unknown_connector") as never,
+      workspaceId: "ws-1",
+      connectionId: "conn-x",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("SYNC_UNMAPPED_CONNECTOR");
+    expect(mocks.resolveLiveConnector).not.toHaveBeenCalled();
+  });
+});

@@ -27,6 +27,14 @@ export interface ToolCitation {
    * Derived metadata (a timestamp), never a raw body.
    */
   readonly occurredAt?: string;
+  /**
+   * S3: the pre-rerank dense cosine SIMILARITY of this passage to the query (0..1), when the citation
+   * came from a similarity-ranked retrieval (semantic_search). Inert retrieval metadata: the router no
+   * longer gates on it (the absolute thin-relevance floor was removed, see
+   * planning/specs/relevance-floor-llm-arbiter/DESIGN.md); kept for ranking/debugging and a possible
+   * future caveat-wording refinement. Absent for exact-lookup tools (lookup_policy, get_entity).
+   */
+  readonly relevance?: number;
 }
 
 /** Common envelope fields every tool result carries. */

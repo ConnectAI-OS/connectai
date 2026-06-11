@@ -360,7 +360,7 @@ export class CalendlyConnector implements Connector {
       // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider content). The
       // event name + invitee question/answer free text + human-readable location text are token-windowed
       // onto rawChunks via the shared windowRawText, the ONLY field carrying raw. windowRawText cleans
-      // the assembled text internally, so it is passed in uncleaned. Omitted when the event has no
+      // the assembled text internally, so it is passed in uncleaned. An empty array when the event has no
       // human-readable text (e.g. an unnamed event with no QAs and no free-text location).
       const rawChunks = windowRawText(rawTextForEvent(event, invitees.data.items));
 
@@ -375,7 +375,7 @@ export class CalendlyConnector implements Connector {
         },
         occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

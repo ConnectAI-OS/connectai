@@ -373,6 +373,14 @@ export interface BrainIngestSummary {
    * per-chunk error-level warn, which would trip error-rate alerts on a healthy token-dense re-ingest.
    */
   readonly chunksTruncated: number;
+  /**
+   * SELF-HEALING (FIX-9): chunks whose embed call FAILED (the gateway returned an error, e.g. an
+   * out-of-credits / overload condition), so the chunk was NOT written. Distinct from chunksTruncated
+   * (a benign success where the FULL rawText is stored and only the vector is over a prefix). A non-zero
+   * count means the episode is durable but has missing retrievable chunks; the sync layer HOLDS the
+   * cursor on this signal so the next tick re-reads the window and re-embeds once the gateway recovers.
+   */
+  readonly embedFailures: number;
 }
 
 /**
@@ -415,6 +423,7 @@ export async function ingestGmailBrain(args: {
   let proceduresWritten = 0;
   let recordsSkipped = 0;
   let chunksTruncated = 0;
+  let embedFailures = 0;
 
   for (const record of read.data) {
     // PER-RECORD FAILURE ISOLATION: any throw from a sink (a DB error, a
@@ -471,6 +480,10 @@ export async function ingestGmailBrain(args: {
             // an oversized chunk is NEVER silently dropped; the FULL rawText is still stored below.
             const embedded = await embedRawFitting(args.embedRaw!, args.workspaceId, rawChunk.rawText);
             if (!embedded.ok) {
+              // SELF-HEALING (FIX-9): a failed embed (e.g. the inference gateway is out of credits)
+              // leaves this chunk un-written. We count it so the sync layer can HOLD the cursor and
+              // re-read this window next tick, instead of stranding a chunkless episode forever.
+              embedFailures++;
               onWarn(
                 `embedRaw failed for chunk ${i} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
               );
@@ -520,6 +533,9 @@ export async function ingestGmailBrain(args: {
               texts: [chunk.derivedText],
             });
             if (!embedded.ok) {
+              // SELF-HEALING (FIX-9): see the raw-path note. A failed embed leaves the chunk
+              // un-written, so it is counted to hold the cursor for a re-read next tick.
+              embedFailures++;
               onWarn(
                 `embed failed for chunk ${ordinal} of ${record.breadcrumb.externalId}: ${embedded.error.code}: ${embedded.error.message}`,
               );
@@ -527,6 +543,7 @@ export async function ingestGmailBrain(args: {
             }
             const vector = embedded.data.vectors[0];
             if (!vector) {
+              embedFailures++;
               onWarn(`embed returned no vector for chunk ${ordinal} of ${record.breadcrumb.externalId}`);
               continue;
             }
@@ -638,5 +655,6 @@ export async function ingestGmailBrain(args: {
     proceduresWritten,
     recordsSkipped,
     chunksTruncated,
+    embedFailures,
   });
 }

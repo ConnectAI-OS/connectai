@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event';
 import { renderUi } from './render';
 import ViewSourceLink from '../primitives/ViewSourceLink';
 import ClarifyChips from '../primitives/ClarifyChips';
-import { declineText, hasConnectedSources } from '../lib/declineText';
+import { declineText, declineAction, hasConnectedSources } from '../lib/declineText';
 import { providerLabel, freshnessLabel } from '../lib/freshness';
 import type { UiQueryAnswer } from '../types';
 
@@ -68,15 +68,24 @@ describe('pure helpers', () => {
     expect(freshnessLabel('2026-01-01T00:00:00.000Z')).toContain('as of last sync');
   });
 
-  it('declineText splits no-grounding on connected, and covers other reasons', () => {
+  it('declineText splits no-grounding on connected, and covers every reason', () => {
     expect(declineText('no-grounding', false)).toContain('Nothing is connected');
     expect(declineText('no-grounding', true)).toContain('connected data');
     expect(declineText('coverage-limit', true)).toContain('outside the window');
     expect(declineText('stale', true)).toContain('needs reconnecting');
     expect(declineText('ambiguous', true)).toContain('narrow the question');
-    // m-1: capability-gap (and any future-widened reason) falls through `default` to the
-    // grounding-failure copy. Pin it so the structural-union mirror can't silently drift.
-    expect(declineText('capability-gap', true)).toContain('connected data');
+    // Ported from main: capability-gap and service-unavailable now have DEDICATED copy
+    // (not the no-grounding fall-through), distinguishing "a source is not connected" and
+    // "the engine is down" from "searched and found nothing".
+    expect(declineText('capability-gap', true)).toContain('have not connected yet');
+    expect(declineText('service-unavailable', true)).toContain('analysis engine');
+  });
+
+  it('declineAction returns a CTA only for actionable reasons', () => {
+    expect(declineAction('capability-gap')).toEqual({ label: 'Connect a source', to: '/connections' });
+    expect(declineAction('stale')).toEqual({ label: 'Reconnect', to: '/connections' });
+    expect(declineAction('no-grounding')).toBeNull();
+    expect(declineAction('service-unavailable')).toBeNull();
   });
 
   it('hasConnectedSources reads the freshness perSource list', () => {

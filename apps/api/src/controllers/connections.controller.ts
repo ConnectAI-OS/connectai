@@ -31,6 +31,7 @@ import { connectGranolaWithKey } from "../application/services/connections/conne
 import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
 import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
+import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
 
 async function enqueueConnectedBrainColdStart(args: {
   workspaceId: string;
@@ -82,6 +83,28 @@ export function createConnectionsController(prisma: PrismaClient) {
         },
       });
 
+      // Fix 2 (honest freshness): retrievability per connected provider, as COUNTS (not a boolean), so
+      // a source where MOST episodes are unsearchable reads 'degraded'. Episode.provider is the
+      // breadcrumb provider and equals the OAuth ExternalProvider enum (GMAIL / GOOGLE_CALENDAR /
+      // NOTION / ...), so it keys directly off `r.provider`. `episodeCount` = episodes ingested;
+      // `retrievableEpisodeCount` = episodes with at least one durable Chunk (searchable). The boolean
+      // "has any chunk" version missed the real incident (AsterOps had 4 of 110 chunked because embeds
+      // failed). Two cheap workspace-scoped counts per CONNECTED provider (SR-2); they never select a
+      // body / address. Done as `count` (not groupBy) for simple, stable typing.
+      const retrievabilityOf = new Map(
+        await Promise.all(
+          rows.map(async (r) => {
+            const [episodeCount, retrievableEpisodeCount] = await Promise.all([
+              prisma.episode.count({ where: { workspaceId: req.workspaceId, provider: r.provider } }),
+              prisma.episode.count({
+                where: { workspaceId: req.workspaceId, provider: r.provider, chunks: { some: {} } },
+              }),
+            ]);
+            return [r.provider, { episodeCount, retrievableEpisodeCount }] as const;
+          }),
+        ),
+      );
+
       // Map an OAuth provider enum to the brain connector key substring. FIX-5:
       // an EXPLICIT map keyed by the ExternalProvider enum (mirrors the SPA's
       // SLUG_BY_PROVIDER). The seeds use connectorType.key "gmail" and
@@ -121,18 +144,6 @@ export function createConnectionsController(prisma: PrismaClient) {
         return latest;
       };
 
-      // Coarse freshness verdict the UI maps to a status-token pill. NEVER render
-      // ACTION_REQUIRED data as current (REQ-S2): an ACTION_REQUIRED source is
-      // "stale" regardless of a stale sync stamp.
-      const freshnessOf = (
-        status: string,
-        lastSyncedAt: Date | null,
-      ): 'fresh' | 'pending' | 'stale' => {
-        if (status === 'ACTION_REQUIRED') return 'stale';
-        if (status !== 'READY') return 'pending';
-        return lastSyncedAt ? 'fresh' : 'pending';
-      };
-
       return {
         ok: true,
         data: {
@@ -142,7 +153,15 @@ export function createConnectionsController(prisma: PrismaClient) {
               provider: r.provider,
               status: r.status,
               lastSyncedAt: lastSyncedAt ? lastSyncedAt.toISOString() : null,
-              freshness: freshnessOf(r.status, lastSyncedAt),
+              // Fix 2: the verdict now reflects RETRIEVABILITY, so a synced-but-mostly-unsearchable
+              // source (episodes ingested, few/none embedded) reads 'degraded' instead of a misleading
+              // 'fresh'.
+              freshness: freshnessVerdict({
+                status: r.status,
+                lastSyncedAt,
+                episodeCount: retrievabilityOf.get(r.provider)?.episodeCount ?? 0,
+                retrievableEpisodeCount: retrievabilityOf.get(r.provider)?.retrievableEpisodeCount ?? 0,
+              }),
             };
           }),
         },

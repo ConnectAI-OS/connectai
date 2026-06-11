@@ -102,7 +102,7 @@ export class ZoomConnector implements Connector {
       // line is synthesized.
       const derived = await synthesize({ text: transcript.rawText });
       // The transcript rawText is token-windowed onto rawChunks (database rules section 2, allowed
-      // durable: chunked raw provider content) via the shared windowRawText. Omitted when empty.
+      // durable: chunked raw provider content) via the shared windowRawText. An empty array when empty.
       const rawChunks = windowRawText(transcript.rawText);
       const participantsHash = hashParticipants(transcript.participantHandles);
 
@@ -117,7 +117,7 @@ export class ZoomConnector implements Connector {
         },
         occurredAt: transcript.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

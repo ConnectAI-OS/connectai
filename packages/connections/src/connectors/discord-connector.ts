@@ -112,7 +112,7 @@ export class DiscordConnector implements Connector {
       // synthesized.
       const derived = await synthesize({ text: thread.rawText });
       // Token-window the raw onto rawChunks (database rules section 2, allowed durable: chunked raw
-      // provider content) via the shared windowRawText. Omitted when the thread carries no message text.
+      // provider content) via the shared windowRawText. An empty array when the thread carries no message text.
       const rawChunks = windowRawText(thread.rawText);
       records.push({
         connectorId: DISCORD_CONNECTOR_ID,
@@ -125,7 +125,7 @@ export class DiscordConnector implements Connector {
         },
         occurredAt: thread.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
         ...(thread.lastMessageDirection
           ? { lastMessageDirection: thread.lastMessageDirection }
           : {}),

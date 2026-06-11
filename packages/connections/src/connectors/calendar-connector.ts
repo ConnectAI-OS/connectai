@@ -22,6 +22,7 @@ import type {
   ActionOutcome,
   ConnectionStatus,
   ReadQuery,
+  ReadWindow,
   ConnectorAction,
 } from "@connectai/connectors-core";
 import { hashParticipants } from "./privacy.js";
@@ -41,6 +42,43 @@ const CALENDAR_PROVIDER = "GOOGLE_CALENDAR";
 // pages is ~10k events for one window: far past any sane sync, but a hard stop against a provider
 // returning an endless nextPageToken cycle.
 const MAX_CALENDAR_LIST_PAGES = 40;
+
+// S1b: how far INTO THE FUTURE to read calendar events when the caller gives no explicit upper bound.
+// Calendar is the one source where "upcoming" is the common question, but the sync window-builder
+// produces a backward-only window ({ after }), and pre-S1b the connector also ignored that window
+// entirely (it read only the dev-script timeMin/timeMax). So a forward default here is what makes
+// "what meetings are coming up?" answerable. Backward-only behavior is restored by setting 0.
+// S1d (broad-now, D3: "1yr+ forward") widened the default 60 -> 365; the MAX_CALENDAR_LIST_PAGES cap
+// (~10k events) still bounds a pathological calendar. Env-tunable via COBRAIN_CALENDAR_FORWARD_DAYS.
+const CALENDAR_FORWARD_DAYS_DEFAULT = 365;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function calendarForwardDays(): number {
+  const raw = process.env["COBRAIN_CALENDAR_FORWARD_DAYS"];
+  const n = raw === undefined || raw === "" ? NaN : Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : CALENDAR_FORWARD_DAYS_DEFAULT;
+}
+
+/**
+ * The effective Calendar events.list time bounds (S1b). Precedence per bound:
+ *   - explicit ISO `timeMin`/`timeMax` (the dev-ingest path) wins;
+ *   - else the sync `window.after`/`window.before` (which the connector previously IGNORED);
+ *   - the UPPER bound additionally defaults to `now + COBRAIN_CALENDAR_FORWARD_DAYS` when neither an
+ *     explicit timeMax nor a window.before is given, so future events are ingested (the screenshot's
+ *     "upcoming meetings" gap). The lower bound is left undefined when unspecified (the caller's
+ *     window always supplies it in the real sync). Pure + `now`-injected so it is hermetically tested.
+ */
+export function effectiveCalendarTimeWindow(
+  q: { timeMin?: string; timeMax?: string; window?: ReadWindow },
+  now: Date,
+): { timeMin?: string; timeMax?: string } {
+  const timeMin = q.timeMin ?? q.window?.after?.toISOString();
+  const timeMax =
+    q.timeMax ??
+    q.window?.before?.toISOString() ??
+    new Date(now.getTime() + calendarForwardDays() * DAY_MS).toISOString();
+  return { ...(timeMin ? { timeMin } : {}), ...(timeMax ? { timeMax } : {}) };
+}
 
 // True when an ISO-8601 dateTime carries an explicit UTC designator (`Z`) or a numeric offset
 // (+hh:mm / -hh:mm). Calendar v3 requires an accompanying timeZone only for the offset-less,
@@ -206,6 +244,11 @@ export class CalendarConnector implements Connector {
 
     const calendarId = query.calendarId ?? "primary";
 
+    // S1b: honor the sync window (after/before) AND default the upper bound forward so upcoming
+    // events are ingested. Explicit timeMin/timeMax (dev-ingest) still win. See
+    // effectiveCalendarTimeWindow.
+    const { timeMin, timeMax } = effectiveCalendarTimeWindow(query, new Date());
+
     // Drain ALL pages: events.list returns nextPageToken when more events exist past this page.
     // Without looping, every event past page 1 is silently dropped. Accumulate items across pages and
     // stop when nextPageToken is absent (or the defensive page cap trips).
@@ -216,8 +259,8 @@ export class CalendarConnector implements Connector {
       const response = await this.deps.transport.listEvents({
         accessToken: accessToken.data,
         calendarId,
-        timeMin: query.timeMin,
-        timeMax: query.timeMax,
+        ...(timeMin ? { timeMin } : {}),
+        ...(timeMax ? { timeMax } : {}),
         ...(pageToken ? { pageToken } : {}),
       });
       if (!response.ok) {
@@ -310,7 +353,7 @@ export class CalendarConnector implements Connector {
       // and token-window it onto rawChunks via the shared windowRawText. Title and body are the recall
       // surface an owner queries ("the offsite agenda", "the wire instructions"); both belong in the raw
       // substrate. NO email stripping (raw is the durable substrate). The raw stays out of every other
-      // field; omit rawChunks entirely when the event carries neither title nor description.
+      // field; emit an empty rawChunks array when the event carries neither title nor description.
       const rawEventText = [rawTitle, rawDescription]
         .map((t) => t.trim())
         .filter((t) => t.length > 0)
@@ -342,7 +385,7 @@ export class CalendarConnector implements Connector {
         occurredAt: start ? new Date(start) : null,
         ...(participantsHash ? { participantsHash } : {}),
         ...(participants.length > 0 ? { participants } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

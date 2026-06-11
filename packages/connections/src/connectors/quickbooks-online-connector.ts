@@ -186,7 +186,7 @@ export class QuickBooksOnlineConnector implements Connector {
       });
       // The human-readable transaction text (memo / description / names / line text) is token-windowed
       // onto rawChunks (database rules section 2, allowed durable: chunked raw provider content) via the
-      // shared windowRawText. Omitted when the transaction carries no human-readable text.
+      // shared windowRawText. An empty array when the transaction carries no human-readable text.
       const rawChunks = windowRawText(transaction.rawText ?? "");
       const participantsHash = hashParticipants(transaction.participantHandles);
 
@@ -200,7 +200,7 @@ export class QuickBooksOnlineConnector implements Connector {
         },
         occurredAt: transaction.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

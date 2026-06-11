@@ -495,6 +495,63 @@ describe("chats controller", () => {
     });
   });
 
+  it("S3/S4: the persisted answerSnapshot RETAINS caveat + drillDown (so /brain renders them on reload)", async () => {
+    routeAndAnswer.mockResolvedValue({
+      ok: true,
+      data: {
+        ...answerResult().data,
+        caveat: "Heads up: this is a best-effort answer.",
+        drillDown: [{ provider: "GMAIL", displayName: "Gmail" }, { provider: "SLACK", displayName: "Slack" }],
+      },
+    });
+    const create = vi.fn(async () => chatRow());
+    const update = vi.fn(async () => ({}));
+    const findFirst = vi.fn(async () => chatRow());
+    const prisma = { chat: { create, update, findFirst } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    await controller.create(req({ question: "what happened in the outage" }));
+
+    const snapshot = update.mock.calls[0][0].data.messages.create.answerSnapshot;
+    expect(snapshot.caveat).toBe("Heads up: this is a best-effort answer.");
+    expect(snapshot.drillDown).toEqual([
+      { provider: "GMAIL", displayName: "Gmail" },
+      { provider: "SLACK", displayName: "Slack" },
+    ]);
+  });
+
+  it("S4: a sourceTypes body scope threads to routeAndAnswer as pinnedSourceTypes (deepen one provider)", async () => {
+    const create = vi.fn(async () => chatRow());
+    const update = vi.fn(async () => ({}));
+    const findFirst = vi.fn(async () => chatRow());
+    const prisma = { chat: { create, update, findFirst } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    await controller.create(req({ question: "deepen this", sourceTypes: ["SLACK"] }));
+
+    expect(routeAndAnswer).toHaveBeenCalledWith(
+      expect.objectContaining({ actor: { userId: "usr_1", workspaceId: "wsp_1" } }),
+      "deepen this",
+      expect.objectContaining({ pinnedSourceTypes: ["SLACK"] }),
+    );
+  });
+
+  it("S4: append() also threads a sourceTypes scope as pinnedSourceTypes (alongside priorTurns)", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce(chatRow()).mockResolvedValueOnce(chatRow());
+    const update = vi.fn(async () => ({}));
+    const count = vi.fn(async () => 1);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    await controller.append(req({ question: "deepen this", sourceTypes: ["GMAIL"] }, { id: "chat_1" }));
+
+    expect(routeAndAnswer).toHaveBeenCalledWith(
+      expect.anything(),
+      "deepen this",
+      expect.objectContaining({ pinnedSourceTypes: ["GMAIL"] }),
+    );
+  });
+
   it("soft deletes chats in the request workspace", async () => {
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const prisma = { chat: { updateMany } } as unknown as PrismaClient;

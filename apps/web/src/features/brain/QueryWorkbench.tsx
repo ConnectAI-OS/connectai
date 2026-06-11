@@ -1,15 +1,17 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
 import { Link } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon } from "@/components/icons";
+import AnswerCaveat from "@/components/AnswerCaveat";
+import DrillDownChips from "@/components/DrillDownChips";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
 import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
-import { declineText, hasConnectedSources } from "@/lib/declineText";
+import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
 import {
   ACTIVE_CHAT_CHANGED_EVENT,
   clearStoredActiveChatId,
@@ -122,14 +124,22 @@ function stampFromDate(value: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function AnswerPanel({
+// Exported as a test seam (the /brain answer surface) so the S3b caveat wiring is covered symmetrically
+// with the /ask AnswerView, mirroring the S0 renderer convergence.
+export function AnswerPanel({
   answer,
   onClarifyOption,
+  onDeepen,
 }: {
   answer: QueryAnswer;
   onClarifyOption?: (option: ClarifyOption) => void;
+  // S4: re-query scoped to a provider ("search deeper in X"). Only the last turn wires it.
+  onDeepen?: (provider: string) => void;
 }) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
+  const declinedAction = declined ? declineAction(declined) : null;
+  // S3b: a stable id so a best-effort answer's paragraph references the caveat banner via aria-describedby.
+  const caveatId = useId();
 
   // S4: a clarify is the loop asking one bounded question. Render the question + option chips, not a
   // grounded-answer paragraph; clicking a chip resumes by submitting its label.
@@ -144,10 +154,28 @@ function AnswerPanel({
   return (
     <section className="query-answer-text" data-testid={declined ? "answer-declined" : "answer-grounded"}>
       {declined ? (
-        <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
+        <p data-testid={`decline-${declined}`}>
+          {declineText(declined, hasConnectedSources(answer))}
+          {declinedAction ? (
+            <>
+              {" "}
+              <Link to={declinedAction.to} data-testid="decline-action">
+                {declinedAction.label}
+              </Link>
+            </>
+          ) : null}
+        </p>
       ) : (
-        <p>{renderAnswerText(answer.answer)}</p>
+        <>
+          {/* S3b (D1): the caveat banner renders BEFORE the answer paragraph (announced first); the
+              paragraph references it via aria-describedby. */}
+          {answer.caveat ? <AnswerCaveat caveat={answer.caveat} id={caveatId} /> : null}
+          <p {...(answer.caveat ? { "aria-describedby": caveatId } : {})}>{renderAnswerText(answer.answer)}</p>
+        </>
       )}
+      {/* S4: a thin pass (best-effort answer OR no-grounding decline with connected sources) offers
+          per-provider drill-down. */}
+      {onDeepen && answer.drillDown ? <DrillDownChips drillDown={answer.drillDown} onDeepen={onDeepen} /> : null}
     </section>
   );
 }
@@ -529,7 +557,8 @@ export default function QueryWorkbench({
     setRailOpen(false);
   }
 
-  async function ask(text?: string): Promise<void> {
+  // S4: `sourceTypes` scopes a drill-down re-query to one provider ("search deeper in X").
+  async function ask(text?: string, sourceTypes?: string[]): Promise<void> {
     const promptText = (text ?? question).trim();
     if (!promptText || busy) return;
 
@@ -555,9 +584,10 @@ export default function QueryWorkbench({
     }
 
     try {
+      const scope = sourceTypes && sourceTypes.length > 0 ? { sourceTypes } : {};
       const result = activeId
-        ? await createChatMessage({ id: activeId }, { question: promptText })
-        : await createChat({ question: promptText });
+        ? await createChatMessage({ id: activeId }, { question: promptText, ...scope })
+        : await createChat({ question: promptText, ...scope });
       // fe-1: a newer intent (open/new/delete) superseded this request; drop the
       // stale completion so we do not yank the user back to this thread.
       if (requestSeq.current !== mySeq) return;
@@ -704,6 +734,8 @@ export default function QueryWorkbench({
                       <AnswerPanel
                         answer={turn.answer}
                         onClarifyOption={index === renderTurns.length - 1 ? (opt) => void ask(opt.label) : undefined}
+                        // S4: only the LAST turn's drill-down re-queries (the same question, scoped to the provider).
+                        onDeepen={index === renderTurns.length - 1 ? (provider) => void ask(turn.question, [provider]) : undefined}
                       />
                     </AssistantTurn>
                   ) : turn.pending ? (

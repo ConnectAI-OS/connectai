@@ -28,9 +28,12 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer, __unqueryableAttribute_FOR_TESTS: unqueryableAttribute, UNQUERYABLE_ATTRIBUTE_KEYS } = await import(
-  "../../src/application/services/query/router.js"
-);
+const {
+  routeAndAnswer,
+  __unqueryableAttribute_FOR_TESTS: unqueryableAttribute,
+  UNQUERYABLE_ATTRIBUTE_KEYS,
+  __CAVEAT_TEXT_FOR_TESTS: CAVEAT_TEXT,
+} = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 
@@ -383,5 +386,199 @@ describe("distill boundary", () => {
     const thirteen = await deciderViewFor(Array.from({ length: 13 }, (_, i) => ({ id: `c${i}`, statement: `i${i}` })));
     expect((thirteen.match(/BEGIN EVIDENCE/g) ?? []).length).toBe(12);
     expect(thirteen).toContain("+1 more results not shown");
+  });
+});
+
+// Fix 3 (outage-aware query): an inference OUTAGE (the overload/credit circuit) must NOT render as the
+// generic "I could not find an answer in your connected data" no-grounding decline. The prod incident:
+// the gateway ran out of credits, so EVERY compose call failed with LLM_PROVIDER_OVERLOAD and the user
+// saw a "no data" message when the truth was "the analysis engine is temporarily down".
+describe("Fix 3: an inference outage surfaces a distinct 'service-unavailable' decline", () => {
+  it("a final-compose failure from the overload/credit circuit declines as service-unavailable, not no-grounding", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    // Retrieval grounds a citation, so the router reaches the compose step.
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "A relevant email about the Q4 renewal." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "renewal" } }] };
+
+    const result = await routeAndAnswer(CTX, "what is the status of the renewal", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            return { ok: true, data: { finalText: JSON.stringify(searchPlan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          // The final compose hits the open overload/credit circuit (the prod failure mode).
+          return {
+            ok: false,
+            error: { code: "LLM_PROVIDER_OVERLOAD", message: "overload circuit open; refusing call during cooldown", statusHint: 429 },
+          };
+        },
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("service-unavailable");
+  });
+});
+
+// Floor rethink (LLM-as-arbiter): the best-effort-vs-decline decision is no longer gated by an absolute
+// dense-relevance threshold (which was calibrated for mxbai and breaks on prod openai-3-small@1024).
+// When retrieval returns candidates and the primary compose cannot confidently ground, the best-effort
+// rescue compose ALWAYS attempts; the decline is the MODEL's INSUFFICIENT_EVIDENCE judgment, not a sim
+// threshold. The faithfulness gate stays the hard anti-fabrication floor.
+const planResp = (plan: unknown) => ({
+  ok: true as const,
+  data: { finalText: JSON.stringify(plan), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+});
+const textResp = (finalText: string) => ({
+  ok: true as const,
+  data: { finalText, finishReason: "end_turn", contractOk: true, contractRetries: 0 },
+});
+describe("Floor rethink: best-effort is gated by the model's judgment, not an absolute relevance threshold", () => {
+  it.each([
+    ["LOW relevance (0.1)", 0.1 as number | undefined],
+    ["UNDEFINED relevance (exact-lookup tool)", undefined as number | undefined],
+    ["HIGH relevance (0.9)", 0.9 as number | undefined],
+  ])(
+    "attempts the rescue and returns a CAVEATED answer when the rescue grounds, regardless of relevance: %s",
+    async (_label, rel) => {
+      conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+      conn.provider = [{ provider: "GMAIL", status: "READY" }];
+      dispatchQueryTool.mockResolvedValue({
+        ok: true,
+        data: {
+          citations: [
+            { id: "c1", statement: "Staffing plan: 7 full-time employees.", ...(rel !== undefined ? { relevance: rel } : {}) },
+          ],
+          declined: false,
+        },
+      });
+      const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+      const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+        deps: {
+          dispatchLLM: async (input) => {
+            if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+            // The primary compose cannot confidently ground; the BEST-EFFORT rescue grounds + cites.
+            // The "BEST-EFFORT" token is the distinguishing marker in BESTEFFORT_COMPOSE_SYSTEM (router.ts)
+            // and is absent from the primary COMPOSE_SYSTEM; a prompt reword would fail this test loudly.
+            if (input.system.includes("BEST-EFFORT")) return textResp("The team is 7 full-time employees. [c1]");
+            return textResp("INSUFFICIENT_EVIDENCE");
+          },
+        },
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) return;
+      // NOT declined, even at low/undefined relevance (the old floor would have declined here).
+      expect(result.data.declined).toBe(false);
+      if (result.data.declined) return; // narrows the RoutedResult union (no structural cast)
+      expect(result.data.caveat).toBe(CAVEAT_TEXT); // the FIXED, non-model-authored caveat sentence
+      expect(result.data.citations.length).toBeGreaterThan(0);
+    },
+  );
+
+  it("honestly declines when the rescue compose ITSELF judges the evidence unrelated (INSUFFICIENT), at low relevance", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Unrelated newsletter spam.", relevance: 0.1 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // BOTH the primary and the best-effort rescue judge the evidence unrelated.
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("no-grounding");
+  });
+
+  it("the faithfulness gate still holds: a rescue answer citing a non-returned id is DROPPED, not surfaced", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Staffing plan: 7 full-time employees.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const fabricated = "The team has 42 people and a $9M budget. [c_FABRICATED]";
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // Primary insufficient; the rescue cites an id NOT in the returned set (fabrication attempt).
+          if (input.system.includes("BEST-EFFORT")) return textResp(fabricated);
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true); // the unfaithful answer is rejected, not surfaced
+    expect(result.data.reason).toBe("no-grounding");
+    expect(result.data.answer).not.toContain("42"); // the fabricated content never reaches the user
+  });
+
+  it("a rescue-compose inference OUTAGE surfaces service-unavailable, not no-grounding (mirrors the primary path)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Staffing plan: 7 full-time employees.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("BEST-EFFORT")) {
+            return { ok: false, error: { code: "LLM_PROVIDER_OVERLOAD", message: "overload circuit open", statusHint: 429 } };
+          }
+          return textResp("INSUFFICIENT_EVIDENCE"); // primary insufficient -> rescue runs -> rescue outage
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("service-unavailable");
+  });
+
+  it("a NON-outage rescue-compose failure stays an honest no-grounding decline (not service-unavailable)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Staffing plan: 7 full-time employees.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("BEST-EFFORT")) {
+            // A NON-outage failure (not an overload/credit/embedding code) must NOT map to
+            // service-unavailable; it stays an honest no-grounding decline.
+            return { ok: false, error: { code: "SOME_OTHER_FAILURE", message: "transient", statusHint: 500 } };
+          }
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("no-grounding");
   });
 });

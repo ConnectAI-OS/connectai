@@ -118,6 +118,7 @@ runConnectorContractTests({
             permalink: EVENT_URI,
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -254,7 +255,7 @@ describe("CalendlyConnector.read", () => {
     expect(JSON.stringify(record)).not.toContain("PLAINTEXTPW");
   });
 
-  it("omits the rawChunks key entirely for an event with no human-readable text", async () => {
+  it("emits an empty rawChunks array for an event with no human-readable text", async () => {
     const client: CalendlyClient = {
       async listScheduledEvents() {
         return ok({
@@ -287,8 +288,8 @@ describe("CalendlyConnector.read", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const record = result.data.records[0]!;
-    // Empty-event: the rawChunks key is OMITTED (not an empty array), and the join_url did not sneak in.
-    expect("rawChunks" in record).toBe(false);
+    // Empty-event: rawChunks is an empty array now (the key is always present), and the join_url did not sneak in.
+    expect(record.rawChunks).toEqual([]);
     expect(JSON.stringify(record)).not.toContain(RAW_JOIN_URL);
   });
 

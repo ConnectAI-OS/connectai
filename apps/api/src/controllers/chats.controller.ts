@@ -29,6 +29,12 @@ type QueryAnswerSnapshot = {
   // append can detect that the prior turn was a clarify (the one-clarify-per-turn bound).
   clarifying?: boolean;
   options?: ClarifyOption[];
+  // S3 (D1): a best-effort answer's caveat must survive the persisted snapshot so the /brain caveat
+  // banner renders on a reloaded thread (not only on the live response).
+  caveat?: string;
+  // S4: the per-provider drill-down options must survive the snapshot so the /brain "search deeper"
+  // chips render on a reloaded thin-pass turn.
+  drillDown?: Array<{ provider: string; displayName: string }>;
 };
 
 type ChatTurnSnapshot = {
@@ -107,6 +113,12 @@ function toSnapshot(result: RoutedResult): QueryAnswerSnapshot {
     declined: result.declined,
     ...(result.declined ? { reason: result.reason } : {}),
     ...(isClarify(result) ? { clarifying: true, options: [...result.options] } : {}),
+    // S3 (D1): retain the best-effort caveat so the /brain banner renders from a reloaded snapshot.
+    ...(!result.declined && "caveat" in result && result.caveat ? { caveat: result.caveat } : {}),
+    // S4: retain the per-provider drill-down options so the /brain chips render from a reloaded snapshot.
+    ...("drillDown" in result && result.drillDown && result.drillDown.length > 0
+      ? { drillDown: result.drillDown.map((o) => ({ provider: o.provider, displayName: o.displayName })) }
+      : {}),
   };
 }
 
@@ -353,7 +365,12 @@ export function createChatsController(prisma: PrismaClient) {
         include: { messages: { orderBy: [{ turnOrdinal: "asc" }, { createdAt: "asc" }, { id: "asc" }] } },
       });
 
-      const routed = await routeAndAnswer(toAppContext(req), question);
+      // S4: forward a drill-down provider scope ("search deeper in X") so /brain scopes like /ask. No
+      // scope = the original 2-arg call (byte-identical default behavior).
+      const routed =
+        req.body.sourceTypes && req.body.sourceTypes.length > 0
+          ? await routeAndAnswer(toAppContext(req), question, { pinnedSourceTypes: req.body.sourceTypes })
+          : await routeAndAnswer(toAppContext(req), question);
       if (!routed.ok) {
         return { ok: false, error: routed.error };
       }
@@ -406,7 +423,14 @@ export function createChatsController(prisma: PrismaClient) {
       const normalized = normalizeQuestion(req.body.question);
       if (!normalized.ok) return { ok: false, error: normalized.error };
       const question = normalized.value;
-      const routed = await routeAndAnswer(toAppContext(req), question, { priorTurns, priorTurnWasClarify });
+      const routed = await routeAndAnswer(toAppContext(req), question, {
+        priorTurns,
+        priorTurnWasClarify,
+        // S4: forward a drill-down provider scope ("search deeper in X") so /brain scopes like /ask.
+        ...(req.body.sourceTypes && req.body.sourceTypes.length > 0
+          ? { pinnedSourceTypes: req.body.sourceTypes }
+          : {}),
+      });
       if (!routed.ok) {
         return { ok: false, error: routed.error };
       }
