@@ -25,7 +25,7 @@ export type Chats = { "chats": ChatSummary[]; };
 
 export type DeleteChat = { "id": string; "deletedAt": string; };
 
-export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale"; }[]; };
+export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale" | "degraded"; }[]; };
 
 export type ConnectGranola = { "provider": "GRANOLA"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 

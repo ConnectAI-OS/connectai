@@ -778,11 +778,14 @@ export const ConnectionItemSchema = z.object({
   // provider) so the UI can render "as of last sync ..." per source (REQ-S4).
   lastSyncedAt: z.string().nullable(),
   // M5b: a coarse freshness verdict the UI maps to a status-token pill:
-  //   - "fresh": READY + a real lastSyncedAt;
+  //   - "fresh": READY + a real lastSyncedAt + the synced data is searchable;
   //   - "pending": READY but no sync stamp yet (M3 sync not yet written);
-  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect.
-  // Derived server-side from status + lastSyncedAt; the UI never recomputes it.
-  freshness: z.enum(['fresh', 'pending', 'stale']),
+  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect;
+  //   - "degraded": READY + synced, but the ingested episodes are NOT retrievable yet
+  //     (every embed failed, e.g. the inference gateway was out of credits). Connected and
+  //     syncing, but not searchable; surfaced honestly instead of a misleading "fresh" (Fix 2).
+  // Derived server-side from status + lastSyncedAt + retrievability; the UI never recomputes it.
+  freshness: z.enum(['fresh', 'pending', 'stale', 'degraded']),
 });
 
 export const ConnectionsDataSchema = registry.register(
