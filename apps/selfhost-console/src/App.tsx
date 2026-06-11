@@ -15,6 +15,7 @@
  *       - /health       the component health dashboard (placeholder, S8).
  *       - /connections  the connect-everything flow (placeholder, S8).
  *       - /ask          the Ask query bar (placeholder, S8).
+ *       - /agents        mint/revoke read-only agent tokens for POST /mcp (S11).
  *       - /settings      day-2 config editing (placeholder).
  *   - anything else -> redirect to /.
  *
@@ -34,6 +35,7 @@ import {
   HealthPage,
   ConnectionsPage,
   AskPage,
+  AgentTokensPage,
   SettingsPage,
 } from "@/pages";
 
@@ -56,6 +58,7 @@ export const routes = [
       { path: "health", element: <HealthPage /> },
       { path: "connections", element: <ConnectionsPage /> },
       { path: "ask", element: <AskPage /> },
+      { path: "agents", element: <AgentTokensPage /> },
       { path: "settings", element: <SettingsPage /> },
     ],
   },
