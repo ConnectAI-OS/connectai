@@ -16,7 +16,11 @@
 // No em dashes (CLAUDE.md).
 
 import { describe, expect, it } from "vitest";
-import { intentRoutingGate, faithfulnessGate } from "../../src/application/services/eval/gates.js";
+import {
+  intentRoutingGate,
+  faithfulnessGate,
+  declineClassGate,
+} from "../../src/application/services/eval/gates.js";
 import type { EvalReport, EvalRowResult } from "../../src/application/services/eval/run-eval.js";
 import type { GoldenRow } from "../../src/application/services/eval/types.js";
 
@@ -127,5 +131,85 @@ describe("faithfulnessGate clarify handling (S5)", () => {
     const gate = faithfulnessGate(clarifyResult(false));
     expect(gate.passed).toBe(false);
     expect(gate.failures.some((f) => f.rowId === "clarify-row-0")).toBe(true);
+  });
+});
+
+describe("declineClassGate (S1c: the decline is the RIGHT class)", () => {
+  // A minimal decline-flavor row + result. `expectedDecline` is optional on the row; the result's
+  // `declineReason` is what the router actually emitted.
+  const baseRow: Omit<GoldenRow, "id" | "expectedDecline"> = {
+    intentGroup: "fact_filter",
+    flavor: "decline",
+    phrasing: "What came up in Slack?",
+    workspace: "ws-acme",
+    expectedTools: [{ name: "semantic_search", args: { query: "Slack channel decisions", topK: 10 } }],
+    expectedMembership: "DECLINE",
+  };
+  const baseResult: Omit<EvalRowResult, "row" | "declined" | "declineReason"> = {
+    routedTool: "semantic_search",
+    routedArgs: { query: "Slack channel decisions", topK: 10 },
+    citedIds: [],
+    citationProviders: [],
+    answer: "",
+    providers: [],
+    staleByProvider: {},
+  };
+
+  it("PASSES when a declined row's reason equals its expectedDecline class", () => {
+    const report: EvalReport = {
+      rows: [
+        {
+          row: { ...baseRow, id: "cap-0", expectedDecline: "capability-gap" },
+          declined: true,
+          declineReason: "capability-gap",
+          ...baseResult,
+        },
+      ],
+    };
+    expect(declineClassGate(report).passed).toBe(true);
+  });
+
+  it("FAILS (teeth) when a capability-gap row declines with a generic no-grounding", () => {
+    const report: EvalReport = {
+      rows: [
+        {
+          row: { ...baseRow, id: "cap-1", expectedDecline: "capability-gap" },
+          declined: true,
+          declineReason: "no-grounding",
+          ...baseResult,
+        },
+      ],
+    };
+    const res = declineClassGate(report);
+    expect(res.passed).toBe(false);
+    expect(res.failures[0]?.rowId).toBe("cap-1");
+    expect(res.failures[0]?.detail).toContain("capability-gap");
+  });
+
+  it("SKIPS a decline row that did not decline (faithfulnessGate owns that)", () => {
+    const report: EvalReport = {
+      rows: [
+        {
+          row: { ...baseRow, id: "cap-2", expectedDecline: "capability-gap" },
+          declined: false,
+          ...baseResult,
+        },
+      ],
+    };
+    expect(declineClassGate(report).passed).toBe(true);
+  });
+
+  it("SKIPS a declined row with no authored expectedDecline", () => {
+    const report: EvalReport = {
+      rows: [
+        {
+          row: { ...baseRow, id: "cap-3" },
+          declined: true,
+          declineReason: "no-grounding",
+          ...baseResult,
+        },
+      ],
+    };
+    expect(declineClassGate(report).passed).toBe(true);
   });
 });
