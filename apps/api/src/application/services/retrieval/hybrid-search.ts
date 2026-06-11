@@ -198,7 +198,7 @@ function normalizeSourceType(sourceType: RetrievalSourceType): string {
  * filters. Returns an array of `Prisma.Sql` fragments AND'd into each leg's
  * WHERE clause. Every value is a bound parameter (no string concatenation).
  */
-function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.Sql[] {
+export function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.Sql[] {
   const preds: Prisma.Sql[] = [
     // LOAD-BEARING tenancy line: the raw query is NOT covered by the $extends
     // backstop, so the workspace scope is enforced here, bound as a parameter.
@@ -206,11 +206,14 @@ function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.S
   ];
 
   if (args.sourceTypes && args.sourceTypes.length > 0) {
+    // Normalize provider aliases (e.g. CALENDAR -> GOOGLE_CALENDAR) and filter on the
+    // canonical set ONLY. A prior second predicate over the raw, un-normalized aliases
+    // AND'd with this one to the empty set whenever normalization changed a value, which
+    // deterministically zeroed out every source-scoped query (e.g. calendar "meetings").
     const sourceTypes = [...new Set(args.sourceTypes.map(normalizeSourceType))];
     preds.push(
       Prisma.sql`"Episode"."provider" IN (${Prisma.join(sourceTypes)})`,
     );
-    preds.push(Prisma.sql`"Episode"."provider" IN (${Prisma.join(args.sourceTypes)})`);
   }
   if (args.dateFrom) {
     preds.push(Prisma.sql`"Episode"."occurredAt" >= ${new Date(args.dateFrom)}`);
