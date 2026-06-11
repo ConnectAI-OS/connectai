@@ -52,6 +52,75 @@ A Turborepo + npm-workspaces monorepo.
 
 Gmail · Google Calendar · Microsoft 365 · Slack · Discord · Notion · Granola · Zoom · Linear · Jira · GitHub · HubSpot · Attio · Intercom · Calendly · Stripe · QuickBooks Online
 
+## How recall works
+
+ConnectAI is built to answer an agent's questions over a large, messy company dataset, the kind of corpus where one search angle always misses something. The recall layer is the part worth understanding. It runs over the **governed-raw substrate** (durable, chunked, encrypted-at-rest raw provider content), not a lossy summary, and it composes a few well-known techniques rather than betting on one. This is the map; the implementation links are inline.
+
+```
+  provider data
+       │  ingest
+       ▼
+  Episode ──► Chunk(seq)         token-windowed raw bodies, kept in episode order
+       │        │  rawText (the durable retrieval substrate)
+       │        ├──► Embedding vector(1024)  ──► HNSW index   (dense / semantic leg)
+       │        └──► to_tsvector('english')  ──► GIN FTS index (lexical / exact leg)
+       │
+  EpisodeParticipant ──► entity resolution (personKey) ──► EntityEdge(weight) link graph
+       ▼
+  query ─► [ dense kNN ] ─┐
+          [ lexical FTS ] ─┼─► RRF fusion ─► ACT-R recency re-rank ─► spreading-activation
+                           │                 (lastAccessedAt,         expansion over the
+                           │                  accessCount)            EntityEdge graph
+                           ▼
+                  parent-episode reassembly (Chunk.seq) ─► grounded answer + breadcrumb
+```
+
+**The substrate: governed-raw chunks.** Ingest token-windows each source body into `Chunk.rawText` and keeps `Chunk.seq` so a chunk's parent episode can be reassembled in order (the answer span is never lost to per-chunk truncation). Raw is durable, encrypted at rest, key-separated, and RLS-scoped per workspace (binding rule: [`.claude/rules/database.md`](./.claude/rules/database.md)). Every row carries a `breadcrumb` (`{ provider, externalId, permalink }`) so an answer links back to the live original.
+
+```prisma
+model Chunk {
+  seq            Int       @default(0)   // parent-episode reassembly order
+  rawText        String?                 // durable, encrypted, RLS-scoped substrate
+  breadcrumb     Json                    // { provider, externalId, permalink }
+  lastAccessedAt DateTime?               // ACT-R recency
+  accessCount    Int       @default(0)   //   "
+  @@index([episodeId, seq])
+}
+```
+
+**Hybrid retrieval (dense + lexical), fused by RRF.** Two legs run over the same raw substrate and are combined with Reciprocal Rank Fusion, so neither modality has to win alone ([`hybrid-search.ts`](./apps/api/src/application/services/retrieval/hybrid-search.ts), [`rrf.ts`](./apps/api/src/application/services/retrieval/rrf.ts)):
+
+- **Dense / semantic:** 1024-dim embeddings over `rawText`, queried by HNSW cosine (`<=>`). Catches paraphrase and meaning. Raw and derived vectors share one HNSW index, so retrieval filters `embeddingSource = 'raw'` to run recall over the raw substrate.
+- **Lexical / exact:** Postgres full-text `ts_rank` over a GIN index on `to_tsvector('english', coalesce("rawText", ''))`. Catches the things embeddings blur: invoice numbers, SKUs, error codes, names.
+
+```sql
+-- dense leg: HNSW cosine kNN over raw-substrate vectors
+SELECT "chunkId", ("vector" <=> $query::vector) AS distance
+FROM "Embedding"
+WHERE "workspaceId" = $ws AND "embeddingSource" = 'raw'
+ORDER BY "vector" <=> $query::vector
+LIMIT $k;
+
+-- lexical leg: FTS ts_rank over the same raw text (byte-exact to the GIN index)
+SELECT "id"
+FROM "Chunk"
+WHERE "workspaceId" = $ws
+  AND to_tsvector('english', coalesce("rawText", '')) @@ plainto_tsquery('english', $q)
+ORDER BY ts_rank(to_tsvector('english', coalesce("rawText", '')), plainto_tsquery('english', $q)) DESC
+LIMIT $k;
+-- the two ranked lists are merged by RRF, then re-ranked (below)
+```
+
+**ACT-R recency re-rank.** Fused candidates are re-weighted by an ACT-R-style recency signal (`Chunk.lastAccessedAt`, `accessCount`), so what the company touched recently surfaces over equally-similar but stale matches, without discarding the long tail.
+
+**Spreading activation over the entity graph.** Entity resolution collapses participants to a stable `personKey`, and reinforced `EntityEdge` rows (`weight` as edge conductance, `lastReinforcedAt`) form a link graph. A recursive reachability CTE spreads activation from the query's anchor entities to reach material a pure text match would miss, for example the thread you were not on but that is one hop from the person you asked about ([`spreading-activation.ts`](./apps/api/src/application/services/retrieval/spreading-activation.ts), [`actr-rerank.ts`](./apps/api/src/application/services/retrieval/actr-rerank.ts), [`parent-expand.ts`](./apps/api/src/application/services/retrieval/parent-expand.ts)).
+
+**Grounding.** Because the raw chunk is held durably, an answer cites the chunk directly and stays valid even when the upstream source is later deleted; the breadcrumb degrades to a "source no longer available upstream" state rather than fabricating.
+
+**For agents.** The same recall layer is exposed to a user's own agent through a read-only OAuth MCP server (see the MCP bank-access design in [`planning/`](./planning/)), so an external agent queries the governed company brain under the workspace's RLS and egress controls, never the raw provider APIs.
+
+Deeper detail and the rationale behind each choice live in [`planning/ENGINEERING_ROADMAP.md`](./planning/ENGINEERING_ROADMAP.md), [`planning/ERD.md`](./planning/ERD.md), and the binding [`.claude/rules/database.md`](./.claude/rules/database.md).
+
 ## Status
 
 Alpha. The full loop runs end to end (ingest → brain → query → propose → approve → real send → ledger) on live accounts, and the connectors above are wired against the shared contract. Interfaces still move week to week. The strategy and the data model live in [`planning/`](./planning/) (start with `SELF_IMPROVING_COMPANY_PIVOT.md` and `ERD.md`).
