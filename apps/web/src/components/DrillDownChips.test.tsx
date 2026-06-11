@@ -26,6 +26,18 @@ describe("DrillDownChips", () => {
     expect(onDeepen).toHaveBeenCalledWith("SLACK");
   });
 
+  it("fires onDeepen at MOST once under a fast double-click (synchronous guard, disables on click)", async () => {
+    const onDeepen = vi.fn();
+    render(<DrillDownChips drillDown={drillDown} onDeepen={onDeepen} />);
+    const chip = screen.getByTestId("drilldown-GMAIL");
+    await userEvent.click(chip);
+    // A second click after the first must not re-fire (the chips disable + a synchronous ref guards it).
+    await userEvent.click(chip).catch(() => {});
+    await userEvent.click(screen.getByTestId("drilldown-SLACK")).catch(() => {});
+    expect(onDeepen).toHaveBeenCalledTimes(1);
+    expect(onDeepen).toHaveBeenCalledWith("GMAIL");
+  });
+
   it("renders nothing when drillDown is absent or empty", () => {
     const { container, rerender } = render(<DrillDownChips drillDown={undefined} onDeepen={() => {}} />);
     expect(container.firstChild).toBeNull();
