@@ -568,11 +568,6 @@ function buildComposeUser(question: string, evidence: string): string {
 }
 
 /**
- * S3 (D1): the best-candidate relevance = the MAX `relevance` (pre-rerank dense cosine sim) over the
- * cited set, or undefined when no citation carries one (exact-lookup tools, or an empty set). The router
- * compares this to the thin floor to decide best-effort-with-caveat vs honest decline.
- */
-/**
  * S4: the per-provider drill-down options for a THIN terminal state = every CONNECTED provider the owner
  * can "search deeper" in. Returns [] when nothing is connected (the connected==0 setup decline owns that
  * case, so it never carries drill-down). The UI re-queries scoped to a chosen provider (pinnedSourceTypes).
@@ -1886,6 +1881,6 @@ function dedupeCitations(citations: readonly ToolCitation[]): ToolCitation[] {
 export const __formatEvidenceBlock_FOR_TESTS = formatEvidenceBlock;
 export const __faithfulnessOk_FOR_TESTS = faithfulnessOk;
 export const __dedupeCitations_FOR_TESTS = dedupeCitations;
-// S3 (D1): the thin-relevance-floor gate logic (best-candidate relevance + the floor reader).
+// D1: the fixed best-effort caveat sentence (the relevance-floor gate was removed in the floor rethink).
 export const __CAVEAT_TEXT_FOR_TESTS = CAVEAT_TEXT;
 export const __thinPassDrillDown_FOR_TESTS = thinPassDrillDown;

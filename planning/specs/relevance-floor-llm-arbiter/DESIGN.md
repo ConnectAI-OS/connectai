@@ -77,10 +77,12 @@ retrieved set (faithfulness gate), unchanged.
    already instructs "Reply EXACTLY INSUFFICIENT_EVIDENCE only when the evidence is genuinely
    UNRELATED to the question," which is exactly the semantic off-topic judgment we now rely on.
 
-3. Remove `thinRelevanceFloor()` and the `COBRAIN_THIN_RELEVANCE_FLOOR` knob (now dead). Keep
-   `bestRelevanceOf` / the `relevance` field plumbed through retrieval -> citations: it is
-   harmless, and a future refinement could use it to scale caveat WORDING (not to gate). This
-   is a YAGNI call: remove the dead gate, keep the harmless field.
+3. Remove `thinRelevanceFloor()`, `THIN_RELEVANCE_FLOOR_DEFAULT`, the `COBRAIN_THIN_RELEVANCE_FLOOR`
+   knob, AND the now-dead `bestRelevanceOf` reducer (its only consumer was the removed gate), plus
+   their `__*_FOR_TESTS` exports. KEEP the `ToolCitation.relevance` field plumbed through retrieval
+   -> citations: it is meaningful retrieval metadata (set by semantic_search), harmless, and a future
+   refinement could re-introduce a reducer to scale caveat WORDING (not to gate). YAGNI: remove the
+   dead gate machinery, keep the data field.
 
 4. The "is there any related data?" gate is the EXISTING empty-citations terminal
    (`uniqueCitations.length === 0` -> no-grounding decline, no LLM call). Unchanged. This is
