@@ -56,7 +56,7 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 
 | Stage | PR | Proven | Review=0 | CSO | Status |
 |-------|----|--------|----------|-----|--------|
-| S0 README recall | #195 | n/a (docs) | n/a | n/a | OPEN (into epic) |
+| S0 README recall | #195 | n/a (docs) | n/a | n/a | **MERGED** -> epic |
 | S1 Auth foundation | #198 | yes (live API, no Firebase) | yes (6 lenses, 3 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
 | S2 Bootstrap + migration ownership | #200 | yes (live API token flow + migrate:locked) | yes (3 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
 | S3 Inference fail-closed guard + BYO | #201 | yes (AC-5 live, zero gateway egress) | yes (2 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
@@ -66,8 +66,12 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 | S7 Setup wizard + model-pull | #207 | yes (Playwright wizard E2E) | yes (3 rounds) | CSRF sound (0 c/h/m) | **MERGED** -> epic |
 | S8 Operator surfaces (health/connect/ask) | #209 | yes (Playwright AC-3/4/5) | yes (2 rounds) | n/a | **MERGED** -> epic |
 | S9 Day-2 config (change password) | #211 | yes (Playwright change-pw + relogin) | yes (2 rounds) | scoping sound (0 c/h) | **MERGED** -> epic |
+| S10 One-command boot + SELF_HOSTING.md | #212 | yes (cold-boot live wizard) | yes (2 rounds) | n/a | **MERGED** -> epic |
 | S10 One-command boot + images + SELF_HOSTING.md | pending | yes (cold boot: db+api+console live, Playwright wizard, /bootstrap/status unconfigured; Infisical+Ollama config-validated, see note) | pending | n/a | branch `stage/s10-boot` |
 
 S10 note: real cold boot proved the console-served core path (db + prebuilt api image + prebuilt console image on a Docker network): api `/health` ok, `/config` -> authMode local, `/bootstrap/status` -> {configured:false,authMode:local}, setup token in logs, and the console rendered the live first-run wizard (Playwright). The full Infisical+Ollama stack was config-validated and the api booted against the dev file-vault fallback (NODE_ENV=development + ENCRYPTION_SECRET), because the bundled `infisical/infisical:latest` image's admin-signup route 404s on this host (a provisioning/upstream-version issue, not S10 scope). One-command path: `make selfhost` / `scripts/selfhost/up.sh`. Found + fixed: compose `${INFISICAL_*}` interpolation requires `--env-file deploy/selfhost/.env` (env_file: does not feed interpolation), now used in up.sh / Makefile / docs.
 
 Final epic -> main gate is the founder's (VERIFICATION_PLAN granted authority).
+
+
+**EPIC COMPLETE (2026-06-11):** all stages S0-S10 merged into `plan/oss-selfhost-console`. The standalone self-host operator console is built end to end: local auth + hardened bootstrap + fail-closed inference + health + shared UI + the console (wizard, connect, health, ask, day-2) + one-command boot + docs. The epic -> main PR is the founder's gate.
