@@ -74,6 +74,9 @@ describe('pure helpers', () => {
     expect(declineText('coverage-limit', true)).toContain('outside the window');
     expect(declineText('stale', true)).toContain('needs reconnecting');
     expect(declineText('ambiguous', true)).toContain('narrow the question');
+    // m-1: capability-gap (and any future-widened reason) falls through `default` to the
+    // grounding-failure copy. Pin it so the structural-union mirror can't silently drift.
+    expect(declineText('capability-gap', true)).toContain('connected data');
   });
 
   it('hasConnectedSources reads the freshness perSource list', () => {
