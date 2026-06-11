@@ -385,3 +385,40 @@ describe("distill boundary", () => {
     expect(thirteen).toContain("+1 more results not shown");
   });
 });
+
+// Fix 3 (outage-aware query): an inference OUTAGE (the overload/credit circuit) must NOT render as the
+// generic "I could not find an answer in your connected data" no-grounding decline. The prod incident:
+// the gateway ran out of credits, so EVERY compose call failed with LLM_PROVIDER_OVERLOAD and the user
+// saw a "no data" message when the truth was "the analysis engine is temporarily down".
+describe("Fix 3: an inference outage surfaces a distinct 'service-unavailable' decline", () => {
+  it("a final-compose failure from the overload/credit circuit declines as service-unavailable, not no-grounding", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    // Retrieval grounds a citation, so the router reaches the compose step.
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "A relevant email about the Q4 renewal." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "renewal" } }] };
+
+    const result = await routeAndAnswer(CTX, "what is the status of the renewal", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            return { ok: true, data: { finalText: JSON.stringify(searchPlan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          // The final compose hits the open overload/credit circuit (the prod failure mode).
+          return {
+            ok: false,
+            error: { code: "LLM_PROVIDER_OVERLOAD", message: "overload circuit open; refusing call during cooldown", statusHint: 429 },
+          };
+        },
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("service-unavailable");
+  });
+});

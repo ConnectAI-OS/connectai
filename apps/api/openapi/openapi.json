@@ -243,7 +243,8 @@
               "coverage-limit",
               "stale",
               "ambiguous",
-              "capability-gap"
+              "capability-gap",
+              "service-unavailable"
             ]
           },
           "clarifying": {
