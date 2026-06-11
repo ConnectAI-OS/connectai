@@ -539,7 +539,9 @@ export async function lexicalOnlySearch(
   args: HybridSearchArgs,
   client: PrismaClient = prisma,
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  // Track the config default (S2 raised it to DEFAULT_TOPK), not a hardcoded literal, so this
+  // proof-only helper stays consistent with the live topK.
+  const topK = args.topK ?? getRetrievalConfig(workspaceId).topK;
   const shared = sharedPredicates(workspaceId, args);
   const whereShared = Prisma.join(shared, ' AND ');
   const rows = await client.$queryRaw<LegRow[]>(Prisma.sql`

@@ -52,6 +52,19 @@ describe("enforceEvidenceByteBudget", () => {
     expect(kept[0]!.text).toBe(Buffer.from(kept[0]!.text, "utf8").toString("utf8"));
   });
 
+  it("a budget smaller than the leading codepoint keeps the passage with empty text (never zero, never over budget)", () => {
+    // The sub-codepoint edge: budget=1 against a leading 2-byte 'é'. truncateToBytes can fit no whole
+    // codepoint, so the kept passage carries its citation id with empty text (a non-empty input still
+    // yields exactly one passage, and the byte budget is never exceeded). Only reachable via a
+    // deliberately tiny COBRAIN_EVIDENCE_BYTE_BUDGET far below the 16000 default.
+    const rows = [p("u", "é-clair"), p("b", "bravo")];
+    const kept = enforceEvidenceByteBudget(rows, 1);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.chunkId).toBe("u");
+    expect(kept[0]!.text).toBe("");
+    expect(bytes(kept[0]!.text)).toBeLessThanOrEqual(1);
+  });
+
   it("treats a non-positive budget as DISABLED (returns all passages)", () => {
     const rows = [p("a", "aaaa"), p("b", "bbbb")];
     expect(enforceEvidenceByteBudget(rows, 0)).toEqual(rows);
