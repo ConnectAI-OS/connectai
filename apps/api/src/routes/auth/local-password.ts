@@ -17,15 +17,29 @@
 //
 // SECURITY:
 //   - Disabled outside local mode (404), guarded first, before any body parse or auth.
-//   - Wrong current password (or no LocalCredential row) -> generic 401 unauthorized (no leak of
-//     which field failed, mirroring local-login).
+//   - Two DISTINCT failure shapes, on purpose (S9 review, race-1/race-2):
+//       * UNAUTHENTICATED (no valid session, resolveAuth fails) -> generic 401 unauthorized. This is
+//         the only 401 this route emits, so the console's apiRequest 401 path (the global
+//         onUnauthorized redirect + the single 401-retry) only fires for a genuine session failure.
+//       * AUTHENTICATED but WRONG CURRENT PASSWORD (or no LocalCredential row) -> 403 forbidden with
+//         code `current_password_incorrect`. NOT a 401, so the console does NOT redirect the operator
+//         to /login and does NOT retry (which would double the argon2 verify + the throttle counter).
+//         This is NOT a factor leak: the caller is already authenticated and is allowed to learn that
+//         their OWN current password was wrong (unlike local-login, which is pre-auth and must stay
+//         generic). The 403 still carries no hint about which OTHER field failed.
 //   - currentPassword bounded (max 1024) so an unbounded body cannot push ~1MB through argon2 per
 //     request (cso A07 DoS amplifier). newPassword min 8, max 1024 (same bound).
 //   - Per-USER throttle (keyed by the authed userId): N failed current-password verifies within
 //     WINDOW_MS trip 429, so a stolen session cannot brute-force the current password to change it.
 //     Best-effort, per-process (a durable lockout is the same documented S2/GA follow-up local-login
-//     carries). The change does NOT revoke the existing session (the signing key is unchanged); a
-//     session-revoke-on-change is a documented GA follow-up.
+//     carries).
+//
+// DOCUMENTED GA FOLLOW-UPS (no code here, per S9 review sec-1 / sec-2):
+//   - sec-1 SESSION REVOCATION ON CHANGE: the change does NOT revoke the existing session (the signing
+//     key is unchanged), so a password change does not log out other live sessions. A
+//     session-revoke-on-change (rotate the per-user key / bump a token version) is a GA follow-up.
+//   - sec-2 PASSWORD REUSE: the new password is not checked against the current (or a history), so an
+//     operator can "change" to the same password. A reuse / history check is a GA follow-up.
 
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
@@ -171,14 +185,19 @@ export function registerLocalPasswordRoute(app: FastifyInstance, prisma: PrismaC
       });
 
       // No credential row (e.g. an OIDC/Firebase-provisioned user reaching here) or a wrong current
-      // password both yield the generic 401, no factor leak. verifyPassword swallows a malformed
-      // hash to false.
+      // password both yield a 403 current_password_incorrect (NOT a 401, see the SECURITY header:
+      // the caller is authenticated, so this distinct status keeps the console off the global 401
+      // redirect/retry path). verifyPassword swallows a malformed hash to false. The throttle still
+      // increments on every failed verify.
       const ok = cred ? await verifyPassword(cred.passwordHash, currentPassword) : false;
       if (!ok) {
         recordFailure(userId, now);
-        return reply.code(STATUS.unauthorized).send({
+        return reply.code(STATUS.forbidden).send({
           ok: false,
-          error: { code: ERROR_CODE.unauthorized, message: ERROR_MESSAGE.unauthorized },
+          error: {
+            code: ERROR_CODE.currentPasswordIncorrect,
+            message: ERROR_MESSAGE.currentPasswordIncorrect,
+          },
         });
       }
 

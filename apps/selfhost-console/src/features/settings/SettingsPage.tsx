@@ -10,9 +10,12 @@
  *      (new min length, confirm match, current non-empty), submit -> POST /auth/local/password
  *      (changeLocalPassword). The change takes effect immediately (the next login uses the new
  *      password) with NO rebuild. Error mapping (name the cause, never a trace, design-brief C-5):
- *      401 -> "Your current password is incorrect.", 429 -> "Too many attempts...", 400 -> field
- *      errors, else a plain top-line. mountedRef + AbortController + a double-submit guard (the S7/S8
- *      review discipline: no setState after unmount).
+ *      a wrong current password is a 403 with code current_password_incorrect (S9 review race-1/2:
+ *      NOT a 401, so the global onUnauthorized hook does not redirect to /login and apiRequest does
+ *      not retry the attempt) -> "Your current password is incorrect." (the inline field error);
+ *      429 -> "Too many attempts...", 400 -> field errors, else a plain top-line. mountedRef +
+ *      AbortController + a double-submit guard (the S7/S8 review discipline: no setState after
+ *      unmount).
  *
  *   b. Instance configuration (read-only): authMode, inference mode/provider, and publicBaseUrl from
  *      the runtime config (GET /config), with the truthful note that these are pinned by env and
@@ -60,7 +63,11 @@ const AUTH_LABEL: Record<string, string> = {
 
 function changeErrorMessage(err: unknown): { top?: string; fields?: FieldErrors } {
   if (err instanceof ApiError) {
-    if (err.status === 401) return { fields: { current: "Your current password is incorrect." } };
+    // A wrong current password is a 403 current_password_incorrect (S9 review race-1/race-2): the
+    // backend returns a DISTINCT non-401 status precisely so this sad path does NOT trip the global
+    // onUnauthorized redirect or the apiRequest 401-retry. Key on the CODE (status as a fallback).
+    if (err.code === "current_password_incorrect" || err.status === 403)
+      return { fields: { current: "Your current password is incorrect." } };
     if (err.status === 429) return { top: "Too many attempts. Wait a moment and try again." };
     if (err.status === 400) return { top: "Some fields are invalid. Check the highlighted fields and try again." };
     return { top: err.message || "Could not change the password. Check the API is reachable." };

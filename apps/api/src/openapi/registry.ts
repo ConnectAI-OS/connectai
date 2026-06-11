@@ -414,10 +414,12 @@ registry.registerPath({
 // password + a new password; on success the LocalCredential hash is rewritten so the next login uses
 // the new password with no rebuild. It is always mounted but returns 404 outside local mode. The
 // operator must be logged in (the handler resolves the session itself via the same cookie-only CSRF
-// gate). A generic 401 covers both an unauthenticated request AND a wrong current password (no
-// factor leak); a 429 is the per-user current-password throttle. currentPassword max 1024 (argon2
-// DoS bound); newPassword min 8 (mirrors the bootstrap floor), max 1024. security: bearer (the
-// generated client emits authRequired:true so it attaches the session credential).
+// gate). Two DISTINCT failure shapes (S9 review): a generic 401 ONLY for an unauthenticated request,
+// and a 403 current_password_incorrect for an AUTHENTICATED caller whose current password is wrong
+// (so the console does NOT treat it as a session failure / redirect / retry). A 429 is the per-user
+// current-password throttle. currentPassword max 1024 (argon2 DoS bound); newPassword min 8 (mirrors
+// the bootstrap floor), max 1024. security: bearer (the generated client emits authRequired:true so
+// it attaches the session credential).
 export const LocalPasswordBodySchema = z.object({
   currentPassword: z.string().min(1).max(1024),
   newPassword: z.string().min(8).max(1024),
@@ -457,7 +459,12 @@ registry.registerPath({
       ...apiError,
     },
     401: {
-      description: 'Not authenticated, or the current password is incorrect (generic; no factor leak)',
+      description: 'Not authenticated (no valid session); the only 401 this route emits',
+      ...apiError,
+    },
+    403: {
+      description:
+        'Authenticated, but the current password is incorrect (code current_password_incorrect; distinct from 401 so the client does not redirect to login)',
       ...apiError,
     },
     404: {

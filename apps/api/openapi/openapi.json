@@ -1862,7 +1862,17 @@
             }
           },
           "401": {
-            "description": "Not authenticated, or the current password is incorrect (generic; no factor leak)",
+            "description": "Not authenticated (no valid session); the only 401 this route emits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but the current password is incorrect (code current_password_incorrect; distinct from 401 so the client does not redirect to login)",
             "content": {
               "application/json": {
                 "schema": {

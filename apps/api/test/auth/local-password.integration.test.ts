@@ -7,9 +7,10 @@
 //   - authed + correct currentPassword + valid newPassword -> 200; the OLD password no longer logs
 //     in (401), the NEW one does (200), and the stored hash changed (the runtime change took
 //     effect without a rebuild).
-//   - wrong currentPassword -> 401 generic (no factor leak); hash unchanged.
+//   - authed + WRONG currentPassword -> 403 current_password_incorrect (S9 review race-1/race-2: a
+//     DISTINCT non-401 status so the console does not treat it as a session failure); hash unchanged.
 //   - too-short newPassword (< 8) -> 400 validation_failed.
-//   - unauthenticated (no cookie) -> 401 (the auth hook gates it).
+//   - unauthenticated (no cookie) -> 401 (the auth hook gates it; the ONLY 401 this route emits).
 //   - AUTH_MODE=firebase -> 404 not_found (password change disabled outside local mode).
 //   - repeated wrong-current attempts for the same user -> 429 (per-user throttle).
 //
@@ -222,7 +223,7 @@ describe("POST /auth/local/password (AUTH_MODE=local)", () => {
     }
   });
 
-  it("rejects a wrong current password with a generic 401 (no factor leak); hash unchanged", async () => {
+  it("rejects a wrong current password with a DISTINCT 403 current_password_incorrect (NOT 401); hash unchanged", async () => {
     const app = buildApp();
     await app.ready();
     try {
@@ -238,10 +239,12 @@ describe("POST /auth/local/password (AUTH_MODE=local)", () => {
         headers: authedHeaders(cookie),
         payload: { currentPassword: "not the password", newPassword: NEW_PASSWORD },
       });
-      expect(res.statusCode).toBe(401);
-      expect(res.json().error.code).toBe("unauthorized");
-      // No leak of which field failed.
-      expect(JSON.stringify(res.json())).not.toMatch(/current|password|wrong/i);
+      // S9 review race-1/race-2: an authenticated caller with a wrong current password gets a DISTINCT
+      // non-401 status so the console does NOT redirect to /login or retry (which would double the
+      // argon2 verify + the throttle counter). The caller is authenticated, so learning that THEIR
+      // OWN current password was wrong is not a factor leak.
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("current_password_incorrect");
 
       const after = await prisma.localCredential.findUnique({
         where: { userId: adminUserId },
