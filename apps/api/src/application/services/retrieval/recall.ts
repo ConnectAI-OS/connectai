@@ -20,9 +20,11 @@ import { prisma, type PrismaClient } from "@connectai/database";
 import {
   hybridSearch,
   defaultQueryEmbedder,
+  getRetrievalConfig,
   type HybridSearchArgs,
   type QueryEmbedder,
   type RetrievedPassage,
+  type NarrowingTrace,
 } from "./hybrid-search.js";
 import { actrRerank, loadActrMeta, recordChunkAccess } from "./actr-rerank.js";
 import { spreadingActivation } from "./spreading-activation.js";
@@ -42,6 +44,14 @@ export interface RecallOptions {
    * in seq order, so a deep single-document answer is not lost to per-episode dedupe.
    */
   readonly disableParentExpand?: boolean;
+  /**
+   * S0.5 observability: receive the per-stage candidate counts from hybridSearch (so a caller can
+   * inspect WHERE a query narrowed). When NOT supplied, recall stays quiet unless the operator sets
+   * COBRAIN_TRACE_RETRIEVAL (a debug firehose of every trace, for floor calibration). There is no
+   * automatic alarm: counts alone cannot separate a correct off-topic decline (the dense ANN always
+   * returns far neighbors the floor then cuts) from a wrongly dropped relevant result.
+   */
+  readonly onTrace?: (trace: NarrowingTrace) => void;
 }
 
 /**
@@ -57,7 +67,22 @@ export async function recall(
   opts: RecallOptions = {},
   now: Date = new Date(),
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  const topK = args.topK ?? getRetrievalConfig(workspaceId).topK;
+
+  // S0.5: forward the per-stage narrowing counts. A caller-supplied onTrace wins (it inspects the
+  // funnel for a specific query). There is no automatic alarm: the counts cannot separate a correct
+  // off-topic decline (dense ANN always returns far neighbors the floor then cuts) from a wrongly
+  // dropped relevant result, so a default WARN would cry wolf on every legitimate decline. Instead,
+  // an operator calibrating the floor opts into a debug firehose via COBRAIN_TRACE_RETRIEVAL.
+  const onTrace = (trace: NarrowingTrace): void => {
+    if (opts.onTrace) {
+      opts.onTrace(trace);
+      return;
+    }
+    if (process.env["COBRAIN_TRACE_RETRIEVAL"]) {
+      console.debug(`[recall] narrowingTrace ${JSON.stringify({ workspaceId, ...trace })}`);
+    }
+  };
 
   // NOTE(S3): the over-fetch window is topK*3 and ACT-R then slices the top topK.
   // This CAN drop a cold top-similarity chunk if enough frequently-accessed
@@ -79,6 +104,7 @@ export async function recall(
     client,
     embedder ?? defaultQueryEmbedder,
     queryVector,
+    onTrace,
   );
 
   // 2. ACT-R re-rank over the hybrid candidates, blending similarity with the

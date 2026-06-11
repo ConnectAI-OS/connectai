@@ -45,6 +45,7 @@
 
 import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from '@connectai/database';
 import { embed } from '@connectai/inference';
+import { isNonProdEnv } from '../../../lib/env-mode.js';
 import { reciprocalRankFusion } from './rrf.js';
 
 /**
@@ -164,9 +165,60 @@ const PER_LEG_CANDIDATES = 50;
 //     ("answer ONLY from the evidence"), which is probabilistic, not the gate. That is an accepted
 //     precision/recall trade for model-agnostic recall (founder-approved: lower the ceiling, add a top-K
 //     rescue); a learned rerank that scores relevance is the deferred follow-on that closes the gap.
+// The retrieval-floor DEFAULTS. Kept as named exports for back-compat, and used as the defaults
+// the runtime config falls back to.
 export const DENSE_DISTANCE_CEILING = 0.5;
 export const DENSE_RESCUE_DISTANCE = 0.75;
 export const DENSE_RESCUE_TOPK = 4;
+export const DEFAULT_TOPK = 8;
+
+/**
+ * The tunable retrieval knobs (S0.5). Lifted out of bare module constants so the recall floor and
+ * fan-out can be calibrated WITHOUT a code edit + redeploy: read at call time from env, with a
+ * test-only override seam (mirrors runtime-deps' __set*ForTests). The per-workspace override is a
+ * documented follow-on (the signature already accepts a workspaceId so callers do not change when it
+ * lands); for now every workspace reads the same env/default config.
+ */
+export interface RetrievalConfig {
+  readonly denseCeiling: number;
+  readonly denseRescueDistance: number;
+  readonly denseRescueTopK: number;
+  readonly topK: number;
+}
+
+let _retrievalConfigOverride: Partial<RetrievalConfig> | null = null;
+
+function envNum(key: string): number | undefined {
+  const raw = process.env[key];
+  if (raw === undefined || raw === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * The live retrieval config. Precedence per knob: test override, else env (read at CALL time), else
+ * default. `??` (not `||`) so a legitimate 0 from env/override is honored. The `_workspaceId` is
+ * accepted now so the per-workspace override follow-on does not change any caller; today it is
+ * provider-uniform (every workspace reads the same env/default config).
+ */
+export function getRetrievalConfig(_workspaceId?: string): RetrievalConfig {
+  const o = _retrievalConfigOverride ?? {};
+  return {
+    denseCeiling: o.denseCeiling ?? envNum("COBRAIN_DENSE_CEILING") ?? DENSE_DISTANCE_CEILING,
+    denseRescueDistance:
+      o.denseRescueDistance ?? envNum("COBRAIN_DENSE_RESCUE_DISTANCE") ?? DENSE_RESCUE_DISTANCE,
+    denseRescueTopK: o.denseRescueTopK ?? envNum("COBRAIN_DENSE_RESCUE_TOPK") ?? DENSE_RESCUE_TOPK,
+    topK: o.topK ?? envNum("COBRAIN_RETRIEVAL_TOPK") ?? DEFAULT_TOPK,
+  };
+}
+
+/** Test-only: pin retrieval knobs for a deterministic calibration test. Pass null to restore. */
+export function __setRetrievalConfigForTests(cfg: Partial<RetrievalConfig> | null): void {
+  if (!isNonProdEnv()) {
+    throw new Error("__setRetrievalConfigForTests must not be called in production");
+  }
+  _retrievalConfigOverride = cfg;
+}
 
 /**
  * The two-tier dense relevance floor, extracted as a PURE function so its precision/recall boundary is
@@ -181,10 +233,13 @@ export const DENSE_RESCUE_TOPK = 4;
  * fully off-topic query (all distances > RESCUE_DISTANCE) yields an EMPTY result and the dense leg grounds
  * nothing (ground-or-decline).
  */
-export function applyDenseRelevanceFloor<T extends { distance: number }>(rowsByDistanceAsc: readonly T[]): T[] {
-  const withinRescue = rowsByDistanceAsc.filter((r) => Number(r.distance) <= DENSE_RESCUE_DISTANCE);
+export function applyDenseRelevanceFloor<T extends { distance: number }>(
+  rowsByDistanceAsc: readonly T[],
+  cfg: RetrievalConfig = getRetrievalConfig(),
+): T[] {
+  const withinRescue = rowsByDistanceAsc.filter((r) => Number(r.distance) <= cfg.denseRescueDistance);
   return withinRescue.filter(
-    (r, i) => Number(r.distance) <= DENSE_DISTANCE_CEILING || i < DENSE_RESCUE_TOPK,
+    (r, i) => Number(r.distance) <= cfg.denseCeiling || i < cfg.denseRescueTopK,
   );
 }
 
@@ -246,14 +301,44 @@ function toVectorLiteral(vector: readonly number[]): string {
  * The `client` arg lets integration tests pass a throwaway-bound PrismaClient;
  * it defaults to the process-wide scoped singleton.
  */
+/**
+ * Per-stage candidate counts for hybridSearch (S0.5 observability). Lets a caller distinguish "no
+ * data matched the predicates" (denseCandidates === 0 && lexicalCandidates === 0) from "data existed
+ * but a narrowing stage cut it" (e.g. denseCandidates > 0 but denseAfterFloor === 0 = the dense floor
+ * was too tight; or zero candidates WITH hadSourceOrDateFilter = the provider/date filter, not absence
+ * of data). Today the router collapses every silent-narrowing cause into one decline; this is the
+ * instrument that tells them apart.
+ *
+ * NOTE on `passages`: this is the count hybridSearch RETURNS (post-fuse, post-per-episode-dedupe,
+ * capped at the topK passed in). It is NOT the caller's final answer count: recall over-fetches
+ * (topK*3) then ACT-R-slices + parent-expands + spreading-supplements, so recall returns fewer.
+ *
+ * The counts cannot, by themselves, separate a CORRECT decline from a wrong one: the dense ANN always
+ * returns its k nearest neighbors, so denseCandidates > 0 with passages === 0 is the NORMAL off-topic
+ * decline (the floor correctly cut far neighbors), not necessarily a wrongly-filtered relevant result.
+ * The trace is therefore an on-demand INSPECTION instrument (a caller/operator reads a specific query's
+ * funnel to see WHERE it narrowed), not an automatic alarm. Supply onTrace to capture it; set
+ * COBRAIN_TRACE_RETRIEVAL to firehose every recall trace at debug for floor calibration.
+ */
+export interface NarrowingTrace {
+  readonly denseCandidates: number;
+  readonly denseAfterFloor: number;
+  readonly lexicalCandidates: number;
+  readonly fused: number;
+  readonly passages: number;
+  readonly hadSourceOrDateFilter: boolean;
+}
+
 export async function hybridSearch(
   workspaceId: string,
   args: HybridSearchArgs,
   client: PrismaClient = prisma,
   embedder: QueryEmbedder = defaultQueryEmbedder,
   precomputedQueryVector?: readonly number[],
+  onTrace?: (trace: NarrowingTrace) => void,
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  const cfg = getRetrievalConfig(workspaceId);
+  const topK = args.topK ?? cfg.topK;
   const shared = sharedPredicates(workspaceId, args);
   const whereShared = Prisma.join(shared, ' AND ');
 
@@ -318,7 +403,7 @@ export async function hybridSearch(
   // applyDenseRelevanceFloor: keep every candidate within the tight CEILING, PLUS the nearest
   // DENSE_RESCUE_TOPK within the looser RESCUE_DISTANCE; beyond RESCUE_DISTANCE everything is dropped so an
   // off-topic query still yields an empty dense leg. Robust across embedding models without per-model tuning.
-  const denseRows: LegRow[] = applyDenseRelevanceFloor(denseRowsRaw);
+  const denseRows: LegRow[] = applyDenseRelevanceFloor(denseRowsRaw, cfg);
 
   // ---- FUSE with RRF (rank-based; no score normalization across the legs).
   const denseRanked = denseRows.map((r) => r.chunkId);
@@ -357,6 +442,19 @@ export async function hybridSearch(
       sim: simById.get(row.chunkId) ?? 0,
     });
     if (passages.length >= topK) break;
+  }
+
+  if (onTrace) {
+    onTrace({
+      denseCandidates: denseRowsRaw.length,
+      denseAfterFloor: denseRows.length,
+      lexicalCandidates: lexicalRows.length,
+      fused: fused.length,
+      passages: passages.length,
+      hadSourceOrDateFilter: Boolean(
+        (args.sourceTypes && args.sourceTypes.length > 0) || args.dateFrom || args.dateTo,
+      ),
+    });
   }
   return passages;
 }
