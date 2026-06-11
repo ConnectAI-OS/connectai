@@ -361,8 +361,10 @@ export const ConfigDataSchema = registry.register(
     authMode: z.enum(['firebase', 'local', 'oidc']),
     // The production-correct public base URL (PUBLIC_BASE_URL) else WEB_ORIGIN.
     publicBaseUrl: z.string(),
-    // "local" when on-box (ollama) inference, else "hosted". A display fact, never a secret.
-    inferenceMode: z.enum(['local', 'hosted']),
+    // "local" when on-box (ollama) inference, "byo" for the operator's own
+    // OpenAI-compatible hosted endpoint (S3/TASK-23), else "hosted" (ConnectAI's
+    // managed provider). A display fact, never a secret.
+    inferenceMode: z.enum(['local', 'byo', 'hosted']),
   }),
 );
 

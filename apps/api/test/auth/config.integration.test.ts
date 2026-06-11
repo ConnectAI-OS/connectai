@@ -69,10 +69,15 @@ describe("GET /config", () => {
     expect((await getConfig()).json().data.publicBaseUrl).toBe("https://app.example.com");
   });
 
-  it("reports inferenceMode=local when the provider is ollama, else hosted", async () => {
+  it("reports inferenceMode=local when the provider is ollama, byo when byo, else hosted", async () => {
     process.env["WEB_ORIGIN"] = "https://app.example.com";
     process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
     expect((await getConfig()).json().data.inferenceMode).toBe("local");
+
+    // S3 / TASK-23: a bring-your-own hosted provider reports a distinct mode so
+    // the console can show "BYO (operator endpoint)" vs ConnectAI-hosted.
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+    expect((await getConfig()).json().data.inferenceMode).toBe("byo");
 
     process.env["COBRAIN_INFERENCE_PROVIDER"] = "anthropic";
     expect((await getConfig()).json().data.inferenceMode).toBe("hosted");

@@ -9,7 +9,7 @@ export type Workspace = { "id": string; "name": string; "createdAt": string; };
 
 export type AuthOk = { "ok": true; };
 
-export type RuntimeConfig = { "authMode": "firebase" | "local" | "oidc"; "publicBaseUrl": string; "inferenceMode": "local" | "hosted"; };
+export type RuntimeConfig = { "authMode": "firebase" | "local" | "oidc"; "publicBaseUrl": string; "inferenceMode": "local" | "byo" | "hosted"; };
 
 export type BootstrapSetup = { "ok": true; };
 

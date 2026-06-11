@@ -18,6 +18,7 @@ import {
   registerToolIfAbsent,
   setLedgerPort,
 } from "@connectai/tool-bus";
+import { assertDeploymentInferenceCoherent } from "@connectai/inference";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { resolveAuthMode } from "./auth/auth-mode.js";
@@ -109,6 +110,14 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // SECURITY: fail-fast before constructing anything. A backdoor env set outside
   // a dev environment is a misconfiguration we refuse to run with.
   assertNoBackdoorEnvInProd();
+
+  // S3 / sec-1: refuse to boot a HALF-CONFIGURED self-host instance. If a
+  // self-host inference provider (COBRAIN_INFERENCE_PROVIDER=ollama|byo) is set
+  // while COBRAIN_DEPLOYMENT_MODE != selfhost, the fail-closed inference privacy
+  // guard is DORMANT (it only arms in selfhost mode), so the box would silently
+  // run in cloud mode with the guard OFF. Crash loudly instead. Cloud/prod boot
+  // (no self-host inference signal) is a no-op.
+  assertDeploymentInferenceCoherent();
 
   const app = Fastify({ logger: true });
 
