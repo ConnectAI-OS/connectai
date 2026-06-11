@@ -70,6 +70,8 @@ The simplest way to run ConnectAI in production is our **managed cloud**: we run
 
 Self-hosted and on-prem deployment is available under a commercial license. The repository ships a production-faithful self-host stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) used for licensed deployments; running it in production requires a license (see [Licensing](#licensing)). To discuss self-hosted, on-prem, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
+From a clean checkout, one command (`make selfhost`) brings the stack to a healthy, console-served state: the standalone operator console (local auth, no Firebase) routes you straight into a guided first-run wizard. The full runbook (prerequisites, the one-command boot, the wizard walkthrough, per-connector OAuth setup, inference, upgrades, and troubleshooting) is in [`SELF_HOSTING.md`](./SELF_HOSTING.md).
+
 ## Local development
 
 For contributing (running the apps from source with hot reload), the repo ships a one-command dev stack that boots everything in Docker and starts the API + web dev servers. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full setup.
