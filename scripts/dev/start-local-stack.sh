@@ -62,6 +62,13 @@ WEB_PORT="${WEB_PORT:-5173}"
 # brain runs against a local Ollama instance with no Anthropic key. The
 # .env.local values (loaded below) override these if present.
 COBRAIN_INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
+# S3: arm the self-host inference guard in dev when the provider is a self-host
+# signal (ollama/byo), so apps/api + loop-svc pass assertDeploymentInferenceCoherent()
+# and dev:stack boots. A dev testing the hosted gateway sets a non-selfhost provider
+# and can leave COBRAIN_DEPLOYMENT_MODE unset (defaults cloud).
+if [[ "${COBRAIN_INFERENCE_PROVIDER}" == "ollama" || "${COBRAIN_INFERENCE_PROVIDER}" == "byo" ]]; then
+  COBRAIN_DEPLOYMENT_MODE="${COBRAIN_DEPLOYMENT_MODE:-selfhost}"
+fi
 OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://localhost:11434}"
 OLLAMA_MODEL="${OLLAMA_MODEL:-qwen3.5:latest}"
 
@@ -675,7 +682,7 @@ main() {
   # provider selection. The api's @connectai/inference chokepoint reads these.
   # Also export the hard-gated local-dev act knob + the Firebase project id (the
   # auth emulator branch in firebase-admin reads FIREBASE_PROJECT_ID).
-  export COBRAIN_INFERENCE_PROVIDER OLLAMA_BASE_URL OLLAMA_MODEL
+  export COBRAIN_INFERENCE_PROVIDER COBRAIN_DEPLOYMENT_MODE OLLAMA_BASE_URL OLLAMA_MODEL
   export NODE_ENV COBRAIN_DEV_STUB_ACT FIREBASE_PROJECT_ID
   check_ollama
 
