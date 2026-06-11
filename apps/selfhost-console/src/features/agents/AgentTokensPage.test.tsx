@@ -196,7 +196,17 @@ describe("AgentTokensPage", () => {
     expect(createAccessToken).toHaveBeenCalledTimes(1);
   });
 
-  it("falls back to the API base URL for the MCP endpoint when publicBaseUrl is unset, stripping a trailing slash", async () => {
+  it("strips a trailing slash on publicBaseUrl so the MCP endpoint has no double slash", async () => {
+    listAccessTokens.mockResolvedValue([]);
+    runtimeConfig.value = { authMode: "local", publicBaseUrl: "https://ops.acme.com/", inferenceMode: "local" };
+    renderPage();
+    const ep = await screen.findByTestId("mcp-endpoint");
+    // The trailing slash MUST be stripped: exactly one slash before /mcp.
+    expect(ep).toHaveTextContent("https://ops.acme.com/mcp");
+    expect(ep.textContent).not.toMatch(/\/\/mcp$/);
+  });
+
+  it("falls back to the API base URL for the MCP endpoint when publicBaseUrl is unset", async () => {
     listAccessTokens.mockResolvedValue([]);
     runtimeConfig.value = { authMode: "local", publicBaseUrl: "", inferenceMode: "local" };
     renderPage();
@@ -204,7 +214,6 @@ describe("AgentTokensPage", () => {
     // No publicBaseUrl -> uses apiBaseUrl; ends with a single /mcp and is not the acme value.
     expect(ep).toHaveTextContent(/\/mcp$/);
     expect(ep).not.toHaveTextContent("ops.acme.com");
-    expect(ep.textContent).not.toMatch(/\/\/mcp$/); // no double slash
   });
 
   it("clears the minted reveal when the just-minted token is revoked (reveal cannot outlive its token)", async () => {
