@@ -12,6 +12,11 @@ import type { UiApiClient } from "@connectai/ui";
 
 import { apiBaseUrl } from "@/services/api";
 import { disconnectConnection } from "@/services/generated/api-client";
+import {
+  listAccessTokens,
+  createAccessToken,
+  revokeAccessToken,
+} from "@/services/access-tokens";
 
 export const consoleUiClient: UiApiClient = {
   apiBaseUrl,
@@ -21,4 +26,9 @@ export const consoleUiClient: UiApiClient = {
     disconnectConnection({
       provider: params.provider as Parameters<typeof disconnectConnection>[0]["provider"],
     }),
+  // The agent-token methods the shared AccessTokensPanel consumes, over the same
+  // cookie-authed access-tokens service the console already ships (S11).
+  listAccessTokens,
+  createAccessToken,
+  revokeAccessToken,
 };
