@@ -122,3 +122,10 @@ export const shadows = {
   lightPanel: '0 1px 0 rgba(255, 255, 255, 0.60) inset, 0 8px 28px rgba(23, 32, 27, 0.08)',
   lightPop: '0 18px 50px rgba(23, 32, 27, 0.16)',
 } as const;
+
+// The monospace stack for IDs, tokens, code snippets. A literal (not a `var(--...)`
+// shim) on purpose: the mono family does NOT flip with light/dark, and both apps
+// already load Geist Mono under different CSS var names (--con-mono / --font-mono),
+// so a shared literal gives shared components one identical mono without depending
+// on either app's CSS var. Use this in @connectai/ui components instead of an app var.
+export const fontMono = "'Geist Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace";

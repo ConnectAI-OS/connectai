@@ -42,6 +42,11 @@ export function makeMockClient(
       disconnectCalls.push(params);
       return { ok: true };
     },
+    // Safe defaults so the mock honestly satisfies the full contract; the access-token
+    // tests pass their own overrides for fine-grained control.
+    listAccessTokens: async () => [],
+    createAccessToken: async (input) => ({ id: 'pat_mock', label: input.label, token: 'cmcp_mock' }),
+    revokeAccessToken: async () => true,
     ...overrides,
     disconnectCalls,
   } as UiApiClient & { disconnectCalls: Array<{ provider: string }> };
