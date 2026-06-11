@@ -132,9 +132,13 @@ EXPOSE 4000
 #     dist). Then apps/api imports compiled JS, the api can boot as
 #     `node apps/api/dist/index.js`, and tsx + typescript can be dropped from
 #     the runtime image entirely.
-#   dk-1: move `prisma migrate deploy` OUT of the per-container CMD into a
-#     one-shot migrate job / init step that runs once before the app scales.
-#     Migrate-on-boot races when N replicas start concurrently.
+#   dk-1: ADDRESSED for the api by S2 TASK-17. The CMD now runs
+#     `db:migrate:locked`, which wraps the WHOLE db:migrate sequence (migrate
+#     deploy + the three manual `prisma db execute` SQL files) in ONE
+#     session-level Postgres advisory lock, so concurrent api replicas serialize
+#     the entire migration step (not just Prisma's own portion) rather than
+#     racing on the unprotected manual CREATE INDEX / VIEW / RLS statements.
+#     (loop-svc still does not migrate; the lock makes migrate-on-boot safe.)
 #   dk-2: after dk-0, switch the deps stage to `npm ci --omit=dev` for a
 #     production-only runtime tree. Today devDeps (tsx, typescript) are
 #     intentionally present because boot goes through tsx.
@@ -147,4 +151,4 @@ EXPOSE 4000
 # `npx tsx`, so the boot step performs NO network/registry resolution. The api is booted via tsx (not
 # plain node) because its @connectai/database import is TypeScript source (see header); apps/api/dist/index.js
 # is the api's own tsc output.
-CMD ["sh", "-c", "npm run db:migrate -w @connectai/database && npm run db:seed:catalog -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]
+CMD ["sh", "-c", "npm run db:migrate:locked -w @connectai/database && npm run db:seed:catalog -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]

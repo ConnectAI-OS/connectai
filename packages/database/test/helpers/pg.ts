@@ -73,6 +73,27 @@ export async function startThrowawayPg(): Promise<PgHarness> {
   return { databaseUrl, containerName, port };
 }
 
+/**
+ * Start a throwaway pgvector container WITHOUT applying any migrations (a virgin DB). Used by the
+ * migrate-locked integration test (TASK-17), where the runner itself must do the migrating so the
+ * test can prove two concurrent locked runs serialize the whole sequence on a fresh schema.
+ */
+export async function startBareThrowawayPg(): Promise<PgHarness> {
+  const suffix = randomUUID().slice(0, 8);
+  const containerName = `connectai-migratelock-pg-${suffix}`;
+  // A high, suffix-derived port in a band that does not overlap startThrowawayPg's 55440..55639.
+  const port = 55640 + (parseInt(suffix.slice(0, 4), 16) % 200);
+  const databaseUrl = `postgresql://postgres:postgres@127.0.0.1:${port}/connectai_migratelock?schema=public`;
+
+  sh(
+    `docker run --rm -d --name ${containerName} ` +
+      `-e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=connectai_migratelock ` +
+      `-p ${port}:5432 pgvector/pgvector:pg16`,
+  );
+  await waitForPostgres(containerName);
+  return { databaseUrl, containerName, port };
+}
+
 export function stopThrowawayPg(harness: PgHarness | undefined): void {
   if (!harness) return;
   try {
