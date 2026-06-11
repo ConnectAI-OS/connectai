@@ -204,6 +204,7 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   const [apiKey, setApiKey] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const canSubmit = apiKey.trim().length > 0;
 
   const submit = async () => {
     const key = apiKey.trim();
@@ -294,7 +295,7 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
               <a href="https://docs.granola.ai/introduction" target="_blank" rel="noreferrer">
                 Granola API docs
               </a>
-              <button className="btn btn-primary" disabled={busy} data-testid="connect-granola" type="submit">
+              <button className="btn btn-primary" disabled={busy || !canSubmit} data-testid="connect-granola" type="submit">
                 {busy ? "..." : "Connect"}
               </button>
             </div>
