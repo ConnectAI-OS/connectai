@@ -32,7 +32,11 @@ _hosts_of() {
   for u in $s; do
     h="${u#*://}"      # strip scheme
     h="${h%%/*}"       # strip path
-    h="${h%%:*}"       # strip :port (acceptable approximation for IPv6 advisory use)
+    if [[ "$h" == \[*\]* ]]; then
+      h="${h%%\]*}]"   # bracketed IPv6 literal: keep through the closing bracket ([::1])
+    else
+      h="${h%%:*}"     # strip :port for a normal host
+    fi
     printf '%s\n' "$h"
   done
 }

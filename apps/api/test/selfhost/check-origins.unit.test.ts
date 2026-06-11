@@ -53,7 +53,7 @@ describe("check-origins.sh", () => {
     expect(out).toMatch(/WARNING:/);
     expect(out).toMatch(/VITE_API_BASE_URL/);
     expect(out).toMatch(/localhost/);
-    expect(out).toMatch(/Deploying beyond localhost/); // the warned footer
+    expect(out).toMatch(/for the full remote setup/); // the distinctive warned-footer line
   });
 
   it("remote deploy but localhost WEB_ORIGIN: warns CORS/redirect will break", () => {
@@ -91,7 +91,7 @@ describe("check-origins.sh", () => {
     });
     expect(out).not.toMatch(/WARNING:/);
     expect(out).not.toMatch(/LOCALHOST MODE/i);
-    expect(out).not.toMatch(/Deploying beyond localhost/); // footer suppressed when clean
+    expect(out).not.toMatch(/for the full remote setup/); // warned-footer suppressed when clean
   });
 
   it("normalizes surrounding quotes and whitespace before matching (so scheme detection still fires)", () => {
@@ -121,5 +121,24 @@ describe("check-origins.sh", () => {
     expect(out).toContain("<unset>");
     expect(out).toMatch(/WARNING:.*VITE_API_BASE_URL/);
     expect(out).toMatch(/WARNING:.*WEB_ORIGIN/);
+  });
+
+  it("recognizes an IPv6 loopback ([::1]) eval as LOCALHOST MODE (port-strip keeps the bracket)", () => {
+    const out = run({
+      PUBLIC_BASE_URL: "http://[::1]:4000",
+      WEB_ORIGIN: "http://[::1]:5273",
+      VITE_API_BASE_URL: "http://[::1]:4000",
+    });
+    expect(out).toMatch(/LOCALHOST MODE/i);
+    expect(out).not.toMatch(/WARNING:/);
+  });
+
+  it("inspects every entry of a comma-separated WEB_ORIGIN allowlist (a stray localhost entry warns)", () => {
+    const out = run({
+      PUBLIC_BASE_URL: "https://api.example.com",
+      WEB_ORIGIN: "https://console.example.com,http://localhost:5273",
+      VITE_API_BASE_URL: "https://api.example.com",
+    });
+    expect(out).toMatch(/WARNING:.*WEB_ORIGIN/); // the non-first localhost entry is caught
   });
 });
