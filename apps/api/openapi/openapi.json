@@ -226,6 +226,95 @@
           "authMode"
         ]
       },
+      "SetupInferenceModels": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "byo",
+              "hosted"
+            ]
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "pullable": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "chat",
+                    "embed"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "present",
+                    "missing",
+                    "pulling"
+                  ]
+                },
+                "progressPct": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "role",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "reachable",
+          "ready",
+          "pullable",
+          "models"
+        ]
+      },
+      "SetupInferencePull": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "present",
+              "missing",
+              "pulling"
+            ]
+          },
+          "progressPct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "model",
+          "status"
+        ]
+      },
       "ProposalDecision": {
         "type": "object",
         "properties": {
@@ -1891,6 +1980,137 @@
           },
           "404": {
             "description": "Bootstrap is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/inference/models": {
+      "get": {
+        "operationId": "getSetupInferenceModels",
+        "tags": [
+          "setup"
+        ],
+        "summary": "The configured inference mode + required Ollama model status (operator-only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The inference mode and, for local Ollama, the required chat + embed model status. Always 200: an unreachable Ollama is reported reachable:false, never a 500.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SetupInferenceModels"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/inference/models/pull": {
+      "post": {
+        "operationId": "pullSetupInferenceModel",
+        "tags": [
+          "setup"
+        ],
+        "summary": "Trigger an `ollama pull` for a missing required model (local Ollama only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "model"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pull was started (or the model was already present/pulling); poll GET for progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SetupInferencePull"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not local mode, an unknown model, or Ollama is unreachable (inference_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {

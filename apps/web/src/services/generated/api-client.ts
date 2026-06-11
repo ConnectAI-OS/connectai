@@ -92,6 +92,23 @@ export async function bootstrapStatus(options: ApiCallOptions = {}): Promise<Api
   });
 }
 
+export async function getSetupInferenceModels(options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferenceModels> {
+  return apiRequest<ApiTypes.SetupInferenceModels>(`/setup/inference/models`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function pullSetupInferenceModel(body: { "model": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferencePull> {
+  return apiRequest<ApiTypes.SetupInferencePull>(`/setup/inference/models/pull`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function decideProposal(params: { id: string }, body: { "decision": "APPROVE" | "EDIT" | "REJECT"; "editedPayload"?: unknown; }, options: ApiCallOptions = {}): Promise<ApiTypes.ProposalDecision> {
   return apiRequest<ApiTypes.ProposalDecision>(`/proposals/${params.id}/decision`, {
     method: "POST",

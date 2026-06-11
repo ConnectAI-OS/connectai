@@ -90,6 +90,19 @@ describe("resolveAuth failure reasons", () => {
     const r = await resolveAuth(makePrisma(), "Bearer good:known-uid", "good:other", false);
     expect(r).toEqual({ ok: true, auth: { userId: "user-1", workspaceId: "wsp-1" } });
   });
+
+  // S7 local-mode CSRF relaxation: the cookieMutationAllowed flag (passed true by the hook ONLY for
+  // a local-mode same-origin mutation) lets a cookie-only MUTATING request authenticate. Default
+  // false keeps the strict Bearer-for-mutations gate for firebase/oidc.
+  it("a MUTATING cookie-only request is ALLOWED when cookieMutationAllowed=true (local same-origin)", async () => {
+    const r = await resolveAuth(makePrisma(), undefined, "good:known-uid", true, true);
+    expect(r).toEqual({ ok: true, auth: { userId: "user-1", workspaceId: "wsp-1" } });
+  });
+
+  it("a MUTATING cookie-only request is still REJECTED when cookieMutationAllowed=false (default gate)", async () => {
+    const r = await resolveAuth(makePrisma(), undefined, "good:known-uid", true, false);
+    expect(r).toEqual({ ok: false, failure: { reason: "no-credential" } });
+  });
 });
 
 describe("auth hook logging (server-side reason, opaque response)", () => {

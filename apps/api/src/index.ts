@@ -40,6 +40,7 @@ import { decidePolicyToolBody } from "./application/services/policy/decide-polic
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerConfigRoute } from "./routes/config.js";
 import { registerBootstrapRoutes } from "./routes/bootstrap.js";
+import { registerSetupInferenceRoutes } from "./routes/setup-inference.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
@@ -201,6 +202,14 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // GET /bootstrap/status). authRequired:false; gated on the one-time setup token + a tamper-evident
   // "operator exists" latch (410 once configured). Returns 404 outside AUTH_MODE=local.
   registerBootstrapRoutes(app, prisma);
+
+  // S7 self-host (TASK-20): the operator-only setup inference endpoints the first-run wizard's
+  // inference step consumes. GET /setup/inference/models reports the configured mode + required
+  // Ollama model status (present/missing/pulling); POST /setup/inference/models/pull triggers an
+  // `ollama pull` for a missing required model with in-memory progress. authRequired:true; mode is
+  // resolved via the canonical strict resolver and the hosted path never pings the ConnectAI gateway
+  // (S3 guard).
+  registerSetupInferenceRoutes(app);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);

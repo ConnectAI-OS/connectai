@@ -567,6 +567,117 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Setup inference (S7 / TASK-20, REQ-O3 / REQ-S2; AC-1): the operator-only endpoints the first-run
+// wizard's inference step consumes. GET /setup/inference/models reports the configured inference
+// mode and, for local Ollama, the REQUIRED chat + embed model status (present/missing/pulling +
+// progressPct) and a `ready` flag (all present). POST /setup/inference/models/pull triggers an
+// `ollama pull` for a missing required model and tracks NDJSON progress in memory. Both
+// authRequired:true; the hosted path never pings the ConnectAI gateway (S3 guard). For byo/hosted
+// the GET reports mode only (no models, pullable:false).
+// ---------------------------------------------------------------------------
+
+export const SetupInferenceModelItemSchema = z.object({
+  name: z.string(),
+  role: z.enum(['chat', 'embed']),
+  status: z.enum(['present', 'missing', 'pulling']),
+  // Present only while status === "pulling": 0..100, best-effort from the Ollama NDJSON stream.
+  progressPct: z.number().optional(),
+});
+
+export const SetupInferenceModelsDataSchema = registry.register(
+  'SetupInferenceModels',
+  z.object({
+    // The configured inference mode (the same strict resolveInferenceMode the dispatchers use).
+    mode: z.enum(['local', 'byo', 'hosted']),
+    // Best-effort reachability of the configured provider (Ollama /api/tags for local; the BYO
+    // endpoint for byo; always true for hosted, which is never pinged).
+    reachable: z.boolean(),
+    // A plain-language note / named cause (never a stack trace).
+    detail: z.string().optional(),
+    // True when every required model is present (the wizard gates "ready to query" on this).
+    ready: z.boolean(),
+    // True only for local Ollama: the wizard may offer a Download (pull) per missing model.
+    pullable: z.boolean(),
+    // The required models (chat + embed) for local Ollama; empty for byo / hosted.
+    models: z.array(SetupInferenceModelItemSchema),
+  }),
+);
+
+export const GetSetupInferenceModelsSchema = {
+  response: SetupInferenceModelsDataSchema,
+} satisfies RouteSchema;
+export type GetSetupInferenceModelsSchema = typeof GetSetupInferenceModelsSchema;
+
+export const SetupInferencePullBodySchema = z.object({
+  // The required model name to pull (must be one of the two required models; an arbitrary pull is
+  // rejected 400). Bounded length (sec hygiene).
+  model: z.string().min(1).max(256),
+});
+
+export const SetupInferencePullDataSchema = registry.register(
+  'SetupInferencePull',
+  z.object({
+    model: z.string(),
+    status: z.enum(['present', 'missing', 'pulling']),
+    progressPct: z.number().optional(),
+  }),
+);
+
+export const PostSetupInferencePullSchema = {
+  body: SetupInferencePullBodySchema,
+  response: SetupInferencePullDataSchema,
+} satisfies RouteSchema;
+export type PostSetupInferencePullSchema = typeof PostSetupInferencePullSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/setup/inference/models',
+  operationId: 'getSetupInferenceModels',
+  tags: ['setup'],
+  summary: 'The configured inference mode + required Ollama model status (operator-only)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description:
+        'The inference mode and, for local Ollama, the required chat + embed model status. Always 200: an unreachable Ollama is reported reachable:false, never a 500.',
+      content: {
+        'application/json': { schema: okEnvelope(SetupInferenceModelsDataSchema) },
+      },
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/setup/inference/models/pull',
+  operationId: 'pullSetupInferenceModel',
+  tags: ['setup'],
+  summary: 'Trigger an `ollama pull` for a missing required model (local Ollama only)',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: SetupInferencePullBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The pull was started (or the model was already present/pulling); poll GET for progress',
+      content: {
+        'application/json': { schema: okEnvelope(SetupInferencePullDataSchema) },
+      },
+    },
+    400: {
+      description: 'Not local mode, an unknown model, or Ollama is unreachable (inference_unreachable)',
+      ...apiError,
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Proposals (F7): the approval-gate decision endpoint. POST /proposals/:id/decision
 // drives the F5 act path exactly once on APPROVE/EDIT and writes a hash-chained
 // ActionLedgerEntry; REJECT is terminal with no execution. authRequired:true;
