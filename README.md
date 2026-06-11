@@ -143,6 +143,8 @@ From a clean checkout, one command (`make selfhost`) brings the stack to a healt
 
 ## Local development
 
+> **Which command do I run?** To **run or evaluate** ConnectAI, use `make selfhost` (the self-host stack: local auth, no Firebase, the operator console). The dev stack below is for **contributing to the code** (hot reload, the cloud `apps/web` SPA, the Firebase emulator). They are different stacks on different ports.
+
 For contributing (running the apps from source with hot reload), the repo ships a one-command dev stack that boots everything in Docker and starts the API + web dev servers. See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full setup.
 
 ```bash
