@@ -59,5 +59,6 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 | S0 README recall | #195 | n/a (docs) | n/a | n/a | OPEN (into epic) |
 | S1 Auth foundation | #198 | yes (live API, no Firebase) | yes (6 lenses, 3 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
 | S2 Bootstrap + migration ownership | #200 | yes (live API token flow + migrate:locked) | yes (3 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
+| S3 Inference fail-closed guard + BYO | #201 | yes (AC-5 live, zero gateway egress) | yes (2 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
 
 Next up: S2 (bootstrap surface + migration ownership, SEC) and the parallel-safe S3 (inference guard), S4 (health), S5 (packages/ui).
