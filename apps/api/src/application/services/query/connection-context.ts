@@ -114,6 +114,52 @@ export interface ConnectionContext {
   readonly availableKinds: ReadonlySet<EpisodeKind>;
 }
 
+/**
+ * Distinctive provider BRAND tokens, matched at word boundaries. Deliberately conservative: only
+ * unambiguous brand names (never generic words like "calendar", "email", "document", "meeting")
+ * so a question is flagged as a capability gap ONLY when it explicitly names a provider, never on
+ * a generic topical question. Each maps to its ExternalProvider so we read the one catalog.
+ */
+const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readonly provider: ExternalProvider }> = [
+  { re: /\bslack\b/i, provider: ExternalProvider.SLACK },
+  { re: /\bnotion\b/i, provider: ExternalProvider.NOTION },
+  { re: /\bgmail\b/i, provider: ExternalProvider.GMAIL },
+  { re: /\bgranola\b/i, provider: ExternalProvider.GRANOLA },
+  { re: /\blinear\b/i, provider: ExternalProvider.LINEAR },
+  { re: /\bgithub\b/i, provider: ExternalProvider.GITHUB },
+  { re: /\bjira\b/i, provider: ExternalProvider.JIRA },
+  { re: /\bstripe\b/i, provider: ExternalProvider.STRIPE },
+  { re: /\bzoom\b/i, provider: ExternalProvider.ZOOM },
+  { re: /\bintercom\b/i, provider: ExternalProvider.INTERCOM },
+  { re: /\battio\b/i, provider: ExternalProvider.ATTIO },
+  { re: /\bhubspot\b/i, provider: ExternalProvider.HUBSPOT },
+  { re: /\bcalendly\b/i, provider: ExternalProvider.CALENDLY },
+  { re: /\bdiscord\b/i, provider: ExternalProvider.DISCORD },
+  { re: /\bquickbooks\b/i, provider: ExternalProvider.QUICKBOOKS_ONLINE },
+];
+
+/**
+ * Deterministic capability-gap detection: when a question EXPLICITLY names a provider whose kinds
+ * are ALL absent from the connected set, return that provider's primary missing kind so the router
+ * answers with the honest "X isn't connected, connect it" capability-gap instead of routing to
+ * semantic_search, finding nothing, and degrading to the generic no-grounding decline.
+ *
+ * Conservative by construction:
+ *   - only fires on a distinctive brand token (PROVIDER_NAME_PATTERNS), never a generic word;
+ *   - only when NONE of that provider's kinds are available from ANY connected source (so naming
+ *     "Linear" when GitHub is connected does NOT gap, because ISSUE_TRACKER_ITEM is available).
+ * Does not depend on model compliance, so it holds even when the classifier mislabels the intent.
+ */
+export function namedProviderGapKind(question: string, ctx: ConnectionContext): EpisodeKind | null {
+  for (const { re, provider } of PROVIDER_NAME_PATTERNS) {
+    if (!re.test(question)) continue;
+    const kinds = CONNECTOR_CATALOG[provider].kinds;
+    const anyAvailable = kinds.some((k) => ctx.availableKinds.has(k));
+    if (!anyAvailable) return kinds[0] ?? null;
+  }
+  return null;
+}
+
 
 /**
  * Load the workspace's connection context. A capability is "present" if EITHER source indicates it:

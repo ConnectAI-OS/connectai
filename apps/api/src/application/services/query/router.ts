@@ -39,6 +39,7 @@ import {
   buildConnectionContextBlock,
   providerDisplayNamesForKind,
   humanizeOptions,
+  namedProviderGapKind,
   type ConnectionContext,
 } from "./connection-context.js";
 import { webBase } from "../../../routes/oauth/request-origin.js";
@@ -994,9 +995,13 @@ function metaShortCircuit(
   plan: ToolPlan,
   connCtx: ConnectionContext,
   freshness: Freshness,
+  question: string,
 ): AppResult<RoutedResult> | null {
   if (plan.intent === "list_connections") return ok(listConnectionsAnswer(connCtx, freshness));
-  const gap = capabilityGapKind(plan, connCtx);
+  // Model-emitted / structured-query kind gap, OR a deterministic scan of the question for a
+  // provider it explicitly names that no connected source produces (so "...in Slack?" returns the
+  // honest capability-gap instead of routing to semantic_search and degrading to no-grounding).
+  const gap = capabilityGapKind(plan, connCtx) ?? namedProviderGapKind(question, connCtx);
   if (gap) return ok(capabilityGapAnswer(gap, freshness));
   return null;
 }
@@ -1068,7 +1073,7 @@ async function runOneShotExecution(
   // falling back to a semantic_search whose raw bodies the compose could sum into a fabricated total.
   const attrShort = attributeGapDecline(plan, freshness);
   if (attrShort) return { kind: "short", result: attrShort };
-  const short = metaShortCircuit(plan, connCtx, freshness);
+  const short = metaShortCircuit(plan, connCtx, freshness, question);
   if (short) return { kind: "short", result: short };
 
   let exec = await runPlan(ctx, question, plan, deps);
@@ -1084,7 +1089,7 @@ async function runOneShotExecution(
     plan = await classify(ctx, question, deps, connCtx, cause);
     const retryAttr = attributeGapDecline(plan, freshness);
     if (retryAttr) return { kind: "short", result: retryAttr };
-    const retryShort = metaShortCircuit(plan, connCtx, freshness);
+    const retryShort = metaShortCircuit(plan, connCtx, freshness, question);
     if (retryShort) return { kind: "short", result: retryShort };
     exec = await runPlan(ctx, question, plan, deps);
     if (exec.retryFeedback) sawRetryFeedback = true;
@@ -1376,7 +1381,7 @@ async function runLoopExecution(
         steps: [],
         ...(decision.neededKind ? { neededKind: decision.neededKind } : {}),
       };
-      const out = groundedShort(metaShortCircuit(synthetic, connCtx, freshness), acc);
+      const out = groundedShort(metaShortCircuit(synthetic, connCtx, freshness, question), acc);
       if (out) return out;
       break; // a bogus gap (kind IS available), or already grounded: fall through to the terminal phase.
     }
@@ -1412,7 +1417,7 @@ async function runLoopExecution(
     // The KIND gap: a structured_query filtered on an unavailable kind declines with the capability-gap
     // texture instead of dispatching and degrading to a generic no-grounding. groundedShort here does
     // NOT discard evidence earlier steps already grounded (unlike the per-attribute gap above).
-    const gapShort = metaShortCircuit(stepPlan, connCtx, freshness);
+    const gapShort = metaShortCircuit(stepPlan, connCtx, freshness, question);
     if (gapShort) {
       trace(step, "meta");
       const out = groundedShort(gapShort, acc);
