@@ -56,6 +56,11 @@ export function declineText(reason: DeclineReason, connected: boolean): string {
       // is available. Never the generic no-grounding string (that conflates "not connected"
       // with "searched and found nothing").
       return "That needs a source you have not connected yet. Connect it to enable this answer.";
+    case "service-unavailable":
+      // Fix 3: the inference layer is temporarily down (the overload/credit circuit, the
+      // gateway-credits incident). NEVER the no-data "could not find an answer in your connected
+      // data" copy, and NOT a setup prompt: the data and connections are fine, the engine is busy.
+      return "I can't reach the analysis engine right now, so I can't answer this yet. This is temporary, please try again in a moment.";
     case "no-grounding":
     default:
       return connected

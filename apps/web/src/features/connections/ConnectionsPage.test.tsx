@@ -44,6 +44,29 @@ describe("ConnectionsPage", () => {
     expect(screen.queryByTestId("sync-granola")).not.toBeInTheDocument();
   });
 
+  it("renders an honest 'degraded' state (synced but not searchable) and hides the misleading data-through date", async () => {
+    // Fix 2: a READY connection that synced but whose data is not retrievable (every embed failed,
+    // the gateway-credits incident) must NOT read as a green "Connected ... Data through <today>".
+    listConnections.mockResolvedValue({
+      connections: [
+        {
+          provider: "GMAIL",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "degraded",
+        },
+      ],
+    });
+    renderWithProviders(<ConnectionsPage />);
+
+    expect(await screen.findByText("Gmail")).toBeInTheDocument();
+    // The honest pill + sub replace "Connected / synced N min ago".
+    expect(screen.getByText("Indexing")).toBeInTheDocument();
+    expect(screen.getByText("synced, not searchable yet")).toBeInTheDocument();
+    // The misleading "Data through <date>" is suppressed while nothing is searchable.
+    expect(screen.queryByText(/Data through/)).not.toBeInTheDocument();
+  });
+
   it("does not show providers held out of the MVP", async () => {
     renderWithProviders(<ConnectionsPage />);
 

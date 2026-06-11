@@ -440,8 +440,11 @@ export const QueryDataSchema = registry.register(
     declined: z.boolean(),
     // Present only on a decline; names the decline texture. Must stay in lockstep with the
     // router's RoutedDecline["reason"] union (includes 'capability-gap', emitted when a question
-    // targets a kind/attribute no connected source can answer).
-    reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap']).optional(),
+    // targets a kind/attribute no connected source can answer; and 'service-unavailable', emitted when
+    // the inference layer is temporarily down, e.g. the overload/credit circuit is open).
+    reason: z
+      .enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap', 'service-unavailable'])
+      .optional(),
     // S4: present only on a CLARIFY (the loop asked one bounded question instead of guessing). `answer`
     // carries the question; `options` are display-only chips. The PRODUCER emits exactly one variant
     // (answer / decline / clarify), so `clarifying` and `reason` are never both present; the schema keeps
@@ -778,11 +781,14 @@ export const ConnectionItemSchema = z.object({
   // provider) so the UI can render "as of last sync ..." per source (REQ-S4).
   lastSyncedAt: z.string().nullable(),
   // M5b: a coarse freshness verdict the UI maps to a status-token pill:
-  //   - "fresh": READY + a real lastSyncedAt;
+  //   - "fresh": READY + a real lastSyncedAt + the synced data is searchable;
   //   - "pending": READY but no sync stamp yet (M3 sync not yet written);
-  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect.
-  // Derived server-side from status + lastSyncedAt; the UI never recomputes it.
-  freshness: z.enum(['fresh', 'pending', 'stale']),
+  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect;
+  //   - "degraded": READY + synced, but the ingested episodes are NOT retrievable yet
+  //     (every embed failed, e.g. the inference gateway was out of credits). Connected and
+  //     syncing, but not searchable; surfaced honestly instead of a misleading "fresh" (Fix 2).
+  // Derived server-side from status + lastSyncedAt + retrievability; the UI never recomputes it.
+  freshness: z.enum(['fresh', 'pending', 'stale', 'degraded']),
 });
 
 export const ConnectionsDataSchema = registry.register(

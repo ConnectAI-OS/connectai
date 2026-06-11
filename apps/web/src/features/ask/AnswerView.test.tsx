@@ -78,6 +78,8 @@ describe("AnswerView", () => {
     ["coverage-limit", /outside the window/i],
     ["stale", /needs reconnecting/i],
     ["ambiguous", /narrow the question/i],
+    // Fix 3: an inference outage renders the "try again" texture, never the no-data copy.
+    ["service-unavailable", /try again/i],
   ] as const)("renders the typed declined texture for reason=%s (not a blank, not an error)", (reason, re) => {
     const answer: QueryAnswer = {
       answer: "",

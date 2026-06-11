@@ -35,6 +35,7 @@ import { sweepExpiredEpisodeRaw, countExpiredEpisodeRaw } from "../../src/sync/r
 import { parseSyncCursor } from "../../src/sync/phases.js";
 import { runSyncTick } from "../../src/sync/tick.js";
 import type { BrainPersistSinks, EpisodeToPersist } from "../../../api/src/application/services/ingest/ingest-gmail.js";
+import { err } from "@connectai/result";
 
 let db: TestDb;
 let workspaceA: string;
@@ -475,6 +476,57 @@ describe("M3 ingestion orchestration (integration)", () => {
     expect(ep).not.toBeNull();
   });
 
+  // FIX-3 (self-healing ingest): an INCREMENTAL tick where the connector read SUCCEEDS and the episode
+  // is written, but EMBEDDING fails (the inference gateway is out of credits), must NOT advance the
+  // cursor. The episode is durable but has NO retrievable chunk; advancing the watermark past it would
+  // strand it forever (an incremental delta never re-reads it), which is exactly the prod incident:
+  // 106 of 110 Gmail episodes had 0 chunks because embeds failed yet the cursor marched on. Holding the
+  // cursor makes the next tick (once credits return) re-read the SAME window and embed the chunk.
+  it("FIX-9 (self-healing ingest): incremental cursor does NOT advance when embedding fails; the next tick re-embeds the chunk", async () => {
+    const ws = await freshWorkspace("M3 WS embed-fail");
+    const conn = await freshConnection({
+      workspaceId: ws,
+      lastSyncAt: new Date("2026-06-01T00:00:00Z"),
+      syncCursor: { historyId: "hist-embed-0" },
+    });
+
+    const rec = fixtureRecord("t-embed", "A thread whose embedding transiently fails.", new Date("2026-05-30T10:00:00Z"));
+    const state: FixtureConnectorState = {
+      corpus: [rec],
+      historyId: "hist-embed-1", // the watermark the read WOULD advance to
+      changedSince: { "hist-embed-0": ["t-embed"] },
+    };
+
+    // Tick 1: embedding fails for every chunk (gateway-down). The episode IS written; the chunk is NOT.
+    const eff1 = effectsFor({ workspaceId: ws, connectionId: conn, read: state, now: () => new Date("2026-06-02T10:00:00Z") });
+    eff1.embed = async () =>
+      err({ code: "EMBEDDING_INFERENCE_FAILED", message: "injected gateway-down (no credits)", statusHint: 429 });
+    const tick1 = await syncConnectionCore({ workspaceId: ws, connectionId: conn, phase: "INCREMENTAL" }, eff1);
+    expect(tick1.ok).toBe(true);
+    if (!tick1.ok) return;
+    expect(tick1.data.ingest.episodesWritten).toBe(1); // the episode IS durable
+    expect(tick1.data.ingest.embeddingsWritten).toBe(0); // but nothing was embedded
+    expect(tick1.data.ingest.embedFailures).toBeGreaterThan(0); // the failures are counted
+    expect(tick1.data.ingest.recordsSkipped).toBe(0); // NOT a derive-stage throw (the FIX-1 signal)
+    // The cursor is HELD at the prior watermark (NOT hist-embed-1).
+    expect(tick1.data.cursor.historyId).toBe("hist-embed-0");
+    const connAfter1 = await db.prisma.connection.findFirstOrThrow({ where: { id: conn, workspaceId: ws } });
+    expect(parseSyncCursor(connAfter1.syncCursor).historyId).toBe("hist-embed-0");
+    expect(await db.prisma.chunk.count({ where: { workspaceId: ws } })).toBe(0); // no retrievable chunk yet
+
+    // Tick 2: embedding works again (credits restored). The same window is re-read; the chunk is embedded
+    // and only NOW does the cursor advance.
+    const eff2 = effectsFor({ workspaceId: ws, connectionId: conn, read: state, now: () => new Date("2026-06-02T10:15:00Z") });
+    const tick2 = await syncConnectionCore({ workspaceId: ws, connectionId: conn, phase: "INCREMENTAL" }, eff2);
+    expect(tick2.ok).toBe(true);
+    if (!tick2.ok) return;
+    expect(tick2.data.windowRead.sinceCursor).toBe("hist-embed-0"); // re-read the SAME window
+    expect(tick2.data.ingest.embedFailures).toBe(0);
+    expect(tick2.data.ingest.embeddingsWritten).toBeGreaterThan(0);
+    expect(tick2.data.cursor.historyId).toBe("hist-embed-1"); // NOW the cursor advances
+    expect(await db.prisma.chunk.count({ where: { workspaceId: ws } })).toBeGreaterThan(0);
+  });
+
   // FIX-2 (data-integrity): a backfill page where threads WERE read but every record failed
   // (threadsRead>0, episodesWritten=0) must NOT mark COMPLETE and must NOT truncate coverage (no
   // coverageState flip, no backfillCursor clear). A genuinely empty page (threadsRead=0) DOES complete.
@@ -525,6 +577,42 @@ describe("M3 ingestion orchestration (integration)", () => {
     if (!emptyPage.ok) return;
     expect(emptyPage.data.status).toBe("COMPLETE");
     expect(emptyPage.data.backfillCursor).toBeNull(); // watermark cleared on genuine completion
+  });
+
+  // FIX-9 (self-healing ingest, backfill): a backfill page where threads WERE read and episodes WERE
+  // written, but every EMBED failed (the gateway is out of credits), must NOT advance coverage. The
+  // episodes are durable but chunkless; advancing coverageWindowStart past them would permanently
+  // truncate the retrievable backfill at the failed page. The page must DEFER (re-read next attempt).
+  it("FIX-9 (backfill): a page whose episodes wrote but all embeds failed DEFERS and does NOT advance coverage", async () => {
+    const ws = await freshWorkspace("M3 WS bf-embed-fail");
+    const conn = await freshConnection({ workspaceId: ws, syncCursor: {} });
+    const priorCoverageStart = new Date("2026-05-20T00:00:00Z");
+    await db.runWithWorkspace(ws, () =>
+      db.prisma.connection.update({ where: { id: conn }, data: { coverageWindowStart: priorCoverageStart } }),
+    );
+    await claimConnection({ prisma: db.prisma, workspaceId: ws, connectionId: conn, phase: "BACKFILL", replicaId: "seed" });
+    await releaseConnection({ prisma: db.prisma, workspaceId: ws, connectionId: conn, replicaId: "seed" });
+    await saveBackfillCursor({ prisma: db.prisma, workspaceId: ws, connectionId: conn, backfillCursor: priorCoverageStart.toISOString() });
+
+    // An OLD thread that derives fine (episode written) but whose embed fails (gateway-down).
+    const old = fixtureRecord("t-bf-embed", "An old thread whose embedding fails.", new Date("2026-01-10T10:00:00Z"));
+    const state: FixtureConnectorState = { corpus: [old], historyId: "hist-bf-embed", changedSince: {} };
+    const eff = effectsFor({ workspaceId: ws, connectionId: conn, read: state, now: () => new Date("2026-06-02T11:00:00Z") });
+    eff.embed = async () =>
+      err({ code: "EMBEDDING_INFERENCE_FAILED", message: "injected gateway-down (no credits)", statusHint: 429 });
+
+    const page = await runBackfillPage({ prisma: db.prisma, workspaceId: ws, connectionId: conn, effects: eff });
+    expect(page.ok).toBe(true);
+    if (!page.ok) return;
+    expect(page.data.status).toBe("DEFERRED"); // NOT advanced/completed despite episodesWritten > 0
+
+    // Coverage NOT truncated and the watermark NOT moved: the chunkless episode will be re-read + re-embedded.
+    const connAfter = await db.prisma.connection.findFirstOrThrow({ where: { id: conn, workspaceId: ws } });
+    expect(connAfter.coverageWindowStart?.toISOString()).toBe(priorCoverageStart.toISOString());
+    const claim = await db.runWithWorkspace(ws, () =>
+      db.prisma.connectionSyncClaim.findFirst({ where: { connectionId: conn, workspaceId: ws }, select: { backfillCursor: true } }),
+    );
+    expect(claim?.backfillCursor).toBe(priorCoverageStart.toISOString()); // watermark held
   });
 
   // FIX-3 (AC-2): runSyncTick's due-scan selects ONLY READY-and-due connections; a READY-but-recently-

@@ -28,6 +28,9 @@ import {
   type LLMDispatchInput,
   type LLMDispatchOutput,
   type LLMMessage,
+  ERROR_LLM_PROVIDER_OVERLOAD,
+  ERROR_EMBEDDING_INFERENCE,
+  BUDGET_ERROR_CODE,
 } from "@connectai/inference";
 import type { AppContext } from "../../context.js";
 import { dispatchQueryTool } from "./tool-bus-binding.js";
@@ -141,10 +144,10 @@ export interface RoutedAnswer {
   /** S4: per-provider drill-down options, present only on a thin best-effort (caveated) answer. */
   readonly drillDown?: readonly DrillDownOption[];
   /**
-   * S3 (D1): present ONLY on a best-effort-with-caveat answer (the evidence was thin or loosely
-   * related, best-candidate relevance was at or above the thin floor, and the rescue compose grounded).
-   * A fixed, non-model-authored sentence (load-bearing UI: the renderer shows it as an accessible
-   * caveat banner). Absent on a confident answer. Never present on a decline (those carry `reason`).
+   * S3 (D1): present ONLY on a best-effort-with-caveat answer (the primary compose could not confidently
+   * ground the thin or loosely-related evidence, but the rescue compose did). A fixed, non-model-authored
+   * sentence (load-bearing UI: the renderer shows it as an accessible caveat banner). Absent on a
+   * confident answer. Never present on a decline (those carry `reason`).
    */
   readonly caveat?: string;
 }
@@ -161,7 +164,34 @@ export const DECLINE_REASONS = [
   "stale",
   "ambiguous",
   "capability-gap",
+  // Fix 3: the inference layer is temporarily unavailable (the overload/credit circuit is open, or an
+  // embed/compose call failed for an infrastructure reason). DISTINCT from no-grounding: this is "the
+  // analysis engine is down", not "you have no data". The prod incident rendered an outage as a
+  // misleading "I could not find an answer in your connected data".
+  "service-unavailable",
 ] as const;
+
+/**
+ * Error codes that mean the inference layer itself is unavailable (an OUTAGE), not that the question
+ * lacked grounding. Used to route a failed compose / embed to the 'service-unavailable' decline rather
+ * than the generic no-grounding one.
+ */
+const INFERENCE_OUTAGE_CODES: ReadonlySet<string> = new Set([
+  ERROR_LLM_PROVIDER_OVERLOAD,
+  BUDGET_ERROR_CODE,
+  ERROR_EMBEDDING_INFERENCE,
+]);
+
+function isInferenceOutageCode(code: string): boolean {
+  return INFERENCE_OUTAGE_CODES.has(code);
+}
+
+/** Test-only handle on the outage-code detector (so the contract is asserted without a live circuit). */
+export const __isInferenceOutageCode_FOR_TESTS = isInferenceOutageCode;
+
+/** The honest copy for an inference outage. Distinct from any no-data message. */
+const OUTAGE_DECLINE_TEXT =
+  "I can't reach the analysis engine right now, so I can't answer this yet. This is temporary, please try again in a moment.";
 
 export interface RoutedDecline {
   readonly answer: string;
@@ -538,37 +568,12 @@ function buildComposeUser(question: string, evidence: string): string {
 }
 
 /**
- * S3 (D1): the best-candidate relevance = the MAX `relevance` (pre-rerank dense cosine sim) over the
- * cited set, or undefined when no citation carries one (exact-lookup tools, or an empty set). The router
- * compares this to the thin floor to decide best-effort-with-caveat vs honest decline.
- */
-function bestRelevanceOf(citations: readonly ToolCitation[]): number | undefined {
-  return citations.reduce<number | undefined>((max, c) => {
-    const r = c.relevance;
-    return typeof r === "number" ? (max === undefined ? r : Math.max(max, r)) : max;
-  }, undefined);
-}
-
-/**
  * S4: the per-provider drill-down options for a THIN terminal state = every CONNECTED provider the owner
  * can "search deeper" in. Returns [] when nothing is connected (the connected==0 setup decline owns that
  * case, so it never carries drill-down). The UI re-queries scoped to a chosen provider (pinnedSourceTypes).
  */
 function thinPassDrillDown(connCtx: ConnectionContext): DrillDownOption[] {
   return connCtx.connected.map((c) => ({ provider: c.provider, displayName: c.displayName }));
-}
-
-// S3 (D1, best-effort-with-caveat). The thin relevance floor: the MINIMUM best-candidate dense cosine
-// similarity at which the system attempts a best-effort answer instead of declining. Below it (or with
-// no similarity-ranked evidence) a no-grounding situation stays an honest decline. Conservative start
-// (per the design spec + the post-S1 RE-MEASURE: relevant content sits at sim ~0.68-0.80, off-topic that
-// the rescue tier still surfaces at ~0.25-0.40, so 0.5 separates them). Env-tunable; loosening is a
-// deliberate, evidence-backed follow-on. See planning/specs/query-usability-redirection/S3_CAVEAT_DESIGN.md.
-const THIN_RELEVANCE_FLOOR_DEFAULT = 0.5;
-function thinRelevanceFloor(): number {
-  const raw = process.env["COBRAIN_THIN_RELEVANCE_FLOOR"];
-  const n = raw ? Number(raw) : NaN;
-  return Number.isFinite(n) ? n : THIN_RELEVANCE_FLOOR_DEFAULT;
 }
 
 // The FIXED caveat sentence (not model-authored, so it cannot be prompt-injected and reads consistently).
@@ -1741,24 +1746,23 @@ export async function routeAndAnswer(
   const composePriorTurns = priorTurnMessages(priorTurns);
   const returnedIds = new Set(uniqueCitations.map((c) => c.id));
 
-  // S3 (D1): the best-candidate relevance = the MAX dense cosine similarity over the cited set (set by
-  // semantic_search; absent for exact-lookup tools). Gates the best-effort rescue below.
-  const bestRelevance = bestRelevanceOf(uniqueCitations);
   const honestNoGrounding = (): AppResult<RoutedResult> =>
     ok({
       ...decline("no-grounding", "I don't have enough connected information to answer that confidently.", freshness),
       ...thinDrill,
     });
 
-  // S3 (D1): instead of declining when the primary compose could not confidently ground, attempt a
-  // BEST-EFFORT answer IF the best-candidate relevance is at or above the thin floor (else honest
-  // decline). A dedicated rescue compose (the primary COMPOSE_SYSTEM is untouched, so confident-answer
-  // behavior is unchanged); the faithfulness gate still applies, so best-effort never means fabricate.
-  // The caveat is the FIXED CAVEAT_TEXT (load-bearing UI), never model-authored.
+  // D1 (LLM-as-arbiter, floor rethink 2026-06-11): when the primary compose could not confidently
+  // ground, ALWAYS attempt a BEST-EFFORT answer over the retrieved evidence. There is NO absolute
+  // relevance threshold: "genuinely off-topic" is the compose model's judgment (its
+  // INSUFFICIENT_EVIDENCE signal below), not a cosine-similarity cutoff. The old absolute floor was
+  // calibrated for mxbai and silently declined related-but-thin content on prod's openai-3-small@1024
+  // (see planning/specs/relevance-floor-llm-arbiter/DESIGN.md). The "is there any related data?" gate is
+  // upstream: this runs only when retrieval already returned >=1 candidate. A dedicated rescue compose
+  // (the primary COMPOSE_SYSTEM is untouched, so confident-answer behavior is unchanged); the
+  // faithfulness gate still applies, so best-effort never means fabricate. The caveat is the FIXED
+  // CAVEAT_TEXT (load-bearing UI), never model-authored.
   async function declineOrBestEffort(): Promise<AppResult<RoutedResult>> {
-    if (bestRelevance === undefined || bestRelevance < thinRelevanceFloor()) {
-      return honestNoGrounding();
-    }
     const rescue = await deps.dispatchLLM({
       workspaceId,
       system: BESTEFFORT_COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : ""),
@@ -1766,7 +1770,16 @@ export async function routeAndAnswer(
       kind: "query",
       maxTokens: 768,
     });
-    if (!rescue.ok) return honestNoGrounding();
+    if (!rescue.ok) {
+      // Floor rethink made the rescue compose run on every insufficient-primary query, so an inference
+      // OUTAGE during the rescue is now reachable here. Mirror the primary compose path (Fix 3): a
+      // gateway overload/credit failure is "temporarily down", not "no data", so it carries the distinct
+      // service-unavailable decline; any other rescue failure stays an honest no-grounding.
+      if (isInferenceOutageCode(rescue.error.code)) {
+        return ok(decline("service-unavailable", OUTAGE_DECLINE_TEXT, freshness, uniqueCitations));
+      }
+      return honestNoGrounding();
+    }
     const rescueText = rescue.data.finalText.trim();
     if (/^INSUFFICIENT_EVIDENCE\b/i.test(rescueText)) return honestNoGrounding();
     const rfaith = faithfulnessOk(rescueText, returnedIds);
@@ -1801,7 +1814,13 @@ export async function routeAndAnswer(
     maxTokens: 768,
   });
   if (!compose.ok) {
-    // Inference failure: we still have grounded evidence, so we degrade to a
+    // Fix 3: an OUTAGE (overload/credit circuit, embed/compose infra failure) is "the analysis engine
+    // is down", NOT "you have no data". Surface it as a distinct service-unavailable decline so the
+    // owner is told to try again, instead of the misleading no-grounding "could not find an answer".
+    if (isInferenceOutageCode(compose.error.code)) {
+      return ok(decline("service-unavailable", OUTAGE_DECLINE_TEXT, freshness, uniqueCitations));
+    }
+    // A non-outage inference failure: we still have grounded evidence, so we degrade to a
     // decline carrying the freshness stamp rather than fabricating.
     return ok(
       decline(
@@ -1815,8 +1834,9 @@ export async function routeAndAnswer(
 
   const answerText = compose.data.finalText.trim();
 
-  // The model may explicitly signal it lacked grounding. S3 (D1): rather than decline outright, try a
-  // best-effort answer when the best-candidate relevance is at/above the thin floor (else honest decline).
+  // The model may explicitly signal it lacked grounding. D1: rather than decline outright, attempt a
+  // best-effort answer; the rescue compose's own INSUFFICIENT_EVIDENCE judgment (not a relevance floor)
+  // decides whether it grounds or declines.
   if (/^INSUFFICIENT_EVIDENCE\b/i.test(answerText)) {
     return declineOrBestEffort();
   }
@@ -1824,8 +1844,8 @@ export async function routeAndAnswer(
   // ---- 4 (cont). Deterministic faithfulness self-check.
   const faith = faithfulnessOk(answerText, returnedIds);
   if (!faith.ok) {
-    // An unbacked or fabricated-citation answer is a GATE FAILURE. S3 (D1): attempt a faithful
-    // best-effort answer above the thin floor (its own faithfulness gate guards it); else honest decline.
+    // An unbacked or fabricated-citation answer is a GATE FAILURE. D1: attempt a faithful best-effort
+    // answer (its own faithfulness gate guards it); else honest decline.
     return declineOrBestEffort();
   }
 
@@ -1871,8 +1891,6 @@ function dedupeCitations(citations: readonly ToolCitation[]): ToolCitation[] {
 export const __formatEvidenceBlock_FOR_TESTS = formatEvidenceBlock;
 export const __faithfulnessOk_FOR_TESTS = faithfulnessOk;
 export const __dedupeCitations_FOR_TESTS = dedupeCitations;
-// S3 (D1): the thin-relevance-floor gate logic (best-candidate relevance + the floor reader).
-export const __bestRelevanceOf_FOR_TESTS = bestRelevanceOf;
-export const __thinRelevanceFloor_FOR_TESTS = thinRelevanceFloor;
+// D1: the fixed best-effort caveat sentence (the relevance-floor gate was removed in the floor rethink).
 export const __CAVEAT_TEXT_FOR_TESTS = CAVEAT_TEXT;
 export const __thinPassDrillDown_FOR_TESTS = thinPassDrillDown;
