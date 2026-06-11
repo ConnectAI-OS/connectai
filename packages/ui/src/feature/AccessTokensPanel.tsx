@@ -6,7 +6,8 @@
  * seam, exactly like `ConnectionHealth` consumes the same client.
  *
  * Composes the shared primitives (CopyButton via CodeSnippet, format helpers) and is
- * MUI + `palette` styled so it themes in both apps. Race discipline: a mountedRef
+ * MUI styled via theme palette keys (text.secondary / divider), resolved by
+ * createConnectAITheme in both apps. Race discipline: a mountedRef
  * guards async setState after unmount, a monotonic `latest` ref means only the newest
  * load() applies, and a single `busy` flag serializes mint and revoke. The minted
  * plaintext is shown EXACTLY once and cleared if its token is revoked.
@@ -23,10 +24,14 @@ import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import Alert from '@mui/material/Alert';
 
-import { palette } from '../theme/tokens';
 import { when, expiryNote } from '../lib/format';
 import CodeSnippet from '../primitives/CodeSnippet';
-import { useUiApiClient, type UiApiClient, type UiAccessToken } from '../client/UiApiClient';
+import {
+  useUiApiClient,
+  type UiApiClient,
+  type UiAccessToken,
+  type UiMintedAccessToken,
+} from '../client/UiApiClient';
 
 const TTL_OPTIONS: Array<{ days: number; label: string }> = [
   { days: 30, label: '30 days' },
@@ -43,17 +48,15 @@ function statusLine(t: UiAccessToken): string {
 export interface AccessTokensPanelProps {
   /** Injected client (falls back to <UiApiClientProvider>); the test path passes a mock. */
   client?: UiApiClient;
-  /** Optional intro copy above the form (each surface frames it slightly differently). */
-  description?: string;
 }
 
-export default function AccessTokensPanel({ client: explicit, description }: AccessTokensPanelProps) {
+export default function AccessTokensPanel({ client: explicit }: AccessTokensPanelProps) {
   const client = useUiApiClient(explicit);
 
   const [tokens, setTokens] = useState<UiAccessToken[]>([]);
   const [label, setLabel] = useState('');
   const [ttlDays, setTtlDays] = useState(90);
-  const [minted, setMinted] = useState<{ id: string; label: string; token: string } | null>(null);
+  const [minted, setMinted] = useState<UiMintedAccessToken | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -89,7 +92,7 @@ export default function AccessTokensPanel({ client: explicit, description }: Acc
     try {
       const res = await client.createAccessToken({ label: trimmed, ttlDays: ttlDays === 0 ? null : ttlDays });
       if (!mountedRef.current) return;
-      setMinted({ id: res.id, label: res.label, token: res.token });
+      setMinted(res);
       setLabel('');
       await load();
     } catch (e) {
@@ -120,12 +123,6 @@ export default function AccessTokensPanel({ client: explicit, description }: Acc
 
   return (
     <Box data-testid="access-tokens-panel">
-      {description ? (
-        <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-          {description}
-        </Typography>
-      ) : null}
-
       {minted ? (
         <Alert severity="success" sx={{ mb: 3 }} onClose={() => setMinted(null)} data-testid="minted-alert">
           <Typography data-testid="minted-caveat" sx={{ fontWeight: 600, mb: 1 }}>
@@ -193,7 +190,7 @@ export default function AccessTokensPanel({ client: explicit, description }: Acc
                 gap: 2,
                 py: 1.5,
                 borderTop: '1px solid',
-                borderColor: palette.border.subtle,
+                borderColor: 'divider',
               }}
             >
               <Box sx={{ flex: 1 }}>

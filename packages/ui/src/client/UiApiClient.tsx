@@ -45,8 +45,9 @@ export interface UiApiClient {
   listAccessTokens(): Promise<UiAccessToken[]>;
   /** POST /access-tokens. Mint a read-only agent token (ttlDays null = never expires). */
   createAccessToken(input: { label: string; ttlDays: number | null }): Promise<UiMintedAccessToken>;
-  /** POST /access-tokens/:id/revoke. Instant cutoff. */
-  revokeAccessToken(id: string): Promise<boolean>;
+  /** POST /access-tokens/:id/revoke. Instant cutoff; resolves on success (the panel
+   *  only needs it to not throw). */
+  revokeAccessToken(id: string): Promise<void>;
 }
 
 const UiApiClientContext = createContext<UiApiClient | null>(null);

@@ -30,5 +30,8 @@ export const consoleUiClient: UiApiClient = {
   // cookie-authed access-tokens service the console already ships (S11).
   listAccessTokens,
   createAccessToken,
-  revokeAccessToken,
+  // The service returns a boolean; the seam is void (the panel only needs it to resolve).
+  revokeAccessToken: async (id) => {
+    await revokeAccessToken(id);
+  },
 };

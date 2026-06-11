@@ -1,8 +1,10 @@
 /**
  * PageHeader: the console's standard operator-page header (the Swiss-grid "Operate"
- * eyebrow label + h1 + optional description). Extracted so every page shares ONE
- * definition instead of each redefining the mono-eyebrow style inline (AskPage,
- * ConnectionsPage, AgentTokensPage all repeated it). No em dashes (CLAUDE.md).
+ * eyebrow label + h1 + optional description). The eyebrow + title style was previously
+ * inlined verbatim in AskPage, ConnectionsPage, and AgentTokensPage; this is the one
+ * shared definition. AgentTokensPage adopts it now (S14); migrating AskPage and
+ * ConnectionsPage onto it is a tracked follow-up (they keep custom below-title content,
+ * an inline provider chip and a search field respectively). No em dashes (CLAUDE.md).
  */
 import type { ReactNode } from "react";
 import Typography from "@mui/material/Typography";

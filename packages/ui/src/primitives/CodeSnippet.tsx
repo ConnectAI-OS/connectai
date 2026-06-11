@@ -4,12 +4,14 @@
  * config + the minted token) and the web connect flow so the code surface cannot
  * drift in background/border/radius/font across the two apps.
  *
- * MUI + `palette` shims (theme-aware) for the surface, the shared `fontMono` literal
- * for the font. No app CSS vars. No em dashes (CLAUDE.md).
+ * Styled with MUI THEME palette keys (background.default / divider / text.primary),
+ * which createConnectAITheme resolves to real colors in both apps, plus the shared
+ * `fontMono` literal. The recessed `background.default` inside a `background.paper`
+ * card reads as the sunken code surface. No em dashes (CLAUDE.md).
  */
 import Box from '@mui/material/Box';
 
-import { palette, fontMono } from '../theme/tokens';
+import { fontMono } from '../theme/tokens';
 import CopyButton from './CopyButton';
 
 export interface CodeSnippetProps {
@@ -41,13 +43,13 @@ export default function CodeSnippet({
           m: 0,
           px: inline ? 1 : 1.5,
           py: inline ? 0.5 : 1.25,
-          background: palette.bg.page,
+          bgcolor: 'background.default',
           border: '1px solid',
-          borderColor: palette.border.subtle,
+          borderColor: 'divider',
           borderRadius: 1,
           fontFamily: fontMono,
           fontSize: 13,
-          color: palette.text.primary,
+          color: 'text.primary',
           overflowX: 'auto',
           whiteSpace: inline ? 'nowrap' : 'pre-wrap',
           wordBreak: 'break-all',

@@ -25,7 +25,6 @@ export const webUiClient: UiApiClient = {
       body: { label: input.label, ttlDays: input.ttlDays },
     }),
   revokeAccessToken: async (id) => {
-    const data = await apiRequest<{ revoked?: boolean }>(`/access-tokens/${id}/revoke`, { method: "POST" });
-    return data?.revoked ?? true;
+    await apiRequest(`/access-tokens/${id}/revoke`, { method: "POST" });
   },
 };

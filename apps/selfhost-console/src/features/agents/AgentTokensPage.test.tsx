@@ -56,10 +56,19 @@ describe("AgentTokensPage (composition)", () => {
     expect(screen.getByTestId("mcp-endpoint")).toHaveTextContent("https://ops.acme.com/mcp");
   });
 
-  it("falls back to the API base URL and strips a trailing slash on publicBaseUrl", () => {
+  it("strips a trailing slash on publicBaseUrl (no double slash before /mcp)", () => {
     runtimeConfig.value = { authMode: "local", publicBaseUrl: "https://ops.acme.com/", inferenceMode: "local" };
     renderPage();
     expect(screen.getByTestId("mcp-endpoint")).toHaveTextContent("https://ops.acme.com/mcp");
     expect(screen.getByTestId("mcp-endpoint").textContent).not.toMatch(/\/\/mcp/);
+  });
+
+  it("falls back to the API base URL when publicBaseUrl is empty", () => {
+    runtimeConfig.value = { authMode: "local", publicBaseUrl: "", inferenceMode: "local" };
+    renderPage();
+    const ep = screen.getByTestId("mcp-endpoint");
+    // No publicBaseUrl -> derives from apiBaseUrl; ends with a single /mcp, not the acme value.
+    expect(ep).toHaveTextContent(/\/mcp$/);
+    expect(ep).not.toHaveTextContent("ops.acme.com");
   });
 });

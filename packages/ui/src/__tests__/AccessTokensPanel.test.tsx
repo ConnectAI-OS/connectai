@@ -104,6 +104,17 @@ describe('AccessTokensPanel', () => {
     await waitFor(() => expect(screen.queryByTestId('minted-token')).not.toBeInTheDocument());
   });
 
+  it('surfaces a revoke failure and keeps the row (no crash)', async () => {
+    list.mockResolvedValue([tok()]);
+    revoke.mockRejectedValue(new Error('revoke kaboom'));
+    renderUi(<AccessTokensPanel client={client()} />);
+    await userEvent.click(await screen.findByTestId('revoke-pat_1'));
+    await waitFor(() =>
+      expect(screen.getByTestId('access-tokens-error')).toHaveTextContent(/revoke kaboom/i),
+    );
+    expect(screen.getByText('cto-agent')).toBeInTheDocument(); // row still present
+  });
+
   it('surfaces a load failure', async () => {
     list.mockRejectedValue(new Error('api down'));
     renderUi(<AccessTokensPanel client={client()} />);

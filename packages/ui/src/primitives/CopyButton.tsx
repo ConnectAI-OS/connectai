@@ -3,7 +3,7 @@
  *
  * Shared by the console Agents page and the web connect flow so the copy UX (and the
  * non-secure-context fallback) lives in ONE place instead of a per-app reimplementation.
- * MUI + `palette` styled, like the other shared components, so it themes in both apps.
+ * MUI + theme palette keys (resolved by createConnectAITheme in both apps).
  *
  * A once-only secret (a freshly minted token) must NOT fail to copy silently:
  * navigator.clipboard is absent on a plain-http origin, so on failure we surface a
@@ -13,8 +13,6 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import Button from '@mui/material/Button';
-
-import { palette } from '../theme/tokens';
 
 export interface CopyButtonProps {
   /** The text to copy. */
@@ -65,10 +63,10 @@ export default function CopyButton({
       onClick={() => void copy()}
       data-testid={testId}
       sx={{
-        color: palette.text.secondary,
-        borderColor: palette.border.default,
+        color: 'text.secondary',
+        borderColor: 'divider',
         flex: 'none',
-        '&:hover': { borderColor: palette.border.strong },
+        '&:hover': { borderColor: 'text.secondary' },
       }}
     >
       {copied ? 'Copied' : label}

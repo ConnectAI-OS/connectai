@@ -21,6 +21,9 @@ import { apiBaseUrl } from "@/services/api";
 import { useRuntimeConfig } from "@/context/RuntimeConfigContext";
 import { consoleUiClient } from "@/services/uiClient";
 
+// A small local caption style for the "Agent endpoint" label inside the card. This is
+// deliberately distinct from PageHeader's page eyebrow (a sub-label within content, not
+// the page kicker), so it is a one-off here rather than a shared primitive.
 const monoLabel = {
   fontFamily: "var(--con-mono)",
   fontSize: 11,

@@ -38,7 +38,7 @@ const stubClient: UiApiClient = {
   // ConnectionsPage does not use these, but the seam now requires them.
   listAccessTokens: async () => [],
   createAccessToken: async (input) => ({ id: "x", label: input.label, token: "cmcp_x" }),
-  revokeAccessToken: async () => true,
+  revokeAccessToken: async () => {},
 };
 
 function renderPage() {
