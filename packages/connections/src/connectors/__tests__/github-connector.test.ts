@@ -150,6 +150,7 @@ runConnectorContractTests({
             permalink: "https://github.com/acme/app/issues/42",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -167,6 +168,7 @@ runConnectorContractTests({
             permalink: "https://github.com/acme/app/issues/42",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "VERBATIM_LEAK",
@@ -245,7 +247,7 @@ describe("governed-raw rawChunks (database rules section 2)", () => {
   });
 });
 
-it("omits the rawChunks key entirely for an item with no raw text", async () => {
+it("emits an empty rawChunks array for an item with no raw text", async () => {
   const emptyRawClient: GitHubClient = {
     async listItems() {
       return ok({
@@ -292,10 +294,9 @@ it("omits the rawChunks key entirely for an item with no raw text", async () => 
   if (!result.ok) return;
   expect(result.data.records).toHaveLength(1);
   const [record] = result.data.records;
-  // No empty rawChunks array, and no rawChunks key at all (the emission idiom
-  // spreads it in only when length > 0).
-  expect(record.rawChunks).toBeUndefined();
-  expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(false);
+  // rawChunks is always present now (an empty array when there is no raw text); the key is never absent.
+  expect(record.rawChunks).toEqual([]);
+  expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(true);
   // The derived signal line is still synthesized for the empty item.
   expect(typeof record.derived).toBe("string");
   expect(record.derived.length).toBeGreaterThan(0);

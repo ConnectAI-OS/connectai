@@ -128,7 +128,7 @@ export class Microsoft365Connector implements Connector {
       // of every NON-rawChunks field; the derived line is synthesized.
       const derived = await synthesize({ kind: query.kind, text: item.rawText });
       // Token-window the raw onto rawChunks (database rules section 2, allowed durable: chunked raw
-      // provider content) via the shared windowRawText. Omitted when the record carries no raw text.
+      // provider content) via the shared windowRawText. An empty array when the record carries no raw text.
       const rawChunks = windowRawText(item.rawText);
       records.push({
         connectorId: MICROSOFT_365_CONNECTOR_ID,
@@ -141,7 +141,7 @@ export class Microsoft365Connector implements Connector {
         },
         occurredAt: item.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
         ...(query.kind === "email.thread" || query.kind === "chat.thread"
           ? {
               ...(item.lastMessageDirection

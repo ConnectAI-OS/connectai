@@ -142,7 +142,7 @@ export class SlackConnector implements Connector {
       const derived = await synthesize({ text: thread.rawText });
       // The thread rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
       // chunked raw provider content) via the shared windowRawText, NO email stripping (raw is the
-      // recall substrate). Omitted when the thread carries no body text.
+      // recall substrate). An empty array when the thread carries no body text.
       const rawChunks = windowRawText(thread.rawText);
       // The Slack user ids feed the one-way hash here, then are dropped. When a resolver is wired it
       // maps ids to stable handles first; either way only the single sha256 digest survives.
@@ -163,7 +163,7 @@ export class SlackConnector implements Connector {
         },
         occurredAt: thread.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

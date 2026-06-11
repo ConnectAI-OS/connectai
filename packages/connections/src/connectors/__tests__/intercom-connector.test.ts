@@ -85,6 +85,7 @@ runConnectorContractTests({
           derived: "Ticket from dana@acme.example about billing export.",
           breadcrumb: { provider: "INTERCOM", externalId: CONVERSATION_ID },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -131,7 +132,7 @@ describe("IntercomConnector governed-raw rawChunks", () => {
     }
   });
 
-  it("omits the rawChunks key entirely for an empty conversation", async () => {
+  it("emits an empty rawChunks array for an empty conversation", async () => {
     const emptyClient: IntercomClient = {
       async listConversations() {
         return ok({
@@ -159,9 +160,9 @@ describe("IntercomConnector governed-raw rawChunks", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) throw new Error("read failed");
     const record = result.data.records[0]!;
-    // windowRawText returns [] for whitespace-only raw, so the connector must omit the key (not emit []).
-    expect("rawChunks" in record).toBe(false);
-    expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(false);
+    // windowRawText returns [] for whitespace-only raw, so the connector emits an empty rawChunks array (the key is always present).
+    expect(record.rawChunks).toEqual([]);
+    expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(true);
   });
 
   it("passes the privacy lint with the raw text as knownForbiddenStrings", async () => {

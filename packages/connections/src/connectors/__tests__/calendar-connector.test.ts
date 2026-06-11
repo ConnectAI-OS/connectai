@@ -129,7 +129,7 @@ describe("CalendarConnector.read (governed raw)", () => {
     expect(serializedNonRaw).not.toContain(ATTENDEE_EMAIL);
   });
 
-  it("omits rawChunks when the event carries no title or description", async () => {
+  it("emits an empty rawChunks array when the event carries no title or description", async () => {
     const transport: CalendarTransport = {
       listEvents: async () => ({
         ok: true,
@@ -155,7 +155,7 @@ describe("CalendarConnector.read (governed raw)", () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.data.records[0]!.rawChunks).toBeUndefined();
+    expect(result.data.records[0]!.rawChunks).toEqual([]);
   });
 
   it("the privacy lint PASSES raw-in-rawChunks but REDS raw planted in derived (negative control)", async () => {

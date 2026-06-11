@@ -310,7 +310,7 @@ export class CalendarConnector implements Connector {
       // and token-window it onto rawChunks via the shared windowRawText. Title and body are the recall
       // surface an owner queries ("the offsite agenda", "the wire instructions"); both belong in the raw
       // substrate. NO email stripping (raw is the durable substrate). The raw stays out of every other
-      // field; omit rawChunks entirely when the event carries neither title nor description.
+      // field; emit an empty rawChunks array when the event carries neither title nor description.
       const rawEventText = [rawTitle, rawDescription]
         .map((t) => t.trim())
         .filter((t) => t.length > 0)
@@ -342,7 +342,7 @@ export class CalendarConnector implements Connector {
         occurredAt: start ? new Date(start) : null,
         ...(participantsHash ? { participantsHash } : {}),
         ...(participants.length > 0 ? { participants } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

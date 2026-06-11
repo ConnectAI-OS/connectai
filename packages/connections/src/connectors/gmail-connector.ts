@@ -389,7 +389,7 @@ export class GmailConnector implements Connector {
         ...(participants.length > 0 ? { participants } : {}),
         ...(lastMessageDirection ? { lastMessageDirection } : {}),
         ...(messageCount > 0 ? { messageCount } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

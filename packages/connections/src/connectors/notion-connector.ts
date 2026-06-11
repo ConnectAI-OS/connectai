@@ -146,7 +146,7 @@ export class NotionConnector implements Connector {
       // synthesized.
       const derived = await synthesize({ text: page.rawText });
       // The page rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
-      // chunked raw provider content) via the shared windowRawText. Omitted when the page is empty.
+      // chunked raw provider content) via the shared windowRawText. An empty array when the page is empty.
       const rawChunks = windowRawText(page.rawText);
       // The actor user ids feed the one-way hash here, then are dropped. When a resolver is wired it
       // maps ids to stable handles first; either way only the SINGLE sha256 digest survives. Ids only,
@@ -168,7 +168,7 @@ export class NotionConnector implements Connector {
         },
         occurredAt: page.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

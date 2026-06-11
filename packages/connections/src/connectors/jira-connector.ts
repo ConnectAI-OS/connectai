@@ -163,7 +163,7 @@ export class JiraConnector implements Connector {
       // Token-windowed onto rawChunks (database rules section 2, allowed durable: chunked raw provider
       // content) via the shared windowRawText, NO email stripping (raw is the durable substrate;
       // stripping would defeat lexical recall of exact issue keys / addresses / SKUs). Pure ids and
-      // status-code-only facts are never included. Omitted when the issue has no body text.
+      // status-code-only facts are never included. An empty array when the issue has no body text.
       const rawChunks = windowRawText(issue.rawText);
 
       records.push({
@@ -177,7 +177,7 @@ export class JiraConnector implements Connector {
         },
         occurredAt: issue.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

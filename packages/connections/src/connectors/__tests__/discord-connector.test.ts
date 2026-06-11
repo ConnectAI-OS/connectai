@@ -70,6 +70,7 @@ runConnectorContractTests({
             permalink: "https://discord.com/channels/guild-1/channel-2/thread-3",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -118,7 +119,7 @@ describe("DiscordConnector.read (governed raw)", () => {
     expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
 
-  it("OMITS rawChunks (and still emits a derived record) when the thread carries no message text", async () => {
+  it("emits an EMPTY rawChunks array (and still a derived record) when the thread carries no message text", async () => {
     const emptyClient: DiscordClient = {
       async listThreads() {
         return ok({
@@ -147,8 +148,8 @@ describe("DiscordConnector.read (governed raw)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const record = result.data.records[0]!;
-    // No message text -> the rawChunks key is absent entirely (not an empty array).
-    expect("rawChunks" in record).toBe(false);
+    // No message text -> rawChunks is an empty array now (the key is always present).
+    expect(record.rawChunks).toEqual([]);
     // The derived record is still produced (synthesized), with breadcrumb + opaque handle intact.
     expect(record.derived.length).toBeGreaterThan(0);
     expect(record.breadcrumb.externalId).toBe("guild-1:channel-2:thread-empty");

@@ -64,6 +64,7 @@ runConnectorContractTests({
             permalink: "https://notes.granola.ai/d/note-x",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
