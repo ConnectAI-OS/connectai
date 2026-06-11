@@ -1,5 +1,7 @@
 # S3 design spec: best-effort-with-caveat + the thin relevance floor
 
+> **SUPERSEDED IN PART (2026-06-11):** the ABSOLUTE thin-relevance floor described here was removed. It was calibrated for mxbai and silently declined related-but-thin content on the production embedder (openai-3-small@1024). The best-effort-vs-decline decision is now the compose model's INSUFFICIENT_EVIDENCE judgment (LLM-as-arbiter); see `planning/specs/relevance-floor-llm-arbiter/DESIGN.md`. The rest of this doc (the caveat component, terminal-states map, copy table, a11y, faithfulness gate, `connected===0` hard decline) still stands.
+
 > **Status: design gate for Stage 3 (required before any S3 code, per REDIRECTION_PLAN.md section 5 / review consensus).** Authored 2026-06-11. Realizes founder decision D1 (resolved 2026-06-10): thin relevance floor, best-effort-with-caveat above it, honest decline below, faithfulness gate as the hard anti-fabrication floor, `connected.length === 0` as the one inviolable hard decline. No em dashes (CLAUDE.md).
 
 ## 1. The change in one line
