@@ -1,8 +1,9 @@
 // AnswerPanel caveat tests (S3b): the /brain answer surface must render the best-effort caveat banner
 // the same way /ask (AnswerView) does, so the two surfaces cannot drift (S0 converged them for exactly
 // this reason). No em dashes (CLAUDE.md).
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import { AnswerPanel } from "@/features/brain/QueryWorkbench";
 import type { QueryAnswer } from "@/services/generated/api-types";
@@ -39,5 +40,20 @@ describe("AnswerPanel (/brain) caveat", () => {
     render(<AnswerPanel answer={answer} />);
     expect(screen.queryByTestId("answer-caveat")).toBeNull();
     expect(screen.getByText(/board meeting is on the 15th/)).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("S4: a thin answer with drillDown renders the per-provider chips and calls onDeepen on click", async () => {
+    const answer: QueryAnswer = {
+      ...base,
+      answer: "Best-effort: there was a database outage.",
+      caveat: "best-effort answer",
+      drillDown: [{ provider: "SLACK", displayName: "Slack" }],
+      citations: [],
+    };
+    const onDeepen = vi.fn();
+    render(<AnswerPanel answer={answer} onDeepen={onDeepen} />);
+    expect(screen.getByTestId("drilldown-chips")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("drilldown-SLACK"));
+    expect(onDeepen).toHaveBeenCalledWith("SLACK");
   });
 });

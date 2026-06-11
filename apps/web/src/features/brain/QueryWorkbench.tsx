@@ -6,6 +6,7 @@ import connectaiMark from "@/assets/connectai-mark.svg";
 import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon } from "@/components/icons";
 import AnswerCaveat from "@/components/AnswerCaveat";
+import DrillDownChips from "@/components/DrillDownChips";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
@@ -128,9 +129,12 @@ function stampFromDate(value: string): string {
 export function AnswerPanel({
   answer,
   onClarifyOption,
+  onDeepen,
 }: {
   answer: QueryAnswer;
   onClarifyOption?: (option: ClarifyOption) => void;
+  // S4: re-query scoped to a provider ("search deeper in X"). Only the last turn wires it.
+  onDeepen?: (provider: string) => void;
 }) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
   const declinedAction = declined ? declineAction(declined) : null;
@@ -169,6 +173,9 @@ export function AnswerPanel({
           <p {...(answer.caveat ? { "aria-describedby": caveatId } : {})}>{renderAnswerText(answer.answer)}</p>
         </>
       )}
+      {/* S4: a thin pass (best-effort answer OR no-grounding decline with connected sources) offers
+          per-provider drill-down. */}
+      {onDeepen && answer.drillDown ? <DrillDownChips drillDown={answer.drillDown} onDeepen={onDeepen} /> : null}
     </section>
   );
 }
@@ -550,7 +557,8 @@ export default function QueryWorkbench({
     setRailOpen(false);
   }
 
-  async function ask(text?: string): Promise<void> {
+  // S4: `sourceTypes` scopes a drill-down re-query to one provider ("search deeper in X").
+  async function ask(text?: string, sourceTypes?: string[]): Promise<void> {
     const promptText = (text ?? question).trim();
     if (!promptText || busy) return;
 
@@ -576,9 +584,10 @@ export default function QueryWorkbench({
     }
 
     try {
+      const scope = sourceTypes && sourceTypes.length > 0 ? { sourceTypes } : {};
       const result = activeId
-        ? await createChatMessage({ id: activeId }, { question: promptText })
-        : await createChat({ question: promptText });
+        ? await createChatMessage({ id: activeId }, { question: promptText, ...scope })
+        : await createChat({ question: promptText, ...scope });
       // fe-1: a newer intent (open/new/delete) superseded this request; drop the
       // stale completion so we do not yank the user back to this thread.
       if (requestSeq.current !== mySeq) return;
@@ -725,6 +734,8 @@ export default function QueryWorkbench({
                       <AnswerPanel
                         answer={turn.answer}
                         onClarifyOption={index === renderTurns.length - 1 ? (opt) => void ask(opt.label) : undefined}
+                        // S4: only the LAST turn's drill-down re-queries (the same question, scoped to the provider).
+                        onDeepen={index === renderTurns.length - 1 ? (provider) => void ask(turn.question, [provider]) : undefined}
                       />
                     </AssistantTurn>
                   ) : turn.pending ? (
