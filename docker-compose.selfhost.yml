@@ -9,14 +9,30 @@
 #   infisical       secrets vault      -> credential + session plaintext
 #   api             Fastify API        -> the brain API (booted via tsx)
 #   loop-svc        pg-boss worker     -> continuous ingest / sync / insight loop
-#   web             static SPA         -> the owner-facing app
+#   console         static SPA         -> the standalone operator CONSOLE (default
+#                                         self-host frontend; NOT the cloud SPA)
 #   ollama          local inference    -> offline text + embeddings (no API key)
 #
-# First-run order (see README "Self-host"):
+# One-command boot (the headline path): `make selfhost` (or `bash
+# scripts/selfhost/up.sh`) does all of the steps below and prints the next step.
+# See SELF_HOSTING.md.
+#
+# Manual first-run order (the explicit path the wrapper automates). NOTE the
+# `--env-file deploy/selfhost/.env` flag: compose reads that file for ${VAR}
+# INTERPOLATION (the infisical ENCRYPTION_KEY / AUTH_SECRET), which `env_file:` on
+# a service does NOT do. Without it, infisical boots blank and crash-loops.
 #   1. cp deploy/selfhost/.env.example deploy/selfhost/.env  (fill it in)
-#   2. docker compose -f docker-compose.selfhost.yml up -d infisical
+#   2. docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml up -d infisical
 #   3. ./scripts/selfhost/provision-infisical.sh   (writes INFISICAL_* to the .env)
-#   4. docker compose -f docker-compose.selfhost.yml up -d
+#   4. docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml up -d
+#   5. open the console (http://localhost:5273), copy the setup token from
+#      `docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml logs api`,
+#      then run the wizard.
+#
+# Prebuilt images: each build-from-source service below has a commented `image:`
+# ref. To run prebuilt images instead of building locally, publish them with
+# `scripts/selfhost/build-images.sh` (PUSH=1), then uncomment the `image:` lines
+# and comment out the matching `build:` block. See SELF_HOSTING.md "Upgrades".
 #
 # Note: pg-boss is the durable queue and runs INSIDE the app Postgres (its own
 # `pgboss` schema), so the app needs no separate Redis. The Redis below belongs
@@ -92,6 +108,10 @@ services:
       retries: 30
 
   api:
+    # Prebuilt image (publish with scripts/selfhost/build-images.sh, then swap
+    # `build:` below for this line). Default stays build-from-source so a clean
+    # checkout works with no registry access.
+    # image: ghcr.io/connectai-os/connectai-api:latest
     build:
       context: .
       dockerfile: Dockerfile
@@ -113,10 +133,30 @@ services:
       # in cloud mode with the guard off. In self-host mode ConnectAI's billed
       # gateway is structurally forbidden at the inference chokepoint.
       COBRAIN_DEPLOYMENT_MODE: selfhost
+      # Self-host runs FIRST-PARTY LOCAL auth (no Firebase). Pinned here too: the
+      # console's local login + the guarded bootstrap surface (GET /bootstrap/status,
+      # POST /bootstrap/setup) only exist in AUTH_MODE=local; the boot-time setup
+      # token is emitted only in local mode. Overriding the env_file keeps an
+      # operator from silently falling back to the firebase default.
+      AUTH_MODE: local
     ports:
       - "4000:4000"
+    healthcheck:
+      # GET /health is the cheap DB-free liveness probe. node is present in the
+      # runtime image; use it so we do not depend on curl/wget being installed.
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
 
   loop-svc:
+    # Prebuilt image (see api). Default stays build-from-source.
+    # image: ghcr.io/connectai-os/connectai-loop-svc:latest
     build:
       context: .
       dockerfile: Dockerfile.loop-svc
@@ -125,6 +165,10 @@ services:
       db:
         condition: service_healthy
       infisical:
+        condition: service_healthy
+      # The api owns migrate-on-boot (db:migrate:locked); wait for it to be healthy
+      # so the worker never queries a not-yet-migrated schema.
+      api:
         condition: service_healthy
     env_file:
       - deploy/selfhost/.env
@@ -136,22 +180,50 @@ services:
       # the chokepoint; compose `environment:` overrides the env_file so this
       # cannot be unset by editing deploy/selfhost/.env.
       COBRAIN_DEPLOYMENT_MODE: selfhost
+      # Self-host local auth (see the api service). Pinned here so the worker
+      # resolves the same auth mode as the api.
+      AUTH_MODE: local
     ports:
       - "4100:4100"
 
-  web:
+  # The standalone operator CONSOLE is the default self-host frontend (ADR-1). The
+  # cloud product SPA (apps/web / Dockerfile.web) is deliberately NOT in this
+  # stack: it carries marketing, a Stripe paywall, and a hard Firebase dependency,
+  # all wrong for a self-hoster. The console is local-auth-first, reads its runtime
+  # config from GET /config, and renders the setup wizard on an unconfigured box.
+  console:
+    # Prebuilt image (see api). Default stays build-from-source.
+    # image: ghcr.io/connectai-os/connectai-console:latest
     build:
       context: .
-      dockerfile: Dockerfile.web
+      dockerfile: Dockerfile.console
       args:
+        # The console reads auth/inference mode from GET /config at runtime, so the
+        # only build-time value is the API base URL the browser calls. No Firebase
+        # args (the console never embeds a Firebase web config).
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:4000}
-        VITE_FIREBASE_PROJECT_ID: ${VITE_FIREBASE_PROJECT_ID}
-        VITE_FIREBASE_API_KEY: ${VITE_FIREBASE_API_KEY}
     restart: unless-stopped
+    depends_on:
+      # Wait for the api to be healthy so the console's first GET /config and the
+      # wizard's GET /bootstrap/status resolve instead of erroring on a cold box.
+      api:
+        condition: service_healthy
     environment:
-      PORT: 5173
+      # serve binds $PORT inside the container; map host 5273 (the console's known
+      # dev port) to it so the URL is stable across dev and self-host.
+      PORT: 8080
     ports:
-      - "5173:5173"
+      - "5273:8080"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
 
   # Local, offline inference (text + 1024-dim embeddings). To use a hosted model
   # instead, remove this service and set the BYO path in deploy/selfhost/.env
