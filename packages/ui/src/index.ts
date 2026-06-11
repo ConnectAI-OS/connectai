@@ -10,7 +10,7 @@
  */
 
 // Theme / design tokens
-export { palette, shadows, statusColors } from './theme/tokens';
+export { palette, shadows, statusColors, fontMono } from './theme/tokens';
 export {
   createConnectAITheme,
   defaultTheme,
@@ -22,6 +22,8 @@ export {
   UiApiClientProvider,
   useUiApiClient,
   type UiApiClient,
+  type UiAccessToken,
+  type UiMintedAccessToken,
 } from './client/UiApiClient';
 
 // Shared structural types
@@ -40,10 +42,13 @@ export type {
 // Pure helpers
 export { declineText, hasConnectedSources, type DeclineReason } from './lib/declineText';
 export { providerLabel, freshnessLabel } from './lib/freshness';
+export { when, expiryNote } from './lib/format';
 
 // Presentational primitives
 export { default as ViewSourceLink } from './primitives/ViewSourceLink';
 export { default as ClarifyChips, type ClarifyOption } from './primitives/ClarifyChips';
+export { default as CopyButton, type CopyButtonProps } from './primitives/CopyButton';
+export { default as CodeSnippet, type CodeSnippetProps } from './primitives/CodeSnippet';
 
 // Shared feature components
 export { default as AnswerView } from './feature/AnswerView';
@@ -52,3 +57,4 @@ export {
   healthPill,
   type ConnectionRow,
 } from './feature/ConnectionHealth';
+export { default as AccessTokensPanel, type AccessTokensPanelProps } from './feature/AccessTokensPanel';

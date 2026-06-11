@@ -18,11 +18,36 @@
  */
 import { createContext, useContext, type ReactNode } from 'react';
 
+/** A read-only agent access token (PAT) as the list route projects it (no secret). */
+export interface UiAccessToken {
+  id: string;
+  label: string;
+  lastUsedAt: string | null;
+  createdAt: string;
+  revokedAt: string | null;
+  expiresAt: string | null;
+  readCount: number;
+}
+
+/** The one-time mint result; `token` (cmcp_...) is shown once and never returned again. */
+export interface UiMintedAccessToken {
+  id: string;
+  label: string;
+  token: string;
+}
+
 export interface UiApiClient {
   /** Base URL of the API, used to build top-level OAuth authorize navigations. */
   readonly apiBaseUrl: string;
   /** DELETE /connections/:provider. Drops the credential + revokes the token. */
   disconnectConnection(params: { provider: string }): Promise<unknown>;
+  /** GET /access-tokens. List the workspace operator's agent tokens. */
+  listAccessTokens(): Promise<UiAccessToken[]>;
+  /** POST /access-tokens. Mint a read-only agent token (ttlDays null = never expires). */
+  createAccessToken(input: { label: string; ttlDays: number | null }): Promise<UiMintedAccessToken>;
+  /** POST /access-tokens/:id/revoke. Instant cutoff; resolves on success (the panel
+   *  only needs it to not throw). */
+  revokeAccessToken(id: string): Promise<void>;
 }
 
 const UiApiClientContext = createContext<UiApiClient | null>(null);

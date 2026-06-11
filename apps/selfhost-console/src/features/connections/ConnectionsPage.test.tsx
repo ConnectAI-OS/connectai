@@ -35,6 +35,10 @@ const disconnectConnection = vi.fn().mockResolvedValue({});
 const stubClient: UiApiClient = {
   apiBaseUrl,
   disconnectConnection: (p) => disconnectConnection(p),
+  // ConnectionsPage does not use these, but the seam now requires them.
+  listAccessTokens: async () => [],
+  createAccessToken: async (input) => ({ id: "x", label: input.label, token: "cmcp_x" }),
+  revokeAccessToken: async () => {},
 };
 
 function renderPage() {
