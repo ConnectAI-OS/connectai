@@ -176,12 +176,14 @@ export default function InferenceStep({
       });
       return;
     }
-    // race-7: the POST was acked. The server registry now reads 'pulling', so the reconciliation can
-    // safely keep/prune this name from the authoritative GET status; drop the in-flight exemption.
-    inFlightPullsRef.current.delete(model.name);
     // The pull started. Refresh to reflect "pulling" promptly; a refresh failure is handled inside
     // refresh() (sets loadError) and never rolls back the pulling flag.
     await refresh();
+    // race-7 (airtight): drop the in-flight exemption ONLY AFTER the authoritative follow-up refresh
+    // reconciles. Clearing it before refresh resolved left a sub-window where a stale pre-handshake
+    // poll-tick GET (issued before the POST resolved, resolving after the clear) could prune the
+    // name; keeping the exemption pinned until the 'pulling' GET lands closes it.
+    if (mountedRef.current) inFlightPullsRef.current.delete(model.name);
   }
 
   if (!state && !loadError) {
