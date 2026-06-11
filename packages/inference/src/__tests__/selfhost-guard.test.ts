@@ -33,7 +33,7 @@ import {
   dispatchLLMCall,
   __setLlmHardTimeoutForTests,
 } from "../dispatch-llm.js";
-import { embed } from "../embed.js";
+import { embed, __setEmbedHardTimeoutForTests } from "../embed.js";
 import {
   __setRawGatewayFactoryForTests,
   SelfHostGatewayForbiddenError,
@@ -72,6 +72,7 @@ beforeEach(() => {
   __setRawGatewayFactoryForTests(null);
   __setRawByoFactoryForTests(null);
   __setLlmHardTimeoutForTests(null);
+  __setEmbedHardTimeoutForTests(null);
 });
 
 afterEach(() => {
@@ -82,6 +83,7 @@ afterEach(() => {
   __setRawGatewayFactoryForTests(null);
   __setRawByoFactoryForTests(null);
   __setLlmHardTimeoutForTests(null);
+  __setEmbedHardTimeoutForTests(null);
 });
 
 describe("self-host fail-closed gateway guard — TEXT path (dispatchLLMCall)", () => {
@@ -307,6 +309,45 @@ describe("cloud + ollama modes are unchanged by the guard", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.error.message).toContain("__cloud_gateway_constructed__");
+    }
+  });
+
+  it("CLOUD mode: the EMBED gateway path still constructs (guard is a no-op) [cor-2]", async () => {
+    noLimitWorkspace();
+    // Default deployment mode is cloud (env unset); default provider is the
+    // billed GATEWAY embedding path (COBRAIN_INFERENCE_PROVIDER unset).
+    let constructed = false;
+    __setRawGatewayFactoryForTests(() => {
+      constructed = true;
+      // The embed path calls gatewayProvider.textEmbeddingModel(slug); return a
+      // provider whose textEmbeddingModel throws a recognizable marker so we
+      // assert CONSTRUCTION happened without a real network embed call.
+      const provider = Object.assign(
+        () => {
+          throw new Error("__cloud_embed_gateway_text_unexpected__");
+        },
+        {
+          textEmbeddingModel: () => {
+            throw new Error("__cloud_embed_gateway_constructed__");
+          },
+        },
+      ) as unknown as ReturnType<
+        typeof import("@ai-sdk/gateway").createGatewayProvider
+      >;
+      return provider;
+    });
+
+    const result = await embed({
+      workspaceId: "ws_1",
+      texts: ["a derived passage to embed"],
+    });
+
+    // In cloud mode the guard does NOT throw; the gateway embedding provider is
+    // built (the factory ran) and the call proceeds (then trips our marker).
+    expect(constructed).toBe(true);
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.message).toContain("__cloud_embed_gateway_constructed__");
     }
   });
 

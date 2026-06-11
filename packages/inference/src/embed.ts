@@ -63,10 +63,11 @@ import {
   ERROR_LLM_PROVIDER_UNREACHABLE,
   ERROR_LLM_HARD_TIMEOUT,
   ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
+  ERROR_BYO_MISCONFIGURED,
   OLLAMA_BASE_URL_DEFAULT,
 } from "./dispatch-llm.js";
 import { gatewayProvider } from "./gateway.js";
-import { byoProvider } from "./byo.js";
+import { byoProvider, ByoInferenceMisconfiguredError } from "./byo.js";
 import { SelfHostGatewayForbiddenError } from "./deployment.js";
 
 /** Embedding-specific inference failure (mirrors ERROR_LLM_INFERENCE for the text path). */
@@ -505,6 +506,15 @@ async function runEmbedOnce(
         code: ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
         message: e.message,
         statusHint: 403,
+      });
+    }
+    // SELF-HOST BYO MISCONFIGURED (mirrors dispatch-llm.ts): the BYO embed provider
+    // was selected but its endpoint config is missing/invalid. Dedicated config code.
+    if (e instanceof ByoInferenceMisconfiguredError) {
+      return err({
+        code: ERROR_BYO_MISCONFIGURED,
+        message: e.message,
+        statusHint: 400,
       });
     }
     if (e instanceof EmbedOllamaUnreachableError) {

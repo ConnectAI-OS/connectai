@@ -46,7 +46,7 @@ import {
   isOverloadCircuitOpen,
 } from "./circuit.js";
 import { gatewayProvider } from "./gateway.js";
-import { byoProvider } from "./byo.js";
+import { byoProvider, ByoInferenceMisconfiguredError } from "./byo.js";
 import { SelfHostGatewayForbiddenError } from "./deployment.js";
 import {
   canonicalize,
@@ -89,6 +89,15 @@ export const ERROR_LLM_PROVIDER_UNREACHABLE = "LLM_PROVIDER_UNREACHABLE";
  * operator must configure local Ollama or a BYO provider.
  */
 export const ERROR_SELF_HOST_GATEWAY_FORBIDDEN = "SELF_HOST_GATEWAY_FORBIDDEN";
+/**
+ * Self-host BYO (S3 / TASK-23): the operator selected the bring-your-own hosted
+ * provider (COBRAIN_INFERENCE_PROVIDER=byo) but its required config
+ * (BYO_INFERENCE_BASE_URL / BYO_INFERENCE_API_KEY, https) is missing or invalid.
+ * A dedicated 400-class code (vs the generic ERROR_LLM_INFERENCE 502) so the
+ * operator gets an actionable config error, mirroring the
+ * SelfHostGatewayForbiddenError mapping.
+ */
+export const ERROR_BYO_MISCONFIGURED = "BYO_INFERENCE_MISCONFIGURED";
 
 /** Base URL for the local Ollama instance. Overridable via OLLAMA_BASE_URL. */
 export const OLLAMA_BASE_URL_DEFAULT = "http://localhost:11434";
@@ -812,6 +821,17 @@ async function runOnce(
         code: ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
         message: e.message,
         statusHint: 403,
+      });
+    }
+    // SELF-HOST BYO MISCONFIGURED: the operator selected COBRAIN_INFERENCE_PROVIDER=byo
+    // but the endpoint config (base URL / key / https) is missing or invalid. Map to a
+    // dedicated config code (mirrors the gateway-forbidden mapping) so the operator gets
+    // an actionable error rather than a generic 502 inference failure.
+    if (e instanceof ByoInferenceMisconfiguredError) {
+      return err({
+        code: ERROR_BYO_MISCONFIGURED,
+        message: e.message,
+        statusHint: 400,
       });
     }
     // Local-dev Ollama down: surface a distinct, actionable error rather

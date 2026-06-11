@@ -57,12 +57,54 @@ type RawByoProvider = ReturnType<typeof createOpenAICompatible>;
  * surface a test seam spies on, so AC-5 can assert the OPERATOR baseURL (not
  * ai-gateway.vercel.sh) is what gets built.
  */
+/**
+ * True when a baseURL host is a loopback address (localhost / 127.0.0.1 / ::1).
+ * A plaintext (http) endpoint is only tolerated for loopback, where traffic
+ * never leaves the host; any other plaintext endpoint is rejected so a typo'd
+ * cleartext URL can never send prompts (which may carry governed raw content)
+ * over the wire unencrypted.
+ */
+function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h === "localhost" ||
+    h === "127.0.0.1" ||
+    h === "[::1]" ||
+    h === "::1" ||
+    h.endsWith(".localhost")
+  );
+}
+
 const defaultRawByoFactory = (): RawByoProvider => {
   const baseURL = (process.env[BYO_INFERENCE_BASE_URL_ENV] ?? "").trim();
   if (baseURL === "") {
     throw new ByoInferenceMisconfiguredError(`${BYO_INFERENCE_BASE_URL_ENV} is empty`);
   }
-  const apiKey = process.env[BYO_INFERENCE_API_KEY_ENV];
+  // ENFORCE https (encrypt in transit). Prompts to the BYO endpoint may carry
+  // governed raw content, so a non-https endpoint would send them cleartext. We
+  // allow http ONLY for a loopback host (localhost / 127.0.0.1 / ::1), where the
+  // traffic never leaves the box. Any other non-https URL is a misconfiguration.
+  let parsed: URL;
+  try {
+    parsed = new URL(baseURL);
+  } catch {
+    throw new ByoInferenceMisconfiguredError(
+      `${BYO_INFERENCE_BASE_URL_ENV} is not a valid URL (got ${JSON.stringify(baseURL)})`,
+    );
+  }
+  if (parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
+    throw new ByoInferenceMisconfiguredError(
+      `${BYO_INFERENCE_BASE_URL_ENV} must use https (got ${JSON.stringify(parsed.protocol)}); ` +
+        `prompts may carry governed raw content and must not be sent cleartext. ` +
+        `Plaintext http is allowed only for a localhost / 127.0.0.1 endpoint.`,
+    );
+  }
+  // REQUIRE a non-empty API key (mirrors the baseURL check). An empty / unset key
+  // is a loud config error, never a silent unauthenticated call.
+  const apiKey = (process.env[BYO_INFERENCE_API_KEY_ENV] ?? "").trim();
+  if (apiKey === "") {
+    throw new ByoInferenceMisconfiguredError(`${BYO_INFERENCE_API_KEY_ENV} is empty`);
+  }
   return createOpenAICompatible({
     name: "byo",
     baseURL,
