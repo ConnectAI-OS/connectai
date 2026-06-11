@@ -67,15 +67,33 @@ export default function InferenceStep({
   const [pullError, setPullError] = useState<string | null>(null);
   const [pullingNames, setPullingNames] = useState<Set<string>>(new Set());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // race-2: guard every setState behind a mounted check (the cancelled/mountedRef pattern used in
+  // LocalAuthContext/RuntimeConfigContext) so a poll or pull that resolves after unmount is a no-op.
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
     try {
       const data = await getSetupInferenceModels();
+      if (!mountedRef.current) return null;
       setState(data);
       setLoadError(null);
+      // race-1: reconcile the optimistic pullingNames against the authoritative server state. Prune
+      // any name the server no longer reports as 'pulling' (now 'present' or 'missing'), so once a
+      // model reports present the local pulling flag clears, anyPulling goes false, and the poll stops
+      // (instead of polling forever after a successful pull).
+      setPullingNames((prev) =>
+        new Set([...prev].filter((n) => data.models.find((m) => m.name === n)?.status === "pulling")),
+      );
       onReadyChange(data.ready);
       return data;
     } catch (err) {
+      if (!mountedRef.current) return null;
       const msg = err instanceof ApiError ? err.message : "Could not read inference status.";
       setLoadError(msg);
       return null;
@@ -87,14 +105,18 @@ export default function InferenceStep({
     void refresh();
   }, [refresh]);
 
+  // race-6: drive the poll lifecycle off a stable boolean so the effect does not tear down and
+  // recreate the interval every refresh tick. The interval callback re-reads `refresh` (stable via
+  // useCallback), so a stable interval is correct.
+  const shouldPoll =
+    (state?.models.some((m) => m.status === "pulling") ?? false) || pullingNames.size > 0;
+
   // Poll while any model is pulling (locally) or while we have an outstanding pull request.
   useEffect(() => {
-    const anyPulling =
-      (state?.models.some((m) => m.status === "pulling") ?? false) || pullingNames.size > 0;
-    if (anyPulling && pollRef.current === null) {
+    if (shouldPoll && pollRef.current === null) {
       pollRef.current = setInterval(() => void refresh(), POLL_MS);
     }
-    if (!anyPulling && pollRef.current !== null) {
+    if (!shouldPoll && pollRef.current !== null) {
       clearInterval(pollRef.current);
       pollRef.current = null;
     }
@@ -104,15 +126,19 @@ export default function InferenceStep({
         pollRef.current = null;
       }
     };
-  }, [state, pullingNames, refresh]);
+  }, [shouldPoll, refresh]);
 
   async function handleDownload(model: ModelItem) {
     setPullError(null);
     setPullingNames((prev) => new Set(prev).add(model.name));
+    // race-5: keep the two awaits separate. Only a rejection of the pull POST itself is a
+    // start-failure (show the message + roll back the pulling flag). A failure of the FOLLOW-UP
+    // refresh must not be misreported as a pull error nor clear the pulling flag (the pull DID start;
+    // the next poll tick will reconcile). race-2: bail before any setState if we have unmounted.
     try {
       await pullSetupInferenceModel({ model: model.name });
-      await refresh();
     } catch (err) {
+      if (!mountedRef.current) return;
       const msg =
         err instanceof ApiError
           ? err.code === "inference_unreachable"
@@ -125,7 +151,11 @@ export default function InferenceStep({
         next.delete(model.name);
         return next;
       });
+      return;
     }
+    // The pull started. Refresh to reflect "pulling" promptly; a refresh failure is handled inside
+    // refresh() (sets loadError) and never rolls back the pulling flag.
+    await refresh();
   }
 
   if (!state && !loadError) {
@@ -159,7 +189,18 @@ export default function InferenceStep({
       </WizardNote>
 
       {loadError ? (
-        <Alert severity="error" role="alert">
+        // race-3: a failed load (especially the INITIAL load, which strands the step with no rows
+        // and Continue disabled) must offer a way out. The Retry re-runs refresh(); a success clears
+        // loadError and renders the models.
+        <Alert
+          severity="error"
+          role="alert"
+          action={
+            <Button color="inherit" size="small" onClick={() => void refresh()} data-testid="load-retry">
+              Retry
+            </Button>
+          }
+        >
           {loadError}
         </Alert>
       ) : null}
@@ -238,6 +279,9 @@ export default function InferenceStep({
                       size="small"
                       variant="outlined"
                       onClick={() => void handleDownload(m)}
+                      // race-4: disable while a pull for THIS model is in flight so a double-click
+                      // cannot fire two POSTs (pairs with the race-1 pullingNames reconciliation).
+                      disabled={pullingNames.has(m.name)}
                       data-testid={`download-${m.role}`}
                     >
                       Download

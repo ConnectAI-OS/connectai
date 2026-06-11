@@ -110,4 +110,19 @@ describe("local-mode same-origin cookie-mutation gate", () => {
   it("a cookie-only GET is allowed (the relaxation is mutation-specific)", async () => {
     expect(await inject({ method: "GET", cookie: true })).toBe(200);
   });
+
+  // test-4 (sec-1): pin the EXACT-MATCH invariant. The gate compares the request Origin against the
+  // allowlist with `includes` (a byte-exact match), so a literal "*" entry can NEVER act as a
+  // wildcard that relaxes the gate. (sec-1 additionally DROPS "*" from webOrigins() at the source, so
+  // in practice the allowlist would be empty/foreign here; either way a foreign Origin must 401.) A
+  // wildcard origin defeating the same-origin CSRF defense would be a security regression, so this is
+  // a negative test guarding against it.
+  it('local + a literal "*" allowlist + a FOREIGN Origin + cookie POST is STILL rejected (401, no wildcard relax)', async () => {
+    // Pin the invariant directly: even if a literal "*" leaked into the allowlist, the gate's
+    // byte-exact `includes` match means a foreign Origin never matches, so the cookie mutation is
+    // rejected. (sec-1 additionally DROPS "*" from webOrigins() at the source, so the live allowlist
+    // would not even contain it; this test guards the gate independently of that filter.)
+    webOrigin.value = ["*"];
+    expect(await inject({ method: "POST", origin: "http://evil.example.com", cookie: true })).toBe(401);
+  });
 });

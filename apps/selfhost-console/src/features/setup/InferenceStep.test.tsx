@@ -14,6 +14,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import InferenceStep from "@/features/setup/steps/InferenceStep";
+import { ApiError } from "@/services/api";
 
 const getSetupInferenceModels = vi.fn();
 const pullSetupInferenceModel = vi.fn();
@@ -84,6 +85,78 @@ describe("InferenceStep (local Ollama)", () => {
     // The poll eventually reports present + ready (the third GET resolves ready:true).
     await waitFor(() => expect(onReadyChange).toHaveBeenCalledWith(true), { timeout: 4000 });
     await waitFor(() => expect(screen.getByTestId("ready-indicator")).toHaveTextContent(/ready to query/i));
+  });
+});
+
+describe("InferenceStep (pull-error branch, test-1)", () => {
+  it("a rejected pull renders the unreachable alert, keeps the Download (rollback), and clears pulling", async () => {
+    const onReadyChange = vi.fn();
+    // The GET always reports the chat model missing (the pull POST is the thing that fails, so the
+    // server never advances it to pulling/present).
+    getSetupInferenceModels.mockResolvedValue({
+      mode: "local",
+      reachable: true,
+      ready: false,
+      pullable: true,
+      models: [
+        { name: "qwen3.5:latest", role: "chat", status: "missing" },
+        { name: "mxbai-embed-large", role: "embed", status: "present" },
+      ],
+    });
+    // The pull POST itself rejects with the NAMED inference_unreachable ApiError (400).
+    pullSetupInferenceModel.mockRejectedValue(
+      new ApiError("Ollama is not reachable; cannot start the model download.", 400, "inference_unreachable"),
+    );
+
+    render(<InferenceStep onReadyChange={onReadyChange} />);
+
+    await waitFor(() => expect(screen.getByTestId("download-chat")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByTestId("download-chat"));
+    expect(pullSetupInferenceModel).toHaveBeenCalledWith({ model: "qwen3.5:latest" });
+
+    // The role='alert' pull error renders with the mapped, friendly message.
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(/Ollama is not reachable/i),
+    );
+
+    // Rollback: the Download action remains AND is re-enabled (pullingNames cleared, race-5 + race-4).
+    const downloadBtn = screen.getByTestId("download-chat");
+    expect(downloadBtn).toBeInTheDocument();
+    expect(downloadBtn).not.toBeDisabled();
+  });
+});
+
+describe("InferenceStep (loadError branch, test-2)", () => {
+  it("an initial-load failure shows the error alert (no persistent spinner) and Retry recovers", async () => {
+    const onReadyChange = vi.fn();
+    // First GET (initial load) rejects; the second (the Retry) succeeds and renders the models.
+    getSetupInferenceModels
+      .mockRejectedValueOnce(new ApiError("Could not read inference status.", 500, "internal_error"))
+      .mockResolvedValue({
+        mode: "local",
+        reachable: true,
+        ready: false,
+        pullable: true,
+        models: [
+          { name: "qwen3.5:latest", role: "chat", status: "missing" },
+          { name: "mxbai-embed-large", role: "embed", status: "present" },
+        ],
+      });
+
+    render(<InferenceStep onReadyChange={onReadyChange} />);
+
+    // The error alert renders.
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/Could not read inference status/i));
+    // The loading spinner does NOT persist (the "Checking your inference configuration..." shell is gone).
+    expect(screen.queryByText(/Checking your inference configuration/i)).not.toBeInTheDocument();
+    // No model rows yet (the load failed).
+    expect(screen.queryByTestId("download-chat")).not.toBeInTheDocument();
+
+    // Retry: the second GET succeeds, the alert clears, and the models render.
+    await userEvent.click(screen.getByTestId("load-retry"));
+    await waitFor(() => expect(screen.getByTestId("download-chat")).toBeInTheDocument());
+    expect(screen.queryByText(/Could not read inference status/i)).not.toBeInTheDocument();
   });
 });
 

@@ -132,6 +132,19 @@ describe("SetupWizard auth step", () => {
     expect(bootstrapSetup).not.toHaveBeenCalled();
   });
 
+  it("rejects a too-short password (min-length branch, test-3)", async () => {
+    await advanceToAuth();
+    await userEvent.type(screen.getByLabelText("One-time setup token"), "tok_abc");
+    await userEvent.type(screen.getByLabelText("Administrator email"), "admin@example.com");
+    // Type the SAME too-short password in both fields so the mismatch branch does not mask the
+    // min-length validation (confirm === password, so only the length error can fire).
+    await userEvent.type(screen.getByLabelText("Password"), "short");
+    await userEvent.type(screen.getByLabelText("Confirm password"), "short");
+    await userEvent.click(screen.getByTestId("wizard-continue"));
+    expect(await screen.findByText(/use at least 8 characters/i)).toBeInTheDocument();
+    expect(bootstrapSetup).not.toHaveBeenCalled();
+  });
+
   it("a valid submit posts /bootstrap/setup THEN auto-logs-in and advances to Inference", async () => {
     bootstrapSetup.mockResolvedValue({ ok: true });
     await advanceToAuth();

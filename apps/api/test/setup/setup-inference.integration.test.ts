@@ -185,6 +185,40 @@ describe("POST /setup/inference/models/pull", () => {
     expect(res.json().data.status).toBe("present");
   });
 
+  it("is idempotent (pulling) for a model already being pulled (test-5)", async () => {
+    // Drive the probe to report the chat model as already 'pulling' (with progress). The route's
+    // idempotency guard must short-circuit to 200 {status:'pulling', progressPct} WITHOUT starting a
+    // second pull (startModelPull is never reached).
+    const prev = probeResult.value;
+    let startCalled = false;
+    startPull.impl = async (model: string) => {
+      startCalled = true;
+      return { model, status: "pulling" as const };
+    };
+    probeResult.value = {
+      reachable: true,
+      detail: "local inference responding",
+      ready: false,
+      models: [
+        { name: "qwen3.5:latest", role: "chat" as const, status: "pulling" as const, progressPct: 55 },
+        { name: "mxbai-embed-large", role: "embed" as const, status: "present" as const },
+      ],
+    };
+    try {
+      const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen3.5:latest" });
+      expect(res.statusCode).toBe(200);
+      expect(res.json().data.status).toBe("pulling");
+      expect(res.json().data.model).toBe("qwen3.5:latest");
+      // progressPct comes from the in-memory pull registry (getPull), which is empty here, so the
+      // route falls back to 0. The load-bearing assertion is that the route reported 'pulling' WITHOUT
+      // starting a second pull.
+      expect(typeof res.json().data.progressPct).toBe("number");
+      expect(startCalled).toBe(false);
+    } finally {
+      probeResult.value = prev;
+    }
+  });
+
   it("rejects an unknown (non-required) model with 400", async () => {
     const res = await authed("POST", "/setup/inference/models/pull", { model: "llama3:70b" });
     expect(res.statusCode).toBe(400);
