@@ -150,13 +150,20 @@ export class OllamaUnreachableError extends Error {
 
 /**
  * Start an `ollama pull` for a required model by proxying POST /api/pull (stream:true). Returns
- * immediately with status "pulling" after confirming the stream opened; the NDJSON is consumed in
- * the background, updating the pull registry so GET reflects progress. Idempotent: if the model is
- * already pulling, returns "pulling" without starting a second pull.
+ * immediately with status "pulling"; the NDJSON is consumed in the background, updating the pull
+ * registry so GET reflects progress. Idempotent: if the model is already pulling, returns "pulling"
+ * without starting a second pull.
  *
- * Ollama unreachable at the INITIAL connect -> throws OllamaUnreachableError (the route maps it to
- * a named 502, never a 500). A mid-stream failure DROPS the registry entry (failPull) so the model
- * reads `missing` again and the operator can retry.
+ * race-7: the registry slot is claimed (beginPull) SYNCHRONOUSLY BEFORE opening the upstream Ollama
+ * stream, not after. This makes "a pull POST has been accepted" observable on the very next GET, so
+ * a concurrent GET poll in the window between the POST and the upstream handshake reads "pulling"
+ * (progress 0) instead of "missing". The client reconciliation then never prunes the just-issued
+ * pull, and the route's idempotency guard reliably short-circuits a concurrent duplicate POST.
+ *
+ * If the upstream open then FAILS (connection error, !res.ok, no body), failPull reverts the slot so
+ * the model reads `missing` again and the operator can retry. The route maps the thrown
+ * OllamaUnreachableError to a named 502, never a 500. A mid-stream failure likewise DROPS the
+ * registry entry (failPull) so the model reads `missing` again.
  */
 export async function startModelPull(
   model: string,
@@ -165,7 +172,9 @@ export async function startModelPull(
   const fetchFn = deps.fetchFn ?? fetch;
   const base = ollamaBaseUrl();
 
-  if (isPulling(model)) {
+  // race-7: claim the slot first. beginPull returns false if a pull is already in flight, which
+  // both enforces "one pull per model" and short-circuits a duplicate without a second upstream POST.
+  if (!beginPull(model)) {
     return { model, status: "pulling" };
   }
 
@@ -178,16 +187,18 @@ export async function startModelPull(
     });
   } catch (cause) {
     const msg = cause instanceof Error ? cause.message : String(cause);
+    // The upstream connect failed: revert the optimistic slot so the model is retriable.
+    failPull(model, msg);
     throw new OllamaUnreachableError(base, msg);
   }
 
   if (!res.ok || !res.body) {
+    // The upstream rejected the open: revert the slot so the model reads `missing` again.
+    failPull(model, `pull request returned HTTP ${res.status}`);
     throw new OllamaUnreachableError(base, `pull request returned HTTP ${res.status}`);
   }
 
-  // Claim the registry slot before kicking off the background reader.
-  beginPull(model);
-
+  // The slot is already claimed (beginPull above); kick off the background NDJSON reader.
   // Drain the NDJSON in the background; do NOT await (the wizard polls GET for progress).
   void consumePullStream(model, res.body).catch((cause) => {
     const msg = cause instanceof Error ? cause.message : String(cause);

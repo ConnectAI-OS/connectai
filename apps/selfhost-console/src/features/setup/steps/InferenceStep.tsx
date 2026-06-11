@@ -66,6 +66,13 @@ export default function InferenceStep({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
   const [pullingNames, setPullingNames] = useState<Set<string>>(new Set());
+  // race-7: names whose pull POST is still in flight (issued, not yet acked). The server marks the
+  // registry 'pulling' synchronously on the POST handshake, so a GET after the POST reports 'pulling'
+  // and the reconciliation below never prunes a freshly-issued pull. But the WINDOW before the POST
+  // resolves (the handshake itself is in flight) can still land a poll tick that reads the server's
+  // pre-handshake 'missing'. We exempt these in-flight names from the reconciliation prune so the
+  // optimistic 'pulling' UI persists and Download stays disabled until the POST is acked.
+  const inFlightPullsRef = useRef<Set<string>>(new Set());
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // race-2: guard every setState behind a mounted check (the cancelled/mountedRef pattern used in
   // LocalAuthContext/RuntimeConfigContext) so a poll or pull that resolves after unmount is a no-op.
@@ -87,8 +94,18 @@ export default function InferenceStep({
       // any name the server no longer reports as 'pulling' (now 'present' or 'missing'), so once a
       // model reports present the local pulling flag clears, anyPulling goes false, and the poll stops
       // (instead of polling forever after a successful pull).
+      // race-7: exempt names whose pull POST is still in flight. The server fix makes a GET after the
+      // POST report 'pulling', but a poll tick that lands DURING the POST handshake can still read the
+      // pre-handshake 'missing'; pruning then would drop the optimistic name, vanish the progress bar,
+      // and re-enable Download (double-POST risk). Keep these until the POST is acked or rolled back.
       setPullingNames((prev) =>
-        new Set([...prev].filter((n) => data.models.find((m) => m.name === n)?.status === "pulling")),
+        new Set(
+          [...prev].filter(
+            (n) =>
+              inFlightPullsRef.current.has(n) ||
+              data.models.find((m) => m.name === n)?.status === "pulling",
+          ),
+        ),
       );
       onReadyChange(data.ready);
       return data;
@@ -131,6 +148,9 @@ export default function InferenceStep({
   async function handleDownload(model: ModelItem) {
     setPullError(null);
     setPullingNames((prev) => new Set(prev).add(model.name));
+    // race-7: mark the pull in flight so a poll tick that lands during the POST handshake does not
+    // prune the optimistic name (the server reports 'pulling' only once the handshake completes).
+    inFlightPullsRef.current.add(model.name);
     // race-5: keep the two awaits separate. Only a rejection of the pull POST itself is a
     // start-failure (show the message + roll back the pulling flag). A failure of the FOLLOW-UP
     // refresh must not be misreported as a pull error nor clear the pulling flag (the pull DID start;
@@ -138,6 +158,9 @@ export default function InferenceStep({
     try {
       await pullSetupInferenceModel({ model: model.name });
     } catch (err) {
+      // race-7: the POST resolved (rejected): the name is no longer in flight, so the reconciliation
+      // may prune it. Clear the exemption BEFORE the rollback so a stale exemption cannot pin it.
+      inFlightPullsRef.current.delete(model.name);
       if (!mountedRef.current) return;
       const msg =
         err instanceof ApiError
@@ -153,6 +176,9 @@ export default function InferenceStep({
       });
       return;
     }
+    // race-7: the POST was acked. The server registry now reads 'pulling', so the reconciliation can
+    // safely keep/prune this name from the authoritative GET status; drop the in-flight exemption.
+    inFlightPullsRef.current.delete(model.name);
     // The pull started. Refresh to reflect "pulling" promptly; a refresh failure is handled inside
     // refresh() (sets loadError) and never rolls back the pulling flag.
     await refresh();

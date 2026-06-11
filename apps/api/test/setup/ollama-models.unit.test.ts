@@ -193,6 +193,84 @@ describe("startModelPull + NDJSON progress", () => {
     expect(res.models.find((m) => m.role === "chat")!.status).toBe("missing");
   });
 
+  it("race-7: marks the model 'pulling' (progress 0) on the POST handshake BEFORE any NDJSON line", async () => {
+    // The pull body is held open and emits NOTHING, modeling the window between the upstream
+    // handshake completing and the first NDJSON progress line arriving. The registry must already
+    // read 'pulling' at progress 0 in that window so a concurrent GET poll never sees 'missing'.
+    const noLines = new ReadableStream<Uint8Array>({ start() {} }); // open, but never emits a line
+    const fetchFn = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith("/api/tags")) {
+        // /api/tags still does NOT list the model: it is only the registry slot, claimed by the
+        // POST, that must make the probe report 'pulling' before any NDJSON progress arrives.
+        return new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.endsWith("/api/pull") && init?.method === "POST") {
+        return new Response(noLines, { status: 200 });
+      }
+      throw new Error(`unexpected fetch ${u}`);
+    }) as unknown as typeof fetch;
+
+    const start = await startModelPull(chat, { fetchFn });
+    expect(start.status).toBe("pulling");
+
+    // Immediately after the POST resolves, and BEFORE any NDJSON line, the registry reads 'pulling'
+    // at progress 0, and a probe (whose /api/tags shows the model absent) still reports 'pulling'.
+    expect(isPulling(chat)).toBe(true);
+    expect(getPull(chat)?.progressPct).toBe(0);
+    const probe = await probeRequiredModels({ fetchFn });
+    const chatModel = probe.models.find((m) => m.role === "chat")!;
+    expect(chatModel.status).toBe("pulling");
+    expect(chatModel.progressPct).toBe(0);
+  });
+
+  it("race-7: a FAILED upstream open (!res.ok) reverts the slot so the model reads missing (retriable)", async () => {
+    const failOpenFetch = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith("/api/tags")) {
+        return new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.endsWith("/api/pull") && init?.method === "POST") {
+        // Upstream rejects the open with a non-2xx: startModelPull must revert the optimistic slot.
+        return new Response("nope", { status: 500 });
+      }
+      throw new Error(`unexpected fetch ${u}`);
+    }) as unknown as typeof fetch;
+
+    await expect(startModelPull(chat, { fetchFn: failOpenFetch })).rejects.toThrow(/not reachable/i);
+    // The slot was reverted (failPull), so the model reads 'missing' again and a re-pull is allowed.
+    expect(isPulling(chat)).toBe(false);
+    const probe = await probeRequiredModels({ fetchFn: failOpenFetch });
+    expect(probe.models.find((m) => m.role === "chat")!.status).toBe("missing");
+  });
+
+  it("race-7: a connection error on the upstream open reverts the slot (missing, retriable)", async () => {
+    const throwingPullFetch = (async (url: string | URL, init?: RequestInit) => {
+      const u = String(url);
+      if (u.endsWith("/api/tags")) {
+        return new Response(JSON.stringify({ models: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }
+      if (u.endsWith("/api/pull") && init?.method === "POST") {
+        throw new Error("ECONNREFUSED");
+      }
+      throw new Error(`unexpected fetch ${u}`);
+    }) as unknown as typeof fetch;
+
+    await expect(startModelPull(chat, { fetchFn: throwingPullFetch })).rejects.toThrow(/not reachable/i);
+    expect(isPulling(chat)).toBe(false);
+    const probe = await probeRequiredModels({ fetchFn: throwingPullFetch });
+    expect(probe.models.find((m) => m.role === "chat")!.status).toBe("missing");
+  });
+
   it("is idempotent: startModelPull on an already-pulling model does not start a second pull", async () => {
     const never = new ReadableStream<Uint8Array>({ start() {} }); // never emits
     const fetchFn = (async (url: string | URL, init?: RequestInit) => {

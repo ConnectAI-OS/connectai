@@ -10,11 +10,14 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import InferenceStep from "@/features/setup/steps/InferenceStep";
 import { ApiError } from "@/services/api";
+
+// Mirrors the component's POLL_MS (the ~1.5s GET poll cadence while anything is pulling).
+const POLL_MS = 1500;
 
 const getSetupInferenceModels = vi.fn();
 const pullSetupInferenceModel = vi.fn();
@@ -124,6 +127,74 @@ describe("InferenceStep (pull-error branch, test-1)", () => {
     const downloadBtn = screen.getByTestId("download-chat");
     expect(downloadBtn).toBeInTheDocument();
     expect(downloadBtn).not.toBeDisabled();
+  });
+});
+
+describe("InferenceStep (in-flight-pull poll race, race-7)", () => {
+  it("a poll tick while the pull POST is still in flight does NOT prune the optimistic pulling state", async () => {
+    vi.useFakeTimers();
+    const onReadyChange = vi.fn();
+
+    // The GET ALWAYS reports the chat model 'missing' during this window: it models the server
+    // pre-handshake state (the registry slot is not yet observable while the POST handshake is in
+    // flight). The optimistic name must survive a poll tick that reads this 'missing'.
+    getSetupInferenceModels.mockResolvedValue({
+      mode: "local",
+      reachable: true,
+      ready: false,
+      pullable: true,
+      models: [
+        { name: "qwen3.5:latest", role: "chat", status: "missing" },
+        { name: "mxbai-embed-large", role: "embed", status: "present" },
+      ],
+    });
+
+    // The pull POST stays PENDING past the 1500ms poll interval: while it is in flight the client
+    // must keep the model 'pulling' (Download disabled) even though GET reports 'missing'.
+    let resolvePull!: (v: { model: string; status: string }) => void;
+    pullSetupInferenceModel.mockReturnValue(
+      new Promise((res) => {
+        resolvePull = res;
+      }),
+    );
+
+    // fireEvent (not userEvent) so the click is synchronous under fake timers: userEvent's internal
+    // async waits deadlock against a frozen clock.
+    render(<InferenceStep onReadyChange={onReadyChange} />);
+
+    // Initial load resolves: the chat model is missing (a Download action). Flush the initial
+    // refresh()'s microtasks.
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("download-chat")).toBeInTheDocument();
+
+    // Click Download. handleDownload sets the optimistic 'pulling' flag and awaits the (pending) POST.
+    fireEvent.click(screen.getByTestId("download-chat"));
+    expect(pullSetupInferenceModel).toHaveBeenCalledWith({ model: "qwen3.5:latest" });
+
+    // The optimistic 'pulling' UI is up immediately and Download is disabled.
+    expect(screen.getByTestId("download-chat")).toBeDisabled();
+
+    // Advance PAST the poll interval so a poll tick fires WHILE the POST is still pending. The tick
+    // reads GET -> 'missing'. The in-flight exemption must keep the optimistic name from being pruned.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(POLL_MS + 100);
+    });
+
+    // Assert: the optimistic name was NOT pruned. The Download button stays DISABLED (the in-flight
+    // exemption keeps it in pullingNames despite the GET reporting 'missing'), so a poll tick during
+    // the POST handshake cannot re-enable Download (no double-POST) nor stop the poll. The button is
+    // still present (the row's server status is 'missing', so the optimistic flag is the only thing
+    // pinning it disabled), which is exactly the behavior the prune would have broken.
+    expect(screen.getByTestId("download-chat")).toBeInTheDocument();
+    expect(screen.getByTestId("download-chat")).toBeDisabled();
+
+    // Clean up the pending POST so the act() queue drains without a dangling promise warning.
+    await act(async () => {
+      resolvePull({ model: "qwen3.5:latest", status: "pulling" });
+      await Promise.resolve();
+    });
   });
 });
 
