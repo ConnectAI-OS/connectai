@@ -184,6 +184,12 @@ function statusView(row: ConnectionRow | undefined): { cls: "ok" | "warn" | "idl
   const status: Status = row?.status ?? "NOT_CONNECTED";
   switch (status) {
     case "READY":
+      // Fix 2 (honest freshness): the source synced but its data is not searchable yet (every embed
+      // failed, e.g. the inference gateway was out of credits). Show the truth instead of a green
+      // "Connected ... synced N min ago"; ingest self-heals and this clears once chunks land.
+      if (row?.freshness === "degraded") {
+        return { cls: "warn", label: "Indexing", sub: "synced, not searchable yet" };
+      }
       return { cls: "ok", label: "Connected", sub: timeAgo(row?.lastSyncedAt ?? null) };
     case "ACTION_REQUIRED":
       return { cls: "warn", label: "Action required", sub: "session expired, log in to reconnect" };
@@ -381,7 +387,9 @@ export default function ConnectionsPage() {
           const connected = status === "READY";
           const disconnectable = p.provider === "GMAIL" || p.provider === "GOOGLE_CALENDAR";
           const syncing = syncingProvider === p.provider;
-          const range = connected && row ? dataRangeCopy(row) : null;
+          // Fix 2: suppress the "Data through <date>" line when the synced data is not searchable yet
+          // (degraded), since that date would misrepresent what is actually answerable.
+          const range = connected && row && row.freshness !== "degraded" ? dataRangeCopy(row) : null;
           return (
             <div className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
               <div className="ic">

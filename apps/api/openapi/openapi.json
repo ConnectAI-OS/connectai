@@ -525,7 +525,8 @@
                   "enum": [
                     "fresh",
                     "pending",
-                    "stale"
+                    "stale",
+                    "degraded"
                   ]
                 }
               },
