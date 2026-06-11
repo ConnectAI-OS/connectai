@@ -61,5 +61,6 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 | S2 Bootstrap + migration ownership | #200 | yes (live API token flow + migrate:locked) | yes (3 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
 | S3 Inference fail-closed guard + BYO | #201 | yes (AC-5 live, zero gateway egress) | yes (2 rounds) | SHIP (0 crit/0 high) | **MERGED** -> epic |
 | S4 Component health aggregator | #202 | yes (live dep-kill -> named cause) | yes (2 rounds) | n/a (not SEC) | **MERGED** -> epic |
+| S5 Extract packages/ui | #203 | yes (apps/web 119/119 = baseline) | yes (2 rounds) | n/a | **MERGED** -> epic |
 
 Next up: S2 (bootstrap surface + migration ownership, SEC) and the parallel-safe S3 (inference guard), S4 (health), S5 (packages/ui).
