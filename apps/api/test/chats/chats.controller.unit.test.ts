@@ -536,6 +536,22 @@ describe("chats controller", () => {
     );
   });
 
+  it("S4: append() also threads a sourceTypes scope as pinnedSourceTypes (alongside priorTurns)", async () => {
+    const findFirst = vi.fn().mockResolvedValueOnce(chatRow()).mockResolvedValueOnce(chatRow());
+    const update = vi.fn(async () => ({}));
+    const count = vi.fn(async () => 1);
+    const prisma = { chat: { findFirst, update }, chatMessage: { count } } as unknown as PrismaClient;
+    const controller = createChatsController(prisma);
+
+    await controller.append(req({ question: "deepen this", sourceTypes: ["GMAIL"] }, { id: "chat_1" }));
+
+    expect(routeAndAnswer).toHaveBeenCalledWith(
+      expect.anything(),
+      "deepen this",
+      expect.objectContaining({ pinnedSourceTypes: ["GMAIL"] }),
+    );
+  });
+
   it("soft deletes chats in the request workspace", async () => {
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const prisma = { chat: { updateMany } } as unknown as PrismaClient;
