@@ -102,6 +102,38 @@ docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml up
 
 ---
 
+## Deploying beyond localhost
+
+The one-command boot defaults every origin to `localhost` for a same-box eval. The
+moment you serve the instance from a real host or domain, you MUST set three URLs
+together, because one of them is baked into the console at BUILD time:
+
+| Variable | Set it to | Why |
+|----------|-----------|-----|
+| `VITE_API_BASE_URL` | your public **API** origin (e.g. `https://api.example.com`) | Baked into the console bundle. Every visitor's browser calls the API here. If it stays `localhost`, the console loads but every request hits the visitor's OWN machine and fails. This is the single most common self-host mistake. |
+| `PUBLIC_BASE_URL` | your public **API** origin | The API's own public URL: the OAuth redirect base and the `__session` cookie `Secure` decision derive from it. |
+| `WEB_ORIGIN` | your public **console** origin (e.g. `https://console.example.com`) | The API trusts this for CORS and the post-connect redirect. It must byte-match the browser Origin (scheme + host + port, no path, no trailing slash). |
+
+Set them in `deploy/selfhost/.env`, then re-run `make selfhost`. The console image
+is rebuilt every boot, so the new `VITE_API_BASE_URL` is baked in automatically;
+`make selfhost` also prints an origin-posture check and WARNS if, for example,
+`PUBLIC_BASE_URL` is remote while `VITE_API_BASE_URL` is still `localhost`.
+
+**TLS.** Use `https` for all three (terminate TLS at your reverse proxy). A
+`Secure` `__session` cookie (set automatically when `PUBLIC_BASE_URL` is https) is
+not sent over http, and an https console cannot call an http API (mixed content).
+If you terminate TLS upstream and the app sees http, set `COOKIE_SECURE=true`
+explicitly so the cookie is still marked `Secure`.
+
+**Same-site cookie caveat.** The `__session` cookie is `SameSite=Lax`. If you put
+the console and the API on different **registrable domains** (e.g. `console.acme.io`
+calling `api.other-domain.com`), the browser will not send the cookie on the
+console's `POST` requests and authed actions will fail. Keep the console and API on
+the same registrable domain (subdomains like `console.example.com` /
+`api.example.com` are fine), or front both behind one origin.
+
+---
+
 ## Environment reference
 
 `deploy/selfhost/.env` (created from `deploy/selfhost/.env.example`). The one-command

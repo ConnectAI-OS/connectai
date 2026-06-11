@@ -79,6 +79,17 @@ else
   log "Using existing ${ENV_FILE} (leaving it as-is)."
 fi
 
+# --- 1b. origins posture (advisory) ------------------------------------------
+# Surface the deploy posture EARLY (before the long build) so a remote deploy does
+# not silently bake a localhost console URL, the #1 self-host cliff. Advisory only:
+# a localhost eval is the zero-config default and is never blocked.
+_env_val() { grep -E "^$1=" "${ENV_FILE}" 2>/dev/null | tail -1 | cut -d= -f2-; }
+log "Checking the origin configuration."
+PUBLIC_BASE_URL="$(_env_val PUBLIC_BASE_URL)" \
+WEB_ORIGIN="$(_env_val WEB_ORIGIN)" \
+VITE_API_BASE_URL="$(_env_val VITE_API_BASE_URL)" \
+  bash "${ROOT}/scripts/selfhost/check-origins.sh" || true
+
 # --- 2. Infisical ------------------------------------------------------------
 log "Bringing up the Infisical vault and waiting for it to be healthy."
 "${COMPOSE[@]}" up -d infisical
