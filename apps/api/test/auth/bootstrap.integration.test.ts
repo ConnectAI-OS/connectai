@@ -24,6 +24,9 @@ import type { PrismaClient } from "@connectai/database";
 
 // Deterministic in-memory vault. readSecret throws on an absent key (matches Infisical).
 const vaultStore = new Map<string, string>();
+// cor-1/cor-2/sec-3: a toggle so one test can make deleteSecret throw (a real Infisical delete
+// failure) and prove the token cleanup is non-fatal to a successful setup.
+let deleteSecretThrows = false;
 vi.mock("@connectai/vault", () => ({
   readSecret: async (key: string) => {
     const v = vaultStore.get(key);
@@ -34,6 +37,7 @@ vi.mock("@connectai/vault", () => ({
     vaultStore.set(key, value);
   },
   deleteSecret: async (key: string) => {
+    if (deleteSecretThrows) throw new Error("Infisical deleteSecret failed");
     vaultStore.delete(key);
   },
 }));
@@ -82,6 +86,7 @@ async function resetState(): Promise<void> {
   await prisma.user.deleteMany({});
   await prisma.workspace.deleteMany({});
   vaultStore.clear();
+  deleteSecretThrows = false;
   vaultStore.set(SETUP_TOKEN_KEY, TOKEN);
   vaultStore.set(SESSION_KEY, Buffer.alloc(32, 7).toString("base64"));
   resetSetupToken();
@@ -272,22 +277,132 @@ describe("POST /bootstrap/setup", () => {
     }
   });
 
+  it("sec-1: two concurrent valid-token setups -> exactly ONE 200 and one 410, exactly ONE user", async () => {
+    const app = buildApp();
+    await app.ready();
+    try {
+      // Fire TWO setups with the SAME valid token against a fresh DB AT ONCE. Without the in-txn
+      // advisory lock + re-check (sec-1), both could pass the pre-txn count()==0 latch (the TOCTOU
+      // window) and each create an operator (User.email is not unique; authSubjectId is fresh per
+      // call). With the fix, the second blocks on pg_advisory_xact_lock, then sees the first
+      // operator inside its transaction and 410s. Exactly one 200, one 410, one User.
+      const [a, b] = await Promise.all([
+        app.inject({
+          method: "POST",
+          url: "/bootstrap/setup",
+          payload: { token: TOKEN, email: ADMIN_EMAIL, password: ADMIN_PASSWORD, workspaceName: "Acme" },
+        }),
+        app.inject({
+          method: "POST",
+          url: "/bootstrap/setup",
+          payload: { token: TOKEN, email: "second@example.com", password: ADMIN_PASSWORD, workspaceName: "Acme2" },
+        }),
+      ]);
+
+      const codes = [a.statusCode, b.statusCode].sort((x, y) => x - y);
+      expect(codes).toEqual([200, 410]);
+      // The 410 carries the already_configured envelope (the race-loser mapped from
+      // AlreadyConfiguredError, NOT a 500).
+      const loser = a.statusCode === 410 ? a : b;
+      expect(loser.json().error.code).toBe("already_configured");
+      // The TOCTOU guarantee: exactly ONE operator was created, never two.
+      expect(await prisma.user.count()).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("throttles repeated wrong-token attempts to 429 (brute-force defense)", async () => {
     const app = buildApp();
     await app.ready();
     try {
-      let last = 0;
+      let lastRes: Awaited<ReturnType<typeof app.inject>> | undefined;
       for (let i = 0; i < 12; i++) {
         const res = await app.inject({
           method: "POST",
           url: "/bootstrap/setup",
           payload: { token: "guess", email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
         });
-        last = res.statusCode;
+        lastRes = res;
         if (res.statusCode === 429) break;
       }
-      expect(last).toBe(429);
+      expect(lastRes!.statusCode).toBe(429);
+      // test-5: the 429 carries the rate_limited code (symmetry with the 401 no-leak assertions),
+      // and the throttle body does NOT echo the submitted token.
+      expect(lastRes!.json().error.code).toBe("rate_limited");
+      expect(JSON.stringify(lastRes!.json())).not.toContain("guess");
       expect(await prisma.user.count()).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("test-3: on an ALREADY-CONFIGURED instance, a WRONG token still returns 410 (latch is checked BEFORE the token compare)", async () => {
+    const app = buildApp();
+    await app.ready();
+    try {
+      const first = await app.inject({
+        method: "POST",
+        url: "/bootstrap/setup",
+        payload: { token: TOKEN, email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+      });
+      expect(first.statusCode).toBe(200);
+
+      // A WRONG token on a configured instance is STILL 410 (not 401): the operator-exists latch is
+      // evaluated before any token comparison, so a configured surface does zero token work.
+      const second = await app.inject({
+        method: "POST",
+        url: "/bootstrap/setup",
+        payload: { token: "definitely-the-wrong-token", email: "x@example.com", password: ADMIN_PASSWORD },
+      });
+      expect(second.statusCode).toBe(410);
+      expect(second.json().error.code).toBe("already_configured");
+      expect(await prisma.user.count()).toBe(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("test-4: an over-long password (2000 chars) -> 400 validation_failed (the argon2 DoS guard)", async () => {
+    const app = buildApp();
+    await app.ready();
+    try {
+      const res = await app.inject({
+        method: "POST",
+        url: "/bootstrap/setup",
+        payload: { token: TOKEN, email: ADMIN_EMAIL, password: "a".repeat(2000) },
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("validation_failed");
+      // Rejected at the transport boundary: no operator was provisioned (argon2 never ran).
+      expect(await prisma.user.count()).toBe(0);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("cor-1/cor-2/sec-3: a deleteSecret failure during token cleanup does NOT fail a successful setup (still 200, user created)", async () => {
+    const app = buildApp();
+    await app.ready();
+    try {
+      // Make the post-commit vault cleanup throw (as a real Infisical deleteSecret would on a
+      // non-not-found error). consumeSetupToken swallows it AND the handler wraps the call in
+      // try/catch, so a committed, successful provision is never turned into a 500: the user-row
+      // latch is the authoritative single-use guard, not this best-effort vault delete.
+      deleteSecretThrows = true;
+      try {
+        const res = await app.inject({
+          method: "POST",
+          url: "/bootstrap/setup",
+          payload: { token: TOKEN, email: ADMIN_EMAIL, password: ADMIN_PASSWORD },
+        });
+        expect(res.statusCode).toBe(200);
+        expect(res.json().data.ok).toBe(true);
+        // The operator was provisioned despite the cleanup throw.
+        expect(await prisma.user.count()).toBe(1);
+      } finally {
+        deleteSecretThrows = false;
+      }
     } finally {
       await app.close();
     }

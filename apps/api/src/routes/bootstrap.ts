@@ -33,7 +33,7 @@ import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
 import { z } from "zod";
 import { resolveAuthMode } from "../auth/auth-mode.js";
-import { createLocalAdmin } from "../auth/local-provider.js";
+import { createLocalAdmin, AlreadyConfiguredError } from "../auth/local-provider.js";
 import { verifySetupToken, consumeSetupToken } from "../auth/setup-token.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
@@ -49,11 +49,19 @@ const SetupBodySchema = z.object({
 // createLocalAdmin requires workspaceName; default it when the body omits it.
 const DEFAULT_WORKSPACE_NAME = "My Workspace";
 
-// Per-token brute-force throttle. There is one setup token, so a single shared bucket suffices
-// (no per-key dimension). A sliding window of recent FAILED token attempts; once it reaches
-// MAX_FAILURES within WINDOW_MS, setup is throttled (429) until the window slides. Best-effort and
-// per-process (mirrors local-login's documented caveat); a configured instance hits the 410 latch
-// long before this matters, so this only guards the pre-config brute-force window.
+// Per-token attempt throttle. There is one setup token, so a single shared bucket suffices (no
+// per-key dimension). A sliding window of recent FAILED token attempts; once it reaches MAX_FAILURES
+// within WINDOW_MS, setup is throttled (429) until the window slides. Best-effort and per-process
+// (mirrors local-login's documented caveat); a configured instance hits the 410 latch long before
+// this matters, so this only guards the pre-config window.
+//
+// sec-4 (acknowledged, no behavior change): this global per-process bucket is LOG-NOISE DAMPENING,
+// not the brute-force control. The real defense is the token's 32 bytes of entropy (setup-token.ts):
+// it is computationally infeasible to guess within ANY number of attempts, so the throttle only
+// curbs failed-attempt log spam. A pre-config attacker CAN trip it to self-DoS the setup surface, but
+// that window is bounded (it closes the instant the legitimate operator completes setup and the 410
+// latch engages), and a self-host operator hitting their own box is not a meaningful adversary. Left
+// in deliberately; the entropy is what stops a real brute force.
 const MAX_FAILURES = 10;
 const WINDOW_MS = 5 * 60 * 1000; // 5 minutes
 const THROTTLE_BUCKET = "setup";
@@ -162,16 +170,43 @@ export function registerBootstrapRoutes(app: FastifyInstance, prisma: PrismaClie
         });
       }
 
-      // Provision the first admin (Workspace + OWNER User + LocalCredential, atomic).
-      await createLocalAdmin(prisma, {
-        email: parsed.data.email,
-        password: parsed.data.password,
-        workspaceName: parsed.data.workspaceName ?? DEFAULT_WORKSPACE_NAME,
-      });
+      // Provision the first admin (Workspace + OWNER User + LocalCredential, atomic). sec-1:
+      // requireFirstOperator serializes concurrent valid-token setups behind a transaction advisory
+      // lock + in-txn re-check, so exactly ONE wins and the rest see AlreadyConfiguredError (-> 410).
+      // Without this, two concurrent valid-token posts could each pass the pre-txn latch above (the
+      // TOCTOU window) and create a SECOND operator (User.email is not unique; authSubjectId is fresh
+      // per call), so the count()==0 check and the provision must be atomic, not separate.
+      try {
+        await createLocalAdmin(prisma, {
+          email: parsed.data.email,
+          password: parsed.data.password,
+          workspaceName: parsed.data.workspaceName ?? DEFAULT_WORKSPACE_NAME,
+          requireFirstOperator: true,
+        });
+      } catch (err) {
+        // The serialized race-loser: another concurrent setup committed the first operator while this
+        // one waited on the advisory lock. Map to the same 410 as the pre-txn latch (already
+        // configured), NOT a 500: this is the expected, correct outcome of two simultaneous setups.
+        if (err instanceof AlreadyConfiguredError) {
+          return reply.code(STATUS.gone).send({
+            ok: false,
+            error: { code: ERROR_CODE.gone, message: ERROR_MESSAGE.gone },
+          });
+        }
+        throw err;
+      }
 
-      // Consume the token (delete from vault) so it is single-use. After this, the 410 latch (a User
-      // now exists) closes the surface regardless.
-      await consumeSetupToken();
+      // Consume the token (delete from vault) so it is single-use. cor-1 / cor-2 / sec-3: this is a
+      // POST-COMMIT cleanup, so it must NEVER turn a successful provision into a 500. The
+      // authoritative single-use guard is the now-atomic User-row latch (sec-1), not the vault delete;
+      // a real Infisical deleteSecret on a missing key (e.g. the SETUP_TOKEN env-override path, which
+      // never vaulted a token) would otherwise throw and 500 a committed, successful setup. Best-effort
+      // + logged: the operator already exists, so the surface is closed regardless of this cleanup.
+      try {
+        await consumeSetupToken();
+      } catch (err) {
+        request.log.warn({ err }, "bootstrap: setup-token cleanup failed (non-fatal; latch is authoritative)");
+      }
 
       return reply.code(STATUS.ok).send({ ok: true, data: { ok: true } });
     },

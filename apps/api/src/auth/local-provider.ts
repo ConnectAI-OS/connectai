@@ -67,6 +67,30 @@ export interface CreateLocalAdminResult {
 }
 
 /**
+ * Thrown by createLocalAdmin when called with requireFirstOperator:true and a User already exists
+ * INSIDE the serialized transaction (sec-1). The bootstrap handler maps this to a 410
+ * already_configured. It is a typed sentinel (not a generic Error) so the handler can distinguish
+ * "lost the first-operator race" from any other failure.
+ */
+export class AlreadyConfiguredError extends Error {
+  constructor(message = "An operator already exists; the instance is already configured.") {
+    super(message);
+    this.name = "AlreadyConfiguredError";
+  }
+}
+
+// A fixed 64-bit (bigint) transaction advisory-lock key namespaced to the first-operator BOOTSTRAP
+// provision (sec-1). DISTINCT from the migration lock 4272026 (scripts/advisory-lock.mjs): a setup
+// must never block on, or be blocked by, a migration. The digits read 4=database / 27=bootstrap /
+// 2027=arbitrary-stable, a memorable constant well within pg's signed int8 advisory-key range.
+// pg_advisory_xact_lock(<key>) serializes concurrent first-operator setups: the second caller blocks
+// on this lock until the first transaction commits, then re-checks user.count() and sees the new
+// operator, so it throws AlreadyConfiguredError instead of provisioning a SECOND operator (the
+// User.email column is not unique and authSubjectId is fresh per call, so the in-txn re-check is the
+// only thing that makes the latch atomic).
+const BOOTSTRAP_PROVISION_LOCK_KEY = 4272027n;
+
+/**
  * Provision the self-host first admin: a Workspace + an OWNER User (subject `local:<uuid>`) + the
  * User's LocalCredential (argon2id hash, never plaintext). Atomic in a single transaction so a
  * partial provision can never leave a User without its credential (or vice versa).
@@ -75,13 +99,24 @@ export interface CreateLocalAdminResult {
  * calls it in S1; the hardened bootstrap surface (one-time token + first-admin gating) is S2. It is
  * exported solely for S2 and for tests, so a self-host instance never ships a default admin.
  *
+ * `requireFirstOperator` (sec-1, the bootstrap path): when true, the transaction first takes a
+ * Postgres TRANSACTION advisory lock (pg_advisory_xact_lock) and re-checks `User` count INSIDE the
+ * lock; if any User already exists it throws AlreadyConfiguredError instead of creating a second
+ * operator. This serializes concurrent valid-token setups so EXACTLY ONE wins (the rest 410). The
+ * default (false) keeps the plain provision used by S1/S7 and tests.
+ *
  * The password is hashed OUTSIDE the transaction (argon2 is CPU-bound; keep the DB txn short).
  */
 export async function createLocalAdmin(
   prisma: PrismaClient,
-  params: { email: string; password: string; workspaceName: string },
+  params: {
+    email: string;
+    password: string;
+    workspaceName: string;
+    requireFirstOperator?: boolean;
+  },
 ): Promise<CreateLocalAdminResult> {
-  const { password, workspaceName } = params;
+  const { password, workspaceName, requireFirstOperator } = params;
   // Normalize the stored email identically to the login path (trim + lowercase) so the persisted
   // handle matches the normalized lookup in routes/auth/local-login.ts (sec-2). Without this a
   // login with the canonical-cased address would miss a mixed-case stored handle.
@@ -90,6 +125,16 @@ export async function createLocalAdmin(
   const authSubjectId = `local:${randomUUID()}`;
 
   return prisma.$transaction(async (tx) => {
+    if (requireFirstOperator) {
+      // sec-1: serialize concurrent first-operator setups. Take the transaction advisory lock, then
+      // re-check the latch INSIDE the lock + transaction so a second concurrent setup blocks here
+      // until the first commits, then sees the operator and aborts (no second operator is created).
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${BOOTSTRAP_PROVISION_LOCK_KEY})`;
+      const existing = await tx.user.count();
+      if (existing > 0) {
+        throw new AlreadyConfiguredError();
+      }
+    }
     const workspace = await tx.workspace.create({ data: { name: workspaceName } });
     const user = await tx.user.create({
       data: {
