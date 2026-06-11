@@ -15,7 +15,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
 import Paper from "@mui/material/Paper";
@@ -27,6 +27,7 @@ import Alert from "@mui/material/Alert";
 import { useAuth } from "@/context/AuthContext";
 import { useAuthMode } from "@/context/RuntimeConfigContext";
 import { ApiError } from "@/services/api";
+import { bootstrapStatus } from "@/services/generated/api-client";
 
 function loginErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -47,6 +48,32 @@ export default function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // While we have not yet learned whether the instance is configured, show nothing
+  // jarring: an unconfigured instance has NO operator to log in, so we send the operator
+  // into the first-run wizard instead of presenting a login form for a non-existent account.
+  const [toWizard, setToWizard] = useState(false);
+
+  useEffect(() => {
+    // Pre-check (S7): a fresh, unconfigured instance routes to /setup, not /login. The wizard
+    // (public route) owns the bootstrap + auto-login. Only the local mode has a bootstrap concept;
+    // a status failure is non-fatal (we just render the login form).
+    let cancelled = false;
+    if (authMode !== "local") return;
+    bootstrapStatus()
+      .then((s) => {
+        if (!cancelled && !s.configured) setToWizard(true);
+      })
+      .catch(() => {
+        /* non-fatal: fall through to the login form */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authMode]);
+
+  if (toWizard) {
+    return <Navigate to="/setup" replace />;
+  }
 
   // Non-local mode: this console is a self-host (local-auth) artifact. Do not
   // render a sign-in form or init any other provider; state the mismatch plainly.
