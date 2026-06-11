@@ -20,9 +20,11 @@ import { prisma, type PrismaClient } from "@connectai/database";
 import {
   hybridSearch,
   defaultQueryEmbedder,
+  getRetrievalConfig,
   type HybridSearchArgs,
   type QueryEmbedder,
   type RetrievedPassage,
+  type NarrowingTrace,
 } from "./hybrid-search.js";
 import { actrRerank, loadActrMeta, recordChunkAccess } from "./actr-rerank.js";
 import { spreadingActivation } from "./spreading-activation.js";
@@ -42,6 +44,12 @@ export interface RecallOptions {
    * in seq order, so a deep single-document answer is not lost to per-episode dedupe.
    */
   readonly disableParentExpand?: boolean;
+  /**
+   * S0.5 observability: receive the per-stage candidate counts from hybridSearch (so a caller can
+   * tell "no data" from "wrongly filtered"). When NOT supplied, recall logs the trace by default
+   * for the diagnostic-worthy zero-result case, so a silent narrowing is no longer invisible.
+   */
+  readonly onTrace?: (trace: NarrowingTrace) => void;
 }
 
 /**
@@ -57,7 +65,19 @@ export async function recall(
   opts: RecallOptions = {},
   now: Date = new Date(),
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  const topK = args.topK ?? getRetrievalConfig(workspaceId).topK;
+
+  // S0.5: forward the per-stage narrowing counts. Caller-supplied onTrace wins; otherwise log the
+  // diagnostic-worthy zero-result case so a silent narrow-to-zero is inspectable in prod logs.
+  const onTrace = (trace: NarrowingTrace): void => {
+    if (opts.onTrace) {
+      opts.onTrace(trace);
+      return;
+    }
+    if (trace.final === 0) {
+      console.warn(`[recall] narrowingTrace ${JSON.stringify({ workspaceId, ...trace })}`);
+    }
+  };
 
   // NOTE(S3): the over-fetch window is topK*3 and ACT-R then slices the top topK.
   // This CAN drop a cold top-similarity chunk if enough frequently-accessed
@@ -79,6 +99,7 @@ export async function recall(
     client,
     embedder ?? defaultQueryEmbedder,
     queryVector,
+    onTrace,
   );
 
   // 2. ACT-R re-rank over the hybrid candidates, blending similarity with the
