@@ -397,12 +397,16 @@ registry.registerPath({
 // authRequired:false and return 404 outside AUTH_MODE=local. NO secrets / token in any response.
 // ---------------------------------------------------------------------------
 
+// test-2: these bounds MIRROR the route's SetupBodySchema (routes/bootstrap.ts) exactly, so the
+// published contract matches what the server actually rejects. The token/email/password max()s are
+// the argon2 DoS-amplifier + sec-hygiene guards (an unbounded password would push ~1MB through
+// argon2 per request); workspaceName is trim()ed there too. Keep in lockstep with that route schema.
 export const BootstrapSetupBodySchema = z.object({
   // The one-time setup token (operator copies it from `docker logs`). Request-only; never echoed.
-  token: z.string().min(1),
-  email: z.string().min(1),
-  password: z.string().min(8),
-  workspaceName: z.string().max(120).optional(),
+  token: z.string().min(1).max(512),
+  email: z.string().min(1).max(320),
+  password: z.string().min(8).max(1024),
+  workspaceName: z.string().trim().max(120).optional(),
 });
 
 export const BootstrapSetupDataSchema = registry.register(
