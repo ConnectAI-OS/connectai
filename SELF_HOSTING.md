@@ -331,6 +331,15 @@ touches your provider APIs directly.
 token a name, and create it. The `cmcp_...` value is shown **once**: copy it then.
 Revoking it in the same page cuts the agent off immediately.
 
+> **Raw vs derived egress (governed-raw).** By DEFAULT the agent receives matched
+> sources, relevance, and breadcrumb links, but the RAW chunk text is **withheld**
+> (it follows the source links instead). This is the governed-raw security posture:
+> raw egress to an external agent is a deliberate opt-in. To let your agents receive
+> the raw text (self-host: you own the data and control encryption at rest), set
+> **`MCP_RAW_EGRESS_PROD_ENABLED=true`** in `deploy/selfhost/.env` and restart, with
+> the per-workspace `Workspace.mcpRawEgress` toggle on (the default). Leave it unset
+> to keep agents on derived-text + links only.
+
 Point any MCP client at the endpoint with the token as a Bearer. For a client that
 speaks remote MCP (for example via `mcp-remote`):
 
@@ -507,6 +516,7 @@ access; switching to images is an opt-in for operators who want a fast `up`.
 | Infisical container crash-loops with a `ENCRYPTION_KEY` / `AUTH_SECRET` Zod error | Compose ran without `--env-file`, so `${INFISICAL_*}` interpolated to blank. | Use `make selfhost`, or add `--env-file deploy/selfhost/.env` to every `docker compose` call. |
 | Infisical crash-loops with `RangeError: Invalid key length` / `ERR_CRYPTO_INVALID_KEYLEN` | `INFISICAL_ENCRYPTION_KEY` in your `.env` is blank or the wrong length (an older `.env.example` left the generation hint as an inline comment after the `=`, so the auto-filler skipped it and Infisical read the comment text as the key). | `make selfhost` now generates it correctly. If you hand-edited: set `INFISICAL_ENCRYPTION_KEY` to `openssl rand -hex 16` (32 hex chars), then `docker compose ... down -v` and re-run (see the next row). |
 | Infisical crash-loops with `Invalid key length` *after* you changed the secrets | A prior boot wrote Infisical's root key encrypted under the OLD `ENCRYPTION_KEY`; the new key cannot decrypt it. | Reset the vault data: `docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml down -v` (drops the `infisical-db` volume), then re-run `make selfhost`. This wipes Infisical's data, so do it only before you have stored real credentials. |
+| After a `down -v` reset, the wizard never gets a setup token / the api logs `Failed to authenticate: Invalid credentials` (Infisical) | `down -v` gives Infisical a FRESH database, but `deploy/selfhost/.env` still holds the OLD `INFISICAL_CLIENT_ID/SECRET`, so the api cannot read the vault and the boot setup token never resolves. | `make selfhost` now re-runs `provision-infisical.sh`, which **validates** the existing creds against the live vault and **re-provisions** automatically when they are stale (then restart the api: `docker compose ... up -d --force-recreate api`). If you still see it, clear the three `INFISICAL_*` values in the `.env` and re-run `make selfhost`. |
 | `provision-infisical.sh` fails ("admin signup returned no token" / "could not create project") | The bundled Infisical version drifted its admin API (the signup route moved, an org-scoped-token step was added, `workspaceName` became `projectName`). The script + the image pin (`v0.159.28`) are matched; this only bites if you changed the Infisical pin. | Keep the pinned `infisical/infisical:v0.159.28`, or re-verify the provisioning flow against your version. Fallback: create the machine identity in the Infisical UI (`http://localhost:8082`) and paste `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` / `INFISICAL_PROJECT_ID` into `deploy/selfhost/.env`. |
 | The wizard cannot find / rejects the setup token | The token prints once to the API logs at boot. | `docker compose ... logs api \| grep -i 'setup token'`. If an operator already exists, the bootstrap surface is closed (410): use the login, or reset the brain DB to start over. |
 | Connector OAuth fails with a redirect mismatch | The redirect URL registered with the provider does not match `${PUBLIC_BASE_URL}/oauth/<provider>/callback`. | The console shows the exact expected URL; register that value verbatim. Confirm `PUBLIC_BASE_URL` is your API origin, not the console origin. |

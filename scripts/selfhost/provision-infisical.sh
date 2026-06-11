@@ -35,8 +35,19 @@ set +a
 BASE_URL="${INFISICAL_SITE_URL:-http://localhost:8082}"
 
 if [[ -n "${INFISICAL_CLIENT_ID:-}" && -n "${INFISICAL_CLIENT_SECRET:-}" && -n "${INFISICAL_PROJECT_ID:-}" ]]; then
-  echo "infisical: credentials already present in ${ENV_FILE} (${INFISICAL_CLIENT_ID:0:8}...). Nothing to do."
-  exit 0
+  # Idempotent ONLY if the existing creds actually authenticate to the CURRENT vault.
+  # After a `down -v` reset, Infisical is FRESH but the .env still holds the OLD creds;
+  # trusting their mere presence would skip re-provisioning and leave the API unable to
+  # reach the vault (the boot setup token never resolves, so bootstrap is dead-locked).
+  # So validate via a universal-auth login, and re-provision if the creds are stale.
+  if curl -sf -X POST "${BASE_URL}/api/v1/auth/universal-auth/login" \
+       -H "Content-Type: application/json" \
+       -d "{\"clientId\":\"${INFISICAL_CLIENT_ID}\",\"clientSecret\":\"${INFISICAL_CLIENT_SECRET}\"}" \
+       >/dev/null 2>&1; then
+    echo "infisical: existing credentials in ${ENV_FILE} authenticate (${INFISICAL_CLIENT_ID:0:8}...). Nothing to do."
+    exit 0
+  fi
+  echo "infisical: credentials in ${ENV_FILE} are STALE (they do not authenticate to the current vault, e.g. after a 'down -v' reset). Re-provisioning a fresh machine identity."
 fi
 
 # Extract a dotted path from a JSON blob on stdin.
