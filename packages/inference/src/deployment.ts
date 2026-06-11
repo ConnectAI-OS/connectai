@@ -46,3 +46,35 @@ export function resolveDeploymentMode(): DeploymentMode {
 export function isSelfHost(): boolean {
   return resolveDeploymentMode() === "selfhost";
 }
+
+/**
+ * Thrown when, in self-host deployment mode, ANY path tries to reach
+ * ConnectAI's billed Vercel gateway (text or embeddings). The message names
+ * the remediation so an operator can self-serve. Lives here (not in gateway.ts)
+ * so the model resolvers can run the SAME fail-closed check WITHOUT importing
+ * the gateway SDK module graph; gateway.ts re-exports it for the chokepoint.
+ */
+export class SelfHostGatewayForbiddenError extends Error {
+  constructor() {
+    super(
+      "ConnectAI's hosted inference gateway is forbidden in self-host deployment " +
+        "mode (COBRAIN_DEPLOYMENT_MODE=selfhost). Operator data must never reach " +
+        "ConnectAI inference. Configure local inference (COBRAIN_INFERENCE_PROVIDER=ollama, " +
+        "the default) or a bring-your-own hosted provider (COBRAIN_INFERENCE_PROVIDER=byo " +
+        "with BYO_INFERENCE_BASE_URL + BYO_INFERENCE_API_KEY).",
+    );
+    this.name = "SelfHostGatewayForbiddenError";
+  }
+}
+
+/**
+ * Fail-closed assertion: throws SelfHostGatewayForbiddenError in self-host
+ * deployment mode, no-op in cloud mode. The chokepoint (gateway.ts) calls this
+ * at every gateway-provider invocation (the structural guarantee); the model
+ * resolvers call it as a defence-in-depth early signal.
+ */
+export function assertSelfHostGatewayAllowed(): void {
+  if (resolveDeploymentMode() === "selfhost") {
+    throw new SelfHostGatewayForbiddenError();
+  }
+}

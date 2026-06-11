@@ -15,6 +15,27 @@
 // Model catalog (text + embedding).
 export * from "./models.js";
 
+// Deployment mode + the self-host fail-closed guard (S3 / TASK-5). The
+// SelfHostGatewayForbiddenError is the typed error any caller can detect when a
+// hosted-ConnectAI inference path is refused in self-host mode.
+export {
+  resolveDeploymentMode,
+  isSelfHost,
+  assertSelfHostGatewayAllowed,
+  SelfHostGatewayForbiddenError,
+  COBRAIN_DEPLOYMENT_MODE_ENV,
+  type DeploymentMode,
+} from "./deployment.js";
+
+// BYO provider config surface (S3 / TASK-23): the env-var names + the
+// misconfiguration error. The provider construction itself stays confined to
+// byo.ts (the chokepoint); only these non-SDK config facts are public.
+export {
+  BYO_INFERENCE_BASE_URL_ENV,
+  BYO_INFERENCE_API_KEY_ENV,
+  ByoInferenceMisconfiguredError,
+} from "./byo.js";
+
 // The chokepoint + its public types and error codes.
 export {
   dispatchLLMCall,
@@ -27,6 +48,7 @@ export {
   ERROR_LLM_HARD_TIMEOUT,
   ERROR_LLM_PROVIDER_OVERLOAD,
   ERROR_LLM_PROVIDER_UNREACHABLE,
+  ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
   OLLAMA_BASE_URL_DEFAULT,
   COBRAIN_LLM_MOCK_SEED_INVALID_FIXTURE,
   type LLMMessage,
