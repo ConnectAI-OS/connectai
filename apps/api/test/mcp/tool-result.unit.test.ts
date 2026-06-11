@@ -90,6 +90,28 @@ describe("toAskResult", () => {
     expect(JSON.stringify(r)).not.toContain("boom");
   });
 
+  it("S3: a best-effort answer surfaces the caveat in BOTH the text block and structuredContent (agent-native parity)", () => {
+    const r = toAskResult({
+      ok: true,
+      data: {
+        answer: "Best-effort: a database outage occurred.",
+        caveat: "Heads up: this is a best-effort answer from limited information.",
+        citations: [{ statement: "outage", breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" } }],
+        freshness: { state: "fresh" },
+        coverage: {},
+        declined: false,
+      },
+    });
+    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
+    // A text-only MCP agent sees the caveat (not just the structuredContent reader).
+    expect(text).toContain("Best-effort answer");
+    expect(text).toContain("limited information");
+    expect(text).toContain("a database outage occurred");
+    expect((r.structuredContent as Record<string, unknown>)["caveat"]).toBe(
+      "Heads up: this is a best-effort answer from limited information.",
+    );
+  });
+
   it("S4: a clarify renders the question as text plus the option labels, and carries the chips in structuredContent", () => {
     const r = toAskResult({
       ok: true,
