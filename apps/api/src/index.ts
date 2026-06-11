@@ -20,6 +20,8 @@ import {
 } from "@connectai/tool-bus";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
+import { resolveAuthMode } from "./auth/auth-mode.js";
+import { getSetupToken } from "./auth/setup-token.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
@@ -72,6 +74,32 @@ function assertNoBackdoorEnvInProd(): void {
       `development environment (NODE_ENV=${JSON.stringify(process.env["NODE_ENV"])}, ` +
       `set: ${armed.join(", ")}). Unset these vars or set NODE_ENV=development/test.`,
   );
+}
+
+// ADR-5 boot emission (UX/correctness fix): on an UNCONFIGURED self-host instance, eagerly resolve
+// the one-time setup token at BOOT so it is printed to stdout (`docker logs`) at startup, instead of
+// lazily on the first POST /bootstrap/setup (which an operator cannot trigger without first knowing
+// the token). getSetupToken() generates-persists-and-emits-once on first boot; on a later boot it
+// reads the stored token back WITHOUT re-emitting. The emission only happens (a) in AUTH_MODE=local,
+// (b) when NO operator exists yet, and (c) when there is no SETUP_TOKEN env override (the operator
+// already holds that value; it is never logged). Returns true iff the token was resolved (emission
+// path entered), so a test can assert the gating without scraping stdout.
+export async function emitSetupTokenAtBootIfUnconfigured(
+  prisma: PrismaClient = defaultPrisma,
+): Promise<boolean> {
+  // (a) Only the self-host local mode has a bootstrap setup token; firebase/oidc have no concept.
+  if (resolveAuthMode() !== "local") return false;
+  // (c) The operator-provided override is used verbatim and NEVER logged; nothing to emit.
+  if (process.env["SETUP_TOKEN"]?.trim()) return false;
+  // (b) Only emit while the instance is unconfigured (no operator). Once an operator exists the
+  // bootstrap surface is closed (410), so re-printing a (now-defunct) token would be noise + a leak.
+  const configured = (await prisma.user.count()) > 0;
+  if (configured) return false;
+  // Resolve (generate-persist-emit on first boot, or read-without-re-emit on a later boot). The
+  // one-time stdout emission is internal to getSetupToken (emitOnce), guarded so it prints exactly
+  // once across the life of a generated token.
+  await getSetupToken();
+  return true;
 }
 
 // Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
@@ -283,6 +311,19 @@ async function start(): Promise<void> {
     );
     await app.close().catch(() => undefined);
     process.exit(1);
+  }
+
+  // ADR-5: on an unconfigured local self-host instance, emit the one-time setup token to stdout at
+  // boot so the operator can copy it from `docker logs` (no operator exists yet to call the lazy
+  // path). Best-effort: a token-resolution failure here must not block listen (the lazy path on
+  // POST /bootstrap/setup still resolves it), so it is logged and swallowed.
+  try {
+    await emitSetupTokenAtBootIfUnconfigured();
+  } catch (err) {
+    app.log.warn(
+      { err },
+      "Could not emit the self-host setup token at boot; it will be resolved on first /bootstrap/setup.",
+    );
   }
 
   await app.listen({ port, host: "0.0.0.0" });
