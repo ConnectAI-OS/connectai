@@ -48,7 +48,9 @@ const MAX_CALENDAR_LIST_PAGES = 40;
 // produces a backward-only window ({ after }), and pre-S1b the connector also ignored that window
 // entirely (it read only the dev-script timeMin/timeMax). So a forward default here is what makes
 // "what meetings are coming up?" answerable. Backward-only behavior is restored by setting 0.
-const CALENDAR_FORWARD_DAYS_DEFAULT = 60;
+// S1d (broad-now, D3: "1yr+ forward") widened the default 60 -> 365; the MAX_CALENDAR_LIST_PAGES cap
+// (~10k events) still bounds a pathological calendar. Env-tunable via COBRAIN_CALENDAR_FORWARD_DAYS.
+const CALENDAR_FORWARD_DAYS_DEFAULT = 365;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function calendarForwardDays(): number {

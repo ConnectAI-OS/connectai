@@ -31,11 +31,12 @@ describe("effectiveCalendarTimeWindow", () => {
     expect(w.timeMax).toBe("2026-07-01T00:00:00.000Z");
   });
 
-  it("DEFAULTS the upper bound forward (now + 60d) when neither timeMax nor window.before is given", () => {
+  it("DEFAULTS the upper bound forward (now + 365d) when neither timeMax nor window.before is given", () => {
     // The screenshot fix: a backward-only sync window ({ after }) now still reaches into the future.
+    // S1d (broad-now, D3) widened the default to a full year forward.
     const w = effectiveCalendarTimeWindow({ window: { after: new Date("2026-05-27T00:00:00.000Z") } }, NOW);
     expect(w.timeMin).toBe("2026-05-27T00:00:00.000Z");
-    expect(w.timeMax).toBe(new Date(NOW.getTime() + 60 * DAY).toISOString());
+    expect(w.timeMax).toBe(new Date(NOW.getTime() + 365 * DAY).toISOString());
   });
 
   it("honors COBRAIN_CALENDAR_FORWARD_DAYS (e.g. 14) for the forward default", () => {
@@ -53,13 +54,13 @@ describe("effectiveCalendarTimeWindow", () => {
   it("omits timeMin when no explicit timeMin and no window.after (unbounded lower)", () => {
     const w = effectiveCalendarTimeWindow({}, NOW);
     expect(w.timeMin).toBeUndefined();
-    expect(w.timeMax).toBe(new Date(NOW.getTime() + 60 * DAY).toISOString());
+    expect(w.timeMax).toBe(new Date(NOW.getTime() + 365 * DAY).toISOString());
   });
 
   it("explicit timeMin with NO timeMax defaults the upper bound forward (per-bound precedence)", () => {
     const w = effectiveCalendarTimeWindow({ timeMin: "2026-01-01T00:00:00.000Z" }, NOW);
     expect(w.timeMin).toBe("2026-01-01T00:00:00.000Z");
-    expect(w.timeMax).toBe(new Date(NOW.getTime() + 60 * DAY).toISOString());
+    expect(w.timeMax).toBe(new Date(NOW.getTime() + 365 * DAY).toISOString());
   });
 
   it("window.before with no window.after sets timeMax from before and leaves timeMin unbounded (the BACKFILL shape)", () => {
@@ -69,11 +70,11 @@ describe("effectiveCalendarTimeWindow", () => {
     expect(w.timeMax).toBe(before.toISOString()); // NOT the forward default - the backward-paging phase keeps its cap
   });
 
-  it("malformed COBRAIN_CALENDAR_FORWARD_DAYS falls back to the 60-day default", () => {
+  it("malformed COBRAIN_CALENDAR_FORWARD_DAYS falls back to the 365-day default", () => {
     for (const bad of ["abc", "-5", ""]) {
       process.env["COBRAIN_CALENDAR_FORWARD_DAYS"] = bad;
       const w = effectiveCalendarTimeWindow({ window: { after: new Date("2026-05-27T00:00:00.000Z") } }, NOW);
-      expect(w.timeMax).toBe(new Date(NOW.getTime() + 60 * DAY).toISOString());
+      expect(w.timeMax).toBe(new Date(NOW.getTime() + 365 * DAY).toISOString());
     }
   });
 });
@@ -120,9 +121,12 @@ describe("CalendarConnector.read forward window (S1b integration)", () => {
 
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // The connector asked the provider for events INTO THE FUTURE (not capped at now).
+    // The connector asked the provider for events INTO THE FUTURE, ~365 days out (S1d broad-now
+    // default), not the old 60-day reach. Allow a 2-day slop for the real-clock now.
     expect(captured.timeMax).toBeDefined();
-    expect(new Date(captured.timeMax!).getTime()).toBeGreaterThan(Date.now());
+    const forwardDays = (new Date(captured.timeMax!).getTime() - Date.now()) / DAY;
+    expect(forwardDays).toBeGreaterThan(363);
+    expect(forwardDays).toBeLessThan(367);
     // The future event was ingested.
     expect(result.data.records.map((r) => r.breadcrumb.externalId)).toContain("ev-future");
   });

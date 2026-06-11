@@ -163,9 +163,10 @@ afterAll(async () => {
 describe("M3 ingestion orchestration (integration)", () => {
   it("cold-start phase 1 reads ONLY the recent window (not most-recent-N) and sets coverageWindowStart", async () => {
     const now = new Date("2026-06-02T12:00:00Z");
-    // A corpus spanning a year: one RECENT thread (inside the 14-day cold-start window) and two OLD
-    // threads (months back). A most-recent-N read of N=20 would pull ALL THREE; a windowed read pulls
-    // ONLY the recent one. This is the load-bearing no-most-recent-N proof.
+    // A corpus spanning a year: one RECENT thread (~3 days back, inside the cold-start recent window
+    // resolved from coldStartWindowDays()) and two OLD threads (months back). A most-recent-N read of
+    // N=20 would pull ALL THREE; a windowed read pulls ONLY the recent one. This is the load-bearing
+    // no-most-recent-N proof.
     const recent = fixtureRecord("t-recent", "A customer agreed to renew the annual contract.", new Date("2026-05-30T10:00:00Z"));
     const old1 = fixtureRecord("t-old-1", "An old thread about onboarding.", new Date("2026-01-15T10:00:00Z"));
     const old2 = fixtureRecord("t-old-2", "Another old thread about pricing.", new Date("2025-11-01T10:00:00Z"));
