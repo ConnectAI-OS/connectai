@@ -9,7 +9,7 @@ import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
 import type { ChatDetail, ChatSummary, QueryAnswer } from "@/services/generated/api-types";
-import { declineText, hasConnectedSources } from "@/lib/declineText";
+import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
 import {
   ACTIVE_CHAT_CHANGED_EVENT,
   clearStoredActiveChatId,
@@ -130,6 +130,7 @@ function AnswerPanel({
   onClarifyOption?: (option: ClarifyOption) => void;
 }) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
+  const declinedAction = declined ? declineAction(declined) : null;
 
   // S4: a clarify is the loop asking one bounded question. Render the question + option chips, not a
   // grounded-answer paragraph; clicking a chip resumes by submitting its label.
@@ -144,7 +145,17 @@ function AnswerPanel({
   return (
     <section className="query-answer-text" data-testid={declined ? "answer-declined" : "answer-grounded"}>
       {declined ? (
-        <p data-testid={`decline-${declined}`}>{declineText(declined, hasConnectedSources(answer))}</p>
+        <p data-testid={`decline-${declined}`}>
+          {declineText(declined, hasConnectedSources(answer))}
+          {declinedAction ? (
+            <>
+              {" "}
+              <Link to={declinedAction.to} data-testid="decline-action">
+                {declinedAction.label}
+              </Link>
+            </>
+          ) : null}
+        </p>
       ) : (
         <p>{renderAnswerText(answer.answer)}</p>
       )}

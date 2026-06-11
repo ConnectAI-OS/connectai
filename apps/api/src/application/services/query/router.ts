@@ -39,6 +39,7 @@ import {
   buildConnectionContextBlock,
   providerDisplayNamesForKind,
   humanizeOptions,
+  namedProviderGapKind,
   type ConnectionContext,
 } from "./connection-context.js";
 import { webBase } from "../../../routes/oauth/request-origin.js";
@@ -1584,6 +1585,14 @@ export async function routeAndAnswer(
         ),
       );
     }
+    // The question EXPLICITLY names a provider that no connected source produces, and nothing
+    // grounded over the connected sources: the honest answer is "X isn't connected", not a generic
+    // no-grounding. This runs AFTER execution, so it never pre-empts a search over connected data
+    // that merely mentions the brand as a topic (e.g. "the Stripe integration in our emails" on a
+    // Gmail-only workspace still searches Gmail first); it fires only when the connected sources
+    // genuinely had no answer. Deterministic, independent of classifier compliance.
+    const namedGap = namedProviderGapKind(question, connCtx);
+    if (namedGap) return ok(capabilityGapAnswer(namedGap, freshness));
     if (sawRetryFeedback) {
       // S3: a structured_query that never compiled, even after the feedback retries and the
       // semantic_search fallback. Give an HONEST, cause-aware message (it was a query-BUILDING

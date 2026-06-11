@@ -174,6 +174,26 @@ describe("S2 capability gap", () => {
     expect(result.data.reason).toBe("no-grounding");
   });
 
+  it("a connected workspace whose question NAMES an unconnected provider gaps AFTER retrieval (named-provider gap)", async () => {
+    // The complement of the test above: same Gmail-only workspace and same ungrounded
+    // semantic_search, but the question explicitly names Slack (an unconnected provider). The
+    // named-provider gap runs in the TERMINAL phase (after the search ran and grounded nothing),
+    // so it never pre-empts retrieval over connected data, yet still returns the honest
+    // capability-gap instead of the generic no-grounding decline.
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    const plan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "decisions in slack" } }] };
+    const result = await routeAndAnswer(CTX, "what recent decisions came up in Slack?", { deps: depsReturning(plan) });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("capability-gap");
+    expect(result.data.answer).toContain("/connections");
+    // It dispatched the search FIRST (did not pre-empt retrieval over the connected Gmail).
+    expect(dispatchQueryTool).toHaveBeenCalled();
+  });
+
   it("an EMPTY workspace + an ungrounded query gaps with the setup link (covers the semantic_search path)", async () => {
     // Nothing connected (conn.* reset to [] in beforeEach). A live model may route a calendar/
     // schedule question to semantic_search (no kind filter), so the up-front kind check cannot fire;
