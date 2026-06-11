@@ -22,8 +22,10 @@ export {
   resolveDeploymentMode,
   isSelfHost,
   assertSelfHostGatewayAllowed,
+  assertDeploymentInferenceCoherent,
   SelfHostGatewayForbiddenError,
   COBRAIN_DEPLOYMENT_MODE_ENV,
+  COBRAIN_INFERENCE_PROVIDER_ENV,
   type DeploymentMode,
 } from "./deployment.js";
 
@@ -49,6 +51,7 @@ export {
   ERROR_LLM_PROVIDER_OVERLOAD,
   ERROR_LLM_PROVIDER_UNREACHABLE,
   ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
+  ERROR_BYO_MISCONFIGURED,
   OLLAMA_BASE_URL_DEFAULT,
   COBRAIN_LLM_MOCK_SEED_INVALID_FIXTURE,
   type LLMMessage,

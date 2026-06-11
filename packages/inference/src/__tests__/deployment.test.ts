@@ -5,14 +5,19 @@
 // a typo must never silently default to cloud and re-open the billed gateway).
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveDeploymentMode } from "../deployment.js";
+import {
+  resolveDeploymentMode,
+  assertDeploymentInferenceCoherent,
+} from "../deployment.js";
 
 beforeEach(() => {
   delete process.env["COBRAIN_DEPLOYMENT_MODE"];
+  delete process.env["COBRAIN_INFERENCE_PROVIDER"];
 });
 
 afterEach(() => {
   delete process.env["COBRAIN_DEPLOYMENT_MODE"];
+  delete process.env["COBRAIN_INFERENCE_PROVIDER"];
 });
 
 describe("resolveDeploymentMode", () => {
@@ -43,5 +48,49 @@ describe("resolveDeploymentMode", () => {
   it("throws on an unknown value (fail-closed config error, never silent cloud)", () => {
     process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhosted-typo";
     expect(() => resolveDeploymentMode()).toThrow(/COBRAIN_DEPLOYMENT_MODE/);
+  });
+});
+
+describe("assertDeploymentInferenceCoherent (S3 / sec-1 boot guard)", () => {
+  it("ollama + selfhost: OK (armed, intended)", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhost";
+    expect(() => assertDeploymentInferenceCoherent()).not.toThrow();
+  });
+
+  it("byo + selfhost: OK (armed, intended)", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhost";
+    expect(() => assertDeploymentInferenceCoherent()).not.toThrow();
+  });
+
+  it("ollama + deployment-mode UNSET: THROWS (self-host signal, guard not armed)", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+    // COBRAIN_DEPLOYMENT_MODE unset -> resolves cloud -> guard dormant.
+    expect(() => assertDeploymentInferenceCoherent()).toThrow(/refusing to boot/i);
+    expect(() => assertDeploymentInferenceCoherent()).toThrow(
+      /COBRAIN_DEPLOYMENT_MODE=selfhost/,
+    );
+  });
+
+  it("byo + deployment-mode UNSET: THROWS (self-host signal, guard not armed)", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+    expect(() => assertDeploymentInferenceCoherent()).toThrow(/refusing to boot/i);
+  });
+
+  it("ollama + cloud (explicit): THROWS", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "cloud";
+    expect(() => assertDeploymentInferenceCoherent()).toThrow(/refusing to boot/i);
+  });
+
+  it("gateway/cloud (provider unset): OK (no self-host signal, cloud/prod path)", () => {
+    // Neither var set -> the multi-tenant SaaS default. No-op.
+    expect(() => assertDeploymentInferenceCoherent()).not.toThrow();
+  });
+
+  it("cloud + gateway (provider unset, mode=cloud): OK", () => {
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "cloud";
+    expect(() => assertDeploymentInferenceCoherent()).not.toThrow();
   });
 });

@@ -107,6 +107,12 @@ services:
       # Override the .env DATABASE_URL host with the in-network service name.
       DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
       INFISICAL_SITE_URL: http://infisical:8080
+      # ARM the fail-closed inference privacy guard. Pinned HERE (not just in the
+      # .env) because compose `environment:` OVERRIDES env_file: an operator who
+      # edits deploy/selfhost/.env cannot accidentally unset it and silently boot
+      # in cloud mode with the guard off. In self-host mode ConnectAI's billed
+      # gateway is structurally forbidden at the inference chokepoint.
+      COBRAIN_DEPLOYMENT_MODE: selfhost
     ports:
       - "4000:4000"
 
@@ -125,6 +131,11 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
       INFISICAL_SITE_URL: http://infisical:8080
+      # ARM the fail-closed inference privacy guard (see the api service above).
+      # Pinned here too because the loop-svc worker also routes inference through
+      # the chokepoint; compose `environment:` overrides the env_file so this
+      # cannot be unset by editing deploy/selfhost/.env.
+      COBRAIN_DEPLOYMENT_MODE: selfhost
     ports:
       - "4100:4100"
 
@@ -142,8 +153,11 @@ services:
     ports:
       - "5173:5173"
 
-  # Local, offline inference (text + 1024-dim embeddings). Remove this service
-  # and set AI_GATEWAY_API_KEY in the .env to use a hosted model instead.
+  # Local, offline inference (text + 1024-dim embeddings). To use a hosted model
+  # instead, remove this service and set the BYO path in deploy/selfhost/.env
+  # (COBRAIN_INFERENCE_PROVIDER=byo + BYO_INFERENCE_BASE_URL/API_KEY pointing at
+  # YOUR OWN OpenAI-compatible endpoint). ConnectAI's billed gateway is forbidden
+  # in self-host mode, so there is no ConnectAI-billed hosted option.
   ollama:
     image: ollama/ollama:latest
     restart: unless-stopped

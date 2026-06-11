@@ -22,6 +22,9 @@ export type DeploymentMode = "cloud" | "selfhost";
 /** The env var that selects the deployment mode. */
 export const COBRAIN_DEPLOYMENT_MODE_ENV = "COBRAIN_DEPLOYMENT_MODE";
 
+/** The env var that selects the inference provider (ollama / byo / unset=gateway). */
+export const COBRAIN_INFERENCE_PROVIDER_ENV = "COBRAIN_INFERENCE_PROVIDER";
+
 /**
  * Resolve the deployment mode from COBRAIN_DEPLOYMENT_MODE.
  *
@@ -77,4 +80,46 @@ export function assertSelfHostGatewayAllowed(): void {
   if (resolveDeploymentMode() === "selfhost") {
     throw new SelfHostGatewayForbiddenError();
   }
+}
+
+/**
+ * Boot-time coherence assertion (S3 / sec-1, belt-and-suspenders): refuse to
+ * boot a HALF-CONFIGURED self-host instance.
+ *
+ * The self-host inference signal is COBRAIN_INFERENCE_PROVIDER ∈ {ollama, byo}.
+ * Selecting one of those providers means the operator intends a self-host
+ * deployment, where ConnectAI's billed gateway must be structurally forbidden.
+ * If that signal is set while COBRAIN_DEPLOYMENT_MODE is NOT selfhost, the
+ * fail-closed inference guard is DORMANT (it only arms in selfhost mode), so
+ * the instance would silently run with the guard OFF. That is the exact gap a
+ * silent misconfiguration would leave open, so we make it a LOUD startup error
+ * rather than a quiet run in the wrong mode.
+ *
+ * Symmetric and minimal:
+ *   - ollama + selfhost   -> ok (armed, intended)
+ *   - byo    + selfhost   -> ok (armed, intended)
+ *   - ollama + unset/cloud -> THROW (self-host signal, guard not armed)
+ *   - byo    + unset/cloud -> THROW (self-host signal, guard not armed)
+ *   - gateway (provider unset) + anything -> ok (cloud/prod path, no signal)
+ *
+ * Cloud / prod boot is UNAFFECTED: with no self-host inference signal set there
+ * is nothing to assert, so this is a no-op on the multi-tenant SaaS.
+ *
+ * Called once from each service boot path (apps/api buildServer, apps/loop-svc
+ * main) so a misconfigured self-host fails fast on startup.
+ */
+export function assertDeploymentInferenceCoherent(): void {
+  const provider = (process.env[COBRAIN_INFERENCE_PROVIDER_ENV] ?? "")
+    .trim()
+    .toLowerCase();
+  // No self-host inference signal -> nothing to assert (cloud/prod default path).
+  if (provider !== "ollama" && provider !== "byo") return;
+  // A self-host inference provider is selected: the deployment mode MUST be
+  // selfhost, or the fail-closed inference privacy guard is not armed.
+  if (resolveDeploymentMode() === "selfhost") return;
+  throw new Error(
+    `refusing to boot: ${COBRAIN_INFERENCE_PROVIDER_ENV}=${provider} implies self-host ` +
+      `but ${COBRAIN_DEPLOYMENT_MODE_ENV} != selfhost; set ${COBRAIN_DEPLOYMENT_MODE_ENV}=selfhost ` +
+      `to arm the inference privacy guard (operator data never reaches ConnectAI inference).`,
+  );
 }

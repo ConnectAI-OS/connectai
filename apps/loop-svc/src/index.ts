@@ -12,6 +12,7 @@
 
 import { createServer, type Server } from "node:http";
 import { prisma } from "@connectai/database";
+import { assertDeploymentInferenceCoherent } from "@connectai/inference";
 import {
   createBoss,
   registerSchedules,
@@ -48,6 +49,13 @@ function startHealthServer(): Server {
 }
 
 async function main(): Promise<void> {
+  // S3 / sec-1: refuse to boot a HALF-CONFIGURED self-host worker. A self-host
+  // inference provider (COBRAIN_INFERENCE_PROVIDER=ollama|byo) set while
+  // COBRAIN_DEPLOYMENT_MODE != selfhost leaves the fail-closed inference guard
+  // DORMANT, so the worker would silently route through ConnectAI's billed
+  // gateway. Crash loudly at boot instead. Cloud/prod boot is a no-op.
+  assertDeploymentInferenceCoherent();
+
   if (!process.env["DATABASE_URL"]) {
     throw new Error("loop-svc: DATABASE_URL is required");
   }
