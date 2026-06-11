@@ -10,7 +10,10 @@
 //                     right sign-in flow.
 //   - publicBaseUrl:  PUBLIC_BASE_URL (the production-correct value) else WEB_ORIGIN (dev / fallback).
 //   - inferenceMode:  "local" when COBRAIN_INFERENCE_PROVIDER=ollama (self-host on-box inference),
-//                     else "hosted" (a managed provider). A display fact, never a provider secret.
+//                     "byo" when =byo (the operator's own OpenAI-compatible hosted endpoint,
+//                     S3/TASK-23), else "hosted" (ConnectAI's managed provider). A display fact,
+//                     never a provider secret. Backward compatible: local/hosted are unchanged,
+//                     byo is additive.
 
 import type { FastifyInstance } from "fastify";
 import { resolveAuthMode } from "../auth/auth-mode.js";
@@ -23,8 +26,13 @@ export function registerConfigRoute(app: FastifyInstance): void {
     config: { authRequired: false },
     handler: async (_request, reply) => {
       const publicBaseUrl = process.env["PUBLIC_BASE_URL"] ?? process.env["WEB_ORIGIN"] ?? "";
+      const inferenceProvider = process.env["COBRAIN_INFERENCE_PROVIDER"];
       const inferenceMode =
-        process.env["COBRAIN_INFERENCE_PROVIDER"] === "ollama" ? "local" : "hosted";
+        inferenceProvider === "ollama"
+          ? "local"
+          : inferenceProvider === "byo"
+            ? "byo"
+            : "hosted";
       return reply.code(STATUS.ok).send({
         ok: true,
         data: {
