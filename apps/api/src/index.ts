@@ -36,6 +36,7 @@ import { disconnectSourceToolBody } from "./application/services/connections/dis
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerConfigRoute } from "./routes/config.js";
+import { registerBootstrapRoutes } from "./routes/bootstrap.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
@@ -158,6 +159,11 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // inferenceMode). The SPA reads it at load so auth mode is a runtime fact, not a build-time
   // VITE_*. No secrets in the body. authRequired:false.
   registerConfigRoute(app);
+
+  // S2 self-host: the hardened first-admin bootstrap surface (POST /bootstrap/setup,
+  // GET /bootstrap/status). authRequired:false; gated on the one-time setup token + a tamper-evident
+  // "operator exists" latch (410 once configured). Returns 404 outside AUTH_MODE=local.
+  registerBootstrapRoutes(app, prisma);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);
