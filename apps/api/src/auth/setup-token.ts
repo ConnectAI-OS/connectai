@@ -7,6 +7,14 @@
 //   1. SETUP_TOKEN env override: when the operator sets SETUP_TOKEN, it is used verbatim (their own
 //      high-entropy value). It is NOT written to the vault and NOT logged (the operator already has
 //      it). This is the explicit-operator-control path.
+//
+//      SINGLE-USE (sec-2): the env-override token is single-use ONLY by virtue of the now-atomic
+//      first-operator User-row latch (sec-1: createLocalAdmin requireFirstOperator + the bootstrap
+//      handler's 410-once-an-operator-exists). The env override is never vaulted, so consumeSetupToken
+//      cannot delete it; the value stays valid in process env until the operator unsets it. Once the
+//      first operator exists the surface is permanently closed (410) regardless of the env value, so a
+//      stale SETUP_TOKEN cannot re-provision. OPERATOR GUIDANCE: unset / rotate SETUP_TOKEN after setup
+//      so the one-time secret does not linger in the environment.
 //   2. Generated default: when SETUP_TOKEN is unset, a high-entropy token (32 random bytes, base64url)
 //      is generated on first boot WHEN NONE IS STORED, persisted to the vault, and LOGGED ONCE to
 //      stdout so the operator can copy it from `docker logs`. It is never logged again, never
@@ -111,11 +119,28 @@ export async function verifySetupToken(provided: string): Promise<boolean> {
 
 /**
  * Consume the setup token after a successful bootstrap: delete it from the vault so it is single-use.
- * No-op-safe for the env-override path (nothing is stored to delete; the delete is harmless). Also
- * clears the process cache so a later getSetupToken does not serve a now-consumed value.
+ * Always clears the process cache so a later getSetupToken does not serve a now-consumed value.
+ *
+ * TOLERANT (cor-1 / cor-2 / sec-3): the vault delete is best-effort.
+ *   - env-override path: nothing was ever vaulted, so the delete is SKIPPED entirely (a real
+ *     Infisical deleteSecret on a never-written key would throw a not-found).
+ *   - generated path: a genuine not-found from deleteSecret is swallowed (it is a true no-op: the key
+ *     is already gone). Any other delete error is also swallowed here.
+ * The single-use guarantee does NOT depend on this delete succeeding: the authoritative guard is the
+ * atomic first-operator User-row latch (sec-1). This function must never throw, so a committed,
+ * successful provision is never turned into a 500 by a post-commit cleanup failure.
  */
 export async function consumeSetupToken(): Promise<void> {
-  await deleteSecret(SETUP_TOKEN_KEY);
+  // Skip the vault delete in the env-override case: the override was never written to the vault, so
+  // there is nothing to delete (and Infisical would throw a not-found on the absent key).
+  const override = process.env["SETUP_TOKEN"]?.trim();
+  if (!override) {
+    try {
+      await deleteSecret(SETUP_TOKEN_KEY);
+    } catch {
+      /* not-found / transient delete error: the latch is authoritative, so this is a safe no-op */
+    }
+  }
   cached = null;
   inFlight = null;
 }

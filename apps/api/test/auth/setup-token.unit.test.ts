@@ -111,6 +111,17 @@ describe("getSetupToken (SETUP_TOKEN env override)", () => {
     );
     expect(emissions).toHaveLength(0);
   });
+
+  it("cor-2: consumeSetupToken in the env-override case SKIPS the vault delete entirely (no Infisical not-found)", async () => {
+    // The env-override token was never vaulted, so consume must NOT call deleteSecret (a real
+    // Infisical deleteSecret on the never-written key would throw a not-found, which previously
+    // 500'd a successful setup). The cache is still cleared.
+    process.env["SETUP_TOKEN"] = "operator-provided-override-token";
+    __resetSetupTokenForTest();
+    await getSetupToken();
+    await consumeSetupToken();
+    expect(deleteSecret).not.toHaveBeenCalled();
+  });
 });
 
 describe("verifySetupToken", () => {
@@ -130,5 +141,13 @@ describe("consumeSetupToken", () => {
     await consumeSetupToken();
     expect(deleteSecret).toHaveBeenCalledWith(SETUP_TOKEN_KEY);
     expect(vaultStore.has(SETUP_TOKEN_KEY)).toBe(false);
+  });
+
+  it("cor-1/sec-3: swallows a deleteSecret failure (not-found / transient), never throwing", async () => {
+    // A real Infisical deleteSecret can throw (e.g. the key is already gone). consume must treat that
+    // as a safe no-op so a post-commit cleanup failure cannot 500 a committed, successful setup.
+    await getSetupToken();
+    deleteSecret.mockRejectedValueOnce(new Error("Secret not found: selfhost_setup_token"));
+    await expect(consumeSetupToken()).resolves.toBeUndefined();
   });
 });
