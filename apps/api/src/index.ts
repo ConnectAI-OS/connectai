@@ -40,13 +40,14 @@ import { decidePolicyToolBody } from "./application/services/policy/decide-polic
 import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerConfigRoute } from "./routes/config.js";
 import { registerBootstrapRoutes } from "./routes/bootstrap.js";
+import { registerSetupInferenceRoutes } from "./routes/setup-inference.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
 import { registerMcpRateLimit } from "./routes/mcp/rate-limit.js";
 import { registerConnectedAgentsRoutes } from "./routes/mcp/oauth/consents.js";
 import { registerAccessTokenRoutes } from "./routes/mcp/oauth/pat.js";
-import { webOrigins } from "./routes/oauth/request-origin.js";
+import { webOrigins, webOriginHasWildcard } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
 import { registerBillingWebhook } from "./routes/billing/webhook.js";
@@ -162,6 +163,24 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // post-connect redirect, so CORS and the redirect can never disagree on the SPA origin.
   // Given an array, @fastify/cors reflects whichever request Origin matches and blocks the
   // rest; a non-listed origin (e.g. a local dev SPA against the prod api) stays blocked.
+  // sec-1 (security): a literal "*" in WEB_ORIGIN is a CORS misconfiguration. webOrigins() already
+  // DROPS it from the live allowlist (so it never reaches @fastify/cors or the local-mode CSRF gate),
+  // but a silent drop hides the misconfiguration. Surface it loudly at boot: in AUTH_MODE=local a
+  // wildcard origin defeats the entire same-origin cookie posture, so it is an ERROR-level log; in
+  // other modes it is a WARNING. We do NOT refuse to boot (the wildcard is already neutralized), but
+  // the operator is told their WEB_ORIGIN is wrong.
+  if (webOriginHasWildcard()) {
+    const msg =
+      'WEB_ORIGIN contains a literal "*" wildcard origin. It has been DROPPED from the CORS / ' +
+      "same-origin allowlist (a wildcard is incompatible with credentialed requests and defeats " +
+      "the local-mode same-origin CSRF gate). Set WEB_ORIGIN to the explicit SPA origin(s).";
+    if (resolveAuthMode() === "local") {
+      app.log.error({ webOrigin: process.env["WEB_ORIGIN"] }, msg);
+    } else {
+      app.log.warn({ webOrigin: process.env["WEB_ORIGIN"] }, msg);
+    }
+  }
+
   app.register(cors, {
     origin: webOrigins(),
     credentials: true,
@@ -201,6 +220,14 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // GET /bootstrap/status). authRequired:false; gated on the one-time setup token + a tamper-evident
   // "operator exists" latch (410 once configured). Returns 404 outside AUTH_MODE=local.
   registerBootstrapRoutes(app, prisma);
+
+  // S7 self-host (TASK-20): the operator-only setup inference endpoints the first-run wizard's
+  // inference step consumes. GET /setup/inference/models reports the configured mode + required
+  // Ollama model status (present/missing/pulling); POST /setup/inference/models/pull triggers an
+  // `ollama pull` for a missing required model with in-memory progress. authRequired:true; mode is
+  // resolved via the canonical strict resolver and the hosted path never pings the ConnectAI gateway
+  // (S3 guard).
+  registerSetupInferenceRoutes(app);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);

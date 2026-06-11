@@ -33,9 +33,12 @@ function collectPaths(
 describe("console route table", () => {
   const paths = collectPaths(routes);
 
-  it("exposes the public login and the guarded operator sections", () => {
+  it("exposes the public login + setup wizard and the guarded operator sections", () => {
+    // S7: /login and /setup are PUBLIC (the first-run wizard must be reachable on an
+    // unconfigured instance with no operator); the operator sections stay guarded.
     expect(paths).toContain("/login");
-    for (const p of ["setup", "health", "connections", "ask", "settings"]) {
+    expect(paths).toContain("/setup");
+    for (const p of ["health", "connections", "ask", "settings"]) {
       expect(paths).toContain(p);
     }
     // An index route lands the authed operator.
@@ -70,7 +73,9 @@ describe("console route table", () => {
     expect(guarded).toBeDefined();
     const guardedPaths = (guarded?.children ?? []).map((c) => c.path ?? (c.index ? "(index)" : ""));
     expect(guardedPaths).toEqual(
-      expect.arrayContaining(["(index)", "setup", "health", "connections", "ask", "settings"]),
+      expect.arrayContaining(["(index)", "health", "connections", "ask", "settings"]),
     );
+    // /setup is deliberately NOT guarded (the public first-run wizard, S7).
+    expect(guardedPaths).not.toContain("setup");
   });
 });

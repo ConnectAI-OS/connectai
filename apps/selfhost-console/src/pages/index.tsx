@@ -1,26 +1,18 @@
 /**
  * The S6 placeholder operator pages. Each is a thin wrapper over PlaceholderPage
  * naming its section. Later stages replace these:
- *   - SetupPage   -> the first-run wizard (S7, TASK-8)
  *   - HealthPage  -> the component health dashboard (S8, TASK-10)
  *   - ConnectionsPage -> the connect-everything flow (S8, TASK-9)
  *   - AskPage     -> the Ask query bar on operator inference (S8, TASK-11)
  *   - SettingsPage -> day-2 config editing (TASK-21)
  *
+ * Setup is no longer a placeholder: it is the real first-run wizard
+ * (features/setup/SetupWizard, S7 / TASK-8), routed publicly in App.tsx.
+ *
  * No em dashes (CLAUDE.md).
  */
 
 import PlaceholderPage from "@/pages/PlaceholderPage";
-
-export function SetupPage() {
-  return (
-    <PlaceholderPage
-      section="Operate"
-      title="Setup"
-      description="The guided first-run wizard (auth, inference, vault, connectors, base config) lands here in a later stage."
-    />
-  );
-}
 
 export function HealthPage() {
   return (

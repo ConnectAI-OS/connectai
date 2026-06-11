@@ -17,6 +17,10 @@ export type BootstrapSetup = { "ok": true; };
 
 export type BootstrapStatus = { "configured": boolean; "authMode": "firebase" | "local" | "oidc"; };
 
+export type SetupInferenceModels = { "mode": "local" | "byo" | "hosted"; "reachable": boolean; "detail"?: string; "ready": boolean; "pullable": boolean; "models": { "name": string; "role": "chat" | "embed"; "status": "present" | "missing" | "pulling"; "progressPct"?: number; }[]; };
+
+export type SetupInferencePull = { "model": string; "status": "present" | "missing" | "pulling"; "progressPct"?: number; };
+
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 
 export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; };
