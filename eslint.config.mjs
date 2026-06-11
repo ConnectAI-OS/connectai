@@ -24,9 +24,10 @@ export default tseslint.config(
       globals: { ...globals.node },
     },
   },
-  // Browser globals scoped to the web SPA.
+  // Browser globals scoped to the web SPA and the shared UI package (both render
+  // in the browser: window.location, DOM, etc.).
   {
-    files: ['apps/web/**/*.{ts,tsx}'],
+    files: ['apps/web/**/*.{ts,tsx}', 'packages/ui/**/*.{ts,tsx}'],
     languageOptions: {
       globals: { ...globals.browser },
     },
