@@ -65,5 +65,6 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 | S6 Scaffold selfhost-console | #204 | yes (Playwright login live) | yes (2 rounds) | n/a | **MERGED** -> epic |
 | S7 Setup wizard + model-pull | #207 | yes (Playwright wizard E2E) | yes (3 rounds) | CSRF sound (0 c/h/m) | **MERGED** -> epic |
 | S8 Operator surfaces (health/connect/ask) | #209 | yes (Playwright AC-3/4/5) | yes (2 rounds) | n/a | **MERGED** -> epic |
+| S9 Day-2 config (change password) | #211 | yes (Playwright change-pw + relogin) | yes (2 rounds) | scoping sound (0 c/h) | **MERGED** -> epic |
 
 Next up: S2 (bootstrap surface + migration ownership, SEC) and the parallel-safe S3 (inference guard), S4 (health), S5 (packages/ui).
