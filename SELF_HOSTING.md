@@ -37,10 +37,15 @@ A self-host instance runs the same brain as the managed cloud, behind a dedicate
   generate secrets and provision the vault).
 - **Disk + RAM headroom.** The default profile runs Postgres, Infisical (plus its
   own Postgres + Redis), the API, the loop worker, the console, and Ollama. Budget
-  roughly 6 to 8 GB RAM for a comfortable default. Ollama models are multi-GB: a
-  small chat model plus the embedding model is several GB of disk and the first
-  pull takes minutes (see [Inference](#inference)). If you bring your own hosted
-  inference (BYO), you can drop Ollama and run much lighter.
+  roughly 6 to 8 GB RAM just to boot, and 8 GB+ free disk for the Ollama models.
+  Ollama models are multi-GB: a small chat model plus the embedding model is several
+  GB of disk and the first pull takes minutes (see [Inference](#inference)).
+- **Inference horsepower (for real agent workloads).** The bundled Ollama runs the
+  chat model on **CPU** by default, which is fine for evaluation but slow once agents
+  query the brain in earnest. For production-grade latency, either run on a host with
+  a supported **GPU** (Ollama uses it automatically when present) or, simpler, bring
+  your own hosted inference (BYO, set `COBRAIN_INFERENCE_PROVIDER=byo`) and drop
+  Ollama entirely to run much lighter.
 
 ---
 
@@ -75,6 +80,8 @@ API:      http://localhost:4000/health
 Get the one-time setup token (printed by the API at boot):
 
 ```bash
+make selfhost-token
+# or, the raw form:
 docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml \
   logs api | grep -i 'setup token'
 ```
@@ -141,8 +148,8 @@ boot fills the secrets for you; these are the values that matter:
 
 The console routes you into the wizard while the instance is unconfigured.
 
-1. **Get the setup token.** It is printed once to the API logs at boot
-   (`docker compose ... logs api | grep -i 'setup token'`). It is never exposed
+1. **Get the setup token.** Run `make selfhost-token` (or
+   `docker compose ... logs api | grep -i 'setup token'`). It is never exposed
    over the network: copying it from the logs proves you control the host. No
    token, no bootstrap, even on first boot.
 2. **Welcome.** A short overview of the four steps.
