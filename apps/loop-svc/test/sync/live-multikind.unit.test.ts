@@ -220,3 +220,63 @@ describe("buildLiveSyncEffects multi-kind read", () => {
     expect(composite).toEqual({ "email.thread": "mail-3", "document": "doc-7" });
   });
 });
+
+// REGRESSION (calendar zero-episodes bug): Gmail and Google Calendar share one Google account and go
+// through the same fall-through path in buildLiveSyncEffects. That path used to ALWAYS wire
+// gmail.read(email.thread), so a `google_calendar` connection re-read Gmail (advancing to Gmail's
+// historyId) and never emitted a CALENDAR_EVENT. The connector must be chosen by the connection key.
+describe("buildLiveSyncEffects Google path dispatches on the connection key (gmail vs calendar)", () => {
+  beforeEach(() => {
+    mocks.buildServerConnectors.mockReset();
+    mocks.buildBrainSinks.mockReset().mockReturnValue({});
+    mocks.dispatchLLMCall.mockReset();
+    mocks.embed.mockReset();
+  });
+
+  function googleStubs() {
+    const gmail = stubConnector(["email.thread"], async (q) =>
+      ok({ records: [lakeRecord("gmail", q.kind, "t1")], nextCursor: "gmail-hist" }),
+    );
+    const calendar = stubConnector(["calendar.event"], async (q) =>
+      ok({ records: [lakeRecord("google-calendar", q.kind, "ev1")] }),
+    );
+    mocks.buildServerConnectors.mockResolvedValue(ok({ gmail, calendar }));
+    return { gmail, calendar };
+  }
+
+  it("a google_calendar connection reads CALENDAR events (calendar.event), NEVER Gmail threads", async () => {
+    const { gmail, calendar } = googleStubs();
+    const result = await buildLiveSyncEffects({
+      prisma: prismaWithConnectorKey("google_calendar") as never,
+      workspaceId: "ws-1",
+      connectionId: "conn-cal",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    await result.data.read({ after: new Date("2026-05-01T00:00:00.000Z") } as ReadWindow);
+
+    const calRead = calendar.read as ReturnType<typeof vi.fn>;
+    const gmailRead = gmail.read as ReturnType<typeof vi.fn>;
+    expect(calRead).toHaveBeenCalledTimes(1);
+    expect((calRead.mock.calls[0]![0] as ReadQuery).kind).toBe("calendar.event");
+    expect(gmailRead).not.toHaveBeenCalled(); // the bug: gmail.read fired for a calendar connection
+  });
+
+  it("a gmail connection still reads email threads (unchanged)", async () => {
+    const { gmail, calendar } = googleStubs();
+    const result = await buildLiveSyncEffects({
+      prisma: prismaWithConnectorKey("gmail") as never,
+      workspaceId: "ws-1",
+      connectionId: "conn-gm",
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    await result.data.read({ after: new Date("2026-05-01T00:00:00.000Z") } as ReadWindow);
+
+    const gmailRead = gmail.read as ReturnType<typeof vi.fn>;
+    const calRead = calendar.read as ReturnType<typeof vi.fn>;
+    expect(gmailRead).toHaveBeenCalledTimes(1);
+    expect((gmailRead.mock.calls[0]![0] as ReadQuery).kind).toBe("email.thread");
+    expect(calRead).not.toHaveBeenCalled();
+  });
+});
