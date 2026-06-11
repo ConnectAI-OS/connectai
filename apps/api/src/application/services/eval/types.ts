@@ -17,7 +17,12 @@ export type IntentGroup =
 
 export type Flavor = "positive" | "decline" | "cross_workspace";
 
-export type DeclineClass = "no-grounding" | "coverage-limit" | "stale";
+// The decline classes the golden set asserts via `GoldenRow.expectedDecline`. A subset of the
+// router's runtime `DECLINE_REASONS` (router.ts): only the classes a golden row pins. S1c adds
+// "capability-gap" so a row can assert the S0 named-but-unconnected-provider decline (the router
+// emits this reason; the eval vocabulary must be able to express it, else a golden row could not
+// distinguish a capability-gap from a generic no-grounding).
+export type DeclineClass = "no-grounding" | "coverage-limit" | "stale" | "capability-gap";
 
 export interface ExpectedTool {
   readonly name: string;
