@@ -6,8 +6,20 @@ const checkMode = process.argv.includes("--check");
 
 const repoRoot = resolve(new URL("..", import.meta.url).pathname, "..");
 const specPath = resolve(repoRoot, "apps/api/openapi/openapi.json");
-const typesPath = resolve(repoRoot, "apps/web/src/services/generated/api-types.ts");
-const clientPath = resolve(repoRoot, "apps/web/src/services/generated/api-client.ts");
+
+// The generator emits BYTE-IDENTICAL clients into every consuming app. Both
+// frontends use the same `@/services/api` alias and the same apiRequest wrapper
+// contract, so one output serves both. Add an app's services/generated dir here
+// to give it a generated client. apps/web is the cloud SPA; apps/selfhost-console
+// is the standalone self-host operator console (ADR-1). No em dashes (CLAUDE.md).
+const TARGET_APPS = [
+  "apps/web/src/services/generated",
+  "apps/selfhost-console/src/services/generated",
+];
+const targets = TARGET_APPS.map((dir) => ({
+  typesPath: resolve(repoRoot, dir, "api-types.ts"),
+  clientPath: resolve(repoRoot, dir, "api-client.ts"),
+}));
 
 const spec = JSON.parse(readFileSync(specPath, "utf8"));
 const schemas = spec?.components?.schemas ?? {};
@@ -311,10 +323,10 @@ function readIfExists(filePath) {
 }
 
 if (checkMode) {
-  const checks = [
+  const checks = targets.flatMap(({ typesPath, clientPath }) => [
     { label: "api-types.ts", path: typesPath, expected: typesContent },
     { label: "api-client.ts", path: clientPath, expected: clientContent }
-  ];
+  ]);
 
   let stale = false;
   for (const { label, path, expected } of checks) {
@@ -322,7 +334,7 @@ if (checkMode) {
     if (actual !== expected) {
       stale = true;
       console.error(
-        `web client is stale: ${label} (${path}) does not match the spec. Run \`npm run openapi\` and commit the result.`
+        `client is stale: ${label} (${path}) does not match the spec. Run \`npm run openapi\` and commit the result.`
       );
     }
   }
@@ -330,7 +342,7 @@ if (checkMode) {
   if (skippedOperations > 0) {
     stale = true;
     console.error(
-      `web client is stale: ${skippedOperations} operation(s) were skipped for missing operationId (see warnings above); add operationIds and run \`npm run openapi\`.`
+      `client is stale: ${skippedOperations} operation(s) were skipped for missing operationId (see warnings above); add operationIds and run \`npm run openapi\`.`
     );
   }
 
@@ -338,12 +350,14 @@ if (checkMode) {
     process.exit(1);
   }
 
-  console.log("OK: web client is in sync with the spec.");
+  console.log("OK: generated clients are in sync with the spec.");
 } else {
-  mkdirSync(dirname(typesPath), { recursive: true });
-  writeFileSync(typesPath, typesContent, "utf8");
-  writeFileSync(clientPath, clientContent, "utf8");
+  for (const { typesPath, clientPath } of targets) {
+    mkdirSync(dirname(typesPath), { recursive: true });
+    writeFileSync(typesPath, typesContent, "utf8");
+    writeFileSync(clientPath, clientContent, "utf8");
 
-  console.log(`Generated ${typesPath}`);
-  console.log(`Generated ${clientPath}`);
+    console.log(`Generated ${typesPath}`);
+    console.log(`Generated ${clientPath}`);
+  }
 }
