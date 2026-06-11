@@ -1715,3 +1715,11 @@ function dedupeCitations(citations: readonly ToolCitation[]): ToolCitation[] {
   }
   return out;
 }
+
+// S2: test-only exports for the evidence-set / citation-allow-set invariant test (the compose path
+// builds `evidence` from per-step formatEvidenceBlock and the faithfulness allow-set from
+// dedupeCitations; the invariant is that every id the compose model SEES is in the gate's allow-set,
+// so a real-but-unlisted id can never trigger a FALSE decline, and a fabricated id is still rejected).
+export const __formatEvidenceBlock_FOR_TESTS = formatEvidenceBlock;
+export const __faithfulnessOk_FOR_TESTS = faithfulnessOk;
+export const __dedupeCitations_FOR_TESTS = dedupeCitations;
