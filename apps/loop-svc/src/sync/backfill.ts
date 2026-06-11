@@ -118,6 +118,7 @@ export async function runBackfillPage(args: {
   const episodesWritten = result.data.ingest.episodesWritten;
   const threadsRead = result.data.ingest.threadsRead;
   const recordsSkipped = result.data.ingest.recordsSkipped;
+  const embedFailures = result.data.ingest.embedFailures;
 
   // 3 + 4. COMPLETION keys on threadsRead, NOT episodesWritten (FIX-2 data-integrity). A page where
   //         no older threads remain (threadsRead === 0) is the genuine end of accessible history:
@@ -161,15 +162,18 @@ export async function runBackfillPage(args: {
     return { ok: true, data: { status: "COMPLETE", episodesWritten: 0, backfillCursor: null } };
   }
 
-  if (episodesWritten === 0 || recordsSkipped > 0) {
+  if (episodesWritten === 0 || recordsSkipped > 0 || embedFailures > 0) {
     // Threads remained but the page made no durable forward progress (all records failed/were
-    // skipped). Do NOT complete and do NOT touch backfillCursor or coverage: re-enqueue with a delay
-    // (DEFERRED) so the next attempt re-reads the SAME page and the idempotent upsert re-attempts the
-    // skipped records. Read back the current resumable watermark for the caller.
+    // skipped), OR episodes wrote but their embeds FAILED (FIX-9 self-healing: the chunks are missing,
+    // so advancing coverage past these chunkless episodes would permanently truncate the retrievable
+    // backfill at the failed page). Do NOT complete and do NOT touch backfillCursor or coverage:
+    // re-enqueue with a delay (DEFERRED) so the next attempt re-reads the SAME page and the idempotent
+    // upsert re-attempts the records (and re-embeds them once the gateway recovers). Read back the
+    // current resumable watermark for the caller.
     onWarn(
       `backfill page deferred for connection ${args.connectionId}: ` +
         `threadsRead=${threadsRead} episodesWritten=${episodesWritten} recordsSkipped=${recordsSkipped} ` +
-        `(no forward progress; holding watermark + coverage for retry)`,
+        `embedFailures=${embedFailures} (no durable forward progress; holding watermark + coverage for retry)`,
     );
     const cursor = await loadBackfillCursor({
       prisma: args.prisma,
