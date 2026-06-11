@@ -21,6 +21,7 @@ import {
   hybridSearch,
   defaultQueryEmbedder,
   getRetrievalConfig,
+  enforceEvidenceByteBudget,
   type HybridSearchArgs,
   type QueryEmbedder,
   type RetrievedPassage,
@@ -216,5 +217,11 @@ export async function recall(
   // one answer-bearing block (it grounds correctly once they are dropped). Capping to topK keeps
   // spreading activation useful when direct recall is THIN (few direct hits leave slots to fill)
   // without letting it drown a full direct set.
-  return [...direct, ...supplements].slice(0, topK);
+  // S2 POST-EXPAND EVIDENCE-BYTE BUDGET: cap the total UTF-8 bytes of passage text handed to compose so
+  // the wider candidate set (rescueTopK/topK) cannot blow up compose input. Applied AFTER parent-expand
+  // + the topK cap, on the structured passages (per-passage citation mapping preserved), dropping the
+  // lowest-ranked whole passages that do not fit (a single oversized leading passage is truncated, never
+  // to zero). Per-recall / per-hop; the loop's MAX_STEPS cap bounds the accumulated total.
+  const capped = [...direct, ...supplements].slice(0, topK);
+  return enforceEvidenceByteBudget(capped, getRetrievalConfig(workspaceId).evidenceByteBudget);
 }

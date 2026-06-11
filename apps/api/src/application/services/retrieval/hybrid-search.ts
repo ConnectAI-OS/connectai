@@ -169,8 +169,19 @@ const PER_LEG_CANDIDATES = 50;
 // the runtime config falls back to.
 export const DENSE_DISTANCE_CEILING = 0.5;
 export const DENSE_RESCUE_DISTANCE = 0.75;
-export const DENSE_RESCUE_TOPK = 4;
-export const DEFAULT_TOPK = 8;
+// S2 (D2 broad-first): raised 4 -> 8 so MORE borderline (CEILING..RESCUE_DISTANCE band) candidates
+// survive the floor and compete for the top-topK slots. RESCUE_DISTANCE is unchanged, so a fully
+// off-topic (orthogonal) query still yields an EMPTY dense leg (ground-or-decline holds); the wider
+// rescue only admits more NEAR candidates, whose relevance is arbitrated by the compose model's
+// "answer ONLY from evidence -> INSUFFICIENT_EVIDENCE" discipline, bounded by the evidence-byte budget.
+export const DENSE_RESCUE_TOPK = 8;
+// S2 (D2 broad-first): raised 8 -> 12 so more passages reach compose. Bounded downstream by the
+// post-expand evidenceByteBudget (recall), so a wider topK cannot blow up compose input. Env-tunable.
+export const DEFAULT_TOPK = 12;
+// The default post-expand evidence-byte budget (S2): the maximum total UTF-8 bytes of passage text
+// recall hands downstream to compose, per recall (per hop). Bounds the cost of the wider candidate
+// set; the loop's MAX_STEPS cap bounds the accumulated total across hops. Env COBRAIN_EVIDENCE_BYTE_BUDGET.
+export const DEFAULT_EVIDENCE_BYTE_BUDGET = 16000;
 
 /**
  * The tunable retrieval knobs (S0.5). Lifted out of bare module constants so the recall floor and
@@ -184,6 +195,13 @@ export interface RetrievalConfig {
   readonly denseRescueDistance: number;
   readonly denseRescueTopK: number;
   readonly topK: number;
+  /**
+   * S2: the maximum total UTF-8 bytes of passage TEXT recall hands downstream to compose (per recall /
+   * per hop). Bounds the cost of the wider candidate set (rescueTopK/topK). A non-positive value
+   * disables the budget. The loop's MAX_STEPS cap bounds the accumulated total across hops; a single
+   * global accumulated budget is a documented follow-on.
+   */
+  readonly evidenceByteBudget: number;
 }
 
 let _retrievalConfigOverride: Partial<RetrievalConfig> | null = null;
@@ -209,7 +227,58 @@ export function getRetrievalConfig(_workspaceId?: string): RetrievalConfig {
       o.denseRescueDistance ?? envNum("COBRAIN_DENSE_RESCUE_DISTANCE") ?? DENSE_RESCUE_DISTANCE,
     denseRescueTopK: o.denseRescueTopK ?? envNum("COBRAIN_DENSE_RESCUE_TOPK") ?? DENSE_RESCUE_TOPK,
     topK: o.topK ?? envNum("COBRAIN_RETRIEVAL_TOPK") ?? DEFAULT_TOPK,
+    evidenceByteBudget:
+      o.evidenceByteBudget ?? envNum("COBRAIN_EVIDENCE_BYTE_BUDGET") ?? DEFAULT_EVIDENCE_BYTE_BUDGET,
   };
+}
+
+/**
+ * S2 post-expand evidence-byte budget (PURE). Bounds the total UTF-8 bytes of passage `.text` handed
+ * to compose: keeps passages in rank order, accumulating byte length, until the budget is reached;
+ * drops the lowest-ranked WHOLE passages that do not fit. A single LEADING passage whose text alone
+ * exceeds the budget is truncated byte-safely (so a non-empty input never yields zero passages). A
+ * non-positive budget disables the cap (returns the input unchanged). Order and every kept passage's
+ * non-text fields are preserved.
+ */
+export function enforceEvidenceByteBudget<T extends { text: string }>(
+  rows: readonly T[],
+  budgetBytes: number,
+): T[] {
+  if (budgetBytes <= 0) return [...rows];
+  const kept: T[] = [];
+  let used = 0;
+  for (const r of rows) {
+    const size = Buffer.byteLength(r.text, "utf8");
+    if (used + size <= budgetBytes) {
+      kept.push(r);
+      used += size;
+      continue;
+    }
+    // This row does not fit. If nothing has been kept yet, keep it TRUNCATED so a non-empty input never
+    // yields zero passages; otherwise stop (drop it and every lower-ranked row after it).
+    if (kept.length === 0) {
+      kept.push({ ...r, text: truncateToBytes(r.text, budgetBytes) });
+    }
+    break;
+  }
+  return kept;
+}
+
+/** Truncate a string so its UTF-8 byte length is <= maxBytes, never splitting a codepoint. */
+function truncateToBytes(s: string, maxBytes: number): string {
+  if (Buffer.byteLength(s, "utf8") <= maxBytes) return s;
+  // Array spread iterates by codepoint, so a prefix slice never splits a multi-byte char. Binary-search
+  // the largest codepoint-prefix whose UTF-8 byte length still fits (each codepoint is >= 1 byte, so at
+  // most maxBytes codepoints can fit).
+  const cps = [...s];
+  let lo = 0;
+  let hi = Math.min(cps.length, maxBytes);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (Buffer.byteLength(cps.slice(0, mid).join(""), "utf8") <= maxBytes) lo = mid;
+    else hi = mid - 1;
+  }
+  return cps.slice(0, lo).join("");
 }
 
 /** Test-only: pin retrieval knobs for a deterministic calibration test. Pass null to restore. */
@@ -470,7 +539,9 @@ export async function lexicalOnlySearch(
   args: HybridSearchArgs,
   client: PrismaClient = prisma,
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  // Track the config default (S2 raised it to DEFAULT_TOPK), not a hardcoded literal, so this
+  // proof-only helper stays consistent with the live topK.
+  const topK = args.topK ?? getRetrievalConfig(workspaceId).topK;
   const shared = sharedPredicates(workspaceId, args);
   const whereShared = Prisma.join(shared, ' AND ');
   const rows = await client.$queryRaw<LegRow[]>(Prisma.sql`
