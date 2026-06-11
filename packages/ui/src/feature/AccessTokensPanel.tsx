@@ -182,9 +182,10 @@ export default function AccessTokensPanel({ client: explicit, description }: Acc
           No agent tokens yet.
         </Typography>
       ) : (
-        <Stack spacing={0} data-testid="access-tokens-list">
+        <Stack component="ul" spacing={0} data-testid="access-tokens-list" sx={{ listStyle: 'none', p: 0, m: 0 }}>
           {tokens.map((t) => (
             <Box
+              component="li"
               key={t.id}
               sx={{
                 display: 'flex',
