@@ -409,6 +409,75 @@ registry.registerPath({
   },
 });
 
+// S9 self-host (TASK-21): POST /auth/local/password is the AUTH_MODE=local admin PASSWORD CHANGE,
+// the day-2 "config is not write-once" runtime proof. An authenticated operator supplies the current
+// password + a new password; on success the LocalCredential hash is rewritten so the next login uses
+// the new password with no rebuild. It is always mounted but returns 404 outside local mode. The
+// operator must be logged in (the handler resolves the session itself via the same cookie-only CSRF
+// gate). Two DISTINCT failure shapes (S9 review): a generic 401 ONLY for an unauthenticated request,
+// and a 403 current_password_incorrect for an AUTHENTICATED caller whose current password is wrong
+// (so the console does NOT treat it as a session failure / redirect / retry). A 429 is the per-user
+// current-password throttle. currentPassword max 1024 (argon2 DoS bound); newPassword min 8 (mirrors
+// the bootstrap floor), max 1024. security: bearer (the generated client emits authRequired:true so
+// it attaches the session credential).
+export const LocalPasswordBodySchema = z.object({
+  currentPassword: z.string().min(1).max(1024),
+  newPassword: z.string().min(8).max(1024),
+});
+
+export const PostLocalPasswordSchema = {
+  body: LocalPasswordBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostLocalPasswordSchema = typeof PostLocalPasswordSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/auth/local/password',
+  operationId: 'changeLocalPassword',
+  tags: ['auth'],
+  summary: 'Self-host admin password change: verify the current password, set a new one (AUTH_MODE=local)',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: LocalPasswordBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The password was changed (the new password is in effect immediately)',
+      content: {
+        'application/json': {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    400: {
+      description: 'Missing or invalid currentPassword/newPassword (e.g. the new password is too short)',
+      ...apiError,
+    },
+    401: {
+      description: 'Not authenticated (no valid session); the only 401 this route emits',
+      ...apiError,
+    },
+    403: {
+      description:
+        'Authenticated, but the current password is incorrect (code current_password_incorrect; distinct from 401 so the client does not redirect to login)',
+      ...apiError,
+    },
+    404: {
+      description: 'Password change is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+    429: {
+      description: 'Too many failed current-password attempts for this operator (throttled)',
+      ...apiError,
+    },
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Config (S1 self-host): GET /config is the unauthenticated runtime-config endpoint the SPA reads
 // at load so the auth mode (and inference mode) are RUNTIME facts, not build-time VITE_*. The body
