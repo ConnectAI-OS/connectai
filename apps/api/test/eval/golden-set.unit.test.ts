@@ -95,4 +95,23 @@ describe('golden set shape (frozen corpus)', () => {
       }
     }
   });
+
+  it("includes capability-gap rows for named-but-unconnected providers (Slack, Notion)", () => {
+    // S1c: the prod-screenshot Slack/Notion questions, as named-but-unconnected-provider gaps.
+    const caps = rows.filter((r) => r.expectedDecline === "capability-gap");
+    expect(caps.length).toBeGreaterThanOrEqual(4);
+    for (const r of caps) {
+      expect(r.flavor).toBe("decline");
+      expect(r.expectedMembership).toBe("DECLINE");
+      // ws-acme has connections but neither Slack nor Notion, so connected.length > 0 and the
+      // named provider genuinely gaps.
+      expect(r.workspace).toBe("ws-acme");
+      expect(r.expectedTools[0]?.name).toBe("semantic_search");
+      // The seeded query arg names the provider so the FTS plainto_tsquery AND fails (slack/notion
+      // are absent from fixture rawText) and the dense leg maps to the unused `unrelated` theme.
+      expect(String(r.expectedTools[0]?.args["query"]).toLowerCase()).toMatch(/slack|notion/);
+    }
+    expect(caps.some((r) => /slack/i.test(r.phrasing))).toBe(true);
+    expect(caps.some((r) => /notion/i.test(r.phrasing))).toBe(true);
+  });
 });

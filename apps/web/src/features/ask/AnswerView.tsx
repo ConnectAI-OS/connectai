@@ -27,6 +27,7 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useId } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
@@ -38,9 +39,11 @@ import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 
 import ViewSourceLink from "@/components/ViewSourceLink";
+import AnswerCaveat from "@/components/AnswerCaveat";
+import DrillDownChips from "@/components/DrillDownChips";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { providerLabel } from "@/hooks/useFreshness";
-import { declineText, hasConnectedSources } from "@/lib/declineText";
+import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
 import type { QueryAnswer } from "@/services/generated/api-types";
 import { palette } from "@/theme";
 
@@ -93,10 +96,15 @@ function FreshnessStamp({ answer }: { answer: QueryAnswer }) {
 export default function AnswerView({
   answer,
   onClarifyOption,
+  onDeepen,
 }: {
   answer: QueryAnswer;
   onClarifyOption?: (option: ClarifyOption) => void;
+  // S4: re-query scoped to a provider ("search deeper in X"). Only the last turn wires it.
+  onDeepen?: (provider: string) => void;
 }) {
+  // S3b: a stable id so a best-effort answer's text references the caveat banner via aria-describedby.
+  const caveatId = useId();
   // S4: a clarify is NOT a grounded answer (declined:false but clarifying:true). Render the question +
   // option chips, never the freshness/citation chrome of a grounded answer.
   if (!answer.declined && answer.clarifying) {
@@ -109,6 +117,7 @@ export default function AnswerView({
 
   if (answer.declined) {
     const reason = answer.reason ?? "no-grounding";
+    const action = declineAction(reason);
     return (
       <Paper sx={{ p: 3 }} data-testid="answer-declined">
         <Alert
@@ -116,9 +125,15 @@ export default function AnswerView({
           icon={false}
           data-testid={`decline-${reason}`}
           action={
-            reason === "stale" ? (
-              <Button color="inherit" size="small" component={RouterLink} to="/connections">
-                Reconnect
+            action ? (
+              <Button
+                color="inherit"
+                size="small"
+                component={RouterLink}
+                to={action.to}
+                data-testid="decline-action"
+              >
+                {action.label}
               </Button>
             ) : undefined
           }
@@ -128,13 +143,22 @@ export default function AnswerView({
         <Box sx={{ mt: 2 }}>
           <FreshnessStamp answer={answer} />
         </Box>
+        {/* S4: a no-grounding decline with connected sources offers per-provider drill-down. */}
+        {onDeepen && answer.drillDown ? <DrillDownChips drillDown={answer.drillDown} onDeepen={onDeepen} /> : null}
       </Paper>
     );
   }
 
   return (
     <Paper sx={{ p: 3 }} data-testid="answer-grounded">
-      <Typography variant="body1" sx={{ color: palette.text.primary, whiteSpace: "pre-wrap", mb: 2 }}>
+      {/* S3b (D1): a best-effort-with-caveat answer shows the caveat banner BEFORE the answer text (so a
+          screen reader announces it first), and the answer references it via aria-describedby. */}
+      {answer.caveat ? <AnswerCaveat caveat={answer.caveat} id={caveatId} /> : null}
+      <Typography
+        variant="body1"
+        sx={{ color: palette.text.primary, whiteSpace: "pre-wrap", mb: 2 }}
+        {...(answer.caveat ? { "aria-describedby": caveatId } : {})}
+      >
         {answer.answer}
       </Typography>
 
@@ -161,6 +185,9 @@ export default function AnswerView({
           </Stack>
         </>
       ) : null}
+
+      {/* S4: a best-effort (caveated) answer offers per-provider drill-down. */}
+      {onDeepen && answer.drillDown ? <DrillDownChips drillDown={answer.drillDown} onDeepen={onDeepen} /> : null}
     </Paper>
   );
 }

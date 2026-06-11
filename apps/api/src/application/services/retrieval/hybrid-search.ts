@@ -45,6 +45,7 @@
 
 import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from '@connectai/database';
 import { embed } from '@connectai/inference';
+import { isNonProdEnv } from '../../../lib/env-mode.js';
 import { reciprocalRankFusion } from './rrf.js';
 
 /**
@@ -164,9 +165,129 @@ const PER_LEG_CANDIDATES = 50;
 //     ("answer ONLY from the evidence"), which is probabilistic, not the gate. That is an accepted
 //     precision/recall trade for model-agnostic recall (founder-approved: lower the ceiling, add a top-K
 //     rescue); a learned rerank that scores relevance is the deferred follow-on that closes the gap.
+// The retrieval-floor DEFAULTS. Kept as named exports for back-compat, and used as the defaults
+// the runtime config falls back to.
 export const DENSE_DISTANCE_CEILING = 0.5;
 export const DENSE_RESCUE_DISTANCE = 0.75;
-export const DENSE_RESCUE_TOPK = 4;
+// S2 (D2 broad-first): raised 4 -> 8 so MORE borderline (CEILING..RESCUE_DISTANCE band) candidates
+// survive the floor and compete for the top-topK slots. RESCUE_DISTANCE is unchanged, so a fully
+// off-topic (orthogonal) query still yields an EMPTY dense leg (ground-or-decline holds); the wider
+// rescue only admits more NEAR candidates, whose relevance is arbitrated by the compose model's
+// "answer ONLY from evidence -> INSUFFICIENT_EVIDENCE" discipline, bounded by the evidence-byte budget.
+export const DENSE_RESCUE_TOPK = 8;
+// S2 (D2 broad-first): raised 8 -> 12 so more passages reach compose. Bounded downstream by the
+// post-expand evidenceByteBudget (recall), so a wider topK cannot blow up compose input. Env-tunable.
+export const DEFAULT_TOPK = 12;
+// The default post-expand evidence-byte budget (S2): the maximum total UTF-8 bytes of passage text
+// recall hands downstream to compose, per recall (per hop). Bounds the cost of the wider candidate
+// set; the loop's MAX_STEPS cap bounds the accumulated total across hops. Env COBRAIN_EVIDENCE_BYTE_BUDGET.
+export const DEFAULT_EVIDENCE_BYTE_BUDGET = 16000;
+
+/**
+ * The tunable retrieval knobs (S0.5). Lifted out of bare module constants so the recall floor and
+ * fan-out can be calibrated WITHOUT a code edit + redeploy: read at call time from env, with a
+ * test-only override seam (mirrors runtime-deps' __set*ForTests). The per-workspace override is a
+ * documented follow-on (the signature already accepts a workspaceId so callers do not change when it
+ * lands); for now every workspace reads the same env/default config.
+ */
+export interface RetrievalConfig {
+  readonly denseCeiling: number;
+  readonly denseRescueDistance: number;
+  readonly denseRescueTopK: number;
+  readonly topK: number;
+  /**
+   * S2: the maximum total UTF-8 bytes of passage TEXT recall hands downstream to compose (per recall /
+   * per hop). Bounds the cost of the wider candidate set (rescueTopK/topK). A non-positive value
+   * disables the budget. The loop's MAX_STEPS cap bounds the accumulated total across hops; a single
+   * global accumulated budget is a documented follow-on.
+   */
+  readonly evidenceByteBudget: number;
+}
+
+let _retrievalConfigOverride: Partial<RetrievalConfig> | null = null;
+
+function envNum(key: string): number | undefined {
+  const raw = process.env[key];
+  if (raw === undefined || raw === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+/**
+ * The live retrieval config. Precedence per knob: test override, else env (read at CALL time), else
+ * default. `??` (not `||`) so a legitimate 0 from env/override is honored. The `_workspaceId` is
+ * accepted now so the per-workspace override follow-on does not change any caller; today it is
+ * provider-uniform (every workspace reads the same env/default config).
+ */
+export function getRetrievalConfig(_workspaceId?: string): RetrievalConfig {
+  const o = _retrievalConfigOverride ?? {};
+  return {
+    denseCeiling: o.denseCeiling ?? envNum("COBRAIN_DENSE_CEILING") ?? DENSE_DISTANCE_CEILING,
+    denseRescueDistance:
+      o.denseRescueDistance ?? envNum("COBRAIN_DENSE_RESCUE_DISTANCE") ?? DENSE_RESCUE_DISTANCE,
+    denseRescueTopK: o.denseRescueTopK ?? envNum("COBRAIN_DENSE_RESCUE_TOPK") ?? DENSE_RESCUE_TOPK,
+    topK: o.topK ?? envNum("COBRAIN_RETRIEVAL_TOPK") ?? DEFAULT_TOPK,
+    evidenceByteBudget:
+      o.evidenceByteBudget ?? envNum("COBRAIN_EVIDENCE_BYTE_BUDGET") ?? DEFAULT_EVIDENCE_BYTE_BUDGET,
+  };
+}
+
+/**
+ * S2 post-expand evidence-byte budget (PURE). Bounds the total UTF-8 bytes of passage `.text` handed
+ * to compose: keeps passages in rank order, accumulating byte length, until the budget is reached;
+ * drops the lowest-ranked WHOLE passages that do not fit. A single LEADING passage whose text alone
+ * exceeds the budget is truncated byte-safely (so a non-empty input never yields zero passages). A
+ * non-positive budget disables the cap (returns the input unchanged). Order and every kept passage's
+ * non-text fields are preserved.
+ */
+export function enforceEvidenceByteBudget<T extends { text: string }>(
+  rows: readonly T[],
+  budgetBytes: number,
+): T[] {
+  if (budgetBytes <= 0) return [...rows];
+  const kept: T[] = [];
+  let used = 0;
+  for (const r of rows) {
+    const size = Buffer.byteLength(r.text, "utf8");
+    if (used + size <= budgetBytes) {
+      kept.push(r);
+      used += size;
+      continue;
+    }
+    // This row does not fit. If nothing has been kept yet, keep it TRUNCATED so a non-empty input never
+    // yields zero passages; otherwise stop (drop it and every lower-ranked row after it).
+    if (kept.length === 0) {
+      kept.push({ ...r, text: truncateToBytes(r.text, budgetBytes) });
+    }
+    break;
+  }
+  return kept;
+}
+
+/** Truncate a string so its UTF-8 byte length is <= maxBytes, never splitting a codepoint. */
+function truncateToBytes(s: string, maxBytes: number): string {
+  if (Buffer.byteLength(s, "utf8") <= maxBytes) return s;
+  // Array spread iterates by codepoint, so a prefix slice never splits a multi-byte char. Binary-search
+  // the largest codepoint-prefix whose UTF-8 byte length still fits (each codepoint is >= 1 byte, so at
+  // most maxBytes codepoints can fit).
+  const cps = [...s];
+  let lo = 0;
+  let hi = Math.min(cps.length, maxBytes);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (Buffer.byteLength(cps.slice(0, mid).join(""), "utf8") <= maxBytes) lo = mid;
+    else hi = mid - 1;
+  }
+  return cps.slice(0, lo).join("");
+}
+
+/** Test-only: pin retrieval knobs for a deterministic calibration test. Pass null to restore. */
+export function __setRetrievalConfigForTests(cfg: Partial<RetrievalConfig> | null): void {
+  if (!isNonProdEnv()) {
+    throw new Error("__setRetrievalConfigForTests must not be called in production");
+  }
+  _retrievalConfigOverride = cfg;
+}
 
 /**
  * The two-tier dense relevance floor, extracted as a PURE function so its precision/recall boundary is
@@ -181,10 +302,13 @@ export const DENSE_RESCUE_TOPK = 4;
  * fully off-topic query (all distances > RESCUE_DISTANCE) yields an EMPTY result and the dense leg grounds
  * nothing (ground-or-decline).
  */
-export function applyDenseRelevanceFloor<T extends { distance: number }>(rowsByDistanceAsc: readonly T[]): T[] {
-  const withinRescue = rowsByDistanceAsc.filter((r) => Number(r.distance) <= DENSE_RESCUE_DISTANCE);
+export function applyDenseRelevanceFloor<T extends { distance: number }>(
+  rowsByDistanceAsc: readonly T[],
+  cfg: RetrievalConfig = getRetrievalConfig(),
+): T[] {
+  const withinRescue = rowsByDistanceAsc.filter((r) => Number(r.distance) <= cfg.denseRescueDistance);
   return withinRescue.filter(
-    (r, i) => Number(r.distance) <= DENSE_DISTANCE_CEILING || i < DENSE_RESCUE_TOPK,
+    (r, i) => Number(r.distance) <= cfg.denseCeiling || i < cfg.denseRescueTopK,
   );
 }
 
@@ -198,7 +322,9 @@ function normalizeSourceType(sourceType: RetrievalSourceType): string {
  * filters. Returns an array of `Prisma.Sql` fragments AND'd into each leg's
  * WHERE clause. Every value is a bound parameter (no string concatenation).
  */
-function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.Sql[] {
+// Exported only for source-filter-predicate.unit.test.ts (a DB-free pin on the source-type filter);
+// not a public API. The end-to-end behavior is also covered live by scripts/dev/prove-qur-s0.ts.
+export function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.Sql[] {
   const preds: Prisma.Sql[] = [
     // LOAD-BEARING tenancy line: the raw query is NOT covered by the $extends
     // backstop, so the workspace scope is enforced here, bound as a parameter.
@@ -206,11 +332,14 @@ function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.S
   ];
 
   if (args.sourceTypes && args.sourceTypes.length > 0) {
+    // Normalize provider aliases (e.g. CALENDAR -> GOOGLE_CALENDAR) and filter on the
+    // canonical set ONLY. A prior second predicate over the raw, un-normalized aliases
+    // AND'd with this one to the empty set whenever normalization changed a value, which
+    // deterministically zeroed out every source-scoped query (e.g. calendar "meetings").
     const sourceTypes = [...new Set(args.sourceTypes.map(normalizeSourceType))];
     preds.push(
       Prisma.sql`"Episode"."provider" IN (${Prisma.join(sourceTypes)})`,
     );
-    preds.push(Prisma.sql`"Episode"."provider" IN (${Prisma.join(args.sourceTypes)})`);
   }
   if (args.dateFrom) {
     preds.push(Prisma.sql`"Episode"."occurredAt" >= ${new Date(args.dateFrom)}`);
@@ -241,14 +370,44 @@ function toVectorLiteral(vector: readonly number[]): string {
  * The `client` arg lets integration tests pass a throwaway-bound PrismaClient;
  * it defaults to the process-wide scoped singleton.
  */
+/**
+ * Per-stage candidate counts for hybridSearch (S0.5 observability). Lets a caller distinguish "no
+ * data matched the predicates" (denseCandidates === 0 && lexicalCandidates === 0) from "data existed
+ * but a narrowing stage cut it" (e.g. denseCandidates > 0 but denseAfterFloor === 0 = the dense floor
+ * was too tight; or zero candidates WITH hadSourceOrDateFilter = the provider/date filter, not absence
+ * of data). Today the router collapses every silent-narrowing cause into one decline; this is the
+ * instrument that tells them apart.
+ *
+ * NOTE on `passages`: this is the count hybridSearch RETURNS (post-fuse, post-per-episode-dedupe,
+ * capped at the topK passed in). It is NOT the caller's final answer count: recall over-fetches
+ * (topK*3) then ACT-R-slices + parent-expands + spreading-supplements, so recall returns fewer.
+ *
+ * The counts cannot, by themselves, separate a CORRECT decline from a wrong one: the dense ANN always
+ * returns its k nearest neighbors, so denseCandidates > 0 with passages === 0 is the NORMAL off-topic
+ * decline (the floor correctly cut far neighbors), not necessarily a wrongly-filtered relevant result.
+ * The trace is therefore an on-demand INSPECTION instrument (a caller/operator reads a specific query's
+ * funnel to see WHERE it narrowed), not an automatic alarm. Supply onTrace to capture it; set
+ * COBRAIN_TRACE_RETRIEVAL to firehose every recall trace at debug for floor calibration.
+ */
+export interface NarrowingTrace {
+  readonly denseCandidates: number;
+  readonly denseAfterFloor: number;
+  readonly lexicalCandidates: number;
+  readonly fused: number;
+  readonly passages: number;
+  readonly hadSourceOrDateFilter: boolean;
+}
+
 export async function hybridSearch(
   workspaceId: string,
   args: HybridSearchArgs,
   client: PrismaClient = prisma,
   embedder: QueryEmbedder = defaultQueryEmbedder,
   precomputedQueryVector?: readonly number[],
+  onTrace?: (trace: NarrowingTrace) => void,
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  const cfg = getRetrievalConfig(workspaceId);
+  const topK = args.topK ?? cfg.topK;
   const shared = sharedPredicates(workspaceId, args);
   const whereShared = Prisma.join(shared, ' AND ');
 
@@ -313,7 +472,7 @@ export async function hybridSearch(
   // applyDenseRelevanceFloor: keep every candidate within the tight CEILING, PLUS the nearest
   // DENSE_RESCUE_TOPK within the looser RESCUE_DISTANCE; beyond RESCUE_DISTANCE everything is dropped so an
   // off-topic query still yields an empty dense leg. Robust across embedding models without per-model tuning.
-  const denseRows: LegRow[] = applyDenseRelevanceFloor(denseRowsRaw);
+  const denseRows: LegRow[] = applyDenseRelevanceFloor(denseRowsRaw, cfg);
 
   // ---- FUSE with RRF (rank-based; no score normalization across the legs).
   const denseRanked = denseRows.map((r) => r.chunkId);
@@ -353,6 +512,19 @@ export async function hybridSearch(
     });
     if (passages.length >= topK) break;
   }
+
+  if (onTrace) {
+    onTrace({
+      denseCandidates: denseRowsRaw.length,
+      denseAfterFloor: denseRows.length,
+      lexicalCandidates: lexicalRows.length,
+      fused: fused.length,
+      passages: passages.length,
+      hadSourceOrDateFilter: Boolean(
+        (args.sourceTypes && args.sourceTypes.length > 0) || args.dateFrom || args.dateTo,
+      ),
+    });
+  }
   return passages;
 }
 
@@ -367,7 +539,9 @@ export async function lexicalOnlySearch(
   args: HybridSearchArgs,
   client: PrismaClient = prisma,
 ): Promise<RetrievedPassage[]> {
-  const topK = args.topK ?? 8;
+  // Track the config default (S2 raised it to DEFAULT_TOPK), not a hardcoded literal, so this
+  // proof-only helper stays consistent with the live topK.
+  const topK = args.topK ?? getRetrievalConfig(workspaceId).topK;
   const shared = sharedPredicates(workspaceId, args);
   const whereShared = Prisma.join(shared, ' AND ');
   const rows = await client.$queryRaw<LegRow[]>(Prisma.sql`

@@ -130,6 +130,22 @@ describe("AnswerView", () => {
     expect(screen.getByTestId("decline-no-grounding")).toHaveTextContent(/connect a source/i);
   });
 
+  it("capability-gap renders a clickable Connect action to /connections (not dead text)", () => {
+    const answer: QueryAnswer = {
+      answer: "",
+      citations: [],
+      freshness: freshness(),
+      coverage,
+      declined: true,
+      reason: "capability-gap",
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.getByTestId("decline-capability-gap")).toBeInTheDocument();
+    const action = screen.getByTestId("decline-action");
+    expect(action).toHaveTextContent(/connect a source/i);
+    expect(action.closest("a")).toHaveAttribute("href", "/connections");
+  });
+
   it("flags a contributing stale source inline (REQ-S2: never present stale as current)", () => {
     const answer: QueryAnswer = {
       answer: "An answer that draws on a stale source. [fct_1]",
@@ -252,5 +268,71 @@ describe("AnswerView", () => {
       names: ["Jane Doe"],
       addresses: ["jane@acme.com"],
     });
+  });
+
+  it("S3b: a best-effort answer renders the caveat banner, associated with the answer via aria-describedby", () => {
+    const answer: QueryAnswer = {
+      answer: "Best-effort: there was a database outage. [fct_1]",
+      caveat: "Heads up: this is a best-effort answer from limited information.",
+      citations: [{ statement: "outage report", breadcrumb: { permalink: "https://m/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    const note = screen.getByRole("note", { name: "Answer caveat" });
+    expect(note).toHaveTextContent(/best-effort answer/i);
+    expect(note).toHaveTextContent(/limited information/);
+    // The answer text references the caveat as its description (announced together by a screen reader).
+    const body = screen.getByText(/there was a database outage/);
+    expect(body).toHaveAttribute("aria-describedby", note.getAttribute("id"));
+    // DOM ORDER: the caveat must precede the answer body (announced FIRST), the load-bearing a11y property.
+    expect(note.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("S4: a thin answer with drillDown renders per-provider chips that call onDeepen on click", async () => {
+    const answer: QueryAnswer = {
+      answer: "Best-effort: there was a database outage. [fct_1]",
+      caveat: "best-effort answer",
+      drillDown: [{ provider: "GMAIL", displayName: "Gmail" }, { provider: "SLACK", displayName: "Slack" }],
+      citations: [{ statement: "outage", breadcrumb: { permalink: "https://m/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    const onDeepen = vi.fn();
+    renderWithProviders(<AnswerView answer={answer} onDeepen={onDeepen} />);
+    expect(screen.getByTestId("drilldown-chips")).toBeInTheDocument();
+    await act(async () => {
+      await userEvent.click(screen.getByTestId("drilldown-SLACK"));
+    });
+    expect(onDeepen).toHaveBeenCalledWith("SLACK");
+  });
+
+  it("S4: drillDown chips are NOT shown without onDeepen (a past turn in scrollback)", () => {
+    const answer: QueryAnswer = {
+      answer: "Best-effort answer [fct_1]",
+      caveat: "best-effort answer",
+      drillDown: [{ provider: "GMAIL", displayName: "Gmail" }],
+      citations: [{ statement: "x", breadcrumb: { permalink: "https://m/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.queryByTestId("drilldown-chips")).toBeNull();
+  });
+
+  it("S3b: a CONFIDENT answer (no caveat) renders NO caveat banner and no aria-describedby", () => {
+    const answer: QueryAnswer = {
+      answer: "The board meeting is on the 15th. [fct_1]",
+      citations: [{ statement: "board meeting", breadcrumb: { permalink: "https://m/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.queryByTestId("answer-caveat")).toBeNull();
+    expect(screen.getByText(/board meeting is on the 15th/)).not.toHaveAttribute("aria-describedby");
   });
 });

@@ -11,7 +11,7 @@ export type AuthOk = { "ok": true; };
 
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 
-export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; };
+export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; "caveat"?: string; "drillDown"?: { "provider": string; "displayName": string; }[]; };
 
 export type ChatMessage = { "id": string; "turnId": string | null; "turnOrdinal": number | null; "role": "USER" | "ASSISTANT"; "content": string; "answerSnapshot": QueryAnswer & { } | null; "createdAt": string; };
 

@@ -266,6 +266,27 @@
                 "ref"
               ]
             }
+          },
+          "caveat": {
+            "type": "string"
+          },
+          "drillDown": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "provider": {
+                  "type": "string"
+                },
+                "displayName": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "provider",
+                "displayName"
+              ]
+            }
           }
         },
         "required": [
@@ -1525,6 +1546,12 @@
                   "question": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "sourceTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -1653,6 +1680,12 @@
                   "question": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "sourceTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [
@@ -1878,6 +1911,12 @@
                   "question": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "sourceTypes": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
                   }
                 },
                 "required": [

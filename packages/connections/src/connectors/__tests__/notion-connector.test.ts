@@ -80,6 +80,7 @@ runConnectorContractTests({
             permalink: `https://www.notion.so/${PAGE_ID.replace(/-/g, "")}`,
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",

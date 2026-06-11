@@ -3,7 +3,7 @@
 // knownForbiddenStrings, so the harness proves none of them leak into any NON-rawChunks field of the
 // returned LakeRecords. A separate governed-raw block proves the human-readable raw (title +
 // description + comment bodies) IS carried durably, but ONLY on rawChunks (database rules section 2),
-// asserts the rawChunks key is OMITTED for an empty issue, and a final block drives the connector over
+// asserts rawChunks is an empty array for an empty issue, and a final block drives the connector over
 // the REAL GraphQL transport (createLinearTransport over a fixture fetcher) to prove the transport
 // raw-assembler, not an injected rawText, populates the recoverable rawChunks.
 
@@ -103,6 +103,7 @@ runConnectorContractTests({
             permalink: "https://linear.app/acme/issue/ENG-742/secret-launch-blocker",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -158,8 +159,8 @@ describe("LinearConnector.read (governed raw)", () => {
     expect(violations.some((v) => v.field === "derived")).toBe(true);
   });
 
-  it("omits the rawChunks key entirely for an issue with no title/description/comment body", async () => {
-    // An empty issue (no human-readable raw) must NOT carry an empty rawChunks array; the key is absent.
+  it("emits an empty rawChunks array for an issue with no title/description/comment body", async () => {
+    // An empty issue (no human-readable raw) now carries an empty rawChunks array; the key is always present.
     const emptyClient: LinearClient = {
       async listIssues() {
         return ok({
@@ -192,7 +193,7 @@ describe("LinearConnector.read (governed raw)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const record = result.data.records[0]!;
-    expect("rawChunks" in record).toBe(false);
+    expect(record.rawChunks).toEqual([]);
     // The opaque participant digest still survives; no raw is fabricated.
     expect(record.participantsHash).toBeDefined();
   });

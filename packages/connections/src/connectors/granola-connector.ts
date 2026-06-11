@@ -114,7 +114,7 @@ export class GranolaConnector implements Connector {
       // substrate below. It stays out of every NON-rawChunks field; the derived line is synthesized.
       const derived = await synthesize({ text: note.rawText });
       // The note rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
-      // chunked raw provider content) via the shared windowRawText. Omitted when the note is empty.
+      // chunked raw provider content) via the shared windowRawText. An empty array when the note is empty.
       const rawChunks = windowRawText(note.rawText);
       // The speaker handles feed the one-way hash here, then are dropped. Granola's own diarization is
       // consumed, never re-derived (engineering ED-4).
@@ -131,7 +131,7 @@ export class GranolaConnector implements Connector {
         },
         occurredAt: note.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

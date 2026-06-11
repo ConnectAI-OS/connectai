@@ -165,7 +165,7 @@ export class LinearConnector implements Connector {
       });
       // Assemble the human-readable raw body the connector already holds for this issue. windowRawText
       // cleans + token-windows it (database rules section 2, allowed durable: chunked raw provider
-      // content). Do NOT pre-clean; pass the assembled raw straight in. Omitted when the issue has no
+      // content). Do NOT pre-clean; pass the assembled raw straight in. An empty array when the issue has no
       // body text.
       const rawText = [issue.rawTitle, issue.rawDescription ?? "", ...issue.rawComments]
         .filter((part) => part.length > 0)
@@ -188,7 +188,7 @@ export class LinearConnector implements Connector {
         },
         occurredAt: issue.updatedAt ?? issue.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

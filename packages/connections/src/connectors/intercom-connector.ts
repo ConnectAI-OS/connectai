@@ -140,7 +140,7 @@ export class IntercomConnector implements Connector {
       const participantsHash = hashParticipants(handles);
 
       // The conversation rawText is token-windowed onto rawChunks (database rules section 2, allowed
-      // durable: chunked raw provider content) via the shared windowRawText. Omitted when empty.
+      // durable: chunked raw provider content) via the shared windowRawText. An empty array when empty.
       const rawChunks = windowRawText(conversation.rawText);
 
       records.push({
@@ -153,7 +153,7 @@ export class IntercomConnector implements Connector {
         },
         occurredAt: conversation.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

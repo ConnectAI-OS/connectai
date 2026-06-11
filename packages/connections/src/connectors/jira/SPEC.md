@@ -71,8 +71,8 @@ nowhere else. It returns a `ReadResult` carrying `LakeRecord[]`, honors `query.w
 - derived text: bounded work-item facts: status category, priority band, blocker signal, issue type,
   sprint state, epic external id, comment count, and synthesized decision facts.
 - rawChunks (GOVERNED-RAW): token-windowed issue summary + description (ADF flattened to text) +
-  comment bodies, the durable retrieval substrate (database rules section 2). Omitted when the issue
-  carries no body text. Carries the raw text and nothing else; account ids, status codes, and pure
+  comment bodies, the durable retrieval substrate (database rules section 2). An empty array when the
+  issue carries no body text. Carries the raw text and nothing else; account ids, status codes, and pure
   ids stay off it.
 
 ## 6. Privacy mapping (governed-raw vs derived) -- BINDING

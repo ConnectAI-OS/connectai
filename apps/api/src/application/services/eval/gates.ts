@@ -1,6 +1,6 @@
-// The eval GATES (M6, TASK-11). Four deterministic gate functions over the
-// EvalReport. Three are HARD BLOCKERS (fail the build); the RAGAS report is TRACKED
-// (a miss warns, does not block at MVP-0).
+// The eval GATES (M6, TASK-11; declineClassGate added S1c). Five deterministic gate functions over
+// the EvalReport. Four are HARD BLOCKERS (fail the build); the RAGAS report is TRACKED (a miss
+// warns, does not block at MVP-0).
 //
 //   1. intentRoutingGate   (BLOCKER): every row's routed tool + bound args match the
 //                                      golden expectation. ABSOLUTE zero-misroute (a
@@ -18,7 +18,11 @@
 //                                      at least one cited id that maps to a returned
 //                                      citation. Distinct from the RAGAS faithfulness
 //                                      metric (which uses the pinned judge, TRACKED).
-//   4. ragasReport         (TRACKED): faithfulness + context-recall (ragas.ts), not gating.
+//   4. declineClassGate    (BLOCKER, S1c): every declined decline-flavor row with an
+//                                      `expectedDecline` declines for the RIGHT class (e.g.
+//                                      capability-gap, not a generic no-grounding). Gives
+//                                      `expectedDecline` teeth; complements faithfulnessGate.
+//   5. ragasReport         (TRACKED): faithfulness + context-recall (ragas.ts), not gating.
 //
 // No em dashes (CLAUDE.md).
 
@@ -153,9 +157,36 @@ export function faithfulnessGate(report: EvalReport): GateResult {
   return { name: "faithfulnessGate", passed: failures.length === 0, failures };
 }
 
+/**
+ * declineClassGate (BLOCKER, S1c): for every decline-flavor row that DECLINED and carries an
+ * `expectedDecline` class, the router's ACTUAL decline reason must equal that class. This gives
+ * the authored `expectedDecline` real teeth (before S1c it was asserted nowhere): a row that
+ * expects a `capability-gap` decline (a named-but-unconnected provider, the S0 fix) must not
+ * silently regress to a generic `no-grounding`. Complementary to faithfulnessGate, which owns "a
+ * decline row must decline + an answer must cite": this gate owns "the decline is the RIGHT class".
+ * Scoped to rows that DID decline, so a decline row that wrongly grounded is left to
+ * faithfulnessGate (no double-jeopardy) and a quarantined non-declining row is not re-flagged here.
+ */
+export function declineClassGate(report: EvalReport): GateResult {
+  const failures: GateFailure[] = [];
+  for (const r of report.rows) {
+    if (r.row.flavor !== "decline") continue;
+    if (!r.declined) continue; // faithfulnessGate owns "a decline-flavor row must decline".
+    const expected = r.row.expectedDecline;
+    if (!expected) continue; // nothing authored to assert against.
+    if (r.declineReason !== expected) {
+      failures.push({
+        rowId: r.row.id,
+        detail: `declined with reason ${JSON.stringify(r.declineReason)} but expected class ${JSON.stringify(expected)}`,
+      });
+    }
+  }
+  return { name: "declineClassGate", passed: failures.length === 0, failures };
+}
+
 // ---------------------------------------------------------------------------
 // Positive-membership cross-check (a strengthening helper the harness asserts in
-// addition to the three gates: a positive row's answer must be a tenant-correct,
+// addition to the four named gates: a positive row's answer must be a tenant-correct,
 // non-declined result OR a tenant-correct NOT_FOUND). This is not one of the four
 // named gates but keeps the positive rows honest (they really ground).
 // ---------------------------------------------------------------------------

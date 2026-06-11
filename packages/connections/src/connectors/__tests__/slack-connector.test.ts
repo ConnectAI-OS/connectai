@@ -66,6 +66,7 @@ runConnectorContractTests({
             permalink: `https://acme.slack.com/archives/${CHANNEL_ID}/p1717290000000100`,
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",

@@ -79,7 +79,12 @@ export function toAskResult(result: AppResult<unknown>, rawEgress = true): CallT
     r["clarifying"] === true
       ? options.map((o) => (o as { label?: unknown } | null)?.["label"]).filter((l): l is string => typeof l === "string")
       : [];
-  const text = optionLabels.length > 0 ? `${answer}\nOptions: ${optionLabels.join(", ")}` : answer;
+  const baseText = optionLabels.length > 0 ? `${answer}\nOptions: ${optionLabels.join(", ")}` : answer;
+  // S3 (D1): a best-effort-with-caveat answer carries the caveat in structuredContent (spread below) AND
+  // PREFIXED onto the human-readable text, so a text-only MCP agent (the common chat path) never loses
+  // the load-bearing caveat. The "Best-effort answer" label is the non-color trust signal (design spec).
+  const caveat = typeof r["caveat"] === "string" ? (r["caveat"] as string) : null;
+  const text = caveat ? `Best-effort answer (caveat): ${caveat}\n\n${baseText}` : baseText;
 
   if (rawEgress) {
     return {

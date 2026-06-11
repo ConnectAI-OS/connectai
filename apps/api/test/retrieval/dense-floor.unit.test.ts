@@ -36,22 +36,28 @@ describe("two-tier dense relevance floor", () => {
 
   it("ceiling rows OCCUPY the nearest-rank rescue slots (kept = nearest DENSE_RESCUE_TOPK, ceiling-first)", () => {
     // The invariant is "within ceiling, OR among the nearest DENSE_RESCUE_TOPK within rescue distance".
-    // Ceiling rows are nearest, so they consume the leading ranks: with 2 ceiling rows and TOPK=4, only the
-    // next (TOPK - 2) pure-rescue rows survive on the rank test. This pins that the rescue cap counts
-    // ceiling rows (a future refactor to "ceiling PLUS a full TOPK rescue" would change this count).
+    // Ceiling rows are nearest, so they consume the leading ranks: with 2 ceiling rows, only the next
+    // (DENSE_RESCUE_TOPK - 2) pure-rescue rows survive on the rank test. This pins that the rescue cap
+    // counts ceiling rows. Parametric in DENSE_RESCUE_TOPK so it holds across config changes: 2 ceiling
+    // rows + DENSE_RESCUE_TOPK rescue rows (all within rescue distance), so the i<TOPK rank cut bites the
+    // tail rescue rows.
     const ceil = DENSE_DISTANCE_CEILING - 0.1;
     const band = (DENSE_DISTANCE_CEILING + DENSE_RESCUE_DISTANCE) / 2;
+    const rescueCount = DENSE_RESCUE_TOPK; // strictly more than (TOPK - 2) so the rank cut drops the tail
     const rows = [
       row("ceil0", ceil),
       row("ceil1", ceil + 0.01),
-      row("resc0", band),
-      row("resc1", band + 0.001),
-      row("resc2", band + 0.002), // rank 4: NOT < TOPK(4), dropped
-      row("resc3", band + 0.003),
+      ...Array.from({ length: rescueCount }, (_, i) => row(`resc${i}`, band + i * 0.001)),
     ];
     const kept = applyDenseRelevanceFloor(rows).map((r) => r.id);
-    // Both ceiling rows kept unconditionally; ranks 0-3 (ceil0, ceil1, resc0, resc1) survive the i<TOPK cut.
-    expect(kept).toEqual(["ceil0", "ceil1", "resc0", "resc1"]);
+    // Both ceiling rows kept unconditionally; they occupy ranks 0-1, so only the first (TOPK - 2)
+    // pure-rescue rows survive the i < TOPK cut.
+    const expected = [
+      "ceil0",
+      "ceil1",
+      ...Array.from({ length: DENSE_RESCUE_TOPK - 2 }, (_, i) => `resc${i}`),
+    ];
+    expect(kept).toEqual(expected);
     expect(kept).toHaveLength(DENSE_RESCUE_TOPK);
   });
 
