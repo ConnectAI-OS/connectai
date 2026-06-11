@@ -373,7 +373,11 @@ export async function buildLiveSyncEffects(args: {
     return ok({ read, sinks });
   }
 
-  // Gmail (the existing Google path): UNCHANGED.
+  // Gmail / Google Calendar (the shared Google path). Both connections authenticate against the
+  // workspace's READY Google account (one OAuth grants both gmail + calendar scopes), but they read
+  // DIFFERENT surfaces. The connector is chosen by the connection's key below. BUGFIX: this path
+  // previously ALWAYS wired gmail.read(email.thread), so a `google_calendar` connection re-read Gmail,
+  // advanced to Gmail's historyId, and never emitted a CALENDAR_EVENT (calendars ingested 0 events).
   const account = await resolveGmailProviderAccount(prisma, workspaceId);
   if (!account.ok) return account;
 
@@ -397,12 +401,19 @@ export async function buildLiveSyncEffects(args: {
   if (!built.ok) return built;
 
   const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
-    built.data.gmail.read({
-      kind: 'email.thread',
-      workspaceId,
-      providerAccountId: account.data.id,
-      window,
-    });
+    connectorKey === 'google_calendar'
+      ? built.data.calendar.read({
+          kind: 'calendar.event',
+          workspaceId,
+          providerAccountId: account.data.id,
+          window,
+        } as ReadQuery)
+      : built.data.gmail.read({
+          kind: 'email.thread',
+          workspaceId,
+          providerAccountId: account.data.id,
+          window,
+        } as ReadQuery);
 
   return ok({ read, sinks });
 }
