@@ -63,5 +63,6 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 | S4 Component health aggregator | #202 | yes (live dep-kill -> named cause) | yes (2 rounds) | n/a (not SEC) | **MERGED** -> epic |
 | S5 Extract packages/ui | #203 | yes (apps/web 119/119 = baseline) | yes (2 rounds) | n/a | **MERGED** -> epic |
 | S6 Scaffold selfhost-console | #204 | yes (Playwright login live) | yes (2 rounds) | n/a | **MERGED** -> epic |
+| S7 Setup wizard + model-pull | #207 | yes (Playwright wizard E2E) | yes (3 rounds) | CSRF sound (0 c/h/m) | **MERGED** -> epic |
 
 Next up: S2 (bootstrap surface + migration ownership, SEC) and the parallel-safe S3 (inference guard), S4 (health), S5 (packages/ui).
