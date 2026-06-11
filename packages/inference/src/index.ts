@@ -21,12 +21,14 @@ export * from "./models.js";
 export {
   resolveDeploymentMode,
   isSelfHost,
+  resolveInferenceMode,
   assertSelfHostGatewayAllowed,
   assertDeploymentInferenceCoherent,
   SelfHostGatewayForbiddenError,
   COBRAIN_DEPLOYMENT_MODE_ENV,
   COBRAIN_INFERENCE_PROVIDER_ENV,
   type DeploymentMode,
+  type InferenceMode,
 } from "./deployment.js";
 
 // BYO provider config surface (S3 / TASK-23): the env-var names + the
