@@ -16,6 +16,7 @@
   },
   "dependencies": {
     "@ai-sdk/gateway": "^3.0.104",
+    "@ai-sdk/openai-compatible": "^2.0.48",
     "ai": "^6.0.141",
     "@connectai/database": "*",
     "@connectai/result": "*",
