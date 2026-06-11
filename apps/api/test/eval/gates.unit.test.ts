@@ -212,4 +212,52 @@ describe("declineClassGate (S1c: the decline is the RIGHT class)", () => {
     };
     expect(declineClassGate(report).passed).toBe(true);
   });
+
+  it("is class-agnostic: a coverage-limit row declining as stale FAILS while a correct row PASSES", () => {
+    // The gate is plain reason equality, not capability-gap-specific. A mixed report must collect a
+    // failure ONLY for the mismatched row and leave the correctly-classed row untouched.
+    const report: EvalReport = {
+      rows: [
+        {
+          row: { ...baseRow, id: "cov-ok", expectedDecline: "coverage-limit" },
+          declined: true,
+          declineReason: "coverage-limit",
+          ...baseResult,
+        },
+        {
+          row: { ...baseRow, id: "cov-bad", expectedDecline: "coverage-limit" },
+          declined: true,
+          declineReason: "stale",
+          ...baseResult,
+        },
+      ],
+    };
+    const res = declineClassGate(report);
+    expect(res.passed).toBe(false);
+    expect(res.failures).toHaveLength(1);
+    expect(res.failures[0]?.rowId).toBe("cov-bad");
+    expect(res.failures[0]?.detail).toContain("coverage-limit");
+  });
+
+  it("accumulates one failure per mismatched row (no early return)", () => {
+    const report: EvalReport = {
+      rows: [
+        {
+          row: { ...baseRow, id: "bad-0", expectedDecline: "capability-gap" },
+          declined: true,
+          declineReason: "no-grounding",
+          ...baseResult,
+        },
+        {
+          row: { ...baseRow, id: "bad-1", expectedDecline: "coverage-limit" },
+          declined: true,
+          declineReason: "no-grounding",
+          ...baseResult,
+        },
+      ],
+    };
+    const res = declineClassGate(report);
+    expect(res.passed).toBe(false);
+    expect(res.failures.map((f) => f.rowId).sort()).toEqual(["bad-0", "bad-1"]);
+  });
 });

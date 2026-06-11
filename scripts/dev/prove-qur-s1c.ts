@@ -21,8 +21,7 @@ import { embed } from "@connectai/inference";
 import { registerQueryToolBodies } from "../../apps/api/src/application/services/query/tools/index.js";
 import { routeAndAnswer } from "../../apps/api/src/application/services/query/router.js";
 import type { AppContext } from "../../apps/api/src/application/context.js";
-import { buildGoldenSet } from "../../apps/api/test/eval/golden-set.js";
-import type { FixtureBrain } from "../../apps/api/test/eval/fixture-brain.js";
+import { CAPABILITY_GAP_PHRASINGS } from "../../apps/api/test/eval/golden-set.js";
 
 const NOW = new Date();
 
@@ -34,36 +33,6 @@ function ctxFor(workspaceId: string): AppContext {
     actor: { userId: "usr_prove_s1c", workspaceId },
     now: NOW,
   } as unknown as AppContext;
-}
-
-// A minimal synthetic FixtureBrain: buildGoldenSet reads these fields to bind OTHER rows' fixture
-// ids, but the capability-gap rows we extract do NOT depend on fixture ids (expectedMembership is
-// 'DECLINE'). Mirrors test/eval/golden-set.unit.test.ts so the corpus builds without a DB seed.
-function syntheticFixture(): FixtureBrain {
-  return {
-    acme: {
-      workspaceId: "ws-acme", gmailConnectionId: "g", calendarConnectionId: "c", githubConnectionId: "h",
-      intercomConnectionId: "i", jiraConnectionId: "j", stripeConnectionId: "s", attioConnectionId: "a",
-      shippingChunkId: "ACME_SHIP", offsiteGmailChunkId: "ACME_OFF_G", offsiteCalendarChunkId: "ACME_OFF_C",
-      offsiteGitHubChunkId: "ACME_OFF_H", intercomTicketChunkId: "ACME_INTERCOM_TICKET",
-      dealEntityId: "ACME_DEAL_E", dealClosedFactId: "ACME_DEAL_CLOSED", dealOpenFactId: "ACME_DEAL_OPEN",
-      personEntityId: "ACME_PERSON", refundPolicyId: "ACME_POLICY", offsiteCalendarFactId: "ACME_OFF_FACT",
-      quickBooksConnectionId: "qbo", quickBooksInvoiceChunkId: "ACME_QBO_INVOICE",
-      quickBooksBillChunkId: "ACME_QBO_BILL", quickBooksCashFactId: "ACME_QBO_CASH_FACT",
-      jiraBlockerChunkId: "ACME_JIRA_BLOCKER", jiraSprintChunkId: "ACME_JIRA_SPRINT",
-      jiraBlockerFactId: "ACME_JIRA_BLOCKER_FACT", stripeRevenueChunkId: "ACME_STRIPE_REV",
-      attioCrmChunkId: "ACME_ATTIO_CRM",
-    },
-    globex: {
-      workspaceId: "ws-globex", gmailConnectionId: "g2", calendarConnectionId: "c2", githubConnectionId: "h2",
-      intercomConnectionId: "i2", jiraConnectionId: "j2", stripeConnectionId: "s2", attioConnectionId: "a2",
-      shippingChunkId: "GBX_SHIP", refundPolicyId: "GBX_POLICY", histEntityId: "GBX_HE",
-      histClosedFactId: "GBX_HCLOSED", histOpenFactId: "GBX_HOPEN", edgeEntityId: "GBX_EDGE",
-      edgeLinkedEntityId: "GBX_EDGE_L", staleLeadEntityId: "GBX_LEAD", staleLeadFactId: "GBX_LEAD_FACT",
-    },
-    dealTransitionAt: new Date("2026-05-01T00:00:00Z"),
-    beforeTransition: new Date("2026-04-15T00:00:00Z"),
-  } as unknown as FixtureBrain;
 }
 
 // Seed a workspace that connects Gmail (so connected.length > 0) with one OFF-TOPIC chunk, and
@@ -131,16 +100,14 @@ async function main(): Promise<void> {
   registerQueryToolBodies();
   console.log("\n==== QUR STAGE 1c LIVE PROOF (golden capability-gap rows over the real loop) ====");
 
-  // Derive the FROZEN capability-gap rows straight from the committed corpus (no drift).
-  const goldenCapRows = buildGoldenSet(syntheticFixture()).filter(
-    (r) => r.expectedDecline === "capability-gap",
-  );
+  // The FROZEN capability-gap phrasings, imported straight from the committed corpus (the SAME
+  // const buildGoldenSet turns into golden rows, so the proof cannot drift from the golden set).
   check(
-    "corpus: buildGoldenSet yields >= 4 capability-gap rows (Slack + Notion)",
-    goldenCapRows.length >= 4 &&
-      goldenCapRows.some((r) => /slack/i.test(r.phrasing)) &&
-      goldenCapRows.some((r) => /notion/i.test(r.phrasing)),
-    `count=${goldenCapRows.length} phrasings=${JSON.stringify(goldenCapRows.map((r) => r.phrasing))}`,
+    "corpus: CAPABILITY_GAP_PHRASINGS carries >= 4 rows (Slack + Notion)",
+    CAPABILITY_GAP_PHRASINGS.length >= 4 &&
+      CAPABILITY_GAP_PHRASINGS.some((p) => p.provider === "slack") &&
+      CAPABILITY_GAP_PHRASINGS.some((p) => p.provider === "notion"),
+    `count=${CAPABILITY_GAP_PHRASINGS.length} phrasings=${JSON.stringify(CAPABILITY_GAP_PHRASINGS.map((p) => p.phrasing))}`,
   );
 
   const ws = await seedGmailOnlyWorkspace();
@@ -160,18 +127,20 @@ async function main(): Promise<void> {
     );
 
     // Each frozen golden capability-gap phrasing, through the REAL default (loop) router + Ollama.
-    for (const row of goldenCapRows) {
-      const res = await routeAndAnswer(ctxFor(ws), row.phrasing, {});
-      if (!res.ok) throw new Error(`routeAndAnswer failed for ${row.id}: ${JSON.stringify(res.error)}`);
-      const reason = (res.data as { reason?: string }).reason;
-      const answer = res.data.answer;
+    for (const { provider, phrasing } of CAPABILITY_GAP_PHRASINGS) {
+      const res = await routeAndAnswer(ctxFor(ws), phrasing, {});
+      if (!res.ok) throw new Error(`routeAndAnswer failed for "${phrasing}": ${JSON.stringify(res.error)}`);
+      // Narrow on the RoutedResult discriminant: `reason` lives only on the declined member.
+      const data = res.data;
+      const reason = data.declined ? data.reason : undefined;
+      const answer = data.answer;
       check(
-        `${row.id}: "${row.phrasing}" -> capability-gap (declined + honest connect copy)`,
-        res.data.declined === true &&
+        `${provider}: "${phrasing}" -> capability-gap (declined + honest connect copy)`,
+        data.declined === true &&
           reason === "capability-gap" &&
           answer.includes("/connections") &&
           !/could not find an answer to that in your connected data/i.test(answer),
-        `declined=${res.data.declined} reason=${reason}\n  answer: ${answer}`,
+        `declined=${data.declined} reason=${reason}\n  answer: ${answer}`,
       );
     }
   } finally {

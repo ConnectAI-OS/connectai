@@ -167,6 +167,33 @@ function forbiddenForGroup(
   return positiveMembership(group, fx, other);
 }
 
+/** A frozen S1c capability-gap phrasing: a question NAMING a provider, plus the seeded
+ * semantic_search query arg that drives the empty retrieval (so the gap fires deterministically). */
+export interface CapabilityGapPhrasing {
+  readonly provider: 'slack' | 'notion';
+  readonly phrasing: string;
+  readonly query: string;
+}
+
+// ---- S1c: capability-gap phrasings. The prod screenshot's Slack and Notion questions are
+// named-but-unconnected-provider gaps in the fixture (ws-acme connects Gmail/Calendar/GitHub/
+// Intercom/Jira/Stripe/Attio/QuickBooks, NOT Slack or Notion). Each routes to semantic_search with a
+// query arg engineered to land EMPTY on BOTH retrieval legs so the terminal-phase namedProviderGapKind
+// fires (not a stray ground): the dense leg maps to the `unrelated` theme (no fixture chunk uses it, so
+// it is cut by the rescue floor) and the lexical plainto_tsquery ANDs the provider word (slack/notion,
+// 0 occurrences in fixture rawText) so the FTS leg matches nothing. With zero citations and
+// connected.length > 0, the router returns a capability-gap decline. expectedDecline 'capability-gap'
+// is asserted by declineClassGate (real teeth: a regression to a generic no-grounding fails the gate).
+// Exported so the live proof (scripts/dev/prove-qur-s1c.ts) drives the EXACT frozen rows, no drift.
+// NOTE: the prod Notion exchange was over-restriction with Notion CONNECTED (an S3 late-judgment case);
+// this fixture row faithfully represents only the named-but-UNCONNECTED Notion case.
+export const CAPABILITY_GAP_PHRASINGS: readonly CapabilityGapPhrasing[] = [
+  { provider: 'slack', phrasing: 'What recent customer or product decisions came up in Slack?', query: 'Slack channel decisions' },
+  { provider: 'slack', phrasing: 'Summarize what the team discussed in Slack this week.', query: 'Slack team discussion summary' },
+  { provider: 'notion', phrasing: 'Summarize the latest Notion notes about our strategy and operations.', query: 'Notion strategy operations notes' },
+  { provider: 'notion', phrasing: 'What is written up in Notion about our roadmap?', query: 'Notion roadmap writeup' },
+];
+
 /**
  * Build the frozen golden set bound to a seeded FixtureBrain. Deterministic: the
  * SAME fixture yields the SAME rows. >= 100 rows by construction (6 groups x >= 5
@@ -297,28 +324,10 @@ export function buildGoldenSet(fx: FixtureBrain): GoldenRow[] {
     ],
   });
 
-  // ---- S1c: capability-gap rows. The prod screenshot's Slack and Notion questions are
-  // named-but-unconnected-provider gaps in the fixture (ws-acme connects Gmail/Calendar/GitHub/
-  // Intercom/Jira/Stripe/Attio/QuickBooks, NOT Slack or Notion). Each routes to semantic_search
-  // with a query arg engineered to land EMPTY on BOTH retrieval legs so the terminal-phase
-  // namedProviderGapKind fires (not a stray ground): the dense leg maps to the `unrelated` theme
-  // (no fixture chunk uses it, so it is cut by the rescue floor) and the lexical plainto_tsquery
-  // ANDs the provider word (slack/notion, 0 occurrences in fixture rawText) so the FTS leg matches
-  // nothing. With zero citations and connected.length > 0, the router returns a capability-gap
-  // decline. expectedDecline 'capability-gap' is asserted by declineClassGate (real teeth: a
-  // regression to a generic no-grounding fails the gate). NOTE: the prod Notion exchange was
-  // over-restriction with Notion CONNECTED (an S3 late-judgment case); this fixture row faithfully
-  // represents only the named-but-UNCONNECTED Notion case.
-  const CAPABILITY_GAP_PHRASINGS: ReadonlyArray<{
-    provider: 'slack' | 'notion';
-    phrasing: string;
-    query: string;
-  }> = [
-    { provider: 'slack', phrasing: 'What recent customer or product decisions came up in Slack?', query: 'Slack channel decisions' },
-    { provider: 'slack', phrasing: 'Summarize what the team discussed in Slack this week.', query: 'Slack team discussion summary' },
-    { provider: 'notion', phrasing: 'Summarize the latest Notion notes about our strategy and operations.', query: 'Notion strategy operations notes' },
-    { provider: 'notion', phrasing: 'What is written up in Notion about our roadmap?', query: 'Notion roadmap writeup' },
-  ];
+  // ---- S1c: capability-gap rows from the exported CAPABILITY_GAP_PHRASINGS (single source of
+  // truth, so the live proof drives the EXACT frozen rows without drift). Each is a named-but-
+  // unconnected-provider gap; see the const's doc comment for why it lands empty and fires the
+  // terminal namedProviderGapKind capability-gap decline.
   CAPABILITY_GAP_PHRASINGS.forEach(({ provider, phrasing, query }, i) => {
     rows.push({
       id: `capability-gap-${provider}-${i}`,
