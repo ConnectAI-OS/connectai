@@ -88,7 +88,6 @@ const PROVIDERS: ReadonlyArray<{
 ];
 
 const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
-  "GRANOLA",
   "HUBSPOT",
   "QUICKBOOKS_ONLINE",
   "STRIPE",
@@ -206,14 +205,6 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  if (!open) {
-    return (
-      <button className="btn btn-secondary" onClick={() => setOpen(true)} type="button">
-        Connect
-      </button>
-    );
-  }
-
   const submit = async () => {
     const key = apiKey.trim();
     if (!key) {
@@ -235,35 +226,82 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   };
 
   return (
-    <div className="conn-key">
-      <input
-        type="password"
-        placeholder="grn_..."
-        value={apiKey}
-        onChange={(e) => setApiKey(e.target.value)}
-        disabled={busy}
-        data-testid="granola-key-input"
-        aria-label="Granola API key"
-        aria-invalid={Boolean(error)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") void submit();
-        }}
-        style={{
-          height: 34,
-          padding: "0 10px",
-          border: "1px solid var(--line-strong)",
-          borderRadius: "var(--radius-md)",
-          background: "var(--panel)",
-          color: "var(--fg)",
-          fontFamily: "var(--font-mono)",
-          fontSize: 12,
-        }}
-      />
-      <button className="btn btn-primary" disabled={busy} data-testid="connect-granola" onClick={() => void submit()} type="button">
-        {busy ? "..." : "Connect"}
+    <>
+      <button className="btn btn-secondary" onClick={() => setOpen(true)} type="button">
+        Connect
       </button>
-      {error ? <span style={{ color: "var(--alert)", fontSize: 11 }}>{error}</span> : null}
-    </div>
+      {open ? (
+        <div className="conn-modal-backdrop" role="presentation">
+          <form
+            aria-labelledby="granola-connect-title"
+            className="conn-modal"
+            role="dialog"
+            aria-modal="true"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <div className="conn-modal-head">
+              <div>
+                <div className="eyebrow">API key setup</div>
+                <h3 id="granola-connect-title">Connect Granola</h3>
+              </div>
+              <button
+                aria-label="Close Granola dialog"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() => setOpen(false)}
+                type="button"
+              >
+                Close
+              </button>
+            </div>
+
+            <ol className="conn-modal-steps">
+              <li>Open the Granola desktop app.</li>
+              <li>Navigate to Settings -&gt; Connectors -&gt; API keys.</li>
+              <li>Click Create new key.</li>
+              <li>Choose the note access scopes the key should include.</li>
+              <li>Click Generate API Key, then paste the grn_ key here.</li>
+            </ol>
+            <p className="conn-modal-note">
+              On Enterprise plans, an admin may need to enable API access scopes in workspace settings first.
+              Granola supports personal note access and public workspace note access.
+            </p>
+
+            <label className="conn-modal-field">
+              <span>Granola API key</span>
+              <input
+                type="password"
+                placeholder="grn_..."
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                disabled={busy}
+                data-testid="granola-key-input"
+                aria-label="Granola API key"
+                aria-invalid={Boolean(error)}
+              />
+            </label>
+
+            {error ? (
+              <div className="conn-modal-error" role="alert">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="conn-modal-actions">
+              <a href="https://docs.granola.ai/introduction" target="_blank" rel="noreferrer">
+                Granola API docs
+              </a>
+              <button className="btn btn-primary" disabled={busy} data-testid="connect-granola" type="submit">
+                {busy ? "..." : "Connect"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, waitFor } from "@testing-library/react";
+import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const listConnections = vi.fn();
 const connectGranola = vi.fn();
@@ -67,17 +67,44 @@ describe("ConnectionsPage", () => {
     expect(screen.queryByText(/Data through/)).not.toBeInTheDocument();
   });
 
-  it("does not show providers held out of the MVP", async () => {
+  it("shows Granola and keeps later providers held out of the MVP", async () => {
     renderWithProviders(<ConnectionsPage />);
 
     expect(await screen.findByText("Gmail")).toBeInTheDocument();
     expect(screen.getByText("Intercom")).toBeInTheDocument();
-    expect(screen.queryByText("Granola")).not.toBeInTheDocument();
+    expect(screen.getByText("Granola")).toBeInTheDocument();
     expect(screen.queryByText("Zoom")).not.toBeInTheDocument();
     expect(screen.queryByText("QuickBooks Online")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("connection-granola")).not.toBeInTheDocument();
+    expect(screen.getByTestId("connection-granola")).toBeInTheDocument();
     expect(screen.queryByTestId("connection-zoom")).not.toBeInTheDocument();
     expect(screen.queryByTestId("connection-quickbooks-online")).not.toBeInTheDocument();
+  });
+
+  it("opens a Granola API key modal with setup instructions and submits the pasted key", async () => {
+    connectGranola.mockResolvedValue({
+      provider: "GRANOLA",
+      status: "READY",
+      providerConnectionId: "pc-granola",
+      brainConnectionId: "brain-granola",
+    });
+    renderWithProviders(<ConnectionsPage />);
+
+    const granolaRow = await screen.findByTestId("connection-granola");
+    fireEvent.click(within(granolaRow).getByRole("button", { name: "Connect" }));
+
+    expect(screen.getByRole("dialog", { name: "Connect Granola" })).toBeInTheDocument();
+    expect(screen.getByText("Open the Granola desktop app.")).toBeInTheDocument();
+    expect(screen.getByText("Navigate to Settings -> Connectors -> API keys.")).toBeInTheDocument();
+    expect(screen.getByText("Click Create new key.")).toBeInTheDocument();
+    expect(screen.getByText("Choose the note access scopes the key should include.")).toBeInTheDocument();
+    expect(screen.getByText("Click Generate API Key, then paste the grn_ key here.")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Granola API key"), { target: { value: "  grn_test_key  " } });
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Connect Granola" })).getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => expect(connectGranola).toHaveBeenCalledWith({ apiKey: "grn_test_key" }));
+    expect(screen.queryByRole("dialog", { name: "Connect Granola" })).not.toBeInTheDocument();
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
   });
 
   it("refreshes connection health from the Sync now control", async () => {
