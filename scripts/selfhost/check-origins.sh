@@ -9,18 +9,54 @@
 #
 # Usage: PUBLIC_BASE_URL=... WEB_ORIGIN=... VITE_API_BASE_URL=... check-origins.sh
 
-PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-}"
-WEB_ORIGIN="${WEB_ORIGIN:-}"
-VITE_API_BASE_URL="${VITE_API_BASE_URL:-}"
-
-# A URL is "local" if it is empty or targets this host (localhost / loopback / .local).
-is_local() {
-  local u="$1"
-  [[ -z "$u" ]] && return 0
-  [[ "$u" == *localhost* || "$u" == *127.0.0.1* || "$u" == *0.0.0.0* || "$u" == *::1* ]]
+# Normalize a caller-supplied value: trim surrounding whitespace, then strip one
+# layer of surrounding single/double quotes (a common .env style). Done here so the
+# guard is robust no matter how up.sh (or a human) extracts the value.
+_norm() {
+  local v="$1"
+  v="${v#"${v%%[![:space:]]*}"}"   # ltrim
+  v="${v%"${v##*[![:space:]]}"}"   # rtrim
+  v="${v%\"}"; v="${v#\"}"          # strip surrounding double quotes
+  v="${v%\'}"; v="${v#\'}"          # strip surrounding single quotes
+  printf '%s' "$v"
 }
-is_https() { [[ "$1" == https://* ]]; }
-is_http() { [[ "$1" == http://* ]]; }
+
+PUBLIC_BASE_URL="$(_norm "${PUBLIC_BASE_URL:-}")"
+WEB_ORIGIN="$(_norm "${WEB_ORIGIN:-}")"
+VITE_API_BASE_URL="$(_norm "${VITE_API_BASE_URL:-}")"
+
+# Extract the authority host(s) from a possibly comma-separated origin list (scheme
+# and path/port stripped), one per line.
+_hosts_of() {
+  local s="${1//,/ }" u h
+  for u in $s; do
+    h="${u#*://}"      # strip scheme
+    h="${h%%/*}"       # strip path
+    h="${h%%:*}"       # strip :port (acceptable approximation for IPv6 advisory use)
+    printf '%s\n' "$h"
+  done
+}
+
+# Local if empty, or if ANY authority host is exactly a loopback name (not a mere
+# substring, so a real host like `localhost.example.com` is correctly remote).
+is_local() {
+  local u="$1" h
+  [[ -z "$u" ]] && return 0
+  while IFS= read -r h; do
+    case "$h" in
+      localhost | 127.0.0.1 | 0.0.0.0 | ::1 | "[::1]" | *.localhost) return 0 ;;
+    esac
+  done < <(_hosts_of "$u")
+  return 1
+}
+# Scheme predicates over a possibly comma-separated list (any entry).
+_any_scheme() {
+  local want="$1" s="${2//,/ }" u
+  for u in $s; do [[ "$u" == "${want}://"* ]] && return 0; done
+  return 1
+}
+has_https() { _any_scheme https "$1"; }
+has_http() { _any_scheme http "$1"; }
 
 printf 'Self-host origins:\n'
 printf '  PUBLIC_BASE_URL   = %s\n' "${PUBLIC_BASE_URL:-<unset>}"
@@ -44,10 +80,12 @@ else
   if is_local "$WEB_ORIGIN"; then
     warn "WEB_ORIGIN (${WEB_ORIGIN:-<unset>}) is localhost on a remote deployment. The API uses it for CORS and the post-connect redirect, so the console's requests will be rejected. Set WEB_ORIGIN to your console origin (scheme + host + port, no path)."
   fi
-  # Scheme mismatch: a Secure cookie set on an https API is not sent from an http
-  # console, and https pages cannot call an http API (mixed content).
-  if is_https "$PUBLIC_BASE_URL" && { is_http "$WEB_ORIGIN" || is_http "$VITE_API_BASE_URL"; }; then
-    warn "scheme mismatch: PUBLIC_BASE_URL is https but the console URL(s) are http. The __session cookie is marked Secure on https and will not ride an http request, and an https page cannot call an http API (mixed content). Use https for all three (terminate TLS at your proxy)."
+  # Scheme mismatch in EITHER direction: an https page cannot call an http API
+  # (mixed content), and a Secure cookie set on https is not sent over http. Any
+  # http<->https pairing across the three origins breaks one of these.
+  if has_https "${PUBLIC_BASE_URL},${WEB_ORIGIN},${VITE_API_BASE_URL}" \
+    && has_http "${PUBLIC_BASE_URL},${WEB_ORIGIN},${VITE_API_BASE_URL}"; then
+    warn "scheme mismatch: the API and console origins mix http and https. An https page cannot call an http API (mixed content), and the Secure __session cookie set on https is not sent over http. Use https for all three (terminate TLS at your proxy), or http for all three for a trusted-network deploy."
   fi
 fi
 
