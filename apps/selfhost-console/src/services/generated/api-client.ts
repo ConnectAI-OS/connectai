@@ -67,6 +67,15 @@ export async function localLogin(body: { "email": string; "password": string; },
   });
 }
 
+export async function changeLocalPassword(body: { "currentPassword": string; "newPassword": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/local/password`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function getConfig(options: ApiCallOptions = {}): Promise<ApiTypes.RuntimeConfig> {
   return apiRequest<ApiTypes.RuntimeConfig>(`/config`, {
     method: "GET",

@@ -9,6 +9,7 @@ import { registerSessionRoute } from "./session.js";
 import { registerSignoutRoute } from "./signout.js";
 import { registerSignupRoute } from "./signup.js";
 import { registerLocalLoginRoute } from "./local-login.js";
+import { registerLocalPasswordRoute } from "./local-password.js";
 
 export function registerAuthRoutes(app: FastifyInstance, prisma: PrismaClient): void {
   registerSessionRoute(app);
@@ -16,4 +17,6 @@ export function registerAuthRoutes(app: FastifyInstance, prisma: PrismaClient): 
   registerSignupRoute(app, prisma);
   // Self-host password login. Always mounted; the handler returns 404 outside AUTH_MODE=local.
   registerLocalLoginRoute(app, prisma);
+  // Self-host day-2 password change (S9 / TASK-21). Always mounted; 404 outside AUTH_MODE=local.
+  registerLocalPasswordRoute(app, prisma);
 }
