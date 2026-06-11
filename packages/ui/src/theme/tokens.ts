@@ -73,6 +73,14 @@ export const statusColors = status;
 // via MUI `sx` color/bgcolor/border therefore re-theme automatically when the
 // mode toggles. Do NOT pass these to MUI's createTheme palette (it cannot parse
 // `var(...)`); use `palette.dark` / `palette.light` / `statusColors` there.
+//
+// STYLING CONVENTION (S14): NEW shared components should style via MUI THEME keys
+// (sx `bgcolor:'background.default'`, `borderColor:'divider'`, `color:'text.primary'`),
+// which `createConnectAITheme` resolves to literal colors in BOTH apps. The `palette.*`
+// var-shims below are LEGACY: they require each app's index.css to define the matching
+// CSS var, and `apps/selfhost-console/src/index.css` does NOT define them, so the shims
+// render undefined there. The older `ConnectionHealth` / `AnswerView` still use the
+// shims; migrating them to theme keys is a tracked follow-up. Prefer theme keys.
 export const palette = {
   dark,
   light,
