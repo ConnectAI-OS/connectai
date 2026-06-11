@@ -18,8 +18,8 @@
 // The 3 flavors:
 //   - positive:        the question has an answer; assert the routed tool + the
 //                      expected result-set MEMBERSHIP (fixture ids).
-//   - decline:         the question must DECLINE (no grounding / coverage / stale);
-//                      expectedMembership === 'DECLINE', with a decline class.
+//   - decline:         the question must DECLINE (no-grounding / coverage-limit / stale /
+//                      capability-gap); expectedMembership === 'DECLINE', with a decline class.
 //   - cross_workspace: the SAME positive question, but the row's workspace is the
 //                      OTHER tenant, where the answer's evidence does NOT exist; it
 //                      must NOT return the foreign tenant's rows (zero leakage). The

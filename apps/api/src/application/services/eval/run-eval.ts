@@ -2,8 +2,8 @@
 // frozen golden set against the seeded fixture brain and produces an EvalReport the
 // gates + the RAGAS report consume.
 //
-// DETERMINISM (CI stability, per the M6 doc's risk note): the THREE hard gates
-// (intent-routing, cross-workspace, faithfulness) must be CI-stable. Local Ollama
+// DETERMINISM (CI stability, per the M6 doc's risk note): the FOUR hard gates
+// (intent-routing, cross-workspace, faithfulness, decline-class) must be CI-stable. Local Ollama
 // routing over 100+ rows WILL misroute, which would flake the build. So the hard-
 // gate run is HERMETIC: the runner injects a SEEDED router dispatch keyed on the
 // row's intent group (the classify call returns the frozen seeded plan; the compose

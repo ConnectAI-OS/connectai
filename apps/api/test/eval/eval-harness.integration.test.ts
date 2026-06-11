@@ -5,10 +5,11 @@
 //   - intentRoutingGate PASS  (absolute zero misroute, hermetic seeded routing),
 //   - crossWorkspaceGate PASS (zero cross-workspace leakage + no model-settable workspaceId),
 //   - faithfulnessGate  PASS  (every decline declines; every answer carries a cited id),
+//   - declineClassGate  PASS  (S1c: every declined row declines for the RIGHT class, incl capability-gap),
 //   - positiveGroundingCheck PASS (positive rows really ground in the expected ids),
 //   - ragasReport COMPUTED + above the TRACKED thresholds (a miss WARNS, never blocks).
 //
-// DETERMINISM: the three hard gates run HERMETICALLY (the runner seeds the router
+// DETERMINISM: the four hard gates run HERMETICALLY (the runner seeds the router
 // dispatch keyed on each row's intent group; the retrieval primitives run against
 // the real fixture brain via a deterministic theme-keyed embedder). No live Ollama
 // is required for the hard gates. The RAGAS judge is injected as a deterministic
@@ -143,7 +144,7 @@ describe("eval harness (the CI quality gate)", () => {
     expect(comp.crossSourceRows).toBeGreaterThan(0);
   });
 
-  it("runs the three hard gates GREEN and computes RAGAS", async () => {
+  it("runs the four hard gates GREEN and computes RAGAS", async () => {
     const report = await runEval({
       goldenSet,
       workspaceIdForRow: (row) => workspaceIdFor(row, fixture),
