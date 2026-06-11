@@ -27,6 +27,7 @@
  * No em dashes (CLAUDE.md).
  */
 
+import { useId } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
@@ -38,6 +39,7 @@ import Button from "@mui/material/Button";
 import Divider from "@mui/material/Divider";
 
 import ViewSourceLink from "@/components/ViewSourceLink";
+import AnswerCaveat from "@/components/AnswerCaveat";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { providerLabel } from "@/hooks/useFreshness";
 import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
@@ -97,6 +99,8 @@ export default function AnswerView({
   answer: QueryAnswer;
   onClarifyOption?: (option: ClarifyOption) => void;
 }) {
+  // S3b: a stable id so a best-effort answer's text references the caveat banner via aria-describedby.
+  const caveatId = useId();
   // S4: a clarify is NOT a grounded answer (declined:false but clarifying:true). Render the question +
   // option chips, never the freshness/citation chrome of a grounded answer.
   if (!answer.declined && answer.clarifying) {
@@ -141,7 +145,14 @@ export default function AnswerView({
 
   return (
     <Paper sx={{ p: 3 }} data-testid="answer-grounded">
-      <Typography variant="body1" sx={{ color: palette.text.primary, whiteSpace: "pre-wrap", mb: 2 }}>
+      {/* S3b (D1): a best-effort-with-caveat answer shows the caveat banner BEFORE the answer text (so a
+          screen reader announces it first), and the answer references it via aria-describedby. */}
+      {answer.caveat ? <AnswerCaveat caveat={answer.caveat} id={caveatId} /> : null}
+      <Typography
+        variant="body1"
+        sx={{ color: palette.text.primary, whiteSpace: "pre-wrap", mb: 2 }}
+        {...(answer.caveat ? { "aria-describedby": caveatId } : {})}
+      >
         {answer.answer}
       </Typography>
 

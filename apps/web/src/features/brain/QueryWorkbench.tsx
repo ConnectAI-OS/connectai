@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import gsap from "gsap";
 import { Link } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { Icon } from "@/components/icons";
+import AnswerCaveat from "@/components/AnswerCaveat";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { ApiError } from "@/services/api";
 import { createChat, createChatMessage, deleteChat, getChat, listChats } from "@/services/generated/api-client";
@@ -122,7 +123,9 @@ function stampFromDate(value: string): string {
   return date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function AnswerPanel({
+// Exported as a test seam (the /brain answer surface) so the S3b caveat wiring is covered symmetrically
+// with the /ask AnswerView, mirroring the S0 renderer convergence.
+export function AnswerPanel({
   answer,
   onClarifyOption,
 }: {
@@ -131,6 +134,8 @@ function AnswerPanel({
 }) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
   const declinedAction = declined ? declineAction(declined) : null;
+  // S3b: a stable id so a best-effort answer's paragraph references the caveat banner via aria-describedby.
+  const caveatId = useId();
 
   // S4: a clarify is the loop asking one bounded question. Render the question + option chips, not a
   // grounded-answer paragraph; clicking a chip resumes by submitting its label.
@@ -157,7 +162,12 @@ function AnswerPanel({
           ) : null}
         </p>
       ) : (
-        <p>{renderAnswerText(answer.answer)}</p>
+        <>
+          {/* S3b (D1): the caveat banner renders BEFORE the answer paragraph (announced first); the
+              paragraph references it via aria-describedby. */}
+          {answer.caveat ? <AnswerCaveat caveat={answer.caveat} id={caveatId} /> : null}
+          <p {...(answer.caveat ? { "aria-describedby": caveatId } : {})}>{renderAnswerText(answer.answer)}</p>
+        </>
       )}
     </section>
   );
