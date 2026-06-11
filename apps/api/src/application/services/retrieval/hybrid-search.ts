@@ -45,6 +45,7 @@
 
 import { prisma, Prisma, EMBEDDING_DIM, type PrismaClient } from '@connectai/database';
 import { embed } from '@connectai/inference';
+import { isNonProdEnv } from '../../../lib/env-mode.js';
 import { reciprocalRankFusion } from './rrf.js';
 
 /**
@@ -194,31 +195,21 @@ function envNum(key: string): number | undefined {
   return Number.isFinite(n) ? n : undefined;
 }
 
-/** The live retrieval config: env overrides (read at call time), then the test override, then defaults. */
+/**
+ * The live retrieval config. Precedence per knob: test override, else env (read at CALL time), else
+ * default. `??` (not `||`) so a legitimate 0 from env/override is honored. The `_workspaceId` is
+ * accepted now so the per-workspace override follow-on does not change any caller; today it is
+ * provider-uniform (every workspace reads the same env/default config).
+ */
 export function getRetrievalConfig(_workspaceId?: string): RetrievalConfig {
-  const fromEnv: Partial<RetrievalConfig> = {
-    denseCeiling: envNum("COBRAIN_DENSE_CEILING"),
-    denseRescueDistance: envNum("COBRAIN_DENSE_RESCUE_DISTANCE"),
-    denseRescueTopK: envNum("COBRAIN_DENSE_RESCUE_TOPK"),
-    topK: envNum("COBRAIN_RETRIEVAL_TOPK"),
-  };
-  // Drop undefined env entries so they do not clobber a default / test override.
-  const definedEnv = Object.fromEntries(
-    Object.entries(fromEnv).filter(([, v]) => v !== undefined),
-  ) as Partial<RetrievalConfig>;
+  const o = _retrievalConfigOverride ?? {};
   return {
-    denseCeiling: DENSE_DISTANCE_CEILING,
-    denseRescueDistance: DENSE_RESCUE_DISTANCE,
-    denseRescueTopK: DENSE_RESCUE_TOPK,
-    topK: DEFAULT_TOPK,
-    ...definedEnv,
-    ...(_retrievalConfigOverride ?? {}),
+    denseCeiling: o.denseCeiling ?? envNum("COBRAIN_DENSE_CEILING") ?? DENSE_DISTANCE_CEILING,
+    denseRescueDistance:
+      o.denseRescueDistance ?? envNum("COBRAIN_DENSE_RESCUE_DISTANCE") ?? DENSE_RESCUE_DISTANCE,
+    denseRescueTopK: o.denseRescueTopK ?? envNum("COBRAIN_DENSE_RESCUE_TOPK") ?? DENSE_RESCUE_TOPK,
+    topK: o.topK ?? envNum("COBRAIN_RETRIEVAL_TOPK") ?? DEFAULT_TOPK,
   };
-}
-
-function isNonProdEnv(): boolean {
-  const e = process.env["NODE_ENV"];
-  return e === "development" || e === "test";
 }
 
 /** Test-only: pin retrieval knobs for a deterministic calibration test. Pass null to restore. */
@@ -311,19 +302,30 @@ function toVectorLiteral(vector: readonly number[]): string {
  * it defaults to the process-wide scoped singleton.
  */
 /**
- * Per-stage candidate counts (S0.5 observability). Lets a caller distinguish "no data matched the
- * predicates" (denseCandidates === 0 && lexicalCandidates === 0) from "data existed but a narrowing
- * stage cut it" (e.g. denseCandidates > 0 but denseAfterFloor === 0 = the dense floor was too tight;
- * or zero candidates WITH hadSourceOrDateFilter = the provider/date filter, not absence of data).
- * Today the router collapses every silent-narrowing cause into one decline; this is the instrument
- * that tells them apart.
+ * Per-stage candidate counts for hybridSearch (S0.5 observability). Lets a caller distinguish "no
+ * data matched the predicates" (denseCandidates === 0 && lexicalCandidates === 0) from "data existed
+ * but a narrowing stage cut it" (e.g. denseCandidates > 0 but denseAfterFloor === 0 = the dense floor
+ * was too tight; or zero candidates WITH hadSourceOrDateFilter = the provider/date filter, not absence
+ * of data). Today the router collapses every silent-narrowing cause into one decline; this is the
+ * instrument that tells them apart.
+ *
+ * NOTE on `passages`: this is the count hybridSearch RETURNS (post-fuse, post-per-episode-dedupe,
+ * capped at the topK passed in). It is NOT the caller's final answer count: recall over-fetches
+ * (topK*3) then ACT-R-slices + parent-expands + spreading-supplements, so recall returns fewer.
+ *
+ * The counts cannot, by themselves, separate a CORRECT decline from a wrong one: the dense ANN always
+ * returns its k nearest neighbors, so denseCandidates > 0 with passages === 0 is the NORMAL off-topic
+ * decline (the floor correctly cut far neighbors), not necessarily a wrongly-filtered relevant result.
+ * The trace is therefore an on-demand INSPECTION instrument (a caller/operator reads a specific query's
+ * funnel to see WHERE it narrowed), not an automatic alarm. Supply onTrace to capture it; set
+ * COBRAIN_TRACE_RETRIEVAL to firehose every recall trace at debug for floor calibration.
  */
 export interface NarrowingTrace {
   readonly denseCandidates: number;
   readonly denseAfterFloor: number;
   readonly lexicalCandidates: number;
   readonly fused: number;
-  readonly final: number;
+  readonly passages: number;
   readonly hadSourceOrDateFilter: boolean;
 }
 
@@ -448,7 +450,7 @@ export async function hybridSearch(
       denseAfterFloor: denseRows.length,
       lexicalCandidates: lexicalRows.length,
       fused: fused.length,
-      final: passages.length,
+      passages: passages.length,
       hadSourceOrDateFilter: Boolean(
         (args.sourceTypes && args.sourceTypes.length > 0) || args.dateFrom || args.dateTo,
       ),

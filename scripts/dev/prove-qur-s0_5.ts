@@ -99,7 +99,7 @@ async function main(): Promise<void> {
     const a = await traceFor(ws, { query: "what meetings are coming up" });
     check(
       "A: matching query -> trace.denseCandidates > 0 AND final > 0 (data found, nothing wrongly cut)",
-      a.trace.denseCandidates > 0 && a.trace.final > 0,
+      a.trace.denseCandidates > 0 && a.trace.passages > 0,
       JSON.stringify(a.trace),
     );
 
@@ -110,7 +110,7 @@ async function main(): Promise<void> {
     __setRetrievalConfigForTests(null);
     check(
       "B: impossible floor (live config knob) -> denseCandidates > 0 but final === 0 (WRONGLY FILTERED, not no-data)",
-      b.trace.denseCandidates > 0 && b.trace.final === 0,
+      b.trace.denseCandidates > 0 && b.trace.passages === 0,
       JSON.stringify(b.trace),
     );
 

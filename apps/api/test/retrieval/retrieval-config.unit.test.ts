@@ -59,7 +59,37 @@ describe("getRetrievalConfig", () => {
     expect(cfg.denseCeiling).toBe(0.9);
     expect(cfg.topK).toBe(3);
   });
+
+  it("a PARTIAL override does not clear an env value on a different key", () => {
+    process.env["COBRAIN_DENSE_RESCUE_DISTANCE"] = "0.85";
+    __setRetrievalConfigForTests({ denseCeiling: 0.9 }); // override only one key
+    const cfg = getRetrievalConfig();
+    expect(cfg.denseCeiling).toBe(0.9); // from override
+    expect(cfg.denseRescueDistance).toBe(0.85); // still from env
+    expect(cfg.topK).toBe(DEFAULT_TOPK); // still default
+  });
+
+  it("honors a legitimate 0 from env (uses ?? not truthiness)", () => {
+    process.env["COBRAIN_DENSE_RESCUE_TOPK"] = "0";
+    expect(getRetrievalConfig().denseRescueTopK).toBe(0);
+  });
+
+  it("is provider-uniform today (two workspaceIds return equal config)", () => {
+    // Pins the pre-per-workspace-override behavior so the follow-on is a deliberate test change.
+    expect(getRetrievalConfig("ws-a")).toEqual(getRetrievalConfig("ws-b"));
+  });
+
+  it("__setRetrievalConfigForTests throws under production NODE_ENV (fail-closed boundary)", () => {
+    const prev = process.env["NODE_ENV"];
+    process.env["NODE_ENV"] = "production";
+    try {
+      expect(() => __setRetrievalConfigForTests({ topK: 1 })).toThrow(/production/);
+    } finally {
+      process.env["NODE_ENV"] = prev;
+    }
+  });
 });
+
 
 describe("applyDenseRelevanceFloor honors the config", () => {
   const rows = [{ distance: 0.4 }, { distance: 0.6 }, { distance: 0.8 }];

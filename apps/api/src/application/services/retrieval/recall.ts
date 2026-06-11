@@ -46,8 +46,10 @@ export interface RecallOptions {
   readonly disableParentExpand?: boolean;
   /**
    * S0.5 observability: receive the per-stage candidate counts from hybridSearch (so a caller can
-   * tell "no data" from "wrongly filtered"). When NOT supplied, recall logs the trace by default
-   * for the diagnostic-worthy zero-result case, so a silent narrowing is no longer invisible.
+   * inspect WHERE a query narrowed). When NOT supplied, recall stays quiet unless the operator sets
+   * COBRAIN_TRACE_RETRIEVAL (a debug firehose of every trace, for floor calibration). There is no
+   * automatic alarm: counts alone cannot separate a correct off-topic decline (the dense ANN always
+   * returns far neighbors the floor then cuts) from a wrongly dropped relevant result.
    */
   readonly onTrace?: (trace: NarrowingTrace) => void;
 }
@@ -67,15 +69,18 @@ export async function recall(
 ): Promise<RetrievedPassage[]> {
   const topK = args.topK ?? getRetrievalConfig(workspaceId).topK;
 
-  // S0.5: forward the per-stage narrowing counts. Caller-supplied onTrace wins; otherwise log the
-  // diagnostic-worthy zero-result case so a silent narrow-to-zero is inspectable in prod logs.
+  // S0.5: forward the per-stage narrowing counts. A caller-supplied onTrace wins (it inspects the
+  // funnel for a specific query). There is no automatic alarm: the counts cannot separate a correct
+  // off-topic decline (dense ANN always returns far neighbors the floor then cuts) from a wrongly
+  // dropped relevant result, so a default WARN would cry wolf on every legitimate decline. Instead,
+  // an operator calibrating the floor opts into a debug firehose via COBRAIN_TRACE_RETRIEVAL.
   const onTrace = (trace: NarrowingTrace): void => {
     if (opts.onTrace) {
       opts.onTrace(trace);
       return;
     }
-    if (trace.final === 0) {
-      console.warn(`[recall] narrowingTrace ${JSON.stringify({ workspaceId, ...trace })}`);
+    if (process.env["COBRAIN_TRACE_RETRIEVAL"]) {
+      console.debug(`[recall] narrowingTrace ${JSON.stringify({ workspaceId, ...trace })}`);
     }
   };
 
