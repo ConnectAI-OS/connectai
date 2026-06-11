@@ -25,37 +25,26 @@
 
 import { readSecret as vaultReadSecret } from "@connectai/vault";
 import type { PrismaClient } from "@connectai/database";
+import { listShippedMigrationNames } from "@connectai/database/migration-names.js";
+// CANONICAL inference resolver (cor-2 / cor-6). The probe imports the SAME strict
+// resolveInferenceMode the dispatchers (models.ts resolveDefaultModel /
+// resolveDefaultEmbeddingModel) route on, instead of duplicating a normalized
+// (trim/lowercase) mirror that diverged: the old mirror treated "OLLAMA" as local
+// while the strict dispatcher routes it to the GATEWAY (which fail-closes in
+// self-host). Importing the resolver makes the reported mode provably equal to
+// what the brain actually does. This is imported from the "@connectai/inference/
+// deployment.js" SUBPATH, the SDK-free leaf, so this cheap health probe does NOT
+// drag the AI SDK / gateway module graph into the request path.
+import { resolveInferenceMode } from "@connectai/inference/deployment.js";
 
-// The inference deployment/provider config facts (env-var names + the local Ollama default)
-// are inlined here rather than imported from the @connectai/inference barrel. The barrel
-// re-exports through the model-call chokepoint (which pulls in the AI SDK + gateway graph),
-// and dragging that whole module graph into a cheap health probe is both unnecessary and a
-// boot-cost / test-isolation hazard. These are plain string/URL constants that mirror
-// packages/inference/src/deployment.ts + dispatch-llm.ts exactly; the health probe reads the
-// SAME env vars the inference chokepoint reads, so the reported mode never diverges. The
-// self-host guard is respected the same way: the hosted gateway is reported by mode only and
-// NEVER pinged (no outbound call to ConnectAI's gateway).
-const COBRAIN_DEPLOYMENT_MODE_ENV = "COBRAIN_DEPLOYMENT_MODE";
-const COBRAIN_INFERENCE_PROVIDER_ENV = "COBRAIN_INFERENCE_PROVIDER";
-const BYO_INFERENCE_BASE_URL_ENV = "BYO_INFERENCE_BASE_URL";
 const OLLAMA_BASE_URL_DEFAULT = "http://localhost:11434";
+// Env-var NAMES (plain strings, not the SDK). The values are read by the BYO provider
+// in packages/inference/src/byo.ts; the probe reads the SAME names to ping honestly.
+const BYO_INFERENCE_BASE_URL_ENV = "BYO_INFERENCE_BASE_URL";
+const BYO_INFERENCE_API_KEY_ENV = "BYO_INFERENCE_API_KEY";
 
-/**
- * Mirror of @connectai/inference resolveDeploymentMode: fail-closed on a bad
- * COBRAIN_DEPLOYMENT_MODE value (a typo must surface loudly, never silently default to
- * cloud and re-open the billed gateway). Kept local to avoid the heavy barrel import.
- */
-function resolveDeploymentMode(): "cloud" | "selfhost" {
-  const raw = (process.env[COBRAIN_DEPLOYMENT_MODE_ENV] ?? "").trim().toLowerCase();
-  if (raw === "") return "cloud";
-  if (raw === "cloud") return "cloud";
-  if (raw === "selfhost" || raw === "self-host") return "selfhost";
-  throw new Error(
-    `${COBRAIN_DEPLOYMENT_MODE_ENV} has an unrecognized value ${JSON.stringify(
-      process.env[COBRAIN_DEPLOYMENT_MODE_ENV],
-    )}; expected "cloud" (default) or "selfhost".`,
-  );
-}
+/** Budget (ms) for a single inference reachability ping, kept below the per-check timeout. */
+const DEFAULT_INFERENCE_FETCH_TIMEOUT_MS = 1500;
 
 // -- Wire types -------------------------------------------------------------
 
@@ -79,8 +68,22 @@ export interface ComponentsHealth {
 // -- Probe result shapes ----------------------------------------------------
 
 export interface MigrationsProbeResult {
-  pending: number;
+  /**
+   * Count of FAILED / interrupted applies: rows with started_at set but
+   * finished_at NULL (a crash mid-apply), or rolled_back_at set. This is MORE
+   * severe than "pending", not less (cor-1): a half-applied migration is a
+   * corrupt-schema risk, so it maps to DOWN.
+   */
   failed: number;
+  /** The names of the failed/interrupted migrations (for the named cause). */
+  failedNames: string[];
+  /**
+   * Migrations SHIPPED in the image but NOT YET applied (a new migration file
+   * deployed but never run). A row-count-only check is blind to these because an
+   * unapplied migration has NO _prisma_migrations row at all (cor-1). This is the
+   * most common drift; it maps to DOWN.
+   */
+  notApplied: string[];
 }
 
 export type InferenceMode = "local" | "byo" | "hosted";
@@ -121,6 +124,12 @@ export interface CollectOptions {
 }
 
 const DEFAULT_TIMEOUT_MS = 2000;
+/**
+ * Margin (ms) subtracted from the per-check timeout to get the inference fetch budget,
+ * so the fetch's own AbortSignal fires first (a clean "unreachable" cause) before the
+ * outer runCheck timeout fires (a coarser "timeout" cause). cor-3.
+ */
+const INFERENCE_FETCH_TIMEOUT_MARGIN_MS = 250;
 
 // -- Timeout + fault-isolation wrapper --------------------------------------
 
@@ -192,20 +201,26 @@ function mapMigrations(o: CheckOutcome<MigrationsProbeResult>, timeoutMs: number
       latencyMs: o.latencyMs,
     };
   }
-  const { pending, failed } = o.value!;
+  const { failed, failedNames, notApplied } = o.value!;
+  // A failed / interrupted apply (started, never finished, or rolled back) is the
+  // MOST severe state: the schema may be half-applied. DOWN, naming the migrations.
   if (failed > 0) {
+    const named = failedNames.length > 0 ? `: ${failedNames.join(", ")}` : "";
     return {
       component: "migrations",
       status: "down",
-      detail: `${failed} migration(s) failed or were rolled back`,
+      detail: `${failed} migration(s) failed mid-apply or were rolled back${named}`,
       latencyMs: o.latencyMs,
     };
   }
-  if (pending > 0) {
+  // Shipped-but-not-applied drift: a new migration in the image that was never
+  // run against this database. The app code expects the newer schema, so this is
+  // DOWN (not merely degraded), and it names the missing migrations.
+  if (notApplied.length > 0) {
     return {
       component: "migrations",
-      status: "degraded",
-      detail: `${pending} migration(s) pending (not yet applied)`,
+      status: "down",
+      detail: `${notApplied.length} migration(s) not applied: ${notApplied.join(", ")}`,
       latencyMs: o.latencyMs,
     };
   }
@@ -259,10 +274,17 @@ function mapConnectors(o: CheckOutcome<ConnectorsProbeResult>, timeoutMs: number
       latencyMs: o.latencyMs,
     };
   }
-  const { ready, pending, actionRequired, total } = o.value!;
+  const { ready, pending, actionRequired, notConnected, total } = o.value!;
   if (total === 0) {
     return { component: "connectors", status: "ok", detail: "no connectors configured", latencyMs: o.latencyMs };
   }
+  // cor-5: the ratio denominator is CONFIGURED-AND-ATTEMPTED connectors, NOT the
+  // raw total. NOT_CONNECTED rows (a catalog entry the operator never connected)
+  // are not a fault and would inflate the denominator into a misleading "1/3 ready".
+  // We count them separately and name them, so "1/1 ready (2 not connected)" reads
+  // honestly instead of "1/3".
+  const attempted = ready + pending + actionRequired;
+  const notConnectedNote = notConnected > 0 ? ` (${notConnected} not connected)` : "";
   const attention = actionRequired + pending;
   if (attention > 0) {
     const parts: string[] = [];
@@ -271,14 +293,24 @@ function mapConnectors(o: CheckOutcome<ConnectorsProbeResult>, timeoutMs: number
     return {
       component: "connectors",
       status: "degraded",
-      detail: `${ready}/${total} connectors ready; ${parts.join(", ")}`,
+      detail: `${ready}/${attempted} connectors ready${notConnectedNote}; ${parts.join(", ")}`,
+      latencyMs: o.latencyMs,
+    };
+  }
+  // No attempted connectors at all (only NOT_CONNECTED rows): nothing is configured-
+  // and-attempted, so report the not-connected count plainly rather than "0/0".
+  if (attempted === 0) {
+    return {
+      component: "connectors",
+      status: "ok",
+      detail: `no connectors connected (${notConnected} available, not connected)`,
       latencyMs: o.latencyMs,
     };
   }
   return {
     component: "connectors",
     status: "ok",
-    detail: `${ready}/${total} connectors ready`,
+    detail: `${ready}/${attempted} connectors ready${notConnectedNote}`,
     latencyMs: o.latencyMs,
   };
 }
@@ -332,9 +364,45 @@ export async function collectComponentHealth(
 const VAULT_HEALTH_PROBE_KEY = "cobrain_health_probe";
 
 /**
- * Vault reachability: attempt to read a fixed health-probe key. A "Secret not found" answer
- * means the vault is REACHABLE but has no such key (ok). Any other error (transport /
- * connection) propagates so the component flips to down. NEVER returns the secret value.
+ * True when an error denotes "the secret does not exist" (vault REACHABLE but the
+ * probe key was never written) as opposed to a transport / auth failure (vault DOWN).
+ *
+ * cor-4: the original check matched ONLY the local store's "Secret not found"
+ * message. Production Infisical surfaces a not-found differently (an HTTP 404, or a
+ * structured error name / statusCode), so a healthy-but-empty Infisical could be
+ * mislabeled permanently DOWN (the probe key is never written, so every read is a
+ * not-found). We now discriminate on a STRUCTURED signal (status / statusCode 404, a
+ * NotFound-ish error name / code) IN ADDITION to the /not found/i message, so a
+ * healthy-but-empty vault of either shape reads as ok.
+ */
+function isSecretNotFound(cause: unknown): boolean {
+  if (typeof cause !== "object" || cause === null) {
+    return /not found/i.test(String(cause));
+  }
+  const e = cause as {
+    message?: unknown;
+    name?: unknown;
+    code?: unknown;
+    status?: unknown;
+    statusCode?: unknown;
+    response?: { status?: unknown };
+  };
+  // Structured 404 (Infisical / HTTP-shaped clients).
+  const status = e.status ?? e.statusCode ?? e.response?.status;
+  if (status === 404) return true;
+  // Structured error name / code (e.g. "NotFoundError", "SecretNotFound", "NOT_FOUND").
+  const nameOrCode = `${String(e.name ?? "")} ${String(e.code ?? "")}`;
+  if (/not[\s_-]?found/i.test(nameOrCode)) return true;
+  // Message fallback (the local store's "Secret not found").
+  if (typeof e.message === "string" && /not found/i.test(e.message)) return true;
+  return false;
+}
+
+/**
+ * Vault reachability: attempt to read a fixed health-probe key. A not-found answer
+ * (the probe key is never written, see isSecretNotFound) means the vault is REACHABLE
+ * but empty (ok). Any other error (transport / connection / auth) propagates so the
+ * component flips to down. NEVER returns the secret value.
  */
 export async function probeVault(deps: {
   readSecret?: (key: string) => Promise<string>;
@@ -343,37 +411,62 @@ export async function probeVault(deps: {
   try {
     await read(VAULT_HEALTH_PROBE_KEY);
   } catch (cause) {
-    const msg = cause instanceof Error ? cause.message : String(cause);
-    // not-found == reachable-but-empty == ok. Match the vault client's "Secret not found"
-    // (and the Infisical "secret not found") shapes case-insensitively.
-    if (/not found/i.test(msg)) return;
+    // not-found == reachable-but-empty == ok (structured 404 / NotFound name / message).
+    if (isSecretNotFound(cause)) return;
     throw cause;
   }
 }
 
 /**
+ * True when a baseURL host is a loopback address. Mirrors byo.ts isLoopbackHost so
+ * the probe applies the SAME https-or-loopback expectation the BYO provider enforces
+ * at construction (test-4): a plaintext http endpoint is tolerated only for loopback.
+ */
+function isLoopbackHost(host: string): boolean {
+  const h = host.toLowerCase();
+  return (
+    h === "localhost" ||
+    h === "127.0.0.1" ||
+    h === "[::1]" ||
+    h === "::1" ||
+    h.endsWith(".localhost")
+  );
+}
+
+/**
  * Inference reachability per the configured provider, BEST-EFFORT and token-free:
  *   - local (ollama): GET <OLLAMA_BASE_URL>/api/tags (cheap list);
- *   - byo: GET <BYO_INFERENCE_BASE_URL>/models (cheap list);
+ *   - byo: GET <BYO_INFERENCE_BASE_URL>/models (cheap list, WITH the operator's bearer
+ *     key so an auth-requiring endpoint does not false-alarm, and a https-or-loopback
+ *     expectation mirroring byo.ts);
  *   - hosted (cloud gateway): report mode only, NO outbound ping (never call the gateway;
  *     in self-host mode the gateway is structurally forbidden anyway).
- * Reachability is carried in the result (not thrown) so the configured mode is always reported.
+ *
+ * The mode is resolved via the CANONICAL resolveInferenceMode (cor-2 / cor-6), the same
+ * strict resolver dispatch routes on, so the reported mode never diverges from what the
+ * brain actually does (e.g. "OLLAMA" resolves to hosted here AND in dispatch, not local).
+ *
+ * Reachability is carried in the result (not thrown) so the configured mode is always
+ * reported. resolveInferenceMode THROWS on a bad COBRAIN_DEPLOYMENT_MODE, which runCheck
+ * catches and maps to a named-cause down (fail-closed, test-2).
+ *
+ * The fetch is AbortSignal-bounded (cor-3) so a connected-but-hung endpoint is aborted
+ * (no socket leak) rather than hanging until the outer runCheck timeout.
  */
 export async function probeInference(deps: {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
 }): Promise<InferenceProbeResult> {
   const fetchFn = deps.fetchFn ?? fetch;
-  const provider = (process.env[COBRAIN_INFERENCE_PROVIDER_ENV] ?? "").trim().toLowerCase();
+  // CANONICAL strict resolver (NOT a normalized mirror). Throws on a bad deployment
+  // mode (fail-closed), which the caller's runCheck turns into a named-cause down.
+  const mode = resolveInferenceMode();
 
   // hosted/cloud: the gateway path. Never pinged (no token spend; self-host forbids it).
-  if (provider !== "ollama" && provider !== "byo") {
-    // Resolve the deployment mode so a bad COBRAIN_DEPLOYMENT_MODE still surfaces loudly.
-    resolveDeploymentMode();
-    return { mode: "hosted", reachable: true, detail: "hosted (ConnectAI gateway); not pinged" };
+  if (mode === "hosted") {
+    return { mode, reachable: true, detail: "hosted (ConnectAI gateway); not pinged" };
   }
 
-  const mode: InferenceMode = provider === "byo" ? "byo" : "local";
   const base =
     mode === "byo"
       ? (process.env[BYO_INFERENCE_BASE_URL_ENV] ?? "").trim()
@@ -390,10 +483,44 @@ export async function probeInference(deps: {
     };
   }
 
+  // test-4: BYO probe applies the same https-or-loopback expectation byo.ts enforces.
+  // A non-https, non-loopback base would send the (governed-raw-bearing) real call
+  // cleartext, so report it as a clear cause rather than silently pinging.
+  if (mode === "byo") {
+    let parsed: URL | undefined;
+    try {
+      parsed = new URL(base);
+    } catch {
+      return {
+        mode,
+        reachable: false,
+        detail: `${BYO_INFERENCE_BASE_URL_ENV} is not a valid URL (${base})`,
+      };
+    }
+    if (parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
+      return {
+        mode,
+        reachable: false,
+        detail: `${BYO_INFERENCE_BASE_URL_ENV} must use https (got ${parsed.protocol}); refusing to probe a cleartext non-loopback endpoint`,
+      };
+    }
+  }
+
+  // test-4: send the operator's BYO key as a bearer so an auth-requiring endpoint
+  // does not 401 and false-alarm. Ollama needs no auth.
+  const headers: Record<string, string> = {};
+  if (mode === "byo") {
+    const apiKey = (process.env[BYO_INFERENCE_API_KEY_ENV] ?? "").trim();
+    if (apiKey) headers["authorization"] = `Bearer ${apiKey}`;
+  }
+
   const path = mode === "byo" ? "/models" : "/api/tags";
   const url = `${base.replace(/\/$/, "")}${path}`;
+  // cor-3: bound the fetch so a connected-but-hung endpoint is aborted (no socket
+  // leak), with a budget kept below the outer per-check timeout.
+  const signal = AbortSignal.timeout(deps.timeoutMs ?? DEFAULT_INFERENCE_FETCH_TIMEOUT_MS);
   try {
-    const res = await fetchFn(url, { method: "GET" });
+    const res = await fetchFn(url, { method: "GET", headers, signal });
     if (!res.ok) {
       return { mode, reachable: false, detail: `${mode} inference returned HTTP ${res.status} from ${base}` };
     }
@@ -404,23 +531,67 @@ export async function probeInference(deps: {
   }
 }
 
+/** One applied-migration row from _prisma_migrations (the columns the probe reads). */
+export interface PrismaMigrationRow {
+  migration_name: string;
+  started_at: Date | string | null;
+  finished_at: Date | string | null;
+  rolled_back_at: Date | string | null;
+}
+
 /**
- * Migration state from _prisma_migrations: pending = applied_steps_count rows with no
- * finished_at; failed = rows with a rolled_back_at. A single cheap aggregate. A missing
- * table (never migrated) throws (the relation does not exist), which the mapper turns into
- * a down verdict.
+ * Migration state, with the Prisma states correctly classified (cor-1):
+ *
+ *   - FAILED / interrupted apply: a row with started_at set, finished_at NULL,
+ *     rolled_back_at NULL. This is NOT "pending" (a benign not-yet-run state); it is
+ *     an apply that crashed mid-flight, leaving a possibly half-applied schema. The
+ *     original probe mislabeled this as a degraded "pending" (less severe). It is
+ *     MORE severe: it maps to DOWN.
+ *   - ROLLED BACK: rolled_back_at set -> also a failed state, DOWN.
+ *   - NOT-YET-APPLIED drift: a migration directory SHIPPED in the image whose name has
+ *     NO _prisma_migrations row at all. The original probe was BLIND to this (it only
+ *     counted rows), so the most common drift (a new migration deployed but never run)
+ *     reported "ok". We compare the shipped directory names against the applied
+ *     migration_name rows; any shipped-but-not-applied is DOWN, named.
+ *
+ * Two cheap reads: one SELECT over _prisma_migrations (the row states) and one
+ * directory listing of the shipped migrations (a leaf fs read, injected). A missing
+ * _prisma_migrations table (never migrated) throws (the relation does not exist),
+ * which the mapper turns into a down verdict.
  */
 export async function probeMigrations(deps: {
-  queryRaw: (sql: string) => Promise<Array<{ pending: bigint | number; failed: bigint | number }>>;
+  queryRaw: (sql: string) => Promise<PrismaMigrationRow[]>;
+  /** Shipped migration directory names (defaults to the @connectai/database leaf reader). */
+  shippedMigrations?: () => string[];
 }): Promise<MigrationsProbeResult> {
+  const listShipped = deps.shippedMigrations ?? listShippedMigrationNames;
   const rows = await deps.queryRaw(
-    `SELECT
-       COUNT(*) FILTER (WHERE finished_at IS NULL AND rolled_back_at IS NULL) AS pending,
-       COUNT(*) FILTER (WHERE rolled_back_at IS NOT NULL) AS failed
-     FROM _prisma_migrations`,
+    `SELECT migration_name, started_at, finished_at, rolled_back_at FROM _prisma_migrations`,
   );
-  const row = rows[0] ?? { pending: 0, failed: 0 };
-  return { pending: Number(row.pending), failed: Number(row.failed) };
+
+  const appliedOk = new Set<string>();
+  const failedNames: string[] = [];
+  for (const r of rows) {
+    if (r.rolled_back_at !== null) {
+      failedNames.push(r.migration_name);
+      continue;
+    }
+    if (r.finished_at === null) {
+      // started but never finished and not rolled back = a crashed / interrupted apply.
+      failedNames.push(r.migration_name);
+      continue;
+    }
+    appliedOk.add(r.migration_name);
+  }
+
+  // Not-yet-applied drift: shipped dirs with no successfully-applied row. A name that
+  // is in failedNames is reported as failed (more severe), not also as not-applied.
+  const failedSet = new Set(failedNames);
+  const notApplied = listShipped().filter(
+    (name) => !appliedOk.has(name) && !failedSet.has(name),
+  );
+
+  return { failed: failedNames.length, failedNames, notApplied };
 }
 
 /**
@@ -474,6 +645,8 @@ export async function probeConnectors(deps: {
 export function buildComponentHealthProbes(deps: {
   prisma: PrismaClient;
   workspaceId: string;
+  /** The per-check timeout the aggregator will use; the inference fetch budget is derived from it. */
+  timeoutMs?: number;
 }): ComponentHealthProbes {
   return {
     database: async () => {
@@ -481,13 +654,18 @@ export function buildComponentHealthProbes(deps: {
     },
     migrations: () =>
       probeMigrations({
-        queryRaw: (sql) =>
-          deps.prisma.$queryRawUnsafe<
-            Array<{ pending: bigint | number; failed: bigint | number }>
-          >(sql),
+        queryRaw: (sql) => deps.prisma.$queryRawUnsafe<PrismaMigrationRow[]>(sql),
       }),
     vault: () => probeVault({}),
-    inference: () => probeInference({}),
+    // cor-3: hand the inference probe a fetch budget below the per-check timeout so a
+    // hung-but-connected endpoint is aborted (no socket leak) before runCheck times out.
+    inference: () =>
+      probeInference({
+        timeoutMs: Math.max(
+          250,
+          (deps.timeoutMs ?? DEFAULT_TIMEOUT_MS) - INFERENCE_FETCH_TIMEOUT_MARGIN_MS,
+        ),
+      }),
     connectors: () => probeConnectors({ prisma: deps.prisma, workspaceId: deps.workspaceId }),
   };
 }

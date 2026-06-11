@@ -173,6 +173,33 @@ describe("GET /health/components", () => {
     delete process.env["COBRAIN_INFERENCE_PROVIDER"];
     delete process.env["OLLAMA_BASE_URL"];
   });
+
+  it("test-6: a real ACTION_REQUIRED ProviderConnection flips connectors degraded + overall degraded", async () => {
+    // No self-host inference signal: inference is hosted (no ping), DB/migrations stay ok,
+    // so the ONLY non-ok component is connectors -> overall verdict is degraded.
+    delete process.env["COBRAIN_INFERENCE_PROVIDER"];
+    delete process.env["COBRAIN_DEPLOYMENT_MODE"];
+
+    const ws = await prisma.workspace.findFirstOrThrow();
+    const reconnect = await prisma.providerConnection.create({
+      data: { workspaceId: ws.id, provider: "SLACK", status: "ACTION_REQUIRED" },
+    });
+    try {
+      const res = await authed("GET", "/health/components");
+      expect(res.statusCode).toBe(200);
+      const body = res.json();
+      const byName = Object.fromEntries(
+        body.data.components.map((c: { component: string }) => [c.component, c]),
+      );
+      expect(byName.connectors.status).toBe("degraded");
+      expect(byName.connectors.detail.toLowerCase()).toContain("action required");
+      // database / migrations stay ok; the worst component is the degraded connector.
+      expect(byName.database.status).toBe("ok");
+      expect(body.data.status).toBe("degraded");
+    } finally {
+      await prisma.providerConnection.delete({ where: { id: reconnect.id } });
+    }
+  });
 });
 
 describe("GET /health (liveness) stays unchanged", () => {

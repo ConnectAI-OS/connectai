@@ -23,7 +23,7 @@ import {
 function healthyProbes(): ComponentHealthProbes {
   return {
     database: async () => {},
-    migrations: async () => ({ pending: 0, failed: 0 }),
+    migrations: async () => ({ failed: 0, failedNames: [], notApplied: [] }),
     vault: async () => {},
     inference: async () => ({ mode: "local", reachable: true }),
     connectors: async () => ({ ready: 2, pending: 0, actionRequired: 0, notConnected: 0, total: 2 }),
@@ -79,6 +79,18 @@ describe("collectComponentHealth", () => {
     expect(inf?.detail).toContain("ollama did not respond");
   });
 
+  it("test-2: a THROWING inference probe (bad deployment mode) flips inference to down with a named cause", async () => {
+    const probes = healthyProbes();
+    probes.inference = async () => {
+      throw new Error('COBRAIN_DEPLOYMENT_MODE has an unrecognized value "bogus"');
+    };
+    const report = await collectComponentHealth(probes, { timeoutMs: 1000 });
+    const inf = report.components.find((c) => c.component === "inference");
+    expect(inf?.status).toBe("down");
+    expect(inf?.detail).toContain("COBRAIN_DEPLOYMENT_MODE");
+    expect(report.status).toBe("down");
+  });
+
   it("times out a hung probe to a down: timeout cause within the budget", async () => {
     const probes = healthyProbes();
     probes.database = () => new Promise(() => {}); // never resolves
@@ -108,24 +120,26 @@ describe("collectComponentHealth", () => {
     expect(report.status).toBe("down");
   });
 
-  it("reports migrations degraded (not down) when a migration is pending", async () => {
+  it("cor-1: reports migrations DOWN (not degraded) when a migration is not yet applied, named", async () => {
     const probes = healthyProbes();
-    probes.migrations = async () => ({ pending: 1, failed: 0 });
+    probes.migrations = async () => ({ failed: 0, failedNames: [], notApplied: ["20260610_add_thing"] });
     const report = await collectComponentHealth(probes, { timeoutMs: 1000 });
     const mig = report.components.find((c) => c.component === "migrations");
-    expect(mig?.status).toBe("degraded");
-    expect(mig?.detail).toContain("pending");
-    // A degraded component (no down) makes the overall verdict degraded.
-    expect(report.status).toBe("degraded");
+    // The common drift (a shipped migration never applied) is DOWN, not a silent ok.
+    expect(mig?.status).toBe("down");
+    expect(mig?.detail).toContain("not applied");
+    expect(mig?.detail).toContain("20260610_add_thing");
+    expect(report.status).toBe("down");
   });
 
-  it("reports migrations down when a migration failed", async () => {
+  it("cor-1: reports migrations down when a migration failed mid-apply, named", async () => {
     const probes = healthyProbes();
-    probes.migrations = async () => ({ pending: 0, failed: 1 });
+    probes.migrations = async () => ({ failed: 1, failedNames: ["20260601_init"], notApplied: [] });
     const report = await collectComponentHealth(probes, { timeoutMs: 1000 });
     const mig = report.components.find((c) => c.component === "migrations");
     expect(mig?.status).toBe("down");
     expect(mig?.detail).toContain("failed");
+    expect(mig?.detail).toContain("20260601_init");
     expect(report.status).toBe("down");
   });
 
@@ -137,6 +151,19 @@ describe("collectComponentHealth", () => {
     expect(conn?.status).toBe("degraded");
     expect(conn?.detail).toContain("action required");
     expect(report.status).toBe("degraded");
+  });
+
+  it("cor-5: connectors ratio EXCLUDES not-connected rows from the denominator", async () => {
+    const probes = healthyProbes();
+    // 1 ready, 2 never-connected catalog entries. The ratio must read 1/1 (attempted),
+    // NOT a misleading 1/3, and the not-connected count is named separately.
+    probes.connectors = async () => ({ ready: 1, pending: 0, actionRequired: 0, notConnected: 2, total: 3 });
+    const report = await collectComponentHealth(probes, { timeoutMs: 1000 });
+    const conn = report.components.find((c) => c.component === "connectors");
+    expect(conn?.status).toBe("ok");
+    expect(conn?.detail).toContain("1/1");
+    expect(conn?.detail).not.toContain("1/3");
+    expect(conn?.detail).toContain("2 not connected");
   });
 
   it("reports connectors ok (with a named detail) when nothing is connected", async () => {
