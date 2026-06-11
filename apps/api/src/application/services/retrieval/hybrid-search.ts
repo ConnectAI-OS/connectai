@@ -169,8 +169,19 @@ const PER_LEG_CANDIDATES = 50;
 // the runtime config falls back to.
 export const DENSE_DISTANCE_CEILING = 0.5;
 export const DENSE_RESCUE_DISTANCE = 0.75;
-export const DENSE_RESCUE_TOPK = 4;
-export const DEFAULT_TOPK = 8;
+// S2 (D2 broad-first): raised 4 -> 8 so MORE borderline (CEILING..RESCUE_DISTANCE band) candidates
+// survive the floor and compete for the top-topK slots. RESCUE_DISTANCE is unchanged, so a fully
+// off-topic (orthogonal) query still yields an EMPTY dense leg (ground-or-decline holds); the wider
+// rescue only admits more NEAR candidates, whose relevance is arbitrated by the compose model's
+// "answer ONLY from evidence -> INSUFFICIENT_EVIDENCE" discipline, bounded by the evidence-byte budget.
+export const DENSE_RESCUE_TOPK = 8;
+// S2 (D2 broad-first): raised 8 -> 12 so more passages reach compose. Bounded downstream by the
+// post-expand evidenceByteBudget (recall), so a wider topK cannot blow up compose input. Env-tunable.
+export const DEFAULT_TOPK = 12;
+// The default post-expand evidence-byte budget (S2): the maximum total UTF-8 bytes of passage text
+// recall hands downstream to compose, per recall (per hop). Bounds the cost of the wider candidate
+// set; the loop's MAX_STEPS cap bounds the accumulated total across hops. Env COBRAIN_EVIDENCE_BYTE_BUDGET.
+export const DEFAULT_EVIDENCE_BYTE_BUDGET = 16000;
 
 /**
  * The tunable retrieval knobs (S0.5). Lifted out of bare module constants so the recall floor and

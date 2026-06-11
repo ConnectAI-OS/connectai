@@ -36,10 +36,10 @@ describe("getRetrievalConfig", () => {
 
   it("reads env overrides at call time (no redeploy / no module reload)", () => {
     process.env["COBRAIN_DENSE_CEILING"] = "0.6";
-    process.env["COBRAIN_RETRIEVAL_TOPK"] = "12";
+    process.env["COBRAIN_RETRIEVAL_TOPK"] = "20"; // distinct from DEFAULT_TOPK (12) so the env wins is observable
     const cfg = getRetrievalConfig();
     expect(cfg.denseCeiling).toBe(0.6);
-    expect(cfg.topK).toBe(12);
+    expect(cfg.topK).toBe(20);
     // Untouched knobs keep their defaults.
     expect(cfg.denseRescueDistance).toBe(DENSE_RESCUE_DISTANCE);
   });
@@ -95,7 +95,7 @@ describe("applyDenseRelevanceFloor honors the config", () => {
   const rows = [{ distance: 0.4 }, { distance: 0.6 }, { distance: 0.8 }];
 
   it("default config: keeps within-ceiling + rescue, drops beyond rescue distance", () => {
-    // ceiling 0.5 keeps 0.4; rescue 0.75 admits 0.6 (rank 1 < topK 4); 0.8 > 0.75 is dropped.
+    // ceiling 0.5 keeps 0.4; rescue 0.75 admits 0.6 (rank 1 < rescueTopK 8); 0.8 > 0.75 is dropped.
     const kept = applyDenseRelevanceFloor(rows).map((r) => r.distance);
     expect(kept).toEqual([0.4, 0.6]);
   });
