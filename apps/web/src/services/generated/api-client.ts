@@ -59,7 +59,7 @@ export async function decideProposal(params: { id: string }, body: { "decision":
   });
 }
 
-export async function answerQuestion(body: { "question": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.QueryAnswer> {
+export async function answerQuestion(body: { "question": string; "sourceTypes"?: string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.QueryAnswer> {
   return apiRequest<ApiTypes.QueryAnswer>(`/query`, {
     method: "POST",
     body,
@@ -76,7 +76,7 @@ export async function listChats(options: ApiCallOptions = {}): Promise<ApiTypes.
   });
 }
 
-export async function createChat(body: { "question": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
+export async function createChat(body: { "question": string; "sourceTypes"?: string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
   return apiRequest<ApiTypes.ChatDetail>(`/chats`, {
     method: "POST",
     body,
@@ -101,7 +101,7 @@ export async function deleteChat(params: { id: string }, options: ApiCallOptions
   });
 }
 
-export async function createChatMessage(params: { id: string }, body: { "question": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
+export async function createChatMessage(params: { id: string }, body: { "question": string; "sourceTypes"?: string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.ChatDetail> {
   return apiRequest<ApiTypes.ChatDetail>(`/chats/${params.id}/messages`, {
     method: "POST",
     body,

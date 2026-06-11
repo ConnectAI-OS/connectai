@@ -46,7 +46,8 @@ export default function AskPage() {
   const [toast, setToast] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
-  const submit = async (q: string): Promise<void> => {
+  // S4: `sourceTypes` scopes a drill-down re-query to one provider ("search deeper in X").
+  const submit = async (q: string, sourceTypes?: string[]): Promise<void> => {
     const trimmed = q.trim();
     // Guard against concurrent submits (a clarify chip click while a turn is already in flight would
     // otherwise append a second turn that races on the closure-captured index). The form button is
@@ -57,7 +58,10 @@ export default function AskPage() {
     setTurns((prev) => [...prev, { question: trimmed, answer: null }]);
     setQuestion("");
     try {
-      const result = await answerQuestion({ question: trimmed });
+      const result = await answerQuestion({
+        question: trimmed,
+        ...(sourceTypes && sourceTypes.length > 0 ? { sourceTypes } : {}),
+      });
       setTurns((prev) =>
         prev.map((t, i) => (i === index ? { ...t, answer: result } : t)),
       );
@@ -109,6 +113,8 @@ export default function AskPage() {
               <AnswerView
                 answer={turn.answer}
                 onClarifyOption={i === turns.length - 1 ? (opt) => void submit(opt.label) : undefined}
+                // S4: only the LAST turn's drill-down re-queries (the same question, scoped to the provider).
+                onDeepen={i === turns.length - 1 ? (provider) => void submit(turn.question, [provider]) : undefined}
               />
             ) : (
               <Paper sx={{ p: 3 }} data-testid={`turn-pending-${i}`}>

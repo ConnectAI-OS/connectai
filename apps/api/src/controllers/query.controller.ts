@@ -22,7 +22,13 @@ export function createQueryController() {
     ): Promise<ApiResponse<PostQuerySchema>> {
       const ctx = toAppContext(req);
 
-      const result = await routeAndAnswer(ctx, req.body.question);
+      // S4: an optional per-provider drill-down scope ("search deeper in X") pins the semantic_search
+      // source scope so the answer deepens a single provider deterministically.
+      const result = await routeAndAnswer(ctx, req.body.question, {
+        ...(req.body.sourceTypes && req.body.sourceTypes.length > 0
+          ? { pinnedSourceTypes: req.body.sourceTypes }
+          : {}),
+      });
       if (!result.ok) {
         return appErr(result.error);
       }
@@ -42,6 +48,8 @@ export function createQueryController() {
           ...(r.declined ? { reason: r.reason } : {}),
           // S3 (D1): a best-effort-with-caveat answer carries the fixed caveat sentence (load-bearing UI).
           ...(!r.declined && "caveat" in r && r.caveat ? { caveat: r.caveat } : {}),
+          // S4: per-provider drill-down options on a thin terminal state (caveat answer / no-grounding).
+          ...("drillDown" in r && r.drillDown && r.drillDown.length > 0 ? { drillDown: [...r.drillDown] } : {}),
           // S4: forward-compat. POST /query is oneshot today (no clarify), but once QUERY_LOOP_MODE
           // flips ON (S5) a single-shot ambiguous question can clarify; surface the variant + chips so
           // the consumer can render them. The WEB rendering of a clarify (chips, question bubble, no

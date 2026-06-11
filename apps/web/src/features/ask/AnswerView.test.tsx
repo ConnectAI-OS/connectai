@@ -290,6 +290,39 @@ describe("AnswerView", () => {
     expect(note.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("S4: a thin answer with drillDown renders per-provider chips that call onDeepen on click", async () => {
+    const answer: QueryAnswer = {
+      answer: "Best-effort: there was a database outage. [fct_1]",
+      caveat: "best-effort answer",
+      drillDown: [{ provider: "GMAIL", displayName: "Gmail" }, { provider: "SLACK", displayName: "Slack" }],
+      citations: [{ statement: "outage", breadcrumb: { permalink: "https://m/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    const onDeepen = vi.fn();
+    renderWithProviders(<AnswerView answer={answer} onDeepen={onDeepen} />);
+    expect(screen.getByTestId("drilldown-chips")).toBeInTheDocument();
+    await act(async () => {
+      await userEvent.click(screen.getByTestId("drilldown-SLACK"));
+    });
+    expect(onDeepen).toHaveBeenCalledWith("SLACK");
+  });
+
+  it("S4: drillDown chips are NOT shown without onDeepen (a past turn in scrollback)", () => {
+    const answer: QueryAnswer = {
+      answer: "Best-effort answer [fct_1]",
+      caveat: "best-effort answer",
+      drillDown: [{ provider: "GMAIL", displayName: "Gmail" }],
+      citations: [{ statement: "x", breadcrumb: { permalink: "https://m/t1" } }],
+      freshness: freshness(),
+      coverage,
+      declined: false,
+    };
+    renderWithProviders(<AnswerView answer={answer} />);
+    expect(screen.queryByTestId("drilldown-chips")).toBeNull();
+  });
+
   it("S3b: a CONFIDENT answer (no caveat) renders NO caveat banner and no aria-describedby", () => {
     const answer: QueryAnswer = {
       answer: "The board meeting is on the 15th. [fct_1]",

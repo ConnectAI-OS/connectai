@@ -40,6 +40,7 @@ import Divider from "@mui/material/Divider";
 
 import ViewSourceLink from "@/components/ViewSourceLink";
 import AnswerCaveat from "@/components/AnswerCaveat";
+import DrillDownChips from "@/components/DrillDownChips";
 import ClarifyChips, { type ClarifyOption } from "@/components/ClarifyChips";
 import { providerLabel } from "@/hooks/useFreshness";
 import { declineText, declineAction, hasConnectedSources } from "@/lib/declineText";
@@ -95,9 +96,12 @@ function FreshnessStamp({ answer }: { answer: QueryAnswer }) {
 export default function AnswerView({
   answer,
   onClarifyOption,
+  onDeepen,
 }: {
   answer: QueryAnswer;
   onClarifyOption?: (option: ClarifyOption) => void;
+  // S4: re-query scoped to a provider ("search deeper in X"). Only the last turn wires it.
+  onDeepen?: (provider: string) => void;
 }) {
   // S3b: a stable id so a best-effort answer's text references the caveat banner via aria-describedby.
   const caveatId = useId();
@@ -139,6 +143,8 @@ export default function AnswerView({
         <Box sx={{ mt: 2 }}>
           <FreshnessStamp answer={answer} />
         </Box>
+        {/* S4: a no-grounding decline with connected sources offers per-provider drill-down. */}
+        {onDeepen && answer.drillDown ? <DrillDownChips drillDown={answer.drillDown} onDeepen={onDeepen} /> : null}
       </Paper>
     );
   }
@@ -179,6 +185,9 @@ export default function AnswerView({
           </Stack>
         </>
       ) : null}
+
+      {/* S4: a best-effort (caveated) answer offers per-provider drill-down. */}
+      {onDeepen && answer.drillDown ? <DrillDownChips drillDown={answer.drillDown} onDeepen={onDeepen} /> : null}
     </Paper>
   );
 }

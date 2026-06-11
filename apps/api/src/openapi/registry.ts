@@ -384,6 +384,9 @@ registry.registerPath({
 
 export const QueryBodySchema = z.object({
   question: z.string().min(1),
+  // S4: an optional per-provider drill-down scope. When set (the web "search deeper in X" affordance),
+  // the semantic_search source scope is PINNED to these providers so the answer deepens a single provider.
+  sourceTypes: z.array(z.string()).optional(),
 });
 
 // M2 contract change (documented): the routed answer shape supersedes the
@@ -448,6 +451,13 @@ export const QueryDataSchema = registry.register(
     // S3 (D1): present ONLY on a best-effort-with-caveat answer (declined === false). A fixed sentence
     // the renderer shows as an accessible caveat banner. Never present on a decline or a clarify.
     caveat: z.string().optional(),
+    // S4: per-provider drill-down options on a THIN terminal state (a caveated best-effort answer, or a
+    // no-grounding decline while sources ARE connected). The UI offers "search deeper in <displayName>",
+    // which re-queries with `sourceTypes: [provider]`. Absent on confident answers + the connected==0 /
+    // capability-gap declines.
+    drillDown: z
+      .array(z.object({ provider: z.string(), displayName: z.string() }))
+      .optional(),
   }),
 );
 
