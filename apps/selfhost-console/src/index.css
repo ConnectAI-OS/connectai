@@ -1,0 +1,46 @@
+/*
+ * Self-host console base styles. Swiss-grid "Quiet Instrument" ops register
+ * (design-brief.md, variant-2 mockup): a precise operations dashboard, dense,
+ * functional color, monospace for IDs / versions / status values. The MUI theme
+ * (createConnectAITheme from @connectai/ui) owns component rendering; this file
+ * owns the page frame, the nav rail, and the few raw HTML surfaces (login).
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+:root {
+  --con-sans: "Geist", system-ui, -apple-system, sans-serif;
+  --con-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--con-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.con-mono {
+  font-family: var(--con-mono);
+}
+
+/* A neutral boot/route loading splash. */
+.con-loading {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--con-mono);
+  font-size: 13px;
+  letter-spacing: 0.02em;
+}
