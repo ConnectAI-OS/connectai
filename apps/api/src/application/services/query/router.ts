@@ -28,6 +28,9 @@ import {
   type LLMDispatchInput,
   type LLMDispatchOutput,
   type LLMMessage,
+  ERROR_LLM_PROVIDER_OVERLOAD,
+  ERROR_EMBEDDING_INFERENCE,
+  BUDGET_ERROR_CODE,
 } from "@connectai/inference";
 import type { AppContext } from "../../context.js";
 import { dispatchQueryTool } from "./tool-bus-binding.js";
@@ -161,7 +164,34 @@ export const DECLINE_REASONS = [
   "stale",
   "ambiguous",
   "capability-gap",
+  // Fix 3: the inference layer is temporarily unavailable (the overload/credit circuit is open, or an
+  // embed/compose call failed for an infrastructure reason). DISTINCT from no-grounding: this is "the
+  // analysis engine is down", not "you have no data". The prod incident rendered an outage as a
+  // misleading "I could not find an answer in your connected data".
+  "service-unavailable",
 ] as const;
+
+/**
+ * Error codes that mean the inference layer itself is unavailable (an OUTAGE), not that the question
+ * lacked grounding. Used to route a failed compose / embed to the 'service-unavailable' decline rather
+ * than the generic no-grounding one.
+ */
+const INFERENCE_OUTAGE_CODES: ReadonlySet<string> = new Set([
+  ERROR_LLM_PROVIDER_OVERLOAD,
+  BUDGET_ERROR_CODE,
+  ERROR_EMBEDDING_INFERENCE,
+]);
+
+function isInferenceOutageCode(code: string): boolean {
+  return INFERENCE_OUTAGE_CODES.has(code);
+}
+
+/** Test-only handle on the outage-code detector (so the contract is asserted without a live circuit). */
+export const __isInferenceOutageCode_FOR_TESTS = isInferenceOutageCode;
+
+/** The honest copy for an inference outage. Distinct from any no-data message. */
+const OUTAGE_DECLINE_TEXT =
+  "I can't reach the analysis engine right now, so I can't answer this yet. This is temporary, please try again in a moment.";
 
 export interface RoutedDecline {
   readonly answer: string;
@@ -1801,7 +1831,13 @@ export async function routeAndAnswer(
     maxTokens: 768,
   });
   if (!compose.ok) {
-    // Inference failure: we still have grounded evidence, so we degrade to a
+    // Fix 3: an OUTAGE (overload/credit circuit, embed/compose infra failure) is "the analysis engine
+    // is down", NOT "you have no data". Surface it as a distinct service-unavailable decline so the
+    // owner is told to try again, instead of the misleading no-grounding "could not find an answer".
+    if (isInferenceOutageCode(compose.error.code)) {
+      return ok(decline("service-unavailable", OUTAGE_DECLINE_TEXT, freshness, uniqueCitations));
+    }
+    // A non-outage inference failure: we still have grounded evidence, so we degrade to a
     // decline carrying the freshness stamp rather than fabricating.
     return ok(
       decline(

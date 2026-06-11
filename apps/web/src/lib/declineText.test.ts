@@ -56,6 +56,15 @@ describe("declineText", () => {
     expect(declineText("stale", false)).toMatch(/reconnecting/i);
     expect(declineText("ambiguous", true)).toMatch(/narrow the question/i);
   });
+  it("service-unavailable reads as a temporary outage, NEVER the no-data / connect copy", () => {
+    // Fix 3: an inference outage (the gateway-credits incident) must not be reported as "I could not
+    // find an answer in your connected data" (no data) or "connect a source" (setup). It is temporary.
+    const text = declineText("service-unavailable", true);
+    expect(text).toMatch(/try again/i);
+    expect(text).not.toMatch(/could not find an answer/i);
+    expect(text).not.toMatch(/connected data/i);
+    expect(text).not.toMatch(/connect a source/i);
+  });
 });
 
 describe("declineAction (single source of truth for the decline CTA on BOTH renderers)", () => {

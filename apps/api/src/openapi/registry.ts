@@ -440,8 +440,11 @@ export const QueryDataSchema = registry.register(
     declined: z.boolean(),
     // Present only on a decline; names the decline texture. Must stay in lockstep with the
     // router's RoutedDecline["reason"] union (includes 'capability-gap', emitted when a question
-    // targets a kind/attribute no connected source can answer).
-    reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap']).optional(),
+    // targets a kind/attribute no connected source can answer; and 'service-unavailable', emitted when
+    // the inference layer is temporarily down, e.g. the overload/credit circuit is open).
+    reason: z
+      .enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap', 'service-unavailable'])
+      .optional(),
     // S4: present only on a CLARIFY (the loop asked one bounded question instead of guessing). `answer`
     // carries the question; `options` are display-only chips. The PRODUCER emits exactly one variant
     // (answer / decline / clarify), so `clarifying` and `reason` are never both present; the schema keeps
