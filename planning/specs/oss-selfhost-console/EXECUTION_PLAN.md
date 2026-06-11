@@ -66,5 +66,8 @@ lowest-risk way to exercise the PR-into-epic flow once before the heavy stages.
 | S7 Setup wizard + model-pull | #207 | yes (Playwright wizard E2E) | yes (3 rounds) | CSRF sound (0 c/h/m) | **MERGED** -> epic |
 | S8 Operator surfaces (health/connect/ask) | #209 | yes (Playwright AC-3/4/5) | yes (2 rounds) | n/a | **MERGED** -> epic |
 | S9 Day-2 config (change password) | #211 | yes (Playwright change-pw + relogin) | yes (2 rounds) | scoping sound (0 c/h) | **MERGED** -> epic |
+| S10 One-command boot + images + SELF_HOSTING.md | pending | yes (cold boot: db+api+console live, Playwright wizard, /bootstrap/status unconfigured; Infisical+Ollama config-validated, see note) | pending | n/a | branch `stage/s10-boot` |
 
-Next up: S2 (bootstrap surface + migration ownership, SEC) and the parallel-safe S3 (inference guard), S4 (health), S5 (packages/ui).
+S10 note: real cold boot proved the console-served core path (db + prebuilt api image + prebuilt console image on a Docker network): api `/health` ok, `/config` -> authMode local, `/bootstrap/status` -> {configured:false,authMode:local}, setup token in logs, and the console rendered the live first-run wizard (Playwright). The full Infisical+Ollama stack was config-validated and the api booted against the dev file-vault fallback (NODE_ENV=development + ENCRYPTION_SECRET), because the bundled `infisical/infisical:latest` image's admin-signup route 404s on this host (a provisioning/upstream-version issue, not S10 scope). One-command path: `make selfhost` / `scripts/selfhost/up.sh`. Found + fixed: compose `${INFISICAL_*}` interpolation requires `--env-file deploy/selfhost/.env` (env_file: does not feed interpolation), now used in up.sh / Makefile / docs.
+
+Final epic -> main gate is the founder's (VERIFICATION_PLAN granted authority).
