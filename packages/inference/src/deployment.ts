@@ -51,6 +51,45 @@ export function isSelfHost(): boolean {
 }
 
 /**
+ * The runtime inference mode, as a single SDK-free source of truth shared by the
+ * dispatch resolvers (models.ts resolveDefaultModel / resolveDefaultEmbeddingModel)
+ * and the operator health probe (apps/api component-health). It MUST use the SAME
+ * STRICT provider matching the dispatchers use, or the health surface diverges from
+ * what the brain actually does:
+ *   - COBRAIN_INFERENCE_PROVIDER === "ollama" -> "local"  (exact match, NO trim/lowercase)
+ *   - COBRAIN_INFERENCE_PROVIDER === "byo"    -> "byo"     (exact match)
+ *   - anything else (incl. "OLLAMA", " ollama ", unset)   -> "hosted" (the ConnectAI gateway)
+ *
+ * The strictness is deliberate and load-bearing: resolveDefaultModel routes on
+ * `provider === "ollama"` with no normalization, so a value like "OLLAMA" falls
+ * through to the GATEWAY default (which fail-closes in self-host mode). A health
+ * probe that normalized casing would report "ok: local" while every real call
+ * fail-closes; reporting "hosted" here keeps the probe honest about dispatch.
+ *
+ * This resolver carries NO provider SDK import (it lives in deployment.ts, the
+ * SDK-free leaf, exported via the @connectai/inference "./deployment.js" subpath),
+ * so apps/api can import it without dragging the AI SDK module graph into a cheap
+ * health probe.
+ *
+ * It also incorporates the deployment mode so it is the single place that knows the
+ * inference posture: a hosted mode resolves to "hosted" only after resolveDeploymentMode
+ * has validated COBRAIN_DEPLOYMENT_MODE (so a bad deployment-mode value still surfaces
+ * loudly via the fail-closed throw, never a silently-wrong "hosted").
+ */
+export type InferenceMode = "local" | "byo" | "hosted";
+
+export function resolveInferenceMode(): InferenceMode {
+  const provider = process.env[COBRAIN_INFERENCE_PROVIDER_ENV];
+  if (provider === "ollama") return "local";
+  if (provider === "byo") return "byo";
+  // Hosted (ConnectAI gateway) is the only remaining posture. Validate the
+  // deployment mode so a typo'd COBRAIN_DEPLOYMENT_MODE fails closed here too,
+  // exactly as the dispatch resolvers fail closed via assertSelfHostGatewayAllowed.
+  resolveDeploymentMode();
+  return "hosted";
+}
+
+/**
  * Thrown when, in self-host deployment mode, ANY path tries to reach
  * ConnectAI's billed Vercel gateway (text or embeddings). The message names
  * the remediation so an operator can self-serve. Lives here (not in gateway.ts)

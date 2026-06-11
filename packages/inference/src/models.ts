@@ -38,7 +38,10 @@
 // hosted endpoint (self-host, REQ-O4; their baseURL + key, see byo.ts). In
 // self-host deployment mode the allowed providers are OLLAMA or BYO; the
 // GATEWAY path is fail-closed-forbidden at the chokepoint (gateway.ts).
-import { assertSelfHostGatewayAllowed } from "./deployment.js";
+import {
+  assertSelfHostGatewayAllowed,
+  resolveInferenceMode,
+} from "./deployment.js";
 
 export type InferenceProviderKind = "GATEWAY" | "OLLAMA" | "BYO";
 export type InferenceModelTier = "premium" | "standard" | "fast";
@@ -128,11 +131,15 @@ export const BYO_HOSTED_MODEL: InferenceModelEntry =
  * code change and no Anthropic key required.
  */
 export function resolveDefaultModel(): InferenceModelEntry {
-  const provider = process.env["COBRAIN_INFERENCE_PROVIDER"];
-  if (provider === "ollama") {
+  // resolveInferenceMode is the SHARED strict resolver: "ollama" -> local,
+  // "byo" -> byo, anything else -> hosted (the gateway). Routing through it means
+  // dispatch and the operator health probe are provably one source of truth (the
+  // strict matching cannot drift between them).
+  const mode = resolveInferenceMode();
+  if (mode === "local") {
     return OLLAMA_LOCAL_MODEL;
   }
-  if (provider === "byo") {
+  if (mode === "byo") {
     return BYO_HOSTED_MODEL;
   }
   // Else the ConnectAI-billed GATEWAY default. In self-host mode this is the
@@ -257,11 +264,12 @@ export const COBRAIN_EMBEDDING_LIST: readonly InferenceEmbeddingModelEntry[] =
  * instance with no code change.
  */
 export function resolveDefaultEmbeddingModel(): InferenceEmbeddingModelEntry {
-  const provider = process.env["COBRAIN_INFERENCE_PROVIDER"];
-  if (provider === "ollama") {
+  // Same SHARED strict resolver as resolveDefaultModel (one source of truth).
+  const mode = resolveInferenceMode();
+  if (mode === "local") {
     return OLLAMA_EMBED_MODEL;
   }
-  if (provider === "byo") {
+  if (mode === "byo") {
     return BYO_EMBED_MODEL;
   }
   // Else the ConnectAI-billed GATEWAY embedding default. Same self-host

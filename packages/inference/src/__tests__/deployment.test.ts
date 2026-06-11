@@ -7,8 +7,13 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   resolveDeploymentMode,
+  resolveInferenceMode,
   assertDeploymentInferenceCoherent,
 } from "../deployment.js";
+import {
+  resolveDefaultModel,
+  resolveDefaultEmbeddingModel,
+} from "../models.js";
 
 beforeEach(() => {
   delete process.env["COBRAIN_DEPLOYMENT_MODE"];
@@ -48,6 +53,68 @@ describe("resolveDeploymentMode", () => {
   it("throws on an unknown value (fail-closed config error, never silent cloud)", () => {
     process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhosted-typo";
     expect(() => resolveDeploymentMode()).toThrow(/COBRAIN_DEPLOYMENT_MODE/);
+  });
+});
+
+describe("resolveInferenceMode (shared strict resolver, cor-2/cor-6)", () => {
+  it("returns local for exactly 'ollama'", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+    expect(resolveInferenceMode()).toBe("local");
+  });
+
+  it("returns byo for exactly 'byo'", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+    expect(resolveInferenceMode()).toBe("byo");
+  });
+
+  it("returns hosted when provider is unset", () => {
+    expect(resolveInferenceMode()).toBe("hosted");
+  });
+
+  it("STRICT: non-canonical casing 'OLLAMA' is NOT local (matches dispatch fail-closed)", () => {
+    // The dispatcher matches `provider === "ollama"` with no normalization, so
+    // "OLLAMA" falls through to the gateway. The mode resolver must agree, else
+    // the health probe would report ok:local while every real call fail-closes.
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "OLLAMA";
+    expect(resolveInferenceMode()).toBe("hosted");
+  });
+
+  it("STRICT: ' ollama ' (whitespace) is NOT local", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = " ollama ";
+    expect(resolveInferenceMode()).toBe("hosted");
+  });
+
+  it("STRICT: 'BYO' is NOT byo", () => {
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "BYO";
+    expect(resolveInferenceMode()).toBe("hosted");
+  });
+
+  it("fails closed on a bad COBRAIN_DEPLOYMENT_MODE in the hosted branch", () => {
+    // hosted resolution validates the deployment mode, so a typo surfaces loudly
+    // rather than silently reporting a wrong-but-plausible mode.
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "bogus";
+    expect(() => resolveInferenceMode()).toThrow(/COBRAIN_DEPLOYMENT_MODE/);
+  });
+
+  it("is provably unified with dispatch: resolveDefaultModel routes on the SAME mode", () => {
+    // ollama -> local -> the OLLAMA_LOCAL catalog entry.
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+    expect(resolveInferenceMode()).toBe("local");
+    expect(resolveDefaultModel().provider).toBe("OLLAMA");
+    expect(resolveDefaultEmbeddingModel().provider).toBe("OLLAMA");
+
+    // byo -> byo -> the BYO catalog entry.
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhost";
+    expect(resolveInferenceMode()).toBe("byo");
+    expect(resolveDefaultModel().provider).toBe("BYO");
+    expect(resolveDefaultEmbeddingModel().provider).toBe("BYO");
+
+    // Non-canonical "OLLAMA" -> hosted -> the GATEWAY default (in cloud mode).
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "OLLAMA";
+    delete process.env["COBRAIN_DEPLOYMENT_MODE"];
+    expect(resolveInferenceMode()).toBe("hosted");
+    expect(resolveDefaultModel().provider).toBe("GATEWAY");
   });
 });
 
