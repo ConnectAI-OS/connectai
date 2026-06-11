@@ -19,7 +19,9 @@
  * inference path of its own, so the chip is an honest surface, not a claim.
  *
  * RACE DISCIPLINE (S7 review): a busy guard blocks concurrent submits; a mountedRef
- * guards the async setState so a turn that resolves after unmount is a no-op.
+ * guards the async setState so a turn that resolves after unmount is a no-op; an
+ * AbortController cancels the in-flight query on unmount (an aborted reject is a no-op,
+ * not an error toast), for parity with the Connections list fetch.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -84,10 +86,14 @@ export default function AskPage() {
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const mountedRef = useRef(true);
+  const abortRef = useRef<AbortController | null>(null);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      // Cancel any in-flight query on unmount; the aborted reject is treated as a
+      // no-op below (parity with the Connections list fetch).
+      abortRef.current?.abort();
     };
   }, []);
 
@@ -97,15 +103,19 @@ export default function AskPage() {
     // otherwise append a second turn that races on the closure-captured index.
     if (!trimmed || busy) return;
     setBusy(true);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     const index = turns.length;
     setTurns((prev) => [...prev, { question: trimmed, answer: null }]);
     setQuestion("");
     try {
-      const result = await answerQuestion({ question: trimmed });
-      if (!mountedRef.current) return;
+      const result = await answerQuestion({ question: trimmed }, { signal: controller.signal });
+      if (!mountedRef.current || controller.signal.aborted) return;
       setTurns((prev) => prev.map((t, i) => (i === index ? { ...t, answer: result } : t)));
     } catch (err) {
-      if (!mountedRef.current) return;
+      // An aborted query (unmount / superseding submit) is a no-op, never a toast.
+      if (controller.signal.aborted || !mountedRef.current) return;
       // An ApiError IS a toast (distinct from a declined, which is a render).
       setToast(
         err instanceof ApiError
@@ -115,7 +125,7 @@ export default function AskPage() {
       // Drop the in-flight turn so the transcript does not show a stuck spinner.
       setTurns((prev) => prev.filter((_, i) => i !== index));
     } finally {
-      if (mountedRef.current) setBusy(false);
+      if (mountedRef.current && !controller.signal.aborted) setBusy(false);
       requestAnimationFrame(() => bottomRef.current?.scrollIntoView({ behavior: "smooth" }));
     }
   };

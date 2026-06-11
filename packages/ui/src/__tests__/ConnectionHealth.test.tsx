@@ -56,6 +56,43 @@ describe('ConnectionHealth injected-client wiring', () => {
     }
   });
 
+  it('surfaces a failed disconnect inline (not silently swallowed) and clears the spinner', async () => {
+    // race-1: a rejecting disconnect must show an operator-visible error and must NOT
+    // call onDisconnected (which would refetch and imply the disconnect succeeded).
+    const onDisconnected = vi.fn();
+    const client = makeMockClient({
+      disconnectConnection: () => Promise.reject(new Error('Revoke failed: token already invalid')),
+    });
+    renderUi(<ConnectionHealth row={ready} onDisconnected={onDisconnected} />, { client });
+
+    await userEvent.click(screen.getByTestId('disconnect-gmail'));
+
+    // The error is surfaced inline near the control.
+    const err = await screen.findByTestId('disconnect-error-gmail');
+    expect(err).toHaveTextContent(/Revoke failed/i);
+    expect(err).toHaveAttribute('role', 'alert');
+    // The spinner clears: the button returns to "Disconnect" and is re-enabled.
+    const button = screen.getByTestId('disconnect-gmail');
+    expect(button).toHaveTextContent('Disconnect');
+    expect(button).not.toBeDisabled();
+    // onDisconnected fired only on success, so a failed disconnect did not call it.
+    expect(onDisconnected).not.toHaveBeenCalled();
+  });
+
+  it('routes a failed disconnect to the onError callback when supplied (consumer renders it)', async () => {
+    const onError = vi.fn();
+    const client = makeMockClient({
+      disconnectConnection: () => Promise.reject(new Error('boom')),
+    });
+    renderUi(<ConnectionHealth row={ready} onError={onError} />, { client });
+
+    await userEvent.click(screen.getByTestId('disconnect-gmail'));
+
+    await waitFor(() => expect(onError).toHaveBeenCalledWith('boom'));
+    // With onError supplied the widget does NOT also render its own inline line.
+    expect(screen.queryByTestId('disconnect-error-gmail')).not.toBeInTheDocument();
+  });
+
   it('throws a clear error if no client is supplied', () => {
     // Suppress the expected React error boundary console noise.
     const spy = vi.spyOn(console, 'error').mockImplementation(() => undefined);

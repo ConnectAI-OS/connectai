@@ -28,8 +28,9 @@
  * ConnectionHealth, which disconnects via the injected UiApiClient
  * (DELETE /connections/:provider) and reloads on success.
  *
- * RACE DISCIPLINE (S7 review): a mountedRef + AbortController guard the list fetch; a
- * single sync-indicator timer is cleared on unmount and replaced per sync.
+ * RACE DISCIPLINE (S7 review): a mountedRef + AbortController guard the list fetch; the
+ * "Syncing..." label is tied to the reload promise resolving (mountedRef + current-
+ * provider guarded), not a flat cosmetic timer decoupled from the actual fetch.
  *
  * PRIVACY (BINDING): the list shows provider + status only (from GET /connections),
  * never a mailbox address or display name.
@@ -252,14 +253,12 @@ export default function ConnectionsPage() {
 
   const mountedRef = useRef(true);
   const abortRef = useRef<AbortController | null>(null);
-  const syncTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
-      if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
     };
   }, []);
 
@@ -318,12 +317,12 @@ export default function ConnectionsPage() {
 
   function syncNow(provider: Provider) {
     setSyncing(provider);
-    void reload();
-    if (syncTimerRef.current !== null) window.clearTimeout(syncTimerRef.current);
-    syncTimerRef.current = window.setTimeout(() => {
-      syncTimerRef.current = null;
+    // Clear the "Syncing..." label when the reload actually RESOLVES (not on a flat
+    // cosmetic timer that is decoupled from the fetch). Guarded by mountedRef + a
+    // current-provider check so a later sync (or unmount) is not clobbered.
+    void reload().finally(() => {
       if (mountedRef.current) setSyncing((cur) => (cur === provider ? null : cur));
-    }, 600);
+    });
   }
 
   const noticeText = (n: OauthNotice): string => {
@@ -369,9 +368,14 @@ export default function ConnectionsPage() {
       />
 
       {notice ? (
+        // A11Y (design-brief moment 2): the connect outcome must reach a screen
+        // reader. role="status" + aria-live="polite" for a benign success, role="alert"
+        // (assertive) for a failure, so the operator is notified either way.
         <Alert
           severity={notice.outcome === "success" ? "success" : "error"}
           data-testid="oauth-outcome"
+          role={notice.outcome === "success" ? "status" : "alert"}
+          aria-live={notice.outcome === "success" ? "polite" : undefined}
           onClose={() => setNotice(null)}
           sx={{ mb: 2 }}
         >
