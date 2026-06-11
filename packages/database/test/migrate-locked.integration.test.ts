@@ -69,13 +69,23 @@ describe("db:migrate:locked (TASK-17 single migration runner)", () => {
       );
       expect(tbl.rowCount).toBe(1);
 
-      // A manual index created by manual-indexes.sql (idempotent CREATE INDEX IF NOT EXISTS). Assert
-      // at least one of the manual pgvector/FTS indexes landed, proving the manual step ran under
-      // the lock without racing.
+      // test-1: assert a SPECIFIC manual object created by manual-indexes.sql exists, not merely
+      // count(indexes)>0 (which `prisma migrate deploy` alone already satisfies via its own indexes
+      // and so would NOT prove the unprotected manual SQL step ran under the lock). The HNSW index
+      // `embedding_vector_hnsw` is created ONLY by manual-indexes.sql (Prisma cannot model an HNSW
+      // index), so its presence proves the manual `prisma db execute` leg ran to completion under the
+      // whole-sequence advisory lock without racing.
       const idx = await client.query(
-        `SELECT count(*)::int AS n FROM pg_indexes WHERE schemaname='public'`,
+        `SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='embedding_vector_hnsw'`,
       );
-      expect(idx.rows[0].n).toBeGreaterThan(0);
+      expect(idx.rowCount, "manual-indexes.sql HNSW index did not land").toBe(1);
+
+      // And a manual VIEW from manual-views.sql (the q_* curated query surface; Prisma cannot model a
+      // view), proving that leg of the manual sequence ran too.
+      const view = await client.query(
+        `SELECT 1 FROM information_schema.views WHERE table_schema='public' AND table_name='q_episodes'`,
+      );
+      expect(view.rowCount, "manual-views.sql q_episodes view did not land").toBe(1);
     } finally {
       await client.end();
     }
