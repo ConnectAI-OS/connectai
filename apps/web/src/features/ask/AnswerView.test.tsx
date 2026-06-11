@@ -286,6 +286,8 @@ describe("AnswerView", () => {
     // The answer text references the caveat as its description (announced together by a screen reader).
     const body = screen.getByText(/there was a database outage/);
     expect(body).toHaveAttribute("aria-describedby", note.getAttribute("id"));
+    // DOM ORDER: the caveat must precede the answer body (announced FIRST), the load-bearing a11y property.
+    expect(note.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("S3b: a CONFIDENT answer (no caveat) renders NO caveat banner and no aria-describedby", () => {

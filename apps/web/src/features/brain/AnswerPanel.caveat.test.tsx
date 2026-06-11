@@ -26,6 +26,8 @@ describe("AnswerPanel (/brain) caveat", () => {
     expect(note).toHaveTextContent(/best-effort answer/i);
     const body = screen.getByText(/there was a database outage/);
     expect(body).toHaveAttribute("aria-describedby", note.getAttribute("id"));
+    // DOM ORDER: caveat precedes the answer paragraph (announced FIRST), matching /ask.
+    expect(note.compareDocumentPosition(body) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("a confident answer (no caveat) renders NO caveat banner", () => {
