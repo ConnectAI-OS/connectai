@@ -50,12 +50,15 @@ require python3
 # Upsert KEY=VALUE into the .env (used to fill blank generated secrets).
 _set_env() {
   local k="$1" v="$2"
-  if grep -q "^${k}=" "${ENV_FILE}" 2>/dev/null; then
-    # Only overwrite when the existing value is empty (do not clobber a real one).
-    if grep -q "^${k}=$" "${ENV_FILE}"; then
+  if grep -qE "^${k}=" "${ENV_FILE}" 2>/dev/null; then
+    # Fill the value only when it is currently blank, whitespace, or a leftover
+    # "# hint" placeholder (older .env.example carried the generation hint as an
+    # inline comment AFTER the '=', which this must still treat as unset). Never
+    # clobber a real value the operator set.
+    if grep -qE "^${k}=[[:space:]]*(#.*)?$" "${ENV_FILE}"; then
       local esc_v
       esc_v=$(printf '%s' "${v}" | sed 's/[&#\\]/\\&/g')
-      sed -i "s#^${k}=$#${k}=${esc_v}#" "${ENV_FILE}"
+      sed -i -E "s#^${k}=.*#${k}=${esc_v}#" "${ENV_FILE}"
     fi
   else
     printf '%s=%s\n' "${k}" "${v}" >>"${ENV_FILE}"

@@ -70,7 +70,7 @@ echo "==> Provisioning Infisical machine identity at ${BASE_URL}"
 ADMIN_PASSWORD="$(openssl rand -base64 18 | tr -d '=/+')"
 
 # 1. admin signup (initial super-admin + org)
-SIGNUP_RESP="$(curl -sf -X POST "${BASE_URL}/api/v1/auth/admin/signup" \
+SIGNUP_RESP="$(curl -sf -X POST "${BASE_URL}/api/v1/admin/signup" \
   -H "Content-Type: application/json" \
   -d "{\"email\":\"admin@connectai.local\",\"firstName\":\"ConnectAI\",\"lastName\":\"Admin\",\"password\":\"${ADMIN_PASSWORD}\",\"organizationName\":\"connectai\"}" \
   2>/dev/null || true)"
@@ -85,12 +85,26 @@ if [[ -z "${TOKEN}" ]]; then
   exit 1
 fi
 
+# 1b. select-organization: v0.159 issues an org-UNSCOPED token at signup; project
+# creation and identity management require an ORG-SCOPED token obtained here. (Older
+# Infisical skipped this step, which is why the original flow broke on the bundled
+# image. See SELF_HOSTING.md.)
+TOKEN="$(curl -sf -X POST "${BASE_URL}/api/v3/auth/select-organization" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer ${TOKEN}" \
+  -d "{\"organizationId\":\"${ORG_ID}\"}" \
+  2>/dev/null | _jv "token")"
+if [[ -z "${TOKEN}" ]]; then
+  echo "ERROR: Infisical select-organization returned no token (org=${ORG_ID})." >&2
+  exit 1
+fi
+
 # 2. create project
 PROJ_RESP="$(curl -sf -X POST "${BASE_URL}/api/v2/workspace" \
   -H "Content-Type: application/json" -H "Authorization: Bearer ${TOKEN}" \
-  -d "{\"workspaceName\":\"connectai\",\"organizationId\":\"${ORG_ID}\"}" \
+  -d "{\"projectName\":\"connectai\",\"organizationId\":\"${ORG_ID}\"}" \
   2>/dev/null || true)"
-WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "workspace.id")"
+WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "project.id")"
+[[ -z "${WORKSPACE_ID}" ]] && WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "workspace.id")"
 [[ -z "${WORKSPACE_ID}" ]] && WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "id")"
 if [[ -z "${WORKSPACE_ID}" ]]; then
   echo "ERROR: could not create Infisical project. (response: ${PROJ_RESP:0:200})" >&2
@@ -110,9 +124,9 @@ if [[ -z "${IDENTITY_ID}" ]]; then
 fi
 
 # 4. attach identity to project
-curl -sf -X POST "${BASE_URL}/api/v1/workspace/${WORKSPACE_ID}/identity-memberships/${IDENTITY_ID}" \
+curl -sf -X POST "${BASE_URL}/api/v2/workspace/${WORKSPACE_ID}/identity-memberships/${IDENTITY_ID}" \
   -H "Content-Type: application/json" -H "Authorization: Bearer ${TOKEN}" \
-  -d '{"role":"admin"}' >/dev/null 2>&1 || true
+  -d '{"roles":[{"role":"admin"}]}' >/dev/null 2>&1 || true
 
 # 5. enroll universal auth
 UA_RESP="$(curl -sf -X POST "${BASE_URL}/api/v1/auth/universal-auth/identities/${IDENTITY_ID}" \

@@ -287,11 +287,23 @@ non-sensitive metadata, never plaintext. Infisical satisfies the key-separation
 requirement of the binding [`database.md`](./.claude/rules/database.md) privacy
 rule (the vault key is separate from the encrypted data zone).
 
+The Infisical image is **pinned** (`infisical/infisical:v0.159.28` in
+`docker-compose.selfhost.yml`), not `latest`. This is deliberate: Infisical's
+self-hosted admin API drifts between versions (the admin-signup route moved and an
+org-scoped-token step was added), and `latest` silently broke the one-command
+provisioning. `scripts/selfhost/provision-infisical.sh` is written against the
+pinned version. If you bump the pin, re-verify the provisioning flow against that
+version (or provision the machine identity in the Infisical UI at
+`http://localhost:8082` and paste `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET`
+/ `INFISICAL_PROJECT_ID` into `deploy/selfhost/.env` by hand).
+
 A lightweight file-based vault ("lite profile") is **deferred** for v1 (engineering
 ADR-7): as designed it co-locates the AES key with the ciphertext, which violates
 the key-separation rule, and it has a cross-container data path. It returns only
 behind an explicit founder carve-out plus a key-separation fix. For now, self-host
-uses Infisical.
+uses Infisical. (Note: this means Infisical is mandatory, which is the heaviest part
+of the default stack; the file-vault lite profile is the planned way to make small
+self-host deployments lighter.)
 
 ---
 
@@ -391,6 +403,9 @@ access; switching to images is an opt-in for operators who want a fast `up`.
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | Infisical container crash-loops with a `ENCRYPTION_KEY` / `AUTH_SECRET` Zod error | Compose ran without `--env-file`, so `${INFISICAL_*}` interpolated to blank. | Use `make selfhost`, or add `--env-file deploy/selfhost/.env` to every `docker compose` call. |
+| Infisical crash-loops with `RangeError: Invalid key length` / `ERR_CRYPTO_INVALID_KEYLEN` | `INFISICAL_ENCRYPTION_KEY` in your `.env` is blank or the wrong length (an older `.env.example` left the generation hint as an inline comment after the `=`, so the auto-filler skipped it and Infisical read the comment text as the key). | `make selfhost` now generates it correctly. If you hand-edited: set `INFISICAL_ENCRYPTION_KEY` to `openssl rand -hex 16` (32 hex chars), then `docker compose ... down -v` and re-run (see the next row). |
+| Infisical crash-loops with `Invalid key length` *after* you changed the secrets | A prior boot wrote Infisical's root key encrypted under the OLD `ENCRYPTION_KEY`; the new key cannot decrypt it. | Reset the vault data: `docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml down -v` (drops the `infisical-db` volume), then re-run `make selfhost`. This wipes Infisical's data, so do it only before you have stored real credentials. |
+| `provision-infisical.sh` fails ("admin signup returned no token" / "could not create project") | The bundled Infisical version drifted its admin API (the signup route moved, an org-scoped-token step was added, `workspaceName` became `projectName`). The script + the image pin (`v0.159.28`) are matched; this only bites if you changed the Infisical pin. | Keep the pinned `infisical/infisical:v0.159.28`, or re-verify the provisioning flow against your version. Fallback: create the machine identity in the Infisical UI (`http://localhost:8082`) and paste `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` / `INFISICAL_PROJECT_ID` into `deploy/selfhost/.env`. |
 | The wizard cannot find / rejects the setup token | The token prints once to the API logs at boot. | `docker compose ... logs api \| grep -i 'setup token'`. If an operator already exists, the bootstrap surface is closed (410): use the login, or reset the brain DB to start over. |
 | Connector OAuth fails with a redirect mismatch | The redirect URL registered with the provider does not match `${PUBLIC_BASE_URL}/oauth/<provider>/callback`. | The console shows the exact expected URL; register that value verbatim. Confirm `PUBLIC_BASE_URL` is your API origin, not the console origin. |
 | Ask returns "inference unavailable" or is greyed out | The Ollama model has not finished pulling, or the BYO endpoint/key is wrong. | Watch the model-pull progress in the wizard / health; for BYO, verify the endpoint, key, and that the embed model emits 1024-dim vectors. |

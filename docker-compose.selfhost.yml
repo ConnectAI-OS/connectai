@@ -85,7 +85,10 @@ services:
       retries: 20
 
   infisical:
-    image: infisical/infisical:latest
+    # Pinned: `latest` drifts the admin-signup API and breaks provisioning (the
+    # bundled latest moved /api/v1/auth/admin/signup -> /api/v1/admin/signup). Pin
+    # a verified version for a reproducible boot. See SELF_HOSTING.md troubleshooting.
+    image: infisical/infisical:v0.159.28
     restart: unless-stopped
     depends_on:
       infisical-db:
