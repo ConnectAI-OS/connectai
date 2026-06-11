@@ -19,7 +19,7 @@ selfhost:
 # proves you control the host. Empty output means an operator already exists (the
 # bootstrap surface is closed): use the login instead.
 selfhost-token:
-	@tok=$$($(COMPOSE) logs api 2>/dev/null | grep -oiE 'setup token: [A-Za-z0-9_-]+' | tail -1); \
+	@tok=$$($(COMPOSE) logs api 2>/dev/null | grep -oiE 'setup token: [A-Za-z0-9_-]+' | sed -E 's/^setup token: //I' | tail -1); \
 	if [ -n "$$tok" ]; then echo "$$tok"; \
 	else echo "No setup token found (the instance is already configured, or the api has not booted yet)."; fi
 

@@ -18,6 +18,12 @@ describe("deploy/selfhost/.env.example OAuth coverage", () => {
   const text = readFileSync(ENV_EXAMPLE, "utf8");
   const configs = Object.entries(OAUTH_CONFIG);
 
+  it("the registry is non-empty (guards against a vacuous pass)", () => {
+    // If OAUTH_CONFIG ever resolved empty (a barrel-export regression), the loops
+    // below would pass with zero coverage. Pin a floor so that fails loudly instead.
+    expect(configs.length).toBeGreaterThanOrEqual(15);
+  });
+
   it("lists the exact client-id + client-secret env var for every OAuth connector", () => {
     const missing: string[] = [];
     for (const [provider, cfg] of configs) {
@@ -31,13 +37,31 @@ describe("deploy/selfhost/.env.example OAuth coverage", () => {
     expect(missing, `Missing from .env.example:\n${missing.join("\n")}`).toEqual([]);
   });
 
-  it("documents each connector's redirect slug (the OAUTH_CONFIG key)", () => {
-    // The redirect URL is ${PUBLIC_BASE_URL}/oauth/<slug>/callback; the slug is the
-    // registry key. Every connectable provider's slug should appear so the operator
-    // can register the right redirect URI.
+  it("documents each connector's redirect slug in a structured form (not an incidental substring)", () => {
+    // The slug must appear anchored: either the `(slug: <slug>)` annotation or the
+    // `/oauth/<slug>/callback` redirect form. A bare substring check would pass on an
+    // incidental match (e.g. a future 'git' inside 'github'), so anchor it.
     const missingSlugs = configs
       .map(([provider]) => provider)
-      .filter((slug) => !text.includes(slug));
-    expect(missingSlugs, `Slugs missing from .env.example: ${missingSlugs.join(", ")}`).toEqual([]);
+      .filter((slug) => {
+        // Anchored: `(slug: <slug>` followed by `)` or `;` (a trailing note), or the
+        // `/oauth/<slug>/callback` redirect form. Both are deliberate, not incidental.
+        const re = new RegExp(`\\(slug:\\s*${slug}[);]|/oauth/${slug}/callback`);
+        return !re.test(text);
+      });
+    expect(missingSlugs, `Slugs missing a structured reference in .env.example: ${missingSlugs.join(", ")}`).toEqual([]);
+  });
+
+  it("contains no orphaned/typo'd *_CLIENT_ID/SECRET key that is not in the registry (reverse check)", () => {
+    // The complementary footgun: a stale or mistyped var (INTUIT_CLEINT_ID) actively
+    // misleads the operator. Every *_CLIENT_ID/*_CLIENT_SECRET key the file declares
+    // must be a real registry env name.
+    const known = new Set(configs.flatMap(([, c]) => [c.clientIdEnv, c.clientSecretEnv]));
+    // Non-OAuth CLIENT creds that legitimately live in the same file (the Infisical
+    // machine identity), so they are not orphaned OAuth keys.
+    const allowed = new Set(["INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"]);
+    const declared = [...text.matchAll(/^\s*#?\s*([A-Z0-9_]+_CLIENT_(?:ID|SECRET))=/gm)].map((m) => m[1]);
+    const orphaned = [...new Set(declared)].filter((k) => k !== undefined && !known.has(k) && !allowed.has(k));
+    expect(orphaned, `Unknown *_CLIENT_* keys in .env.example (not in OAUTH_CONFIG): ${orphaned.join(", ")}`).toEqual([]);
   });
 });
