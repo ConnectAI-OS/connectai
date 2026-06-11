@@ -82,12 +82,18 @@ export function healthPill(row: ConnectionRow): PillSpec {
 export default function ConnectionHealth({
   row,
   onDisconnected,
+  onError,
   suppressReconnect = false,
   client: explicitClient,
 }: {
   row: ConnectionRow;
   // Called after a successful disconnect so the page can refetch the status.
   onDisconnected?: () => void;
+  // Called when a disconnect FAILS. Optional: when supplied the consumer renders
+  // its own error surface; when omitted the widget shows an inline error line so a
+  // failed disconnect is never silently swallowed (the row would otherwise still
+  // read as connected with no operator feedback).
+  onError?: (message: string) => void;
   // Hide the OAuth Reconnect button for key-paste providers (e.g. Granola): the
   // page renders its own paste-key form for re-connecting, so the F4 authorize
   // navigation (which does not exist for a non-OAuth provider) must not show.
@@ -106,6 +112,7 @@ export default function ConnectionHealth({
   const canDisconnect = row.status !== 'NOT_CONNECTED';
 
   const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState<string | null>(null);
 
   const reconnect = () => {
     // The same top-level GET navigation the connect uses (carries the __session
@@ -118,16 +125,35 @@ export default function ConnectionHealth({
     // disconnect_source tool-bus path drives. Drops the credential + revokes the
     // token server-side; the derived brain is kept by default.
     setDisconnecting(true);
+    setDisconnectError(null);
     try {
       await client.disconnectConnection({ provider: row.provider });
+      // onDisconnected fires only on success, so the page does not refetch (and
+      // imply success) when the disconnect actually failed.
       onDisconnected?.();
+    } catch (err) {
+      // A failed disconnect must surface, never be swallowed: the row still reads
+      // as connected, so the operator needs to know the action did not take.
+      const message =
+        err instanceof Error && err.message ? err.message : 'Could not disconnect. Please try again.';
+      if (onError) {
+        onError(message);
+      } else {
+        setDisconnectError(message);
+      }
     } finally {
       setDisconnecting(false);
     }
   };
 
   return (
-    <Stack direction="row" alignItems="center" spacing={1.5} data-testid={`health-${slug}`}>
+    <Stack
+      direction="row"
+      alignItems="center"
+      spacing={1.5}
+      data-testid={`health-${slug}`}
+      sx={{ flexWrap: 'wrap', rowGap: 0.5 }}
+    >
       <Chip
         size="small"
         label={pill.label}
@@ -182,6 +208,18 @@ export default function ConnectionHealth({
         >
           {disconnecting ? 'Disconnecting...' : 'Disconnect'}
         </Button>
+      ) : null}
+      {/* Inline disconnect error (only when the consumer did not opt into onError):
+          a failed disconnect is surfaced near the control, never swallowed. */}
+      {disconnectError && !onError ? (
+        <Typography
+          variant="caption"
+          role="alert"
+          data-testid={`disconnect-error-${slug}`}
+          sx={{ color: palette.status.alert, width: '100%' }}
+        >
+          {disconnectError}
+        </Typography>
       ) : null}
     </Stack>
   );
