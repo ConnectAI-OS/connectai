@@ -52,15 +52,16 @@ describe("deploy/selfhost/.env.example OAuth coverage", () => {
     expect(missingSlugs, `Slugs missing a structured reference in .env.example: ${missingSlugs.join(", ")}`).toEqual([]);
   });
 
-  it("contains no orphaned/typo'd *_CLIENT_ID/SECRET key that is not in the registry (reverse check)", () => {
-    // The complementary footgun: a stale or mistyped var (INTUIT_CLEINT_ID) actively
-    // misleads the operator. Every *_CLIENT_ID/*_CLIENT_SECRET key the file declares
-    // must be a real registry env name.
+  it("contains no orphaned/typo'd client-id/secret key that is not in the registry (reverse check)", () => {
+    // The complementary footgun: a stale or mistyped var actively misleads the
+    // operator. Match the credential-key shape loosely (_CL<letters>_ID/SECRET) so a
+    // typo IN the CLIENT token (INTUIT_CLEINT_ID) is caught too, not only a prefix
+    // typo (INTUITT_CLIENT_ID); every such key must be a real registry env name.
     const known = new Set(configs.flatMap(([, c]) => [c.clientIdEnv, c.clientSecretEnv]));
     // Non-OAuth CLIENT creds that legitimately live in the same file (the Infisical
     // machine identity), so they are not orphaned OAuth keys.
     const allowed = new Set(["INFISICAL_CLIENT_ID", "INFISICAL_CLIENT_SECRET"]);
-    const declared = [...text.matchAll(/^\s*#?\s*([A-Z0-9_]+_CLIENT_(?:ID|SECRET))=/gm)].map((m) => m[1]);
+    const declared = [...text.matchAll(/^\s*#?\s*([A-Z0-9_]+_CL[A-Z]+_(?:ID|SECRET))=/gm)].map((m) => m[1]);
     const orphaned = [...new Set(declared)].filter((k) => k !== undefined && !known.has(k) && !allowed.has(k));
     expect(orphaned, `Unknown *_CLIENT_* keys in .env.example (not in OAUTH_CONFIG): ${orphaned.join(", ")}`).toEqual([]);
   });
