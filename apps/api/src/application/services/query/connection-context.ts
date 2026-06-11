@@ -120,7 +120,7 @@ export interface ConnectionContext {
  * so a question is flagged as a capability gap ONLY when it explicitly names a provider, never on
  * a generic topical question. Each maps to its ExternalProvider so we read the one catalog.
  */
-const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readonly provider: ExternalProvider }> = [
+export const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readonly provider: ExternalProvider }> = [
   { re: /\bslack\b/i, provider: ExternalProvider.SLACK },
   { re: /\bnotion\b/i, provider: ExternalProvider.NOTION },
   { re: /\bgmail\b/i, provider: ExternalProvider.GMAIL },
@@ -139,6 +139,20 @@ const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readonly prov
 ];
 
 /**
+ * Providers DELIBERATELY omitted from PROVIDER_NAME_PATTERNS (no distinctive brand token), so the
+ * named-provider gap stays conservative. The drift test asserts every ExternalProvider is either
+ * matched by a pattern or listed here, so adding a provider to the enum forces a decision.
+ *   - GOOGLE_CALENDAR: "calendar" is a generic word, not a distinctive brand token.
+ *   - MICROSOFT_365: ambiguous brand, and its kinds overlap connected providers (EMAIL_THREAD,
+ *     CALENDAR_EVENT, DOCUMENT, CHAT_THREAD), so a kinds[0]=EMAIL_THREAD gap would mis-fire on a
+ *     Gmail-connected workspace. Naming it must NOT deterministically gap.
+ */
+export const PROVIDER_NAME_OMISSIONS: ReadonlySet<ExternalProvider> = new Set([
+  ExternalProvider.GOOGLE_CALENDAR,
+  ExternalProvider.MICROSOFT_365,
+]);
+
+/**
  * Deterministic capability-gap detection: when a question EXPLICITLY names a provider whose kinds
  * are ALL absent from the connected set, return that provider's primary missing kind so the router
  * answers with the honest "X isn't connected, connect it" capability-gap instead of routing to
@@ -155,7 +169,9 @@ export function namedProviderGapKind(question: string, ctx: ConnectionContext): 
     if (!re.test(question)) continue;
     const kinds = CONNECTOR_CATALOG[provider].kinds;
     const anyAvailable = kinds.some((k) => ctx.availableKinds.has(k));
-    if (!anyAvailable) return kinds[0] ?? null;
+    // Every CONNECTOR_CATALOG entry is constructed with a non-empty kinds array, so kinds[0] is
+    // always defined; the function still returns EpisodeKind | null via the no-match fallthrough.
+    if (!anyAvailable) return kinds[0];
   }
   return null;
 }

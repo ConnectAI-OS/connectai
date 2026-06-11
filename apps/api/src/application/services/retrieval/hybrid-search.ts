@@ -198,6 +198,8 @@ function normalizeSourceType(sourceType: RetrievalSourceType): string {
  * filters. Returns an array of `Prisma.Sql` fragments AND'd into each leg's
  * WHERE clause. Every value is a bound parameter (no string concatenation).
  */
+// Exported only for source-filter-predicate.unit.test.ts (a DB-free pin on the source-type filter);
+// not a public API. The end-to-end behavior is also covered live by scripts/dev/prove-qur-s0.ts.
 export function sharedPredicates(workspaceId: string, args: HybridSearchArgs): Prisma.Sql[] {
   const preds: Prisma.Sql[] = [
     // LOAD-BEARING tenancy line: the raw query is NOT covered by the $extends

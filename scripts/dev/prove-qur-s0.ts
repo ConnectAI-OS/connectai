@@ -27,6 +27,10 @@ import type { AppContext } from "../../apps/api/src/application/context.js";
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = new Date();
 
+// A deliberate partial AppContext stub for this throwaway proof: routeAndAnswer reads only
+// requestId, actor (workspaceId), and now. The double cast documents that the rest is intentionally
+// omitted (matches the prove-*.ts idiom); if AppContext grows a required field routeAndAnswer reads,
+// update this stub.
 function ctxFor(workspaceId: string): AppContext {
   return {
     requestId: "req_prove_s0",

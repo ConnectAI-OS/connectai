@@ -6,8 +6,13 @@
 // generic no-grounding decline. Conservative: only distinctive brand tokens, and only when NONE of
 // that provider's kinds are available from any connected source.
 import { describe, it, expect } from "vitest";
-import { EpisodeKind } from "@connectai/database";
-import { namedProviderGapKind, type ConnectionContext } from "../../src/application/services/query/connection-context.js";
+import { EpisodeKind, ExternalProvider } from "@connectai/database";
+import {
+  namedProviderGapKind,
+  PROVIDER_NAME_PATTERNS,
+  PROVIDER_NAME_OMISSIONS,
+  type ConnectionContext,
+} from "../../src/application/services/query/connection-context.js";
 
 function ctx(...kinds: EpisodeKind[]): ConnectionContext {
   return { connected: [], availableKinds: new Set(kinds) };
@@ -45,5 +50,21 @@ describe("namedProviderGapKind", () => {
   it("is case-insensitive", () => {
     expect(namedProviderGapKind("anything from NOTION about Q3?", ctx(EpisodeKind.EMAIL_THREAD)))
       .toBe(EpisodeKind.DOCUMENT);
+  });
+
+  it("returns the FIRST named unconnected provider when several are named (deterministic order)", () => {
+    // "Slack" precedes "Notion" in the pattern table; both kinds unavailable -> CHAT_THREAD first.
+    expect(namedProviderGapKind("anything in Slack or Notion?", ctx(EpisodeKind.EMAIL_THREAD)))
+      .toBe(EpisodeKind.CHAT_THREAD);
+  });
+
+  it("anti-drift: every ExternalProvider is either name-matchable or explicitly omitted", () => {
+    // A new provider added to the enum must force a decision (pattern or documented omission),
+    // mirroring the CONNECTOR_CATALOG / CONNECTOR_ID_TO_PROVIDER anti-drift discipline in this file.
+    const covered = new Set(PROVIDER_NAME_PATTERNS.map((p) => p.provider));
+    for (const provider of Object.values(ExternalProvider)) {
+      const handled = covered.has(provider) || PROVIDER_NAME_OMISSIONS.has(provider);
+      expect(handled, `ExternalProvider.${provider} has neither a brand pattern nor an omission entry`).toBe(true);
+    }
   });
 });

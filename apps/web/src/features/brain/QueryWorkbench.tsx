@@ -130,6 +130,7 @@ function AnswerPanel({
   onClarifyOption?: (option: ClarifyOption) => void;
 }) {
   const declined = answer.declined ? (answer.reason ?? "no-grounding") : null;
+  const declinedAction = declined ? declineAction(declined) : null;
 
   // S4: a clarify is the loop asking one bounded question. Render the question + option chips, not a
   // grounded-answer paragraph; clicking a chip resumes by submitting its label.
@@ -146,11 +147,11 @@ function AnswerPanel({
       {declined ? (
         <p data-testid={`decline-${declined}`}>
           {declineText(declined, hasConnectedSources(answer))}
-          {declineAction(declined) ? (
+          {declinedAction ? (
             <>
               {" "}
-              <Link to={declineAction(declined)!.to} data-testid="decline-action">
-                {declineAction(declined)!.label}
+              <Link to={declinedAction.to} data-testid="decline-action">
+                {declinedAction.label}
               </Link>
             </>
           ) : null}
