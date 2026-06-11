@@ -99,8 +99,12 @@ describe("ConnectionsPage", () => {
     expect(screen.getByText("Choose the note access scopes the key should include.")).toBeInTheDocument();
     expect(screen.getByText("Click Generate API Key, then paste the grn_ key here.")).toBeInTheDocument();
 
+    const modal = screen.getByRole("dialog", { name: "Connect Granola" });
+    expect(within(modal).getByRole("button", { name: "Connect" })).toBeDisabled();
+
     fireEvent.change(screen.getByLabelText("Granola API key"), { target: { value: "  grn_test_key  " } });
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Connect Granola" })).getByRole("button", { name: "Connect" }));
+    expect(within(modal).getByRole("button", { name: "Connect" })).toBeEnabled();
+    fireEvent.click(within(modal).getByRole("button", { name: "Connect" }));
 
     await waitFor(() => expect(connectGranola).toHaveBeenCalledWith({ apiKey: "grn_test_key" }));
     expect(screen.queryByRole("dialog", { name: "Connect Granola" })).not.toBeInTheDocument();
