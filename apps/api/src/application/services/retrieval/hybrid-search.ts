@@ -195,6 +195,13 @@ export interface RetrievalConfig {
   readonly denseRescueDistance: number;
   readonly denseRescueTopK: number;
   readonly topK: number;
+  /**
+   * S2: the maximum total UTF-8 bytes of passage TEXT recall hands downstream to compose (per recall /
+   * per hop). Bounds the cost of the wider candidate set (rescueTopK/topK). A non-positive value
+   * disables the budget. The loop's MAX_STEPS cap bounds the accumulated total across hops; a single
+   * global accumulated budget is a documented follow-on.
+   */
+  readonly evidenceByteBudget: number;
 }
 
 let _retrievalConfigOverride: Partial<RetrievalConfig> | null = null;
@@ -220,7 +227,58 @@ export function getRetrievalConfig(_workspaceId?: string): RetrievalConfig {
       o.denseRescueDistance ?? envNum("COBRAIN_DENSE_RESCUE_DISTANCE") ?? DENSE_RESCUE_DISTANCE,
     denseRescueTopK: o.denseRescueTopK ?? envNum("COBRAIN_DENSE_RESCUE_TOPK") ?? DENSE_RESCUE_TOPK,
     topK: o.topK ?? envNum("COBRAIN_RETRIEVAL_TOPK") ?? DEFAULT_TOPK,
+    evidenceByteBudget:
+      o.evidenceByteBudget ?? envNum("COBRAIN_EVIDENCE_BYTE_BUDGET") ?? DEFAULT_EVIDENCE_BYTE_BUDGET,
   };
+}
+
+/**
+ * S2 post-expand evidence-byte budget (PURE). Bounds the total UTF-8 bytes of passage `.text` handed
+ * to compose: keeps passages in rank order, accumulating byte length, until the budget is reached;
+ * drops the lowest-ranked WHOLE passages that do not fit. A single LEADING passage whose text alone
+ * exceeds the budget is truncated byte-safely (so a non-empty input never yields zero passages). A
+ * non-positive budget disables the cap (returns the input unchanged). Order and every kept passage's
+ * non-text fields are preserved.
+ */
+export function enforceEvidenceByteBudget<T extends { text: string }>(
+  rows: readonly T[],
+  budgetBytes: number,
+): T[] {
+  if (budgetBytes <= 0) return [...rows];
+  const kept: T[] = [];
+  let used = 0;
+  for (const r of rows) {
+    const size = Buffer.byteLength(r.text, "utf8");
+    if (used + size <= budgetBytes) {
+      kept.push(r);
+      used += size;
+      continue;
+    }
+    // This row does not fit. If nothing has been kept yet, keep it TRUNCATED so a non-empty input never
+    // yields zero passages; otherwise stop (drop it and every lower-ranked row after it).
+    if (kept.length === 0) {
+      kept.push({ ...r, text: truncateToBytes(r.text, budgetBytes) });
+    }
+    break;
+  }
+  return kept;
+}
+
+/** Truncate a string so its UTF-8 byte length is <= maxBytes, never splitting a codepoint. */
+function truncateToBytes(s: string, maxBytes: number): string {
+  if (Buffer.byteLength(s, "utf8") <= maxBytes) return s;
+  // Array spread iterates by codepoint, so a prefix slice never splits a multi-byte char. Binary-search
+  // the largest codepoint-prefix whose UTF-8 byte length still fits (each codepoint is >= 1 byte, so at
+  // most maxBytes codepoints can fit).
+  const cps = [...s];
+  let lo = 0;
+  let hi = Math.min(cps.length, maxBytes);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (Buffer.byteLength(cps.slice(0, mid).join(""), "utf8") <= maxBytes) lo = mid;
+    else hi = mid - 1;
+  }
+  return cps.slice(0, lo).join("");
 }
 
 /** Test-only: pin retrieval knobs for a deterministic calibration test. Pass null to restore. */

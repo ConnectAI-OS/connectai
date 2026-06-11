@@ -10,6 +10,7 @@ import {
   DENSE_RESCUE_DISTANCE,
   DENSE_RESCUE_TOPK,
   DEFAULT_TOPK,
+  DEFAULT_EVIDENCE_BYTE_BUDGET,
 } from "../../src/application/services/retrieval/hybrid-search.js";
 
 const ENV_KEYS = [
@@ -17,6 +18,7 @@ const ENV_KEYS = [
   "COBRAIN_DENSE_RESCUE_DISTANCE",
   "COBRAIN_DENSE_RESCUE_TOPK",
   "COBRAIN_RETRIEVAL_TOPK",
+  "COBRAIN_EVIDENCE_BYTE_BUDGET",
 ] as const;
 
 afterEach(() => {
@@ -31,7 +33,13 @@ describe("getRetrievalConfig", () => {
       denseRescueDistance: DENSE_RESCUE_DISTANCE,
       denseRescueTopK: DENSE_RESCUE_TOPK,
       topK: DEFAULT_TOPK,
+      evidenceByteBudget: DEFAULT_EVIDENCE_BYTE_BUDGET,
     });
+  });
+
+  it("reads the evidence-byte budget from env at call time (S2)", () => {
+    process.env["COBRAIN_EVIDENCE_BYTE_BUDGET"] = "5000";
+    expect(getRetrievalConfig().evidenceByteBudget).toBe(5000);
   });
 
   it("reads env overrides at call time (no redeploy / no module reload)", () => {
