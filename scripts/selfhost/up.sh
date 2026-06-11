@@ -101,6 +101,15 @@ bash "${ROOT}/scripts/selfhost/provision-infisical.sh"
 log "Bringing up the full stack (db, api, loop-svc, console, ollama)."
 "${COMPOSE[@]}" up -d
 
+# The console bakes VITE_API_BASE_URL at BUILD time (it is a Vite build arg, see
+# docker-compose.selfhost.yml). A plain `up -d` reuses the existing console image,
+# so if the operator changed VITE_API_BASE_URL in the .env (e.g. moving to a remote
+# origin) the browser would keep calling the STALE baked API base. Rebuild the
+# console every up so the baked base always matches the current .env. This is cheap
+# when nothing changed (layer cache) and correct-by-default when it did.
+log "Rebuilding the console so its baked VITE_API_BASE_URL matches the current .env."
+"${COMPOSE[@]}" up -d --build console
+
 log "Waiting for the API /health to come up (it runs migrations on boot)."
 for _ in $(seq 1 60); do
   if curl -fsS "${API_HEALTH_URL}" >/dev/null 2>&1; then

@@ -12,7 +12,9 @@
 #
 # Env:
 #   REGISTRY  image namespace (default ghcr.io/connectai-os)
-#   TAG       image tag       (default: short git sha, else "latest")
+#   TAG       image tag       (default: "latest", to match the commented `image:`
+#             refs in docker-compose.selfhost.yml which pin :latest; set TAG=vX.Y.Z
+#             for a versioned release and pin the same tag in the compose)
 #   PUSH      "1" to `docker push` after building (needs `docker login` first)
 #
 # NOTE (honest): publishing requires registry credentials (a `docker login` to
@@ -25,10 +27,12 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
+# Default TAG to "latest" so the commented `image:` refs in
+# docker-compose.selfhost.yml (which pin :latest) work VERBATIM after a default
+# build + uncomment. Pass TAG=vX.Y.Z for a versioned release (and pin that same tag
+# in the compose).
 REGISTRY="${REGISTRY:-ghcr.io/connectai-os}"
-if [[ -z "${TAG:-}" ]]; then
-  TAG="$(git -C "${ROOT}" rev-parse --short HEAD 2>/dev/null || echo latest)"
-fi
+TAG="${TAG:-latest}"
 PUSH="${PUSH:-0}"
 
 # service -> Dockerfile (build context is always the repo root).
