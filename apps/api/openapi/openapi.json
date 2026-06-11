@@ -72,6 +72,64 @@
           "status"
         ]
       },
+      "ComponentsHealth": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ]
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "enum": [
+                    "database",
+                    "migrations",
+                    "vault",
+                    "inference",
+                    "connectors"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "degraded",
+                    "down"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "latencyMs": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "component",
+                "status",
+                "detail"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "checkedAt",
+          "components"
+        ]
+      },
       "Workspace": {
         "type": "object",
         "properties": {
@@ -1223,6 +1281,57 @@
                     "ok",
                     "data"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/health/components": {
+      "get": {
+        "operationId": "getComponentHealth",
+        "tags": [
+          "meta"
+        ],
+        "summary": "Operator component-level readiness (database, migrations, vault, inference, connectors)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The component health report (overall + per-component named state). Always 200: a failing component is reported down, never a 500.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ComponentsHealth"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }

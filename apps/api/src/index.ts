@@ -235,7 +235,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   registerBillingWebhook(app, prisma);
 
   registerControllers(app, [
-    createHealthRoutes(),
+    createHealthRoutes(prisma),
     createWorkspaceRoutes(prisma),
     // stage/queryable-demo: the authed /query endpoint. Binds workspaceId from
     // request.auth (SR-1, never the body) and dispatches answer_question through

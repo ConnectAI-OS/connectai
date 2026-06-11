@@ -101,6 +101,67 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Component health (S4 / TASK-4, REQ-U2 / REQ-S2 / REQ-W3, AC-4): the OPERATOR-ONLY
+// readiness aggregator the self-host console dashboard consumes. DISTINCT from the
+// liveness /health stub above: this reports a discrete, named state per core dependency
+// (database, migrations, vault, inference, connectors) plus an overall worst-of verdict.
+// authRequired:true; the connectors check is scoped to the authed operator's workspace.
+// Each check is cheap, timeout-bounded, and fault-isolated (one failing component is
+// reported `down` with a named cause; the endpoint still returns 200).
+// ---------------------------------------------------------------------------
+
+const ComponentStatusEnum = z.enum(['ok', 'degraded', 'down']);
+
+export const ComponentHealthItemSchema = z.object({
+  component: z.enum(['database', 'migrations', 'vault', 'inference', 'connectors']),
+  status: ComponentStatusEnum,
+  // A plain-language named cause / state. Always present (an "ok ..." string when healthy),
+  // never a stack trace (REQ-W3).
+  detail: z.string(),
+  // Best-effort per-check timing.
+  latencyMs: z.number().optional(),
+});
+
+export const ComponentsHealthDataSchema = registry.register(
+  'ComponentsHealth',
+  z.object({
+    // The overall verdict = the worst component (down > degraded > ok).
+    status: ComponentStatusEnum,
+    checkedAt: z.string(),
+    components: z.array(ComponentHealthItemSchema),
+  }),
+);
+
+export const GetComponentHealthSchema = {
+  response: ComponentsHealthDataSchema,
+} satisfies RouteSchema;
+export type GetComponentHealthSchema = typeof GetComponentHealthSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/health/components',
+  operationId: 'getComponentHealth',
+  tags: ['meta'],
+  summary: 'Operator component-level readiness (database, migrations, vault, inference, connectors)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description:
+        'The component health report (overall + per-component named state). Always 200: a failing component is reported down, never a 500.',
+      content: {
+        'application/json': {
+          schema: okEnvelope(ComponentsHealthDataSchema),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Workspace (the one sample resource)
 // ---------------------------------------------------------------------------
 

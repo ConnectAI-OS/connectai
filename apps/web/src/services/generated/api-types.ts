@@ -5,6 +5,8 @@ export type ApiError = { "ok": false; "error": { "code": string; "message": stri
 
 export type HealthStatus = { "service": "cobrain-api"; "status": "ok"; };
 
+export type ComponentsHealth = { "status": "ok" | "degraded" | "down"; "checkedAt": string; "components": { "component": "database" | "migrations" | "vault" | "inference" | "connectors"; "status": "ok" | "degraded" | "down"; "detail": string; "latencyMs"?: number; }[]; };
+
 export type Workspace = { "id": string; "name": string; "createdAt": string; };
 
 export type AuthOk = { "ok": true; };

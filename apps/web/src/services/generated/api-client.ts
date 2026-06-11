@@ -16,6 +16,14 @@ export async function getHealth(options: ApiCallOptions = {}): Promise<ApiTypes.
   });
 }
 
+export async function getComponentHealth(options: ApiCallOptions = {}): Promise<ApiTypes.ComponentsHealth> {
+  return apiRequest<ApiTypes.ComponentsHealth>(`/health/components`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function getWorkspace(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.Workspace> {
   return apiRequest<ApiTypes.Workspace>(`/workspaces/${params.id}`, {
     method: "GET",
