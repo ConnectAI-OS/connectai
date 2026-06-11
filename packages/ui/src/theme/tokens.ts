@@ -1,3 +1,20 @@
+/**
+ * Design tokens (shared, @connectai/ui). The single source of truth for the
+ * ConnectAI palette both frontends render against.
+ *
+ * Two layers, on purpose:
+ *   - `palette.dark` / `palette.light` / `statusColors`: real per-mode hex,
+ *     consumed by `createConnectAITheme` (MUI's createTheme needs parseable
+ *     colors for its contrast / lighten math).
+ *   - the semantic shims (`palette.bg`, `palette.text`, `palette.accent`, ...):
+ *     `var(--...)` CSS custom properties that flip with `data-theme`. Each app
+ *     defines the actual CSS variables (in its own index.css); this package owns
+ *     the token CONTRACT those CSS files must satisfy, so the two apps stay in
+ *     one palette. Do NOT pass the `var(...)` shims to MUI's createTheme.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
 const dark = {
   bg: '#10140F',
   surface: '#141A16',
@@ -51,10 +68,10 @@ const status = {
 // parseable colors for contrast/lighten math, so these stay literal).
 export const statusColors = status;
 
-// The semantic shims map to the CSS custom properties defined in index.css,
-// which flip with `data-theme` (light/dark). Components reading these via MUI
-// `sx` color/bgcolor/border therefore re-theme automatically when the mode
-// toggles. Do NOT pass these to MUI's createTheme palette (it cannot parse
+// The semantic shims map to the CSS custom properties defined in each app's
+// index.css, which flip with `data-theme` (light/dark). Components reading these
+// via MUI `sx` color/bgcolor/border therefore re-theme automatically when the
+// mode toggles. Do NOT pass these to MUI's createTheme palette (it cannot parse
 // `var(...)`); use `palette.dark` / `palette.light` / `statusColors` there.
 export const palette = {
   dark,
