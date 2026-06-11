@@ -135,4 +135,92 @@ describe("AgentTokensPage", () => {
     await userEvent.type(screen.getByTestId("token-label-input"), "a");
     expect(screen.getByTestId("token-create-submit")).toBeEnabled();
   });
+
+  it("maps the 'Never' expiry option to ttlDays: null (the API's never-expire contract)", async () => {
+    listAccessTokens.mockResolvedValue([]);
+    createAccessToken.mockResolvedValue({ id: "pat_n", label: "forever", token: "cmcp_n" });
+    renderPage();
+    await screen.findByTestId("agents-empty");
+
+    await userEvent.type(screen.getByTestId("token-label-input"), "forever");
+    // Open the MUI Expires select and choose Never (value 0 -> mapped to null).
+    await userEvent.click(screen.getByRole("combobox", { name: /expires/i }));
+    await userEvent.click(await screen.findByRole("option", { name: "Never" }));
+    await userEvent.click(screen.getByTestId("token-create-submit"));
+
+    await waitFor(() =>
+      expect(createAccessToken).toHaveBeenCalledWith({ label: "forever", ttlDays: null }),
+    );
+  });
+
+  it("surfaces a load failure as the 'Could not load tokens.' toast", async () => {
+    listAccessTokens.mockRejectedValue(new Error("api down"));
+    renderPage();
+    await waitFor(() =>
+      expect(screen.getByTestId("agents-error-toast")).toHaveTextContent(/could not load tokens/i),
+    );
+  });
+
+  it("surfaces a revoke failure as a toast and keeps the row", async () => {
+    listAccessTokens.mockResolvedValue([tok()]);
+    revokeAccessToken.mockRejectedValue(new Error("already revoked"));
+    renderPage();
+    await userEvent.click(await screen.findByTestId("revoke-pat_1"));
+    await waitFor(() =>
+      expect(screen.getByTestId("agents-error-toast")).toHaveTextContent(/already revoked/i),
+    );
+    expect(screen.getByText("cto-agent")).toBeInTheDocument(); // row still there, no crash
+  });
+
+  it("guards concurrent submits: a second click while minting fires createAccessToken once", async () => {
+    listAccessTokens.mockResolvedValue([]);
+    let release: (v: { id: string; label: string; token: string }) => void = () => undefined;
+    createAccessToken.mockImplementationOnce(
+      () => new Promise((resolve) => { release = resolve; }),
+    );
+    renderPage();
+    await screen.findByTestId("agents-empty");
+
+    await userEvent.type(screen.getByTestId("token-label-input"), "agent");
+    await userEvent.click(screen.getByTestId("token-create-submit"));
+    // While the mint is in flight the button is disabled + shows "Working...", so the
+    // user cannot fire a second mint (the DOM-level half of the busy guard).
+    const submit = screen.getByTestId("token-create-submit");
+    await waitFor(() => expect(submit).toBeDisabled());
+    expect(submit).toHaveTextContent(/working/i);
+    expect(createAccessToken).toHaveBeenCalledTimes(1);
+
+    release({ id: "pat_b", label: "agent", token: "cmcp_b" });
+    await screen.findByTestId("minted-token");
+    // Settled: still exactly one call, button re-enabled.
+    expect(createAccessToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to the API base URL for the MCP endpoint when publicBaseUrl is unset, stripping a trailing slash", async () => {
+    listAccessTokens.mockResolvedValue([]);
+    runtimeConfig.value = { authMode: "local", publicBaseUrl: "", inferenceMode: "local" };
+    renderPage();
+    const ep = await screen.findByTestId("mcp-endpoint");
+    // No publicBaseUrl -> uses apiBaseUrl; ends with a single /mcp and is not the acme value.
+    expect(ep).toHaveTextContent(/\/mcp$/);
+    expect(ep).not.toHaveTextContent("ops.acme.com");
+    expect(ep.textContent).not.toMatch(/\/\/mcp$/); // no double slash
+  });
+
+  it("clears the minted reveal when the just-minted token is revoked (reveal cannot outlive its token)", async () => {
+    listAccessTokens.mockResolvedValueOnce([]); // initial
+    createAccessToken.mockResolvedValue({ id: "pat_9", label: "cto-agent", token: "cmcp_live" });
+    listAccessTokens.mockResolvedValueOnce([tok({ id: "pat_9" })]); // after mint
+    revokeAccessToken.mockResolvedValue(true);
+    listAccessTokens.mockResolvedValueOnce([tok({ id: "pat_9", revokedAt: "2026-06-11T01:00:00.000Z" })]); // after revoke
+    renderPage();
+    await screen.findByTestId("agents-empty");
+
+    await userEvent.type(screen.getByTestId("token-label-input"), "cto-agent");
+    await userEvent.click(screen.getByTestId("token-create-submit"));
+    expect(await screen.findByTestId("minted-token")).toHaveTextContent("cmcp_live");
+
+    await userEvent.click(await screen.findByTestId("revoke-pat_9"));
+    await waitFor(() => expect(screen.queryByTestId("minted-token")).not.toBeInTheDocument());
+  });
 });

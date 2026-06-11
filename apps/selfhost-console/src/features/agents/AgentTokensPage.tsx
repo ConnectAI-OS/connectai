@@ -12,9 +12,16 @@
  * AUTH: mint/list/revoke go through the cookie-authed access-tokens service (local
  * auth, no Bearer, no Firebase). The minted plaintext is shown EXACTLY once.
  *
- * RACE DISCIPLINE (parity with AskPage / ConnectionsPage): a mountedRef guards async
- * setState after unmount; a monotonic `latest` ref means only the newest load()
- * applies; a busy guard blocks concurrent mint/revoke. No em dashes (CLAUDE.md).
+ * RACE DISCIPLINE: a mountedRef guards async setState after unmount; a monotonic
+ * `latest` ref means only the newest load() applies (newest-wins). Unlike AskPage's
+ * AbortController, load() is a signal-less idempotent GET, so the `latest` guard is
+ * the right tool, not request cancellation. A single `busy` flag deliberately
+ * serializes mint AND revoke (the operator does one administrative action at a time
+ * on a low-traffic console); this couples their disabled state on purpose.
+ *
+ * Note (shown-once edge): a token is revealed exactly once. If the page unmounts
+ * mid-mint, the server-side token is created but never revealed; recovery is to
+ * revoke the unrevealed row and mint again. No em dashes (CLAUDE.md).
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -71,7 +78,8 @@ export default function AgentTokensPage() {
   const [tokens, setTokens] = useState<AccessToken[]>([]);
   const [label, setLabel] = useState("");
   const [ttlDays, setTtlDays] = useState(90);
-  const [minted, setMinted] = useState<{ label: string; token: string } | null>(null);
+  const [minted, setMinted] = useState<{ id: string; label: string; token: string } | null>(null);
+  const [copied, setCopied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -106,7 +114,8 @@ export default function AgentTokensPage() {
     try {
       const res = await createAccessToken({ label: trimmed, ttlDays: ttlDays === 0 ? null : ttlDays });
       if (!mountedRef.current) return;
-      setMinted({ label: res.label, token: res.token });
+      setMinted({ id: res.id, label: res.label, token: res.token });
+      setCopied(false);
       setLabel("");
       await load();
     } catch (e) {
@@ -123,6 +132,9 @@ export default function AgentTokensPage() {
     try {
       await revokeAccessToken(id);
       if (!mountedRef.current) return;
+      // A reveal must not outlive the token it describes: if the operator revoked the
+      // token they just minted, drop the now-dead plaintext + its Copy button.
+      setMinted((m) => (m?.id === id ? null : m));
       await load();
     } catch (e) {
       if (!mountedRef.current) return;
@@ -132,8 +144,20 @@ export default function AgentTokensPage() {
     }
   };
 
-  const copyMinted = () => {
-    if (minted) void navigator.clipboard?.writeText(minted.token);
+  // Copy the once-only plaintext, with explicit feedback either way: a silent failure
+  // on a token shown exactly once can lose the secret. navigator.clipboard is absent
+  // on a non-secure-context (plain-http self-host), so fall back to a clear instruction.
+  const copyMinted = async () => {
+    if (!minted) return;
+    try {
+      if (!navigator.clipboard) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(minted.token);
+      if (!mountedRef.current) return;
+      setCopied(true);
+    } catch {
+      if (!mountedRef.current) return;
+      setToast("Could not copy automatically. Select the token text and copy it manually.");
+    }
   };
 
   return (
@@ -173,8 +197,8 @@ export default function AgentTokensPage() {
           severity="success"
           sx={{ mb: 3 }}
           action={
-            <Button color="inherit" size="small" onClick={copyMinted} data-testid="minted-copy">
-              Copy
+            <Button color="inherit" size="small" onClick={() => void copyMinted()} data-testid="minted-copy">
+              {copied ? "Copied" : "Copy"}
             </Button>
           }
           onClose={() => setMinted(null)}
@@ -200,7 +224,7 @@ export default function AgentTokensPage() {
             value={label}
             onChange={(e) => setLabel(e.target.value)}
             placeholder="e.g. cto-agent"
-            inputProps={{ "data-testid": "token-label-input", "aria-label": "Token name" }}
+            slotProps={{ htmlInput: { "data-testid": "token-label-input", "aria-label": "Token name" } }}
           />
           <TextField
             select

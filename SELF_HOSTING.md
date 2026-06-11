@@ -317,9 +317,15 @@ Or call it directly to confirm access (this is exactly what the agent does):
 curl -s -X POST https://your-instance.example.com/mcp \
   -H "Authorization: Bearer cmcp_your_token_here" \
   -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
 # -> the read-only tool catalog (search, ask, ...). A revoked/absent token -> 401.
 ```
+
+> The `Accept: application/json, text/event-stream` header is required: the MCP
+> Streamable HTTP transport returns `406 Not Acceptable` to a client that does not
+> advertise both content types. Real MCP clients (for example `mcp-remote` above)
+> set this themselves; a hand-rolled curl must include it.
 
 > The endpoint URL is built from `PUBLIC_BASE_URL` (the same value the OAuth
 > redirects use), so on a real deployment it is your https API origin, not

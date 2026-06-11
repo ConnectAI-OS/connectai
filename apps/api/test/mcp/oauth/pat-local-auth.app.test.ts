@@ -57,8 +57,20 @@ function makeFakePrisma() {
     // without reading this, but keep it defined for safety.
     subscription: { findUnique: async () => null },
     mcpAccessLog: { groupBy: async () => [] as unknown[] },
+    // The fake mirrors the REAL where-scope + expiry semantics so it cannot pass while
+    // a regression drops them. (pat.unit.test.ts is the authoritative proof of the exact
+    // revokePat where clause and the resolve expiry branches; this keeps the app test honest.)
     mcpAccessToken: {
-      count: async () => [...tokens.values()].filter((t) => !t.revokedAt).length,
+      count: async ({ where }: { where?: Record<string, unknown> } = {}) => {
+        const now = Date.now();
+        return [...tokens.values()].filter((t) => {
+          if (t.revokedAt) return false;
+          if (where?.["workspaceId"] !== undefined && t.workspaceId !== where["workspaceId"]) return false;
+          if (where?.["userId"] !== undefined && t.userId !== where["userId"]) return false;
+          if (t.expiresAt && t.expiresAt.getTime() <= now) return false; // activeWhere OR-clause
+          return true;
+        }).length;
+      },
       create: async ({ data, select }: { data: Record<string, unknown>; select?: Record<string, true> }) => {
         const id = `pat_${nextId++}`;
         const row: PatRow = {
@@ -93,6 +105,10 @@ function makeFakePrisma() {
       updateMany: async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const row = tokens.get(where["id"] as string);
         if (!row || row.revokedAt !== null) return { count: 0 };
+        // revokePat scopes by (id, workspaceId, userId): a PERSONAL token is revoked only
+        // by its owner. Honor that so a cross-owner regression would fail here too.
+        if (where["workspaceId"] !== undefined && row.workspaceId !== where["workspaceId"]) return { count: 0 };
+        if (where["userId"] !== undefined && row.userId !== where["userId"]) return { count: 0 };
         Object.assign(row, data);
         return { count: 1 };
       },
@@ -107,6 +123,7 @@ let app: FastifyInstance;
 let fakePrisma: ReturnType<typeof makeFakePrisma>;
 let issueSession: (subject: string) => Promise<string>;
 let resolvePatPrincipal: typeof import("../../../src/routes/mcp/oauth/pat.js")["resolvePatPrincipal"];
+let revokePat: typeof import("../../../src/routes/mcp/oauth/pat.js")["revokePat"];
 let resetRegistry: () => void;
 let sessionCookie = "";
 
@@ -125,7 +142,9 @@ beforeAll(async () => {
 
   const local = await import("../../../src/auth/local-provider.js");
   issueSession = local.issueSession;
-  resolvePatPrincipal = (await import("../../../src/routes/mcp/oauth/pat.js")).resolvePatPrincipal;
+  const patMod = await import("../../../src/routes/mcp/oauth/pat.js");
+  resolvePatPrincipal = patMod.resolvePatPrincipal;
+  revokePat = patMod.revokePat;
   const registry = await import("../../../src/auth/provider-registry.js");
   resetRegistry = registry.__resetProviderRegistryForTest;
   resetRegistry();
@@ -213,6 +232,25 @@ describe("S11 PAT under AUTH_MODE=local (self-host, no Firebase)", () => {
     expect(revoke.json().data.revoked).toBe(true);
 
     expect(await resolvePatPrincipal(fakePrisma as unknown as PrismaClient, token)).toBeNull();
+  });
+
+  it("a PAT is owner-scoped: another workspace/user cannot revoke it (no cross-tenant cutoff)", async () => {
+    const mint = await app.inject({
+      method: "POST",
+      url: "/access-tokens",
+      headers: { cookie: sessionCookie, origin: WEB_ORIGIN },
+      payload: { label: "agent" },
+    });
+    const token = mint.json().data.token as string;
+    const id = mint.json().data.id as string;
+
+    // A different (workspace, user) must NOT be able to revoke this owner's personal token.
+    const foreign = await revokePat(fakePrisma as unknown as PrismaClient, "ws_other", "user_other", id);
+    expect(foreign).toBe(false);
+    // The token still resolves (it was not revoked by the foreign caller).
+    expect(await resolvePatPrincipal(fakePrisma as unknown as PrismaClient, token)).not.toBeNull();
+    // The real owner can revoke it.
+    expect(await revokePat(fakePrisma as unknown as PrismaClient, "ws_1", "user_1", id)).toBe(true);
   });
 
   it("lists the operator's tokens with the cookie (a GET needs no Origin)", async () => {
