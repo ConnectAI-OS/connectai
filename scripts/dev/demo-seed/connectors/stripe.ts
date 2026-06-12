@@ -4,9 +4,8 @@
 // No em dashes (CLAUDE.md).
 import { StripeConnector } from "@connectai/connections";
 import { createStripeTransport } from "../../../../packages/connections/src/connectors/stripe/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { daysAgoUnixSec } from "../fixtures/asterops.js";
 
@@ -94,8 +93,6 @@ export const stripeSeed: DemoConnectorSeed = {
     const connector = new StripeConnector({
       client: createStripeTransport({ accessToken: "sk_test_stub", fetcher: buildSyntheticFetch(routes()) }),
     });
-    const result = await connector.read({ kind: "payment", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`stripe read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("stripe", { kind: "payment", workspaceId, providerAccountId }, connector);
   },
 };

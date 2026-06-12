@@ -15,10 +15,6 @@ export function daysAgoIso(n: number): string {
 export function daysAgoEpochMs(n: number): string {
   return String(NOW - n * DAY_MS);
 }
-/** Slack ts ("seconds.micros") `n` days before now. */
-export function daysAgoSlackTs(n: number): string {
-  return `${Math.floor((NOW - n * DAY_MS) / 1000)}.000100`;
-}
 /** Unix seconds (number) `n` days before now (Stripe `created`, Intercom `updated_at`). */
 export function daysAgoUnixSec(n: number): number {
   return Math.floor((NOW - n * DAY_MS) / 1000);

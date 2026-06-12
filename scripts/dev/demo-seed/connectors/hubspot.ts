@@ -3,9 +3,8 @@
 // ($30k, security-review), Orion ($22k, at-risk/churn), Vela (closed-won expansion). No em dashes.
 import { HubSpotConnector } from "@connectai/connections";
 import { createHubSpotTransport } from "../../../../packages/connections/src/connectors/hubspot/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, daysAgoIso, daysAgoEpochMs } from "../fixtures/asterops.js";
 
@@ -114,8 +113,6 @@ export const hubspotSeed: DemoConnectorSeed = {
     const connector = new HubSpotConnector({
       client: createHubSpotTransport({ accessToken: "hub_stub", fetcher: buildSyntheticFetch(routes()) }),
     });
-    const result = await connector.read({ kind: "crm.record", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`hubspot read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("hubspot", { kind: "crm.record", workspaceId, providerAccountId }, connector);
   },
 };

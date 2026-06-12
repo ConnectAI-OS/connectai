@@ -3,9 +3,8 @@
 // the mobile launch) plus the mobile-launch and website-redesign issues. No em dashes (CLAUDE.md).
 import { LinearConnector } from "@connectai/connections";
 import { createLinearTransport } from "../../../../packages/connections/src/connectors/linear/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, daysAgoIso } from "../fixtures/asterops.js";
 
@@ -113,8 +112,6 @@ export const linearSeed: DemoConnectorSeed = {
     const connector = new LinearConnector({
       client: createLinearTransport({ accessToken: "lin_stub", fetcher: buildSyntheticFetch(routes()) }),
     });
-    const result = await connector.read({ kind: "issue.item", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`linear read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("linear", { kind: "issue.item", workspaceId, providerAccountId }, connector);
   },
 };

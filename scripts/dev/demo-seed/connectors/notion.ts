@@ -3,9 +3,8 @@
 // questionnaire, and the Website redesign brief. No em dashes (CLAUDE.md).
 import { NotionConnector } from "@connectai/connections";
 import { createNotionTransport } from "../../../../packages/connections/src/connectors/notion/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { daysAgoIso } from "../fixtures/asterops.js";
 
@@ -106,8 +105,6 @@ export const notionSeed: DemoConnectorSeed = {
     const connector = new NotionConnector({
       client: createNotionTransport({ token: "secret_stub", fetcher: buildSyntheticFetch(routes()) }),
     });
-    const result = await connector.read({ kind: "document", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`notion read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("notion", { kind: "document", workspaceId, providerAccountId }, connector);
   },
 };

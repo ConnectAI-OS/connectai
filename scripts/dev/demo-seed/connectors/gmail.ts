@@ -4,9 +4,8 @@
 // load-bearing Acme-renewal chain (renewal gated on the SSO fix). No em dashes (CLAUDE.md).
 import { GmailConnector } from "@connectai/connections";
 import { buildGmailTransports } from "../../../../packages/connections/src/connectors/server-connectors.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { ACCOUNT_EMAIL, PEOPLE, ACCOUNTS, daysAgoEpochMs } from "../fixtures/asterops.js";
 import { stubGoogleRepository } from "./google-auth.js";
@@ -132,8 +131,6 @@ export const gmailSeed: DemoConnectorSeed = {
       repository: stubGoogleRepository(),
       ...buildGmailTransports(buildSyntheticFetch(routes())),
     });
-    const result = await connector.read({ kind: "email.thread", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`gmail read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("gmail", { kind: "email.thread", workspaceId, providerAccountId }, connector);
   },
 };

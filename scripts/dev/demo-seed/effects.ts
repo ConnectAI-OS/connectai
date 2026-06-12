@@ -22,27 +22,44 @@ export const DEMO_WORKSPACE_ID = "wsp_demo_asterops";
 export const DEMO_WORKSPACE_NAME = "AsterOps";
 
 /**
- * Delete the demo workspace's brain rows (idempotent, FK-safe order) so `--reset` re-seeds a clean
- * substrate. Scoped to the demo workspace only; every deleteMany is workspace-filtered. The catalog +
- * the Workspace row are kept (ensureWorkspace re-runs anyway). No cascade exists on the FKs, so the
- * order is children-before-parents. No em dashes (CLAUDE.md).
+ * Delete the demo workspace's brain rows so `--reset` re-seeds a clean substrate. Scoped to the demo
+ * workspace only; the catalog + Workspace + User rows are kept (ensureWorkspace re-runs anyway).
+ *
+ * The brain FKs have NO cascade (verified against the init migration: ON DELETE RESTRICT / SET NULL),
+ * so this deletes children before parents. The whole sweep runs in ONE transaction, so an ordering
+ * miss fails loudly and atomically instead of half-clearing. EVERY workspace-scoped table that FKs into
+ * the parents below is included (even ones the demo path does not currently write, e.g. EpisodeRaw /
+ * ProviderAccount / LearningSignal) so the reset is robust if this is ever pointed at a richer
+ * workspace. ConnectionSession has no workspaceId column, so it is cleared via its Connection relation.
+ * No em dashes (CLAUDE.md).
  */
 export async function resetWorkspaceBrain(workspaceId: string): Promise<void> {
   await runWithWorkspace(workspaceId, async () => {
-    const where = { workspaceId };
-    await prisma.embedding.deleteMany({ where });
-    await prisma.chunk.deleteMany({ where });
-    await prisma.episodeParticipant.deleteMany({ where });
-    await prisma.entityEdge.deleteMany({ where });
-    await prisma.brainFact.deleteMany({ where });
-    await prisma.summary.deleteMany({ where });
-    await prisma.proceduralRecord.deleteMany({ where });
-    await prisma.derivedEntity.deleteMany({ where });
-    await prisma.actionLedgerEntry.deleteMany({ where });
-    await prisma.proposedAction.deleteMany({ where });
-    await prisma.insight.deleteMany({ where });
-    await prisma.episode.deleteMany({ where });
-    await prisma.connection.deleteMany({ where });
+    await prisma.$transaction(async (tx) => {
+      const where = { workspaceId };
+      // LearningSignal FKs Insight / ProposedAction / ActionLedgerEntry, so it goes first.
+      await tx.learningSignal.deleteMany({ where });
+      // Episode children.
+      await tx.embedding.deleteMany({ where });
+      await tx.chunk.deleteMany({ where });
+      await tx.episodeRaw.deleteMany({ where });
+      await tx.episodeParticipant.deleteMany({ where });
+      await tx.entityEdge.deleteMany({ where });
+      await tx.brainFact.deleteMany({ where });
+      await tx.summary.deleteMany({ where });
+      await tx.proceduralRecord.deleteMany({ where });
+      await tx.derivedEntity.deleteMany({ where });
+      await tx.insight.deleteMany({ where });
+      await tx.episode.deleteMany({ where });
+      // Connection children (the demo never writes these, but a richer workspace might).
+      await tx.actionLedgerEntry.deleteMany({ where });
+      await tx.proposedAction.deleteMany({ where });
+      await tx.connectionSession.deleteMany({ where: { connection: { workspaceId } } });
+      await tx.connectionSyncClaim.deleteMany({ where });
+      await tx.providerAccount.deleteMany({ where });
+      await tx.providerConnection.deleteMany({ where });
+      await tx.connection.deleteMany({ where });
+    });
   });
 }
 

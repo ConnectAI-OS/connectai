@@ -4,14 +4,15 @@
 import { ok, type AppResult } from "@connectai/result";
 import { GitHubConnector } from "@connectai/connections";
 import { createGitHubTransport } from "../../../../packages/connections/src/connectors/github/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, daysAgoIso } from "../fixtures/asterops.js";
 
 const REPO = "asterops/app";
-const author = (p: { name: string; email: string }) => ({ id: 1, node_id: `gh_user_${p.email}`, login: p.name.split(" ")[0]?.toLowerCase() });
+// node_id is the participant identity the transport reads (distinct per person); no numeric `id` field
+// (a hardcoded one would falsely imply all people share an identity).
+const author = (p: { name: string; email: string }) => ({ node_id: `gh_user_${p.email}`, login: p.name.split(" ")[0]?.toLowerCase() });
 
 const ISSUES = [
   {
@@ -81,8 +82,6 @@ export const githubSeed: DemoConnectorSeed = {
         fetcher: buildSyntheticFetch(routes()),
       }),
     });
-    const result = await connector.read({ kind: "issue.item", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`github read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("github", { kind: "issue.item", workspaceId, providerAccountId }, connector);
   },
 };

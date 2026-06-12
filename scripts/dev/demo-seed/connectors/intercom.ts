@@ -4,9 +4,8 @@
 // No em dashes (CLAUDE.md).
 import { IntercomConnector } from "@connectai/connections";
 import { createIntercomTransport } from "../../../../packages/connections/src/connectors/intercom/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, daysAgoUnixSec } from "../fixtures/asterops.js";
 
@@ -103,8 +102,6 @@ export const intercomSeed: DemoConnectorSeed = {
     const connector = new IntercomConnector({
       client: createIntercomTransport({ token: "ic_stub", fetcher: buildSyntheticFetch(routes()) }),
     });
-    const result = await connector.read({ kind: "support.ticket", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`intercom read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("intercom", { kind: "support.ticket", workspaceId, providerAccountId }, connector);
   },
 };

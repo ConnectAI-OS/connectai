@@ -3,9 +3,8 @@
 // fix, owner Ravi) and the mobile-launch readiness (ship-date decision, blocker = SSO). No em dashes.
 import { GranolaConnector } from "@connectai/connections";
 import { createGranolaTransport } from "../../../../packages/connections/src/connectors/granola/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, daysAgoIso } from "../fixtures/asterops.js";
 
@@ -80,8 +79,6 @@ export const granolaSeed: DemoConnectorSeed = {
     const connector = new GranolaConnector({
       client: createGranolaTransport({ apiKey: "grn_stub", fetcher: buildSyntheticFetch(routes()) }),
     });
-    const result = await connector.read({ kind: "meeting.transcript", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`granola read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("granola", { kind: "meeting.transcript", workspaceId, providerAccountId }, connector);
   },
 };
