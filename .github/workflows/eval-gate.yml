@@ -1,0 +1,72 @@
+# Eval merge gate (CON-11 / gap-audit T9, ED-24/25).
+#
+# The required CI gate that protects retrieval quality. It runs the COMMITTED,
+# frozen golden set (apps/api/test/eval) over a seeded fixture brain and a
+# throwaway pgvector container, and FAILS the build on any retrieval regression
+# the four hard gates catch (intent routing, cross-workspace isolation,
+# faithfulness, decline class) plus the positive-grounding cross-check. The RAGAS
+# report is computed and logged but TRACKED, not blocking, at MVP-0.
+#
+# This gate must be GREEN before any retrieval-affecting change lands; CON-13 (T3)
+# and CON-15 (T8) are blocked on it. Threshold + rationale: docs/eval-merge-gate.md.
+#
+# The integration test stands up its OWN pgvector/pgvector:pg16 container via the
+# Docker daemon that GitHub-hosted ubuntu runners ship with, applies migrations and
+# manual indexes, seeds the fixture, then runs the >= 100-row golden set. No live
+# Ollama or external services are required: the hard gates are hermetic (seeded
+# router dispatch + a deterministic theme-keyed embedder + a deterministic RAGAS
+# judge), so the gate is CI-stable.
+
+name: Eval merge gate
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+# One in-flight run per ref; a newer push supersedes an older one.
+concurrency:
+  group: eval-gate-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  eval-gate:
+    # The status-check name branch protection requires on main is "eval-gate".
+    name: eval-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NODE_ENV: test
+      # Keep npm non-interactive and reproducible.
+      CI: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node (pinned by .nvmrc)
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install workspace dependencies
+        run: npm ci
+
+      - name: Generate Prisma client
+        # The generated client (packages/database/src/generated/prisma) is
+        # gitignored, so it must be generated before the eval harness imports
+        # @connectai/database. The harness itself runs `prisma migrate deploy`
+        # against the throwaway container it starts.
+        run: npm run db:generate -w @connectai/database
+
+      - name: Run the eval merge gate (golden-set regression)
+        # Spins its own pgvector container, applies migrations + manual indexes,
+        # seeds the fixture brain, runs the four hard gates + positive-grounding
+        # check, and computes the tracked RAGAS report. Non-zero exit => the gate
+        # is red and the PR is blocked.
+        run: npm run eval:gate -w @connectai/api

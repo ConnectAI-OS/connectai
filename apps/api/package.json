@@ -14,6 +14,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src",
     "test": "vitest run",
+    "eval:gate": "vitest run test/eval",
     "proof:zoom": "tsx scripts/zoom-query-proof.ts"
   },
   "dependencies": {

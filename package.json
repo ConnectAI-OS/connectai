@@ -19,6 +19,7 @@
     "prove:query": "tsx scripts/dev/prove-cohesive-query.ts",
     "eval:trajectory": "tsx scripts/dev/eval-trajectory.ts",
     "eval:anthropic": "tsx scripts/dev/eval-trajectory.ts",
+    "eval:gate": "npm run db:generate -w @connectai/database && npm run eval:gate -w @connectai/api",
     "e2e:mock-loop": "tsx scripts/dev/mock-loop-e2e.ts",
     "e2e:mock-provider": "tsx scripts/dev/mock-provider-e2e.ts",
     "dev:intercom-query-proof": "tsx scripts/dev/intercom-query-proof.ts",
