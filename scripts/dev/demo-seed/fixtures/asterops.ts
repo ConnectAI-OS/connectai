@@ -19,6 +19,10 @@ export function daysAgoEpochMs(n: number): string {
 export function daysAgoSlackTs(n: number): string {
   return `${Math.floor((NOW - n * DAY_MS) / 1000)}.000100`;
 }
+/** Unix seconds (number) `n` days before now (Stripe `created`, Intercom `updated_at`). */
+export function daysAgoUnixSec(n: number): number {
+  return Math.floor((NOW - n * DAY_MS) / 1000);
+}
 
 /** The AsterOps mailbox (the connected account's own identity). Gmail threads must mention it. */
 export const ACCOUNT_EMAIL = "joi@asterops.example";

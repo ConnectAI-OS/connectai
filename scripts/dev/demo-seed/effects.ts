@@ -21,6 +21,31 @@ import type { DemoSeedEffects } from "./framework.js";
 export const DEMO_WORKSPACE_ID = "wsp_demo_asterops";
 export const DEMO_WORKSPACE_NAME = "AsterOps";
 
+/**
+ * Delete the demo workspace's brain rows (idempotent, FK-safe order) so `--reset` re-seeds a clean
+ * substrate. Scoped to the demo workspace only; every deleteMany is workspace-filtered. The catalog +
+ * the Workspace row are kept (ensureWorkspace re-runs anyway). No cascade exists on the FKs, so the
+ * order is children-before-parents. No em dashes (CLAUDE.md).
+ */
+export async function resetWorkspaceBrain(workspaceId: string): Promise<void> {
+  await runWithWorkspace(workspaceId, async () => {
+    const where = { workspaceId };
+    await prisma.embedding.deleteMany({ where });
+    await prisma.chunk.deleteMany({ where });
+    await prisma.episodeParticipant.deleteMany({ where });
+    await prisma.entityEdge.deleteMany({ where });
+    await prisma.brainFact.deleteMany({ where });
+    await prisma.summary.deleteMany({ where });
+    await prisma.proceduralRecord.deleteMany({ where });
+    await prisma.derivedEntity.deleteMany({ where });
+    await prisma.actionLedgerEntry.deleteMany({ where });
+    await prisma.proposedAction.deleteMany({ where });
+    await prisma.insight.deleteMany({ where });
+    await prisma.episode.deleteMany({ where });
+    await prisma.connection.deleteMany({ where });
+  });
+}
+
 export function buildRealEffects(): DemoSeedEffects {
   return {
     ensureWorkspace: async (workspaceId) => {

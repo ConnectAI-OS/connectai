@@ -1,7 +1,12 @@
 // Slack demo seed: AsterOps channel messages parsed by the REAL slack transport/connector via a
 // synthetic fetch. Carries the #eng SSO-bug thread (blocks Acme + mobile), the #support Orion downtime
 // thread, and the #sales Acme renewal-risk note. Messages are standalone (no thread_ts) so each is its
-// own single-message thread. All responses carry ok:true (Slack convention). No em dashes.
+// own single-message thread. All responses carry ok:true (Slack convention).
+//
+// NOTE: a slack episode's externalId is `${channel}:${ts}`, and ts is NOW-relative, so it shifts per
+// run. The demo seed resets by default (run.ts), so re-seeds stay clean; only a `--no-reset` re-run
+// would create new slack episodes (every other connector has a stable, time-independent externalId).
+// No em dashes (CLAUDE.md).
 import { SlackConnector } from "@connectai/connections";
 import { createSlackTransport } from "../../../../packages/connections/src/connectors/slack/transport.js";
 import type { LakeRecord } from "@connectai/connectors-core";
