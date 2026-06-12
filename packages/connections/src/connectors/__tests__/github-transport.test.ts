@@ -309,7 +309,7 @@ describe("GitHub transport", () => {
           },
           {
             // A bodiless, titleless issue: the real assembler must yield empty raw
-            // text so the connector emits NO rawChunks key for it.
+            // text so the connector emits an empty rawChunks array for it.
             id: 2,
             node_id: "I_empty",
             number: 2,

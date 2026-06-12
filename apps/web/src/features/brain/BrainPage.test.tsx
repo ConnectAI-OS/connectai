@@ -255,6 +255,37 @@ describe("BrainPage decline copy", () => {
     );
   });
 
+  it("renders a clickable Connect CTA on a capability-gap decline (QueryWorkbench renderer convergence)", async () => {
+    // Task 0.3 regression guard: QueryWorkbench used to render a decline as dead text (no action).
+    // A capability-gap must now render the same clickable /connections CTA the AnswerView surface does.
+    const capGap: QueryAnswer = {
+      answer: "I cannot answer that yet because no source for it is connected to this workspace.",
+      citations: [],
+      freshness: {
+        label: "as of last sync",
+        pending: false,
+        asOfClock: "2026-06-06T00:00:00.000Z",
+        perSource: [{ provider: "GMAIL", status: "READY", lastSyncedAt: null, actionRequired: false, stale: false }],
+      },
+      coverage: { earliestCovered: null, backfilling: false },
+      declined: true,
+      reason: "capability-gap",
+    };
+    createChatMock.mockResolvedValueOnce(chatDetail("what came up in Slack?", capGap));
+    await act(async () => {
+      renderWithProviders(<BrainPage />);
+    });
+    fireEvent.change(screen.getByTestId("brain-ask-input"), { target: { value: "what came up in Slack?" } });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("brain-ask-submit"));
+    });
+
+    expect(screen.getByTestId("answer-declined")).toBeInTheDocument();
+    const action = screen.getByTestId("decline-action");
+    expect(action).toHaveTextContent(/connect a source/i);
+    expect(action.closest("a")).toHaveAttribute("href", "/connections");
+  });
+
   it("moves a submitted question into the thread while the answer is pending without using the global pending class", async () => {
     let resolveCreateChat!: (chat: ChatDetail) => void;
     let container!: HTMLElement;

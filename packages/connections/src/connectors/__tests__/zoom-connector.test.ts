@@ -8,6 +8,7 @@ import { ok } from "@connectai/result";
 import { describe, expect, it } from "vitest";
 import { runConnectorContractTests } from "@connectai/connector-factory/harness";
 import { lintLakeRecords } from "@connectai/connector-factory";
+import type { LakeRecord } from "@connectai/connectors-core";
 import { ZoomConnector, type ZoomClient } from "../zoom-connector.js";
 import { createZoomTransport } from "../zoom/transport.js";
 
@@ -76,6 +77,7 @@ runConnectorContractTests({
             permalink: "https://zoom.us/rec/share/synthetic-meeting-1",
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "VERBATIM_LEAK",
@@ -134,7 +136,7 @@ describe("ZoomConnector governed-raw rawChunks", () => {
     ).toHaveLength(0);
   });
 
-  it("omits the rawChunks key entirely when the transcript is empty", async () => {
+  it("emits an empty rawChunks array when the transcript is empty", async () => {
     const emptyClient: ZoomClient = {
       async listTranscripts() {
         return ok({
@@ -165,8 +167,8 @@ describe("ZoomConnector governed-raw rawChunks", () => {
     const record = result.data.records[0];
     expect(record).toBeDefined();
     if (!record) return;
-    // No durable raw to carry, so the rawChunks key is absent (not an empty array).
-    expect("rawChunks" in record).toBe(false);
+    // No durable raw to carry, so rawChunks is an empty array (the field is always present now).
+    expect(record.rawChunks).toEqual([]);
   });
 });
 
@@ -174,7 +176,7 @@ describe("ZoomConnector governed-raw negative control", () => {
   it("the rawChunks assertion would fail if raw were emitted on a NON-rawChunks field", () => {
     // Trip-wire: prove the leak detector is real, not tautological. A record that (incorrectly) places
     // the raw transcript on `derived` must be caught by the privacy lint as a VERBATIM_LEAK.
-    const leaky = {
+    const leaky: LakeRecord = {
       connectorId: "zoom",
       kind: "meeting.transcript",
       derived: `summary including the raw line: ${RAW_TRANSCRIPT}`,
@@ -183,7 +185,8 @@ describe("ZoomConnector governed-raw negative control", () => {
         externalId: "meeting-uuid-1",
       },
       occurredAt: null,
-    } as const;
+      rawChunks: [],
+    };
     const violations = lintLakeRecords([leaky], {
       knownForbiddenStrings: [RAW_TRANSCRIPT],
     });

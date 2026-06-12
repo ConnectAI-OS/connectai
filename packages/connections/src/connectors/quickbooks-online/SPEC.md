@@ -152,8 +152,8 @@ the `EpisodeKind` enum at the persistence boundary by the ingestion orchestrator
 - negative privacy fixture: a record with a customer email in `derived`, asserted caught by
   `CONTAINS_EMAIL`.
 - governed-raw cases: the connector test asserts the transaction text is recoverable from `rawChunks`
-  (contiguous `seq`, absent from every other field) and omitted entirely for an amount-only
-  transaction; `quickbooks-online-transport.test.ts` drives a real-shape Intuit `QueryResponse` through
+  (contiguous `seq`, absent from every other field) and an empty rawChunks array (the key is always
+  present) for an amount-only transaction; `quickbooks-online-transport.test.ts` drives a real-shape Intuit `QueryResponse` through
   the extraction and asserts amounts / balances / provider ids / account ledger codes never enter
   `rawChunks` while memo / note / names / line text / `DocNumber` do.
 

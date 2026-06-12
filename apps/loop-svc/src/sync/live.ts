@@ -14,11 +14,7 @@ import { ok, err, type AppResult } from '@connectai/result';
 import type { LakeRecord, ReadQuery, ReadResult, ReadWindow } from '@connectai/connectors-core';
 import type { PrismaClient } from '@connectai/database';
 import { runWithWorkspace, type Prisma } from '@connectai/database';
-import {
-  buildServerConnectors,
-  resolveLiveConnector,
-  type GmailSynthesize,
-} from "@connectai/connections";
+import { resolveLiveConnector } from "@connectai/connections";
 import {
   dispatchLLMCall,
   embed as inferenceEmbed,
@@ -141,36 +137,15 @@ export function buildSyncStateRepo(prisma: PrismaClient): SyncStateRepo {
   };
 }
 
-// Resolve the READY Gmail ProviderAccount for a brain Connection's workspace. M3 resolves the
-// account the same way the dev CLI does: the workspace's READY GMAIL_MAILBOX account. (Calendar
-// parity is M6; syncConnection stays connector-agnostic so adding it is additive.)
-async function resolveGmailProviderAccount(
-  prisma: PrismaClient,
-  workspaceId: string,
-): Promise<AppResult<{ id: string }>> {
-  const account = await runWithWorkspace(workspaceId, () =>
-    prisma.providerAccount.findFirst({
-      where: { workspaceId, provider: 'GMAIL', kind: 'GMAIL_MAILBOX', status: 'READY' },
-      select: { id: true },
-      orderBy: { createdAt: 'desc' },
-    }),
-  );
-  if (!account) {
-    return err({
-      code: 'SYNC_NO_READY_GMAIL_ACCOUNT',
-      message: `no READY Gmail account for workspace ${workspaceId}`,
-      statusHint: 412,
-    });
-  }
-  return ok(account);
-}
-
-// The connector-activation keystone. Brain ConnectorType.key -> the external provider for the
-// connector-platform connectors (Granola / Slack / Notion / Calendly / Linear / GitHub). Gmail / Calendar are
-// intentionally NOT here: they keep the existing Google path below unchanged. The provider -> wired-connector
-// dispatch itself lives in resolveLiveConnector (shared with the health pass), so this map is just the
-// brain-key -> provider lookup.
-type ConnectorPlatformProvider =
+// The connector-activation keystone. Brain ConnectorType.key -> the external provider. EVERY connector,
+// INCLUDING Gmail and Google Calendar, routes through this map into resolveLiveConnector (the single
+// provider -> wired-connector dispatch, shared with the health pass). There is no special-case Google
+// path: a prior gmail-hardcoded fall-through made google_calendar connections read Gmail (advancing to
+// Gmail's historyId, ingesting 0 calendar events). Keeping ONE dispatch path for all connectors makes
+// that class of mis-dispatch structurally impossible.
+type LiveProvider =
+  | "GMAIL"
+  | "GOOGLE_CALENDAR"
   | "GRANOLA"
   | "SLACK"
   | "NOTION"
@@ -187,7 +162,9 @@ type ConnectorPlatformProvider =
   | "MICROSOFT_365"
   | "DISCORD";
 
-const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> = {
+const PROVIDER_BY_CONNECTOR_KEY: Record<string, LiveProvider> = {
+  gmail: "GMAIL",
+  google_calendar: "GOOGLE_CALENDAR",
   granola: "GRANOLA",
   slack: "SLACK",
   notion: "NOTION",
@@ -210,7 +187,7 @@ const NEW_CONNECTOR_PROVIDER_BY_KEY: Record<string, ConnectorPlatformProvider> =
 async function resolveProviderAccountId(
   prisma: PrismaClient,
   workspaceId: string,
-  provider: ConnectorPlatformProvider,
+  provider: LiveProvider,
 ): Promise<AppResult<string>> {
   const account = await runWithWorkspace(workspaceId, () =>
     prisma.providerAccount.findFirst({
@@ -256,50 +233,57 @@ export async function buildLiveSyncEffects(args: {
   );
   const connectorKey = connection?.connectorType.key;
 
-  // Connector-platform connectors (Granola / Slack / Notion / Linear): the generic activation path. The
-  // provider -> wired-connector dispatch is shared with the health pass via resolveLiveConnector.
-  const newProvider = connectorKey ? NEW_CONNECTOR_PROVIDER_BY_KEY[connectorKey] : undefined;
-  if (newProvider) {
-    const accountId = await resolveProviderAccountId(prisma, workspaceId, newProvider);
+  // THE single connector-activation path for EVERY connector (gmail / google_calendar included). The
+  // provider -> wired-connector dispatch lives in resolveLiveConnector (shared with the health pass).
+  const mappedProvider = connectorKey ? PROVIDER_BY_CONNECTOR_KEY[connectorKey] : undefined;
+  if (mappedProvider) {
+    const accountId = await resolveProviderAccountId(prisma, workspaceId, mappedProvider);
     if (!accountId.ok) return accountId;
-    // The local-model raw->derived summarizer (same chokepoint as Gmail), injected into the connector
-    // so read() returns real derived CONTENT, not the body-free default placeholder. Three intents:
+    // The host-injected raw->derived summarizer per connector, so read() returns derived CONTENT, not a
+    // body-free placeholder. resolveLiveConnector adapts each to its connector's own synthesize shape:
+    //   - GMAIL: the gmail raw->derived summarizer (gmailSynthesize).
     //   - CALENDLY: a structured event+invitee synthesizer (calendlySynthesize).
-    //   - reduced-signal connectors (GITHUB, QUICKBOOKS_ONLINE, STRIPE, HUBSPOT): NO injected
-    //     synthesizer. Their read() never feeds a raw body to a synthesizer; they derive from a
-    //     reduced signal (titles / structured deal fields) via their connector-owned default. Passing
-    //     them a raw-feeding textSynthesize would be wrong (HubSpot's synthesize takes { deal }, not
-    //     { text }, and GitHub ignores the injection entirely), so we deliberately omit it to match
-    //     each connector's per-connector intent.
+    //   - NO host synthesizer (GOOGLE_CALENDAR + the reduced-signal connectors GITHUB /
+    //     QUICKBOOKS_ONLINE / STRIPE / HUBSPOT): they derive from a reduced / structured signal via
+    //     their connector-owned default (calendar still emits rawChunks, the retrieval substrate; the
+    //     reduced-signal ones take { deal } / titles, not { text }, so a raw-feeding textSynthesize
+    //     would be wrong).
     //   - everyone else (GRANOLA, SLACK, NOTION, LINEAR, INTERCOM, JIRA, ZOOM, ATTIO, MICROSOFT_365,
-    //     DISCORD): the generic { text } raw->derived summarizer (textSynthesize). resolveLiveConnector
-    //     adapts it to each connector's own synthesize shape.
-    const REDUCED_SIGNAL_PROVIDERS: ReadonlySet<ConnectorPlatformProvider> = new Set([
+    //     DISCORD): the generic { text } raw->derived summarizer (textSynthesize).
+    const NO_HOST_SYNTHESIZER: ReadonlySet<LiveProvider> = new Set([
+      "GOOGLE_CALENDAR",
       "GITHUB",
       "QUICKBOOKS_ONLINE",
       "STRIPE",
       "HUBSPOT",
     ]);
     const synthesizers =
-      newProvider === "CALENDLY"
+      mappedProvider === "GMAIL"
         ? {
-            calendlySynthesize: makeOllamaCalendlySynthesize({
+            gmailSynthesize: makeOllamaGmailSynthesize({
               workspaceId,
               dispatch: liveDispatch,
             }),
           }
-        : REDUCED_SIGNAL_PROVIDERS.has(newProvider)
-          ? {}
-          : {
-              textSynthesize: makeOllamaTextSynthesize({
+        : mappedProvider === "CALENDLY"
+          ? {
+              calendlySynthesize: makeOllamaCalendlySynthesize({
                 workspaceId,
                 dispatch: liveDispatch,
               }),
-            };
+            }
+          : NO_HOST_SYNTHESIZER.has(mappedProvider)
+            ? {}
+            : {
+                textSynthesize: makeOllamaTextSynthesize({
+                  workspaceId,
+                  dispatch: liveDispatch,
+                }),
+              };
     const resolved = await resolveLiveConnector({
       workspaceId,
       providerAccountId: accountId.data,
-      provider: newProvider,
+      provider: mappedProvider,
       synthesizers,
     });
     if (!resolved.ok) return resolved;
@@ -373,38 +357,14 @@ export async function buildLiveSyncEffects(args: {
     return ok({ read, sinks });
   }
 
-  // Gmail (the existing Google path): UNCHANGED.
-  const account = await resolveGmailProviderAccount(prisma, workspaceId);
-  if (!account.ok) return account;
-
-  const gmailSynthesize: GmailSynthesize = makeOllamaGmailSynthesize({
-    workspaceId,
-    dispatch: (input) =>
-      dispatchLLMCall({
-        workspaceId: input.workspaceId,
-        system: input.system,
-        messages: input.messages,
-        kind: input.kind,
-        maxTokens: input.maxTokens,
-      }),
+  // No recognized connector for this connection's key. Every supported connector (gmail / calendar
+  // included) is in PROVIDER_BY_CONNECTOR_KEY, so an unmapped key is a wiring gap: fail closed rather
+  // than silently mis-sync (the prior gmail-hardcoded fall-through is exactly what this replaces).
+  return err({
+    code: 'SYNC_UNMAPPED_CONNECTOR',
+    message: `no live connector wired for connectorType key ${JSON.stringify(connectorKey)}`,
+    statusHint: 412,
   });
-
-  const built = await buildServerConnectors({
-    workspaceId,
-    providerAccountId: account.data.id,
-    gmailSynthesize,
-  });
-  if (!built.ok) return built;
-
-  const read: WindowedRead = (window: ReadWindow): Promise<AppResult<ReadResult>> =>
-    built.data.gmail.read({
-      kind: 'email.thread',
-      workspaceId,
-      providerAccountId: account.data.id,
-      window,
-    });
-
-  return ok({ read, sinks });
 }
 
 // Re-export the cursor type for live callers.

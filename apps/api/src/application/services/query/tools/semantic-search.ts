@@ -67,6 +67,9 @@ export const semanticSearchToolBody: ToolMetadata = defineTool({
         breadcrumb: p.citation,
         // S4: carry the passage's occurrence time so a listing answer can state each item's TIME.
         ...(p.occurredAt ? { occurredAt: p.occurredAt.toISOString() } : {}),
+        // S3: carry the dense cosine similarity as inert retrieval metadata (the router no longer gates
+        // on it; the thin-relevance floor was removed, see relevance-floor-llm-arbiter/DESIGN.md).
+        ...(typeof p.sim === "number" ? { relevance: p.sim } : {}),
       }));
       return ok({
         passages: passages.map((p) => ({

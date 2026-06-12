@@ -163,7 +163,7 @@ export class HubSpotConnector implements Connector {
       // GOVERNED-RAW: the deal's free-text (name, description, note bodies) is token-windowed onto the
       // dedicated rawChunks substrate (database rules section 2, allowed durable: chunked raw provider
       // content) via the shared windowRawText. It stays OFF every NON-rawChunks field; the derived line
-      // is synthesized signal. Omitted when the deal carries no free text.
+      // is synthesized signal. An empty array when the deal carries no free text.
       const rawChunks = windowRawText(deal.rawText ?? "");
       records.push({
         connectorId: HUBSPOT_CONNECTOR_ID,
@@ -176,7 +176,7 @@ export class HubSpotConnector implements Connector {
         },
         occurredAt: deal.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

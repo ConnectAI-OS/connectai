@@ -181,7 +181,7 @@ export class StripeConnector implements Connector {
       // GOVERNED-RAW (database rules section 2, allowed durable: chunked raw provider
       // content). The object's human-readable raw text is token-windowed onto the
       // dedicated rawChunks field via the shared windowRawText (which cleans + windows).
-      // This is the ONLY field carrying raw; omitted when the object has no free text.
+      // This is the ONLY field carrying raw; an empty array when the object has no free text.
       const rawChunks = windowRawText(item.rawText);
 
       records.push({
@@ -195,7 +195,7 @@ export class StripeConnector implements Connector {
         },
         occurredAt: item.occurredAt,
         ...(participantsHash ? { participantsHash } : {}),
-        ...(rawChunks.length > 0 ? { rawChunks } : {}),
+        rawChunks,
       });
     }
 

@@ -101,6 +101,7 @@ runConnectorContractTests({
           derived: "Invoice from alice@example.com is overdue.",
           breadcrumb: { provider: "QUICKBOOKS_ONLINE", externalId: "Invoice:leaky" },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -191,7 +192,7 @@ describe("QuickBooksOnlineConnector.read (governed raw)", () => {
     expect(amountClass(-2000)).toBe("large"); // magnitude-based (refunds / negative lines)
   });
 
-  it("omits the rawChunks key entirely for a transaction with no human-readable text", async () => {
+  it("emits an empty rawChunks array for a transaction with no human-readable text", async () => {
     const emptyRawClient: QuickBooksOnlineClient = {
       async listTransactions() {
         return ok({
@@ -223,9 +224,9 @@ describe("QuickBooksOnlineConnector.read (governed raw)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const record = result.data.records[0]!;
-    // No human-readable text -> the rawChunks key is absent (not an empty array), so an amount-only
+    // No human-readable text -> rawChunks is an empty array now (the key is always present), so an amount-only
     // transaction never adds an empty raw substrate row.
-    expect("rawChunks" in record).toBe(false);
+    expect(record.rawChunks).toEqual([]);
     // Derived synthesis still runs over the non-raw view (the amount-only fact survives).
     expect(record.derived.length).toBeGreaterThan(0);
   });

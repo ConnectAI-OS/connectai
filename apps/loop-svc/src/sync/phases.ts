@@ -32,18 +32,22 @@ export interface SyncCursor {
   lastReconcileAt?: string;
 }
 
-// The default cold-start recent window (the AC-1 lever). Small enough that phase-1 synthesis
-// completes in MINUTES on local Ollama, large enough to answer a real first question. A TUNABLE
-// (env COBRAIN_COLD_START_WINDOW_DAYS), not a hard constant: it is a product-felt knob.
-export const COLD_START_WINDOW_DAYS_DEFAULT = 14;
+// The default cold-start recent window (the AC-1 lever). Kept MODEST so phase-1 synthesis still
+// completes in MINUTES on local Ollama (the AC-1 fast-first-answer guarantee), while large enough to
+// answer a real first question. S1d (broad-now, D3) raised it 14 -> 30: a typical mailbox still
+// synthesizes in minutes, and a heavy mailbox can dial it back via COBRAIN_COLD_START_WINDOW_DAYS
+// (deep history still flows asynchronously via BACKFILL, which pages back to the end regardless).
+export const COLD_START_WINDOW_DAYS_DEFAULT = 30;
 
 // The default backfill page size (threads synthesized per budget-gated page). Sized so one page
 // stays well under a sane dailySynthesisBudget so a single page never overshoots the budget.
 export const BACKFILL_PAGE_SIZE_DEFAULT = 10;
 
 // The default reconcile window (the bounded full-window backstop), in days. Larger than the
-// cold-start window so the daily pass catches anything the incremental delta missed.
-export const RECONCILE_WINDOW_DAYS_DEFAULT = 30;
+// cold-start window so the daily pass catches anything the incremental delta missed. S1d (broad-now,
+// D3) raised it 30 -> 90: a deeper daily backstop, a pure background cost with no first-answer
+// latency. Env-tunable via COBRAIN_RECONCILE_WINDOW_DAYS.
+export const RECONCILE_WINDOW_DAYS_DEFAULT = 90;
 
 export function coldStartWindowDays(): number {
   const raw = process.env["COBRAIN_COLD_START_WINDOW_DAYS"];

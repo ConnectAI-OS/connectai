@@ -40,7 +40,13 @@ export type {
 } from './types';
 
 // Pure helpers
-export { declineText, hasConnectedSources, type DeclineReason } from './lib/declineText';
+export {
+  declineText,
+  declineAction,
+  hasConnectedSources,
+  type DeclineReason,
+  type DeclineAction,
+} from './lib/declineText';
 export { providerLabel, freshnessLabel } from './lib/freshness';
 export { when, expiryNote } from './lib/format';
 

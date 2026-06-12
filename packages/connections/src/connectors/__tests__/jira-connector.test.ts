@@ -113,6 +113,7 @@ runConnectorContractTests({
             permalink: `https://acme.atlassian.net/browse/${ISSUE_KEY}`,
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
@@ -228,7 +229,7 @@ describe("JiraConnector.read (governed raw)", () => {
     expect(clean).toHaveLength(0);
   });
 
-  it("omits the rawChunks key entirely for an issue with no body text (no empty carrier)", async () => {
+  it("emits an empty rawChunks array for an issue with no body text (no empty carrier)", async () => {
     const emptyIssueClient: JiraClient = {
       async listIssues() {
         return ok({
@@ -259,8 +260,8 @@ describe("JiraConnector.read (governed raw)", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const record = result.data.records[0]!;
-    expect(record.rawChunks).toBeUndefined();
-    expect("rawChunks" in record).toBe(false);
+    expect(record.rawChunks).toEqual([]);
+    expect(Object.prototype.hasOwnProperty.call(record, "rawChunks")).toBe(true);
     // The derived work-item facts still ride along even when there is no raw body.
     expect(record.derived.length).toBeGreaterThan(0);
   });

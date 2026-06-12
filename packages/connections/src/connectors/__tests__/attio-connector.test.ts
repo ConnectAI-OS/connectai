@@ -103,6 +103,7 @@ runConnectorContractTests({
             permalink: `https://app.attio.com/example/deal/${DEAL_RECORD_ID}`,
           },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",

@@ -848,6 +848,9 @@ registry.registerPath({
 
 export const QueryBodySchema = z.object({
   question: z.string().min(1),
+  // S4: an optional per-provider drill-down scope. When set (the web "search deeper in X" affordance),
+  // the semantic_search source scope is PINNED to these providers so the answer deepens a single provider.
+  sourceTypes: z.array(z.string()).optional(),
 });
 
 // M2 contract change (documented): the routed answer shape supersedes the
@@ -901,14 +904,27 @@ export const QueryDataSchema = registry.register(
     declined: z.boolean(),
     // Present only on a decline; names the decline texture. Must stay in lockstep with the
     // router's RoutedDecline["reason"] union (includes 'capability-gap', emitted when a question
-    // targets a kind/attribute no connected source can answer).
-    reason: z.enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap']).optional(),
+    // targets a kind/attribute no connected source can answer; and 'service-unavailable', emitted when
+    // the inference layer is temporarily down, e.g. the overload/credit circuit is open).
+    reason: z
+      .enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap', 'service-unavailable'])
+      .optional(),
     // S4: present only on a CLARIFY (the loop asked one bounded question instead of guessing). `answer`
     // carries the question; `options` are display-only chips. The PRODUCER emits exactly one variant
     // (answer / decline / clarify), so `clarifying` and `reason` are never both present; the schema keeps
     // both optional rather than refining, since the router is the single source of that disjointness.
     clarifying: z.boolean().optional(),
     options: z.array(z.object({ label: z.string(), ref: z.string() })).optional(),
+    // S3 (D1): present ONLY on a best-effort-with-caveat answer (declined === false). A fixed sentence
+    // the renderer shows as an accessible caveat banner. Never present on a decline or a clarify.
+    caveat: z.string().optional(),
+    // S4: per-provider drill-down options on a THIN terminal state (a caveated best-effort answer, or a
+    // no-grounding decline while sources ARE connected). The UI offers "search deeper in <displayName>",
+    // which re-queries with `sourceTypes: [provider]`. Absent on confident answers + the connected==0 /
+    // capability-gap declines.
+    drillDown: z
+      .array(z.object({ provider: z.string(), displayName: z.string() }))
+      .optional(),
   }),
 );
 
@@ -1229,11 +1245,14 @@ export const ConnectionItemSchema = z.object({
   // provider) so the UI can render "as of last sync ..." per source (REQ-S4).
   lastSyncedAt: z.string().nullable(),
   // M5b: a coarse freshness verdict the UI maps to a status-token pill:
-  //   - "fresh": READY + a real lastSyncedAt;
+  //   - "fresh": READY + a real lastSyncedAt + the synced data is searchable;
   //   - "pending": READY but no sync stamp yet (M3 sync not yet written);
-  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect.
-  // Derived server-side from status + lastSyncedAt; the UI never recomputes it.
-  freshness: z.enum(['fresh', 'pending', 'stale']),
+  //   - "stale": the source needs owner attention (ACTION_REQUIRED) -> reconnect;
+  //   - "degraded": READY + synced, but the ingested episodes are NOT retrievable yet
+  //     (every embed failed, e.g. the inference gateway was out of credits). Connected and
+  //     syncing, but not searchable; surfaced honestly instead of a misleading "fresh" (Fix 2).
+  // Derived server-side from status + lastSyncedAt + retrievability; the UI never recomputes it.
+  freshness: z.enum(['fresh', 'pending', 'stale', 'degraded']),
 });
 
 export const ConnectionsDataSchema = registry.register(

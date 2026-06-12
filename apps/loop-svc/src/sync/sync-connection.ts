@@ -196,7 +196,15 @@ export async function syncConnectionCore(
   // (workspaceId, provider, externalId) upsert re-attempts the skipped record (a clean re-derive on a
   // record that already succeeded is a no-op replace). We still stamp lastSyncAt; only the advance is
   // gated. cursorReset (expired-history reconcile) does not skip, so this never strands a reset.
-  const advanceCursor = nextCursor !== undefined && ingest.data.recordsSkipped === 0;
+  //
+  // FIX-9 (self-healing ingest): the SAME hold applies when embeds FAILED (embedFailures > 0). An embed
+  // failure does NOT throw (so it is not a recordsSkipped), it just leaves the episode chunkless: the
+  // episode persists but has no retrievable chunk. Advancing past it would strand it forever (the prod
+  // incident: the inference gateway ran out of credits, 106/110 Gmail episodes embedded 0 chunks, and
+  // the cursor marched on). Holding makes the next tick re-read the window and re-embed once the gateway
+  // recovers (clearEpisodeChunks + the idempotent upsert make the re-embed a clean replace).
+  const advanceCursor =
+    nextCursor !== undefined && ingest.data.recordsSkipped === 0 && ingest.data.embedFailures === 0;
   if (advanceCursor) cursor.historyId = nextCursor;
 
   let coverageWindowStart: Date | null = state.coverageWindowStart;

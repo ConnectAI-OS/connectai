@@ -38,6 +38,16 @@ describe("MarketingPage query preview", () => {
     expect(window.location.assign).toHaveBeenCalledWith("/login");
   });
 
+  it("offers a 'Let's talk about self hosting' link in the footer, reusing the Calendly URL", () => {
+    renderWithProviders(<MarketingPage />);
+    const link = screen.getByRole("link", { name: /let.?s talk about self hosting/i });
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", "https://calendly.com/joi-stafr/new-meeting");
+    // Same destination as the existing "Schedule a demo" CTA.
+    const demo = screen.getAllByRole("link", { name: /schedule a demo/i })[0];
+    expect(link.getAttribute("href")).toBe(demo.getAttribute("href"));
+  });
+
   it("places the supported tools marquee at the bottom of the visible hero", () => {
     const { container } = renderWithProviders(<MarketingPage />);
 
