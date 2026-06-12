@@ -36,6 +36,7 @@ import type { AppContext } from "../../context.js";
 import { dispatchQueryTool } from "./tool-bus-binding.js";
 import { QUERY_TOOL_NAMES } from "./tools/index.js";
 import { loadFreshness, type Freshness } from "./freshness.js";
+import { loadWorkspaceIdentity, buildWorkspaceIdentityBlock } from "./workspace-identity.js";
 import { getQueryPrisma } from "./tools/runtime-deps.js";
 import {
   loadConnectionContext,
@@ -1649,6 +1650,11 @@ export async function routeAndAnswer(
   // capability-gap / list-connections short-circuits below all have them.
   const connCtx = await loadConnectionContext(workspaceId, client);
   const freshness = await loadFreshness(workspaceId, new Date(), client);
+  // The workspace IS the company, so its connected-tool evidence is the company's OWN data. Telling the
+  // compose model whose workspace it is reframes a self-referential question ("what do you know about
+  // <us>") from "find chunks naming that token" (which declined on thin data) to "summarize this
+  // workspace's data". Empty block when the name is unavailable, so the no-name path is unchanged.
+  const identityBlock = buildWorkspaceIdentityBlock(await loadWorkspaceIdentity(workspaceId, client));
 
   // ---- 1-3. Execute via the selected strategy. The oneshot pipeline and the bounded agent loop both
   // classify -> run -> self-correct and yield either a meta short-circuit (list_connections /
@@ -1765,7 +1771,7 @@ export async function routeAndAnswer(
   async function declineOrBestEffort(): Promise<AppResult<RoutedResult>> {
     const rescue = await deps.dispatchLLM({
       workspaceId,
-      system: BESTEFFORT_COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : ""),
+      system: BESTEFFORT_COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : "") + identityBlock,
       messages: [...composePriorTurns, { role: "user", content: buildComposeUser(question, evidence) }],
       kind: "query",
       maxTokens: 768,
@@ -1808,7 +1814,7 @@ export async function routeAndAnswer(
 
   const compose = await deps.dispatchLLM({
     workspaceId,
-    system: COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : ""),
+    system: COMPOSE_SYSTEM + (composePriorTurns.length > 0 ? REFERENT_ADDENDUM : "") + identityBlock,
     messages: [...composePriorTurns, { role: "user", content: buildComposeUser(question, evidence) }],
     kind: "query",
     maxTokens: 768,
