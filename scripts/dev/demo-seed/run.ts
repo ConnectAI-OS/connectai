@@ -9,7 +9,10 @@
 //
 // Idempotent: re-running upserts the workspace/connections and the ingest sinks dedupe episodes by
 // (workspaceId, provider, externalId), so counts stay stable. No em dashes (CLAUDE.md).
+// load-env-local first (it loads .env.local on import), THEN demo-env backfills only still-unset keys,
+// so precedence is real-env > .env.local > demo defaults. Both run before effects.js imports prisma.
 import { requireEnv } from "../load-env-local.js";
+import "./demo-env.js";
 import { runDemoSeed, type DemoConnectorSeed } from "./framework.js";
 import { buildRealEffects, resetWorkspaceBrain, DEMO_WORKSPACE_ID } from "./effects.js";
 import { gmailSeed } from "./connectors/gmail.js";
