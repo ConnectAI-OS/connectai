@@ -78,6 +78,22 @@ export const whatsChangedSchema = {
   factKeys: z.array(z.string()).optional(),
 } as const;
 
+// recent_activity (CON-26): a RECENCY DIGEST over the durable raw substrate, NOT in the
+// classifier vocabulary. Broad, anchorless temporal queries ("what changed recently", "what's
+// new", "catch me up") have no entity/keyword anchor, so semantic ANN returns nothing and the
+// router hard-declines. This tool answers the recency QUESTION directly: the most recent raw
+// chunks by occurrence time (one per episode), distinct from whats_changed (which keys on the
+// transaction-time BrainFact layer, empty until synthesis has run). The router dispatches it
+// deterministically as a fallback when a broad-temporal query grounded nothing; it is NOT
+// model-selectable (kept out of QUERY_TOOL_NAMES) so it cannot perturb the local classifier's
+// routing on the blessed demo scenarios. since/until are OPTIONAL ISO bounds on the item time
+// (occurredAt); absent since = most-recent-overall.
+export const recentActivitySchema = {
+  since: z.string().optional(),
+  until: z.string().optional(),
+  limit: z.number().int().min(1).max(25).default(12),
+} as const;
+
 export const asOfSchema = {
   asOf: z.string().min(1),
   entityId: z.string().optional(),

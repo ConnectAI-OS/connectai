@@ -67,15 +67,16 @@ const SCENARIOS: readonly Scenario[] = [
     tier: "blessed",
   },
   {
-    // STRETCH (CON-26): broad, TEMPORAL queries ("recently", "what changed") have no entity anchor, so
-    // the oneshot classifier + local embedder returns no candidates and the router hard-declines
-    // (router.ts no-grounding). Deterministic 8/8 fail on qwen3.5; not in the live demo script. A
-    // recency/changelog retrieval path is tracked in CON-26 (Backend owns retrieval). Reported here,
-    // non-blocking, so it never silently regresses and never face-plants the blessed gate.
+    // CON-26 (FIXED, flipped stretch -> blessed): broad, TEMPORAL queries ("recently", "what changed")
+    // have no entity anchor, so the classifier + local embedder returned no candidates and the router
+    // hard-declined (router.ts no-grounding) 8/8 on qwen3.5. The router now dispatches a deterministic
+    // recency FALLBACK (the internal recent_activity tool: a time-ordered scan over the durable raw
+    // chunk substrate, one passage per episode) whenever a broad-temporal question grounds nothing, and
+    // composes the digest over the SAME faithfulness-gated path. Grounded + cited on attempt 1. Blessed.
     role: "CEO",
     question: "What has changed across the company recently that I should know about?",
     mustContain: [["acme", "orion", "sso", "mobile", "launch", "renewal"]],
-    tier: "stretch",
+    tier: "blessed",
   },
 ];
 

@@ -25,6 +25,7 @@ import { asOfToolBody } from "./as-of.js";
 import { findStaleToolBody } from "./find-stale.js";
 import { lookupPolicyToolBody } from "./lookup-policy.js";
 import { structuredQueryToolBody } from "./structured-query.js";
+import { recentActivityToolBody } from "./recent-activity.js";
 
 /** The 9 real query-tool bodies (the model-visible names match the spec vocabulary). */
 export const QUERY_TOOL_BODIES: readonly ToolMetadata[] = [
@@ -45,6 +46,17 @@ export const QUERY_TOOL_NAMES: readonly string[] = QUERY_TOOL_BODIES.map(
 );
 
 /**
+ * INTERNAL query-tool bodies (CON-26): registered + dispatchable through the bus, but DELIBERATELY
+ * NOT in QUERY_TOOL_NAMES (the classifier vocabulary) or QUERY_TOOL_BODIES. The router dispatches
+ * `recent_activity` deterministically as a broad-temporal recency FALLBACK; keeping it out of the
+ * model-visible vocabulary means it cannot shift the local classifier's tool routing on the
+ * blessed scenarios. The registration drift test asserts the vocabulary stays exactly the 9.
+ */
+export const INTERNAL_QUERY_TOOL_BODIES: readonly ToolMetadata[] = [
+  recentActivityToolBody,
+];
+
+/**
  * Register the 9 real query-tool bodies. Idempotent for the boot path (a second
  * buildServer in tests is a no-op via registerToolIfAbsent). The boot path calls
  * this INSTEAD of registerAllTools(), so the `queries.ts` stub query tools are
@@ -55,6 +67,11 @@ export const QUERY_TOOL_NAMES: readonly string[] = QUERY_TOOL_BODIES.map(
  */
 export function registerQueryToolBodies(): void {
   for (const meta of QUERY_TOOL_BODIES) {
+    registerToolIfAbsent(meta);
+  }
+  // CON-26: also register the internal, NON-vocabulary bodies (recent_activity) so the router can
+  // dispatch them through the bus. registerToolIfAbsent keeps this idempotent across re-boots.
+  for (const meta of INTERNAL_QUERY_TOOL_BODIES) {
     registerToolIfAbsent(meta);
   }
 }
