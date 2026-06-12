@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent, within } from "@testing-library/react";
 
 import { renderWithProviders } from "@/test/render";
 
@@ -36,6 +36,20 @@ describe("MarketingPage query preview", () => {
 
     expect(answerQuestionMock).not.toHaveBeenCalled();
     expect(window.location.assign).toHaveBeenCalledWith("/login");
+  });
+
+  it("nav shows Blog, Talk about Self Hosting, and Get started, with no demo or GitHub buttons", () => {
+    renderWithProviders(<MarketingPage />);
+
+    const nav = document.querySelector(".query-marketing-nav") as HTMLElement;
+    expect(nav).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Blog" })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /talk about self hosting/i })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: /get started/i })).toBeInTheDocument();
+
+    // Removed: the Schedule-a-demo link (nav + footer) and the GitHub button.
+    expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
+    expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
   });
 
   it("places the supported tools marquee at the bottom of the visible hero", () => {
