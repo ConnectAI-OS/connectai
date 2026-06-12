@@ -14,7 +14,6 @@ function fakeSeed(connectorKey: string, provider: string, recordCount: number): 
   return {
     connectorKey,
     provider,
-    connectorId: connectorKey,
     read: vi.fn(async () =>
       Array.from({ length: recordCount }, (_unused, i) => ({
         connectorId: connectorKey,

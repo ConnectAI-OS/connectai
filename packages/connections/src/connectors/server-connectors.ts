@@ -199,8 +199,9 @@ function buildRepository(resolved: ResolvedAccount, fetcher: typeof fetch) {
 }
 
 // Gmail search + thread fetch transports over the Gmail REST API. Ported from the Stafr
-// gmail*Transport: a thin { ok, status, data } fetch wrapper the lifted mechanics consume.
-function buildGmailTransports(fetcher: typeof fetch): {
+// gmail*Transport: a thin { ok, status, data } fetch wrapper the lifted mechanics consume. Exported so
+// the demo-seed harness wires the SAME transports against the provider mock server (no third copy).
+export function buildGmailTransports(fetcher: typeof fetch): {
   searchTransport: GmailSearchTransport;
   threadTransport: GmailThreadTransport;
 } {

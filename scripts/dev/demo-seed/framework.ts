@@ -16,12 +16,13 @@ import type { LakeRecord } from "@connectai/connectors-core";
 
 /** One connector's contribution to the demo substrate. */
 export interface DemoConnectorSeed {
-  /** Matches ConnectorType.key (e.g. "gmail"); selects the catalog row + the Connection. */
+  /**
+   * Matches ConnectorType.key (e.g. "gmail"); selects the catalog row + the Connection AND is the
+   * ingestRecords namespacing connectorId (they are the same value across the brain).
+   */
   readonly connectorKey: string;
   /** The ExternalProvider enum value (e.g. "GMAIL"); stamped on the ProviderAccount + breadcrumbs. */
   readonly provider: string;
-  /** LakeRecord namespacing id passed to ingestRecords (e.g. "gmail"). */
-  readonly connectorId: string;
   /**
    * Produce REAL connector-emitted LakeRecords from this seed's synthetic data. Implementations wire
    * the genuine connector (transports/parsers) against canned provider payloads, so rawChunks are
@@ -44,7 +45,6 @@ export interface DemoSeedEffects {
   ingest(args: {
     workspaceId: string;
     connectorKey: string;
-    connectorId: string;
     connectionId: string;
     records: readonly LakeRecord[];
   }): Promise<{ episodes: number; chunks: number }>;
@@ -95,7 +95,6 @@ export async function runDemoSeed(args: {
     const { episodes, chunks } = await effects.ingest({
       workspaceId,
       connectorKey: seed.connectorKey,
-      connectorId: seed.connectorId,
       connectionId,
       records,
     });
