@@ -5,7 +5,7 @@
 // cannot drift from the live inference wiring. Every write runs inside runWithWorkspace so the RLS
 // $extends backstop sees the tenant context (mirrors scripts/dev/ingest-gmail.ts). The connector seeds
 // inject a mock token repository, so no vault credential is needed. No em dashes (CLAUDE.md).
-import { prisma, runWithWorkspace, seedConnectorCatalog, Prisma } from "@connectai/database";
+import { prisma, runWithWorkspace, seedConnectorCatalog, Prisma, ExternalProvider } from "@connectai/database";
 
 import { ingestRecords } from "../../../apps/api/src/application/services/ingest/ingest-records.js";
 import { buildBrainSinks } from "../../../apps/api/src/application/services/ingest/brain-sinks.js";
@@ -20,6 +20,21 @@ import type { DemoSeedEffects } from "./framework.js";
 /** The demo workspace. Named "AsterOps" so the query workspace-identity context resolves to it. */
 export const DEMO_WORKSPACE_ID = "wsp_demo_asterops";
 export const DEMO_WORKSPACE_NAME = "AsterOps";
+
+// connectorKey (ConnectorType.key) -> ExternalProvider enum, for the OAuth-side ProviderConnection row
+// that makes the workspace "look connected" (the web Connections page + the MCP list_sources read it).
+const CONNECTOR_TO_PROVIDER: Record<string, ExternalProvider> = {
+  gmail: ExternalProvider.GMAIL,
+  google_calendar: ExternalProvider.GOOGLE_CALENDAR,
+  slack: ExternalProvider.SLACK,
+  granola: ExternalProvider.GRANOLA,
+  notion: ExternalProvider.NOTION,
+  linear: ExternalProvider.LINEAR,
+  github: ExternalProvider.GITHUB,
+  stripe: ExternalProvider.STRIPE,
+  hubspot: ExternalProvider.HUBSPOT,
+  intercom: ExternalProvider.INTERCOM,
+};
 
 /**
  * Delete the demo workspace's brain rows so `--reset` re-seeds a clean substrate. Scoped to the demo
@@ -114,6 +129,21 @@ export function buildRealEffects(): DemoSeedEffects {
           }
         }
       });
+      // Mirror an OAuth-side ProviderConnection so the workspace looks connected on the Connections page
+      // and the MCP list_sources tool (both read ProviderConnection, not the brain Connection).
+      // Idempotent by (workspaceId, provider); reset clears it.
+      const provider = CONNECTOR_TO_PROVIDER[connectorKey];
+      if (provider) {
+        await runWithWorkspace(workspaceId, async () => {
+          const existing = await prisma.providerConnection.findFirst({
+            where: { workspaceId, provider },
+            select: { id: true },
+          });
+          if (!existing) {
+            await prisma.providerConnection.create({ data: { workspaceId, provider, status: "READY" } });
+          }
+        });
+      }
       return { connectionId, providerAccountId: `pa_demo_${connectorKey}` };
     },
 
