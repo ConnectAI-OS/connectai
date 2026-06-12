@@ -101,6 +101,67 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Component health (S4 / TASK-4, REQ-U2 / REQ-S2 / REQ-W3, AC-4): the OPERATOR-ONLY
+// readiness aggregator the self-host console dashboard consumes. DISTINCT from the
+// liveness /health stub above: this reports a discrete, named state per core dependency
+// (database, migrations, vault, inference, connectors) plus an overall worst-of verdict.
+// authRequired:true; the connectors check is scoped to the authed operator's workspace.
+// Each check is cheap, timeout-bounded, and fault-isolated (one failing component is
+// reported `down` with a named cause; the endpoint still returns 200).
+// ---------------------------------------------------------------------------
+
+const ComponentStatusEnum = z.enum(['ok', 'degraded', 'down']);
+
+export const ComponentHealthItemSchema = z.object({
+  component: z.enum(['database', 'migrations', 'vault', 'inference', 'connectors']),
+  status: ComponentStatusEnum,
+  // A plain-language named cause / state. Always present (an "ok ..." string when healthy),
+  // never a stack trace (REQ-W3).
+  detail: z.string(),
+  // Best-effort per-check timing.
+  latencyMs: z.number().optional(),
+});
+
+export const ComponentsHealthDataSchema = registry.register(
+  'ComponentsHealth',
+  z.object({
+    // The overall verdict = the worst component (down > degraded > ok).
+    status: ComponentStatusEnum,
+    checkedAt: z.string(),
+    components: z.array(ComponentHealthItemSchema),
+  }),
+);
+
+export const GetComponentHealthSchema = {
+  response: ComponentsHealthDataSchema,
+} satisfies RouteSchema;
+export type GetComponentHealthSchema = typeof GetComponentHealthSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/health/components',
+  operationId: 'getComponentHealth',
+  tags: ['meta'],
+  summary: 'Operator component-level readiness (database, migrations, vault, inference, connectors)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description:
+        'The component health report (overall + per-component named state). Always 200: a failing component is reported down, never a 500.',
+      content: {
+        'application/json': {
+          schema: okEnvelope(ComponentsHealthDataSchema),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Workspace (the one sample resource)
 // ---------------------------------------------------------------------------
 
@@ -228,6 +289,10 @@ registry.registerPath({
       description: 'Invalid token',
       ...apiError,
     },
+    404: {
+      description: 'Firebase session exchange is disabled (the instance is not in AUTH_MODE=firebase)',
+      ...apiError,
+    },
   },
 });
 
@@ -257,6 +322,10 @@ registry.registerPath({
       description: 'Invalid token',
       ...apiError,
     },
+    404: {
+      description: 'Firebase signup is disabled (the instance is not in AUTH_MODE=firebase)',
+      ...apiError,
+    },
     409: {
       description: 'Email already registered to a different identity',
       ...apiError,
@@ -279,6 +348,401 @@ registry.registerPath({
         },
       },
     },
+  },
+});
+
+// S1 self-host: POST /auth/local/login is the AUTH_MODE=local password login. It exchanges an
+// email+password (argon2id verified against LocalCredential) for the signed __session cookie. It is
+// always mounted but returns 404 outside local mode (a cloud instance has no password endpoint).
+// authRequired:false; it never reads workspaceId from input (the cookie carries the verified
+// subject). A generic 401 covers both wrong-password and unknown-email (no factor leak); a 429 is
+// the per-email throttle.
+export const LocalLoginBodySchema = z.object({
+  email: z.string().min(1),
+  password: z.string().min(1),
+});
+
+export const PostLocalLoginSchema = {
+  body: LocalLoginBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostLocalLoginSchema = typeof PostLocalLoginSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/auth/local/login',
+  operationId: 'localLogin',
+  tags: ['auth'],
+  summary: 'Self-host password login: exchange email+password for a session cookie (AUTH_MODE=local)',
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: LocalLoginBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Session established (the __session cookie is set)',
+      content: {
+        'application/json': {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    400: {
+      description: 'Missing or invalid email/password',
+      ...apiError,
+    },
+    401: {
+      description: 'Invalid credentials (wrong password or unknown email; generic, no factor leak)',
+      ...apiError,
+    },
+    404: {
+      description: 'Local login is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+    429: {
+      description: 'Too many failed attempts for this email (throttled)',
+      ...apiError,
+    },
+  },
+});
+
+// S9 self-host (TASK-21): POST /auth/local/password is the AUTH_MODE=local admin PASSWORD CHANGE,
+// the day-2 "config is not write-once" runtime proof. An authenticated operator supplies the current
+// password + a new password; on success the LocalCredential hash is rewritten so the next login uses
+// the new password with no rebuild. It is always mounted but returns 404 outside local mode. The
+// operator must be logged in (the handler resolves the session itself via the same cookie-only CSRF
+// gate). Two DISTINCT failure shapes (S9 review): a generic 401 ONLY for an unauthenticated request,
+// and a 403 current_password_incorrect for an AUTHENTICATED caller whose current password is wrong
+// (so the console does NOT treat it as a session failure / redirect / retry). A 429 is the per-user
+// current-password throttle. currentPassword max 1024 (argon2 DoS bound); newPassword min 8 (mirrors
+// the bootstrap floor), max 1024. security: bearer (the generated client emits authRequired:true so
+// it attaches the session credential).
+export const LocalPasswordBodySchema = z.object({
+  currentPassword: z.string().min(1).max(1024),
+  newPassword: z.string().min(8).max(1024),
+});
+
+export const PostLocalPasswordSchema = {
+  body: LocalPasswordBodySchema,
+  response: AuthOkDataSchema,
+} satisfies RouteSchema;
+export type PostLocalPasswordSchema = typeof PostLocalPasswordSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/auth/local/password',
+  operationId: 'changeLocalPassword',
+  tags: ['auth'],
+  summary: 'Self-host admin password change: verify the current password, set a new one (AUTH_MODE=local)',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: LocalPasswordBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The password was changed (the new password is in effect immediately)',
+      content: {
+        'application/json': {
+          schema: okEnvelope(AuthOkDataSchema),
+        },
+      },
+    },
+    400: {
+      description: 'Missing or invalid currentPassword/newPassword (e.g. the new password is too short)',
+      ...apiError,
+    },
+    401: {
+      description: 'Not authenticated (no valid session); the only 401 this route emits',
+      ...apiError,
+    },
+    403: {
+      description:
+        'Authenticated, but the current password is incorrect (code current_password_incorrect; distinct from 401 so the client does not redirect to login)',
+      ...apiError,
+    },
+    404: {
+      description: 'Password change is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+    429: {
+      description: 'Too many failed current-password attempts for this operator (throttled)',
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Config (S1 self-host): GET /config is the unauthenticated runtime-config endpoint the SPA reads
+// at load so the auth mode (and inference mode) are RUNTIME facts, not build-time VITE_*. The body
+// carries ONLY non-sensitive instance facts (no secrets). authRequired:false.
+// ---------------------------------------------------------------------------
+
+export const ConfigDataSchema = registry.register(
+  'RuntimeConfig',
+  z.object({
+    // How this instance authenticates, so the SPA renders the right sign-in flow.
+    authMode: z.enum(['firebase', 'local', 'oidc']),
+    // The production-correct public base URL (PUBLIC_BASE_URL) else WEB_ORIGIN.
+    publicBaseUrl: z.string(),
+    // "local" when on-box (ollama) inference, "byo" for the operator's own
+    // OpenAI-compatible hosted endpoint (S3/TASK-23), else "hosted" (ConnectAI's
+    // managed provider). A display fact, never a secret.
+    inferenceMode: z.enum(['local', 'byo', 'hosted']),
+  }),
+);
+
+export const GetConfigSchema = {
+  response: ConfigDataSchema,
+} satisfies RouteSchema;
+export type GetConfigSchema = typeof GetConfigSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/config',
+  operationId: 'getConfig',
+  tags: ['meta'],
+  summary: 'Runtime instance config (auth mode, public base URL, inference mode); no secrets',
+  responses: {
+    200: {
+      description: 'The runtime configuration the SPA reads at load',
+      content: {
+        'application/json': {
+          schema: okEnvelope(ConfigDataSchema),
+        },
+      },
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Bootstrap (S2 self-host, AUTH_MODE=local): the hardened first-admin provisioning surface.
+// POST /bootstrap/setup provisions the first operator, gated by the one-time setup token and a
+// tamper-evident "operator exists" latch (410 once configured). GET /bootstrap/status reports
+// whether the instance is configured so the wizard can decide whether to show setup. Both are
+// authRequired:false and return 404 outside AUTH_MODE=local. NO secrets / token in any response.
+// ---------------------------------------------------------------------------
+
+// test-2: these bounds MIRROR the route's SetupBodySchema (routes/bootstrap.ts) exactly, so the
+// published contract matches what the server actually rejects. The token/email/password max()s are
+// the argon2 DoS-amplifier + sec-hygiene guards (an unbounded password would push ~1MB through
+// argon2 per request); workspaceName is trim()ed there too. Keep in lockstep with that route schema.
+export const BootstrapSetupBodySchema = z.object({
+  // The one-time setup token (operator copies it from `docker logs`). Request-only; never echoed.
+  token: z.string().min(1).max(512),
+  email: z.string().min(1).max(320),
+  password: z.string().min(8).max(1024),
+  workspaceName: z.string().trim().max(120).optional(),
+});
+
+export const BootstrapSetupDataSchema = registry.register(
+  'BootstrapSetup',
+  z.object({
+    ok: z.literal(true),
+  }),
+);
+
+export const PostBootstrapSetupSchema = {
+  body: BootstrapSetupBodySchema,
+  response: BootstrapSetupDataSchema,
+} satisfies RouteSchema;
+export type PostBootstrapSetupSchema = typeof PostBootstrapSetupSchema;
+
+export const BootstrapStatusDataSchema = registry.register(
+  'BootstrapStatus',
+  z.object({
+    // True once an operator (any User) exists. The wizard shows setup only when false.
+    configured: z.boolean(),
+    authMode: z.enum(['firebase', 'local', 'oidc']),
+  }),
+);
+
+export const GetBootstrapStatusSchema = {
+  response: BootstrapStatusDataSchema,
+} satisfies RouteSchema;
+export type GetBootstrapStatusSchema = typeof GetBootstrapStatusSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/bootstrap/setup',
+  operationId: 'bootstrapSetup',
+  tags: ['bootstrap'],
+  summary: 'Provision the first self-host admin (one-time, token-gated; 410 once configured)',
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: BootstrapSetupBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The first operator was provisioned (the setup token is consumed)',
+      content: {
+        'application/json': {
+          schema: okEnvelope(BootstrapSetupDataSchema),
+        },
+      },
+    },
+    400: {
+      description: 'Missing or invalid email/password/token',
+      ...apiError,
+    },
+    401: {
+      description: 'Invalid setup token (generic; no detail leak)',
+      ...apiError,
+    },
+    404: {
+      description: 'Bootstrap is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+    410: {
+      description: 'The instance is already configured (an operator exists); the surface is closed',
+      ...apiError,
+    },
+    429: {
+      description: 'Too many setup-token attempts (throttled)',
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'get',
+  path: '/bootstrap/status',
+  operationId: 'bootstrapStatus',
+  tags: ['bootstrap'],
+  summary: 'Whether the self-host instance is configured (no secrets, no token)',
+  responses: {
+    200: {
+      description: 'The configured flag + auth mode',
+      content: {
+        'application/json': {
+          schema: okEnvelope(BootstrapStatusDataSchema),
+        },
+      },
+    },
+    404: {
+      description: 'Bootstrap is disabled (the instance is not in AUTH_MODE=local)',
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Setup inference (S7 / TASK-20, REQ-O3 / REQ-S2; AC-1): the operator-only endpoints the first-run
+// wizard's inference step consumes. GET /setup/inference/models reports the configured inference
+// mode and, for local Ollama, the REQUIRED chat + embed model status (present/missing/pulling +
+// progressPct) and a `ready` flag (all present). POST /setup/inference/models/pull triggers an
+// `ollama pull` for a missing required model and tracks NDJSON progress in memory. Both
+// authRequired:true; the hosted path never pings the ConnectAI gateway (S3 guard). For byo/hosted
+// the GET reports mode only (no models, pullable:false).
+// ---------------------------------------------------------------------------
+
+export const SetupInferenceModelItemSchema = z.object({
+  name: z.string(),
+  role: z.enum(['chat', 'embed']),
+  status: z.enum(['present', 'missing', 'pulling']),
+  // Present only while status === "pulling": 0..100, best-effort from the Ollama NDJSON stream.
+  progressPct: z.number().optional(),
+});
+
+export const SetupInferenceModelsDataSchema = registry.register(
+  'SetupInferenceModels',
+  z.object({
+    // The configured inference mode (the same strict resolveInferenceMode the dispatchers use).
+    mode: z.enum(['local', 'byo', 'hosted']),
+    // Best-effort reachability of the configured provider (Ollama /api/tags for local; the BYO
+    // endpoint for byo; always true for hosted, which is never pinged).
+    reachable: z.boolean(),
+    // A plain-language note / named cause (never a stack trace).
+    detail: z.string().optional(),
+    // True when every required model is present (the wizard gates "ready to query" on this).
+    ready: z.boolean(),
+    // True only for local Ollama: the wizard may offer a Download (pull) per missing model.
+    pullable: z.boolean(),
+    // The required models (chat + embed) for local Ollama; empty for byo / hosted.
+    models: z.array(SetupInferenceModelItemSchema),
+  }),
+);
+
+export const GetSetupInferenceModelsSchema = {
+  response: SetupInferenceModelsDataSchema,
+} satisfies RouteSchema;
+export type GetSetupInferenceModelsSchema = typeof GetSetupInferenceModelsSchema;
+
+export const SetupInferencePullBodySchema = z.object({
+  // The required model name to pull (must be one of the two required models; an arbitrary pull is
+  // rejected 400). Bounded length (sec hygiene).
+  model: z.string().min(1).max(256),
+});
+
+export const SetupInferencePullDataSchema = registry.register(
+  'SetupInferencePull',
+  z.object({
+    model: z.string(),
+    status: z.enum(['present', 'missing', 'pulling']),
+    progressPct: z.number().optional(),
+  }),
+);
+
+export const PostSetupInferencePullSchema = {
+  body: SetupInferencePullBodySchema,
+  response: SetupInferencePullDataSchema,
+} satisfies RouteSchema;
+export type PostSetupInferencePullSchema = typeof PostSetupInferencePullSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/setup/inference/models',
+  operationId: 'getSetupInferenceModels',
+  tags: ['setup'],
+  summary: 'The configured inference mode + required Ollama model status (operator-only)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description:
+        'The inference mode and, for local Ollama, the required chat + embed model status. Always 200: an unreachable Ollama is reported reachable:false, never a 500.',
+      content: {
+        'application/json': { schema: okEnvelope(SetupInferenceModelsDataSchema) },
+      },
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/setup/inference/models/pull',
+  operationId: 'pullSetupInferenceModel',
+  tags: ['setup'],
+  summary: 'Trigger an `ollama pull` for a missing required model (local Ollama only)',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: SetupInferencePullBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The pull was started (or the model was already present/pulling); poll GET for progress',
+      content: {
+        'application/json': { schema: okEnvelope(SetupInferencePullDataSchema) },
+      },
+    },
+    400: {
+      description: 'Not local mode, an unknown model, or Ollama is unreachable (inference_unreachable)',
+      ...apiError,
+    },
+    401: { description: 'Unauthorized', ...apiError },
   },
 });
 

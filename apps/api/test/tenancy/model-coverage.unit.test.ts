@@ -18,6 +18,7 @@ const NON_TENANT_MODELS = new Set<string>([
   "ConnectionSession",
   "ToolRequest", // public marketing lead-capture; no workspaceId (mirrors the source set)
   "McpOAuthClient", // M2 OAuth client registry; global (registered pre-login, no workspaceId)
+  "LocalCredential", // S1 self-host: account-identity keyed to User; no workspaceId (mirrors source)
 ]);
 
 describe("model-coverage guard (ts-3)", () => {

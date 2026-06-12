@@ -24,6 +24,13 @@ import { useAsync } from '@/hooks/useAsync';
 import { listConnections } from '@/services/generated/api-client';
 import type { Connections } from '@/services/generated/api-types';
 
+// The PURE label formatters now live in the shared @connectai/ui package (S5
+// extraction) so the freshness stamp + stale flags read identically across the
+// cloud SPA and the self-host console. Re-exported here so the existing
+// `@/hooks/useFreshness` import sites in the SPA are untouched. The DATA-FETCHING
+// hook below stays in the app (bound to useAsync + the app's client).
+export { providerLabel, freshnessLabel } from '@connectai/ui';
+
 export type ConnectionRow = Connections['connections'][number];
 
 export interface FreshnessState {
@@ -37,28 +44,6 @@ export interface FreshnessState {
   staleProviders: ConnectionRow['provider'][];
   /** True when at least one source is READY (so the loop has something to draw on). */
   anyReady: boolean;
-}
-
-/** Human label for a provider enum, no raw mailbox / address. */
-export function providerLabel(provider: string): string {
-  if (provider === "GMAIL") return "Gmail";
-  if (provider === "GOOGLE_CALENDAR") return "Google Calendar";
-  if (provider === "INTERCOM") return "Intercom";
-  if (provider === "QUICKBOOKS_ONLINE") return "QuickBooks Online";
-  if (provider === "ZOOM") return "Zoom";
-  if (provider === 'GMAIL') return 'Gmail';
-  if (provider === 'GOOGLE_CALENDAR') return 'Google Calendar';
-  if (provider === 'STRIPE') return 'Stripe';
-  if (provider === "ATTIO") return "Attio";
-  return provider;
-}
-
-/** A "as of last sync ..." stamp from an ISO timestamp, or the pending texture. */
-export function freshnessLabel(lastSyncedAt: string | null): string {
-  if (!lastSyncedAt) return 'as of last sync (pending)';
-  const d = new Date(lastSyncedAt);
-  if (Number.isNaN(d.getTime())) return 'as of last sync (pending)';
-  return `as of last sync ${d.toLocaleString()}`;
 }
 
 export function useFreshness(): FreshnessState {

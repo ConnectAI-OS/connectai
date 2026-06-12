@@ -1,0 +1,45 @@
+# Build context: repo root. Builds the standalone self-host OPERATOR CONSOLE
+# (apps/selfhost-console, ADR-1): a Vite/React SPA, served as a static bundle with
+# `serve` on $PORT. This is the DEFAULT self-host frontend, NOT the cloud SPA
+# (apps/web). It carries no marketing and no billing.
+#
+# Runtime config: the console reads GET /config from the API at runtime (auth mode,
+# inference mode), so the only value Vite must bake at BUILD time is the API base
+# URL (VITE_API_BASE_URL). There are NO Firebase build args: the console is
+# local-auth-first and never embeds a Firebase web config.
+#
+# Mirrors Dockerfile.web's multi-stage shape. apps/selfhost-console depends on the
+# @connectai/ui workspace package, so a full repo copy + a single `npm ci` is the
+# simplest reliable path (npm workspaces needs every manifest present to resolve
+# the lockfile). Multi-stage keeps the heavy build tree out of the runtime image.
+
+FROM node:22-slim AS build
+WORKDIR /repo
+
+# Vite build-time config (baked into the bundle). Only the API base URL is needed;
+# auth/inference mode come from GET /config at runtime.
+ARG VITE_API_BASE_URL
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+
+# Whole-repo copy (minus the .dockerignore exclusions) then a single npm ci.
+COPY . .
+RUN npm ci \
+  && npm run build -w @connectai/selfhost-console
+
+# ---------------------------------------------------------------------------
+# runner: a tiny static file server for the built console.
+# ---------------------------------------------------------------------------
+FROM node:22-slim AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+
+# `serve` is a minimal static file server. `-s` rewrites unknown routes to
+# index.html so client-side routing (React Router: /setup, /login, ...) does not
+# 404 on a deep link or a refresh.
+RUN npm install -g serve@14
+
+COPY --from=build /repo/apps/selfhost-console/dist ./dist
+
+EXPOSE 8080
+# Bind $PORT (the compose sets it); fall back to 8080 for a bare `docker run`.
+CMD ["sh", "-c", "serve -s dist -l ${PORT:-8080}"]

@@ -35,8 +35,19 @@ set +a
 BASE_URL="${INFISICAL_SITE_URL:-http://localhost:8082}"
 
 if [[ -n "${INFISICAL_CLIENT_ID:-}" && -n "${INFISICAL_CLIENT_SECRET:-}" && -n "${INFISICAL_PROJECT_ID:-}" ]]; then
-  echo "infisical: credentials already present in ${ENV_FILE} (${INFISICAL_CLIENT_ID:0:8}...). Nothing to do."
-  exit 0
+  # Idempotent ONLY if the existing creds actually authenticate to the CURRENT vault.
+  # After a `down -v` reset, Infisical is FRESH but the .env still holds the OLD creds;
+  # trusting their mere presence would skip re-provisioning and leave the API unable to
+  # reach the vault (the boot setup token never resolves, so bootstrap is dead-locked).
+  # So validate via a universal-auth login, and re-provision if the creds are stale.
+  if curl -sf -X POST "${BASE_URL}/api/v1/auth/universal-auth/login" \
+       -H "Content-Type: application/json" \
+       -d "{\"clientId\":\"${INFISICAL_CLIENT_ID}\",\"clientSecret\":\"${INFISICAL_CLIENT_SECRET}\"}" \
+       >/dev/null 2>&1; then
+    echo "infisical: existing credentials in ${ENV_FILE} authenticate (${INFISICAL_CLIENT_ID:0:8}...). Nothing to do."
+    exit 0
+  fi
+  echo "infisical: credentials in ${ENV_FILE} are STALE (they do not authenticate to the current vault, e.g. after a 'down -v' reset). Re-provisioning a fresh machine identity."
 fi
 
 # Extract a dotted path from a JSON blob on stdin.
@@ -70,7 +81,7 @@ echo "==> Provisioning Infisical machine identity at ${BASE_URL}"
 ADMIN_PASSWORD="$(openssl rand -base64 18 | tr -d '=/+')"
 
 # 1. admin signup (initial super-admin + org)
-SIGNUP_RESP="$(curl -sf -X POST "${BASE_URL}/api/v1/auth/admin/signup" \
+SIGNUP_RESP="$(curl -sf -X POST "${BASE_URL}/api/v1/admin/signup" \
   -H "Content-Type: application/json" \
   -d "{\"email\":\"admin@connectai.local\",\"firstName\":\"ConnectAI\",\"lastName\":\"Admin\",\"password\":\"${ADMIN_PASSWORD}\",\"organizationName\":\"connectai\"}" \
   2>/dev/null || true)"
@@ -85,12 +96,26 @@ if [[ -z "${TOKEN}" ]]; then
   exit 1
 fi
 
+# 1b. select-organization: v0.159 issues an org-UNSCOPED token at signup; project
+# creation and identity management require an ORG-SCOPED token obtained here. (Older
+# Infisical skipped this step, which is why the original flow broke on the bundled
+# image. See SELF_HOSTING.md.)
+TOKEN="$(curl -sf -X POST "${BASE_URL}/api/v3/auth/select-organization" \
+  -H "Content-Type: application/json" -H "Authorization: Bearer ${TOKEN}" \
+  -d "{\"organizationId\":\"${ORG_ID}\"}" \
+  2>/dev/null | _jv "token")"
+if [[ -z "${TOKEN}" ]]; then
+  echo "ERROR: Infisical select-organization returned no token (org=${ORG_ID})." >&2
+  exit 1
+fi
+
 # 2. create project
 PROJ_RESP="$(curl -sf -X POST "${BASE_URL}/api/v2/workspace" \
   -H "Content-Type: application/json" -H "Authorization: Bearer ${TOKEN}" \
-  -d "{\"workspaceName\":\"connectai\",\"organizationId\":\"${ORG_ID}\"}" \
+  -d "{\"projectName\":\"connectai\",\"organizationId\":\"${ORG_ID}\"}" \
   2>/dev/null || true)"
-WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "workspace.id")"
+WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "project.id")"
+[[ -z "${WORKSPACE_ID}" ]] && WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "workspace.id")"
 [[ -z "${WORKSPACE_ID}" ]] && WORKSPACE_ID="$(echo "${PROJ_RESP}" | _jv "id")"
 if [[ -z "${WORKSPACE_ID}" ]]; then
   echo "ERROR: could not create Infisical project. (response: ${PROJ_RESP:0:200})" >&2
@@ -110,9 +135,9 @@ if [[ -z "${IDENTITY_ID}" ]]; then
 fi
 
 # 4. attach identity to project
-curl -sf -X POST "${BASE_URL}/api/v1/workspace/${WORKSPACE_ID}/identity-memberships/${IDENTITY_ID}" \
+curl -sf -X POST "${BASE_URL}/api/v2/workspace/${WORKSPACE_ID}/identity-memberships/${IDENTITY_ID}" \
   -H "Content-Type: application/json" -H "Authorization: Bearer ${TOKEN}" \
-  -d '{"role":"admin"}' >/dev/null 2>&1 || true
+  -d '{"roles":[{"role":"admin"}]}' >/dev/null 2>&1 || true
 
 # 5. enroll universal auth
 UA_RESP="$(curl -sf -X POST "${BASE_URL}/api/v1/auth/universal-auth/identities/${IDENTITY_ID}" \

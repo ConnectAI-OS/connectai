@@ -132,24 +132,29 @@ EXPOSE 4000
 #     dist). Then apps/api imports compiled JS, the api can boot as
 #     `node apps/api/dist/index.js`, and tsx + typescript can be dropped from
 #     the runtime image entirely.
-#   dk-1: move `prisma migrate deploy` OUT of the per-container CMD into a
-#     one-shot migrate job / init step that runs once before the app scales.
-#     Migrate-on-boot races when N replicas start concurrently.
+#   dk-1: ADDRESSED for the api by S2 TASK-17. The CMD now runs
+#     `db:migrate:locked`, which wraps the WHOLE db:migrate sequence (migrate
+#     deploy + the three manual `prisma db execute` SQL files) in ONE
+#     session-level Postgres advisory lock, so concurrent api replicas serialize
+#     the entire migration step (not just Prisma's own portion) rather than
+#     racing on the unprotected manual CREATE INDEX / VIEW / RLS statements.
+#     (loop-svc still does not migrate; the lock makes migrate-on-boot safe.)
 #   dk-2: after dk-0, switch the deps stage to `npm ci --omit=dev` for a
 #     production-only runtime tree. Today devDeps (tsx, typescript) are
 #     intentionally present because boot goes through tsx.
 # ---------------------------------------------------------------------------
 
-# Boot: (optionally) hard-reset the DB, apply migrations, seed the ConnectorType CATALOG (reference data
-# the OAuth connect callback resolves the brain Connection by; without it a fresh prod DB silently creates
-# no brain Connection and the source never syncs), then start the api. db:seed:catalog is idempotent
-# (upserts) and pollution-free (no demo Workspace/User, unlike db:seed). We invoke the LOCAL tsx binary
-# (node_modules/.bin/tsx), not `npx tsx`, so the boot step performs NO network/registry resolution. The
-# api is booted via tsx (not plain node) because its @connectai/database import is TypeScript source (see
-# header); apps/api/dist/index.js is the api's own tsc output.
+# Boot: (optionally) hard-reset the DB, apply migrations under an advisory lock, seed the ConnectorType
+# CATALOG (reference data the OAuth connect callback resolves the brain Connection by; without it a fresh
+# prod DB silently creates no brain Connection and the source never syncs), then start the api.
+# db:seed:catalog is idempotent (upserts) and pollution-free (no demo Workspace/User, unlike db:seed). We
+# invoke the LOCAL tsx binary (node_modules/.bin/tsx), not `npx tsx`, so the boot step performs NO
+# network/registry resolution. The api is booted via tsx (not plain node) because its @connectai/database
+# import is TypeScript source (see header); apps/api/dist/index.js is the api's own tsc output.
 #
-# db:reset:hard is a NO-OP unless COBRAIN_DB_HARD_RESET_TOKEN is set to a non-empty value, and it wipes
-# EXACTLY ONCE per token value (it records the token, so a stale env var never re-wipes). To intentionally
-# wipe prod: set COBRAIN_DB_HARD_RESET_TOKEN to a new value and redeploy; the drop runs, then db:migrate
-# rebuilds and db:seed:catalog reseeds. Leave the var set afterward (it will not wipe again) or remove it.
-CMD ["sh", "-c", "npm run db:reset:hard -w @connectai/database && npm run db:migrate -w @connectai/database && npm run db:seed:catalog -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]
+# db:migrate:locked (the epic's single-runner) takes a Postgres advisory lock so concurrent api replicas
+# do not race the migration. db:reset:hard is a NO-OP unless COBRAIN_DB_HARD_RESET_TOKEN is set to a
+# non-empty value, and it wipes EXACTLY ONCE per token value (it records the token, so a stale env var
+# never re-wipes). To intentionally wipe prod: set COBRAIN_DB_HARD_RESET_TOKEN to a new value and redeploy;
+# the drop runs, then db:migrate:locked rebuilds and db:seed:catalog reseeds. Leave the var set afterward.
+CMD ["sh", "-c", "npm run db:reset:hard -w @connectai/database && npm run db:migrate:locked -w @connectai/database && npm run db:seed:catalog -w @connectai/database && node_modules/.bin/tsx apps/api/dist/index.js"]

@@ -78,6 +78,41 @@ describe("LoginPage returnTo (MCP OAuth connect-back)", () => {
   });
 });
 
+describe("LoginPage auth-mode branching (no Firebase regression)", () => {
+  it("firebase mode (default) renders the existing Firebase flow (Google + signup link)", () => {
+    renderWithProviders(<LoginPage />);
+    // The unchanged cloud surface: Google sign-in and the public signup link.
+    expect(screen.getByRole("button", { name: /continue with google/i })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /sign up/i })).toBeInTheDocument();
+    // No self-host-only local form marker.
+    expect(screen.queryByTestId("local-login-form")).not.toBeInTheDocument();
+  });
+
+  it("local mode renders a password-only form with NO Google button or signup link", () => {
+    renderWithProviders(<LoginPage />, { config: { authMode: "local" } });
+    // The self-host surface: a password form, the same signIn (-> /auth/local/login).
+    expect(screen.getByTestId("local-login-form")).toBeInTheDocument();
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /sign in/i })).toBeInTheDocument();
+    // No Firebase-only affordances on the self-host path.
+    expect(screen.queryByRole("button", { name: /continue with google/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /sign up/i })).not.toBeInTheDocument();
+  });
+
+  it("local mode submit calls signIn (POSTs /auth/local/login) and navigates to dashboard", async () => {
+    signIn.mockResolvedValue(undefined);
+    renderWithProviders(<LoginPage />, { config: { authMode: "local" } });
+    await userEvent.type(screen.getByLabelText("Email"), "admin@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery staple");
+    await userEvent.click(screen.getByRole("button", { name: /sign in/i }));
+    expect(signIn).toHaveBeenCalledWith("admin@example.com", "correct horse battery staple");
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/dashboard", { replace: true }));
+    // The Firebase Google path was never touched in local mode.
+    expect(signInWithGoogle).not.toHaveBeenCalled();
+  });
+});
+
 describe("LoginPage Google sign-in", () => {
   it("renders a Continue with Google button and calls signInWithGoogle, then navigates to dashboard", async () => {
     signInWithGoogle.mockResolvedValue(undefined);

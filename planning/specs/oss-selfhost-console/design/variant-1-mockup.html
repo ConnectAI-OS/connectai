@@ -1,0 +1,1418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ConnectAI — Self-Host Operator Console · Full Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #F6F4ED;
+    --surface: #FFFFFF;
+    --sunken: #EFECE3;
+    --fg: #17201B;
+    --fg-muted: #617068;
+    --fg-subtle: #8A978F;
+    --accent: #256D5A;
+    --accent-ink: #1B5446;
+
+    --gold: #D7A842;
+    --clay: #B75B38;       /* degraded / amber-warning, leans warm */
+    --clay-soft: #CF7350;
+    --slate: #314D86;
+    --down: #A8392B;       /* red-leaning down */
+
+    --hair: #E3DFD3;
+    --hair-strong: #D6D1C4;
+
+    --r: 7px;
+    --r-sm: 5px;
+
+    --ui: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --serif: "Newsreader", Georgia, serif;
+
+    --focus: 0 0 0 2px var(--surface), 0 0 0 4px color-mix(in oklab, var(--accent) 55%, transparent);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+
+  body {
+    background: #EAE6DB;
+    color: var(--fg);
+    font-family: var(--ui);
+    font-size: 13px;
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    letter-spacing: -0.005em;
+  }
+
+  .mono { font-family: var(--mono); font-variant-ligatures: none; letter-spacing: 0; }
+  .muted { color: var(--fg-muted); }
+  .subtle { color: var(--fg-subtle); }
+
+  /* ---------- focus visibility (a11y) ---------- */
+  a:focus-visible, button:focus-visible, input:focus-visible, [tabindex]:focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+    border-radius: var(--r-sm);
+  }
+
+  /* ============ PAGE SCAFFOLD ============ */
+  .page {
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 44px 0 96px;
+  }
+  .page-head {
+    width: 1280px;
+    margin: 0 auto 8px;
+    padding: 0 4px;
+  }
+  .page-head .kicker {
+    font-family: var(--mono);
+    font-size: 11px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--fg-subtle);
+  }
+  .page-head h1 {
+    font-family: var(--serif);
+    font-weight: 500;
+    font-size: 27px;
+    letter-spacing: -0.01em;
+    margin: 7px 0 6px;
+    color: var(--fg);
+  }
+  .page-head h1 .dot { color: var(--accent); }
+  .page-head p {
+    margin: 0;
+    max-width: 760px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+
+  .frame-cap {
+    width: 1280px;
+    margin: 52px auto 13px;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 0 4px;
+  }
+  .frame-cap .no {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    color: #fff;
+    background: var(--fg);
+    border-radius: 4px;
+    padding: 2px 7px;
+    letter-spacing: 0.02em;
+  }
+  .frame-cap .ttl {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--fg);
+    letter-spacing: -0.005em;
+  }
+  .frame-cap .desc {
+    font-size: 12px;
+    color: var(--fg-subtle);
+  }
+  .frame-cap .desc::before { content: "— "; color: var(--hair-strong); }
+
+  /* the "device" card */
+  .device {
+    width: 1280px;
+    margin: 0 auto;
+    background: var(--bg);
+    border: 1px solid var(--hair-strong);
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 1px 0 rgba(23,32,27,0.03), 0 18px 40px -28px rgba(23,32,27,0.22);
+  }
+
+  /* ============ TOP BAR ============ */
+  .topbar {
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 28px;
+    background: var(--surface);
+    border-bottom: 1px solid var(--hair-strong);
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; }
+  .brand .mark {
+    font-family: var(--serif);
+    font-size: 17px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    color: var(--fg);
+  }
+  .brand .mark .dot { color: var(--accent); }
+  .instance {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    color: var(--fg);
+    background: var(--sunken);
+    border: 1px solid var(--hair);
+    padding: 3px 9px;
+    border-radius: var(--r-sm);
+  }
+  .topbar .spacer { flex: 1; }
+
+  .health-pill {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 12px; font-weight: 500;
+    padding: 5px 11px 5px 9px;
+    border-radius: 100px;
+    border: 1px solid color-mix(in oklab, var(--clay) 32%, var(--hair));
+    background: color-mix(in oklab, var(--clay-soft) 9%, var(--surface));
+    color: color-mix(in oklab, var(--clay) 75%, var(--fg));
+  }
+  .health-pill.allok {
+    border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--hair));
+    background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+    color: var(--accent-ink);
+  }
+  .health-pill .lamp {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--clay);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--clay) 18%, transparent);
+  }
+  .health-pill.allok .lamp { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); }
+  .meta {
+    display: flex; align-items: center; gap: 18px;
+    font-family: var(--mono); font-size: 11.5px; color: var(--fg-muted);
+  }
+  .meta b { color: var(--fg); font-weight: 500; }
+
+  .setup-badge {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: var(--mono); font-size: 11px;
+    color: var(--fg-muted);
+  }
+  .setup-badge .step-dots { display: inline-flex; gap: 4px; }
+  .setup-badge .step-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--hair-strong); display: block; }
+  .setup-badge .step-dots i.done { background: var(--accent); }
+  .setup-badge .step-dots i.now { background: var(--accent); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent); }
+
+  /* ============ SECTION HEAD ============ */
+  .section-head {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 14px;
+  }
+  .section-head h2 {
+    margin: 0; font-size: 11px; font-weight: 600;
+    letter-spacing: 0.09em; text-transform: uppercase; color: var(--fg-muted);
+  }
+  .section-head .count { font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); }
+
+  /* ============ SETUP WIZARD LAYOUT ============ */
+  .wizard {
+    display: grid;
+    grid-template-columns: 268px 1fr;
+    min-height: 660px;
+  }
+  .step-rail {
+    padding: 30px 22px 30px 26px;
+    border-right: 1px solid var(--hair-strong);
+    background: color-mix(in oklab, var(--sunken) 40%, var(--bg));
+  }
+  .rail-title {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--fg-muted); margin-bottom: 16px;
+  }
+  .step {
+    display: flex; align-items: center; gap: 12px;
+    padding: 10px 10px; border-radius: var(--r-sm);
+    margin-bottom: 2px;
+  }
+  .step .num {
+    width: 22px; height: 22px; flex: none; border-radius: 50%;
+    display: grid; place-items: center;
+    font-family: var(--mono); font-size: 11px; font-weight: 500;
+    border: 1px solid var(--hair-strong); color: var(--fg-subtle);
+    background: var(--surface);
+  }
+  .step .nm { font-size: 13px; color: var(--fg-muted); font-weight: 500; }
+  .step .sub { font-size: 11px; color: var(--fg-subtle); margin-top: 0; }
+  .step.done .num { background: color-mix(in oklab, var(--accent) 14%, transparent); border-color: color-mix(in oklab, var(--accent) 30%, var(--hair)); color: var(--accent); }
+  .step.done .nm { color: var(--fg); }
+  .step.active { background: var(--surface); border: 1px solid var(--hair-strong); padding: 9px 9px; }
+  .step.active .num { background: var(--accent); border-color: var(--accent-ink); color: #fff; }
+  .step.active .nm { color: var(--fg); font-weight: 600; }
+  .rail-foot {
+    margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--hair);
+    font-family: var(--mono); font-size: 10.5px; color: var(--fg-subtle); line-height: 1.7;
+  }
+
+  .step-body { padding: 34px 40px 36px; }
+  .step-body .eyebrow {
+    font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em;
+    text-transform: uppercase; color: var(--accent); margin-bottom: 9px;
+  }
+  .step-body h2.head {
+    font-family: var(--serif); font-weight: 500; font-size: 23px;
+    letter-spacing: -0.01em; margin: 0 0 8px; color: var(--fg);
+  }
+  .step-body .lede { margin: 0 0 24px; max-width: 560px; font-size: 13px; color: var(--fg-muted); }
+
+  /* selectable option rows */
+  .opt {
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r);
+    background: var(--surface);
+    padding: 16px 18px;
+    margin-bottom: 12px;
+    max-width: 660px;
+  }
+  .opt.sel { border-color: color-mix(in oklab, var(--accent) 50%, var(--hair-strong)); box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 32%, transparent); }
+  .opt-head { display: flex; align-items: flex-start; gap: 12px; }
+  .radio {
+    width: 18px; height: 18px; flex: none; margin-top: 1px;
+    border-radius: 50%; border: 1.5px solid var(--hair-strong); background: var(--surface);
+    display: grid; place-items: center;
+  }
+  .opt.sel .radio { border-color: var(--accent); }
+  .opt.sel .radio::after { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }
+  .opt-id { flex: 1; }
+  .opt-id .ttl { font-weight: 600; font-size: 14px; color: var(--fg); display: flex; align-items: center; gap: 9px; }
+  .opt-id .ttl .pin {
+    font-family: var(--mono); font-size: 9.5px; font-weight: 500; letter-spacing: 0.06em;
+    color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--hair));
+    background: color-mix(in oklab, var(--accent) 7%, var(--surface));
+    border-radius: 100px; padding: 1px 7px;
+  }
+  .opt-id .ttl .pin.grey {
+    color: var(--fg-muted); border-color: var(--hair-strong); background: var(--sunken);
+  }
+  .opt-id .dsc { font-size: 12px; color: var(--fg-muted); margin-top: 2px; }
+
+  .opt-form { margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--hair); display: grid; gap: 13px; }
+  .opt-form.cols2 { grid-template-columns: 1fr 1fr; }
+  .field-lbl {
+    font-size: 10.5px; font-weight: 500; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--fg-muted); margin-bottom: 5px;
+  }
+  .fin {
+    width: 100%;
+    font-family: var(--ui); font-size: 13px; color: var(--fg);
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm);
+    padding: 9px 11px; outline: none;
+    transition: border-color .15s ease;
+  }
+  .fin.mono { font-family: var(--mono); font-size: 12px; }
+  .fin::placeholder { color: var(--fg-subtle); }
+  .fin:focus { border-color: color-mix(in oklab, var(--accent) 45%, var(--hair-strong)); }
+  .fin:focus-visible { box-shadow: var(--focus); border-color: transparent; }
+
+  .inline-note {
+    display: flex; gap: 9px; align-items: flex-start;
+    background: color-mix(in oklab, var(--gold) 9%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--gold) 34%, var(--hair));
+    border-radius: var(--r-sm);
+    padding: 11px 13px; margin: 4px 0 0; max-width: 660px;
+    font-size: 12px; color: var(--fg-muted);
+  }
+  .inline-note .ic { color: color-mix(in oklab, var(--gold) 60%, var(--fg)); font-weight: 600; line-height: 1.4; }
+  .inline-note code { font-family: var(--mono); font-size: 11px; color: var(--fg); }
+
+  .calm-note {
+    display: flex; gap: 9px; align-items: flex-start;
+    background: color-mix(in oklab, var(--accent) 5%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--accent) 24%, var(--hair));
+    border-radius: var(--r-sm);
+    padding: 11px 13px; margin: 16px 0 0; max-width: 660px;
+    font-size: 12px; color: var(--fg-muted);
+  }
+  .calm-note .ic { color: var(--accent); font-weight: 600; line-height: 1.4; }
+  .calm-note b { color: var(--fg); font-weight: 600; }
+
+  .wiz-actions {
+    display: flex; align-items: center; gap: 12px;
+    margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--hair);
+    max-width: 660px;
+  }
+  .wiz-actions .spacer { flex: 1; }
+
+  /* ============ BUTTONS ============ */
+  .btn-primary {
+    font-family: var(--ui); font-size: 12.5px; font-weight: 500;
+    color: #fff; background: var(--accent);
+    border: 1px solid var(--accent-ink);
+    border-radius: var(--r-sm);
+    padding: 9px 18px; cursor: pointer;
+    transition: background .15s ease;
+  }
+  .btn-primary:hover { background: var(--accent-ink); }
+  .btn-primary.sm { padding: 8px 16px; font-size: 12px; }
+  .btn-ghost {
+    font-family: var(--ui); font-size: 12.5px; font-weight: 500;
+    color: var(--fg-muted); background: transparent;
+    border: 0; padding: 9px 6px; cursor: pointer;
+    transition: color .15s ease;
+  }
+  .btn-ghost:hover { color: var(--fg); }
+  .btn-outline {
+    font-family: var(--ui); font-size: 12px; font-weight: 500;
+    color: var(--fg-muted); background: var(--surface);
+    border: 1px solid var(--hair-strong); border-radius: var(--r-sm);
+    padding: 8px 14px; cursor: pointer;
+    transition: color .15s ease, background .15s ease;
+  }
+  .btn-outline:hover { color: var(--fg); background: #fff; }
+
+  /* ============ MODEL DOWNLOAD PROGRESS ============ */
+  .dl {
+    display: flex; flex-direction: column; gap: 8px;
+    margin-top: 16px; padding-top: 15px; border-top: 1px solid var(--hair);
+  }
+  .dl-row { display: flex; align-items: center; justify-content: space-between; }
+  .dl-row .nm { font-family: var(--mono); font-size: 12px; color: var(--fg); }
+  .dl-row .nm .pulse {
+    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
+    background: var(--accent); margin-right: 7px; vertical-align: middle;
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent);
+    animation: blink 1.4s ease-in-out infinite;
+  }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  .dl-row .pct { font-family: var(--mono); font-size: 11.5px; color: var(--fg-muted); }
+  .bar {
+    height: 6px; border-radius: 100px; background: var(--sunken);
+    border: 1px solid var(--hair); overflow: hidden;
+  }
+  .bar > i { display: block; height: 100%; background: var(--accent); border-radius: 100px; }
+  .dl-foot { font-family: var(--mono); font-size: 10.5px; color: var(--fg-subtle); }
+
+  /* ============ CONNECTORS LAYOUT (screen 3) ============ */
+  .conn-wrap { padding: 26px 28px 30px; }
+  .conn-progress {
+    display: flex; align-items: center; gap: 14px;
+    margin: -4px 0 18px;
+  }
+  .conn-progress .track { flex: 1; max-width: 420px; height: 6px; border-radius: 100px; background: var(--sunken); border: 1px solid var(--hair); overflow: hidden; }
+  .conn-progress .track > i { display: block; height: 100%; background: var(--accent); }
+  .conn-progress .lbl { font-family: var(--mono); font-size: 11.5px; color: var(--fg-muted); }
+  .conn-progress .lbl b { color: var(--fg); font-weight: 500; }
+
+  .roster { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .conn {
+    background: var(--surface);
+    border: 1px solid var(--hair-strong);
+    border-radius: var(--r);
+    padding: 15px 16px 15px;
+    display: flex; flex-direction: column; gap: 0;
+  }
+  .conn.attn { border-color: color-mix(in oklab, var(--down) 40%, var(--hair-strong)); }
+  .conn.setup { border-color: color-mix(in oklab, var(--slate) 32%, var(--hair-strong)); }
+
+  .conn-top { display: flex; align-items: center; gap: 11px; }
+  .logo {
+    width: 30px; height: 30px; flex: none; border-radius: 7px;
+    display: grid; place-items: center;
+    font-weight: 600; font-size: 13px;
+    background: var(--sunken); border: 1px solid var(--hair); color: var(--fg);
+  }
+  .logo.gmail   { color: #B23A2E; background: color-mix(in oklab, #B23A2E 9%, var(--surface)); border-color: color-mix(in oklab,#B23A2E 22%, var(--hair)); }
+  .logo.slack   { color: #5B3A66; background: color-mix(in oklab, #5B3A66 8%, var(--surface)); border-color: color-mix(in oklab,#5B3A66 20%, var(--hair)); }
+  .logo.linear  { color: var(--slate); background: color-mix(in oklab, var(--slate) 8%, var(--surface)); border-color: color-mix(in oklab,var(--slate) 22%, var(--hair)); }
+  .logo.hubspot { color: #B7563A; background: color-mix(in oklab, #B7563A 9%, var(--surface)); border-color: color-mix(in oklab,#B7563A 22%, var(--hair)); }
+  .logo.notion  { color: var(--fg); }
+  .logo.github  { color: var(--fg); }
+
+  .conn-id { flex: 1; min-width: 0; }
+  .conn-id .nm { font-weight: 600; font-size: 13.5px; color: var(--fg); }
+  .conn-id .sub { font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); }
+  .conn-id .sub.synced { color: var(--accent); }
+  .conn-id .sub.err { color: var(--down); }
+  .conn-id .sub.pending { color: var(--slate); }
+
+  .ctag {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: var(--mono); font-size: 9.5px; font-weight: 500;
+    letter-spacing: 0.07em;
+    padding: 2px 7px 2px 6px; border-radius: 100px; white-space: nowrap;
+  }
+  .ctag .d { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+  .ctag.ok    { color: var(--accent); border: 1px solid color-mix(in oklab,var(--accent) 30%, var(--hair)); background: color-mix(in oklab,var(--accent) 7%, var(--surface)); }
+  .ctag.ok .d { background: var(--accent); }
+  .ctag.setup { color: var(--slate);  border: 1px solid color-mix(in oklab,var(--slate) 30%, var(--hair));  background: color-mix(in oklab,var(--slate) 7%, var(--surface)); }
+  .ctag.setup .d { background: var(--slate); }
+  .ctag.err   { color: var(--down);   border: 1px solid color-mix(in oklab,var(--down) 30%, var(--hair));   background: color-mix(in oklab,var(--down) 7%, var(--surface)); }
+  .ctag.err .d { background: var(--down); }
+  .ctag.verify { color: var(--gold);  border: 1px solid color-mix(in oklab,var(--gold) 42%, var(--hair));  background: color-mix(in oklab,var(--gold) 11%, var(--surface)); }
+  .ctag.verify .d { background: var(--gold); }
+
+  .spinner {
+    width: 11px; height: 11px; border-radius: 50%;
+    border: 1.6px solid color-mix(in oklab, var(--gold) 30%, var(--hair));
+    border-top-color: var(--gold);
+    animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .conn .divider { height: 1px; background: var(--hair); margin: 13px -16px 13px; }
+
+  .wire { display: flex; flex-direction: column; gap: 9px; }
+  .wfield-lbl {
+    font-size: 10.5px; font-weight: 500; letter-spacing: 0.05em;
+    text-transform: uppercase; color: var(--fg-muted); margin-bottom: 4px;
+  }
+  .redirect {
+    display: flex; align-items: stretch;
+    background: var(--sunken); border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm); overflow: hidden;
+  }
+  .redirect code {
+    flex: 1; min-width: 0;
+    font-family: var(--mono); font-size: 10.5px; color: var(--fg);
+    padding: 7px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.8;
+  }
+  .copy {
+    flex: none; border: 0; border-left: 1px solid var(--hair-strong);
+    background: var(--surface);
+    font-family: var(--ui); font-size: 11px; font-weight: 500; color: var(--fg-muted);
+    padding: 0 11px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: color .15s ease;
+  }
+  .copy:hover { color: var(--accent); }
+  .copy svg { width: 12px; height: 12px; }
+
+  .inputs { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  .inp {
+    width: 100%;
+    font-family: var(--mono); font-size: 11px; color: var(--fg);
+    background: var(--surface); border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm); padding: 8px 10px; outline: none;
+    transition: border-color .15s ease;
+  }
+  .inp::placeholder { color: var(--fg-subtle); }
+  .inp:focus { border-color: color-mix(in oklab, var(--accent) 45%, var(--hair-strong)); }
+  .inp:focus-visible { box-shadow: var(--focus); border-color: transparent; }
+
+  .wire-actions { display: flex; align-items: center; gap: 10px; margin-top: 2px; }
+
+  .err-note {
+    display: flex; gap: 8px; align-items: flex-start;
+    background: color-mix(in oklab, var(--down) 6%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--down) 24%, var(--hair));
+    border-radius: var(--r-sm); padding: 9px 11px; margin-top: 2px;
+  }
+  .err-note .x { color: var(--down); font-weight: 600; line-height: 1.5; }
+  .err-note .body { font-size: 11.5px; color: var(--fg-muted); }
+  .err-note .body .exp { font-family: var(--mono); font-size: 10.5px; color: var(--down); word-break: break-all; }
+
+  /* escalation block (hubspot 3x) */
+  .escalate {
+    display: flex; gap: 11px; align-items: flex-start;
+    background: color-mix(in oklab, var(--down) 7%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--down) 28%, var(--hair));
+    border-radius: var(--r-sm); padding: 11px 13px; margin-top: 2px;
+  }
+  .escalate .cnt {
+    font-family: var(--mono); font-size: 10px; font-weight: 500; letter-spacing: 0.04em;
+    color: #fff; background: var(--down); border-radius: 4px; padding: 2px 6px; flex: none; margin-top: 1px;
+  }
+  .escalate .body { flex: 1; }
+  .escalate .body .t { font-size: 12.5px; font-weight: 600; color: var(--fg); }
+  .escalate .body .d { font-size: 11.5px; color: var(--fg-muted); margin-top: 1px; }
+  .escalate .body .acts { display: flex; gap: 14px; margin-top: 9px; }
+  .escalate .body .acts a {
+    font-family: var(--ui); font-size: 11.5px; font-weight: 500; color: var(--down);
+    text-decoration: none; border-bottom: 1px solid color-mix(in oklab, var(--down) 30%, transparent);
+    padding-bottom: 1px;
+  }
+  .escalate .body .acts a:hover { border-bottom-color: var(--down); }
+
+  .verify-note {
+    display: flex; gap: 9px; align-items: center;
+    background: color-mix(in oklab, var(--gold) 8%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--gold) 32%, var(--hair));
+    border-radius: var(--r-sm); padding: 9px 12px; margin-top: 2px;
+    font-size: 11.5px; color: var(--fg-muted);
+  }
+
+  .setup-cta { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
+  .btn-setup {
+    font-family: var(--ui); font-size: 12px; font-weight: 500;
+    color: var(--slate); background: color-mix(in oklab, var(--slate) 6%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--slate) 28%, var(--hair));
+    border-radius: var(--r-sm); padding: 7px 14px; cursor: pointer;
+    transition: background .15s ease;
+  }
+  .btn-setup:hover { background: color-mix(in oklab, var(--slate) 11%, var(--surface)); }
+  .setup-meta { font-family: var(--mono); font-size: 10.5px; color: var(--fg-subtle); }
+
+  .span2 { grid-column: 1 / -1; }
+
+  /* ============ HEALTH DASHBOARD (screen 4) ============ */
+  .dash { padding: 26px 28px 30px; display: grid; grid-template-columns: 1fr; gap: 22px; }
+  .health {
+    background: var(--surface); border: 1px solid var(--hair-strong);
+    border-radius: var(--r); overflow: hidden;
+  }
+  .hrow {
+    display: grid; grid-template-columns: 22px 1fr auto; align-items: center;
+    gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--hair);
+  }
+  .hrow:last-child { border-bottom: 0; }
+  .hrow.bad-bg { background: color-mix(in oklab, var(--down) 4%, var(--surface)); }
+  .hrow.deg-bg { background: color-mix(in oklab, var(--clay) 4%, var(--surface)); }
+
+  .glyph {
+    width: 18px; height: 18px; display: grid; place-items: center;
+    border-radius: 50%; font-size: 11px; font-weight: 600;
+  }
+  .glyph.ok   { background: color-mix(in oklab, var(--accent) 14%, transparent); color: var(--accent); }
+  .glyph.deg  { background: color-mix(in oklab, var(--clay) 16%, transparent); color: var(--clay); }
+  .glyph.down { background: color-mix(in oklab, var(--down) 14%, transparent); color: var(--down); }
+  .glyph.dl   { background: color-mix(in oklab, var(--slate) 13%, transparent); color: var(--slate); }
+
+  .hrow .label { font-weight: 500; color: var(--fg); }
+  .hrow .desc {
+    font-family: var(--mono); font-size: 11px; color: var(--fg-subtle);
+    line-height: 1.45; margin-top: 1px;
+  }
+  .hrow .desc.warn { color: color-mix(in oklab, var(--clay) 78%, var(--fg)); }
+  .hrow .desc.bad  { color: color-mix(in oklab, var(--down) 74%, var(--fg)); }
+
+  .hrow .right { display: flex; align-items: center; gap: 12px; }
+  .hrow .right .act {
+    font-family: var(--ui); font-size: 11px; font-weight: 500; color: var(--fg-muted);
+    background: var(--surface); border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm); padding: 5px 11px; cursor: pointer; transition: color .15s, background .15s;
+  }
+  .hrow .right .act:hover { color: var(--fg); }
+  .hrow .right .act.warn { color: var(--clay); border-color: color-mix(in oklab, var(--clay) 32%, var(--hair)); }
+  .hrow .right .act.bad { color: var(--down); border-color: color-mix(in oklab, var(--down) 32%, var(--hair)); }
+
+  .stat {
+    font-family: var(--mono); font-size: 10.5px; font-weight: 500;
+    letter-spacing: 0.06em; padding: 2px 8px; border-radius: 100px; white-space: nowrap;
+  }
+  .stat.ok   { color: var(--accent); border: 1px solid color-mix(in oklab, var(--accent) 30%, var(--hair)); background: color-mix(in oklab, var(--accent) 7%, var(--surface)); }
+  .stat.deg  { color: var(--clay);   border: 1px solid color-mix(in oklab, var(--clay) 34%, var(--hair));  background: color-mix(in oklab, var(--clay) 8%, var(--surface)); }
+  .stat.down { color: var(--down);   border: 1px solid color-mix(in oklab, var(--down) 30%, var(--hair));  background: color-mix(in oklab, var(--down) 7%, var(--surface)); }
+  .stat.dl   { color: var(--slate);  border: 1px solid color-mix(in oklab, var(--slate) 30%, var(--hair)); background: color-mix(in oklab, var(--slate) 7%, var(--surface)); }
+
+  .dash-legend { display: flex; align-items: center; gap: 20px; font-size: 11.5px; color: var(--fg-muted); }
+  .dash-legend .it { display: inline-flex; align-items: center; gap: 7px; }
+  .dash-legend .it .sw { width: 9px; height: 9px; border-radius: 50%; }
+  .dash-legend .it .sw.ok { background: var(--accent); }
+  .dash-legend .it .sw.deg { background: var(--clay); }
+  .dash-legend .it .sw.down { background: var(--down); }
+  .dash-legend .it .sw.dl { background: var(--slate); }
+
+  /* mini download bar inside health row */
+  .hbar { width: 132px; height: 5px; border-radius: 100px; background: var(--sunken); border: 1px solid var(--hair); overflow: hidden; }
+  .hbar > i { display: block; height: 100%; background: var(--slate); }
+
+  /* ============ CONSOLE HOME + ASK (screen 5) ============ */
+  .home { display: grid; grid-template-columns: 392px 1fr; min-height: 560px; }
+  .home-left { padding: 26px 26px 30px 28px; border-right: 1px solid var(--hair-strong); }
+  .home-right { padding: 26px 28px 30px 26px; }
+
+  .ask {
+    background: var(--surface); border: 1px solid var(--hair-strong);
+    border-radius: var(--r); padding: 16px 16px 14px;
+  }
+  .ask .askhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 11px; gap: 12px; flex-wrap: wrap; }
+  .ask h3 {
+    margin: 0; font-size: 11px; font-weight: 600;
+    letter-spacing: 0.09em; text-transform: uppercase; color: var(--fg-muted);
+  }
+  .provider-chip {
+    display: inline-flex; align-items: center; gap: 7px;
+    font-family: var(--mono); font-size: 11px; color: var(--accent-ink);
+    background: color-mix(in oklab, var(--accent) 8%, var(--surface));
+    border: 1px solid color-mix(in oklab, var(--accent) 26%, var(--hair));
+    padding: 3px 9px 3px 8px; border-radius: 100px;
+  }
+  .provider-chip .pv {
+    width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 16%, transparent);
+  }
+  .provider-chip .lbl { color: var(--fg-muted); }
+  .askfield {
+    display: flex; align-items: center; gap: 10px;
+    background: var(--sunken); border: 1px solid var(--hair-strong);
+    border-radius: var(--r-sm); padding: 0 6px 0 13px;
+    transition: border-color .15s ease;
+  }
+  .askfield:focus-within { border-color: color-mix(in oklab, var(--accent) 45%, var(--hair-strong)); }
+  .askfield .pr { color: var(--fg-subtle); font-family: var(--mono); }
+  .askfield input {
+    flex: 1; border: 0; background: transparent; outline: none;
+    font-family: var(--ui); font-size: 13.5px; color: var(--fg); padding: 11px 0;
+  }
+  .askfield input::placeholder { color: var(--fg-subtle); }
+  .ask-go {
+    font-family: var(--ui); font-size: 12px; font-weight: 500; color: #fff;
+    background: var(--accent); border: 1px solid var(--accent-ink);
+    border-radius: var(--r-sm); padding: 7px 14px; cursor: pointer;
+    transition: background .15s ease;
+  }
+  .ask-go:hover { background: var(--accent-ink); }
+  .ask .hint { margin-top: 9px; font-size: 11.5px; color: var(--fg-subtle); }
+  .ask .hint kbd {
+    font-family: var(--mono); font-size: 10.5px;
+    border: 1px solid var(--hair-strong); border-radius: 3px;
+    padding: 0 4px; color: var(--fg-muted); background: var(--surface);
+  }
+
+  /* answer card */
+  .answer {
+    background: var(--surface); border: 1px solid var(--hair-strong);
+    border-radius: var(--r); padding: 18px 19px 16px; margin-top: 18px;
+  }
+  .answer .q {
+    font-size: 12px; color: var(--fg-subtle); font-family: var(--mono);
+    margin-bottom: 11px; padding-bottom: 11px; border-bottom: 1px solid var(--hair);
+  }
+  .answer .q b { color: var(--fg); font-weight: 500; }
+  .answer .a {
+    font-family: var(--serif); font-size: 16px; line-height: 1.62; color: var(--fg);
+    letter-spacing: -0.003em;
+  }
+  .answer .a .hl { background: color-mix(in oklab, var(--gold) 22%, transparent); padding: 0 2px; border-radius: 2px; }
+  .sources { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--hair); }
+  .sources .lbl {
+    font-size: 10px; font-weight: 600; letter-spacing: 0.09em;
+    text-transform: uppercase; color: var(--fg-subtle); margin-bottom: 9px;
+  }
+  .crumb {
+    display: flex; align-items: center; gap: 9px;
+    padding: 8px 10px; border-radius: var(--r-sm);
+    border: 1px solid var(--hair); background: color-mix(in oklab, var(--sunken) 50%, var(--surface));
+    margin-bottom: 7px;
+  }
+  .crumb:last-child { margin-bottom: 0; }
+  .crumb .src-logo {
+    width: 22px; height: 22px; flex: none; border-radius: 5px;
+    display: grid; place-items: center; font-weight: 600; font-size: 11px;
+  }
+  .crumb .src-logo.gmail { color: #B23A2E; background: color-mix(in oklab,#B23A2E 9%,var(--surface)); border: 1px solid color-mix(in oklab,#B23A2E 20%,var(--hair)); }
+  .crumb .src-logo.slack { color: #5B3A66; background: color-mix(in oklab,#5B3A66 8%,var(--surface)); border: 1px solid color-mix(in oklab,#5B3A66 20%,var(--hair)); }
+  .crumb .path {
+    flex: 1; min-width: 0; font-family: var(--mono); font-size: 11px; color: var(--fg);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .crumb .path .dim { color: var(--fg-subtle); }
+  .crumb .open {
+    font-family: var(--ui); font-size: 11px; font-weight: 500; color: var(--accent);
+    text-decoration: none; flex: none; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .crumb .open svg { width: 11px; height: 11px; }
+
+  /* nav list on home-left */
+  .nav-list { display: flex; flex-direction: column; gap: 1px; margin-bottom: 22px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 11px;
+    padding: 9px 11px; border-radius: var(--r-sm); cursor: pointer;
+    color: var(--fg-muted); font-size: 13px; font-weight: 500;
+    text-decoration: none;
+  }
+  .nav-item .ic { width: 16px; text-align: center; color: var(--fg-subtle); font-family: var(--mono); }
+  .nav-item .ct { margin-left: auto; font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); }
+  .nav-item:hover { background: var(--sunken); color: var(--fg); }
+  .nav-item.on { background: var(--surface); border: 1px solid var(--hair-strong); color: var(--fg); font-weight: 600; }
+  .nav-item.on .ic { color: var(--accent); }
+
+  .mini-health {
+    background: var(--surface); border: 1px solid var(--hair-strong);
+    border-radius: var(--r); padding: 14px 15px;
+  }
+  .mini-health .mh-row { display: flex; align-items: center; gap: 9px; padding: 6px 0; }
+  .mini-health .mh-row .d { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .mini-health .mh-row .d.ok { background: var(--accent); }
+  .mini-health .mh-row .d.deg { background: var(--clay); }
+  .mini-health .mh-row .nm { font-size: 12px; color: var(--fg); }
+  .mini-health .mh-row .st { margin-left: auto; font-family: var(--mono); font-size: 10px; letter-spacing: 0.06em; color: var(--fg-subtle); }
+  .mini-health .mh-row .st.deg { color: var(--clay); }
+
+  .footer-note {
+    width: 1280px; margin: 40px auto 0; padding: 0 4px;
+    font-family: var(--mono); font-size: 11px; color: var(--fg-subtle); line-height: 1.7;
+  }
+  .footer-note .pip { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- ============ PAGE HEAD ============ -->
+  <div class="page-head">
+    <div class="kicker">ConnectAI · Self-Host · Operator Console</div>
+    <h1>Quiet Instrument <span class="dot">—</span> full operator flow</h1>
+    <p>
+      Minimalist, light, utilitarian. A technical operator stands this instance up, points it at their own
+      inference, wires their tools, watches health, and asks the brain. Five screens, one visual language:
+      hairline dividers, generous whitespace, a single reserved accent for the primary action per screen, and
+      status that is never color alone.
+    </p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 1 — SETUP WIZARD · AUTH                                -->
+  <!-- ============================================================ -->
+  <div class="frame-cap">
+    <span class="no">1</span>
+    <span class="ttl">Setup wizard — Auth</span>
+    <span class="desc">first-run, create the first admin from the install-log setup token</span>
+  </div>
+
+  <div class="device">
+    <header class="topbar">
+      <div class="brand"><span class="mark">Connect<span class="dot">AI</span></span></div>
+      <span class="instance">acme-self-host</span>
+      <span class="spacer"></span>
+      <span class="setup-badge">
+        first-run setup
+        <span class="step-dots"><i class="done"></i><i class="now"></i><i></i><i></i><i></i></span>
+        step 2 of 5
+      </span>
+    </header>
+
+    <div class="wizard">
+      <!-- step rail -->
+      <aside class="step-rail">
+        <div class="rail-title">Install</div>
+        <div class="step done"><span class="num">✓</span><div><div class="nm">Welcome</div></div></div>
+        <div class="step active"><span class="num">2</span><div><div class="nm">Auth</div><div class="sub">create the first admin</div></div></div>
+        <div class="step"><span class="num">3</span><div><div class="nm">Inference</div></div></div>
+        <div class="step"><span class="num">4</span><div><div class="nm">Vault</div></div></div>
+        <div class="step"><span class="num">5</span><div><div class="nm">Connect</div></div></div>
+        <div class="rail-foot">
+          instance: acme-self-host.local<br />
+          image: connectai/self-host:v0.9.4<br />
+          setup token expires in 19m
+        </div>
+      </aside>
+
+      <!-- step body -->
+      <div class="step-body">
+        <div class="eyebrow">Step 2 — Authentication</div>
+        <h2 class="head">How will operators sign in?</h2>
+        <p class="lede">
+          Pick the identity source for this instance. You can change it later from the console. The first
+          administrator is created now and bound to the one-time setup token.
+        </p>
+
+        <!-- option: local (selected) -->
+        <div class="opt sel">
+          <div class="opt-head">
+            <span class="radio" role="radio" aria-checked="true" tabindex="0"></span>
+            <div class="opt-id">
+              <div class="ttl">Local (first-party) <span class="pin">DEFAULT</span></div>
+              <div class="dsc">ConnectAI manages credentials. No external identity provider needed. Best for a single team.</div>
+            </div>
+          </div>
+          <div class="opt-form cols2">
+            <div style="grid-column: 1 / -1;">
+              <div class="field-lbl">Admin email</div>
+              <input class="fin mono" type="email" value="ops@acme.co" />
+            </div>
+            <div>
+              <div class="field-lbl">Set password</div>
+              <input class="fin" type="password" value="••••••••••••" />
+            </div>
+            <div>
+              <div class="field-lbl">Confirm password</div>
+              <input class="fin" type="password" value="••••••••••••" />
+            </div>
+          </div>
+        </div>
+
+        <!-- option: OIDC -->
+        <div class="opt">
+          <div class="opt-head">
+            <span class="radio" role="radio" aria-checked="false" tabindex="0"></span>
+            <div class="opt-id">
+              <div class="ttl">OIDC <span class="pin grey">point at your IdP</span></div>
+              <div class="dsc">Bring your own identity provider (Okta, Auth0, Keycloak, Entra). Operators sign in through it.</div>
+            </div>
+          </div>
+          <div class="opt-form">
+            <div>
+              <div class="field-lbl">Issuer URL</div>
+              <input class="fin mono" type="text" placeholder="https://idp.acme.co/.well-known/openid-configuration" />
+            </div>
+          </div>
+        </div>
+
+        <!-- option: Firebase -->
+        <div class="opt">
+          <div class="opt-head">
+            <span class="radio" role="radio" aria-checked="false" tabindex="0"></span>
+            <div class="opt-id">
+              <div class="ttl">Firebase</div>
+              <div class="dsc">Use a Firebase Auth project. Carried over from the hosted build; supported for compatibility.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="inline-note">
+          <span class="ic" aria-hidden="true">⚿</span>
+          <div>
+            The first admin is created with the one-time <b>setup token</b> printed in the install logs. Find it with
+            <code>docker compose logs connectai | grep SETUP_TOKEN</code>. The token is consumed on continue and cannot be reused.
+          </div>
+        </div>
+
+        <div class="wiz-actions">
+          <button class="btn-ghost">← Back</button>
+          <span class="spacer"></span>
+          <span class="setup-meta">token verified · ready</span>
+          <button class="btn-primary">Continue →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 2 — SETUP WIZARD · INFERENCE                           -->
+  <!-- ============================================================ -->
+  <div class="frame-cap">
+    <span class="no">2</span>
+    <span class="ttl">Setup wizard — Inference</span>
+    <span class="desc">local Ollama (model pulling) or bring-your-own OpenAI-compatible endpoint</span>
+  </div>
+
+  <div class="device">
+    <header class="topbar">
+      <div class="brand"><span class="mark">Connect<span class="dot">AI</span></span></div>
+      <span class="instance">acme-self-host</span>
+      <span class="spacer"></span>
+      <span class="setup-badge">
+        first-run setup
+        <span class="step-dots"><i class="done"></i><i class="done"></i><i class="now"></i><i></i><i></i></span>
+        step 3 of 5
+      </span>
+    </header>
+
+    <div class="wizard">
+      <aside class="step-rail">
+        <div class="rail-title">Install</div>
+        <div class="step done"><span class="num">✓</span><div><div class="nm">Welcome</div></div></div>
+        <div class="step done"><span class="num">✓</span><div><div class="nm">Auth</div><div class="sub">ops@acme.co (local)</div></div></div>
+        <div class="step active"><span class="num">3</span><div><div class="nm">Inference</div><div class="sub">where models run</div></div></div>
+        <div class="step"><span class="num">4</span><div><div class="nm">Vault</div></div></div>
+        <div class="step"><span class="num">5</span><div><div class="nm">Connect</div></div></div>
+        <div class="rail-foot">
+          instance: acme-self-host.local<br />
+          image: connectai/self-host:v0.9.4<br />
+          gpu: detected · cuda 12.4
+        </div>
+      </aside>
+
+      <div class="step-body">
+        <div class="eyebrow">Step 3 — Inference</div>
+        <h2 class="head">Where should the brain think?</h2>
+        <p class="lede">
+          ConnectAI runs every query against the provider you choose here. Models must finish downloading before the
+          brain can answer.
+        </p>
+
+        <!-- option: local Ollama (selected) -->
+        <div class="opt sel">
+          <div class="opt-head">
+            <span class="radio" role="radio" aria-checked="true" tabindex="0"></span>
+            <div class="opt-id">
+              <div class="ttl">Local — Ollama <span class="pin">RECOMMENDED</span></div>
+              <div class="dsc">Runs on this host. Nothing leaves the instance. Bundled with the self-host image.</div>
+            </div>
+          </div>
+
+          <div class="dl">
+            <div class="dl-row">
+              <span class="nm"><span class="pulse"></span>pulling qwen3.5</span>
+              <span class="pct">2.1 / 4.7 GB · 45%</span>
+            </div>
+            <div class="bar" role="progressbar" aria-valuenow="45" aria-valuemin="0" aria-valuemax="100"><i style="width: 45%;"></i></div>
+            <div class="dl-foot">downloading · ~3m remaining · the brain stays unavailable until this completes</div>
+
+            <div class="dl-row" style="margin-top: 6px;">
+              <span class="nm" style="color: var(--accent);">✓ pulled nomic-embed-text</span>
+              <span class="pct">274 / 274 MB · done</span>
+            </div>
+            <div class="bar"><i style="width: 100%;"></i></div>
+            <div class="dl-foot">embedding model ready · recall index can build</div>
+          </div>
+        </div>
+
+        <!-- option: BYO hosted -->
+        <div class="opt">
+          <div class="opt-head">
+            <span class="radio" role="radio" aria-checked="false" tabindex="0"></span>
+            <div class="opt-id">
+              <div class="ttl">Bring your own hosted <span class="pin grey">OpenAI-compatible</span></div>
+              <div class="dsc">Point at any OpenAI-compatible endpoint you control (vLLM, TGI, a private gateway).</div>
+            </div>
+          </div>
+          <div class="opt-form cols2">
+            <div style="grid-column: 1 / -1;">
+              <div class="field-lbl">Base URL</div>
+              <input class="fin mono" type="text" placeholder="https://llm.acme.co/v1" />
+            </div>
+            <div style="grid-column: 1 / -1;">
+              <div class="field-lbl">API key</div>
+              <input class="fin mono" type="password" placeholder="sk-…  (stored in Vault, never in the database)" />
+            </div>
+          </div>
+        </div>
+
+        <div class="calm-note">
+          <span class="ic" aria-hidden="true">✓</span>
+          <div>Your data never leaves this instance. <b>ConnectAI's hosted inference is never used.</b> Both options keep prompts and content on infrastructure you control.</div>
+        </div>
+
+        <div class="wiz-actions">
+          <button class="btn-ghost">← Back</button>
+          <span class="spacer"></span>
+          <span class="setup-meta">waiting on model · continue enables at 100%</span>
+          <button class="btn-primary">Continue →</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 3 — CONNECT EVERYTHING (hero)                          -->
+  <!-- ============================================================ -->
+  <div class="frame-cap">
+    <span class="no">3</span>
+    <span class="ttl">Connect everything</span>
+    <span class="desc">wire many sources fast — every connector state shown at once</span>
+  </div>
+
+  <div class="device">
+    <header class="topbar">
+      <div class="brand"><span class="mark">Connect<span class="dot">AI</span></span></div>
+      <span class="instance">acme-self-host</span>
+      <span class="spacer"></span>
+      <span class="health-pill allok"><span class="lamp"></span>setup · 5 / 5 ready</span>
+      <div class="meta">
+        <span><span class="subtle">step</span> <b>5 of 5</b></span>
+        <span><span class="subtle">ver</span> <b>v0.9.4</b></span>
+      </div>
+    </header>
+
+    <div class="conn-wrap">
+      <div class="section-head">
+        <h2>Connections</h2>
+        <span class="count">status is labeled, never color alone</span>
+      </div>
+
+      <div class="conn-progress">
+        <div class="lbl"><b>3</b> of <b>12</b> connected</div>
+        <div class="track" role="progressbar" aria-valuenow="25" aria-valuemin="0" aria-valuemax="100"><i style="width: 25%;"></i></div>
+        <div class="lbl">wire every source you want the brain to read · no data leaves <span class="mono">acme-self-host.local</span></div>
+      </div>
+
+      <div class="roster">
+
+        <!-- GMAIL — connected -->
+        <article class="conn">
+          <div class="conn-top">
+            <div class="logo gmail">M</div>
+            <div class="conn-id">
+              <div class="nm">Gmail</div>
+              <div class="sub synced">last sync 4m ago · 2,418 messages</div>
+            </div>
+            <span class="ctag ok"><span class="d"></span>CONNECTED</span>
+          </div>
+        </article>
+
+        <!-- LINEAR — verifying -->
+        <article class="conn">
+          <div class="conn-top">
+            <div class="logo linear">L</div>
+            <div class="conn-id">
+              <div class="nm">Linear</div>
+              <div class="sub pending">checking credentials…</div>
+            </div>
+            <span class="ctag verify"><span class="spinner" aria-hidden="true"></span>VERIFYING</span>
+          </div>
+          <div class="divider"></div>
+          <div class="verify-note">
+            <span class="spinner" aria-hidden="true"></span>
+            Exchanging the OAuth code and probing read scopes. This usually takes a few seconds.
+          </div>
+        </article>
+
+        <!-- SLACK — needs setup, full inline OAuth wiring -->
+        <article class="conn setup span2">
+          <div class="conn-top">
+            <div class="logo slack">#</div>
+            <div class="conn-id">
+              <div class="nm">Slack</div>
+              <div class="sub">create a Slack app, then wire the redirect URL and credentials below</div>
+            </div>
+            <span class="ctag setup"><span class="d"></span>NEEDS SETUP</span>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="wire">
+            <div>
+              <div class="wfield-lbl">Redirect URL — paste into your Slack app's OAuth &amp; Permissions</div>
+              <div class="redirect">
+                <code class="mono">https://acme-self-host.local/oauth/slack/callback</code>
+                <button class="copy" title="Copy redirect URL">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                  Copy
+                </button>
+              </div>
+            </div>
+
+            <div class="inputs">
+              <div>
+                <div class="wfield-lbl">Client ID</div>
+                <input class="inp" type="text" value="" placeholder="e.g. 70241338…" />
+              </div>
+              <div>
+                <div class="wfield-lbl">Client Secret</div>
+                <input class="inp" type="password" value="••••••••••••••••" placeholder="paste secret" />
+              </div>
+            </div>
+
+            <div class="wire-actions">
+              <button class="btn-primary sm">Verify &amp; connect</button>
+              <button class="btn-ghost">Save for later</button>
+              <span class="setup-meta" style="margin-left:auto;">stored in Vault · never written to the database</span>
+            </div>
+          </div>
+        </article>
+
+        <!-- NOTION — error: redirect mismatch -->
+        <article class="conn attn span2">
+          <div class="conn-top">
+            <div class="logo notion">N</div>
+            <div class="conn-id">
+              <div class="nm">Notion</div>
+              <div class="sub err">redirect URL mismatch · last verify failed 11m ago</div>
+            </div>
+            <span class="ctag err"><span class="d"></span>ERROR</span>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="err-note">
+            <span class="x" aria-hidden="true">✕</span>
+            <div class="body">
+              The redirect URL registered in your Notion integration does not match this instance. Update it to
+              exactly:<br />
+              <span class="exp">https://acme-self-host.local/oauth/notion/callback</span>
+            </div>
+          </div>
+
+          <div class="wire-actions" style="margin-top: 12px;">
+            <button class="btn-primary sm">Re-verify</button>
+            <button class="btn-ghost">Edit redirect URL</button>
+            <span class="setup-meta" style="margin-left:auto;">docs · oauth/notion troubleshooting</span>
+          </div>
+        </article>
+
+        <!-- HUBSPOT — error after 3 attempts, escalation -->
+        <article class="conn attn span2">
+          <div class="conn-top">
+            <div class="logo hubspot">H</div>
+            <div class="conn-id">
+              <div class="nm">HubSpot</div>
+              <div class="sub err">verification failed 3× · invalid_client</div>
+            </div>
+            <span class="ctag err"><span class="d"></span>ERROR</span>
+          </div>
+
+          <div class="divider"></div>
+
+          <div class="escalate">
+            <span class="cnt">3×</span>
+            <div class="body">
+              <div class="t">Verification failed 3 times in a row.</div>
+              <div class="d">The credentials were rejected by HubSpot (<span class="mono">invalid_client</span>). This is usually a wrong client secret or an app in the wrong portal. Automatic retries are paused.</div>
+              <div class="acts">
+                <a href="#">Open troubleshooting →</a>
+                <a href="#">View connector logs →</a>
+                <a href="#">Re-enter credentials</a>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <!-- GITHUB — needs setup (collapsed) -->
+        <article class="conn setup">
+          <div class="conn-top">
+            <div class="logo github">⌥</div>
+            <div class="conn-id">
+              <div class="nm">GitHub</div>
+              <div class="sub">app not installed · read-only scopes</div>
+            </div>
+            <span class="ctag setup"><span class="d"></span>NEEDS SETUP</span>
+          </div>
+          <div class="divider"></div>
+          <div class="setup-cta">
+            <button class="btn-setup">Begin OAuth setup</button>
+            <span class="setup-meta">~2 min · paste app credentials</span>
+          </div>
+        </article>
+
+        <!-- a connected one to balance the grid -->
+        <article class="conn">
+          <div class="conn-top">
+            <div class="logo">C</div>
+            <div class="conn-id">
+              <div class="nm">Google Calendar</div>
+              <div class="sub synced">last sync 9m ago · 312 events</div>
+            </div>
+            <span class="ctag ok"><span class="d"></span>CONNECTED</span>
+          </div>
+        </article>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 4 — HEALTH DASHBOARD                                   -->
+  <!-- ============================================================ -->
+  <div class="frame-cap">
+    <span class="no">4</span>
+    <span class="ttl">Health dashboard</span>
+    <span class="desc">three labeled states — ok / degraded / down — plus a model-downloading row</span>
+  </div>
+
+  <div class="device">
+    <header class="topbar">
+      <div class="brand"><span class="mark">Connect<span class="dot">AI</span></span></div>
+      <span class="instance">acme-self-host</span>
+      <span class="spacer"></span>
+      <span class="health-pill"><span class="lamp"></span>5 OK · 1 degraded · 1 down</span>
+      <div class="meta">
+        <span><span class="subtle">ver</span> <b>v0.9.4</b></span>
+        <span><span class="subtle">uptime</span> <b>6d 04:21</b></span>
+        <span><span class="subtle">commit</span> <b>1033fa9</b></span>
+      </div>
+    </header>
+
+    <div class="dash">
+      <section>
+        <div class="section-head">
+          <h2>System Health</h2>
+          <span class="count">checked 8s ago · auto-refresh 30s</span>
+        </div>
+
+        <div class="health">
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Database</div>
+              <div class="desc">postgres · pgvector · RLS enforced · migrated</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Vault</div>
+              <div class="desc">Infisical reachable · 6 secrets resolved · key-separated zone</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Inference</div>
+              <div class="desc">Ollama · qwen3.5 responding · 41 tok/s</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Migrations</div>
+              <div class="desc">up to date · 0 pending · head 20260609_1</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <div class="hrow">
+            <span class="glyph ok" aria-hidden="true">✓</span>
+            <div>
+              <div class="label">Recall index</div>
+              <div class="desc">embeddings current · 14,902 chunks indexed · 0 stale</div>
+            </div>
+            <span class="stat ok">OK</span>
+          </div>
+
+          <!-- model downloading -->
+          <div class="hrow">
+            <span class="glyph dl" aria-hidden="true">↓</span>
+            <div>
+              <div class="label">Model download</div>
+              <div class="desc">pulling qwen3.5-coder · 2.1 / 4.7 GB · queries fall back to qwen3.5</div>
+            </div>
+            <div class="right">
+              <div class="hbar" role="progressbar" aria-valuenow="45" aria-valuemin="0" aria-valuemax="100"><i style="width: 45%;"></i></div>
+              <span class="stat dl">DOWNLOADING</span>
+            </div>
+          </div>
+
+          <!-- degraded -->
+          <div class="hrow deg-bg">
+            <span class="glyph deg" aria-hidden="true">!</span>
+            <div>
+              <div class="label">Connector sync</div>
+              <div class="desc warn">degraded: Slack token expired — reauthorize to resume sync (11 of 12 connectors healthy)</div>
+            </div>
+            <div class="right">
+              <button class="act warn">Reauthorize Slack</button>
+              <span class="stat deg">DEGRADED</span>
+            </div>
+          </div>
+
+          <!-- down -->
+          <div class="hrow bad-bg">
+            <span class="glyph down" aria-hidden="true">✕</span>
+            <div>
+              <div class="label">Background worker</div>
+              <div class="desc bad">down: ingestion queue not draining — worker process exited 4m ago (exit 137, OOM)</div>
+            </div>
+            <div class="right">
+              <button class="act bad">View logs</button>
+              <span class="stat down">DOWN</span>
+            </div>
+          </div>
+
+        </div>
+
+        <div class="dash-legend" style="margin-top: 16px;">
+          <span class="it"><span class="sw ok"></span>OK — operating normally</span>
+          <span class="it"><span class="sw dl"></span>DOWNLOADING — model still fetching</span>
+          <span class="it"><span class="sw deg"></span>DEGRADED — reduced, named cause</span>
+          <span class="it"><span class="sw down"></span>DOWN — action required</span>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 5 — CONSOLE HOME + ASK                                 -->
+  <!-- ============================================================ -->
+  <div class="frame-cap">
+    <span class="no">5</span>
+    <span class="ttl">Console home — Ask the brain</span>
+    <span class="desc">provider chip names the local model; the answer is grounded with source breadcrumbs</span>
+  </div>
+
+  <div class="device">
+    <header class="topbar">
+      <div class="brand"><span class="mark">Connect<span class="dot">AI</span></span></div>
+      <span class="instance">acme-self-host</span>
+      <span class="spacer"></span>
+      <span class="health-pill"><span class="lamp"></span>5 OK · 1 degraded</span>
+      <div class="meta">
+        <span><span class="subtle">ver</span> <b>v0.9.4</b></span>
+        <span><span class="subtle">uptime</span> <b>6d 04:21</b></span>
+      </div>
+    </header>
+
+    <div class="home">
+      <!-- left: nav + mini health -->
+      <aside class="home-left">
+        <div class="section-head"><h2>Console</h2></div>
+        <nav class="nav-list">
+          <a class="nav-item on"><span class="ic">⌕</span>Ask the brain</a>
+          <a class="nav-item"><span class="ic">◇</span>Insights<span class="ct">7 new</span></a>
+          <a class="nav-item"><span class="ic">⇄</span>Connections<span class="ct">3 / 12</span></a>
+          <a class="nav-item"><span class="ic">♥</span>Health<span class="ct">1 deg</span></a>
+          <a class="nav-item"><span class="ic">≡</span>Action ledger</a>
+          <a class="nav-item"><span class="ic">⚙</span>Settings</a>
+        </nav>
+
+        <div class="section-head"><h2>At a glance</h2></div>
+        <div class="mini-health">
+          <div class="mh-row"><span class="d ok"></span><span class="nm">Inference</span><span class="st">OLLAMA · LOCAL</span></div>
+          <div class="mh-row"><span class="d ok"></span><span class="nm">Database</span><span class="st">OK</span></div>
+          <div class="mh-row"><span class="d ok"></span><span class="nm">Vault</span><span class="st">OK</span></div>
+          <div class="mh-row"><span class="d deg"></span><span class="nm">Connector sync</span><span class="st deg">DEGRADED</span></div>
+        </div>
+      </aside>
+
+      <!-- right: ask + answer -->
+      <main class="home-right">
+        <div class="ask">
+          <div class="askhead">
+            <h3>Ask the brain</h3>
+            <span class="provider-chip" title="Inference runs on your own provider">
+              <span class="pv"></span>
+              <span class="lbl">answered by:</span> Ollama qwen3.5 <span class="lbl">(local)</span>
+            </span>
+          </div>
+
+          <div class="askfield">
+            <span class="pr">&gt;</span>
+            <input type="text" value="Who has the latest on the Q3 vendor renewal?" />
+            <button class="ask-go">Ask</button>
+          </div>
+
+          <div class="hint">
+            Queries never leave this instance. <kbd>↵</kbd> to run, <kbd>⌘</kbd>+<kbd>K</kbd> for command palette.
+          </div>
+        </div>
+
+        <!-- answer card -->
+        <div class="answer">
+          <div class="q">> <b>Who has the latest on the Q3 vendor renewal?</b></div>
+          <div class="a">
+            <span class="hl">Priya Nair</span> owns the Q3 renewal with <span class="hl">Northwind</span>. As of yesterday she
+            confirmed the redline is back from legal and the renewal moved to <span class="hl">$48k / yr</span> (down from
+            the proposed $52k). She is waiting on Marcus to approve the seat count before countersigning, and flagged the
+            current term lapses <span class="hl">Sept 30</span>.
+          </div>
+
+          <div class="sources">
+            <div class="lbl">Grounded in 2 sources</div>
+
+            <div class="crumb">
+              <span class="src-logo gmail">M</span>
+              <span class="path">Gmail · Priya Nair → ops@acme.co · <span class="dim">"Re: Northwind renewal — legal redline back" · 18h ago</span></span>
+              <a class="open" href="#">open
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+              </a>
+            </div>
+
+            <div class="crumb">
+              <span class="src-logo slack">#</span>
+              <span class="path">Slack · #vendors · <span class="dim">Priya: "waiting on Marcus for seat count, term lapses 9/30" · 1d ago</span></span>
+              <a class="open" href="#">open
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>
+              </a>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div class="footer-note">
+    <span class="pip">●</span> ConnectAI self-host · operator console · Quiet Instrument (light) · all status labeled, single accent #256D5A per primary action, hairline 1px dividers, no heavy shadows.
+  </div>
+
+</div>
+</body>
+</html>

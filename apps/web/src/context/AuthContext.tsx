@@ -75,7 +75,10 @@ export interface AuthContextValue {
   signOut: () => Promise<void>;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+// Exported so the self-host LocalAuthProvider (AUTH_MODE=local) can publish the
+// SAME context shape without the Firebase SDK. Downstream (useAuth, RequireAuth,
+// services/api.ts) keys only on AuthContextValue, so it is provider-agnostic.
+export const AuthContext = createContext<AuthContextValue | null>(null);
 
 // --- Firebase app init (module scope, once) --------------------------------
 // Init from VITE_FIREBASE_*; connect the emulator when the host is set. In

@@ -1,0 +1,1759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ConnectAI — Self-Host Operator Console · Full Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Newsreader:ital,opsz@0,6..72;1,6..72&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #10140F;
+    --surface: #141A16;
+    --panel: #1B231E;
+    --panel-raised: #212B25;
+    --fg: #F3F1E8;
+    --fg-muted: #9CA89F;
+    --accent: #3F9B82;
+    --accent-ink: #BFE6D9;
+    --gold: #E0B860;
+    --clay: #CF7350;
+    --slate: #6F8FD6;
+    --down: #D5524A;
+
+    --shadow-out: 0 1px 0 rgba(255,255,255,0.03) inset, 8px 8px 18px rgba(0,0,0,0.42), -1px -1px 2px rgba(255,255,255,0.018);
+    --shadow-raised: 0 1px 0 rgba(255,255,255,0.045) inset, 10px 12px 26px rgba(0,0,0,0.48), -2px -2px 4px rgba(255,255,255,0.02);
+    --shadow-inset: inset 4px 4px 10px rgba(0,0,0,0.55), inset -2px -2px 5px rgba(255,255,255,0.025);
+    --shadow-chip: 0 1px 0 rgba(255,255,255,0.04) inset, 3px 3px 8px rgba(0,0,0,0.40);
+
+    --r-lg: 22px;
+    --r-md: 16px;
+    --r-sm: 8px;
+    --r-xs: 6px;
+
+    --focus: 0 0 0 2px #10140F, 0 0 0 4px var(--accent), 0 0 12px rgba(63,155,130,0.5);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    background:
+      radial-gradient(1400px 700px at 50% -200px, rgba(63,155,130,0.05), transparent 70%),
+      linear-gradient(180deg, #0C0F0B 0%, #0A0D09 100%);
+    color: var(--fg);
+    font-family: 'Geist', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    font-feature-settings: 'ss01';
+  }
+
+  .mono { font-family: 'Geist Mono', monospace; }
+
+  /* ============ PAGE SHELL / CAPTIONS ============ */
+  .page {
+    width: 1280px;
+    margin: 0 auto;
+    padding: 56px 0 120px;
+  }
+  .page-masthead {
+    width: 1280px;
+    margin: 0 auto 44px;
+    padding: 0 6px;
+  }
+  .page-masthead .eyebrow {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    letter-spacing: 0.22em;
+    text-transform: uppercase;
+    color: var(--accent);
+  }
+  .page-masthead h1 {
+    font-family: 'Newsreader', serif;
+    font-weight: 500;
+    font-size: 34px;
+    letter-spacing: -0.01em;
+    margin-top: 10px;
+    color: var(--fg);
+  }
+  .page-masthead p {
+    font-size: 14px;
+    color: var(--fg-muted);
+    margin-top: 8px;
+    max-width: 720px;
+    line-height: 1.5;
+  }
+
+  .frame-caption {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin: 0 0 16px 4px;
+  }
+  .frame-caption .num {
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    background: linear-gradient(150deg, #2C4A40, #1A241F);
+    box-shadow: var(--shadow-chip), 0 0 0 1px rgba(63,155,130,0.18);
+    display: grid; place-items: center;
+    font-family: 'Geist Mono', monospace;
+    font-size: 13px; font-weight: 600;
+    color: var(--accent-ink);
+  }
+  .frame-caption .label {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+  .frame-caption .sub {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--fg-muted);
+  }
+  .frame-caption .sep { color: #3a443d; }
+
+  .frame {
+    width: 1280px;
+    margin: 0 auto 64px;
+  }
+
+  /* ============ CONSOLE (shared chrome) ============ */
+  .console {
+    width: 1280px;
+    background:
+      radial-gradient(1200px 500px at 20% -10%, rgba(63,155,130,0.06), transparent 60%),
+      linear-gradient(180deg, #11160F 0%, #0E120D 100%);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.04), 0 40px 90px rgba(0,0,0,0.55);
+  }
+  .console.h-fixed { height: 800px; }
+
+  /* ============ TOP BAR ============ */
+  .topbar {
+    height: 60px;
+    flex: 0 0 60px;
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 0 24px;
+    background: linear-gradient(180deg, #181F1A 0%, #141A16 100%);
+    border-bottom: 1px solid rgba(0,0,0,0.45);
+    box-shadow: 0 2px 0 rgba(255,255,255,0.018) inset, 0 8px 16px rgba(0,0,0,0.30);
+    z-index: 5;
+  }
+  .brand-mark {
+    width: 30px; height: 30px;
+    border-radius: 9px;
+    background: linear-gradient(150deg, #2C4A40, #1A241F);
+    box-shadow: var(--shadow-chip), 0 0 0 1px rgba(63,155,130,0.18);
+    display: grid; place-items: center;
+    position: relative;
+  }
+  .brand-mark::after {
+    content: '';
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    border: 2px solid var(--accent-ink);
+    box-shadow: 0 0 8px rgba(191,230,217,0.35);
+    opacity: 0.9;
+  }
+  .instance-name { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+  .instance-sub { font-size: 11px; color: var(--fg-muted); margin-top: 1px; }
+  .topbar-sep { width: 1px; height: 26px; background: rgba(255,255,255,0.06); }
+
+  .health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 7px 14px 7px 11px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #1E2A24, #18231E);
+    box-shadow: var(--shadow-chip);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+  .health-pill .lamp { width: 8px; height: 8px; border-radius: 50%; }
+  .health-pill.ok .lamp { background: var(--accent); box-shadow: 0 0 8px rgba(63,155,130,0.7), 0 0 0 3px rgba(63,155,130,0.12); }
+  .health-pill.ok .label { color: var(--accent-ink); }
+  .health-pill.degraded .lamp { background: var(--gold); box-shadow: 0 0 8px rgba(224,184,96,0.7), 0 0 0 3px rgba(224,184,96,0.12); }
+  .health-pill.degraded .label { color: var(--gold); }
+  .health-pill .label { font-weight: 600; letter-spacing: 0.02em; }
+  .health-pill .sub { color: var(--fg-muted); font-size: 11px; }
+
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 20px; }
+  .meter { text-align: right; line-height: 1.25; }
+  .meter .k { font-size: 9.5px; color: var(--fg-muted); text-transform: uppercase; letter-spacing: 0.12em; }
+  .meter .v { font-size: 12px; color: var(--fg); font-weight: 500; }
+  .avatar {
+    width: 32px; height: 32px; border-radius: 10px;
+    background: linear-gradient(150deg, #2A352E, #1C251F);
+    box-shadow: var(--shadow-chip);
+    display: grid; place-items: center;
+    font-size: 12px; font-weight: 600; color: var(--accent-ink);
+  }
+
+  /* nav tabs (home shell) */
+  .nav-tabs { display: flex; align-items: center; gap: 6px; }
+  .nav-tab {
+    font-size: 12.5px; font-weight: 500;
+    color: var(--fg-muted);
+    padding: 7px 13px;
+    border-radius: 10px;
+    cursor: pointer;
+  }
+  .nav-tab.active {
+    color: var(--fg);
+    background: linear-gradient(180deg, #232E27, #1D2620);
+    box-shadow: var(--shadow-out);
+  }
+
+  /* ============ SECTION HEADS ============ */
+  .section-head {
+    display: flex; align-items: baseline; gap: 10px;
+    margin-bottom: 13px; padding-left: 2px;
+  }
+  .section-head h2 {
+    font-size: 12px; font-weight: 600;
+    letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .section-head .count {
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px; color: var(--accent);
+    background: rgba(63,155,130,0.08);
+    padding: 1px 7px; border-radius: 999px;
+  }
+
+  /* ============ WIZARD CHROME ============ */
+  .wizard {
+    width: 1280px;
+    background:
+      radial-gradient(1200px 600px at 50% -120px, rgba(63,155,130,0.06), transparent 60%),
+      linear-gradient(180deg, #11160F 0%, #0E120D 100%);
+    border-radius: 14px;
+    box-shadow: 0 0 0 1px rgba(255,255,255,0.04), 0 40px 90px rgba(0,0,0,0.55);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .wizard-top {
+    height: 60px;
+    display: flex; align-items: center; gap: 16px;
+    padding: 0 28px;
+    background: linear-gradient(180deg, #181F1A 0%, #141A16 100%);
+    border-bottom: 1px solid rgba(0,0,0,0.45);
+    box-shadow: 0 2px 0 rgba(255,255,255,0.018) inset, 0 8px 16px rgba(0,0,0,0.30);
+  }
+  .wizard-top .title { font-size: 13.5px; font-weight: 600; }
+  .wizard-top .title .dim { color: var(--fg-muted); font-weight: 500; }
+  .wizard-top .setup-token {
+    margin-left: auto;
+    display: inline-flex; align-items: center; gap: 9px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--gold);
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: rgba(224,184,96,0.08);
+    box-shadow: inset 0 0 0 1px rgba(224,184,96,0.20);
+  }
+  .wizard-top .setup-token .key { color: var(--fg-muted); }
+
+  /* sunken canvas that holds raised step pills */
+  .step-rail {
+    padding: 22px 28px;
+    background: linear-gradient(180deg, #0E120D, #0C0F0B);
+    box-shadow: var(--shadow-inset);
+    border-bottom: 1px solid rgba(0,0,0,0.4);
+  }
+  .steps { display: flex; align-items: center; gap: 10px; }
+  .step-pill {
+    flex: 1;
+    display: flex; align-items: center; gap: 11px;
+    padding: 11px 14px;
+    border-radius: 14px;
+    background: linear-gradient(180deg, #1B231E, #161D18);
+    box-shadow: var(--shadow-out);
+  }
+  .step-pill .idx {
+    width: 24px; height: 24px;
+    flex: 0 0 24px;
+    border-radius: 8px;
+    display: grid; place-items: center;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px; font-weight: 600;
+    background: var(--panel);
+    box-shadow: var(--shadow-inset);
+    color: var(--fg-muted);
+  }
+  .step-pill .txt { font-size: 12px; font-weight: 500; color: var(--fg-muted); }
+  .step-pill.done {
+    background: linear-gradient(180deg, #1E2A24, #18231E);
+  }
+  .step-pill.done .idx { color: var(--accent-ink); background: rgba(63,155,130,0.16); box-shadow: inset 0 0 0 1px rgba(63,155,130,0.3); }
+  .step-pill.done .txt { color: var(--accent-ink); }
+  .step-pill.active {
+    background: linear-gradient(180deg, #25332C, #1E2A24);
+    box-shadow: var(--shadow-raised), inset 0 0 0 1px rgba(63,155,130,0.35);
+  }
+  .step-pill.active .idx {
+    color: #10140F;
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset;
+  }
+  .step-pill.active .txt { color: var(--fg); font-weight: 600; }
+  .step-sep { width: 18px; height: 2px; border-radius: 2px; background: rgba(255,255,255,0.05); flex: 0 0 auto; }
+
+  .wizard-body {
+    padding: 30px 28px 26px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 22px;
+    align-items: start;
+  }
+  .wizard-lede { padding-right: 14px; }
+  .wizard-lede h3 {
+    font-family: 'Newsreader', serif;
+    font-weight: 500;
+    font-size: 27px;
+    letter-spacing: -0.01em;
+    line-height: 1.2;
+  }
+  .wizard-lede p {
+    font-size: 13.5px;
+    color: var(--fg-muted);
+    line-height: 1.6;
+    margin-top: 14px;
+  }
+  .lede-note {
+    margin-top: 18px;
+    display: flex; gap: 11px;
+    padding: 13px 15px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #1B231E, #161D18);
+    box-shadow: var(--shadow-out);
+  }
+  .lede-note .ico {
+    width: 28px; height: 28px; flex: 0 0 28px;
+    border-radius: 8px;
+    background: var(--panel); box-shadow: var(--shadow-inset);
+    display: grid; place-items: center;
+    color: var(--gold); font-size: 14px;
+  }
+  .lede-note .body { font-size: 12px; color: var(--fg-muted); line-height: 1.5; }
+  .lede-note .body b { color: var(--fg); font-weight: 600; }
+  .lede-note .body .mono { color: var(--accent-ink); }
+
+  /* option cards (auth / inference) */
+  .opt-stack { display: flex; flex-direction: column; gap: 14px; }
+  .opt-card {
+    border-radius: var(--r-lg);
+    background: linear-gradient(180deg, #212B25 0%, #1B241E 100%);
+    box-shadow: var(--shadow-out);
+    padding: 16px 18px;
+    cursor: pointer;
+    position: relative;
+  }
+  .opt-card.selected {
+    background: linear-gradient(180deg, #0E120D, #0C0F0B);
+    box-shadow: var(--shadow-inset), inset 0 0 0 1px rgba(63,155,130,0.30);
+  }
+  .opt-head { display: flex; align-items: center; gap: 13px; }
+  .opt-radio {
+    width: 20px; height: 20px; flex: 0 0 20px;
+    border-radius: 50%;
+    background: var(--panel);
+    box-shadow: var(--shadow-inset);
+    display: grid; place-items: center;
+  }
+  .opt-card.selected .opt-radio { box-shadow: var(--shadow-inset), inset 0 0 0 1px rgba(63,155,130,0.4); }
+  .opt-radio .core {
+    width: 9px; height: 9px; border-radius: 50%;
+    background: transparent;
+  }
+  .opt-card.selected .opt-radio .core {
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 0 8px rgba(63,155,130,0.6);
+  }
+  .opt-title { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .opt-sub { font-size: 11.5px; color: var(--fg-muted); margin-top: 2px; }
+  .opt-tag {
+    margin-left: auto;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+    color: var(--accent-ink);
+    padding: 4px 10px; border-radius: 999px;
+    background: rgba(63,155,130,0.12);
+    box-shadow: inset 0 0 0 1px rgba(63,155,130,0.22);
+  }
+  .opt-tag.muted { color: var(--fg-muted); background: rgba(255,255,255,0.03); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.05); }
+
+  .opt-body { margin-top: 15px; display: flex; flex-direction: column; gap: 12px; }
+
+  .field { display: flex; flex-direction: column; }
+  .field-label {
+    font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.1em;
+    color: var(--fg-muted); margin-bottom: 6px; display: block;
+  }
+  .input-real {
+    font-family: 'Geist', sans-serif;
+    font-size: 13px;
+    color: var(--fg);
+    background: var(--surface);
+    box-shadow: var(--shadow-inset);
+    border-radius: var(--r-sm);
+    padding: 11px 13px;
+    height: 42px;
+    display: flex; align-items: center;
+    outline: none;
+  }
+  .input-real.mono { font-family: 'Geist Mono', monospace; font-size: 12px; }
+  .input-real.empty { color: #56615A; }
+  .input-real.focused {
+    box-shadow: var(--shadow-inset);
+    outline: none;
+    background: var(--surface);
+  }
+  .input-real.focused::after {}
+  .input-real.has-focus-ring {
+    box-shadow: var(--shadow-inset), 0 0 0 2px rgba(63,155,130,0.55), 0 0 12px rgba(63,155,130,0.35);
+  }
+  .input-real .blink {
+    display:inline-block; width:2px; height:16px; background:var(--accent);
+    margin-left:2px; animation: blink 1.1s step-end infinite;
+  }
+  @keyframes blink { 50% { opacity: 0; } }
+  .field-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+  .opt-divider-note {
+    font-size: 11px; color: var(--fg-muted); margin-top: 2px;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .opt-divider-note .lock { color: var(--accent); }
+
+  /* wizard footer with pressable buttons */
+  .wizard-foot {
+    display: flex; align-items: center; gap: 14px;
+    padding: 20px 28px 26px;
+    border-top: 1px solid rgba(0,0,0,0.4);
+    box-shadow: 0 -1px 0 rgba(255,255,255,0.02) inset;
+  }
+  .wizard-foot .progress-text { font-family: 'Geist Mono', monospace; font-size: 11px; color: var(--fg-muted); }
+  .wizard-foot .spacer { flex: 1; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    font-size: 13px; font-weight: 600;
+    padding: 11px 22px;
+    border-radius: 12px;
+    cursor: pointer;
+    border: none;
+    letter-spacing: 0.01em;
+  }
+  .btn-ghost {
+    color: var(--fg);
+    background: linear-gradient(180deg, #2A352E, #212B25);
+    box-shadow: var(--shadow-chip);
+  }
+  .btn-primary {
+    color: #10140F;
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 6px 14px rgba(63,155,130,0.28), 0 1px 2px rgba(0,0,0,0.4);
+  }
+  .btn:focus-visible { outline: none; box-shadow: var(--focus); }
+
+  /* model-download progress (inference) */
+  .dl-block {
+    margin-top: 4px;
+    padding: 15px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #1B231E, #161D18);
+    box-shadow: var(--shadow-out);
+  }
+  .dl-head { display: flex; align-items: center; gap: 10px; }
+  .dl-spin {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid rgba(63,155,130,0.25);
+    border-top-color: var(--accent);
+    animation: spin 0.9s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .dl-title { font-size: 12.5px; font-weight: 600; }
+  .dl-title .model { color: var(--accent-ink); font-family: 'Geist Mono', monospace; }
+  .dl-pct {
+    margin-left: auto;
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px; font-weight: 600; color: var(--accent);
+  }
+  .progress-track {
+    margin-top: 12px;
+    height: 14px;
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--shadow-inset);
+    overflow: hidden;
+    position: relative;
+  }
+  .progress-fill {
+    position: absolute; inset: 2px auto 2px 2px;
+    width: 44.7%;
+    border-radius: 999px;
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.3) inset, 0 0 12px rgba(63,155,130,0.45);
+  }
+  .progress-fill::after {
+    content:''; position:absolute; inset:0;
+    background: repeating-linear-gradient(115deg, rgba(255,255,255,0.10) 0 8px, transparent 8px 18px);
+    opacity: 0.5;
+  }
+  .dl-meta {
+    margin-top: 11px;
+    display: flex; align-items: center; gap: 14px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px; color: var(--fg-muted);
+  }
+  .dl-meta .bytes { color: var(--accent-ink); }
+  .dl-meta .dotsep { color: #3a443d; }
+
+  /* ============ HEALTH PANEL (shared) ============ */
+  .body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 392px 1fr;
+    gap: 22px;
+    padding: 22px 24px;
+    min-height: 0;
+  }
+  .col-left { display: flex; flex-direction: column; min-height: 0; }
+  .col-right { display: flex; flex-direction: column; min-height: 0; }
+
+  .health-panel {
+    background: linear-gradient(180deg, #1C241F 0%, #19211C 100%);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-raised);
+    padding: 16px;
+    display: flex; flex-direction: column; gap: 9px;
+  }
+  .status-row {
+    display: flex; align-items: center; gap: 13px;
+    padding: 12px 14px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #232E27, #1D2620);
+    box-shadow: var(--shadow-out);
+    position: relative;
+  }
+  .status-row .glyph {
+    width: 34px; height: 34px; flex: 0 0 34px;
+    border-radius: 10px;
+    background: var(--panel);
+    box-shadow: var(--shadow-inset);
+    display: grid; place-items: center;
+    font-size: 15px;
+  }
+  .status-row .body-text { flex: 1; min-width: 0; }
+  .status-row .name { font-size: 13.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .status-row .detail {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px; color: var(--fg-muted);
+    margin-top: 3px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .badge {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px 5px 9px;
+    border-radius: 999px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em;
+  }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .badge.ok { color: var(--accent-ink); background: rgba(63,155,130,0.13); box-shadow: inset 0 0 0 1px rgba(63,155,130,0.22); }
+  .badge.ok .dot { background: var(--accent); box-shadow: 0 0 6px rgba(63,155,130,0.6); }
+  .badge.degraded { color: #F0C887; background: rgba(207,115,80,0.15); box-shadow: inset 0 0 0 1px rgba(207,115,80,0.30); }
+  .badge.degraded .dot { background: var(--clay); box-shadow: 0 0 6px rgba(207,115,80,0.6); }
+  .badge.down { color: #F0A39C; background: rgba(213,82,74,0.16); box-shadow: inset 0 0 0 1px rgba(213,82,74,0.32); }
+  .badge.down .dot { background: var(--down); box-shadow: 0 0 6px rgba(213,82,74,0.6); }
+
+  .status-row.is-degraded {
+    background: linear-gradient(180deg, #2A2620, #221F1B);
+    box-shadow: var(--shadow-out), inset 3px 0 0 var(--clay);
+  }
+  .status-row.is-degraded .glyph { color: var(--clay); }
+  .status-row.is-down {
+    background: linear-gradient(180deg, #2A201F, #221A19);
+    box-shadow: var(--shadow-out), inset 3px 0 0 var(--down);
+  }
+  .status-row.is-down .glyph { color: var(--down); }
+  .cause-note {
+    margin-top: 6px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px;
+    display: flex; align-items: center; gap: 6px;
+    flex-wrap: wrap;
+  }
+  .cause-note.warm { color: #E2A77E; }
+  .cause-note.bad { color: #ECA39C; }
+  .cause-note .fix {
+    margin-left: 6px;
+    color: var(--accent-ink);
+    text-decoration: underline; text-underline-offset: 2px;
+    cursor: pointer;
+  }
+
+  /* gauge variant for health dashboard screen */
+  .gauge-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 16px;
+  }
+  .gauge {
+    border-radius: var(--r-lg);
+    background: linear-gradient(180deg, #1C241F 0%, #18201B 100%);
+    box-shadow: var(--shadow-raised);
+    padding: 18px;
+    display: flex; flex-direction: column; gap: 14px;
+    min-height: 168px;
+  }
+  .gauge.is-degraded { box-shadow: var(--shadow-raised), inset 4px 0 0 var(--clay); }
+  .gauge.is-down { box-shadow: var(--shadow-raised), inset 4px 0 0 var(--down); }
+  .gauge-top { display: flex; align-items: center; gap: 12px; }
+  .gauge-icon {
+    width: 38px; height: 38px; flex: 0 0 38px;
+    border-radius: 11px;
+    background: var(--panel);
+    box-shadow: var(--shadow-inset);
+    display: grid; place-items: center;
+    font-size: 17px;
+  }
+  .gauge.is-degraded .gauge-icon { color: var(--clay); }
+  .gauge.is-down .gauge-icon { color: var(--down); }
+  .gauge.is-ok .gauge-icon { color: var(--accent-ink); }
+  .gauge-name { font-size: 14.5px; font-weight: 600; letter-spacing: -0.01em; }
+  .gauge-kind { font-size: 10.5px; color: var(--fg-muted); margin-top: 2px; }
+  /* dial */
+  .dial-wrap { display: flex; align-items: center; gap: 16px; margin-top: 2px; }
+  .dial {
+    width: 64px; height: 64px; flex: 0 0 64px;
+    border-radius: 50%;
+    box-shadow: var(--shadow-inset);
+    display: grid; place-items: center;
+    position: relative;
+  }
+  .dial .inner {
+    width: 46px; height: 46px; border-radius: 50%;
+    background: linear-gradient(180deg, #1B231E, #161D18);
+    box-shadow: var(--shadow-out);
+    display: grid; place-items: center;
+    font-family: 'Geist Mono', monospace;
+    font-size: 12px; font-weight: 600;
+  }
+  .dial.ok { background: conic-gradient(var(--accent) 0 96%, rgba(255,255,255,0.05) 96% 100%); }
+  .dial.ok .inner { color: var(--accent-ink); }
+  .dial.degraded { background: conic-gradient(var(--clay) 0 61%, rgba(255,255,255,0.05) 61% 100%); }
+  .dial.degraded .inner { color: #F0C887; }
+  .dial.down { background: conic-gradient(var(--down) 0 8%, rgba(255,255,255,0.05) 8% 100%); }
+  .dial.down .inner { color: #F0A39C; }
+  .dial-stats { font-family: 'Geist Mono', monospace; font-size: 10.5px; color: var(--fg-muted); line-height: 1.7; }
+  .dial-stats b { color: var(--fg); font-weight: 600; }
+  .gauge-foot {
+    margin-top: auto;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .gauge-cause {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; line-height: 1.5;
+    margin-top: 2px;
+  }
+  .gauge-cause.warm { color: #E2A77E; }
+  .gauge-cause.bad { color: #ECA39C; }
+  .gauge-cause .fix { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; margin-left: 4px; }
+
+  /* ============ CONNECTIONS ROSTER ============ */
+  .progress-summary {
+    display: flex; align-items: center; gap: 16px;
+    padding: 14px 18px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #1C241F, #18201B);
+    box-shadow: var(--shadow-out);
+    margin-bottom: 16px;
+  }
+  .progress-summary .lead { font-size: 13px; font-weight: 600; }
+  .progress-summary .lead .big { font-family: 'Geist Mono', monospace; color: var(--accent-ink); }
+  .ps-track {
+    flex: 1; height: 12px; border-radius: 999px;
+    background: var(--surface); box-shadow: var(--shadow-inset);
+    overflow: hidden; position: relative;
+  }
+  .ps-fill {
+    position: absolute; inset: 2px auto 2px 2px;
+    width: 25%; border-radius: 999px;
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.3) inset, 0 0 10px rgba(63,155,130,0.4);
+  }
+  .ps-legend { display: flex; gap: 14px; font-family: 'Geist Mono', monospace; font-size: 10px; color: var(--fg-muted); }
+  .ps-legend span b { color: var(--fg); }
+
+  .roster {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1fr;
+    grid-auto-rows: min-content;
+    gap: 16px;
+    align-content: start;
+  }
+  .conn-card {
+    background: linear-gradient(180deg, #212B25 0%, #1B241E 100%);
+    border-radius: var(--r-md);
+    box-shadow: var(--shadow-out);
+    padding: 15px 16px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .conn-top { display: flex; align-items: center; gap: 11px; }
+  .conn-icon {
+    width: 36px; height: 36px; flex: 0 0 36px;
+    border-radius: 10px;
+    display: grid; place-items: center;
+    font-size: 16px; font-weight: 700;
+    box-shadow: var(--shadow-chip);
+  }
+  .ic-gmail { background: linear-gradient(150deg,#3a211f,#2a1715); color:#E8736A; }
+  .ic-slack { background: linear-gradient(150deg,#2b2333,#1f1a26); color:#C5A6E0; }
+  .ic-notion { background: linear-gradient(150deg,#26302a,#1d251f); color:#E9E6DC; }
+  .ic-github { background: linear-gradient(150deg,#262c2a,#1c2120); color:#D6DDD8; }
+  .ic-linear { background: linear-gradient(150deg,#23293a,#1a1f2c); color:#A9BCF0; }
+  .ic-hubspot { background: linear-gradient(150deg,#3a2a22,#2a1f18); color:#E8A77E; }
+
+  .conn-name { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+  .conn-kind { font-size: 10.5px; color: var(--fg-muted); margin-top: 1px; }
+
+  .conn-state {
+    margin-left: auto;
+    display: inline-flex; align-items: center; gap: 6px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; font-weight: 600; letter-spacing: 0.04em;
+    padding: 4px 9px; border-radius: 999px;
+  }
+  .cs-connected { color: var(--accent-ink); background: rgba(63,155,130,0.13); box-shadow: inset 0 0 0 1px rgba(63,155,130,0.2); }
+  .cs-setup { color: var(--gold); background: rgba(224,184,96,0.12); box-shadow: inset 0 0 0 1px rgba(224,184,96,0.22); }
+  .cs-error { color: #F0A39C; background: rgba(213,82,74,0.14); box-shadow: inset 0 0 0 1px rgba(213,82,74,0.28); }
+  .cs-verifying { color: var(--slate); background: rgba(111,143,214,0.12); box-shadow: inset 0 0 0 1px rgba(111,143,214,0.26); }
+  .conn-state .d { width: 6px; height: 6px; border-radius: 50%; }
+  .conn-state .gly { font-size: 11px; line-height: 1; }
+  .cs-connected .d { background: var(--accent); }
+  .cs-setup .d { background: var(--gold); }
+  .cs-error .d { background: var(--down); }
+  .cs-verifying .spin {
+    width: 9px; height: 9px; border-radius: 50%;
+    border: 1.5px solid rgba(111,143,214,0.3);
+    border-top-color: var(--slate);
+    animation: spin 0.8s linear infinite;
+  }
+
+  .conn-meta {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px; color: var(--fg-muted);
+    display: flex; align-items: center; gap: 7px;
+  }
+  .conn-meta .ping { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px rgba(63,155,130,0.6); }
+
+  .conn-card.is-error { box-shadow: var(--shadow-out), inset 3px 0 0 var(--down); }
+  .conn-card.is-escalate { box-shadow: var(--shadow-out), inset 3px 0 0 var(--down), 0 0 0 1px rgba(213,82,74,0.18); }
+  .err-box {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; line-height: 1.5;
+    color: #E9B0AA;
+    background: var(--surface);
+    box-shadow: var(--shadow-inset);
+    border-radius: var(--r-sm);
+    padding: 9px 11px;
+    word-break: break-all;
+  }
+  .err-box b { color: #F0A39C; font-weight: 600; }
+  .err-box .ok-url { color: var(--accent-ink); }
+
+  .conn-card.is-setup { box-shadow: var(--shadow-out), inset 3px 0 0 var(--gold); }
+  .conn-card.is-verifying { box-shadow: var(--shadow-out), inset 3px 0 0 var(--slate); }
+  .oauth-block { display: flex; flex-direction: column; gap: 10px; }
+  .redirect-row { display: flex; align-items: stretch; gap: 7px; }
+  .redirect-url {
+    flex: 1; min-width: 0;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; color: var(--accent-ink);
+    background: var(--surface);
+    box-shadow: var(--shadow-inset);
+    border-radius: var(--r-sm);
+    padding: 8px 10px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    display: flex; align-items: center;
+  }
+  .copy-btn {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; gap: 5px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; font-weight: 600;
+    color: var(--fg);
+    padding: 0 11px;
+    border-radius: var(--r-sm);
+    background: linear-gradient(180deg, #2A352E, #222C26);
+    box-shadow: var(--shadow-chip);
+    cursor: pointer;
+    border: none;
+  }
+  .copy-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+  .oauth-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .input-sham {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px; color: var(--fg);
+    background: var(--surface);
+    box-shadow: var(--shadow-inset);
+    border-radius: var(--r-sm);
+    padding: 8px 10px;
+    height: 32px;
+    display: flex; align-items: center;
+  }
+  .input-sham.filled { color: var(--accent-ink); }
+  .input-sham.empty { color: #56615A; }
+  .input-sham.focus-ring { box-shadow: var(--shadow-inset), 0 0 0 2px rgba(63,155,130,0.55), 0 0 12px rgba(63,155,130,0.35); }
+
+  .verify-btn {
+    width: 100%; text-align: center;
+    font-size: 12px; font-weight: 600;
+    color: #10140F;
+    padding: 9px 0;
+    border-radius: var(--r-sm);
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 6px 14px rgba(63,155,130,0.28), 0 1px 2px rgba(0,0,0,0.4);
+    cursor: pointer;
+    border: none;
+    letter-spacing: 0.01em;
+  }
+  .verify-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+  .connect-btn {
+    width: 100%; text-align: center;
+    font-size: 12px; font-weight: 600;
+    color: var(--fg);
+    padding: 9px 0;
+    border-radius: var(--r-sm);
+    background: linear-gradient(180deg, #2A352E, #212B25);
+    box-shadow: var(--shadow-chip);
+    cursor: pointer;
+    border: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  }
+  .connect-btn:focus-visible { outline: none; box-shadow: var(--focus); }
+  .connect-btn .plus { color: var(--accent); font-size: 14px; line-height: 1; }
+  .connect-btn.danger .plus { color: var(--down); }
+  .verifying-line {
+    display: flex; align-items: center; gap: 9px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px; color: var(--slate);
+    padding: 4px 2px;
+  }
+  .verifying-line .spin {
+    width: 13px; height: 13px; border-radius: 50%;
+    border: 2px solid rgba(111,143,214,0.25);
+    border-top-color: var(--slate);
+    animation: spin 0.8s linear infinite;
+  }
+
+  /* keyboard-focus exemplar */
+  .conn-card.kbd-focused { box-shadow: var(--shadow-out), inset 3px 0 0 var(--slate), 0 0 0 2px var(--accent), 0 0 14px rgba(63,155,130,0.4); }
+
+  /* ============ ASK / HOME ============ */
+  .home-grid {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 360px;
+    gap: 22px;
+    padding: 22px 24px;
+    min-height: 0;
+  }
+  .ask-col { display: flex; flex-direction: column; gap: 18px; min-height: 0; }
+
+  .askbar {
+    display: flex; align-items: center; gap: 14px;
+    background: linear-gradient(180deg, #212B25, #1A221D);
+    border-radius: 18px;
+    box-shadow: var(--shadow-raised);
+    padding: 13px 14px 13px 18px;
+  }
+  .ask-glyph {
+    width: 36px; height: 36px; flex: 0 0 36px;
+    border-radius: 11px;
+    background: linear-gradient(150deg, #2C4A40, #1A241F);
+    box-shadow: var(--shadow-chip), 0 0 0 1px rgba(63,155,130,0.18);
+    display: grid; place-items: center;
+    color: var(--accent-ink); font-size: 16px;
+  }
+  .ask-input {
+    flex: 1;
+    font-family: 'Geist', sans-serif;
+    font-size: 15px;
+    color: var(--fg);
+    letter-spacing: -0.01em;
+  }
+  .provider-chip {
+    flex: 0 0 auto;
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 11px;
+    color: var(--accent-ink);
+    padding: 7px 13px;
+    border-radius: 999px;
+    background: var(--surface);
+    box-shadow: var(--shadow-inset);
+  }
+  .provider-chip .k { color: var(--fg-muted); }
+  .provider-chip .local { color: var(--accent); font-weight: 600; margin-left: 1px; }
+  .provider-chip .lamp { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 7px rgba(63,155,130,0.7); }
+  .ask-send {
+    flex: 0 0 auto;
+    width: 40px; height: 40px;
+    border-radius: 12px;
+    background: linear-gradient(180deg, #54B398, #3F9B82);
+    box-shadow: 0 1px 0 rgba(255,255,255,0.25) inset, 0 6px 14px rgba(63,155,130,0.30);
+    display: grid; place-items: center;
+    color: #10140F; font-size: 16px;
+    cursor: pointer; border: none;
+  }
+  .ask-send:focus-visible { outline: none; box-shadow: var(--focus); }
+
+  /* grounded answer card */
+  .answer-card {
+    background: linear-gradient(180deg, #1C241F 0%, #18201B 100%);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-raised);
+    padding: 22px 24px;
+  }
+  .answer-q {
+    font-size: 12px; color: var(--fg-muted);
+    display: flex; align-items: center; gap: 9px;
+    margin-bottom: 16px;
+  }
+  .answer-q .you {
+    font-family: 'Geist Mono', monospace; font-size: 10px;
+    color: var(--accent); letter-spacing: 0.08em;
+    padding: 3px 8px; border-radius: 999px;
+    background: rgba(63,155,130,0.1);
+  }
+  .answer-body {
+    font-family: 'Newsreader', serif;
+    font-size: 18.5px; line-height: 1.55;
+    color: var(--fg);
+    letter-spacing: -0.005em;
+  }
+  .answer-body .hl { color: var(--accent-ink); font-weight: 500; }
+  .answer-meta-row {
+    display: flex; align-items: center; gap: 10px;
+    margin-top: 18px; padding-top: 16px;
+    border-top: 1px solid rgba(255,255,255,0.05);
+  }
+  .answer-provider {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10.5px; color: var(--accent-ink);
+    padding: 6px 12px; border-radius: 999px;
+    background: rgba(63,155,130,0.1);
+    box-shadow: inset 0 0 0 1px rgba(63,155,130,0.2);
+  }
+  .answer-provider .lamp { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px rgba(63,155,130,0.7); }
+  .answer-latency { font-family: 'Geist Mono', monospace; font-size: 10.5px; color: var(--fg-muted); }
+
+  /* source breadcrumb */
+  .sources { margin-top: 16px; display: flex; flex-direction: column; gap: 9px; }
+  .sources-label {
+    font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.12em;
+    color: var(--fg-muted); margin-bottom: 2px;
+  }
+  .source-crumb {
+    display: flex; align-items: center; gap: 11px;
+    padding: 11px 13px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #232E27, #1D2620);
+    box-shadow: var(--shadow-out);
+    cursor: pointer;
+  }
+  .source-crumb .src-icon {
+    width: 28px; height: 28px; flex: 0 0 28px;
+    border-radius: 8px;
+    display: grid; place-items: center;
+    font-size: 13px; font-weight: 700;
+    box-shadow: var(--shadow-chip);
+  }
+  .source-crumb .src-title { font-size: 12.5px; font-weight: 600; }
+  .source-crumb .src-path {
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; color: var(--fg-muted); margin-top: 2px;
+    display: flex; align-items: center; gap: 6px;
+  }
+  .source-crumb .src-path .chev { color: #3a443d; }
+  .source-crumb .src-open {
+    margin-left: auto;
+    font-family: 'Geist Mono', monospace;
+    font-size: 10px; color: var(--accent);
+  }
+
+  /* right rail: recent + actions */
+  .rail-card {
+    background: linear-gradient(180deg, #1C241F 0%, #18201B 100%);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-raised);
+    padding: 18px;
+  }
+  .rail-head {
+    font-size: 11px; font-weight: 600;
+    letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--fg-muted);
+    margin-bottom: 14px;
+  }
+  .recent-q {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #212B25, #1B241E);
+    box-shadow: var(--shadow-out);
+    margin-bottom: 9px;
+    font-size: 12.5px;
+  }
+  .recent-q .qg { color: var(--accent); font-size: 12px; }
+  .recent-q .when { margin-left: auto; font-family: 'Geist Mono', monospace; font-size: 10px; color: var(--fg-muted); }
+
+  .mini-stat {
+    display: flex; align-items: center; gap: 12px;
+    padding: 12px 13px;
+    border-radius: var(--r-md);
+    background: linear-gradient(180deg, #212B25, #1B241E);
+    box-shadow: var(--shadow-out);
+    margin-bottom: 9px;
+  }
+  .mini-stat .ms-icon {
+    width: 30px; height: 30px; flex: 0 0 30px;
+    border-radius: 9px; background: var(--panel);
+    box-shadow: var(--shadow-inset);
+    display: grid; place-items: center; font-size: 14px; color: var(--accent-ink);
+  }
+  .mini-stat .ms-v { font-family: 'Geist Mono', monospace; font-size: 15px; font-weight: 600; }
+  .mini-stat .ms-k { font-size: 10.5px; color: var(--fg-muted); margin-top: 1px; }
+
+  .footnote {
+    margin-top: 4px;
+    padding-left: 4px;
+    font-size: 10.5px;
+    color: #6B766F;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .footnote .mono { color: var(--fg-muted); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="page-masthead">
+    <div class="eyebrow">ConnectAI · Self-Host Operator Console</div>
+    <h1>Neo-skeuomorphic · Modern-admin (dark) — full operator flow</h1>
+    <p>Atelier-dark palette. Depth organizes the interface: raised cards float above a sunken canvas, pressable controls, restrained tonal status shifts. Five frames at 1280px: first-run setup (auth, inference), connect-everything, health dashboard, console home + ask. Status is never color-only.</p>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 1 — SETUP WIZARD · AUTH -->
+  <!-- ============================================================ -->
+  <div class="frame-caption">
+    <div class="num">1</div>
+    <div class="label">First-run setup wizard — Authentication</div>
+    <div class="sub"><span class="sep">/</span> choose how operators sign in · first admin via one-time setup token</div>
+  </div>
+  <div class="frame">
+    <div class="wizard">
+      <div class="wizard-top">
+        <div class="brand-mark"></div>
+        <div class="title">ConnectAI <span class="dim">· first-run setup</span></div>
+        <div class="setup-token">
+          <span class="key">setup token</span>
+          <span>a1f3-9c20-7e44</span>
+        </div>
+      </div>
+
+      <div class="step-rail">
+        <div class="steps">
+          <div class="step-pill done"><span class="idx">✓</span><span class="txt">Welcome</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill active"><span class="idx">2</span><span class="txt">Auth</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill"><span class="idx">3</span><span class="txt">Inference</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill"><span class="idx">4</span><span class="txt">Vault</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill"><span class="idx">5</span><span class="txt">Connect</span></div>
+        </div>
+      </div>
+
+      <div class="wizard-body">
+        <div class="wizard-lede">
+          <h3>Who can sign in to this instance?</h3>
+          <p>Pick the identity layer for your operators. You can change this later in settings. The first administrator is bootstrapped from the one-time setup token printed in your install logs.</p>
+          <div class="lede-note">
+            <div class="ico">⛨</div>
+            <div class="body">
+              The <b>setup token</b> appears once in your container logs:
+              <span class="mono">docker compose logs api | grep SETUP_TOKEN</span>. It expires after the first admin is created.
+            </div>
+          </div>
+        </div>
+
+        <div class="opt-stack">
+          <!-- LOCAL — selected/pressed -->
+          <div class="opt-card selected">
+            <div class="opt-head">
+              <div class="opt-radio"><div class="core"></div></div>
+              <div>
+                <div class="opt-title">Local (first-party)</div>
+                <div class="opt-sub">Email + password stored in your database</div>
+              </div>
+              <span class="opt-tag">RECOMMENDED</span>
+            </div>
+            <div class="opt-body">
+              <div class="field">
+                <span class="field-label">Admin email</span>
+                <div class="input-real">joi@acme.co</div>
+              </div>
+              <div class="field-grid-2">
+                <div class="field">
+                  <span class="field-label">Password</span>
+                  <div class="input-real mono has-focus-ring">••••••••••••<span class="blink"></span></div>
+                </div>
+                <div class="field">
+                  <span class="field-label">Confirm password</span>
+                  <div class="input-real mono empty">••••••••••••</div>
+                </div>
+              </div>
+              <div class="opt-divider-note"><span class="lock">⛨</span> Authenticated as first admin via setup token <span class="mono" style="color:var(--gold)">a1f3-9c20-7e44</span></div>
+            </div>
+          </div>
+
+          <!-- OIDC -->
+          <div class="opt-card">
+            <div class="opt-head">
+              <div class="opt-radio"><div class="core"></div></div>
+              <div>
+                <div class="opt-title">OIDC</div>
+                <div class="opt-sub">Bring your own identity provider (Okta, Auth0, Keycloak)</div>
+              </div>
+              <span class="opt-tag muted">SSO</span>
+            </div>
+            <div class="opt-body">
+              <div class="field">
+                <span class="field-label">Issuer URL</span>
+                <div class="input-real mono empty">https://id.acme.co/.well-known/openid-configuration</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Firebase -->
+          <div class="opt-card">
+            <div class="opt-head">
+              <div class="opt-radio"><div class="core"></div></div>
+              <div>
+                <div class="opt-title">Firebase</div>
+                <div class="opt-sub">Google sign-in via your own Firebase project</div>
+              </div>
+              <span class="opt-tag muted">GOOGLE</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wizard-foot">
+        <button class="btn btn-ghost">← Back</button>
+        <div class="spacer"></div>
+        <div class="progress-text">step 2 of 5 · auth</div>
+        <button class="btn btn-primary">Continue →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 2 — SETUP WIZARD · INFERENCE -->
+  <!-- ============================================================ -->
+  <div class="frame-caption">
+    <div class="num">2</div>
+    <div class="label">First-run setup wizard — Inference</div>
+    <div class="sub"><span class="sep">/</span> local Ollama recommended · ConnectAI hosted inference is never used</div>
+  </div>
+  <div class="frame">
+    <div class="wizard">
+      <div class="wizard-top">
+        <div class="brand-mark"></div>
+        <div class="title">ConnectAI <span class="dim">· first-run setup</span></div>
+        <div class="setup-token">
+          <span class="key">admin</span>
+          <span>joi@acme.co</span>
+        </div>
+      </div>
+
+      <div class="step-rail">
+        <div class="steps">
+          <div class="step-pill done"><span class="idx">✓</span><span class="txt">Welcome</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill done"><span class="idx">✓</span><span class="txt">Auth</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill active"><span class="idx">3</span><span class="txt">Inference</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill"><span class="idx">4</span><span class="txt">Vault</span></div>
+          <div class="step-sep"></div>
+          <div class="step-pill"><span class="idx">5</span><span class="txt">Connect</span></div>
+        </div>
+      </div>
+
+      <div class="wizard-body">
+        <div class="wizard-lede">
+          <h3>Where does the model run?</h3>
+          <p>ConnectAI answers, syntheses, and drafts are produced by a model you control. Local inference keeps every token on this instance. You can also point at a hosted endpoint you own.</p>
+          <div class="lede-note">
+            <div class="ico" style="color:var(--accent)">⛉</div>
+            <div class="body">
+              <b>ConnectAI hosted inference is never used.</b> Your company brain never sends content to ConnectAI servers. The model endpoint is yours.
+            </div>
+          </div>
+        </div>
+
+        <div class="opt-stack">
+          <!-- LOCAL OLLAMA — selected, downloading -->
+          <div class="opt-card selected">
+            <div class="opt-head">
+              <div class="opt-radio"><div class="core"></div></div>
+              <div>
+                <div class="opt-title">Local — Ollama</div>
+                <div class="opt-sub">runs on this host · no egress</div>
+              </div>
+              <span class="opt-tag">RECOMMENDED</span>
+            </div>
+            <div class="opt-body">
+              <div class="field">
+                <span class="field-label">Ollama endpoint</span>
+                <div class="input-real mono">http://ollama:11434</div>
+              </div>
+
+              <div class="dl-block">
+                <div class="dl-head">
+                  <div class="dl-spin"></div>
+                  <div class="dl-title">pulling <span class="model">qwen3.5</span></div>
+                  <div class="dl-pct">44.7%</div>
+                </div>
+                <div class="progress-track"><div class="progress-fill"></div></div>
+                <div class="dl-meta">
+                  <span class="bytes">2.1 / 4.7 GB</span>
+                  <span class="dotsep">·</span>
+                  <span>38 MB/s</span>
+                  <span class="dotsep">·</span>
+                  <span>ETA ~1m 09s</span>
+                  <span class="dotsep">·</span>
+                  <span>layer 7/12</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- BYO hosted -->
+          <div class="opt-card">
+            <div class="opt-head">
+              <div class="opt-radio"><div class="core"></div></div>
+              <div>
+                <div class="opt-title">Bring your own hosted</div>
+                <div class="opt-sub">OpenAI-compatible endpoint you operate</div>
+              </div>
+              <span class="opt-tag muted">SELF-OPERATED</span>
+            </div>
+            <div class="opt-body">
+              <div class="field">
+                <span class="field-label">Base URL</span>
+                <div class="input-real mono empty">https://llm.acme.co/v1</div>
+              </div>
+              <div class="field">
+                <span class="field-label">API key</span>
+                <div class="input-real mono empty">sk-…  (stored in vault)</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="wizard-foot">
+        <button class="btn btn-ghost">← Back</button>
+        <div class="spacer"></div>
+        <div class="progress-text">downloading model · continue enabled at 100%</div>
+        <button class="btn btn-primary">Continue →</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 3 — CONNECT EVERYTHING (HERO) -->
+  <!-- ============================================================ -->
+  <div class="frame-caption">
+    <div class="num">3</div>
+    <div class="label">Connect everything</div>
+    <div class="sub"><span class="sep">/</span> wire many sources fast · every connection state · status text + glyph, never color alone</div>
+  </div>
+  <div class="frame">
+    <div class="console">
+      <header class="topbar">
+        <div class="brand-mark"></div>
+        <div>
+          <div class="instance-name">acme-self-host</div>
+          <div class="instance-sub mono">connectai · self-hosted instance</div>
+        </div>
+        <div class="topbar-sep"></div>
+        <nav class="nav-tabs">
+          <span class="nav-tab">Home</span>
+          <span class="nav-tab active">Connections</span>
+          <span class="nav-tab">Health</span>
+          <span class="nav-tab">Settings</span>
+        </nav>
+        <div class="topbar-right">
+          <div class="meter"><div class="k">Sources</div><div class="v mono">3 / 12 live</div></div>
+          <div class="avatar">JT</div>
+        </div>
+      </header>
+
+      <div style="padding: 22px 24px;">
+        <div class="section-head">
+          <h2>Connect your company's tools</h2>
+          <span class="count mono">12 available</span>
+        </div>
+
+        <div class="progress-summary">
+          <div class="lead"><span class="big">3</span> of <span class="big">12</span> connected</div>
+          <div class="ps-track"><div class="ps-fill"></div></div>
+          <div class="ps-legend">
+            <span><b>3</b> connected</span>
+            <span><b>2</b> needs setup</span>
+            <span><b>1</b> verifying</span>
+            <span><b>2</b> error</span>
+          </div>
+        </div>
+
+        <div class="roster">
+
+          <!-- Gmail CONNECTED -->
+          <div class="conn-card">
+            <div class="conn-top">
+              <div class="conn-icon ic-gmail">M</div>
+              <div>
+                <div class="conn-name">Gmail</div>
+                <div class="conn-kind">mail · calendar</div>
+              </div>
+              <span class="conn-state cs-connected"><span class="gly">✓</span>CONNECTED</span>
+            </div>
+            <div class="conn-meta"><span class="ping"></span>last sync 4m ago · 1,284 episodes</div>
+          </div>
+
+          <!-- Slack NEEDS SETUP — expanded OAuth -->
+          <div class="conn-card is-setup">
+            <div class="conn-top">
+              <div class="conn-icon ic-slack">S</div>
+              <div>
+                <div class="conn-name">Slack</div>
+                <div class="conn-kind">messages · channels</div>
+              </div>
+              <span class="conn-state cs-setup"><span class="gly">◐</span>NEEDS SETUP</span>
+            </div>
+            <div class="oauth-block">
+              <div>
+                <span class="field-label">Redirect URL</span>
+                <div class="redirect-row">
+                  <div class="redirect-url mono">https://acme-self-host.local/oauth/slack/callback</div>
+                  <button class="copy-btn">⧉ Copy</button>
+                </div>
+              </div>
+              <div class="oauth-fields">
+                <div>
+                  <span class="field-label">Client ID</span>
+                  <div class="input-sham filled">7142…8e0a</div>
+                </div>
+                <div>
+                  <span class="field-label">Client Secret</span>
+                  <div class="input-sham empty focus-ring">paste secret…</div>
+                </div>
+              </div>
+              <button class="verify-btn">Verify &amp; connect</button>
+            </div>
+          </div>
+
+          <!-- Linear VERIFYING -->
+          <div class="conn-card is-verifying kbd-focused">
+            <div class="conn-top">
+              <div class="conn-icon ic-linear">L</div>
+              <div>
+                <div class="conn-name">Linear</div>
+                <div class="conn-kind">issues · projects</div>
+              </div>
+              <span class="conn-state cs-verifying"><span class="spin"></span>VERIFYING</span>
+            </div>
+            <div class="verifying-line">
+              <span class="spin"></span>
+              checking credentials…
+            </div>
+            <div class="conn-meta">exchanging OAuth code · validating scopes</div>
+          </div>
+
+          <!-- Notion ERROR — redirect mismatch -->
+          <div class="conn-card is-error">
+            <div class="conn-top">
+              <div class="conn-icon ic-notion">N</div>
+              <div>
+                <div class="conn-name">Notion</div>
+                <div class="conn-kind">docs · databases</div>
+              </div>
+              <span class="conn-state cs-error"><span class="gly">✕</span>ERROR</span>
+            </div>
+            <div class="err-box">
+              <b>redirect URL mismatch</b><br />
+              expected callback:<br />
+              <span class="ok-url">https://acme-self-host.local/oauth/notion/callback</span>
+            </div>
+            <button class="connect-btn"><span class="plus">↻</span> Fix redirect URL</button>
+          </div>
+
+          <!-- HubSpot ERROR x3 — ESCALATION -->
+          <div class="conn-card is-escalate">
+            <div class="conn-top">
+              <div class="conn-icon ic-hubspot">H</div>
+              <div>
+                <div class="conn-name">HubSpot</div>
+                <div class="conn-kind">crm · deals · contacts</div>
+              </div>
+              <span class="conn-state cs-error"><span class="gly">✕</span>ERROR</span>
+            </div>
+            <div class="err-box">
+              <b>Verification failed 3×</b><br />
+              invalid_client · last attempt 2m ago<br />
+              automatic retries exhausted.
+            </div>
+            <button class="connect-btn danger"><span class="plus">⚠</span> Open troubleshooting / view logs</button>
+          </div>
+
+          <!-- GitHub NEEDS SETUP — collapsed -->
+          <div class="conn-card is-setup">
+            <div class="conn-top">
+              <div class="conn-icon ic-github">G</div>
+              <div>
+                <div class="conn-name">GitHub</div>
+                <div class="conn-kind">repos · issues · PRs</div>
+              </div>
+              <span class="conn-state cs-setup"><span class="gly">◐</span>NEEDS SETUP</span>
+            </div>
+            <div class="conn-meta">OAuth app not yet registered</div>
+            <button class="connect-btn"><span class="plus">+</span> Connect GitHub</button>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 4 — HEALTH DASHBOARD -->
+  <!-- ============================================================ -->
+  <div class="frame-caption">
+    <div class="num">4</div>
+    <div class="label">Health dashboard</div>
+    <div class="sub"><span class="sep">/</span> raised gauges over sunken canvas · OK / DEGRADED / DOWN each text-labeled</div>
+  </div>
+  <div class="frame">
+    <div class="console">
+      <header class="topbar">
+        <div class="brand-mark"></div>
+        <div>
+          <div class="instance-name">acme-self-host</div>
+          <div class="instance-sub mono">connectai · self-hosted instance</div>
+        </div>
+        <div class="topbar-sep"></div>
+        <nav class="nav-tabs">
+          <span class="nav-tab">Home</span>
+          <span class="nav-tab">Connections</span>
+          <span class="nav-tab active">Health</span>
+          <span class="nav-tab">Settings</span>
+        </nav>
+        <div class="health-pill degraded" title="overall instance health">
+          <span class="lamp"></span>
+          <span class="label">DEGRADED</span>
+          <span class="sub mono">· 6/7 systems ok</span>
+        </div>
+        <div class="topbar-right">
+          <div class="meter"><div class="k">Uptime</div><div class="v mono">7d 04:18:52</div></div>
+          <div class="avatar">JT</div>
+        </div>
+      </header>
+
+      <div style="padding: 22px 24px;">
+        <div class="section-head">
+          <h2>System Health</h2>
+          <span class="count mono">7 checks</span>
+        </div>
+
+        <div class="gauge-grid">
+
+          <!-- Database OK -->
+          <div class="gauge is-ok">
+            <div class="gauge-top">
+              <div class="gauge-icon">▤</div>
+              <div>
+                <div class="gauge-name">Database</div>
+                <div class="gauge-kind">postgres 16 · pgvector</div>
+              </div>
+              <span class="badge ok" style="margin-left:auto"><span class="dot"></span>OK</span>
+            </div>
+            <div class="dial-wrap">
+              <div class="dial ok"><div class="inner">96%</div></div>
+              <div class="dial-stats">conns <b>18/100</b><br/>w-lag <b>0ms</b><br/>disk <b>62%</b></div>
+            </div>
+          </div>
+
+          <!-- Vault OK -->
+          <div class="gauge is-ok">
+            <div class="gauge-top">
+              <div class="gauge-icon">⛨</div>
+              <div>
+                <div class="gauge-name">Vault</div>
+                <div class="gauge-kind">infisical · key-separated</div>
+              </div>
+              <span class="badge ok" style="margin-left:auto"><span class="dot"></span>OK</span>
+            </div>
+            <div class="dial-wrap">
+              <div class="dial ok"><div class="inner">OK</div></div>
+              <div class="dial-stats">secrets <b>12</b><br/>reachable <b>yes</b><br/>p50 <b>9ms</b></div>
+            </div>
+          </div>
+
+          <!-- Inference OK -->
+          <div class="gauge is-ok">
+            <div class="gauge-top">
+              <div class="gauge-icon">◈</div>
+              <div>
+                <div class="gauge-name">Inference</div>
+                <div class="gauge-kind">ollama qwen3.5 · local</div>
+              </div>
+              <span class="badge ok" style="margin-left:auto"><span class="dot"></span>OK</span>
+            </div>
+            <div class="dial-wrap">
+              <div class="dial ok"><div class="inner">41ms</div></div>
+              <div class="dial-stats">p50 <b>41ms</b><br/>queue <b>0</b><br/>gpu <b>34%</b></div>
+            </div>
+          </div>
+
+          <!-- Migrations OK -->
+          <div class="gauge is-ok">
+            <div class="gauge-top">
+              <div class="gauge-icon">⇣</div>
+              <div>
+                <div class="gauge-name">Migrations</div>
+                <div class="gauge-kind">head 20260609_raw</div>
+              </div>
+              <span class="badge ok" style="margin-left:auto"><span class="dot"></span>OK</span>
+            </div>
+            <div class="dial-wrap">
+              <div class="dial ok"><div class="inner">38/38</div></div>
+              <div class="dial-stats">applied <b>38</b><br/>pending <b>0</b><br/>drift <b>none</b></div>
+            </div>
+          </div>
+
+          <!-- Recall index OK -->
+          <div class="gauge is-ok">
+            <div class="gauge-top">
+              <div class="gauge-icon">⊞</div>
+              <div>
+                <div class="gauge-name">Recall index</div>
+                <div class="gauge-kind">pgvector · FTS · graph</div>
+              </div>
+              <span class="badge ok" style="margin-left:auto"><span class="dot"></span>OK</span>
+            </div>
+            <div class="dial-wrap">
+              <div class="dial ok"><div class="inner">99%</div></div>
+              <div class="dial-stats">vectors <b>284k</b><br/>fresh <b>99%</b><br/>p50 <b>22ms</b></div>
+            </div>
+          </div>
+
+          <!-- Connector sync DEGRADED -->
+          <div class="gauge is-degraded">
+            <div class="gauge-top">
+              <div class="gauge-icon">⟳</div>
+              <div>
+                <div class="gauge-name">Connector sync</div>
+                <div class="gauge-kind">worker alive · 1 failing</div>
+              </div>
+              <span class="badge degraded" style="margin-left:auto"><span class="dot"></span>DEGRADED</span>
+            </div>
+            <div class="dial-wrap">
+              <div class="dial degraded"><div class="inner">11/12</div></div>
+              <div class="dial-stats">ok <b>11</b><br/>failing <b>1</b><br/>backlog <b>0</b></div>
+            </div>
+            <div class="gauge-foot">
+              <div class="gauge-cause warm">⚠ degraded: Slack token expired (401)<span class="fix">re-auth →</span></div>
+            </div>
+          </div>
+
+        </div>
+
+        <!-- DOWN exemplar — full-width emphasis row -->
+        <div style="margin-top:16px;">
+          <div class="gauge is-down" style="min-height:auto; flex-direction:row; align-items:center; gap:18px;">
+            <div class="gauge-top" style="flex:0 0 auto;">
+              <div class="gauge-icon">⛁</div>
+              <div>
+                <div class="gauge-name">Object storage</div>
+                <div class="gauge-kind">S3-compatible attachment store</div>
+              </div>
+            </div>
+            <div class="dial-wrap" style="margin:0;">
+              <div class="dial down"><div class="inner">DOWN</div></div>
+              <div class="dial-stats">reachable <b>no</b><br/>last ok <b>9m ago</b><br/>retries <b>5/5</b></div>
+            </div>
+            <div class="gauge-cause bad" style="margin-left:auto; max-width:360px;">
+              ⛔ down: connection refused on minio:9000 — attachment ingestion paused, text recall unaffected.<span class="fix">view logs →</span>
+            </div>
+            <span class="badge down" style="flex:0 0 auto;"><span class="dot"></span>DOWN</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- SCREEN 5 — CONSOLE HOME + ASK -->
+  <!-- ============================================================ -->
+  <div class="frame-caption">
+    <div class="num">5</div>
+    <div class="label">Console home — Ask the company brain</div>
+    <div class="sub"><span class="sep">/</span> local-only query · provider chip · grounded answer with source breadcrumb</div>
+  </div>
+  <div class="frame">
+    <div class="console h-fixed">
+      <header class="topbar">
+        <div class="brand-mark"></div>
+        <div>
+          <div class="instance-name">acme-self-host</div>
+          <div class="instance-sub mono">connectai · self-hosted instance</div>
+        </div>
+        <div class="topbar-sep"></div>
+        <nav class="nav-tabs">
+          <span class="nav-tab active">Home</span>
+          <span class="nav-tab">Connections</span>
+          <span class="nav-tab">Health</span>
+          <span class="nav-tab">Settings</span>
+        </nav>
+        <div class="health-pill degraded" title="overall instance health">
+          <span class="lamp"></span>
+          <span class="label">DEGRADED</span>
+          <span class="sub mono">· 6/7 systems ok</span>
+        </div>
+        <div class="topbar-right">
+          <div class="meter"><div class="k">Version</div><div class="v mono">v0.9.2</div></div>
+          <div class="avatar">JT</div>
+        </div>
+      </header>
+
+      <div class="home-grid">
+
+        <!-- LEFT: ask + answer -->
+        <div class="ask-col">
+          <div class="askbar">
+            <div class="ask-glyph">✦</div>
+            <div class="ask-input">Who has been emailing me most about the Q3 renewal?</div>
+            <div class="provider-chip">
+              <span class="lamp"></span>
+              <span class="k">answered by:</span>
+              Ollama qwen3.5 <span class="local">(local)</span>
+            </div>
+            <button class="ask-send">→</button>
+          </div>
+
+          <div class="answer-card">
+            <div class="answer-q">
+              <span class="you">YOU ASKED</span>
+              Who has been emailing me most about the Q3 renewal?
+            </div>
+            <div class="answer-body">
+              Over the last 30 days, <span class="hl">Dana Whitfield</span> (Northwind Procurement) has been your most frequent correspondent on the Q3 renewal, with <span class="hl">14 threads</span>. The most recent, two days ago, flags a <span class="hl">pricing approval still pending</span> on their side and asks for a revised order form before <span class="hl">June 28</span>.
+            </div>
+
+            <div class="answer-meta-row">
+              <span class="answer-provider"><span class="lamp"></span>Ollama qwen3.5 · local · no egress</span>
+              <span class="answer-latency">grounded on 6 chunks · 1.9s · 0 tokens left instance</span>
+            </div>
+
+            <div class="sources">
+              <div class="sources-label">Grounded in</div>
+
+              <div class="source-crumb">
+                <div class="src-icon ic-gmail">M</div>
+                <div>
+                  <div class="src-title">Re: Northwind Q3 renewal — revised order form</div>
+                  <div class="src-path mono">Gmail <span class="chev">›</span> Inbox <span class="chev">›</span> dana.whitfield@northwind.co <span class="chev">›</span> 2d ago</div>
+                </div>
+                <span class="src-open mono">open ↗</span>
+              </div>
+
+              <div class="source-crumb">
+                <div class="src-icon ic-gmail">M</div>
+                <div>
+                  <div class="src-title">Pricing approval — internal sign-off needed</div>
+                  <div class="src-path mono">Gmail <span class="chev">›</span> thread #4821 <span class="chev">›</span> 14 messages <span class="chev">›</span> Jun 2–24</div>
+                </div>
+                <span class="src-open mono">open ↗</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RIGHT: rail -->
+        <div style="display:flex; flex-direction:column; gap:18px; min-height:0;">
+          <div class="rail-card">
+            <div class="rail-head">This instance</div>
+            <div class="mini-stat">
+              <div class="ms-icon">◷</div>
+              <div>
+                <div class="ms-v">1,284</div>
+                <div class="ms-k">episodes ingested</div>
+              </div>
+            </div>
+            <div class="mini-stat">
+              <div class="ms-icon">⊞</div>
+              <div>
+                <div class="ms-v">284k</div>
+                <div class="ms-k">vectors indexed</div>
+              </div>
+            </div>
+            <div class="mini-stat">
+              <div class="ms-icon">⛉</div>
+              <div>
+                <div class="ms-v">0</div>
+                <div class="ms-k">tokens sent off-instance</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rail-card">
+            <div class="rail-head">Recent questions</div>
+            <div class="recent-q"><span class="qg">✦</span>What did Northwind ask for last?<span class="when">12m</span></div>
+            <div class="recent-q"><span class="qg">✦</span>Open deals closing this quarter<span class="when">1h</span></div>
+            <div class="recent-q"><span class="qg">✦</span>Summarize the pricing thread<span class="when">3h</span></div>
+          </div>
+        </div>
+
+      </div>
+
+      <div style="padding: 0 24px 18px;">
+        <div class="footnote">
+          <span>Queries run entirely on this instance.</span>
+          <span class="mono">no data leaves acme-self-host.local</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</body>
+</html>
