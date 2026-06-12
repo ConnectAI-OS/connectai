@@ -20,6 +20,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useAuthMode } from "@/context/RuntimeConfigContext";
 import { firebaseAuthMessage } from "@/features/auth/authErrors";
 import { apiBaseUrl } from "@/services/api";
+import { createSession } from "@/services/generated/api-client";
 
 /**
  * A post-login destination passed as ?returnTo=. Used by the MCP OAuth authorize
@@ -49,7 +50,7 @@ const IS_EMULATOR = Boolean(import.meta.env.VITE_FIREBASE_AUTH_EMULATOR_HOST);
 const fullBtn = { width: "100%", justifyContent: "center" } as const;
 
 export default function LoginPage() {
-  const { status, signIn, signInWithGoogle } = useAuth();
+  const { status, signIn, signInWithGoogle, getIdToken } = useAuth();
   const authMode = useAuthMode();
   const navigate = useNavigate();
 
@@ -57,17 +58,47 @@ export default function LoginPage() {
   const [password, setPassword] = useState(IS_EMULATOR ? DEV_OWNER_PASSWORD : "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // CON-9: when an already-authenticated bounce-back fails to establish the session
+  // cookie, fall through to the sign-in form (with an error) instead of looping.
+  const [establishError, setEstablishError] = useState(false);
   const returnTo = getValidReturnTo();
 
-  // Already authenticated: honor a (validated) cross-origin returnTo via a full
-  // navigation, else route to the dashboard. The effect handles the cross-origin
-  // case (router navigation cannot leave the SPA origin).
+  // Already authenticated with a returnTo (the MCP OAuth connect-back): the SPA's
+  // "authenticated" status is the Firebase/Bearer credential, which is DISTINCT from
+  // the httpOnly __session cookie that GET /mcp/oauth/authorize requires. When the
+  // SDK restores a persisted session on load, status flips to "authenticated" WITHOUT
+  // establishing that cookie (establishSession only runs on an explicit sign-in). A
+  // naive window.location.assign(returnTo) then returns to an authorize endpoint that
+  // still sees no cookie, which redirects back here: a redirect death loop (CON-9). So
+  // establish (refresh) the cookie BEFORE navigating back to the API origin. In local
+  // mode getIdToken() is null and the cookie already backs the session, so createSession
+  // is skipped (and would 404 anyway). On failure we surface the form rather than loop.
   useEffect(() => {
-    if (status === "authenticated" && returnTo) window.location.assign(returnTo);
-  }, [status, returnTo]);
+    if (status !== "authenticated" || !returnTo) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await getIdToken();
+        if (token) await createSession({ idToken: token });
+      } catch {
+        if (!cancelled) {
+          setEstablishError(true);
+          setError("We could not establish your session. Please sign in again to continue.");
+        }
+        return;
+      }
+      if (!cancelled) window.location.assign(returnTo);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [status, returnTo, getIdToken]);
 
   if (status === "authenticated") {
-    return returnTo ? null : <Navigate to="/dashboard" replace />;
+    if (!returnTo) return <Navigate to="/dashboard" replace />;
+    // returnTo present: the effect establishes the cookie then navigates; render nothing
+    // meanwhile. If it failed, fall through to the form so the user can re-authenticate.
+    if (!establishError) return null;
   }
 
   // After a successful sign-in, go to returnTo (full navigation, it is on the API

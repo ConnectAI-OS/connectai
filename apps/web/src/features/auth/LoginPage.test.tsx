@@ -15,23 +15,38 @@ vi.mock("react-router-dom", async (orig) => {
 
 const signIn = vi.fn();
 const signInWithGoogle = vi.fn();
+const getIdToken = vi.fn();
+
+// Mutable auth status so a test can exercise the already-authenticated bounce-back
+// (the MCP OAuth connect-back) as well as the default unauthenticated form.
+let authStatus: "loading" | "authenticated" | "unauthenticated" = "unauthenticated";
 
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({
-    status: "unauthenticated",
+    status: authStatus,
     signIn,
     signInWithGoogle,
     signOut: vi.fn(),
-    getIdToken: vi.fn(),
+    getIdToken,
     user: null,
     idToken: null,
   }),
 }));
 
+// CON-9: the already-authenticated bounce-back must establish the __session cookie
+// (POST /auth/session) before navigating back to the API authorize endpoint.
+const createSession = vi.fn();
+vi.mock("@/services/generated/api-client", () => ({
+  createSession: (...args: unknown[]) => createSession(...args),
+}));
+
 beforeEach(() => {
   signIn.mockReset();
   signInWithGoogle.mockReset();
+  getIdToken.mockReset();
+  createSession.mockReset();
   navigate.mockReset();
+  authStatus = "unauthenticated";
 });
 
 // Helpers to drive the ?returnTo= path. The API base defaults to
@@ -66,6 +81,35 @@ describe("LoginPage returnTo (MCP OAuth connect-back)", () => {
     await waitFor(() => expect(assign).toHaveBeenCalledWith(apiReturn));
     // It did NOT fall back to the dashboard.
     expect(navigate).not.toHaveBeenCalledWith("/dashboard", { replace: true });
+  });
+
+  it("ALREADY-authenticated bounce-back establishes the __session cookie BEFORE returning (CON-9 death-loop fix)", async () => {
+    // The MCP connect-back trigger: the SDK restored a persisted session, so status is
+    // already "authenticated" with NO explicit sign-in (and thus no cookie set yet).
+    authStatus = "authenticated";
+    getIdToken.mockResolvedValue("id-token-xyz");
+    createSession.mockResolvedValue(undefined);
+    const assign = withLocation(`?returnTo=${encodeURIComponent(apiReturn)}`);
+
+    renderWithProviders(<LoginPage />);
+
+    // The cookie is established (POST /auth/session) and THEN we navigate back. Without
+    // this the authorize endpoint sees no cookie and bounces back to /login forever.
+    await waitFor(() => expect(createSession).toHaveBeenCalledWith({ idToken: "id-token-xyz" }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(apiReturn));
+  });
+
+  it("ALREADY-authenticated bounce-back in local mode (no token) skips createSession and returns", async () => {
+    // Local/self-host mode: getIdToken() is null and the cookie already backs the
+    // session, so we must NOT call /auth/session (it 404s) but still navigate back.
+    authStatus = "authenticated";
+    getIdToken.mockResolvedValue(null);
+    const assign = withLocation(`?returnTo=${encodeURIComponent(apiReturn)}`);
+
+    renderWithProviders(<LoginPage />);
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(apiReturn));
+    expect(createSession).not.toHaveBeenCalled();
   });
 
   it("ignores an off-origin returnTo (open-redirect guard) and goes to the dashboard", async () => {
