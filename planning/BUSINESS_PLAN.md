@@ -1,5 +1,7 @@
 # ConnectAI Business Plan
 
+> **Positioning note (2026-06-12).** Current direction: ConnectAI is **self-hostable infrastructure**, a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on, offered in **two modalities** (self-host as the primary path, managed cloud as the second). The self-improving-company loop this plan reasons about (Signals, one-tap approvals, learning diffs) is a **reference proof-of-concept** on that substrate; signal/insight generation and proactive "next action" prompting are **deferred**, not the near-term product. The live SaaS keeps running the loop as a demo. The market and cost reasoning below predate the reframe and assume the loop as the headline; re-read them with the substrate (database + MCP) as the thing being sold. See [CON-41](/CON/issues/CON-41) and the repo `README.md`.
+
 > Market reasoning, cost structure, and risks for ConnectAI, the self-improving company OS for SMB owner-operators. As of May 2026. Monetization is deliberately deferred (see section 2). Competitor proof points are sourced from `COMPETITIVE_LANDSCAPE.md`; the product thesis and moat are sourced from `SELF_IMPROVING_COMPANY_REFRAME.md`.
 
 ---

@@ -17,7 +17,7 @@ ConnectAI connects a company's tools (Gmail, Calendar, Slack, meeting notes, the
 1. **The database.** A per-workspace, governed-raw company-brain store (`packages/database`: Postgres + pgvector, 1024-dim embeddings, HNSW, RLS isolation, an append-only ledger). It holds the chunked raw provider content plus the derived brain over it, so retrieval runs over the full substrate rather than a lossy distillation.
 2. **The MCP server.** A remote, OAuth-authenticated, read-only Model Context Protocol endpoint (`apps/api/src/routes/mcp`, Streamable HTTP at `POST /mcp`) that lets a workspace owner point their own agent (Claude, Cursor, a CLI, an app you write) at their brain and query it with standard MCP tools, RLS-scoped to their workspace.
 
-You run both yourself (see [Self-hosting](#self-hosting--enterprise)), and you build agents and apps on top. ConnectAI does **not** own a normalized per-vendor record mirror: the source systems stay the systems of record.
+You run both yourself (see [Running ConnectAI](#running-connectai-self-host-or-managed-cloud)), and you build agents and apps on top. ConnectAI does **not** own a normalized per-vendor record mirror: the source systems stay the systems of record.
 
 ## The reference loop (proof-of-concept)
 
@@ -140,13 +140,20 @@ ConnectAI is a commercial product with published source under the [Business Sour
 - **Production use requires a paid license.** Any production use of ConnectAI, whether on our cloud or self-hosted, requires a commercial license or subscription. (The BSL Additional Use Grant is set to "None".)
 - **It converts to Apache-2.0** on the Change Date (`2030-06-09` for the current version), at which point it becomes fully open source.
 
-The simplest way to run ConnectAI in production is our **managed cloud**: we run it for you. For cloud, self-hosted, or enterprise licensing, contact `joi@stafr.app` or `sebastian@stafr.app`.
+ConnectAI ships in **two modalities, and you choose**: **self-host** it yourself (the primary path, see [Running ConnectAI](#running-connectai-self-host-or-managed-cloud)), or have us run it for you on our **managed cloud**. Both run the same substrate; both require a license for production use. For self-hosted, managed-cloud, or enterprise licensing, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
-## Self-hosting & enterprise
+## Running ConnectAI: self-host or managed cloud
 
-Self-hosted and on-prem deployment is available under a commercial license. The repository ships a production-faithful self-host stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) used for licensed deployments; it stands up the same brain DB schema and the same MCP connect surface as the managed cloud (the api and loop images build from the same Dockerfiles). The step-by-step stand-up and verification runbook is [`deploy/selfhost/README.md`](./deploy/selfhost/README.md). Running it in production requires a license (see [Licensing](#licensing)). To discuss self-hosted, on-prem, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
+ConnectAI is a self-hostable product first, with a managed cloud as the second way to run it. Both modalities run the **same substrate**: the api and loop images build from the same Dockerfiles, and self-host stands up the same brain DB schema and the same MCP connect surface as the cloud. Production use of either requires a license (see [Licensing](#licensing)).
 
-From a clean checkout, one command (`make selfhost`) brings the stack to a healthy, console-served state: the standalone operator console (local auth, no Firebase) routes you straight into a guided first-run wizard. The full runbook (prerequisites, the one-command boot, the wizard walkthrough, per-connector OAuth setup, inference, upgrades, and troubleshooting) is in [`SELF_HOSTING.md`](./SELF_HOSTING.md).
+**Self-host (primary).** You run the whole stack yourself. From a clean checkout, one command (`make selfhost`) brings a production-faithful stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) to a healthy, console-served state: the standalone operator console (local auth, no Firebase) routes you straight into a guided first-run wizard. Two runbooks back this up:
+
+- [`SELF_HOSTING.md`](./SELF_HOSTING.md): the full operator guide. prerequisites, the one-command boot, the wizard walkthrough, per-connector OAuth setup, inference, upgrades, and troubleshooting. Start here.
+- [`deploy/selfhost/README.md`](./deploy/selfhost/README.md): the deeper stand-up and verification runbook for the self-host stack internals.
+
+**Managed cloud (we run it for you).** Prefer not to operate the stack? We host the same substrate for you. This is the convenience option, not a different product.
+
+To discuss self-hosted, on-prem, managed-cloud, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
 ## Local development
 
