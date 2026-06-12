@@ -52,14 +52,6 @@ A Turborepo + npm-workspaces monorepo. The **substrate** (the product) is the go
 | `apps/loop-svc` | pg-boss worker: per-connection sync, progressive cold-start backfill, insight + health passes | reference app |
 | `apps/web` | Vite + React SPA: the owner-facing Signals feed, Brain, and Connections surfaces | reference app |
 | `packages/tool-bus`, `packages/result` | Action dispatch + a typed Result helper | reference app |
-| `apps/loop-svc` | pg-boss worker: per-connection sync, progressive cold-start backfill, insight + health passes |
-| `apps/web` | Vite + React SPA: the owner-facing Signals feed, Brain, and Connections surfaces |
-| `packages/database` | Prisma schema + the pgvector brain store (1024-dim embeddings, HNSW, RLS) |
-| `packages/inference` | The single inference chokepoint: text + embeddings, local (Ollama) or hosted |
-| `packages/connections` | The 17 source connectors (see below) |
-| `packages/connectors-core` | The connector contract + registry every connector conforms to |
-| `packages/vault` | Credential vault (Infisical, or a local AES-256-GCM file fallback in dev) |
-| `packages/tool-bus`, `packages/result` | Action dispatch + a typed Result helper |
 
 **Privacy posture: governed-raw.** ConnectAI durably stores chunked raw provider content, per-workspace, encrypted at rest in a key-separated zone, so retrieval runs over the full substrate rather than a lossy distillation. The trust claim is *encrypted, workspace-isolated, never trained on, retention you control, one-tap purgeable*, not *we never hold your raw*. The binding rule is [`.claude/rules/database.md`](./.claude/rules/database.md).
 
