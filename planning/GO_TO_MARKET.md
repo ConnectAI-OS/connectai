@@ -1,5 +1,7 @@
 # Go-To-Market
 
+> **Positioning note (2026-06-12).** Current direction: ConnectAI is **self-hostable infrastructure**, a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on. The self-improving-company loop this GTM plan sells (Signals, one-tap approvals, learning diffs) is a **reference proof-of-concept** on that substrate; signal/insight generation and proactive "next action" prompting are **deferred**, not the near-term product. The live SaaS keeps running the loop as a demo. The motions below predate the reframe and assume the loop as the headline; re-read them with the substrate (database + MCP) as the thing being sold. See [CON-41](/CON/issues/CON-41) and the repo `README.md`.
+
 > How ConnectAI reaches its first paying customers, and the wedge it uses to get there. As of May 2026.
 > Companion to `COMPETITIVE_LANDSCAPE.md` (where we sit), `SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `SELF_IMPROVING_COMPANY_PIVOT.md` (what we build first). This doc does not restate those. It assumes them.
 

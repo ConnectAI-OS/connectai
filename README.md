@@ -2,7 +2,7 @@
 
 # ConnectAI
 
-**The self-improving company OS.** Connect the tools a business already uses, derive a durable company brain, and run a continuous agent loop that proposes the next action, with the owner approving each one by one tap, and learns from every edit.
+**A self-hostable company brain you can build on: a governed-raw database plus an MCP server.** Connect the tools a business already uses, derive a durable, queryable company brain, and expose it to any agent or app over the Model Context Protocol. The continuous "self-improving company OS" loop ships too, as a reference proof-of-concept running on the same substrate.
 
 [![License: BSL 1.1](https://img.shields.io/badge/license-BSL%201.1-blue.svg)](./LICENSE)
 [![Source available](https://img.shields.io/badge/source-available-informational.svg)](#licensing)
@@ -12,11 +12,18 @@
 
 ---
 
-ConnectAI connects a company's tools (Gmail, Calendar, Slack, meeting notes, the CRM, the helpdesk, the accounting system), synthesizes them into a **company brain** you can query, and runs continuous agents that notice what matters and draft the next external action. Nothing mutates the outside world without an explicit, one-tap approval, and every edit the owner makes teaches the system their voice.
+ConnectAI connects a company's tools (Gmail, Calendar, Slack, meeting notes, the CRM, the helpdesk, the accounting system) and synthesizes them into a durable, governed **company brain** held in your own Postgres. That brain is the product: a self-hostable substrate other systems build on top of, made of two parts.
 
-It is **not** a co-pilot bolted onto one tool, **not** a discrete task-runner, and **not** a workflow builder. The durable assets are the connections, the derived-and-governed company brain, the action ledger, and the learning state. The source systems stay the systems of record.
+1. **The database.** A per-workspace, governed-raw company-brain store (`packages/database`: Postgres + pgvector, 1024-dim embeddings, HNSW, RLS isolation, an append-only ledger). It holds the chunked raw provider content plus the derived brain over it, so retrieval runs over the full substrate rather than a lossy distillation.
+2. **The MCP server.** A remote, OAuth-authenticated, read-only Model Context Protocol endpoint (`apps/api/src/routes/mcp`, Streamable HTTP at `POST /mcp`) that lets a workspace owner point their own agent (Claude, Cursor, a CLI, an app you write) at their brain and query it with standard MCP tools, RLS-scoped to their workspace.
 
-## The loop
+You run both yourself (see [Self-hosting](#self-hosting--enterprise)), and you build agents and apps on top. ConnectAI does **not** own a normalized per-vendor record mirror: the source systems stay the systems of record.
+
+## The reference loop (proof-of-concept)
+
+> The continuous "self-improving company OS" loop below is a **reference proof-of-concept** built on the substrate, not the headline product. It runs as our live hosted demo to show what the database and MCP server make possible. Signal/insight generation and proactive "next action" prompting are deferred as a product direction; the substrate is what you adopt today.
+
+ConnectAI also ships a reference app that runs continuous agents on top of the brain: they notice what matters and draft the next external action, with the owner approving each one by one tap and every edit teaching the system their voice. The loop:
 
 ```
   sense  ──▶  derive  ──▶  reason  ──▶  propose  ──▶  act  ──▶  learn
@@ -28,15 +35,23 @@ It is **not** a co-pilot bolted onto one tool, **not** a discrete task-runner, a
    └──────────────────────────────────────────────────────────────┘
 ```
 
-The owner stays at the edge: ConnectAI surfaces signals one proposed action at a time; the owner approves, edits, rejects, or snoozes; the result is recorded in an append-only, hash-chained ledger; and meaningful brain updates are proposed back for review.
+In the reference app the owner stays at the edge: it surfaces signals one proposed action at a time; the owner approves, edits, rejects, or snoozes; the result is recorded in an append-only, hash-chained ledger; and meaningful brain updates are proposed back for review.
 
 ## Architecture
 
-A Turborepo + npm-workspaces monorepo.
+A Turborepo + npm-workspaces monorepo. The **substrate** (the product) is the governed-raw brain database plus the MCP server that exposes it; the loop apps are the **reference proof-of-concept** that runs on top.
 
-| Path | What it is |
-|------|-----------|
-| `apps/api` | Fastify REST API: connections, query, propose/approve, ledger, OAuth callbacks |
+| Path | What it is | Layer |
+|------|-----------|-------|
+| `packages/database` | Prisma schema + the pgvector governed-raw brain store (1024-dim embeddings, HNSW, RLS, append-only ledger) | substrate |
+| `apps/api` → `routes/mcp` | Remote, OAuth-authenticated, read-only MCP server (Streamable HTTP `POST /mcp`) that exposes the brain to any agent | substrate |
+| `packages/connections` / `packages/connectors-core` | The 17 source connectors and the contract + registry they conform to, feeding governed-raw chunks into the brain | substrate |
+| `packages/inference` | The single inference chokepoint: text + embeddings, local (Ollama) or hosted | substrate |
+| `packages/vault` | Credential vault (Infisical, or a local AES-256-GCM file fallback in dev) | substrate |
+| `apps/api` (rest) | Fastify REST API: connections, query, propose/approve, ledger, OAuth callbacks | reference app |
+| `apps/loop-svc` | pg-boss worker: per-connection sync, progressive cold-start backfill, insight + health passes | reference app |
+| `apps/web` | Vite + React SPA: the owner-facing Signals feed, Brain, and Connections surfaces | reference app |
+| `packages/tool-bus`, `packages/result` | Action dispatch + a typed Result helper | reference app |
 | `apps/loop-svc` | pg-boss worker: per-connection sync, progressive cold-start backfill, insight + health passes |
 | `apps/web` | Vite + React SPA: the owner-facing Signals feed, Brain, and Connections surfaces |
 | `packages/database` | Prisma schema + the pgvector brain store (1024-dim embeddings, HNSW, RLS) |
@@ -54,7 +69,7 @@ Gmail · Google Calendar · Microsoft 365 · Slack · Discord · Notion · Grano
 
 ## Status
 
-Alpha. The full loop runs end to end (ingest → brain → query → propose → approve → real send → ledger) on live accounts, and the connectors above are wired against the shared contract. Interfaces still move week to week. The strategy and the data model live in [`planning/`](./planning/) (start with `SELF_IMPROVING_COMPANY_PIVOT.md` and `ERD.md`).
+Alpha. The substrate runs end to end on live accounts: connectors ingest into the governed-raw brain (`packages/database`), and the read-only MCP server (`apps/api/src/routes/mcp`) serves OAuth-authenticated, workspace-scoped queries over it to external agents. The reference loop (ingest → brain → query → propose → approve → real send → ledger) also runs end to end as the live hosted demo, but it is a proof-of-concept on the substrate, not the product direction. Interfaces still move week to week. The data model lives in [`planning/ERD.md`](./planning/ERD.md); the strategy docs in [`planning/`](./planning/) carry a positioning note at the top.
 
 ## Licensing
 

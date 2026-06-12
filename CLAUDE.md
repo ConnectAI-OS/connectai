@@ -1,14 +1,19 @@
 # CLAUDE.md: ConnectAI
 
-> The self-improving company OS. Connect a business's tools, derive a company brain, propose actions the owner approves with one tap, learn from every edit.
+> Self-hostable company-brain infrastructure: a governed-raw **database** plus an **MCP server** that agents and apps build on. Connect a business's tools, derive a durable company brain, and serve it to any agent over MCP. The continuous "self-improving company OS" loop is a reference proof-of-concept on that substrate, not the product direction.
 
-This repo is in alpha: MVP-0 (Connected + Queryable) runs end to end on live accounts. It is a Turborepo + npm-workspaces monorepo (`apps/api` Fastify, `apps/loop-svc` pg-boss worker, `apps/web` Vite+React, `packages/*` for database/inference/connections/vault/tool-bus), with 200+ test files. The source of truth for direction still lives in `planning/`; this file and `.claude/rules/` are the binding conventions.
+This repo is in alpha: the substrate (Connected + Queryable brain, plus the read-only MCP server) runs end to end on live accounts. It is a Turborepo + npm-workspaces monorepo (`apps/api` Fastify, `apps/loop-svc` pg-boss worker, `apps/web` Vite+React, `packages/*` for database/inference/connections/vault/tool-bus), with 200+ test files. The source of truth for direction still lives in `planning/` (read the positioning notes at the top of the headline docs); this file and `.claude/rules/` are the binding conventions.
 
 ## What ConnectAI is
 
-A continuous agent loop per business: sense (ingest connected tools) → derive (synthesize a company brain) → reason → propose (insight + drafted action) → act (on one-tap approval) → learn (from the owner's edits). The owner is the human at the edge; nothing mutating happens without approval.
+**The product is the substrate.** Two parts, both self-hostable:
 
-It is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow builder. The durable assets are the connection sessions, the derived company brain, the action ledger, and the learning state. ConnectAI deliberately does not own a normalized per-vendor record mirror: the source systems stay the systems of record.
+- **The database** (`packages/database`): the governed-raw, per-workspace company brain in Postgres + pgvector (1024-dim embeddings, HNSW, RLS, an append-only ledger). Connectors ingest the tools a business already uses; the brain pipeline synthesizes, embeds, and serves retrieval over the full substrate.
+- **The MCP server** (`apps/api/src/routes/mcp`): a remote, OAuth-authenticated, read-only Model Context Protocol endpoint (Streamable HTTP `POST /mcp`) that lets a workspace owner point their own agent (Claude, Cursor, a CLI, an app) at their brain, RLS-scoped to their workspace.
+
+**The reference proof-of-concept** is the continuous agent loop per business: sense (ingest connected tools) → derive (synthesize a company brain) → reason → propose (insight + drafted action) → act (on one-tap approval) → learn (from the owner's edits). The owner is the human at the edge; nothing mutating happens without approval. It runs as the live hosted demo. Treat it as a PoC built on the substrate; signal/insight generation and proactive next-action prompting are deferred as a product direction. Do not delete it; the live SaaS stays as-is.
+
+ConnectAI is **not** a discrete task-runner, **not** a co-pilot, and **not** a workflow builder. The durable assets are the connection sessions, the derived company brain (the database), the MCP surface over it, the action ledger, and the learning state. ConnectAI deliberately does not own a normalized per-vendor record mirror: the source systems stay the systems of record.
 
 ## Required reading (in order)
 

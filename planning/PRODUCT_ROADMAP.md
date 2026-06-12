@@ -1,5 +1,7 @@
 # ConnectAI Product Roadmap
 
+> **Positioning note (2026-06-12).** Current direction: ConnectAI is **self-hostable infrastructure**, a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on. The continuous loop and the versioned "self-improving company OS" releases below are a **reference proof-of-concept** on that substrate; signal/insight generation and proactive "next action" prompting are **deferred**, not the near-term product. The live SaaS keeps running the loop as a demo. Read this release map as PoC sequencing; the durable product roadmap is the database + MCP substrate. See [CON-41](/CON/issues/CON-41) and the repo `README.md`.
+
 > Versioned release plan for ConnectAI. Date: 2026-05-29.
 > Reads on top of `planning/SELF_IMPROVING_COMPANY_PIVOT.md` (the what and the how: architecture, phases, MVP slices, connection model), `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `planning/COMPETITIVE_LANDSCAPE.md` (where ConnectAI sits). This document does not re-derive any of that. It sequences the build into versioned releases, sets success criteria, and names the north star. Where a claim is made, it points back to the source doc.
 
