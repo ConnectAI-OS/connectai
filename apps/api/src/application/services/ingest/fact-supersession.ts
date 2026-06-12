@@ -41,11 +41,22 @@ export type BrainFactKind =
   | "PATTERN"
   | "CONTEXT";
 
+/** Owner-approval status of a fact (mirrors the BrainStatus enum). */
+export type BrainFactStatus = "PROPOSED" | "APPROVED" | "REJECTED";
+
 /** The minimal shape of an existing open fact row this logic needs. */
 export interface OpenFactRow {
   readonly id: string;
   readonly validFrom: Date;
   readonly statement: string;
+  /**
+   * The open row's approval status, used for the SR-5/ED-10 deference rule: a
+   * freshly-MINED preference (status PROPOSED) must never supersede an owner
+   * confirmed (APPROVED) version of the same key. Optional so existing callers /
+   * test stubs that omit it are treated as APPROVED (the prior default behavior,
+   * where every fact was APPROVED and there was no deference).
+   */
+  readonly status?: BrainFactStatus;
 }
 
 /**
@@ -69,6 +80,12 @@ export interface SupersedeFactInput {
   readonly validFrom: Date;
   readonly breadcrumb: LakeRecord["breadcrumb"];
   readonly episodeId?: string;
+  /**
+   * The owner-approval status to write (ED-10). Defaults to APPROVED so the
+   * general fact extractor and every existing caller are unchanged. The preference
+   * miner passes PROPOSED so a mined preference is never auto-trusted.
+   */
+  readonly status?: BrainFactStatus;
 }
 
 /** The data for a single BrainFact insert. validTo null = open interval. */
@@ -82,6 +99,8 @@ export interface FactInsert {
   readonly validTo: Date | null;
   readonly breadcrumb: LakeRecord["breadcrumb"];
   readonly episodeId?: string;
+  /** Owner-approval status to persist (defaults to APPROVED at the sink when omitted). */
+  readonly status?: BrainFactStatus;
   /** When set, this insert supersedes that prior fact id (the closed open row). */
   readonly supersedesId?: string;
 }
@@ -127,7 +146,8 @@ export type SupersedeOutcome =
   | { kind: "INSERTED_OPEN" } // first/forward case: new open row
   | { kind: "SUPERSEDED"; closedId: string } // closed prior open + inserted new open
   | { kind: "BACKFILLED_CLOSED" } // out-of-order older fact inserted as a closed interval
-  | { kind: "NOOP_DUPLICATE" }; // identical open row already present
+  | { kind: "NOOP_DUPLICATE" } // identical open row already present
+  | { kind: "DEFERRED_TO_APPROVED" }; // SR-5/ED-10: a mined PROPOSED fact yielded to an owner-APPROVED open row
 
 /**
  * Apply valid-time interval-splitting supersession for one fact. Pure of DB:
@@ -143,6 +163,21 @@ export async function supersedeFact(
   if (!open) {
     await effects.insertFact(buildInsert(input, null, undefined));
     return { kind: "INSERTED_OPEN" };
+  }
+
+  // SR-5 / ED-10 DEFERENCE (load-bearing): a freshly-MINED preference (status
+  // PROPOSED) must never alter an owner-CONFIRMED (APPROVED) version of the same
+  // key. Mining runs continuously; without this guard a re-mine would close the
+  // owner's approved interval and re-open a PROPOSED one, silently DEMOTING a
+  // confirmed preference back to unapproved. So a PROPOSED input yields (no-op)
+  // when the current open row is APPROVED. An APPROVED input (the general
+  // extractor's default, and the prior behavior for every fact) never defers, so
+  // existing supersession is unchanged. The open row's status defaults to APPROVED
+  // when a caller's findOpenFact omits it (the pre-ED-10 world).
+  const inputStatus = input.status ?? "APPROVED";
+  const openStatus = open.status ?? "APPROVED";
+  if (inputStatus === "PROPOSED" && openStatus === "APPROVED") {
+    return { kind: "DEFERRED_TO_APPROVED" };
   }
 
   // Idempotent re-ingest: an identical open row at the same validFrom is a no-op
@@ -220,6 +255,7 @@ function buildInsert(
     validTo,
     breadcrumb: input.breadcrumb,
     ...(input.episodeId ? { episodeId: input.episodeId } : {}),
+    ...(input.status ? { status: input.status } : {}),
     ...(supersedesId ? { supersedesId } : {}),
   };
 }
