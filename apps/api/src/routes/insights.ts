@@ -10,15 +10,18 @@ import type { ControllerDefinition } from "../transport/types.js";
 import { defineRoute } from "../transport/types.js";
 import {
   GetInsightsSchema,
+  GetLearnedPreferencesSchema,
   PostInsightDismissSchema,
   PostInsightDraftSchema,
 } from "../openapi/registry.js";
 import { createInsightsController } from "../controllers/insights.controller.js";
+import { createLearnedPreferencesController } from "../controllers/learned-preferences.controller.js";
 
 export function createInsightsRoutes(
   prisma: PrismaClient,
 ): ControllerDefinition {
   const handlers = createInsightsController(prisma);
+  const learned = createLearnedPreferencesController(prisma);
   return {
     basePath: "/insights",
     routes: [
@@ -29,6 +32,15 @@ export function createInsightsRoutes(
         tags: ["insights"],
         schema: GetInsightsSchema,
         handler: handlers.list,
+        options: { authRequired: true },
+      }),
+      defineRoute({
+        method: "GET",
+        path: "/learned-preferences",
+        summary: "The owner's learned email-reply preferences (CON-29)",
+        tags: ["insights"],
+        schema: GetLearnedPreferencesSchema,
+        handler: learned.list,
         options: { authRequired: true },
       }),
       defineRoute({

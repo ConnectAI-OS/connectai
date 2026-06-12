@@ -195,6 +195,14 @@ export async function listProposals(params: { status?: "PENDING" | "APPROVED" | 
   });
 }
 
+export async function listLearnedPreferences(options: ApiCallOptions = {}): Promise<ApiTypes.LearnedPreferences> {
+  return apiRequest<ApiTypes.LearnedPreferences>(`/insights/learned-preferences`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function listBrainEntities(options: ApiCallOptions = {}): Promise<ApiTypes.BrainEntities> {
   return apiRequest<ApiTypes.BrainEntities>(`/brain/entities`, {
     method: "GET",

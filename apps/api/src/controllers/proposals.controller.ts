@@ -14,6 +14,8 @@ import {
   type Decision,
 } from "../application/approval/decide.js";
 import type { ConnectorActPort } from "../application/approval/resume.js";
+import { loadDraftPreferences } from "../application/learning/read-preferences.js";
+import { activePreferenceKeys } from "../application/learning/learned-preference-view.js";
 import type {
   GetProposalsSchema,
   PostProposalDecisionSchema,
@@ -70,6 +72,21 @@ export function createProposalsController(
         },
         orderBy: { createdAt: "desc" },
       });
+
+      // CON-29: a draft_and_send_email proposal is composed over the owner's learned
+      // email-reply preferences (CON-4). Surface WHICH learned preferences shaped the
+      // current draft as `personalizedBy` so the feed card can show a "Learned from
+      // your edit" chip. Empty when nothing is learned (the draft is the base, no
+      // chip). One workspace-scoped read, only when an email proposal is present.
+      const hasEmailProposal = rows.some(
+        (r) => r.actionType === "draft_and_send_email",
+      );
+      const personalizedBy = hasEmailProposal
+        ? activePreferenceKeys(
+            await loadDraftPreferences(prisma, req.workspaceId),
+          )
+        : [];
+
       return {
         ok: true,
         data: {
@@ -79,6 +96,8 @@ export function createProposalsController(
             insightId: r.insightId ?? null,
             draftSummary: draftSummaryFor(r.actionType),
             editableDraft: editableDraftFrom(r.actionType, r.draftPayload),
+            personalizedBy:
+              r.actionType === "draft_and_send_email" ? personalizedBy : [],
             createdAt: r.createdAt.toISOString(),
             state: r.state,
           })),

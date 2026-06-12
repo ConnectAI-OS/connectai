@@ -1284,6 +1284,12 @@ export const ProposalItemSchema = z.object({
   // The editable fields the founder may tweak on EDIT (derived; no raw body).
   // For draft_and_send_email this is { subject, body } (a derived reply).
   editableDraft: z.unknown(),
+  // CON-29: the owner's learned email-reply preferences currently shaping THIS
+  // draft (CON-4), as DraftPreferenceKeys ('omit_attribution' | 'brevity' |
+  // 'signature'). Non-empty only for draft_and_send_email once the owner's prior
+  // edits have been learned; the feed renders a "Learned from your edit" chip then.
+  // A string array (not an enum array) to keep the generated client type clean.
+  personalizedBy: z.array(z.string()),
   createdAt: z.string(),
   state: z.enum(['PENDING', 'APPROVED', 'EDITED', 'REJECTED', 'EXECUTED']),
 });
@@ -1321,6 +1327,71 @@ registry.registerPath({
       description: "The drafted actions for the session's workspace",
       content: {
         'application/json': { schema: okEnvelope(ProposalsDataSchema) },
+      },
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Learned preferences (CON-29). GET /insights/learned-preferences returns the
+// owner-facing learned-preferences VIEW: one row per learned email-reply
+// preference the edit-learning loop (CON-4) has captured, plus a note about the
+// most recent edit ConnectAI learned from. The feed renders this as a
+// "Learned preferences" panel, the companion to the per-card chip.
+//
+// PRIVACY (database.md section 2): DERIVED text only. `statement` is a derived
+// preference sentence; `value` is the owner's OWN learned sign-off (a derived
+// identity label, the section 2 carve-out). The edit lengths are structured
+// counts, never a raw body.
+// ---------------------------------------------------------------------------
+
+export const LearnedPreferenceItemSchema = z.object({
+  key: z.enum(['omit_attribution', 'brevity', 'signature']),
+  // A short, glanceable label for the preference (the chip/row tag).
+  label: z.string(),
+  // The fuller derived BrainFact sentence describing the learned preference.
+  statement: z.string(),
+  // When this preference was learned (the fact's validFrom), ISO, or null.
+  learnedAt: z.string().nullable(),
+  // For "signature": the owner's own learned sign-off block; null otherwise.
+  value: z.string().nullable(),
+});
+
+export const LastLearnedEditSchema = z.object({
+  learnedAt: z.string().nullable(),
+  // True when the owner's most recent learned edit was materially shorter.
+  shorter: z.boolean(),
+  baseLength: z.number().nullable(),
+  editedLength: z.number().nullable(),
+});
+
+export const LearnedPreferencesDataSchema = registry.register(
+  'LearnedPreferences',
+  z.object({
+    preferences: z.array(LearnedPreferenceItemSchema),
+    // The most recent edit ConnectAI learned from, or null if none yet.
+    lastEdit: LastLearnedEditSchema.nullable(),
+  }),
+);
+
+export const GetLearnedPreferencesSchema = {
+  response: LearnedPreferencesDataSchema,
+} satisfies RouteSchema;
+export type GetLearnedPreferencesSchema = typeof GetLearnedPreferencesSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/insights/learned-preferences',
+  operationId: 'listLearnedPreferences',
+  tags: ['insights'],
+  summary: "The owner's learned email-reply preferences (derived text only)",
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: "The learned email-reply preferences for the session's workspace",
+      content: {
+        'application/json': { schema: okEnvelope(LearnedPreferencesDataSchema) },
       },
     },
     401: { description: 'Unauthorized', ...apiError },
