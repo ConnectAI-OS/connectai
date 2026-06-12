@@ -1,5 +1,7 @@
 # ConnectAI as the Commoditized Self-Improving Company
 
+> **Positioning note (2026-06-12).** Current direction: ConnectAI is **self-hostable infrastructure**, a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on. The recursive self-improving-company loop this memo argues for (the learning layer, one-tap approvals, the legible company brain) is the thesis behind a **reference proof-of-concept**, not the near-term product; signal/insight generation and proactive "next action" prompting are **deferred**. The live SaaS keeps running the loop as a demo. The memo's durable claim survives the reframe: the legible company brain is the valuable asset, and ConnectAI now ships that brain as a self-hostable database + MCP substrate others build the loop on. See [CON-41](/CON/issues/CON-41) and the repo `README.md`.
+
 > Strategy and reframing memo. Date: 2026-05-28.
 > Frame borrowed from Tom Blomfield's "recursive self-improving AI loop" talk (which itself draws on Diana's YC talk and Jack Dorsey). This memo maps that frame onto ConnectAI, names what Stafr already has, and lays out the missing half and why building it is the moat.
 

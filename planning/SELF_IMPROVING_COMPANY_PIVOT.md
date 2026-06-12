@@ -1,5 +1,7 @@
 # Pivot to ConnectAI: The Connected, Self-Improving Company OS
 
+> **Positioning note (2026-06-12).** Current direction: ConnectAI is **self-hostable infrastructure**, a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on. The continuous sense → derive → reason → propose → act → learn loop this doc designs is a **reference proof-of-concept** on that substrate; signal/insight generation and proactive "next action" prompting are **deferred**, not the near-term product. The live SaaS keeps running the loop as a demo. The architecture below is still the architecture of record for the substrate (connections, the governed-raw data lake, the brain pipeline); read the loop-runtime sections as the PoC layer on top. See [CON-41](/CON/issues/CON-41) and the repo `README.md`.
+
 > Build doc for the pivot. Date: 2026-05-28.
 > Companion to `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the why). This doc is the what and the how: target architecture, what we keep from the current monorepo, what we rebuild, the browser-use connection model, and the work to be done in sequenced workstreams.
 > Decision on record: this is a **greenfield MVP**, not an in-place retrofit. We lift the hardened connection and credential code; we rebuild the agent loop, because its core abstraction is the wrong shape (see § 3).

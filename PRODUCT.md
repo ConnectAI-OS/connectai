@@ -1,5 +1,7 @@
 # Product
 
+> **Positioning note (2026-06-12).** ConnectAI is now positioned as **self-hostable infrastructure**: a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on. The continuous loop described below (Signals, one-tap approvals, learning diffs) is a **reference proof-of-concept** on that substrate, not the headline product. Signal/insight generation and proactive "next action" prompting are deferred as a near-term direction. The live SaaS continues to run the loop as a demo of what the substrate enables. This doc still describes the reference app's owner experience; read it as the PoC surface, with the database + MCP server as the durable product underneath.
+
 ## Register
 
 product
@@ -14,9 +16,11 @@ In both cases, the user is attention-constrained. They should not manage a backl
 
 ## Product Purpose
 
-ConnectAI connects to the tools a business already uses, derives a durable company brain from them, and uses continuous agents to notice what matters, propose external actions, and learn from owner decisions. The owner stays at the edge: nothing mutates the outside world without an explicit approval.
+The product is the substrate: ConnectAI connects to the tools a business already uses and derives a durable, governed company brain held in the owner's own database, then exposes that brain to any agent or app through a read-only MCP server. That is what a customer adopts and self-hosts.
 
-The product exists to make a business:
+On top of that substrate, the reference proof-of-concept uses continuous agents to notice what matters, propose external actions, and learn from owner decisions, with the owner at the edge so nothing mutates the outside world without an explicit approval. The rest of this doc describes that reference app.
+
+The substrate exists to make a business:
 
 - **Queryable:** the founder can ask what the company knows across tools and time.
 - **Actionable:** ConnectAI can draft the next action, with rationale and evidence, then wait for approval.

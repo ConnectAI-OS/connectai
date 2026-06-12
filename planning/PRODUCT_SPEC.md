@@ -1,5 +1,7 @@
 # ConnectAI Product Specification
 
+> **Positioning note (2026-06-12).** Current direction: ConnectAI is **self-hostable infrastructure**, a governed-raw company-brain **database** plus an **MCP server** that agents and apps build on. The self-improving-company loop this doc specifies (Signals, one-tap approvals, learning diffs) is a **reference proof-of-concept** on that substrate; signal/insight generation and proactive "next action" prompting are **deferred**, not the near-term product. The live SaaS keeps running the loop as a demo. Read the spec below with that reframe in mind: the durable product is the database + MCP surface, and the owner-facing surfaces are the PoC. See [CON-41](/CON/issues/CON-41) and the repo `README.md`.
+
 > Product details for ConnectAI: the self-improving company OS. The first-cohort buyer is the AI-native founder; the larger market it generalizes to is the SMB owner-operator.
 > Date: 2026-05-29.
 > This is the **product** doc: who it is for, the principles that govern it, the screens the owner actually touches, and what ships when. It deliberately does not restate architecture or strategy. For those, read the companions:
