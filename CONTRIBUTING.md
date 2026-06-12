@@ -46,9 +46,27 @@ npm run openapi        # regenerate openapi.json + the web client
 npm run openapi:check  # verify the committed artifacts are up to date (CI runs this)
 ```
 
+## Concurrent agents: isolate your worktree
+
+Engineering agents must **never share a single checkout's HEAD**. Two runs working in the same working directory race on `HEAD`, and one run's commit can silently land on the other's branch (this happened once: [CON-10] -> fixed in [CON-23]). The guard is git-native, cheap, and required whenever more than one engineering run can be live at once:
+
+```bash
+# Create-or-reuse an isolated worktree for THIS run and check out your branch in it.
+# Keyed by $PAPERCLIP_RUN_ID, so concurrent runs get different directories.
+cd "$(scripts/agent-worktree.sh ensure my-feature-branch)"
+# ...do all your edits / commits here, never in the primary checkout...
+scripts/agent-worktree.sh remove my-feature-branch   # when the run's work is merged/abandoned
+```
+
+Worktrees live under the gitignored `.worktrees/<key>` and share the repo object store (no re-clone). `git` itself refuses to check the same branch out in two worktrees, so cross-contamination fails loudly instead of corrupting silently. Reusable across heartbeats: the same run id always resolves to the same worktree. Prove the guarantee anytime with `scripts/test/agent-worktree-isolation.test.sh` (it spins up two concurrent runs and asserts zero cross-contamination).
+
+[CON-10]: ../../CON/issues/CON-10
+[CON-23]: ../../CON/issues/CON-23
+
 ## Conventions
 
 - **No em dashes in prose** (including comments and docs). Use commas, colons, periods, or parentheses. See `CLAUDE.md`.
+- **One run, one worktree.** When more than one engineering run can be live at once, work in an isolated worktree via `scripts/agent-worktree.sh ensure <branch>` (see "Concurrent agents" above). Never commit from the shared primary checkout while another run may be active.
 - **Governed-raw data rules are binding.** Any durable table or column that touches provider content must comply with [`.claude/rules/database.md`](./.claude/rules/database.md): no secrets in the DB (they live in the vault), raw lives only in the key-separated `Chunk.rawText` zone, every durable row carries a breadcrumb, and everything is RLS-scoped to its workspace. Read it before touching the schema.
 - **Follow existing patterns.** Connectors conform to the `@connectai/connectors-core` contract; the inference chokepoint (`@connectai/inference`) is the only legal entry point for model and embedding calls.
 - Keep units small and well-bounded. A file that has grown large is usually doing too much.
