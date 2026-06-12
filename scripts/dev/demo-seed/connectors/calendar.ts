@@ -1,7 +1,6 @@
 // Google Calendar demo seed: AsterOps events parsed by the REAL calendar transport/connector via a
 // synthetic fetch. Carries the Acme QBR (renewal kickoff), the mobile-launch readiness review, and a
 // forward-dated Orion save-call. No em dashes (CLAUDE.md).
-import { ok, type AppResult } from "@connectai/result";
 import { CalendarConnector } from "@connectai/connections";
 import { createCalendarTransport } from "../../../../packages/connections/src/connectors/calendar/transport.js";
 import type { LakeRecord } from "@connectai/connectors-core";
@@ -9,6 +8,7 @@ import type { LakeRecord } from "@connectai/connectors-core";
 import type { DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, ACCOUNTS, daysAgoIso } from "../fixtures/asterops.js";
+import { stubGoogleRepository } from "./google-auth.js";
 
 interface EventSpec {
   id: string;
@@ -94,10 +94,9 @@ function routes(): SyntheticRoute[] {
 
 export const calendarSeed: DemoConnectorSeed = {
   connectorKey: "google_calendar",
-  provider: "GOOGLE_CALENDAR",
   async read({ workspaceId, providerAccountId }) {
     const connector = new CalendarConnector({
-      repository: { getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub") },
+      repository: stubGoogleRepository(),
       transport: createCalendarTransport(buildSyntheticFetch(routes())),
     });
     const result = await connector.read({ kind: "calendar.event", workspaceId, providerAccountId });

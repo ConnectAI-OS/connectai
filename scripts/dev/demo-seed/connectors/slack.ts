@@ -104,7 +104,6 @@ function routes(): SyntheticRoute[] {
 
 export const slackSeed: DemoConnectorSeed = {
   connectorKey: "slack",
-  provider: "SLACK",
   async read({ workspaceId, providerAccountId }) {
     const connector = new SlackConnector({
       client: createSlackTransport({ token: "xoxb-stub", fetcher: buildSyntheticFetch(routes()) }),

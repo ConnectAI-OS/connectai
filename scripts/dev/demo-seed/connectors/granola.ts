@@ -76,7 +76,6 @@ function routes(): SyntheticRoute[] {
 
 export const granolaSeed: DemoConnectorSeed = {
   connectorKey: "granola",
-  provider: "GRANOLA",
   async read({ workspaceId, providerAccountId }) {
     const connector = new GranolaConnector({
       client: createGranolaTransport({ apiKey: "grn_stub", fetcher: buildSyntheticFetch(routes()) }),

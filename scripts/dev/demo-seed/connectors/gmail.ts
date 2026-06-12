@@ -2,7 +2,6 @@
 // fetch. The connected mailbox is the CEO (joi@asterops.example), looped in on the marquee threads, so
 // every thread mentions the account address (the search parser drops threads that do not). Carries the
 // load-bearing Acme-renewal chain (renewal gated on the SSO fix). No em dashes (CLAUDE.md).
-import { ok, type AppResult } from "@connectai/result";
 import { GmailConnector } from "@connectai/connections";
 import { buildGmailTransports } from "../../../../packages/connections/src/connectors/server-connectors.js";
 import type { LakeRecord } from "@connectai/connectors-core";
@@ -10,6 +9,7 @@ import type { LakeRecord } from "@connectai/connectors-core";
 import type { DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathIs, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { ACCOUNT_EMAIL, PEOPLE, ACCOUNTS, daysAgoEpochMs } from "../fixtures/asterops.js";
+import { stubGoogleRepository } from "./google-auth.js";
 
 const GMAIL_BASE = "/gmail/v1";
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64url");
@@ -125,19 +125,11 @@ function routes(): SyntheticRoute[] {
   ];
 }
 
-function mockGmailRepository() {
-  return {
-    getAccountAccessToken: async (): Promise<AppResult<string>> => ok("access-token-stub"),
-    getAccountEmailAddress: async (): Promise<AppResult<string>> => ok(ACCOUNT_EMAIL),
-  };
-}
-
 export const gmailSeed: DemoConnectorSeed = {
   connectorKey: "gmail",
-  provider: "GMAIL",
   async read({ workspaceId, providerAccountId }) {
     const connector = new GmailConnector({
-      repository: mockGmailRepository(),
+      repository: stubGoogleRepository(),
       ...buildGmailTransports(buildSyntheticFetch(routes())),
     });
     const result = await connector.read({ kind: "email.thread", workspaceId, providerAccountId });

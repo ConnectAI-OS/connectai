@@ -1,7 +1,11 @@
 // Spawn the shared provider mock HTTP server (scripts/test/provider-mock-server.js) and capture its
 // OS-assigned port. Connectors are pointed at it via the per-provider base-URL override envs
-// (GMAIL_API_URL / GOOGLE_CALENDAR_API_URL / GRANOLA_API_URL / ...). This is the single shared helper
-// (scripts/dev/mock-provider-e2e.ts imports it too). No em dashes (CLAUDE.md).
+// (GMAIL_API_URL / GOOGLE_CALENDAR_API_URL / GRANOLA_API_URL / ...).
+//
+// USED ONLY BY scripts/dev/mock-provider-e2e.ts (the over-the-wire governed-raw substrate proof, which
+// wants real fetch-over-HTTP semantics). The demo-seed run does NOT use this: it injects an in-process
+// synthetic fetch (synthetic-fetch.ts) straight into each connector's transport, with no server.
+// No em dashes (CLAUDE.md).
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";

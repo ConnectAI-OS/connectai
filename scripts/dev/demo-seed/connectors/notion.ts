@@ -102,7 +102,6 @@ function routes(): SyntheticRoute[] {
 
 export const notionSeed: DemoConnectorSeed = {
   connectorKey: "notion",
-  provider: "NOTION",
   async read({ workspaceId, providerAccountId }) {
     const connector = new NotionConnector({
       client: createNotionTransport({ token: "secret_stub", fetcher: buildSyntheticFetch(routes()) }),

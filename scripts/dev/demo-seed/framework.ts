@@ -18,11 +18,11 @@ import type { LakeRecord } from "@connectai/connectors-core";
 export interface DemoConnectorSeed {
   /**
    * Matches ConnectorType.key (e.g. "gmail"); selects the catalog row + the Connection AND is the
-   * ingestRecords namespacing connectorId (they are the same value across the brain).
+   * ingestRecords namespacing connectorId (they are the same value across the brain). The provider
+   * stamped on each Episode breadcrumb is set by the connector itself from the parsed payload, so the
+   * seed does not carry a separate provider field.
    */
   readonly connectorKey: string;
-  /** The ExternalProvider enum value (e.g. "GMAIL"); stamped on the ProviderAccount + breadcrumbs. */
-  readonly provider: string;
   /**
    * Produce REAL connector-emitted LakeRecords from this seed's synthetic data. Implementations wire
    * the genuine connector (transports/parsers) against canned provider payloads, so rawChunks are
@@ -35,11 +35,10 @@ export interface DemoConnectorSeed {
 export interface DemoSeedEffects {
   /** Idempotently ensure the demo Workspace (and the connector catalog) exist. */
   ensureWorkspace(workspaceId: string): Promise<void>;
-  /** Idempotently ensure the Connection + ProviderAccount for one connector; returns stable ids. */
+  /** Idempotently ensure the Connection for one connector; returns stable ids. */
   ensureConnection(args: {
     workspaceId: string;
     connectorKey: string;
-    provider: string;
   }): Promise<{ connectionId: string; providerAccountId: string }>;
   /** Run the REAL ingest pipeline for one connector's records under its connection. */
   ingest(args: {
@@ -84,7 +83,6 @@ export async function runDemoSeed(args: {
     const { connectionId, providerAccountId } = await effects.ensureConnection({
       workspaceId,
       connectorKey: seed.connectorKey,
-      provider: seed.provider,
     });
     const records = await seed.read({ workspaceId, providerAccountId });
     if (records.length === 0) {
