@@ -3,6 +3,8 @@
 > Strategy and reframing memo. Date: 2026-05-28.
 > Frame borrowed from Tom Blomfield's "recursive self-improving AI loop" talk (which itself draws on Diana's YC talk and Jack Dorsey). This memo maps that frame onto ConnectAI, names what Stafr already has, and lays out the missing half and why building it is the moat.
 
+> **Positioning note (2026-06-12, board directive).** ConnectAI's current product direction is **self-hostable infrastructure**: the governed-raw company-brain **database** (`packages/database`) plus the **MCP server** (`apps/api/src/routes/mcp/`) that agents and apps build on. The self-improving loop this memo argues for (the Signals feed, one-tap propose-act, learning diffs) is now a **proof-of-concept reference app** running on that substrate, not the near-term product. Proactive insight and signal generation and "next action" prompting are deferred. The live hosted loop stays as a working PoC demo; it is not being removed. This note reframes the positioning only; the strategic thesis below is preserved as written, and the "legible company brain is the durable asset" argument is precisely why the database substrate is now the product.
+
 ---
 
 ## 1. The reframing

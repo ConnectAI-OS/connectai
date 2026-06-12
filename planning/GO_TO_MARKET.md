@@ -3,6 +3,8 @@
 > How ConnectAI reaches its first paying customers, and the wedge it uses to get there. As of May 2026.
 > Companion to `COMPETITIVE_LANDSCAPE.md` (where we sit), `SELF_IMPROVING_COMPANY_REFRAME.md` (the thesis), and `SELF_IMPROVING_COMPANY_PIVOT.md` (what we build first). This doc does not restate those. It assumes them.
 
+> **Positioning note (2026-06-12, board directive).** ConnectAI's current product direction is **self-hostable infrastructure**: the governed-raw company-brain **database** (`packages/database`) plus the **MCP server** (`apps/api/src/routes/mcp/`) that agents and apps build on. The "self-improving company OS" loop, the Signals feed, one-tap propose-act, and the learning-diff cycle this GTM plan sells are now a **proof-of-concept reference app** running on that substrate, not the near-term product. Proactive insight and signal generation and "next action" prompting are deferred. The live hosted loop stays as a working PoC demo; it is not being removed. This note reframes the positioning only; the go-to-market reasoning below is preserved as written.
+
 ConnectAI is the self-improving company OS. The loop: ingest the tools a business already uses, derive a company brain, propose actions, the owner approves with one tap, the system learns from the edits. The hosted product is the GTM surface. Everything below sequences how that product finds its first users and grows.
 
 The first cohort is the AI-native founder (the YC-batch type) who already believes the self-improving-company thesis, having seen Tom Blomfield describe it. The owner-operator and the other small-business segments are the broad expansion market the same wedge generalizes to, sequenced after the first cohort proves the loop.

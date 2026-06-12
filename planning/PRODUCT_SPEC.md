@@ -7,6 +7,8 @@
 > - Thesis, human-at-the-edge, edits-as-training-signal: `planning/SELF_IMPROVING_COMPANY_REFRAME.md`
 > - The white space ConnectAI occupies and the competitors to watch: `planning/COMPETITIVE_LANDSCAPE.md`
 
+> **Positioning note (2026-06-12, board directive).** ConnectAI's current product direction is **self-hostable infrastructure**: the governed-raw company-brain **database** (`packages/database`) plus the **MCP server** (`apps/api/src/routes/mcp/`) that agents and apps build on. The "self-improving company OS" loop, the Signals feed, one-tap propose-act, and the learning-diff cycle described in this document are now a **proof-of-concept reference app** running on that substrate, not the near-term product. Proactive insight and signal generation and "next action" prompting are deferred. The live hosted loop stays as a working PoC demo; it is not being removed. This note reframes the positioning only; the spec below is preserved as written.
+
 ---
 
 ## 1. What ConnectAI is, in one sentence

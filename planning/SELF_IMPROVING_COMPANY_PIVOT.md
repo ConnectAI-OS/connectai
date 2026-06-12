@@ -4,6 +4,8 @@
 > Companion to `planning/SELF_IMPROVING_COMPANY_REFRAME.md` (the why). This doc is the what and the how: target architecture, what we keep from the current monorepo, what we rebuild, the browser-use connection model, and the work to be done in sequenced workstreams.
 > Decision on record: this is a **greenfield MVP**, not an in-place retrofit. We lift the hardened connection and credential code; we rebuild the agent loop, because its core abstraction is the wrong shape (see § 3).
 
+> **Positioning note (2026-06-12, board directive).** ConnectAI's current product direction is **self-hostable infrastructure**: the governed-raw company-brain **database** (`packages/database`) plus the **MCP server** (`apps/api/src/routes/mcp/`) that agents and apps build on. The continuous loop this pivot doc describes (sense, derive, reason, propose, act, learn: the Signals feed, one-tap propose-act, learning diffs) is now a **proof-of-concept reference app** running on that substrate, not the near-term product. Proactive insight and signal generation and "next action" prompting are deferred. The live hosted loop stays as a working PoC demo; it is not being removed. This note reframes the positioning only; the architecture and workstreams below are preserved as written and remain the reference for the substrate's data lake and connection model.
+
 ---
 
 ## 1. The pivot in three sentences

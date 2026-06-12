@@ -1,5 +1,13 @@
 # Product
 
+> **Positioning note (2026-06-12, board directive).** ConnectAI's current product is **self-hostable infrastructure**: a governed-raw company-brain **database** (`packages/database`, Postgres + pgvector with RLS, retention, and one-tap purge) plus an **MCP server** (`apps/api/src/routes/mcp/`) that any agent or app can build on. The continuous loop described in this document (Signals, one-tap propose-approve, learning diffs) is now a **proof-of-concept reference app** running on that substrate, not the near-term product direction. Proactive insight/signal generation and "next action" prompting are deferred. The sections below are the product spec for that reference PoC; read them as the demo experience on top of the substrate, not as the headline roadmap. The live hosted app keeps running as that PoC; it is not being removed.
+
+## What ConnectAI is
+
+ConnectAI is a self-hostable **company-brain database and MCP server**. It connects the tools a business already uses, derives a durable governed company brain in Postgres (chunked raw provider content plus a derived layer over it, workspace-isolated and one-tap purgeable), and serves that brain to agents and applications over the Model Context Protocol with auth, consent, retention, audit, and a governed-raw egress boundary. You stand up the substrate; larger agents and apps build on top of it. The substrate is the same whether you self-host it or run on our managed cloud.
+
+The rest of this document specifies the **reference proof-of-concept** built on the substrate: the owner-facing continuous loop. It demonstrates what a system on top of the DB + MCP core can do; it is not the product direction.
+
 ## Register
 
 product
