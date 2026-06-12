@@ -13,7 +13,6 @@ import { runDemoSeed, type DemoConnectorSeed, type DemoSeedEffects } from "../..
 function fakeSeed(connectorKey: string, provider: string, recordCount: number): DemoConnectorSeed {
   return {
     connectorKey,
-    provider,
     read: vi.fn(async () =>
       Array.from({ length: recordCount }, (_unused, i) => ({
         connectorId: connectorKey,
