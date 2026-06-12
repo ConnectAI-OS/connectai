@@ -50,3 +50,69 @@
 - Realistic volume, not toy: each connector gets enough records (target ranges set in S1) that retrieval has to rank, not just echo.
 - Dates cluster in a ~6-week window around "now" (plus a few forward calendar events) so freshness + `whats_changed` read naturally.
 - No real PII, domains, or secrets. Emails use `@asterops.example` / `@<customer>.example`.
+
+---
+
+## Finalized identifiers (canonical; every fixture uses these verbatim)
+
+Company domain: `asterops.example`. Product name: **AsterOps**.
+
+| Key | Name | Email | Notes |
+|---|---|---|---|
+| `p_ceo` | Joi Reyes | joi@asterops.example | founder/CEO |
+| `p_cto` | Marcus Vogel | marcus@asterops.example | founder/CTO |
+| `p_head_sales` | Priya Nair | priya@asterops.example | Head of Sales, owns Acme |
+| `p_ae` | Devon Clarke | devon@asterops.example | AE, owns Nimbus |
+| `p_support_lead` | Sofia Marin | sofia@asterops.example | Support Lead |
+| `p_pm` | Alex Tan | alex@asterops.example | PM |
+| `p_eng1` | Ravi Iyer | ravi@asterops.example | Senior Eng |
+| `p_finance` | Lena Brandt | lena@asterops.example | Finance/Ops |
+
+| Account | Domain | Primary contact (external) | Deal id |
+|---|---|---|---|
+| Acme Robotics | acme.example | Tom Becker (tom@acme.example), IT: ian@acme.example | `deal_acme_renewal` |
+| Nimbus Logistics | nimbus.example | Dana Ortiz (dana@nimbus.example) | `deal_nimbus_new` |
+| Orion Health | orion.example | Grace Liu (grace@orion.example) | `deal_orion_renewal` |
+| Vela Foods | vela.example | Paul Mendez (paul@vela.example) | `deal_vela_expansion` |
+
+**Time anchor:** all fixtures date within `[NOW-42d, NOW+14d]`. The orchestrator stamps relative offsets at seed time (no hardcoded absolute dates; `Date.now()` resolved in the orchestrator, never in fixtures, mirroring the existing harness).
+
+## Per-connector record manifest (S2 = comms+docs, S3 = eng+gtm+support)
+
+Counts are minimums sized so retrieval must RANK, not echo. Every record names >=1 entity key so links resolve. "Load-bearing" rows carry a demo-scenario chain and are mandatory.
+
+### S2 - comms + docs
+
+**Gmail** (>=10 threads). Load-bearing: (a) Acme renewal thread `priya<->tom` referencing the SSO blocker + the renewal quote; (b) Nimbus security-review thread `devon<->dana` with a security questionnaire ask; (c) Orion downtime apology thread `sofia<->grace`; (d) a Stripe invoice-receipt thread to `lena`. Filler: internal launch-coordination threads, a website-redesign vendor thread.
+
+**Google Calendar** (>=8 events, incl. 2 forward). Load-bearing: Acme QBR/renewal kickoff (attendees priya, tom); mobile launch readiness review (marcus, alex, ravi); Orion save-call (sofia, grace, FORWARD-dated). Filler: recurring weekly standup, board meeting, 1:1s, a Nimbus demo.
+
+**Slack** (>=4 channels: #general, #eng, #sales, #support; >=20 messages). Load-bearing: #support Orion downtime thread (sofia) cross-refs the Intercom ticket; #eng SSO-bug thread (marcus, ravi) cross-refs the Linear issue; #sales Acme renewal-risk note (priya). Filler: launch chatter, website redesign.
+
+**Granola** (>=5 meeting notes w/ transcripts). Load-bearing: "Acme QBR" (decision: renewal contingent on SSO fix, owner ravi); "Mobile launch readiness" (decision: ship date, blocker = SSO); "Orion save call" (churn risk, commitments). Filler: weekly eng sync, board prep.
+
+**Notion** (>=6 docs). Load-bearing: "Mobile App Launch spec" (proj_mobile); "Enterprise SSO design" (proj_sso, links Acme); "Nimbus security questionnaire"; "Website redesign brief". Filler: company wiki, Q3 plan.
+
+### S3 - eng + gtm + support
+
+**Linear** (>=12 issues across proj_mobile/proj_web/proj_sso). Load-bearing: `SSO-bug` issue (assignee ravi, blocks proj_mobile, tagged customer:Acme); mobile-launch epic issues; website-redesign issues. Mix of states (todo/in-progress/done).
+
+**GitHub** (>=8 issues/PRs). Load-bearing: SSO fix PR (author ravi) referencing the Linear issue; mobile-app PRs; website repo PRs.
+
+**HubSpot** (4 deals + contacts). The 4 deals above with stage/amount/close-date/owner; contacts per account. Load-bearing: `deal_acme_renewal` (stage: contract-sent, $48k, close this quarter), `deal_nimbus_new` (stage: security-review, $30k), `deal_orion_renewal` (stage: at-risk, $22k), `deal_vela_expansion` (stage: closed-won, +$12k).
+
+**Stripe** (4 customers + subs + invoices). MRR composition: Acme $4k/mo, Nimbus (pending), Orion $1.8k/mo + a downgrade signal (low usage), Vela $2.4k/mo (recent upgrade). >=6 invoices, 1 failed/overdue on Orion.
+
+**Intercom** (>=8 conversations). Load-bearing: 2 Orion downtime/escalation tickets (assignee sofia, negative sentiment); 1 Acme SSO support ticket (cross-refs proj_sso); 1 Vela happy CSAT. Filler: routine how-to tickets.
+
+## Demo scenario acceptance answers (S4 assertions)
+
+Each scenario's grounded answer (via `ask` and the MCP `ask` tool) MUST contain these load-bearing facts, each with a citation:
+
+1. **Sales - "Draft the Acme Q3 renewal email":** must surface that the renewal ($48k, contract-sent, closing this quarter) is gated on the **SSO bug fix** (the Linear/GitHub blocker + the QBR decision), and reference the open Acme support ticket. Citations span HubSpot + Granola + Gmail + Linear/Intercom.
+2. **Support - "Which customers are at churn risk?":** must rank **Orion Health** first, citing the downtime Intercom tickets + low/overdue Stripe usage + the save-call.
+3. **Eng - "What's blocking the mobile launch?":** must name the **Enterprise SSO bug** (Linear issue + GitHub PR) and the readiness-review decision; cite proj_mobile + proj_sso.
+4. **Finance - "MRR and deals closing this quarter?":** must total MRR from Stripe (Acme+Orion+Vela, ~$8.2k/mo) and list HubSpot deals closing this quarter (Acme $48k; Vela closed-won +$12k).
+5. **CEO - "Summarize this week across the company":** `whats_changed` must surface items from >=4 distinct sources in the trailing window (a deal move, an eng decision, a support escalation, a launch milestone).
+
+> S4 turns each bullet into a concrete assertion (the answer text contains the fact + a non-empty citation). A scenario passes only when the grounded answer is observed in the running app, not a unit mock.
