@@ -7,7 +7,7 @@
 
 ## Product vision
 
-ConnectAI is the commoditized self-improving company OS for SMB owner-operators. The owner connects the tools their business already runs on, and ConnectAI ingests that activity, derives a durable Company Brain (voice, policies, entities, history), and runs a continuous agent loop that proposes "here is what I noticed, here is what I would do, tap to approve." The owner approves with one tap, edits before approving, or rejects, and every one of those decisions is the training signal that teaches the workers their business specifically. The customer manages nothing: connections are ours to run (hybrid API plus browser-use), the lake is ours to hold (Postgres plus pgvector for the derived-durable zone, an ephemeral or governed raw buffer), and the loop runtime is ours to keep alive. This is the part of Blomfield's five-layer loop that Stafr never built, the learning layer, shipped out of the box for the tens of millions of owner-operators who will never hire an engineer to build it for themselves (see `SELF_IMPROVING_COMPANY_REFRAME.md` sections 1 and 7). The defensible wedge is the full intersection no competitor occupies today: non-technical owner-operator, whole-company, ingests the tools you already use, derives a durable brain, proposes one-tap actions, learns from your edits (see `COMPETITIVE_LANDSCAPE.md`).
+ConnectAI is the commoditized self-improving company OS for SMB owner-operators. The owner connects the tools their business already runs on, and ConnectAI ingests that activity, derives a durable Company Brain (voice, policies, entities, history), and runs a continuous agent loop that proposes "here is what I noticed, here is what I would do, tap to approve." The owner approves with one tap, edits before approving, or rejects, and every one of those decisions is the training signal that teaches the workers their business specifically. The customer manages nothing: connections are ours to run (hybrid API plus browser-use), the lake is ours to hold (Postgres plus pgvector holding the governed-raw zone: durable chunked raw provider content plus the derived brain over it, encrypted at rest and one-tap purgeable), and the loop runtime is ours to keep alive. This is the part of Blomfield's five-layer loop that Stafr never built, the learning layer, shipped out of the box for the tens of millions of owner-operators who will never hire an engineer to build it for themselves (see `SELF_IMPROVING_COMPANY_REFRAME.md` sections 1 and 7). The defensible wedge is the full intersection no competitor occupies today: non-technical owner-operator, whole-company, ingests the tools you already use, derives a durable brain, proposes one-tap actions, learns from your edits (see `COMPETITIVE_LANDSCAPE.md`).
 
 ---
 
@@ -35,7 +35,7 @@ Maps to **Phase 0** (decisions, week 1, blocking) and **Phase 1** (foundation) o
 
 | Item | Detail | Source |
 |------|--------|--------|
-| Privacy posture decision | Settle derived-durable vs governed-raw. This gates the lake schema and the privacy-rule rewrite. The recommended default is derived-durable, raw-ephemeral. | Pivot section 5, section 10 Phase 0; Reframe section 3 Piece 2 |
+| Privacy posture decision | SETTLED: governed-raw (founder decision 2026-06-05, superseding the 2026-05-29 derived-durable call). The lake schema and the binding privacy rule (`.claude/rules/database.md`) reflect it: durable chunked raw, encrypted, per-workspace, retention-controlled, one-tap purgeable. | Pivot section 5, section 10 Phase 0; Reframe section 3 Piece 2 |
 | Repo and store decisions | Confirm greenfield repo location, confirm Postgres plus pgvector for the derived zone. | Pivot section 10 Phase 0, section 2.2 |
 | Pick the proof targets | Confirm the MVP-0 core tools (Gmail plus Google Calendar) and the small action types, choose the MVP-1 insight type, and choose the MVP-2 browser-use proof tool. | Pivot section 10 Phase 0 |
 | Lift the vault | Lift `lib/vault/*` wholesale: Infisical in prod, AES-256-GCM dev fallback, `cred_<id>` convention, with its `Credential` metadata table. | Pivot section 3 (lift wholesale), section 10 Phase 1 |
@@ -46,7 +46,7 @@ Maps to **Phase 0** (decisions, week 1, blocking) and **Phase 1** (foundation) o
 
 ### Success criteria (the test that proves it works)
 
-- The privacy posture is recorded as a decision, and the lake schema reflects it. This is "the single most important thing to settle in week one" (Pivot section 5), so the release is not done until it is settled, not deferred.
+- The privacy posture is recorded as a decision (governed-raw, founder 2026-06-05), and the lake schema reflects it. This was "the single most important thing to settle in week one" (Pivot section 5); it is settled, not deferred.
 - The vault is operational in the greenfield repo: a credential round-trips through Infisical under the `cred_<id>` convention with no plaintext in the DB.
 - The Gmail connector authenticates a real account, reads a thread, and can send, all through the lifted OAuth path.
 - All model calls route through the single inference chokepoint, enforced by the lint rule (a direct provider import fails the build).
@@ -202,17 +202,17 @@ These are deliberately deferred, each grounded in the source docs. Naming them p
 - **Full automatic tool synthesis.** Detecting and surfacing the connection gap is in scope and cheap; generating new tools end to end is too far and too risky for someone's livelihood (Pivot section 8; Reframe section 3 Piece 3).
 - **Multi-tenant cross-business content sharing.** Cross-business learning is structural and privacy-first (it learns from the shape of what works, never from stored customer content). Sharing customer content across businesses is never in scope (Reframe section 4; Pivot section 2.7).
 - **Enterprise compliance machinery.** Only the SOC2-grade two-phase extras are deferred. The per-row hash-chained, integrity-checkable action ledger (prevHash plus integrityHash) ships in MVP-0 as the audit and learning trail; the heavier two-phase machinery returns only when compliance demands it (Pivot section 2.7, section 3, section 10 Phase 5).
-- **Governed-raw retention, until the privacy decision is made.** A full encrypted, per-tenant, retention-bounded raw store is an option, but it makes ConnectAI a PII custodian with the security obligations that follow. It stays out until the Phase 0 posture decision is settled and, if chosen, formally rewrites the privacy rule (Pivot section 5; Reframe section 3 Piece 2).
+- **Column-level envelope encryption on durable raw, and the full pre-GA compliance posture.** Governed-raw retention is DECIDED and in scope (founder 2026-06-05): ConnectAI durably stores encrypted, per-workspace, retention-bounded chunked raw, accepting the PII-custodian obligations that follow (`.claude/rules/database.md`). What stays deferred is the heavier hardening on top of it: column-level envelope-per-workspace encryption on `Chunk.rawText` (a documented upgrade, bounded by the plaintext ANN vectors that already exist) and the GA compliance machinery (DPA/subprocessor posture, lawful-basis story, GDPR Art 28/6 alignment). These are pre-GA blockers, not MVP-0 scope (database.md sections 5 and 7).
 
 ---
 
-## Gating dependency: the Phase 0 privacy posture decision
+## Phase 0 privacy posture decision: SETTLED (governed-raw)
 
-The single hard prerequisite for the lake, and therefore for everything downstream of v0.1.
+This was the single hard prerequisite for the lake, and therefore for everything downstream of v0.1. It is now resolved.
 
-A lake that durably holds communications collides head-on with the existing rule (`.claude/rules/database.md`) that forbids persisting provider message bodies, subjects, sender names, and message IDs. The vision and that rule cannot both be literally true (Reframe section 3 Piece 2; Pivot section 5). The posture must be chosen consciously before the lake schema is built:
+A lake that durably holds communications collided head-on with the prior rule that forbade persisting provider message bodies, subjects, sender names, and message IDs (Reframe section 3 Piece 2; Pivot section 5). The posture was chosen consciously before the lake schema was built:
 
-- **Default (recommended): derived-durable, raw-ephemeral.** Durably store only synthesized intelligence plus breadcrumbs. Preserves the trust posture, relaxes the rule minimally, still feeds learning.
-- **Option: governed raw retention.** Per-tenant, encrypted, retention-bounded, opt-in. Accepts that ConnectAI becomes a PII custodian and requires formally rewriting the privacy rule with new security obligations.
+- **DECIDED: governed-raw** (founder decision 2026-06-05, superseding the 2026-05-29 derived-durable call). ConnectAI durably stores chunked raw provider content (`Chunk.rawText`), per-workspace, encrypted at rest in a key-separated zone, retained on a configurable policy, never trained on, and one-tap purgeable. The recall layer runs over the full raw substrate rather than a lossy derived distillation. This accepts that ConnectAI is a PII custodian and is backed by the rewritten binding rule (`.claude/rules/database.md`).
+- **Superseded option: derived-durable, raw-ephemeral.** Durably store only synthesized intelligence plus breadcrumbs. Was the prior default; reversed because it left recall lossy and grounding dependent on the source still existing upstream.
 
-This decision "gates the lake schema and the privacy-rule rewrite" and is "the single most important thing to settle in week one" (Pivot section 5). Until it is settled, v0.1 cannot finalize the lake schema, and the governed-raw path stays out of scope (see above). It is listed first in Phase 0 of the pivot doc's workstream sequencing for exactly this reason (Pivot section 10).
+With zero users at the time of the flip, this was a clean design choice, not a migration. The binding rule and the lake schema (`packages/database/prisma/schema.prisma`) now reflect governed-raw. What remains deferred is the hardening on top of it (see "Explicitly out of scope" above).

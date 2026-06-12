@@ -17,23 +17,21 @@
 // `userId` is bound from the verified session by the caller (SR-1), never from
 // the request body.
 
-import { z } from "zod";
-import { ok, err, type AppResult } from "@connectai/result";
-import {
-  type PrismaClient,
-  type Prisma,
-  ProposedActionState,
-} from "@connectai/database";
-import { getToolMetadata } from "@connectai/tool-bus";
+import { z } from 'zod';
+import { ok, err, type AppResult } from '@connectai/result';
+import { type PrismaClient, type Prisma, ProposedActionState } from '@connectai/database';
+import { getToolMetadata } from '@connectai/tool-bus';
 import {
   RUNTIME_ERROR_APPROVAL_REJECTED,
   RUNTIME_ERROR_CROSS_WORKSPACE_DENIED,
   RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
   RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED,
-} from "./constants.js";
-import { resumeExecution, type ConnectorActPort } from "./resume.js";
+} from './constants.js';
+import { resumeExecution, type ConnectorActPort } from './resume.js';
+import { inferDraftPreferences } from '../learning/infer-preferences.js';
+import { commitEditLearning } from '../learning/commit-learning.js';
 
-export type Decision = "APPROVE" | "EDIT" | "REJECT";
+export type Decision = 'APPROVE' | 'EDIT' | 'REJECT';
 
 export interface DecideProposalInput {
   readonly proposedActionId: string;
@@ -64,15 +62,13 @@ export async function decideProposal(
 ): Promise<AppResult<DecideProposalResult>> {
   // Cross-tenant + existence check (SR-1/SR-3). Scoped to the session workspace;
   // a foreign or missing proposal does not match.
-  let current:
-    | {
-        id: string;
-        workspaceId: string;
-        state: ProposedActionState;
-        actionType: string;
-        actionLedgerEntryId: string | null;
-      }
-    | null;
+  let current: {
+    id: string;
+    workspaceId: string;
+    state: ProposedActionState;
+    actionType: string;
+    actionLedgerEntryId: string | null;
+  } | null;
   try {
     current = await prisma.proposedAction.findFirst({
       where: { id: input.proposedActionId, workspaceId: input.workspaceId },
@@ -87,7 +83,7 @@ export async function decideProposal(
   } catch (e) {
     return err({
       code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-      message: "Failed to read the proposal.",
+      message: 'Failed to read the proposal.',
       statusHint: 500,
       details: { error: e instanceof Error ? e.message : String(e) },
     });
@@ -96,12 +92,12 @@ export async function decideProposal(
   if (!current) {
     return err({
       code: RUNTIME_ERROR_CROSS_WORKSPACE_DENIED,
-      message: "No such proposal in this workspace.",
+      message: 'No such proposal in this workspace.',
       statusHint: 404,
     });
   }
 
-  if (input.decision === "REJECT") {
+  if (input.decision === 'REJECT') {
     return rejectProposal(prisma, input, current.state);
   }
 
@@ -109,10 +105,10 @@ export async function decideProposal(
   // already 400s this, but decideProposal is also called directly; defend in
   // depth so an EDIT never acts on a null payload). Reject BEFORE the CAS so the
   // proposal stays PENDING and re-decidable.
-  if (input.decision === "EDIT" && isEmptyPayload(input.editedPayload)) {
+  if (input.decision === 'EDIT' && isEmptyPayload(input.editedPayload)) {
     return err({
       code: RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED,
-      message: "EDIT requires a non-empty editedPayload.",
+      message: 'EDIT requires a non-empty editedPayload.',
       statusHint: 400,
     });
   }
@@ -121,11 +117,8 @@ export async function decideProposal(
   // BEFORE the CAS, so a malformed edit is a 400 and never reaches the act path.
   // The tool-bus registry holds the zod raw-shape inputSchema for the proposal's
   // actionType. (No registered schema -> skip; the act-port mapper degrades.)
-  if (input.decision === "EDIT") {
-    const schemaError = validateEditedPayload(
-      current.actionType,
-      input.editedPayload,
-    );
+  if (input.decision === 'EDIT') {
+    const schemaError = validateEditedPayload(current.actionType, input.editedPayload);
     if (schemaError) return err(schemaError);
   }
 
@@ -143,7 +136,7 @@ export async function decideProposal(
   // for the recipient-pinned actions; other action types are untouched). Defense
   // in depth: connector-act-port also resolves the executing mailbox itself.
   let pinnedEditedPayload: unknown = input.editedPayload;
-  if (input.decision === "EDIT" && isRecipientPinnedAction(current.actionType)) {
+  if (input.decision === 'EDIT' && isRecipientPinnedAction(current.actionType)) {
     let storedDraft: { draftPayload: unknown } | null;
     try {
       storedDraft = await prisma.proposedAction.findFirst({
@@ -153,7 +146,7 @@ export async function decideProposal(
     } catch (e) {
       return err({
         code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-        message: "Failed to read the proposal draft for recipient pinning.",
+        message: 'Failed to read the proposal draft for recipient pinning.',
         statusHint: 500,
         details: { error: e instanceof Error ? e.message : String(e) },
       });
@@ -161,21 +154,16 @@ export async function decideProposal(
     if (!storedDraft) {
       return err({
         code: RUNTIME_ERROR_CROSS_WORKSPACE_DENIED,
-        message: "No such proposal in this workspace.",
+        message: 'No such proposal in this workspace.',
         statusHint: 404,
       });
     }
-    pinnedEditedPayload = mergeRecipientPinnedEdit(
-      storedDraft.draftPayload,
-      input.editedPayload,
-    );
+    pinnedEditedPayload = mergeRecipientPinnedEdit(storedDraft.draftPayload, input.editedPayload);
   }
 
   // APPROVE / EDIT: CAS PENDING -> APPROVED|EDITED, stamping the approver.
   const targetState =
-    input.decision === "EDIT"
-      ? ProposedActionState.EDITED
-      : ProposedActionState.APPROVED;
+    input.decision === 'EDIT' ? ProposedActionState.EDITED : ProposedActionState.APPROVED;
 
   // Unchecked variant so the scalar FK `approvedByUserId` is settable in
   // updateMany (the checked variant routes FKs through nested relation writes,
@@ -185,7 +173,7 @@ export async function decideProposal(
     approvedByUserId: input.userId,
     decidedAt: new Date(),
   };
-  if (input.decision === "EDIT") {
+  if (input.decision === 'EDIT') {
     // fs-3: persist the RECIPIENT-PINNED edited payload, not the raw client input.
     // For a recipient-pinned action this is the {subject, body} edit merged over
     // the server-composed draft (to/cc/bcc taken from the draft, never the client),
@@ -208,7 +196,7 @@ export async function decideProposal(
   } catch (e) {
     return err({
       code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-      message: "Failed to record the decision.",
+      message: 'Failed to record the decision.',
       statusHint: 500,
       details: { error: e instanceof Error ? e.message : String(e) },
     });
@@ -232,6 +220,7 @@ export async function decideProposal(
       workspaceId: true,
       connectionId: true,
       actionType: true,
+      insightId: true,
       draftPayload: true,
       editedPayload: true,
       state: true,
@@ -241,7 +230,7 @@ export async function decideProposal(
   if (!decided || decided.approvedByUserId === null) {
     return err({
       code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-      message: "Proposal vanished after the decision CAS.",
+      message: 'Proposal vanished after the decision CAS.',
       statusHint: 500,
     });
   }
@@ -266,12 +255,77 @@ export async function decideProposal(
     return err(resumed.error);
   }
 
+  // LEARN (CON-4): an EDIT that the owner approved is the learning signal. Infer
+  // the durable preferences the edit demonstrates (vs the draft we composed) and
+  // write them to the brain so the NEXT draft of this type shifts. BEST-EFFORT:
+  // this is strictly downstream of the completed send; a learning failure must
+  // never fail an already-sent reply. The diff is over DERIVED bodies only (the
+  // composed draft vs the owner's edit), no raw provider content (database.md).
+  if (input.decision === 'EDIT') {
+    await learnFromApprovedEdit(prisma, {
+      workspaceId: decided.workspaceId,
+      insightId: decided.insightId,
+      proposedActionId: decided.id,
+      decidedByUserId: input.userId,
+      actionLedgerEntryId: resumed.data.ledgerEntryId || null,
+      draftPayload: decided.draftPayload,
+      editedPayload: decided.editedPayload,
+    });
+  }
+
   return ok({
     proposedActionId: decided.id,
     state: ProposedActionState.EXECUTED,
     ledgerEntryId: resumed.data.ledgerEntryId || null,
     noop: resumed.data.alreadyExecuted,
   });
+}
+
+/** Read a `.body` string off a draft/edited JSON payload, or "" when absent. */
+function bodyOf(payload: unknown): string {
+  if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+    const body = (payload as Record<string, unknown>)['body'];
+    if (typeof body === 'string') return body;
+  }
+  return '';
+}
+
+/**
+ * Infer and commit the owner's learned preferences from an approved edit.
+ * BEST-EFFORT by contract: swallows its own errors so the act path (the send) is
+ * never affected by a learning hiccup. No-ops when the diff yields no signals.
+ */
+async function learnFromApprovedEdit(
+  prisma: PrismaClient,
+  args: {
+    workspaceId: string;
+    insightId: string | null;
+    proposedActionId: string;
+    decidedByUserId: string;
+    actionLedgerEntryId: string | null;
+    draftPayload: unknown;
+    editedPayload: unknown;
+  },
+): Promise<void> {
+  try {
+    const baseBody = bodyOf(args.draftPayload);
+    const editedBody = bodyOf(args.editedPayload);
+    if (!baseBody || !editedBody) return;
+    const signals = inferDraftPreferences({ baseBody, editedBody });
+    if (signals.length === 0) return;
+    await commitEditLearning(prisma, {
+      workspaceId: args.workspaceId,
+      insightId: args.insightId,
+      proposedActionId: args.proposedActionId,
+      decidedByUserId: args.decidedByUserId,
+      actionLedgerEntryId: args.actionLedgerEntryId,
+      signals,
+      baseLength: baseBody.trim().length,
+      editedLength: editedBody.trim().length,
+    });
+  } catch {
+    // Best-effort: learning is downstream of the completed send. Never throw.
+  }
 }
 
 /**
@@ -282,8 +336,7 @@ export async function decideProposal(
  */
 function isEmptyPayload(payload: unknown): boolean {
   if (payload === undefined || payload === null) return true;
-  if (typeof payload === "object" && Object.keys(payload as object).length === 0)
-    return true;
+  if (typeof payload === 'object' && Object.keys(payload as object).length === 0) return true;
   return false;
 }
 
@@ -308,7 +361,7 @@ function validateEditedPayload(
     statusHint: 400,
     details: {
       issues: parsed.error.issues.map((i) => ({
-        path: i.path.join("."),
+        path: i.path.join('.'),
         message: i.message,
       })),
     },
@@ -324,7 +377,7 @@ function validateEditedPayload(
  * action whose recipient is server-resolved"). Other action types are untouched.
  */
 function isRecipientPinnedAction(actionType: string): boolean {
-  return actionType === "draft_and_send_email";
+  return actionType === 'draft_and_send_email';
 }
 
 /**
@@ -337,13 +390,13 @@ function mergeRecipientPinnedEdit(
   draftPayload: unknown,
   editedPayload: unknown,
 ): Record<string, unknown> {
-  const EDITABLE_FIELDS = ["subject", "body"] as const;
+  const EDITABLE_FIELDS = ['subject', 'body'] as const;
   const draft =
-    draftPayload && typeof draftPayload === "object"
+    draftPayload && typeof draftPayload === 'object'
       ? (draftPayload as Record<string, unknown>)
       : {};
   const edit =
-    editedPayload && typeof editedPayload === "object"
+    editedPayload && typeof editedPayload === 'object'
       ? (editedPayload as Record<string, unknown>)
       : {};
   // Start from the server-composed draft (carries the pinned to/cc/bcc), then
@@ -380,7 +433,7 @@ async function rejectProposal(
   } catch (e) {
     return err({
       code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-      message: "Failed to record the rejection.",
+      message: 'Failed to record the rejection.',
       statusHint: 500,
       details: { error: e instanceof Error ? e.message : String(e) },
     });
@@ -425,14 +478,14 @@ async function idempotentRead(
   if (!row) {
     return err({
       code: RUNTIME_ERROR_PROPOSAL_NOT_FOUND,
-      message: "No such proposal.",
+      message: 'No such proposal.',
       statusHint: 404,
     });
   }
   if (row.state === ProposedActionState.REJECTED) {
     return err({
       code: RUNTIME_ERROR_APPROVAL_REJECTED,
-      message: "Proposal was already rejected.",
+      message: 'Proposal was already rejected.',
       statusHint: 403,
     });
   }

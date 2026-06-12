@@ -1,7 +1,10 @@
 // ConnectAI MVP-0 brain schema.
 // Authoritative data model: planning/ERD.md sections 4.1-4.17 (+ section 2 privacy posture).
-// Privacy posture (ERD section 2): DERIVED-DURABLE, RAW-EPHEMERAL. No durable raw provider
-// bodies. The only raw zone is EpisodeRaw, which is TTL-bounded and ages out after synthesis.
+// Privacy posture: GOVERNED-RAW DEFAULT (founder decision 2026-06-05; binding rule
+// .claude/rules/database.md section 1, superseding the prior derived-durable, raw-ephemeral
+// posture). The durable raw substrate is Chunk.rawText (encrypted at rest, key-separated,
+// per-workspace, retention-controlled, one-tap purgeable). EpisodeRaw is a transient,
+// TTL-bounded staging buffer ahead of chunking, not the durable substrate.
 // Every tenant-owned row carries workspaceId (ERD section 1; pivot section 2.7).
 
 generator client {
@@ -695,8 +698,10 @@ model EpisodeParticipant {
 }
 
 // ---------------------------------------------------------------------------
-// 4.7 EpisodeRaw: the ephemeral, TTL-bounded raw ingestion buffer. Never durable,
-// never a system of record (privacy section 2). Aged out by the lifecycle policy.
+// 4.7 EpisodeRaw: the transient, TTL-bounded raw ingestion staging buffer ahead of chunking.
+// Under governed-raw (database.md section 1/2) the durable raw substrate is Chunk.rawText, NOT
+// this table: EpisodeRaw still ages out by the lifecycle policy after the episode is chunked and
+// synthesized. It is a staging buffer, never the system of record (the source systems are).
 // ---------------------------------------------------------------------------
 
 model EpisodeRaw {
@@ -1135,7 +1140,7 @@ model SubscriptionEvent {
 // Public marketing lead-capture for "request the tools you use" (NOT brain data).
 // Deliberately NON-TENANT: there is no workspaceId because the submitter is an
 // anonymous public visitor, not an authenticated tenant. This table is OUTSIDE the
-// company-brain derived-durable zone governed by .claude/rules/database.md: it holds
+// company-brain governed-raw zone governed by .claude/rules/database.md: it holds
 // self-submitted contact data from a public form, never provider-derived content.
 model ToolRequest {
   id        String   @id @default(cuid())

@@ -2,7 +2,7 @@
 
 > The self-improving company OS. Connect a business's tools, derive a company brain, propose actions the owner approves with one tap, learn from every edit.
 
-This repo is in the founding-strategy phase. No product code yet. The source of truth for direction lives in `planning/`.
+This repo is in alpha: MVP-0 (Connected + Queryable) runs end to end on live accounts. It is a Turborepo + npm-workspaces monorepo (`apps/api` Fastify, `apps/loop-svc` pg-boss worker, `apps/web` Vite+React, `packages/*` for database/inference/connections/vault/tool-bus), with 200+ test files. The source of truth for direction still lives in `planning/`; this file and `.claude/rules/` are the binding conventions.
 
 ## What ConnectAI is
 
