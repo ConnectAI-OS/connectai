@@ -5,9 +5,9 @@ Narrative: companies are moving from human hierarchy to self-improving AI-native
 
 ## 1. Title
 
-ConnectAI builds self-improving companies, for everyone who will never build one by hand.
+ConnectAI builds the substrate for self-improving companies, for everyone who will never build one by hand.
 
-The next company is not a hierarchy of people passing information around. It is a set of loops that sense, decide, act, and learn. YC built one by hand. ConnectAI ships it out of the box.
+The next company is not a hierarchy of people passing information around. It is a set of loops that sense, decide, act, and learn. Those loops need a foundation: a company brain the business owns. ConnectAI is that substrate, a self-hostable governed-raw database plus a read-only MCP server (self-host first, managed cloud second). YC built the loop by hand; ConnectAI ships the brain it runs on out of the box, with the self-improving loop as the reference proof-of-concept.
 
 Honest status: no users or revenue yet. This deck sells the company we are building.
 
@@ -51,11 +51,12 @@ ConnectAI turns every approval, edit, rejection, and outcome into the training s
 
 ## 6. Product
 
-ConnectAI is the take-action feed for the self-improving company.
+ConnectAI is a self-hostable company brain, with a take-action feed as the reference proof-of-concept.
 
 - Connect the tools the business already uses (Granola, Slack, and Gmail first; Drive and SharePoint on deck via browser-use).
-- Derive a durable Company Brain. You cannot pump 100,000 hours into a context window, so ConnectAI diarizes, aggregates, and synthesizes the business into its important parts, then hands the agent breadcrumbs back to the source.
-- Propose: each day, a feed of "here is what I noticed, here is what I would do, tap to approve."
+- Derive a durable, governed-raw Company Brain (a database). You cannot pump 100,000 hours into a context window, so ConnectAI diarizes, aggregates, and synthesizes the business into its important parts, then hands the agent breadcrumbs back to the source. Self-host primary, managed cloud second.
+- Serve: a read-only MCP server exposes the brain to any agent (Claude, Cursor, a CLI, an app), scoped to the workspace.
+- Propose (reference loop): each day, a feed of "here is what I noticed, here is what I would do, tap to approve."
 - Govern: the company brain sits in the middle, humans sit at the edge where the intelligence makes contact with reality. The approval gate is that edge; the action ledger is the audit surface.
 
 ## 7. What This Enables
@@ -106,11 +107,11 @@ Store the brain and the data preciously. The software and dashboards on top are 
 
 ## 11. Business Model
 
-Sell the self-improving service, not seats.
+Self-host primary, managed cloud second. Sell the service, not seats.
 
-- Managed setup: concierge onboarding, source connections, brain seeding.
-- Monthly platform: the brain, the feed, the approval system, the connectors, the ledger.
-- Usage upside: rewarded as more of the business runs through the loop, aligned with owner-hours removed.
+- Self-host: run the brain and MCP server on your own infrastructure, owning the substrate and the data.
+- Managed cloud: concierge onboarding, source connections, brain seeding, the feed, the approval system, the connectors, and the ledger, run for you.
+- Usage upside on managed cloud: rewarded as more of the business runs through the loop, aligned with owner-hours removed.
 
 Specific pricing is deliberately deferred. The principle is alignment with value, not a per-seat tax.
 

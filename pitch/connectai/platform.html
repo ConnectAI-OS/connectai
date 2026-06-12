@@ -23,10 +23,10 @@
         <p class="version">Pre-seed investor deck</p>
         <div class="title-lockup">
           <p class="kicker">The company brain layer</p>
-          <h1>The setup-and-agent layer for the self-improving company.</h1>
-          <p class="lead">ConnectAI sits across the tools a company already uses, ingests them into a durable company brain, and runs a continuous agent loop that proposes the next action for one-tap approval.</p>
+          <h1>The company-brain layer: a self-hostable database plus a read-only MCP server.</h1>
+          <p class="lead">ConnectAI sits across the tools a company already uses and ingests them into a durable, governed-raw company brain (a database the business can self-host), then serves that brain to any agent over a read-only MCP server. Self-host primary, managed cloud second. The continuous agent loop that proposes the next action for one-tap approval is the reference proof-of-concept that runs on top.</p>
         </div>
-        <p class="small">Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable, with a thin proof of action, built on Gmail first.</p>
+        <p class="small">Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable (in the product and over MCP), with a thin proof of action, built on Gmail first.</p>
       </section>
 
       <section class="slide">
@@ -70,12 +70,12 @@
 
       <section class="slide">
         <p class="kicker">Product architecture</p>
-        <h2>ConnectAI is connections, a data lake, a continuous loop, and an action ledger.</h2>
+        <h2>ConnectAI is connections, a governed-raw brain database, and a read-only MCP server. The reference loop runs on top.</h2>
         <div class="flow">
           <div class="step"><span class="num">1</span><h3>Connections</h3><p>Granola, Slack, and Gmail first-class by GTM; Drive and SharePoint on deck via browser-use for the long tail.</p></div>
-          <div class="step"><span class="num">2</span><h3>Data lake</h3><p>Make the company legible, then diarize and synthesize a durable Company Brain with breadcrumbs to the source.</p></div>
-          <div class="step"><span class="num">3</span><h3>Loop</h3><p>Sense new data, reason over the brain and history, propose action.</p></div>
-          <div class="step"><span class="num">4</span><h3>Approval gate</h3><p>Every mutating action through one tap, logged in the ledger.</p></div>
+          <div class="step"><span class="num">2</span><h3>Brain database</h3><p>A governed-raw, self-hostable Company Brain in Postgres with vector search. Diarize and synthesize, with breadcrumbs to the source. Self-host primary, managed cloud second.</p></div>
+          <div class="step"><span class="num">3</span><h3>MCP server</h3><p>Serve the brain read-only to any agent, OAuth-authenticated and scoped to the workspace.</p></div>
+          <div class="step"><span class="num">4</span><h3>Reference loop</h3><p>Sense, reason over the brain, propose. Every mutating action through one tap, logged in the ledger.</p></div>
           <div class="step"><span class="num">5</span><h3>Learning</h3><p>Approvals, edits, and outcomes improve the next loop.</p></div>
         </div>
       </section>
@@ -167,11 +167,11 @@
 
       <section class="slide">
         <p class="kicker">Business model</p>
-        <h2>Sell the self-improving service, not seats.</h2>
+        <h2>Self-host primary, managed cloud second. Sell the service, not seats.</h2>
         <div class="grid cols-3">
-          <div class="card"><h3>Managed setup</h3><p>Concierge onboarding, source connections, and Company Brain seeding.</p></div>
-          <div class="card"><h3>Monthly platform</h3><p>The brain, the feed, the approval system, the connectors, and the action ledger.</p></div>
-          <div class="card"><h3>Usage upside</h3><p>Rewarded as more of the business runs through the loop.</p></div>
+          <div class="card"><h3>Self-host</h3><p>Run the brain database and MCP server on your own infrastructure, owning the substrate and the data.</p></div>
+          <div class="card"><h3>Managed cloud</h3><p>Concierge onboarding, source connections, brain seeding, the feed, the approval system, the connectors, and the action ledger, run for you.</p></div>
+          <div class="card"><h3>Usage upside</h3><p>On managed cloud, rewarded as more of the business runs through the loop.</p></div>
         </div>
         <p class="footnote">Specific pricing is deliberately deferred. The principle: price as a partner aligned with value, not a per-seat tax.</p>
       </section>

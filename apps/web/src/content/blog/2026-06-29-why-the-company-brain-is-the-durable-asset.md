@@ -7,14 +7,15 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 5
 primary_keyword: "company brain"
-excerpt: "The lasting value in ConnectAI is not a prompt, dashboard, or one-off automation. It is the company brain that compounds as the business runs."
-meta_description: "The ConnectAI company brain stores source-backed business memory, policies, entities, voice, and learning so the system improves over time."
+excerpt: "The lasting value in ConnectAI is not a prompt, dashboard, or one-off automation. It is the company brain, a self-hostable governed-raw database, that compounds as the business runs. The brain is the product."
+meta_description: "The ConnectAI company brain is a self-hostable governed-raw database storing source-backed business memory, policies, entities, voice, and learning, served to any agent over a read-only MCP server."
 tags:
   - ConnectAI
   - company brain
   - business memory
-  - AI operating system
-cta: "Treat your company brain as the asset, then let every answer and approved action build on it."
+  - database
+  - self-host
+cta: "Treat your company brain as the asset you own and self-host, then let every answer and approved action build on it."
 ---
 
 # The company brain is the asset
@@ -29,7 +30,9 @@ The durable asset is the company brain.
 
 It is the accumulated, source-backed understanding of how the business works: who matters, what happened, what was decided, how the owner speaks, which policies govern decisions, what patterns repeat, and what actions have been taken.
 
-ConnectAI is built around that idea. The brain is the thing worth preserving. Everything above it should be allowed to evolve.
+This is not a metaphor. The brain is a database: a governed-raw, per-workspace store in Postgres with vector search, holding the chunked source content plus the synthesized layer over it. That database is the product. ConnectAI ships it as a self-hostable substrate (self-host primary, managed cloud second) with a read-only MCP server so any agent the owner trusts can read it.
+
+ConnectAI is built around that idea. The brain is the thing worth preserving. Everything above it, including the reference loop that proposes and learns, should be allowed to evolve.
 
 ## A company needs memory before it can improve
 
@@ -59,7 +62,7 @@ The brain should be alive, but governed.
 
 Because the company brain is valuable, it is also sensitive.
 
-It may contain business relationships, decisions, operating rules, customer context, and derived intelligence. ConnectAI's posture is that this layer must be governed: workspace-isolated, encrypted at rest, never used as training data, retention-controlled, and purgeable on owner request.
+It may contain business relationships, decisions, operating rules, customer context, and derived intelligence. ConnectAI's posture is that this layer must be governed: workspace-isolated, encrypted at rest, never used as training data, retention-controlled, and purgeable on owner request. And because the brain is self-hostable, the strongest version of that control is direct: the company runs the database on its own infrastructure, so the most sensitive intelligence it owns never has to leave its walls.
 
 That trust claim is different from pretending the system can understand the company without holding meaningful memory.
 
@@ -115,6 +118,6 @@ That compounding is the real retention mechanism.
 
 The value is not only that ConnectAI can help today. The value is that the system gets harder to replace because it understands this business specifically.
 
-Not through lock-in by hostage data entry. Through earned memory.
+Not through lock-in by hostage data entry. Through earned memory, in a database the company owns and can self-host, queryable by any agent over MCP.
 
-Treat your company brain as the asset, then let every answer and approved action build on it.
+Treat your company brain as the asset you own and self-host, then let every answer and approved action build on it.

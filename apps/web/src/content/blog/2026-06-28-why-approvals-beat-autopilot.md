@@ -7,17 +7,20 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 4
 primary_keyword: "AI approval workflow"
-excerpt: "For relationship-heavy businesses, the right AI workflow is not blind autonomy. It is proposed action, visible evidence, owner approval, and a ledger."
-meta_description: "ConnectAI uses approval workflows so owners can review evidence, edit drafts, and keep control before any external action happens."
+excerpt: "When an agent acts on the company brain, the right workflow is not blind autonomy. It is proposed action, visible evidence, owner approval, and a ledger. This is how ConnectAI's reference loop acts on the substrate."
+meta_description: "ConnectAI's reference loop uses approval workflows so owners can review evidence, edit drafts, and keep control before any external action happens on top of the company-brain substrate."
 tags:
   - ConnectAI
   - approvals
   - AI safety
   - owner control
-cta: "Let ConnectAI draft the next action, but keep the owner at the edge where trust is won or lost."
+  - reference loop
+cta: "When an agent acts on your company brain, keep the owner at the edge where trust is won or lost."
 ---
 
 # Approval is the product feature that makes AI useful
+
+A note on framing: ConnectAI's product is the substrate, a self-hostable company brain (a governed-raw database) plus a read-only MCP server over it. The continuous propose-and-approve loop in this post is the reference proof-of-concept that runs on that substrate, not the product itself. Approval is the discipline that loop, and any agent acting on the brain, should follow. The post stands as the argument for why.
 
 Autopilot is a seductive word.
 
@@ -122,6 +125,6 @@ That is the posture ConnectAI is aiming for.
 
 Autopilot centers the machine's ability to act. Approval centers the owner's authority to decide.
 
-For small businesses, that distinction is everything.
+For small businesses, that distinction is everything. It is also the rule for any agent that acts on a ConnectAI brain, whether that is the reference loop or an agent the owner points at the brain over MCP: read the evidence, propose, and let the owner approve.
 
-Let ConnectAI draft the next action, but keep the owner at the edge where trust is won or lost.
+When an agent acts on your company brain, keep the owner at the edge where trust is won or lost.

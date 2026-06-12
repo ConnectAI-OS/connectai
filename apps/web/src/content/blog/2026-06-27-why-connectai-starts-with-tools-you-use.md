@@ -7,14 +7,15 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 3
 primary_keyword: "connect business tools to AI"
-excerpt: "ConnectAI starts with ingestion because small businesses should not have to re-enter their company into a new system before getting value."
-meta_description: "ConnectAI connects to existing business tools so the company brain is derived from real work, not from a blank setup form."
+excerpt: "ConnectAI starts with ingestion because a business should not have to re-enter its company into a new system before getting value. Connectors feed a self-hostable company brain (a governed-raw database) derived from real work."
+meta_description: "ConnectAI connects to existing business tools so the company brain is derived from real work, not from a blank setup form. The brain is a self-hostable database, served to any agent over a read-only MCP server."
 tags:
   - ConnectAI
   - connectors
   - onboarding
   - company brain
-cta: "Start with the sources where your business already speaks, writes, schedules, sells, and gets paid."
+  - self-host
+cta: "Start with the sources where your business already speaks, writes, schedules, sells, and gets paid. They feed a brain you own and can self-host."
 ---
 
 # ConnectAI starts where your business already works
@@ -93,9 +94,9 @@ ConnectAI's job is to connect, remember, reason, propose, and learn across them.
 
 That is why the product avoids becoming a normalized mirror of every vendor's schema. A per-vendor record mirror turns each integration into a long-term maintenance burden. It also risks making the customer manage yet another operational database.
 
-The better model is source-aware, schema-on-read intelligence. The brain can hold derived facts, entities, summaries, histories, policies, and citations. The raw recall layer can be governed, encrypted, workspace-isolated, retention-controlled, and purgeable. The source systems still own the original business workflows.
+The better model is source-aware intelligence in a brain the business owns. The brain is a governed-raw database: it holds the chunked source content plus derived facts, entities, summaries, histories, policies, and citations. That raw recall layer is encrypted at rest, workspace-isolated, retention-controlled, and purgeable. The source systems still own the original business workflows.
 
-ConnectAI sits above them as the connective layer.
+ConnectAI sits above them as the connective layer: a self-hostable company brain that the connectors fill, served to any agent through a read-only MCP server. Self-host is the primary modality, managed cloud the second.
 
 ## Connection is the activation moment
 
@@ -127,6 +128,6 @@ It is in the inbox, the calendar, the meeting notes, the docs, the CRM, the supp
 
 The new model begins by listening to the company where it already speaks.
 
-From there, the product can make the company queryable, propose actions with evidence, and learn from the owner's edits.
+From there, the product can make the company queryable over a brain you own and can self-host, reachable by any agent over MCP. The reference loop that proposes actions with evidence and learns from the owner's edits runs on top of that same substrate.
 
-Start with the sources where your business already speaks, writes, schedules, sells, and gets paid.
+Start with the sources where your business already speaks, writes, schedules, sells, and gets paid. They feed a brain you own and can self-host.
