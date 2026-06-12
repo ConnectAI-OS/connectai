@@ -14,7 +14,7 @@ set -euo pipefail
 #   6. apps/web  (Vite     :5173)
 #
 # IMPORTANT: the Postgres image MUST be `pgvector/pgvector:pg16`. The brain
-# schema (@connectai/database) declares `Embedding.vector vector(1536)` and an
+# schema (@connectai/database) declares `Embedding.vector vector(1024)` and an
 # HNSW index; vanilla `postgres:16` lacks the `vector` extension and the
 # migration WILL fail with `type "vector" does not exist`. Do not swap it.
 #

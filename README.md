@@ -68,7 +68,7 @@ The simplest way to run ConnectAI in production is our **managed cloud**: we run
 
 ## Self-hosting & enterprise
 
-Self-hosted and on-prem deployment is available under a commercial license. The repository ships a production-faithful self-host stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) used for licensed deployments; running it in production requires a license (see [Licensing](#licensing)). To discuss self-hosted, on-prem, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
+Self-hosted and on-prem deployment is available under a commercial license. The repository ships a production-faithful self-host stack (`docker-compose.selfhost.yml`, with a bundled Infisical vault and optional local Ollama inference) used for licensed deployments; it stands up the same brain DB schema and the same MCP connect surface as the managed cloud (the api and loop images build from the same Dockerfiles). The step-by-step stand-up and verification runbook is [`deploy/selfhost/README.md`](./deploy/selfhost/README.md). Running it in production requires a license (see [Licensing](#licensing)). To discuss self-hosted, on-prem, or enterprise deployment, contact `joi@stafr.app` or `sebastian@stafr.app`.
 
 ## Local development
 
