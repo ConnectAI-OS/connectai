@@ -17,10 +17,11 @@ import {
   registerSchedules,
   QUEUE_SYNC_TICK,
   JOB_RETRY_POLICY,
+  loopTickCron,
   type BossHandle,
 } from "./pgboss.js";
 import { registerHandlers } from "./handlers.js";
-import { registerInsightHandlers } from "./insight-pass.js";
+import { buildLoopOrchestrator } from "./loop/index.js";
 import { releaseStaleLeases } from "./sync/claim.js";
 import { registerConnectionFreshnessTool } from "./sync/coverage.js";
 import { getReplica } from "./sync/registry.js";
@@ -58,9 +59,14 @@ async function main(): Promise<void> {
   if (released > 0) log(`released ${released} stale sync lease(s) on boot`);
 
   const handle: BossHandle = await createBoss();
-  registerHandlers(handle.boss, prisma);
-  registerInsightHandlers(handle.boss, prisma);
+  // v0.7 / CON-9: the continuous LoopOrchestrator drives reason->propose per workspace, replacing the
+  // M4 scheduled insight pass. Built first so the sync handlers can fire its "new_data" trigger after
+  // a successful sync; it registers its own loop.run handler + loop.tick safety-net schedule on start.
+  const loop = buildLoopOrchestrator({ boss: handle.boss, prisma });
+  await loop.scheduleTick(loopTickCron());
+  registerHandlers(handle.boss, prisma, loop);
   await registerSchedules(handle.boss);
+  await loop.start();
   await handle.boss.send(QUEUE_SYNC_TICK, {}, JOB_RETRY_POLICY);
   registerConnectionFreshnessTool(prisma);
 

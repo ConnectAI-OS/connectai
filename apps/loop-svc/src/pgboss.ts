@@ -32,13 +32,15 @@ export const QUEUE_SYNC_TICK = "sync.tick";
 export const QUEUE_SYNC_CONNECTION = "sync.connection";
 export const QUEUE_SYNC_BACKFILL = "sync.backfill";
 export const QUEUE_RAW_SWEEP = "raw.sweep";
-// M4: the proffered-insight pass. insight.tick fans out the pass over workspaces on a cron cadence
-// (a safety net so a workspace whose connection did not sync this window still gets a periodic pass);
-// insight.pass runs the read-only deterministic detectors for ONE workspace. The pass is ALSO
-// chained after each successful sync.connection (see handlers.ts) so it runs on the just-synced
-// brain. Both routes are idempotent (the dedupe key), so a missed / duplicated tick is harmless.
-export const QUEUE_INSIGHT_TICK = "insight.tick";
-export const QUEUE_INSIGHT_PASS = "insight.pass";
+// v0.7 / CON-9: the continuous LoopOrchestrator (replaces the M4 scheduled insight pass as the
+// driver). loop.run executes ONE workspace's reason->propose loop run; loop.tick is the periodic
+// safety-net fan-out that triggers a loop.run per due workspace. A loop.run is ALSO triggered
+// (cause "new_data") after each successful sync.connection (see handlers.ts), so the loop reasons
+// over the just-synced brain. Both triggers are idempotent (per-workspace singletonKey), so a
+// new-data trigger and a tick landing together never double-run a workspace. The durable step engine
+// lives behind the StepEngine port (src/loop/step-engine.ts); pg-boss is the adapter.
+export const QUEUE_LOOP_TICK = "loop.tick";
+export const QUEUE_LOOP_RUN = "loop.run";
 // M6: the connection health pass. A token-refresh probe per connection that flips a
 // failed-refresh source to ACTION_REQUIRED (so its answers degrade honestly). Runs on
 // a cron cadence here, alongside (NOT a second scheduler) the M3 sync schedules.
@@ -49,8 +51,8 @@ export const ALL_QUEUES = [
   QUEUE_SYNC_CONNECTION,
   QUEUE_SYNC_BACKFILL,
   QUEUE_RAW_SWEEP,
-  QUEUE_INSIGHT_TICK,
-  QUEUE_INSIGHT_PASS,
+  QUEUE_LOOP_TICK,
+  QUEUE_LOOP_RUN,
   QUEUE_CONNECTION_HEALTH,
 ] as const;
 
@@ -58,10 +60,10 @@ export const ALL_QUEUES = [
 // hourly (the hard-TTL backstop). Overridable via env so a deploy can tune without a code change.
 export const SYNC_TICK_CRON_DEFAULT = "*/15 * * * *";
 export const RAW_SWEEP_CRON_DEFAULT = "0 * * * *";
-// M4 insight.tick: a safety-net fan-out on the sync cadence, offset slightly so it lands AFTER the
-// sync tick (whose chained per-connection insight.pass already covered freshly-synced workspaces).
-// Default every 15 minutes at :05 past the quarter (the sync tick is at :00). Tunable via env.
-export const INSIGHT_TICK_CRON_DEFAULT = "5,20,35,50 * * * *";
+// loop.tick: the safety-net fan-out on the sync cadence, offset slightly so it lands AFTER the sync
+// tick (whose chained per-connection "new_data" loop trigger already covered freshly-synced
+// workspaces). Default every 15 minutes at :05 past the quarter (the sync tick is at :00). Tunable.
+export const LOOP_TICK_CRON_DEFAULT = "5,20,35,50 * * * *";
 // M6 connection.health: every 15 minutes at :10 past the quarter, offset off the
 // sync tick (:00) and the insight tick (:05) so the three cadences do not pile up.
 export const CONNECTION_HEALTH_CRON_DEFAULT = "10,25,40,55 * * * *";
@@ -72,8 +74,14 @@ export function syncTickCron(): string {
 export function rawSweepCron(): string {
   return process.env["COBRAIN_RAW_SWEEP_CRON"] ?? RAW_SWEEP_CRON_DEFAULT;
 }
-export function insightTickCron(): string {
-  return process.env["COBRAIN_INSIGHT_TICK_CRON"] ?? INSIGHT_TICK_CRON_DEFAULT;
+export function loopTickCron(): string {
+  // COBRAIN_INSIGHT_TICK_CRON kept as a back-compat alias so an existing deploy override keeps working
+  // through the M4 -> loop rename; COBRAIN_LOOP_TICK_CRON is the new canonical name.
+  return (
+    process.env["COBRAIN_LOOP_TICK_CRON"] ??
+    process.env["COBRAIN_INSIGHT_TICK_CRON"] ??
+    LOOP_TICK_CRON_DEFAULT
+  );
 }
 export function connectionHealthCron(): string {
   return process.env["COBRAIN_HEALTH_PASS_CRON"] ?? CONNECTION_HEALTH_CRON_DEFAULT;
@@ -129,8 +137,9 @@ export async function createBoss(databaseUrl?: string): Promise<BossHandle> {
 export async function registerSchedules(boss: PgBoss): Promise<void> {
   await boss.schedule(QUEUE_SYNC_TICK, syncTickCron());
   await boss.schedule(QUEUE_RAW_SWEEP, rawSweepCron());
-  // M4: the insight-pass safety-net fan-out (the chained-after-sync route is the primary path).
-  await boss.schedule(QUEUE_INSIGHT_TICK, insightTickCron());
+  // The loop.tick safety-net fan-out is scheduled by the StepEngine adapter (LoopOrchestrator.start),
+  // alongside its loop.run handler, so the loop owns its own cadence. The chained "new_data" trigger
+  // after each sync.connection is the primary, freshness-guaranteeing route.
   // M6: the connection health pass (token-refresh probe -> ACTION_REQUIRED on failure).
   await boss.schedule(QUEUE_CONNECTION_HEALTH, connectionHealthCron());
 }
