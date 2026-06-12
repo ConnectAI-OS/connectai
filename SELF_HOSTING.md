@@ -1,0 +1,543 @@
+# Self-hosting ConnectAI
+
+The complete guide to standing up ConnectAI on infrastructure you control. From a
+clean checkout to a healthy, queryable instance through the operator console: one
+command to boot, with no external accounts required to log in. (Connecting OAuth
+data sources and changing pinned config later does involve editing
+`deploy/selfhost/.env` and restarting; the console covers the admin password and
+the key/token connectors. See [Environment reference](#environment-reference) and
+[Upgrades and day-2 operations](#upgrades-and-day-2-operations).)
+
+> Production use requires a commercial license (see [Licensing](./README.md#licensing)).
+> This guide is the operator runbook; the strategy and data model live in
+> [`planning/`](./planning/).
+
+---
+
+## What you get
+
+A self-host instance runs the same brain as the managed cloud, behind a dedicated
+**operator console** (not the cloud marketing SPA):
+
+- First-party **local auth** (no Firebase, no external IdP): you set the admin
+  password in the setup wizard.
+- A guided **first-run wizard**: admin login, inference choice, model pull, connect.
+- A live **health dashboard** (database, vault, inference, per-connector).
+- An **Ask** query bar that answers on your own inference and never calls
+  ConnectAI's hosted inference (structurally forbidden in self-host mode).
+- A bundled **Infisical vault** holding credential and session plaintext, and a
+  bundled **Ollama** for offline inference.
+
+---
+
+## Prerequisites
+
+- **Docker** with the Compose plugin (`docker compose version` >= v2).
+- **`bash`, `curl`, `openssl`, `python3`** on PATH (the boot script uses them to
+  generate secrets and provision the vault).
+- **Disk + RAM headroom.** The default profile runs Postgres, Infisical (plus its
+  own Postgres + Redis), the API, the loop worker, the console, and Ollama. Budget
+  roughly 6 to 8 GB RAM just to boot, and 8 GB+ free disk for the Ollama models.
+  Ollama models are multi-GB: a small chat model plus the embedding model is several
+  GB of disk and the first pull takes minutes (see [Inference](#inference)).
+- **Inference horsepower (for real agent workloads).** The bundled Ollama runs the
+  chat model on **CPU** by default, which is fine for evaluation but slow once agents
+  query the brain in earnest. For production-grade latency, either run on a host with
+  a supported **GPU** (Ollama uses it automatically when present) or, simpler, bring
+  your own hosted inference (BYO, set `COBRAIN_INFERENCE_PROVIDER=byo`) and drop
+  Ollama entirely to run much lighter.
+
+---
+
+## One-command boot (the headline)
+
+From a clean checkout:
+
+```bash
+make selfhost
+```
+
+(or, equivalently, `bash scripts/selfhost/up.sh`)
+
+This single command:
+
+1. Creates `deploy/selfhost/.env` from the example and generates the random
+   secrets (`INFISICAL_ENCRYPTION_KEY`, `INFISICAL_AUTH_SECRET`,
+   `OAUTH_STATE_SECRET`) so the stack boots unattended.
+2. Brings up the Infisical vault and waits for it to be healthy.
+3. Provisions an Infisical machine identity
+   (`scripts/selfhost/provision-infisical.sh`, idempotent).
+4. Brings up the full stack and waits for the API `/health` and the console.
+5. Prints the next step: open the console and copy the one-time setup token.
+
+When it finishes, open the console and run the wizard:
+
+```
+Console:  http://localhost:5273
+API:      http://localhost:4000/health
+```
+
+Get the one-time setup token (printed by the API at boot):
+
+```bash
+make selfhost-token
+# or, the raw form:
+docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml \
+  logs api | grep -i 'setup token'
+```
+
+Then open `http://localhost:5273`, which routes you straight into the first-run
+wizard because the instance is unconfigured.
+
+### The manual path (same steps, explicit)
+
+If you prefer to drive it yourself (or to debug a step), the one command above is
+exactly these four, with the same `--env-file` flag:
+
+```bash
+cp deploy/selfhost/.env.example deploy/selfhost/.env   # then edit / fill secrets
+docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml up -d infisical
+./scripts/selfhost/provision-infisical.sh              # writes INFISICAL_* to the .env
+docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml up -d
+```
+
+> The `--env-file deploy/selfhost/.env` flag matters: Compose reads that file for
+> `${VAR}` interpolation (the Infisical `ENCRYPTION_KEY` / `AUTH_SECRET`). A
+> service's `env_file:` only injects vars INTO that container; it does not feed
+> Compose's own `${VAR}` substitution. Without the flag, Infisical boots with a
+> blank key and crash-loops.
+
+---
+
+## Deploying beyond localhost
+
+The one-command boot defaults every origin to `localhost` for a same-box eval. The
+moment you serve the instance from a real host or domain, you MUST set three URLs
+together, because one of them is baked into the console at BUILD time:
+
+| Variable | Set it to | Why |
+|----------|-----------|-----|
+| `VITE_API_BASE_URL` | your public **API** origin (e.g. `https://api.example.com`) | Baked into the console bundle. Every visitor's browser calls the API here. If it stays `localhost`, the console loads but every request hits the visitor's OWN machine and fails. This is the single most common self-host mistake. |
+| `PUBLIC_BASE_URL` | your public **API** origin | The API's own public URL: the OAuth redirect base and the `__session` cookie `Secure` decision derive from it. |
+| `WEB_ORIGIN` | your public **console** origin (e.g. `https://console.example.com`) | The API trusts this for CORS and the post-connect redirect. It must byte-match the browser Origin (scheme + host + port, no path, no trailing slash). |
+
+Set them in `deploy/selfhost/.env`, then re-run `make selfhost`. The console image
+is rebuilt every boot, so the new `VITE_API_BASE_URL` is baked in automatically;
+`make selfhost` also prints an origin-posture check and WARNS if, for example,
+`PUBLIC_BASE_URL` is remote while `VITE_API_BASE_URL` is still `localhost`.
+
+**TLS.** Use `https` for all three (terminate TLS at your reverse proxy). A
+`Secure` `__session` cookie (set automatically when `PUBLIC_BASE_URL` is https) is
+not sent over http, and an https console cannot call an http API (mixed content).
+If you terminate TLS upstream and the app sees http, set `COOKIE_SECURE=true`
+explicitly so the cookie is still marked `Secure`.
+
+**Same-site cookie caveat.** The `__session` cookie is `SameSite=Lax`. If you put
+the console and the API on different **registrable domains** (e.g. `console.acme.io`
+calling `api.other-domain.com`), the browser will not send the cookie on the
+console's `POST` requests and authed actions will fail. Keep the console and API on
+the same registrable domain (subdomains like `console.example.com` /
+`api.example.com` are fine), or front both behind one origin.
+
+---
+
+## Environment reference
+
+`deploy/selfhost/.env` (created from `deploy/selfhost/.env.example`). The one-command
+boot fills the secrets for you; these are the values that matter:
+
+| Variable | What it is | Default / note |
+|----------|-----------|----------------|
+| `PUBLIC_BASE_URL` | Public URL the API is reached at. This is the **OAuth redirect base** (the connector redirect URLs are built from it). | `http://localhost:4000` for local eval; your https API origin in production. |
+| `WEB_ORIGIN` | The console origin the API trusts for **CORS** and the post-connect redirect. Must byte-match the browser Origin (scheme + host + port), no path, no trailing slash. | `http://localhost:5273` (the console, not the cloud SPA). |
+| `VITE_API_BASE_URL` | Baked into the **console bundle at build time** (the browser calls the API here). | `http://localhost:4000`. Change it and rebuild the console image if the API moves. |
+| `AUTH_MODE` | `local` (first-party password, the self-host default), `oidc` (your own IdP), or `firebase` (cloud only). | `local`. Pinned in the compose `environment:` for api + loop-svc so it cannot be unset by editing the `.env`. |
+| `COBRAIN_DEPLOYMENT_MODE` | `selfhost` ARMS the fail-closed inference guard. | `selfhost`. Pinned in the compose `environment:`. |
+| `COBRAIN_INFERENCE_PROVIDER` | `ollama` (bundled, offline) or `byo` (your own hosted endpoint). **Env-pinned**: change it here and restart, not in the console (the console Settings page shows it read-only). | `ollama`. |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | The bundled Ollama endpoint + chat model. | `http://ollama:11434` / `qwen3.5:latest`. |
+| `OLLAMA_EMBED_MODEL` | The bundled Ollama **embedding** model. MUST emit **1024-dim** vectors (the pinned brain dimension), or embeds fail closed. | `mxbai-embed-large` (1024-dim). |
+| `BYO_INFERENCE_BASE_URL` / `BYO_INFERENCE_API_KEY` / `BYO_CHAT_MODEL` / `BYO_EMBED_MODEL` | Your own OpenAI-compatible endpoint, used when `COBRAIN_INFERENCE_PROVIDER=byo`. The embed model MUST emit 1024-dim vectors. | unset. |
+| `INFISICAL_ENCRYPTION_KEY` / `INFISICAL_AUTH_SECRET` | Secrets the bundled Infisical container needs. | Generated by the boot script. |
+| `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` / `INFISICAL_PROJECT_ID` | The machine identity the API uses to read the vault. | Filled by `provision-infisical.sh`. |
+| `POSTGRES_PASSWORD` / `DATABASE_URL` | The brain Postgres credentials. | Example default. **Change for anything but local eval.** |
+| Per-connector OAuth client creds (e.g. `GOOGLE_OAUTH_CLIENT_ID`, `GITHUB_CLIENT_ID`, `INTERCOM_CLIENT_ID`, ...) + `OAUTH_STATE_SECRET` | OAuth app credentials, read server-side at boot. The names are **not** uniform (`GOOGLE_OAUTH_CLIENT_ID` has an `_OAUTH_` infix; `GITHUB_CLIENT_ID` / `INTERCOM_CLIENT_ID` do not). | Fill only the providers you connect; exact names per provider in [Connecting data sources](#connecting-data-sources). `OAUTH_STATE_SECRET` is generated by the boot script. |
+
+> **What is editable where (day-2).** Most config is **env-pinned**: the inference
+> provider (`COBRAIN_INFERENCE_PROVIDER`), the OAuth client ID/secret per connector,
+> the auth mode, and the public base URL live in `deploy/selfhost/.env` and change
+> only by editing that file and restarting (re-run `make selfhost`). The console's
+> **Settings** page shows these **read-only** and says so. The **one** value that is
+> genuinely runtime-editable in the console (no file edit, no restart) is the
+> **admin password** (`POST /auth/local/password`). Separately, the **key/token
+> connectors** (Granola, GitHub, Discord) are added by pasting a value in the
+> console's Connections page (also no `.env` edit), but OAuth client secrets are
+> env. So: admin password = console-editable; OAuth client creds + inference
+> provider = `.env` + restart.
+
+---
+
+## First-run wizard walkthrough
+
+The console routes you into the wizard while the instance is unconfigured.
+
+1. **Get the setup token.** Run `make selfhost-token` (or
+   `docker compose ... logs api | grep -i 'setup token'`). It is never exposed
+   over the network: copying it from the logs proves you control the host. No
+   token, no bootstrap, even on first boot.
+2. **Welcome.** A short overview of the four steps.
+3. **Administrator.** Paste the setup token and set the admin email + password.
+   The password is hashed with argon2id; the session signing key lives in the
+   vault, never on disk. This creates the first (and only bootstrap-created)
+   operator. The bootstrap surface then self-disables permanently (it returns
+   `410 Gone` once an operator exists, and deleting any flag does not re-open it).
+4. **Inference.** Choose bundled Ollama (default) or your own hosted endpoint
+   (BYO). For Ollama, the wizard pulls the model and shows progress; the Ask bar
+   stays gated until the model is ready (a multi-GB pull, see below).
+5. **Done.** You land in the operator console: health, connections, Ask.
+
+You are now logged in with local auth, having created zero external accounts.
+
+---
+
+## Connecting data sources
+
+ConnectAI has two kinds of connector, and they onboard differently:
+
+- **OAuth connectors** (Gmail, Google Calendar, Slack, Notion, Calendly, Linear,
+  Intercom, Jira, Zoom, Stripe, Attio, HubSpot, QuickBooks Online, Microsoft 365).
+  You register an OAuth **app** with the provider, then put its **client ID +
+  secret into `deploy/selfhost/.env` and restart the stack** (re-run
+  `make selfhost`). The console does NOT accept the OAuth client secret: those are
+  server-side env values. What the console does do is show you the exact redirect
+  URL to register, start the authorize flow, and report connection health.
+- **Key / token connectors** (Granola, GitHub, Discord). These take a value you
+  **paste into the console** (no `.env` edit, no restart): a Granola `grn_` key, a
+  GitHub App installation id, a Discord bot token. They have no OAuth redirect URL.
+
+### OAuth connectors: redirect URL + env credentials
+
+Each OAuth connector needs an OAuth app registered with its provider, with the
+**exact redirect URL** the console shows you. The redirect URL is built per
+*provider key* (the slug in the URL), not a single generic "google":
+
+```
+${PUBLIC_BASE_URL}/oauth/<provider-key>/callback
+```
+
+The provider keys are fixed strings (the route is `/oauth/:provider/callback`, and
+`<provider>` must be one of these exact slugs). For a localhost eval with the
+defaults `PUBLIC_BASE_URL` is `http://localhost:4000`; in production it is your
+https API origin (`PUBLIC_BASE_URL`), **not** the console origin.
+
+There is **no `google` provider key.** Google is split into two provider keys that
+**share one Google OAuth client**, so on that single client you register **both**
+redirect URIs:
+
+| Connector | Provider key (redirect slug) | Redirect URL to register |
+|-----------|------------------------------|--------------------------|
+| Gmail | `gmail` | `${PUBLIC_BASE_URL}/oauth/gmail/callback` |
+| Google Calendar | `google-calendar` | `${PUBLIC_BASE_URL}/oauth/google-calendar/callback` |
+| Slack | `slack` | `${PUBLIC_BASE_URL}/oauth/slack/callback` |
+| Notion | `notion` | `${PUBLIC_BASE_URL}/oauth/notion/callback` |
+| Calendly | `calendly` | `${PUBLIC_BASE_URL}/oauth/calendly/callback` |
+| Linear | `linear` | `${PUBLIC_BASE_URL}/oauth/linear/callback` |
+| Intercom | `intercom` | `${PUBLIC_BASE_URL}/oauth/intercom/callback` |
+| Jira | `jira` | `${PUBLIC_BASE_URL}/oauth/jira/callback` |
+| Zoom | `zoom` | `${PUBLIC_BASE_URL}/oauth/zoom/callback` |
+| Stripe | `stripe` | `${PUBLIC_BASE_URL}/oauth/stripe/callback` |
+| Attio | `attio` | `${PUBLIC_BASE_URL}/oauth/attio/callback` |
+| HubSpot | `hubspot` | `${PUBLIC_BASE_URL}/oauth/hubspot/callback` |
+| QuickBooks Online | `quickbooks-online` | `${PUBLIC_BASE_URL}/oauth/quickbooks-online/callback` |
+| Microsoft 365 | `microsoft-365` | `${PUBLIC_BASE_URL}/oauth/microsoft-365/callback` |
+
+The client ID + secret for each provider are **env vars**, read server-side at
+boot (`process.env`), so you set them in `deploy/selfhost/.env` and restart. The
+env var names are **not** uniform (some use an `_OAUTH_` infix, some do not), so
+use the exact name per provider:
+
+| Connector | Client ID env var | Client secret env var |
+|-----------|-------------------|-----------------------|
+| Gmail + Google Calendar (one client) | `GOOGLE_OAUTH_CLIENT_ID` | `GOOGLE_OAUTH_CLIENT_SECRET` |
+| Slack | `SLACK_CLIENT_ID` | `SLACK_CLIENT_SECRET` |
+| Notion | `NOTION_CLIENT_ID` | `NOTION_CLIENT_SECRET` |
+| Calendly | `CALENDLY_CLIENT_ID` | `CALENDLY_CLIENT_SECRET` |
+| Linear | `LINEAR_CLIENT_ID` | `LINEAR_CLIENT_SECRET` |
+| Intercom | `INTERCOM_CLIENT_ID` | `INTERCOM_CLIENT_SECRET` |
+| Jira | `JIRA_CLIENT_ID` | `JIRA_CLIENT_SECRET` |
+| Zoom | `ZOOM_CLIENT_ID` | `ZOOM_CLIENT_SECRET` |
+| Stripe | `STRIPE_CLIENT_ID` | `STRIPE_CLIENT_SECRET` |
+| Attio | `ATTIO_CLIENT_ID` | `ATTIO_CLIENT_SECRET` |
+| HubSpot | `HUBSPOT_CLIENT_ID` | `HUBSPOT_CLIENT_SECRET` |
+| QuickBooks Online | `INTUIT_CLIENT_ID` | `INTUIT_CLIENT_SECRET` |
+| Microsoft 365 | `MICROSOFT_CLIENT_ID` | `MICROSOFT_CLIENT_SECRET` |
+
+`deploy/selfhost/.env.example` ships only a subset of these (Google + Intercom,
+plus the always-needed `OAUTH_STATE_SECRET`). To connect any other OAuth provider,
+add its `*_CLIENT_ID` / `*_CLIENT_SECRET` (exact names above) to your
+`deploy/selfhost/.env` yourself. (GitHub is not in that list because in self-host
+it is a console-pasted installation id, not OAuth, see below.)
+
+To connect an OAuth provider:
+
+1. In the console, open **Connections** and pick the provider to add. The console
+   shows the exact redirect URL to register and flags a mismatch against
+   `PUBLIC_BASE_URL` if your URL is wrong.
+2. Register an OAuth app with that provider, set its redirect URL to the value
+   above, and copy the client ID + secret it gives you. For example:
+   - **Google (Gmail + Google Calendar share one client):** Google Cloud Console
+     -> OAuth client -> Authorized redirect URIs = **both**
+     `${PUBLIC_BASE_URL}/oauth/gmail/callback` **and**
+     `${PUBLIC_BASE_URL}/oauth/google-calendar/callback`.
+   - **Intercom:** App -> OAuth -> Redirect URL =
+     `${PUBLIC_BASE_URL}/oauth/intercom/callback`.
+3. Put the client ID + secret into `deploy/selfhost/.env` under the exact env var
+   names above, then re-run `make selfhost` to restart the stack with the new
+   credentials. (The console cannot take the secret; it is a server-side env value.)
+4. Back in the console, click to start the connect flow. The console initiates the
+   provider authorize round-trip and, on return, shows connection health.
+5. Trigger an initial sync and watch its progress in the console.
+
+### Key / token connectors: paste into the console (no .env)
+
+Granola, GitHub, and Discord do **not** use OAuth and have **no** redirect URL.
+You add them entirely in the console's **Connections** page by pasting a value:
+
+- **Granola:** paste your Granola `grn_` API key.
+- **GitHub:** paste your GitHub **App installation id** (a GitHub App installed on
+  your org/repos, not a personal access token and not an OAuth client secret).
+- **Discord:** paste a Discord **bot token** (Discord user OAuth cannot read
+  channel history, so the connector is a bot-token API connector).
+
+These take effect immediately, with no `.env` edit and no restart.
+
+> Registering the OAuth apps (and minting the keys/tokens) is your responsibility:
+> the credentials are yours and the OAuth tokens live in your vault. The console
+> guides the OAuth wiring and accepts the key/token pastes; the OAuth client
+> **secrets** are env, set in `deploy/selfhost/.env`.
+
+---
+
+## Connect your agents
+
+Once data is flowing, your own AI agents can query the company brain over a
+read-only **MCP server** the instance already exposes at `POST {PUBLIC_BASE_URL}/mcp`
+(JSON-RPC 2.0, Streamable HTTP). The agent reads under this workspace's RLS and
+governed-raw egress controls, through the same recall layer the console's Ask bar
+uses. It is read-only: an agent can `search` and `ask`, never mutate, and never
+touches your provider APIs directly.
+
+**Authentication is a Personal Access Token (PAT)**, the headless-friendly path
+(no browser sign-in for the agent). In the console, open **Agents**, give the
+token a name, and create it. The `cmcp_...` value is shown **once**: copy it then.
+Revoking it in the same page cuts the agent off immediately.
+
+> **Raw vs derived egress (governed-raw).** By DEFAULT the agent receives matched
+> sources, relevance, and breadcrumb links, but the RAW chunk text is **withheld**
+> (it follows the source links instead). This is the governed-raw security posture:
+> raw egress to an external agent is a deliberate opt-in. To let your agents receive
+> the raw text (self-host: you own the data and control encryption at rest), set
+> **`MCP_RAW_EGRESS_PROD_ENABLED=true`** in `deploy/selfhost/.env` and restart, with
+> the per-workspace `Workspace.mcpRawEgress` toggle on (the default). Leave it unset
+> to keep agents on derived-text + links only.
+
+Point any MCP client at the endpoint with the token as a Bearer. For a client that
+speaks remote MCP (for example via `mcp-remote`):
+
+```jsonc
+{
+  "mcpServers": {
+    "connectai-bank": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote",
+        "https://your-instance.example.com/mcp",
+        "--header", "Authorization:${AUTH}"
+      ],
+      "env": { "AUTH": "Bearer cmcp_your_token_here" }
+    }
+  }
+}
+```
+
+Or call it directly to confirm access (this is exactly what the agent does):
+
+```bash
+curl -s -X POST https://your-instance.example.com/mcp \
+  -H "Authorization: Bearer cmcp_your_token_here" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
+# -> the read-only tool catalog (search, ask, ...). A revoked/absent token -> 401.
+```
+
+> The `Accept: application/json, text/event-stream` header is required: the MCP
+> Streamable HTTP transport returns `406 Not Acceptable` to a client that does not
+> advertise both content types. Real MCP clients (for example `mcp-remote` above)
+> set this themselves; a hand-rolled curl must include it.
+
+> The endpoint URL is built from `PUBLIC_BASE_URL` (the same value the OAuth
+> redirects use), so on a real deployment it is your https API origin, not
+> `localhost`. The Agents page shows the exact URL for your instance.
+
+**Third-party agent apps (OAuth, advanced).** For agents that should do a proper
+per-user OAuth handshake instead of sharing a token (dynamic client registration +
+an authorize/consent screen), the instance also ships a full OAuth flow, dark by
+default behind `MCP_OAUTH_ENABLED`. PAT covers the single-operator self-host case;
+the OAuth flow is the multi-client path. See the MCP bank-access design in
+[`planning/specs/mcp-bank-access/`](./planning/specs/mcp-bank-access/) for the
+protocol detail.
+
+---
+
+## The vault
+
+Self-host runs the **bundled Infisical** vault by default. Credential and session
+plaintext (OAuth tokens, the session signing key) live only in Infisical under the
+`cred_<id>` convention; the brain database holds only vault keys plus
+non-sensitive metadata, never plaintext. Infisical satisfies the key-separation
+requirement of the binding [`database.md`](./.claude/rules/database.md) privacy
+rule (the vault key is separate from the encrypted data zone).
+
+The Infisical image is **pinned** (`infisical/infisical:v0.159.28` in
+`docker-compose.selfhost.yml`), not `latest`. This is deliberate: Infisical's
+self-hosted admin API drifts between versions (the admin-signup route moved and an
+org-scoped-token step was added), and `latest` silently broke the one-command
+provisioning. `scripts/selfhost/provision-infisical.sh` is written against the
+pinned version. If you bump the pin, re-verify the provisioning flow against that
+version (or provision the machine identity in the Infisical UI at
+`http://localhost:8082` and paste `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET`
+/ `INFISICAL_PROJECT_ID` into `deploy/selfhost/.env` by hand).
+
+A lightweight file-based vault ("lite profile") is **deferred** for v1 (engineering
+ADR-7): as designed it co-locates the AES key with the ciphertext, which violates
+the key-separation rule, and it has a cross-container data path. It returns only
+behind an explicit founder carve-out plus a key-separation fix. For now, self-host
+uses Infisical. (Note: this means Infisical is mandatory, which is the heaviest part
+of the default stack; the file-vault lite profile is the planned way to make small
+self-host deployments lighter.)
+
+---
+
+## Inference
+
+**Bundled Ollama (default, offline).** No external key, your data never leaves the
+box. The trade-off is the model pull: the chat model and the 1024-dim embedding
+model are several GB and the first pull takes minutes. The wizard does this for you
+with progress; to pull manually:
+
+```bash
+docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml \
+  exec ollama ollama pull qwen3.5:latest
+docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml \
+  exec ollama ollama pull mxbai-embed-large
+```
+
+The two model names come from `OLLAMA_MODEL` (chat, default `qwen3.5:latest`) and
+`OLLAMA_EMBED_MODEL` (embeddings, default `mxbai-embed-large`); if you override
+`OLLAMA_EMBED_MODEL`, the replacement MUST also emit **1024-dim** vectors. The Ask
+bar is gated until the models are ready, so "queryable" trails "booted" by the pull
+time on the default profile.
+
+**Bring your own hosted inference (BYO).** Point ConnectAI at YOUR OWN
+OpenAI-compatible endpoint (your own provider account, or a proxy: LiteLLM, vLLM,
+Azure OpenAI, ...). In `deploy/selfhost/.env`:
+
+```bash
+COBRAIN_INFERENCE_PROVIDER=byo
+BYO_INFERENCE_BASE_URL=https://your-endpoint.example/v1
+BYO_INFERENCE_API_KEY=...           # your key; stored in the vault, never logged
+BYO_CHAT_MODEL=gpt-4o-mini
+BYO_EMBED_MODEL=text-embedding-3-small   # MUST emit 1024-dim vectors
+```
+
+You can then drop the `ollama` service for a much lighter stack.
+
+> **Privacy guarantee.** In self-host mode (`COBRAIN_DEPLOYMENT_MODE=selfhost`)
+> ConnectAI's billed hosted gateway is structurally forbidden at the inference
+> chokepoint, for BOTH text and embeddings. The only hosted path that can exist is
+> the one you configure (BYO). A typo or model override cannot route your data
+> through ConnectAI's inference: the guard fails closed.
+
+---
+
+## Prebuilt images (skip the source build)
+
+The default compose builds the `api`, `loop-svc`, and `console` images from source
+on first `up`. That cold build can take several minutes. To run prebuilt images
+instead:
+
+1. Build and publish the versioned images (a release / CI step; needs registry
+   credentials):
+
+   ```bash
+   PUSH=1 REGISTRY=ghcr.io/your-org TAG=v0.1.0 \
+     bash scripts/selfhost/build-images.sh
+   # build only, no push: bash scripts/selfhost/build-images.sh
+   ```
+
+2. In `docker-compose.selfhost.yml`, uncomment the `image:` line and comment out
+   the matching `build:` block for `api`, `loop-svc`, and `console`, pinning the
+   tag you published.
+
+The working default stays build-from-source so a clean checkout needs no registry
+access; switching to images is an opt-in for operators who want a fast `up`.
+
+---
+
+## Upgrades and day-2 operations
+
+- **Changing config (where each value lives).** The **admin password** is changed
+  in the console's **Settings** and takes effect immediately, with no restart. The
+  rest of Settings is **read-only**: the inference provider, OAuth client
+  credentials, auth mode, and public base URL are **env-pinned** in
+  `deploy/selfhost/.env`. To change those, edit the file and re-run `make selfhost`
+  to restart the stack. (The console reads the read-only view from `GET /config`.)
+  Key/token connectors (Granola, GitHub, Discord) are added by pasting in the
+  console's Connections page, no `.env` edit.
+- **Migrations run automatically.** On boot the API applies database migrations
+  under a single Postgres advisory lock (`db:migrate:locked`), so concurrent
+  starts serialize and never race. You do not run migrations by hand.
+- **Pulling a new version.** `git pull`, then re-run `make selfhost` (or rebuild
+  the images). The migration step on the next API boot brings the schema forward.
+- **Common commands** (note the `--env-file`):
+
+  ```bash
+  make selfhost-ps       # service health at a glance
+  make selfhost-logs     # tail the api logs (where the setup token prints)
+  make selfhost-down     # stop the stack (keeps the data volumes)
+  ```
+
+---
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| Infisical container crash-loops with a `ENCRYPTION_KEY` / `AUTH_SECRET` Zod error | Compose ran without `--env-file`, so `${INFISICAL_*}` interpolated to blank. | Use `make selfhost`, or add `--env-file deploy/selfhost/.env` to every `docker compose` call. |
+| Infisical crash-loops with `RangeError: Invalid key length` / `ERR_CRYPTO_INVALID_KEYLEN` | `INFISICAL_ENCRYPTION_KEY` in your `.env` is blank or the wrong length (an older `.env.example` left the generation hint as an inline comment after the `=`, so the auto-filler skipped it and Infisical read the comment text as the key). | `make selfhost` now generates it correctly. If you hand-edited: set `INFISICAL_ENCRYPTION_KEY` to `openssl rand -hex 16` (32 hex chars), then `docker compose ... down -v` and re-run (see the next row). |
+| Infisical crash-loops with `Invalid key length` *after* you changed the secrets | A prior boot wrote Infisical's root key encrypted under the OLD `ENCRYPTION_KEY`; the new key cannot decrypt it. | Reset the vault data: `docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml down -v` (drops the `infisical-db` volume), then re-run `make selfhost`. This wipes Infisical's data, so do it only before you have stored real credentials. |
+| After a `down -v` reset, the wizard never gets a setup token / the api logs `Failed to authenticate: Invalid credentials` (Infisical) | `down -v` gives Infisical a FRESH database, but `deploy/selfhost/.env` still holds the OLD `INFISICAL_CLIENT_ID/SECRET`, so the api cannot read the vault and the boot setup token never resolves. | `make selfhost` now re-runs `provision-infisical.sh`, which **validates** the existing creds against the live vault and **re-provisions** automatically when they are stale (then restart the api: `docker compose ... up -d --force-recreate api`). If you still see it, clear the three `INFISICAL_*` values in the `.env` and re-run `make selfhost`. |
+| `provision-infisical.sh` fails ("admin signup returned no token" / "could not create project") | The bundled Infisical version drifted its admin API (the signup route moved, an org-scoped-token step was added, `workspaceName` became `projectName`). The script + the image pin (`v0.159.28`) are matched; this only bites if you changed the Infisical pin. | Keep the pinned `infisical/infisical:v0.159.28`, or re-verify the provisioning flow against your version. Fallback: create the machine identity in the Infisical UI (`http://localhost:8082`) and paste `INFISICAL_CLIENT_ID` / `INFISICAL_CLIENT_SECRET` / `INFISICAL_PROJECT_ID` into `deploy/selfhost/.env`. |
+| The wizard cannot find / rejects the setup token | The token prints once to the API logs at boot. | `docker compose ... logs api \| grep -i 'setup token'`. If an operator already exists, the bootstrap surface is closed (410): use the login, or reset the brain DB to start over. |
+| Connector OAuth fails with a redirect mismatch | The redirect URL registered with the provider does not match `${PUBLIC_BASE_URL}/oauth/<provider>/callback`. | The console shows the exact expected URL; register that value verbatim. Confirm `PUBLIC_BASE_URL` is your API origin, not the console origin. |
+| Ask returns "inference unavailable" or is greyed out | The Ollama model has not finished pulling, or the BYO endpoint/key is wrong. | Watch the model-pull progress in the wizard / health; for BYO, verify the endpoint, key, and that the embed model emits 1024-dim vectors. |
+| The console loads but every API call fails / CORS errors in the browser console | `WEB_ORIGIN` does not byte-match the console origin, or `VITE_API_BASE_URL` (baked at build time) points at the wrong API. | Set `WEB_ORIGIN` to the console origin (default `http://localhost:5273`); rebuild the console image if `VITE_API_BASE_URL` changed. |
+| Login fails / "auth mode" looks like Firebase | `AUTH_MODE` is not `local`. | It is pinned to `local` in the compose `environment:`; if you overrode it, set it back. |
+| Minting an agent token (Agents page) returns 403 `subscription_required` | `BILLING_ENABLED=true` is set, so the MCP surface applies the cloud paywall to token minting. | Self-host runs with no paywall: leave `BILLING_ENABLED` unset in `deploy/selfhost/.env` (the default). Listing and revoking existing tokens stay open regardless. |
+| Postgres / vector errors on boot | Wrong Postgres image. | The brain needs `pgvector/pgvector:pg16` (a `vector(1024)` column + HNSW index); the compose pins it. |
+| `make selfhost` aborts with `ports are not available: ... 11434 ... address already in use` (or another port) | Something on the host already uses that port (most often a native `ollama serve` on `11434`; Postgres on `5432`, etc.). A failed port bind aborts the whole `up`, so the API/console never start. | The bundled Ollama no longer publishes `11434` to the host (the API reaches it over the compose network at `http://ollama:11434`), so a host Ollama no longer conflicts. If you re-enabled a host port, or another service collides, stop the host process (`pkill ollama`) or remap the host side in `docker-compose.selfhost.yml` (e.g. `5433:5432`). |
+| First `make selfhost` is very slow / a build step (`chown -R ... /repo`) takes minutes | First run builds three images from source (`npm ci` + `tsc`/`vite` x3) and pulls Ollama (multi-GB). One image step recursively `chown`s the repo, which is slow on a large tree. | Expected on the first build only (later runs hit the layer cache). For repeat boots use the prebuilt-image path (`make selfhost-images` then the commented `image:` refs), which skips the source build entirely. |
+| `loop-svc` crash-loops with `Cannot find module '/repo/node_modules/.bin/tsx'` | The worker boots through `tsx` (it imports `@connectai/database` TypeScript source, which plain `node` cannot resolve). `tsx` is a devDependency, and the image sets `NODE_ENV=production`, which makes `npm ci` omit devDependencies. | Fixed in `Dockerfile.loop-svc` (the install is `npm ci --include=dev`). If you maintain a fork, keep `--include=dev` in any image that boots via `tsx`, or move `tsx` to `dependencies`. Rebuild: `docker compose ... up -d --build loop-svc`. |
+| The API health wait times out before the API is ready on a slow/cold machine | First boot does the image build + migrations + connector-catalog seed serially; on a cold disk this has been measured at ~240s. | The `up.sh` wait is bounded at 600s. If you still time out, the build (not the API) is usually the slow part: watch `docker compose ... logs -f api`, and consider the prebuilt-image path so boot skips the source build. |
+
+---
+
+## Cross-references
+
+- [`README.md`](./README.md) — overview and licensing.
+- [`docker-compose.selfhost.yml`](./docker-compose.selfhost.yml) — the stack.
+- [`deploy/selfhost/.env.example`](./deploy/selfhost/.env.example) — the env seed.
+- [`.claude/rules/database.md`](./.claude/rules/database.md) — the binding privacy
+  and key-separation rules.
+- [`planning/specs/oss-selfhost-console/`](./planning/specs/oss-selfhost-console/)
+  — the console epic (product, engineering, tasks).

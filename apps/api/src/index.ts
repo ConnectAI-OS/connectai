@@ -18,8 +18,11 @@ import {
   registerToolIfAbsent,
   setLedgerPort,
 } from "@connectai/tool-bus";
+import { assertDeploymentInferenceCoherent } from "@connectai/inference";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
+import { resolveAuthMode } from "./auth/auth-mode.js";
+import { getSetupToken } from "./auth/setup-token.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
 import { createHealthRoutes } from "./routes/health.js";
 import { createWorkspaceRoutes } from "./routes/workspaces.js";
@@ -35,13 +38,16 @@ import { registerQueryToolBodies } from "./application/services/query/tools/inde
 import { disconnectSourceToolBody } from "./application/services/connections/disconnect-tool.js";
 import { decidePolicyToolBody } from "./application/services/policy/decide-policy-tool.js";
 import { registerAuthRoutes } from "./routes/auth/index.js";
+import { registerConfigRoute } from "./routes/config.js";
+import { registerBootstrapRoutes } from "./routes/bootstrap.js";
+import { registerSetupInferenceRoutes } from "./routes/setup-inference.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
 import { registerMcpRateLimit } from "./routes/mcp/rate-limit.js";
 import { registerConnectedAgentsRoutes } from "./routes/mcp/oauth/consents.js";
 import { registerAccessTokenRoutes } from "./routes/mcp/oauth/pat.js";
-import { webOrigins } from "./routes/oauth/request-origin.js";
+import { webOrigins, webOriginHasWildcard } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
 import { registerBillingWebhook } from "./routes/billing/webhook.js";
@@ -72,6 +78,32 @@ function assertNoBackdoorEnvInProd(): void {
   );
 }
 
+// ADR-5 boot emission (UX/correctness fix): on an UNCONFIGURED self-host instance, eagerly resolve
+// the one-time setup token at BOOT so it is printed to stdout (`docker logs`) at startup, instead of
+// lazily on the first POST /bootstrap/setup (which an operator cannot trigger without first knowing
+// the token). getSetupToken() generates-persists-and-emits-once on first boot; on a later boot it
+// reads the stored token back WITHOUT re-emitting. The emission only happens (a) in AUTH_MODE=local,
+// (b) when NO operator exists yet, and (c) when there is no SETUP_TOKEN env override (the operator
+// already holds that value; it is never logged). Returns true iff the token was resolved (emission
+// path entered), so a test can assert the gating without scraping stdout.
+export async function emitSetupTokenAtBootIfUnconfigured(
+  prisma: PrismaClient = defaultPrisma,
+): Promise<boolean> {
+  // (a) Only the self-host local mode has a bootstrap setup token; firebase/oidc have no concept.
+  if (resolveAuthMode() !== "local") return false;
+  // (c) The operator-provided override is used verbatim and NEVER logged; nothing to emit.
+  if (process.env["SETUP_TOKEN"]?.trim()) return false;
+  // (b) Only emit while the instance is unconfigured (no operator). Once an operator exists the
+  // bootstrap surface is closed (410), so re-printing a (now-defunct) token would be noise + a leak.
+  const configured = (await prisma.user.count()) > 0;
+  if (configured) return false;
+  // Resolve (generate-persist-emit on first boot, or read-without-re-emit on a later boot). The
+  // one-time stdout emission is internal to getSetupToken (emitOnce), guarded so it prints exactly
+  // once across the life of a generated token.
+  await getSetupToken();
+  return true;
+}
+
 // Accept an injected Prisma client (defaults to the process-wide singleton). Integration tests
 // pass a factory-built client bound to their throwaway DB (cf-1) so they never depend on, or
 // race to bind, the shared singleton's DATABASE_URL.
@@ -79,6 +111,14 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // SECURITY: fail-fast before constructing anything. A backdoor env set outside
   // a dev environment is a misconfiguration we refuse to run with.
   assertNoBackdoorEnvInProd();
+
+  // S3 / sec-1: refuse to boot a HALF-CONFIGURED self-host instance. If a
+  // self-host inference provider (COBRAIN_INFERENCE_PROVIDER=ollama|byo) is set
+  // while COBRAIN_DEPLOYMENT_MODE != selfhost, the fail-closed inference privacy
+  // guard is DORMANT (it only arms in selfhost mode), so the box would silently
+  // run in cloud mode with the guard OFF. Crash loudly instead. Cloud/prod boot
+  // (no self-host inference signal) is a no-op.
+  assertDeploymentInferenceCoherent();
 
   const app = Fastify({ logger: true });
 
@@ -123,6 +163,24 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // post-connect redirect, so CORS and the redirect can never disagree on the SPA origin.
   // Given an array, @fastify/cors reflects whichever request Origin matches and blocks the
   // rest; a non-listed origin (e.g. a local dev SPA against the prod api) stays blocked.
+  // sec-1 (security): a literal "*" in WEB_ORIGIN is a CORS misconfiguration. webOrigins() already
+  // DROPS it from the live allowlist (so it never reaches @fastify/cors or the local-mode CSRF gate),
+  // but a silent drop hides the misconfiguration. Surface it loudly at boot: in AUTH_MODE=local a
+  // wildcard origin defeats the entire same-origin cookie posture, so it is an ERROR-level log; in
+  // other modes it is a WARNING. We do NOT refuse to boot (the wildcard is already neutralized), but
+  // the operator is told their WEB_ORIGIN is wrong.
+  if (webOriginHasWildcard()) {
+    const msg =
+      'WEB_ORIGIN contains a literal "*" wildcard origin. It has been DROPPED from the CORS / ' +
+      "same-origin allowlist (a wildcard is incompatible with credentialed requests and defeats " +
+      "the local-mode same-origin CSRF gate). Set WEB_ORIGIN to the explicit SPA origin(s).";
+    if (resolveAuthMode() === "local") {
+      app.log.error({ webOrigin: process.env["WEB_ORIGIN"] }, msg);
+    } else {
+      app.log.warn({ webOrigin: process.env["WEB_ORIGIN"] }, msg);
+    }
+  }
+
   app.register(cors, {
     origin: webOrigins(),
     credentials: true,
@@ -152,6 +210,24 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.
   registerAuthRoutes(app, prisma);
+
+  // GET /config: the unauthenticated runtime-config endpoint (authMode / publicBaseUrl /
+  // inferenceMode). The SPA reads it at load so auth mode is a runtime fact, not a build-time
+  // VITE_*. No secrets in the body. authRequired:false.
+  registerConfigRoute(app);
+
+  // S2 self-host: the hardened first-admin bootstrap surface (POST /bootstrap/setup,
+  // GET /bootstrap/status). authRequired:false; gated on the one-time setup token + a tamper-evident
+  // "operator exists" latch (410 once configured). Returns 404 outside AUTH_MODE=local.
+  registerBootstrapRoutes(app, prisma);
+
+  // S7 self-host (TASK-20): the operator-only setup inference endpoints the first-run wizard's
+  // inference step consumes. GET /setup/inference/models reports the configured mode + required
+  // Ollama model status (present/missing/pulling); POST /setup/inference/models/pull triggers an
+  // `ollama pull` for a missing required model with in-memory progress. authRequired:true; mode is
+  // resolved via the canonical strict resolver and the hosted path never pings the ConnectAI gateway
+  // (S3 guard).
+  registerSetupInferenceRoutes(app);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);
@@ -186,7 +262,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   registerBillingWebhook(app, prisma);
 
   registerControllers(app, [
-    createHealthRoutes(),
+    createHealthRoutes(prisma),
     createWorkspaceRoutes(prisma),
     // stage/queryable-demo: the authed /query endpoint. Binds workspaceId from
     // request.auth (SR-1, never the body) and dispatches answer_question through
@@ -271,6 +347,19 @@ async function start(): Promise<void> {
     );
     await app.close().catch(() => undefined);
     process.exit(1);
+  }
+
+  // ADR-5: on an unconfigured local self-host instance, emit the one-time setup token to stdout at
+  // boot so the operator can copy it from `docker logs` (no operator exists yet to call the lazy
+  // path). Best-effort: a token-resolution failure here must not block listen (the lazy path on
+  // POST /bootstrap/setup still resolves it), so it is logged and swallowed.
+  try {
+    await emitSetupTokenAtBootIfUnconfigured();
+  } catch (err) {
+    app.log.warn(
+      { err },
+      "Could not emit the self-host setup token at boot; it will be resolved on first /bootstrap/setup.",
+    );
   }
 
   await app.listen({ port, host: "0.0.0.0" });

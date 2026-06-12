@@ -72,6 +72,64 @@
           "status"
         ]
       },
+      "ComponentsHealth": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "degraded",
+              "down"
+            ]
+          },
+          "checkedAt": {
+            "type": "string"
+          },
+          "components": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "component": {
+                  "type": "string",
+                  "enum": [
+                    "database",
+                    "migrations",
+                    "vault",
+                    "inference",
+                    "connectors"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "degraded",
+                    "down"
+                  ]
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "latencyMs": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "component",
+                "status",
+                "detail"
+              ]
+            }
+          }
+        },
+        "required": [
+          "status",
+          "checkedAt",
+          "components"
+        ]
+      },
       "Workspace": {
         "type": "object",
         "properties": {
@@ -103,6 +161,158 @@
         },
         "required": [
           "ok"
+        ]
+      },
+      "RuntimeConfig": {
+        "type": "object",
+        "properties": {
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "firebase",
+              "local",
+              "oidc"
+            ]
+          },
+          "publicBaseUrl": {
+            "type": "string"
+          },
+          "inferenceMode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "byo",
+              "hosted"
+            ]
+          }
+        },
+        "required": [
+          "authMode",
+          "publicBaseUrl",
+          "inferenceMode"
+        ]
+      },
+      "BootstrapSetup": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
+        ]
+      },
+      "BootstrapStatus": {
+        "type": "object",
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "authMode": {
+            "type": "string",
+            "enum": [
+              "firebase",
+              "local",
+              "oidc"
+            ]
+          }
+        },
+        "required": [
+          "configured",
+          "authMode"
+        ]
+      },
+      "SetupInferenceModels": {
+        "type": "object",
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "local",
+              "byo",
+              "hosted"
+            ]
+          },
+          "reachable": {
+            "type": "boolean"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "pullable": {
+            "type": "boolean"
+          },
+          "models": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "chat",
+                    "embed"
+                  ]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "present",
+                    "missing",
+                    "pulling"
+                  ]
+                },
+                "progressPct": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "name",
+                "role",
+                "status"
+              ]
+            }
+          }
+        },
+        "required": [
+          "mode",
+          "reachable",
+          "ready",
+          "pullable",
+          "models"
+        ]
+      },
+      "SetupInferencePull": {
+        "type": "object",
+        "properties": {
+          "model": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "present",
+              "missing",
+              "pulling"
+            ]
+          },
+          "progressPct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "model",
+          "status"
         ]
       },
       "ProposalDecision": {
@@ -1190,6 +1400,57 @@
         }
       }
     },
+    "/health/components": {
+      "get": {
+        "operationId": "getComponentHealth",
+        "tags": [
+          "meta"
+        ],
+        "summary": "Operator component-level readiness (database, migrations, vault, inference, connectors)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The component health report (overall + per-component named state). Always 200: a failing component is reported down, never a 500.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ComponentsHealth"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/workspaces/{id}": {
       "get": {
         "operationId": "getWorkspace",
@@ -1313,6 +1574,16 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "Firebase session exchange is disabled (the instance is not in AUTH_MODE=firebase)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
           }
         }
       }
@@ -1382,6 +1653,16 @@
               }
             }
           },
+          "404": {
+            "description": "Firebase signup is disabled (the instance is not in AUTH_MODE=firebase)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Email already registered to a different identity",
             "content": {
@@ -1424,6 +1705,555 @@
                     "ok",
                     "data"
                   ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/local/login": {
+      "post": {
+        "operationId": "localLogin",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Self-host password login: exchange email+password for a session cookie (AUTH_MODE=local)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Session established (the __session cookie is set)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthOk"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid email/password",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials (wrong password or unknown email; generic, no factor leak)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Local login is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed attempts for this email (throttled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/local/password": {
+      "post": {
+        "operationId": "changeLocalPassword",
+        "tags": [
+          "auth"
+        ],
+        "summary": "Self-host admin password change: verify the current password, set a new one (AUTH_MODE=local)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 1024
+                  }
+                },
+                "required": [
+                  "currentPassword",
+                  "newPassword"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The password was changed (the new password is in effect immediately)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/AuthOk"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid currentPassword/newPassword (e.g. the new password is too short)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated (no valid session); the only 401 this route emits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated, but the current password is incorrect (code current_password_incorrect; distinct from 401 so the client does not redirect to login)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Password change is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many failed current-password attempts for this operator (throttled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/config": {
+      "get": {
+        "operationId": "getConfig",
+        "tags": [
+          "meta"
+        ],
+        "summary": "Runtime instance config (auth mode, public base URL, inference mode); no secrets",
+        "responses": {
+          "200": {
+            "description": "The runtime configuration the SPA reads at load",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/RuntimeConfig"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bootstrap/setup": {
+      "post": {
+        "operationId": "bootstrapSetup",
+        "tags": [
+          "bootstrap"
+        ],
+        "summary": "Provision the first self-host admin (one-time, token-gated; 410 once configured)",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 512
+                  },
+                  "email": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 320
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 1024
+                  },
+                  "workspaceName": {
+                    "type": "string",
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "token",
+                  "email",
+                  "password"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The first operator was provisioned (the setup token is consumed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BootstrapSetup"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid email/password/token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid setup token (generic; no detail leak)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bootstrap is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "The instance is already configured (an operator exists); the surface is closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many setup-token attempts (throttled)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bootstrap/status": {
+      "get": {
+        "operationId": "bootstrapStatus",
+        "tags": [
+          "bootstrap"
+        ],
+        "summary": "Whether the self-host instance is configured (no secrets, no token)",
+        "responses": {
+          "200": {
+            "description": "The configured flag + auth mode",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BootstrapStatus"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Bootstrap is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/inference/models": {
+      "get": {
+        "operationId": "getSetupInferenceModels",
+        "tags": [
+          "setup"
+        ],
+        "summary": "The configured inference mode + required Ollama model status (operator-only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The inference mode and, for local Ollama, the required chat + embed model status. Always 200: an unreachable Ollama is reported reachable:false, never a 500.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SetupInferenceModels"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/inference/models/pull": {
+      "post": {
+        "operationId": "pullSetupInferenceModel",
+        "tags": [
+          "setup"
+        ],
+        "summary": "Trigger an `ollama pull` for a missing required model (local Ollama only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  }
+                },
+                "required": [
+                  "model"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pull was started (or the model was already present/pulling); poll GET for progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SetupInferencePull"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not local mode, an unknown model, or Ollama is unreachable (inference_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
                 }
               }
             }

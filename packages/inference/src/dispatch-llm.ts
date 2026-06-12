@@ -46,6 +46,8 @@ import {
   isOverloadCircuitOpen,
 } from "./circuit.js";
 import { gatewayProvider } from "./gateway.js";
+import { byoProvider, ByoInferenceMisconfiguredError } from "./byo.js";
+import { SelfHostGatewayForbiddenError } from "./deployment.js";
 import {
   canonicalize,
   sha256,
@@ -81,6 +83,21 @@ export const ERROR_LLM_HARD_TIMEOUT = "LLM_HARD_TIMEOUT";
 export const ERROR_LLM_PROVIDER_OVERLOAD = "LLM_PROVIDER_OVERLOAD";
 /** The local Ollama instance could not be reached (connection refused / fetch threw). */
 export const ERROR_LLM_PROVIDER_UNREACHABLE = "LLM_PROVIDER_UNREACHABLE";
+/**
+ * Self-host fail-closed (S3 / TASK-5): a hosted-ConnectAI (GATEWAY) path was
+ * attempted in self-host deployment mode. The chokepoint refuses it; the
+ * operator must configure local Ollama or a BYO provider.
+ */
+export const ERROR_SELF_HOST_GATEWAY_FORBIDDEN = "SELF_HOST_GATEWAY_FORBIDDEN";
+/**
+ * Self-host BYO (S3 / TASK-23): the operator selected the bring-your-own hosted
+ * provider (COBRAIN_INFERENCE_PROVIDER=byo) but its required config
+ * (BYO_INFERENCE_BASE_URL / BYO_INFERENCE_API_KEY, https) is missing or invalid.
+ * A dedicated 400-class code (vs the generic ERROR_LLM_INFERENCE 502) so the
+ * operator gets an actionable config error, mirroring the
+ * SelfHostGatewayForbiddenError mapping.
+ */
+export const ERROR_BYO_MISCONFIGURED = "BYO_INFERENCE_MISCONFIGURED";
 
 /** Base URL for the local Ollama instance. Overridable via OLLAMA_BASE_URL. */
 export const OLLAMA_BASE_URL_DEFAULT = "http://localhost:11434";
@@ -196,6 +213,31 @@ type LLMRunner = (params: RunnerParams) => Promise<RunnerResult>;
 const gatewayRunner: LLMRunner = async (params) => {
   const result = await generateText({
     model: gatewayProvider(params.modelId),
+    system: params.system,
+    messages: params.messages.map((m) => ({
+      role: m.role,
+      content: m.content,
+    })) as ModelMessage[],
+    maxOutputTokens: params.maxTokens,
+    abortSignal: params.abortSignal,
+  });
+  return {
+    finalText: result.text,
+    finishReason: result.finishReason ?? "stop",
+  };
+};
+
+/**
+ * BYO runner: a single generateText request/response call through the operator's
+ * OWN OpenAI-compatible provider (built once in byo.ts from BYO_INFERENCE_BASE_URL
+ * + BYO_INFERENCE_API_KEY). Same shape as gatewayRunner; the modelId is the
+ * operator endpoint's chat slug (default gpt-4o-mini, env BYO_CHAT_MODEL). This is
+ * a self-host allowed hosted path (REQ-O4): it carries the OPERATOR's credentials,
+ * never ConnectAI's.
+ */
+const byoRunner: LLMRunner = async (params) => {
+  const result = await generateText({
+    model: byoProvider(params.modelId),
     system: params.system,
     messages: params.messages.map((m) => ({
       role: m.role,
@@ -336,6 +378,8 @@ const productionRunner: LLMRunner = async (params) => {
       return ollamaRunner(params);
     case "GATEWAY":
       return gatewayRunner(params);
+    case "BYO":
+      return byoRunner(params);
     default: {
       // Exhaustiveness floor: a new provider must add a runner branch.
       const _exhaustive: never = params.provider;
@@ -524,8 +568,27 @@ export async function dispatchLLMCall(
   // No explicit override -> the provider-aware default. With
   // COBRAIN_INFERENCE_PROVIDER=ollama this routes the default call to the
   // local Ollama instance; otherwise it is the Anthropic DEFAULT_MODEL.
-  const modelEntry: InferenceModelEntry =
-    (input.model ? lookupModel(input.model) : undefined) ?? resolveDefaultModel();
+  //
+  // SELF-HOST FAIL-CLOSED: resolveDefaultModel() throws SelfHostGatewayForbidden
+  // in self-host mode when the default resolves to the billed GATEWAY (the
+  // resolver-level defence-in-depth check). Map that to a structured error so
+  // the caller gets a clean fail-closed result, not an uncaught throw. (A model
+  // OVERRIDE bypasses the resolver; the chokepoint guard inside the runner still
+  // catches it and maps it below via runOnce's catch.)
+  let modelEntry: InferenceModelEntry;
+  try {
+    modelEntry =
+      (input.model ? lookupModel(input.model) : undefined) ?? resolveDefaultModel();
+  } catch (e) {
+    if (e instanceof SelfHostGatewayForbiddenError) {
+      return err({
+        code: ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
+        message: e.message,
+        statusHint: 403,
+      });
+    }
+    throw e;
+  }
   const kind: BudgetKind = input.kind ?? "query";
 
   // ---- BUDGET GATE: runs BEFORE the audit hook and BEFORE any SDK call.
@@ -747,6 +810,28 @@ async function runOnce(
         code: ERROR_LLM_HARD_TIMEOUT,
         message: `LLM call exceeded hard timeout (${_llmHardTimeoutMs}ms)`,
         statusHint: 504,
+      });
+    }
+    // SELF-HOST FAIL-CLOSED: a GATEWAY model OVERRIDE that bypassed the resolver
+    // still hits the guarded gatewayProvider inside gatewayRunner, which throws
+    // SelfHostGatewayForbiddenError. Map it to the dedicated code so an override
+    // and the default selection fail closed identically.
+    if (e instanceof SelfHostGatewayForbiddenError) {
+      return err({
+        code: ERROR_SELF_HOST_GATEWAY_FORBIDDEN,
+        message: e.message,
+        statusHint: 403,
+      });
+    }
+    // SELF-HOST BYO MISCONFIGURED: the operator selected COBRAIN_INFERENCE_PROVIDER=byo
+    // but the endpoint config (base URL / key / https) is missing or invalid. Map to a
+    // dedicated config code (mirrors the gateway-forbidden mapping) so the operator gets
+    // an actionable error rather than a generic 502 inference failure.
+    if (e instanceof ByoInferenceMisconfiguredError) {
+      return err({
+        code: ERROR_BYO_MISCONFIGURED,
+        message: e.message,
+        statusHint: 400,
       });
     }
     // Local-dev Ollama down: surface a distinct, actionable error rather

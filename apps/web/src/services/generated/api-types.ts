@@ -5,9 +5,21 @@ export type ApiError = { "ok": false; "error": { "code": string; "message": stri
 
 export type HealthStatus = { "service": "cobrain-api"; "status": "ok"; };
 
+export type ComponentsHealth = { "status": "ok" | "degraded" | "down"; "checkedAt": string; "components": { "component": "database" | "migrations" | "vault" | "inference" | "connectors"; "status": "ok" | "degraded" | "down"; "detail": string; "latencyMs"?: number; }[]; };
+
 export type Workspace = { "id": string; "name": string; "createdAt": string; };
 
 export type AuthOk = { "ok": true; };
+
+export type RuntimeConfig = { "authMode": "firebase" | "local" | "oidc"; "publicBaseUrl": string; "inferenceMode": "local" | "byo" | "hosted"; };
+
+export type BootstrapSetup = { "ok": true; };
+
+export type BootstrapStatus = { "configured": boolean; "authMode": "firebase" | "local" | "oidc"; };
+
+export type SetupInferenceModels = { "mode": "local" | "byo" | "hosted"; "reachable": boolean; "detail"?: string; "ready": boolean; "pullable": boolean; "models": { "name": string; "role": "chat" | "embed"; "status": "present" | "missing" | "pulling"; "progressPct"?: number; }[]; };
+
+export type SetupInferencePull = { "model": string; "status": "present" | "missing" | "pulling"; "progressPct"?: number; };
 
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 

@@ -19,6 +19,7 @@ import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
 import { z } from "zod";
 import { getFirebaseAuth } from "../../lib/firebase-admin.js";
+import { resolveAuthMode } from "../../auth/auth-mode.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../../constants.js";
 
 const SignupBodySchema = z.object({
@@ -62,6 +63,17 @@ export function registerSignupRoute(app: FastifyInstance, prisma: PrismaClient):
     url: "/auth/signup",
     config: { authRequired: false },
     handler: async (request, reply) => {
+      // Firebase-only: self-host (local/oidc) provisioning is the bootstrap path (S2's gated
+      // createLocalAdmin), not public Firebase signup, so this route is disabled (404) outside
+      // firebase mode. The firebase code path below is left byte-identical. Guarded first, before
+      // any body parse, so the disabled route reveals nothing.
+      if (resolveAuthMode() !== "firebase") {
+        return reply.code(STATUS.notFound).send({
+          ok: false,
+          error: { code: ERROR_CODE.notFound, message: ERROR_MESSAGE.notFound },
+        });
+      }
+
       const parsed = SignupBodySchema.safeParse(request.body ?? {});
       if (!parsed.success) {
         return reply.code(STATUS.badRequest).send({

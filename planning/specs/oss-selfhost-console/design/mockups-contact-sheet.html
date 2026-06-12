@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>ConnectAI Self-Host Console — Full Mockups</title>
+<style>
+  :root { --bg:#F6F4ED; --panel:#FFF; --ink:#17201B; --muted:#617068; --line:#E4E0D5; --accent:#256D5A; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Geist",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+  header { padding:28px 32px 8px; }
+  h1 { font-size:20px; margin:0 0 4px; letter-spacing:-0.01em; }
+  .sub { color:var(--muted); font-size:13px; max-width:78ch; line-height:1.5; }
+  .mono { font-family:"Geist Mono",ui-monospace,Menlo,monospace; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:22px; padding:20px 32px 56px; }
+  @media (max-width:1200px){ .grid{ grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; }
+  .cap { display:flex; align-items:baseline; gap:10px; padding:14px 16px; border-bottom:1px solid var(--line); }
+  .cap .n { font-weight:600; font-size:14px; }
+  .cap .dir { color:var(--accent); font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  .cap .note { color:var(--muted); font-size:12px; margin-left:auto; }
+  .scroll { max-height:620px; overflow-y:auto; background:#0d0d0d; }
+  .shot { display:block; width:100%; height:auto; }
+  .links { padding:10px 16px; font-size:12px; color:var(--muted); display:flex; gap:14px; border-top:1px solid var(--line);}
+  .links a { color:var(--accent); text-decoration:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Self-Host Operator Console — full mockups (5 screens each)</h1>
+  <p class="sub">Each direction built end-to-end: setup wizard (auth + inference) → connect-everything with every OAuth state (idle / verifying / connected / redirect-mismatch / 3×-fail escalation) → health dashboard (ok / degraded / down) → console home + Ask. Scroll each panel. Status is text-labelled, never color-only. Pick one (or a hybrid) to refine or implement.</p>
+</header>
+<div class="grid">
+  <div class="card">
+    <div class="cap"><span class="n">Variant 1</span><span class="dir">Minimalist · Quiet Instrument</span><span class="note">light · calm · legible</span></div>
+    <div class="scroll"><img class="shot" src="variant-1-mockup.png" alt="Minimalist full flow" /></div>
+    <div class="links"><a href="variant-1-mockup.html">open HTML</a><span class="mono">variant-1-mockup</span></div>
+  </div>
+  <div class="card">
+    <div class="cap"><span class="n">Variant 2</span><span class="dir">Swiss-grid · Ops dashboard</span><span class="note">light · nav rail · most product</span></div>
+    <div class="scroll"><img class="shot" src="variant-2-mockup.png" alt="Swiss-grid full flow" /></div>
+    <div class="links"><a href="variant-2-mockup.html">open HTML</a><span class="mono">variant-2-mockup</span></div>
+  </div>
+  <div class="card">
+    <div class="cap"><span class="n">Variant 3</span><span class="dir">Brutalist · Terminal/TUI</span><span class="note">dark · mono · niche</span></div>
+    <div class="scroll"><img class="shot" src="variant-3-mockup.png" alt="Brutalist full flow" /></div>
+    <div class="links"><a href="variant-3-mockup.html">open HTML</a><span class="mono">variant-3-mockup</span></div>
+  </div>
+  <div class="card">
+    <div class="cap"><span class="n">Variant 4</span><span class="dir">Neo-skeuomorphic · Modern admin</span><span class="note">dark · depth · premium</span></div>
+    <div class="scroll"><img class="shot" src="variant-4-mockup.png" alt="Neo-skeuomorphic full flow" /></div>
+    <div class="links"><a href="variant-4-mockup.html">open HTML</a><span class="mono">variant-4-mockup</span></div>
+  </div>
+</div>
+</body>
+</html>

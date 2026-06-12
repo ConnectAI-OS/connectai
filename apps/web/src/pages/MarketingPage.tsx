@@ -142,6 +142,12 @@ export default function MarketingPage() {
             </Link>
           </div>
         </div>
+        <p className="query-marketing-selfhost" style={{ marginTop: 28, textAlign: "center", fontSize: 14, opacity: 0.85 }}>
+          Want to run ConnectAI on your own infrastructure?{" "}
+          <a href={CALENDLY_URL} target="_blank" rel="noreferrer">
+            Let&apos;s talk about self hosting
+          </a>
+        </p>
       </footer>
     </main>
   );

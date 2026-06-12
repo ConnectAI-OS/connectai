@@ -74,13 +74,33 @@ const DEFAULT_WEB_ORIGIN = "http://localhost:5173";
 // trailing slash, so a configured "https://app/" would otherwise byte-mismatch and silently block).
 // Empty entries (trailing/doubled commas) are dropped; an all-empty value falls back to the dev
 // default.
+//
+// sec-1 (security): a literal "*" entry is a CORS misconfiguration. @fastify/cors reflecting "*"
+// with credentials:true is rejected by browsers, and a wildcard origin defeats the same-origin CSRF
+// posture the local-mode cookie-mutation gate relies on (the gate's exact-match `includes` would
+// then admit a request whose Origin is the literal string "*"). So we DROP any "*" entry from the
+// allowlist entirely; it never reaches CORS or the gate. assertWebOriginNotWildcard() (called at
+// boot) additionally surfaces the misconfiguration loudly rather than silently dropping it.
 export function webOrigins(): string[] {
   const configured = process.env["WEB_ORIGIN"];
   const parsed = (configured ?? "")
     .split(",")
     .map((entry) => entry.trim().replace(/\/+$/, ""))
-    .filter((entry) => entry.length > 0);
+    .filter((entry) => entry.length > 0 && entry !== "*");
   return parsed.length > 0 ? parsed : [DEFAULT_WEB_ORIGIN];
+}
+
+// sec-1 (security): a wildcard origin is fundamentally incompatible with the local-auth same-origin
+// posture (the cookie-mutation CSRF gate is meaningless against "*"). webOrigins() already drops a
+// "*" entry from the live allowlist; this surfaces the misconfiguration LOUDLY at boot so an operator
+// notices rather than silently running with one fewer (or, if "*" was the only value, the dev
+// default) origin. In AUTH_MODE=local it is an ERROR (the cookie path is the whole auth model); in
+// other modes it is a WARNING. The boot caller decides whether to log warn vs error.
+export function webOriginHasWildcard(): boolean {
+  return (process.env["WEB_ORIGIN"] ?? "")
+    .split(",")
+    .map((entry) => entry.trim())
+    .includes("*");
 }
 
 // webBase: the CANONICAL SPA origin (the FIRST webOrigins entry), used as the base the OAuth callback

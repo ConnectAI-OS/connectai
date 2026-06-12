@@ -1,0 +1,1184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=1280, initial-scale=1" />
+<title>ConnectAI :: Self-Host Operator Console — Full Flow</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600;700&family=Geist:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #10140F;
+    --surface: #141A16;
+    --panel: #1B231E;
+    --panel-raised: #212B25;
+    --fg: #F3F1E8;
+    --fg-muted: #9CA89F;
+    --accent: #3F9B82;
+    --accent-ink: #BFE6D9;
+    --clay: #CF7350;
+    --gold: #E0B860;
+    --red: #D9534F;
+    --slate: #6F8FD6;
+    --line: #2C382F;
+    --line-bright: #3A4A3E;
+    --mono: 'Geist Mono', ui-monospace, 'SF Mono', 'Menlo', monospace;
+    --sans: 'Geist', system-ui, sans-serif;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html, body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    padding: 40px 0 80px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 56px;
+  }
+
+  /* ===== page-level caption above each frame ===== */
+  .caption {
+    width: 1280px;
+    margin: 0 auto;
+    color: var(--fg-muted);
+    font-size: 13px;
+    letter-spacing: 1px;
+    padding: 0 2px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1px solid var(--line);
+  }
+  .caption .lbl { color: var(--accent); font-weight: 700; letter-spacing: 1.5px; }
+  .caption .note { color: var(--fg-muted); font-size: 12px; letter-spacing: 0.5px; }
+
+  .frame {
+    width: 1280px;
+    background: var(--bg);
+    border: 2px solid var(--line-bright);
+    background-image:
+      repeating-linear-gradient(0deg, transparent 0, transparent 27px, rgba(60,74,62,0.14) 27px, rgba(60,74,62,0.14) 28px),
+      linear-gradient(0deg, var(--bg), var(--bg));
+  }
+
+  /* ============ TOP BAR (shared) ============ */
+  .topbar {
+    display: flex;
+    align-items: stretch;
+    border-bottom: 2px solid var(--line-bright);
+    background: var(--surface);
+    min-height: 52px;
+  }
+  .topbar .seg {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 0 20px;
+    border-right: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  .topbar .seg.grow { flex: 1; border-right: none; }
+  .brand {
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    color: var(--fg);
+    font-size: 15px;
+  }
+  .brand .mark { color: var(--accent); }
+  .instance { color: var(--accent-ink); font-weight: 600; }
+  .kv { color: var(--fg-muted); font-size: 13px; }
+  .kv b { color: var(--fg); font-weight: 600; }
+
+  .health-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 14px;
+    border: 1px solid var(--accent);
+    background: rgba(63,155,130,0.12);
+    color: var(--accent-ink);
+    font-weight: 700;
+    font-size: 12px;
+    letter-spacing: 0.6px;
+  }
+  .health-pill .dot { width: 9px; height: 9px; background: var(--accent); display: inline-block; }
+  .health-pill.warn { border-color: var(--clay); background: rgba(207,115,80,0.12); color: var(--clay); }
+  .health-pill.warn .dot { background: var(--clay); }
+  .health-pill.setup { border-color: var(--gold); background: rgba(224,184,96,0.10); color: var(--gold); }
+  .health-pill.setup .dot { background: var(--gold); }
+
+  /* ============ PANEL HEADS ============ */
+  .panel-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 22px;
+    background: var(--panel-raised);
+    border-bottom: 1px solid var(--line-bright);
+    font-size: 12px;
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+    font-weight: 600;
+  }
+  .panel-head .tag { color: var(--accent); }
+  .panel-head .meta { color: var(--fg-muted); font-size: 12px; letter-spacing: 0.5px; text-transform: none; }
+
+  .ascii-rule {
+    color: var(--line-bright);
+    font-size: 13px;
+    letter-spacing: 0;
+    user-select: none;
+    white-space: pre;
+    overflow: hidden;
+  }
+
+  /* ============ WIZARD STEP LINE ============ */
+  .wizbar {
+    display: flex;
+    gap: 0;
+    padding: 16px 22px;
+    border-bottom: 1px solid var(--line-bright);
+    background: var(--surface);
+    flex-wrap: wrap;
+  }
+  .step {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    border: 1px solid var(--line-bright);
+    border-right: none;
+    color: var(--fg-muted);
+    font-size: 13px;
+    letter-spacing: 0.6px;
+    background: var(--panel);
+  }
+  .step:last-child { border-right: 1px solid var(--line-bright); }
+  .step .num { color: var(--line-bright); font-weight: 700; }
+  .step.done { color: var(--accent-ink); }
+  .step.done .num { color: var(--accent); }
+  .step.done::before { content: "✓"; color: var(--accent); font-weight: 700; }
+  .step.active {
+    color: var(--bg);
+    background: var(--accent);
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+  .step.active .num { color: var(--bg); }
+  .step.active .star { color: var(--bg); }
+
+  .wiz-body { padding: 28px 32px 32px; }
+  .wiz-title {
+    font-size: 16px;
+    color: var(--fg);
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+  }
+  .wiz-title .arrow { color: var(--accent); }
+  .wiz-sub { color: var(--fg-muted); font-size: 13px; margin-bottom: 22px; max-width: 920px; }
+
+  /* setup-token note strip */
+  .note-strip {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    border: 1px solid var(--line-bright);
+    border-left: 3px solid var(--gold);
+    background: rgba(224,184,96,0.06);
+    padding: 14px 18px;
+    margin-bottom: 26px;
+    color: var(--fg-muted);
+    font-size: 13px;
+  }
+  .note-strip .ico { color: var(--gold); font-weight: 700; }
+  .note-strip b { color: var(--gold); }
+  .note-strip code {
+    color: var(--accent-ink);
+    border: 1px solid var(--line-bright);
+    background: var(--panel);
+    padding: 1px 7px;
+  }
+
+  /* selectable option rows */
+  .grp-label {
+    font-size: 12px;
+    color: var(--fg-muted);
+    letter-spacing: 1.8px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+  .opt {
+    border: 1px solid var(--line-bright);
+    background: var(--panel);
+    margin-bottom: 12px;
+  }
+  .opt-head {
+    display: grid;
+    grid-template-columns: 26px 1fr auto;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 20px;
+    cursor: pointer;
+  }
+  .opt .radio {
+    width: 16px; height: 16px;
+    border: 1px solid var(--line-bright);
+    display: inline-block;
+    position: relative;
+  }
+  .opt-name { font-weight: 700; color: var(--fg); font-size: 15px; letter-spacing: 0.4px; }
+  .opt-name .tag { color: var(--fg-muted); font-weight: 400; font-size: 13px; letter-spacing: 0; }
+  .opt-pick { color: var(--fg-muted); font-size: 12px; letter-spacing: 1px; }
+
+  .opt.selected { border-color: var(--accent); background: rgba(63,155,130,0.05); }
+  .opt.selected .radio { border-color: var(--accent); }
+  .opt.selected .radio::after {
+    content: ""; position: absolute; inset: 3px; background: var(--accent);
+  }
+  .opt.selected .opt-pick { color: var(--accent); font-weight: 700; }
+  .opt.selected .opt-name { color: var(--accent-ink); }
+
+  .opt-body {
+    border-top: 1px dashed var(--line-bright);
+    padding: 20px 20px 22px 60px;
+    background: var(--surface);
+  }
+
+  /* fields */
+  .field { display: flex; flex-direction: column; gap: 7px; }
+  .field label {
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  .field input {
+    font-family: var(--mono);
+    font-size: 14px;
+    background: var(--panel);
+    border: 1px solid var(--line-bright);
+    color: var(--fg);
+    padding: 11px 13px;
+    outline: none;
+  }
+  .field input::placeholder { color: #5C6A60; }
+  .field input:focus,
+  .askbar input:focus { border-color: var(--accent); }
+  /* explicit visible focus outline for keyboard a11y */
+  input:focus-visible,
+  button:focus-visible,
+  .copy:focus-visible {
+    outline: 2px solid var(--gold);
+    outline-offset: 2px;
+  }
+
+  .field-row {
+    display: grid;
+    gap: 16px;
+    margin-bottom: 4px;
+  }
+  .field-row.three { grid-template-columns: 1fr 1fr 1fr; }
+  .field-row.two { grid-template-columns: 1fr 1fr; }
+  .field-row.solo { grid-template-columns: minmax(0, 620px); }
+
+  /* buttons */
+  .btn {
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    color: var(--fg-muted);
+    background: transparent;
+    border: 1px solid var(--line-bright);
+    padding: 8px 14px;
+    cursor: pointer;
+  }
+  .btn:hover { color: var(--fg); border-color: var(--fg-muted); }
+  .btn.accent { color: var(--accent-ink); border-color: var(--accent); }
+  .btn.primary { color: var(--bg); background: var(--accent); border-color: var(--accent); }
+  .btn.warn { color: var(--gold); border-color: var(--gold); }
+  .btn.lg { padding: 11px 22px; font-size: 14px; letter-spacing: 1px; }
+
+  .wiz-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 30px;
+    padding-top: 22px;
+    border-top: 1px solid var(--line-bright);
+  }
+  .wiz-foot .right { display: flex; gap: 12px; }
+
+  /* progress bar (model pull) */
+  .pull {
+    display: grid;
+    grid-template-columns: 150px 1fr auto;
+    align-items: center;
+    gap: 16px;
+    border: 1px solid var(--line-bright);
+    background: var(--panel);
+    padding: 16px 20px;
+    margin: 6px 0 4px;
+  }
+  .pull .pname { color: var(--fg); font-weight: 700; }
+  .pull .pname small { display: block; color: var(--fg-muted); font-weight: 400; font-size: 12px; }
+  .pull .bar { font-size: 16px; letter-spacing: 1px; color: var(--accent); }
+  .pull .bar .empty { color: var(--line-bright); }
+  .pull .pmeta { color: var(--accent-ink); font-weight: 600; font-size: 13px; white-space: nowrap; }
+  .pull-warn {
+    margin-top: -2px;
+    border: 1px solid var(--line-bright);
+    border-top: 1px dashed var(--line-bright);
+    background: rgba(224,184,96,0.05);
+    padding: 12px 20px;
+    color: var(--gold);
+    font-size: 13px;
+  }
+  .pull-warn b { color: var(--gold); }
+
+  /* ============ HEALTH PANEL ============ */
+  .health-panel { padding: 22px 26px 26px; }
+  .health-grid { display: flex; flex-direction: column; }
+  .hrow {
+    display: grid;
+    grid-template-columns: 20px 220px 130px 1fr;
+    align-items: center;
+    gap: 14px;
+    padding: 16px 16px;
+    border: 1px solid var(--line);
+    border-bottom: none;
+    background: var(--panel);
+  }
+  .hrow:last-child { border-bottom: 1px solid var(--line); }
+  .hrow .glyph { text-align: center; font-weight: 700; font-size: 14px; }
+  .hrow .name { font-weight: 700; color: var(--fg); letter-spacing: 0.3px; font-size: 14px; }
+  .hrow .name small { color: var(--fg-muted); font-weight: 400; display: block; font-size: 12px; }
+  .token {
+    display: inline-block;
+    text-align: center;
+    min-width: 116px;
+    padding: 6px 10px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    border: 1px solid;
+  }
+  .token.ok { color: var(--accent-ink); border-color: var(--accent); background: rgba(63,155,130,0.10); }
+  .token.degraded { color: var(--clay); border-color: var(--clay); background: rgba(207,115,80,0.12); }
+  .token.down { color: var(--red); border-color: var(--red); background: rgba(217,83,79,0.12); }
+  .hrow .detail { color: var(--fg-muted); font-size: 13px; }
+  .hrow.is-degraded { background: rgba(207,115,80,0.06); border-color: var(--clay); }
+  .hrow.is-degraded .glyph { color: var(--clay); }
+  .hrow.is-degraded .detail { color: var(--clay); }
+  .hrow.is-down { background: rgba(217,83,79,0.06); border-color: var(--red); }
+  .hrow.is-down .glyph { color: var(--red); }
+  .hrow.is-down .detail { color: var(--red); }
+  .hrow.is-ok .glyph { color: var(--accent); }
+
+  .cause {
+    margin-top: -1px;
+    border: 1px solid var(--clay);
+    border-top: 1px dashed var(--line-bright);
+    background: rgba(207,115,80,0.06);
+    padding: 13px 16px 13px 52px;
+    color: var(--clay);
+    font-size: 13px;
+  }
+  .cause b { color: var(--gold); }
+  .cause .remedy { color: var(--fg-muted); display: block; margin-top: 6px; }
+  .cause .remedy kbd {
+    border: 1px solid var(--line-bright);
+    padding: 1px 7px;
+    color: var(--accent-ink);
+    background: var(--panel-raised);
+  }
+
+  .health-foot {
+    margin-top: 22px;
+    display: flex;
+    border: 1px solid var(--line);
+  }
+  .health-foot .stat {
+    flex: 1;
+    padding: 16px 18px;
+    border-right: 1px solid var(--line);
+    background: var(--panel);
+  }
+  .health-foot .stat:last-child { border-right: none; }
+  .health-foot .stat .n { font-size: 26px; font-weight: 700; color: var(--fg); line-height: 1.1; }
+  .health-foot .stat .n.warn { color: var(--clay); }
+  .health-foot .stat .n.bad { color: var(--red); }
+  .health-foot .stat .l { font-size: 11px; color: var(--fg-muted); letter-spacing: 1.2px; text-transform: uppercase; margin-top: 4px; }
+
+  /* ============ CONNECTIONS ROSTER ============ */
+  .roster { padding: 0; }
+  .conn { border-bottom: 1px solid var(--line); }
+  .conn-head {
+    display: grid;
+    grid-template-columns: 34px 200px 168px 1fr auto;
+    align-items: center;
+    gap: 16px;
+    padding: 18px 24px;
+  }
+  .conn-head .idx { color: var(--line-bright); font-weight: 700; font-size: 14px; }
+  .conn-head .cname { font-weight: 700; letter-spacing: 0.5px; color: var(--fg); font-size: 15px; }
+  .conn-head .cname .scope { display: block; color: var(--fg-muted); font-weight: 400; font-size: 12px; letter-spacing: 0; }
+
+  .cstate {
+    display: inline-block;
+    text-align: center;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.9px;
+    border: 1px solid;
+    white-space: nowrap;
+    min-width: 150px;
+  }
+  .cstate.connected { color: var(--accent-ink); border-color: var(--accent); background: rgba(63,155,130,0.10); }
+  .cstate.needs { color: var(--gold); border-color: var(--gold); background: rgba(224,184,96,0.10); }
+  .cstate.error { color: var(--red); border-color: var(--red); background: rgba(217,83,79,0.12); }
+  .cstate.verifying { color: var(--slate); border-color: var(--slate); background: rgba(111,143,214,0.10); }
+
+  .conn-meta { color: var(--fg-muted); font-size: 13px; }
+  .conn-meta b { color: var(--fg); }
+  .conn-meta .err { color: var(--red); }
+  .conn-actions { display: flex; gap: 8px; }
+
+  /* setup drawer */
+  .setup {
+    border-top: 1px dashed var(--line-bright);
+    background: var(--surface);
+    padding: 20px 24px 24px 74px;
+  }
+  .setup .grp-label { margin-bottom: 12px; }
+  .redirect-row {
+    display: flex;
+    align-items: stretch;
+    border: 1px solid var(--line-bright);
+    margin-bottom: 20px;
+    background: var(--panel);
+  }
+  .redirect-row .label {
+    padding: 12px 16px;
+    background: var(--panel-raised);
+    color: var(--accent);
+    font-size: 13px;
+    font-weight: 600;
+    border-right: 1px solid var(--line-bright);
+    display: flex; align-items: center;
+    white-space: nowrap;
+  }
+  .redirect-row .url {
+    flex: 1;
+    padding: 12px 16px;
+    color: var(--accent-ink);
+    font-size: 14px;
+    display: flex; align-items: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .redirect-row .copy {
+    border: none;
+    border-left: 1px solid var(--line-bright);
+    background: var(--panel-raised);
+    color: var(--fg-muted);
+    padding: 0 18px;
+    font-family: var(--mono);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+  }
+  .redirect-row .copy:hover { color: var(--accent-ink); }
+
+  .inputs-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 16px;
+    align-items: end;
+  }
+  .verify-btn { height: 42px; padding: 0 22px; font-size: 13px; letter-spacing: 1px; }
+
+  .err-detail {
+    margin-top: 0;
+    border: 1px solid var(--red);
+    border-top: 1px dashed var(--line-bright);
+    background: rgba(217,83,79,0.06);
+    padding: 14px 16px 14px 74px;
+    color: var(--red);
+    font-size: 13px;
+  }
+  .err-detail b { color: var(--gold); }
+  .err-detail .fix { color: var(--fg-muted); display: block; margin-top: 6px; }
+  .err-detail .fix code { color: var(--accent-ink); border: 1px solid var(--line-bright); background: var(--panel); padding: 1px 6px; }
+
+  .roster-progress {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    padding: 18px 24px;
+    background: var(--panel-raised);
+    border-top: 1px solid var(--line-bright);
+  }
+  .roster-progress .pbar {
+    flex: 1;
+    height: 14px;
+    border: 1px solid var(--line-bright);
+    background: var(--panel);
+    display: flex;
+  }
+  .roster-progress .pbar .fill { width: 25%; background: var(--accent); }
+  .roster-progress .lbl { color: var(--accent-ink); font-weight: 700; font-size: 13px; letter-spacing: 0.5px; white-space: nowrap; }
+  .roster-progress .legend { color: var(--fg-muted); font-size: 12px; }
+
+  /* ============ ASK / CONSOLE HOME ============ */
+  .home-body { padding: 0; }
+  .askbar {
+    display: grid;
+    grid-template-columns: auto 1fr auto auto;
+    align-items: stretch;
+    border-bottom: 2px solid var(--line-bright);
+    background: var(--surface);
+    min-height: 56px;
+  }
+  .askbar .prompt {
+    display: flex; align-items: center;
+    padding: 0 20px;
+    color: var(--accent);
+    font-weight: 700;
+    border-right: 1px solid var(--line);
+    letter-spacing: 0.5px;
+    font-size: 15px;
+  }
+  .askbar input {
+    border: none;
+    background: transparent;
+    color: var(--fg);
+    font-family: var(--mono);
+    font-size: 15px;
+    padding: 0 18px;
+    outline: none;
+  }
+  .askbar input::placeholder { color: #5C6A60; }
+  .askbar .provider {
+    display: flex; align-items: center; gap: 9px;
+    padding: 0 20px;
+    border-left: 1px solid var(--line);
+    color: var(--fg-muted);
+    font-size: 13px;
+  }
+  .askbar .provider .v { color: var(--accent-ink); font-weight: 600; }
+  .askbar .provider .v .local { color: var(--gold); }
+  .askbar .send {
+    display: flex; align-items: center;
+    padding: 0 28px;
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: 700;
+    letter-spacing: 1px;
+    cursor: pointer;
+    border-left: 1px solid var(--accent);
+  }
+
+  .answer-wrap { padding: 26px 30px 30px; }
+  .answer-meta {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+    margin-bottom: 16px;
+    color: var(--fg-muted);
+    font-size: 12px;
+    letter-spacing: 0.5px;
+  }
+  .answer-meta .tk {
+    border: 1px solid var(--accent);
+    color: var(--accent-ink);
+    padding: 4px 10px;
+    font-weight: 700;
+    letter-spacing: 0.8px;
+  }
+  .answer-meta .tk .local { color: var(--gold); }
+  .answer-block {
+    border: 1px solid var(--line-bright);
+    border-left: 3px solid var(--accent);
+    background: var(--panel);
+    padding: 22px 24px;
+    color: var(--fg);
+    font-size: 14.5px;
+    line-height: 1.65;
+  }
+  .answer-block .q {
+    color: var(--fg-muted);
+    font-size: 13px;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px dashed var(--line-bright);
+  }
+  .answer-block .q .qmark { color: var(--accent); font-weight: 700; }
+  .answer-block strong { color: var(--accent-ink); font-weight: 700; }
+  .sources { margin-top: 20px; }
+  .sources .src-label {
+    font-size: 11.5px;
+    color: var(--fg-muted);
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .breadcrumb {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border: 1px solid var(--line);
+    background: var(--surface);
+    padding: 12px 16px;
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .breadcrumb .prov { color: var(--accent-ink); font-weight: 700; }
+  .breadcrumb .arr { color: var(--line-bright); }
+  .breadcrumb .crumb { color: var(--fg); }
+  .breadcrumb .link { margin-left: auto; color: var(--accent); }
+
+  .home-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 14px 24px;
+    border-top: 1px solid var(--line-bright);
+    background: var(--surface);
+    color: var(--fg-muted);
+    font-size: 12px;
+    letter-spacing: 0.5px;
+  }
+  .home-foot .nav { display: flex; gap: 10px; }
+
+  .cursor {
+    display: inline-block;
+    width: 9px; height: 17px;
+    background: var(--accent);
+    margin-left: 3px;
+    vertical-align: -2px;
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================================================= -->
+<!-- SCREEN 1 — SETUP · AUTH                                        -->
+<!-- ============================================================= -->
+<div class="caption">
+  <span class="lbl">// 1 · SETUP — AUTH</span>
+  <span class="note">first-run wizard · create the first admin from the install setup_token</span>
+</div>
+<div class="frame">
+  <div class="topbar">
+    <div class="seg">
+      <span class="brand"><span class="mark">▚</span> CONNECTAI</span>
+      <span class="kv">operator-console</span>
+    </div>
+    <div class="seg"><span class="kv">instance=</span><span class="instance">acme-self-host</span></div>
+    <div class="seg grow"></div>
+    <div class="seg"><span class="health-pill setup"><span class="dot"></span>FIRST-RUN SETUP</span></div>
+    <div class="seg"><span class="kv">ver=<b>v0.9.4</b></span></div>
+  </div>
+
+  <div class="wizbar">
+    <span class="step done"><span class="num">1.</span>welcome</span>
+    <span class="step active"><span class="num">2.</span>auth<span class="star">*</span></span>
+    <span class="step"><span class="num">3.</span>inference</span>
+    <span class="step"><span class="num">4.</span>vault</span>
+    <span class="step"><span class="num">5.</span>connect</span>
+  </div>
+
+  <div class="wiz-body">
+    <div class="wiz-title"><span class="arrow">▸</span> Configure authentication</div>
+    <div class="wiz-sub">Choose how operators sign in to this instance. You can change the provider later under <code>settings/auth</code>. Local is fully self-contained and needs no external IdP.</div>
+
+    <div class="note-strip">
+      <span class="ico">!</span>
+      <div>The first admin is bootstrapped from the one-time <b>setup_token</b> printed in your install logs (<code>docker compose logs connectai-api | grep setup_token</code>). It is consumed on first admin creation and cannot be reused.</div>
+    </div>
+
+    <div class="grp-label">// identity provider — select one</div>
+
+    <!-- LOCAL : selected -->
+    <div class="opt selected">
+      <div class="opt-head">
+        <span class="radio"></span>
+        <span class="opt-name">local <span class="tag">(first-party) · email + password, no external IdP</span></span>
+        <span class="opt-pick">[ SELECTED ]</span>
+      </div>
+      <div class="opt-body">
+        <div class="field-row three">
+          <div class="field">
+            <label>admin_email</label>
+            <input type="email" value="ops@acme.com" />
+          </div>
+          <div class="field">
+            <label>password</label>
+            <input type="password" value="correct-horse-battery" />
+          </div>
+          <div class="field">
+            <label>confirm</label>
+            <input type="password" value="correct-horse-battery" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- OIDC -->
+    <div class="opt">
+      <div class="opt-head">
+        <span class="radio"></span>
+        <span class="opt-name">oidc <span class="tag">· bring your own identity provider (Okta, Auth0, Keycloak)</span></span>
+        <span class="opt-pick">[ select ]</span>
+      </div>
+      <div class="opt-body">
+        <div class="field-row solo">
+          <div class="field">
+            <label>issuer_url</label>
+            <input type="text" placeholder="https://login.acme.com/.well-known/openid-configuration" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- FIREBASE -->
+    <div class="opt">
+      <div class="opt-head">
+        <span class="radio"></span>
+        <span class="opt-name">firebase <span class="tag">· Google Firebase Auth (legacy / hosted convenience)</span></span>
+        <span class="opt-pick">[ select ]</span>
+      </div>
+    </div>
+
+    <div class="wiz-foot">
+      <button class="btn lg">[ ← BACK ]</button>
+      <div class="right">
+        <button class="btn lg">[ skip ]</button>
+        <button class="btn primary lg">[ CONTINUE → ]</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<!-- SCREEN 2 — SETUP · INFERENCE                                   -->
+<!-- ============================================================= -->
+<div class="caption">
+  <span class="lbl">// 2 · SETUP — INFERENCE</span>
+  <span class="note">local-first models · ConnectAI hosted inference is never used</span>
+</div>
+<div class="frame">
+  <div class="topbar">
+    <div class="seg">
+      <span class="brand"><span class="mark">▚</span> CONNECTAI</span>
+      <span class="kv">operator-console</span>
+    </div>
+    <div class="seg"><span class="kv">instance=</span><span class="instance">acme-self-host</span></div>
+    <div class="seg grow"></div>
+    <div class="seg"><span class="health-pill setup"><span class="dot"></span>FIRST-RUN SETUP</span></div>
+    <div class="seg"><span class="kv">ver=<b>v0.9.4</b></span></div>
+  </div>
+
+  <div class="wizbar">
+    <span class="step done"><span class="num">1.</span>welcome</span>
+    <span class="step done"><span class="num">2.</span>auth</span>
+    <span class="step active"><span class="num">3.</span>inference<span class="star">*</span></span>
+    <span class="step"><span class="num">4.</span>vault</span>
+    <span class="step"><span class="num">5.</span>connect</span>
+  </div>
+
+  <div class="wiz-body">
+    <div class="wiz-title"><span class="arrow">▸</span> Choose the inference backend</div>
+    <div class="wiz-sub">All reasoning and synthesis run against a model you control. Queries are <b>blocked until the local model finishes pulling</b>, so leave this running. ConnectAI hosted inference is never used by a self-host instance.</div>
+
+    <div class="grp-label">// model backend — select one</div>
+
+    <!-- LOCAL OLLAMA : selected, pulling -->
+    <div class="opt selected">
+      <div class="opt-head">
+        <span class="radio"></span>
+        <span class="opt-name">local: ollama <span class="tag">(recommended) · runs on this host, nothing leaves the box</span></span>
+        <span class="opt-pick">[ SELECTED ]</span>
+      </div>
+      <div class="opt-body">
+        <div class="pull">
+          <span class="pname">pull qwen3.5<small>state=DOWNLOADING</small></span>
+          <span class="bar">▓▓▓▓▓<span class="empty">░░░</span></span>
+          <span class="pmeta">2.1 / 4.7 GB · 45% · 1.8 MB/s</span>
+        </div>
+        <div class="pull-warn">
+          <b>queries blocked</b> until pull completes — est. ~14m remaining. You can move on to vault setup; the brain stays read-only until the model is resident.
+        </div>
+      </div>
+    </div>
+
+    <!-- BYO HOSTED -->
+    <div class="opt">
+      <div class="opt-head">
+        <span class="radio"></span>
+        <span class="opt-name">byo: hosted <span class="tag">· point at an OpenAI-compatible endpoint you operate</span></span>
+        <span class="opt-pick">[ select ]</span>
+      </div>
+      <div class="opt-body">
+        <div class="field-row two">
+          <div class="field">
+            <label>base_url</label>
+            <input type="text" placeholder="https://llm.acme.internal/v1" />
+          </div>
+          <div class="field">
+            <label>api_key</label>
+            <input type="password" placeholder="sk-••••••••••••••••" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="note-strip" style="margin-top:24px; margin-bottom:0; border-left-color: var(--accent); background: rgba(63,155,130,0.05);">
+      <span class="ico" style="color:var(--accent);">i</span>
+      <div>ConnectAI <b style="color:var(--accent-ink);">hosted inference is never used</b> on a self-host deployment. Either path keeps every token on infrastructure you control.</div>
+    </div>
+
+    <div class="wiz-foot">
+      <button class="btn lg">[ ← BACK ]</button>
+      <div class="right">
+        <button class="btn lg">[ continue without waiting ]</button>
+        <button class="btn primary lg">[ CONTINUE → ]</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<!-- SCREEN 3 — CONNECT EVERYTHING (HERO)                           -->
+<!-- ============================================================= -->
+<div class="caption">
+  <span class="lbl">// 3 · CONNECT — WIRE EVERY SOURCE</span>
+  <span class="note">status is an explicit text token, never color-only</span>
+</div>
+<div class="frame">
+  <div class="topbar">
+    <div class="seg">
+      <span class="brand"><span class="mark">▚</span> CONNECTAI</span>
+      <span class="kv">operator-console</span>
+    </div>
+    <div class="seg"><span class="kv">instance=</span><span class="instance">acme-self-host</span></div>
+    <div class="seg grow"></div>
+    <div class="seg"><span class="health-pill warn"><span class="dot"></span>CONNECT: 3/12 LINKED</span></div>
+    <div class="seg"><span class="kv">ver=<b>v0.9.4</b></span></div>
+  </div>
+
+  <div class="panel-head">
+    <span>[ <span class="tag">CONNECTIONS</span> ] :: roster — wire every source</span>
+    <span class="meta">12 sources · connected=3 · needs_setup=2 · verifying=1 · error=2</span>
+  </div>
+
+  <div class="roster">
+
+    <!-- 01 GMAIL : CONNECTED -->
+    <div class="conn">
+      <div class="conn-head">
+        <span class="idx">01</span>
+        <span class="cname">gmail<span class="scope">mail · contacts</span></span>
+        <span><span class="cstate connected">● CONNECTED</span></span>
+        <span class="conn-meta">last_sync=<b>4m</b> · scope=read · msgs=<b>9,412</b> · err=0</span>
+        <span class="conn-actions">
+          <button class="btn">[sync]</button>
+          <button class="btn">[logs]</button>
+        </span>
+      </div>
+    </div>
+
+    <!-- 02 SLACK : NEEDS_SETUP w/ OAuth drawer -->
+    <div class="conn">
+      <div class="conn-head">
+        <span class="idx">02</span>
+        <span class="cname">slack<span class="scope">channels · dms</span></span>
+        <span><span class="cstate needs">◐ NEEDS_SETUP</span></span>
+        <span class="conn-meta">no app wired · paste redirect + credentials to link</span>
+        <span class="conn-actions">
+          <button class="btn">[docs]</button>
+        </span>
+      </div>
+      <div class="setup">
+        <div class="grp-label">// oauth redirect — paste this EXACT value into your slack app config</div>
+        <div class="redirect-row">
+          <span class="label">redirect_url=</span>
+          <span class="url">https://acme-self-host.local/oauth/slack/callback</span>
+          <button class="copy">[ COPY ⧉ ]</button>
+        </div>
+        <div class="grp-label">// app credentials</div>
+        <div class="inputs-row">
+          <div class="field">
+            <label>client_id</label>
+            <input type="text" value="7204918273.849201" />
+          </div>
+          <div class="field">
+            <label>client_secret</label>
+            <input type="password" value="xoxs-secret-redacted" />
+          </div>
+          <div class="field">
+            <button class="btn primary verify-btn">[ VERIFY → ]</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 03 LINEAR : VERIFYING -->
+    <div class="conn">
+      <div class="conn-head">
+        <span class="idx">03</span>
+        <span class="cname">linear<span class="scope">issues · projects</span></span>
+        <span><span class="cstate verifying">◌ VERIFYING…</span></span>
+        <span class="conn-meta">oauth handshake in flight · exchanging token · ~3s</span>
+        <span class="conn-actions">
+          <button class="btn">[cancel]</button>
+        </span>
+      </div>
+    </div>
+
+    <!-- 04 NOTION : ERROR redirect mismatch -->
+    <div class="conn">
+      <div class="conn-head">
+        <span class="idx">04</span>
+        <span class="cname">notion<span class="scope">pages · databases</span></span>
+        <span><span class="cstate error">✕ ERROR</span></span>
+        <span class="conn-meta"><span class="err">redirect_url_mismatch</span> · oauth handshake rejected</span>
+        <span class="conn-actions">
+          <button class="btn warn">[fix]</button>
+          <button class="btn">[logs]</button>
+        </span>
+      </div>
+      <div class="err-detail">
+        error=<b>redirect_url_mismatch</b> — the redirect registered in your Notion integration does not match this instance.
+        <span class="fix">expected=<code>https://acme-self-host.local/oauth/notion/callback</code> · set this exact value in the Notion app, then re-verify.</span>
+      </div>
+    </div>
+
+    <!-- 05 HUBSPOT : ERROR attempts=3 escalation -->
+    <div class="conn">
+      <div class="conn-head">
+        <span class="idx">05</span>
+        <span class="cname">hubspot<span class="scope">crm · deals</span></span>
+        <span><span class="cstate error">✕ ERROR</span></span>
+        <span class="conn-meta"><span class="err">token_exchange_failed</span> · attempts=<b>3</b> · retry budget exhausted</span>
+        <span class="conn-actions">
+          <button class="btn warn">[ OPEN TROUBLESHOOTING ]</button>
+          <button class="btn">[ VIEW LOGS ]</button>
+        </span>
+      </div>
+      <div class="err-detail">
+        error=<b>token_exchange_failed</b> — 3 consecutive failures, automatic retry halted to avoid lockout.
+        <span class="fix">escalation: open troubleshooting for the decision tree, or inspect <code>oauth/hubspot/callback</code> logs for the upstream 4xx body.</span>
+      </div>
+    </div>
+
+    <!-- 06 GITHUB : NEEDS_SETUP -->
+    <div class="conn">
+      <div class="conn-head">
+        <span class="idx">06</span>
+        <span class="cname">github<span class="scope">repos · issues · prs</span></span>
+        <span><span class="cstate needs">◐ NEEDS_SETUP</span></span>
+        <span class="conn-meta">no app installed · expand to wire client_id / secret</span>
+        <span class="conn-actions">
+          <button class="btn accent">[+ wire]</button>
+          <button class="btn">[docs]</button>
+        </span>
+      </div>
+    </div>
+
+    <!-- progress -->
+    <div class="roster-progress">
+      <span class="lbl">connected=3/12</span>
+      <div class="pbar"><div class="fill"></div></div>
+      <span class="legend">OK=3 · NEEDS_SETUP=2 · VERIFYING=1 · ERROR=2 · + 6 in registry (drive, calendar, stripe, …)</span>
+    </div>
+
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<!-- SCREEN 4 — HEALTH DASHBOARD                                    -->
+<!-- ============================================================= -->
+<div class="caption">
+  <span class="lbl">// 4 · HEALTH — SYSTEM STATUS</span>
+  <span class="note">three distinct text-token states · OK / DEGRADED / DOWN</span>
+</div>
+<div class="frame">
+  <div class="topbar">
+    <div class="seg">
+      <span class="brand"><span class="mark">▚</span> CONNECTAI</span>
+      <span class="kv">operator-console</span>
+    </div>
+    <div class="seg"><span class="kv">instance=</span><span class="instance">acme-self-host</span></div>
+    <div class="seg grow"></div>
+    <div class="seg"><span class="health-pill warn"><span class="dot"></span>SYSTEM: DEGRADED · 5/7 OK</span></div>
+    <div class="seg"><span class="kv">uptime=<b>06d:14h:22m</b></span></div>
+  </div>
+
+  <div class="panel-head">
+    <span>[ <span class="tag">HEALTH</span> ] :: system_status</span>
+    <span class="meta">probe@10s · last=2s ago</span>
+  </div>
+
+  <div class="health-panel">
+    <div class="ascii-rule" style="margin-bottom:14px;">┌─ component ───────────────── token ──────────────── detail ─────────────────────────────────┐</div>
+    <div class="health-grid">
+
+      <div class="hrow is-ok">
+        <span class="glyph">▸</span>
+        <span class="name">database<small>postgres / pgvector</small></span>
+        <span><span class="token ok">OK</span></span>
+        <span class="detail">migrated=true · pool 4/20 · rls=on</span>
+      </div>
+
+      <div class="hrow is-ok">
+        <span class="glyph">▸</span>
+        <span class="name">vault<small>infisical</small></span>
+        <span><span class="token ok">OK</span></span>
+        <span class="detail">reachable · creds=12 · leases ok</span>
+      </div>
+
+      <div class="hrow is-ok">
+        <span class="glyph">▸</span>
+        <span class="name">inference<small>ollama (local)</small></span>
+        <span><span class="token ok">OK</span></span>
+        <span class="detail">qwen3.5 responding · p50=412ms · resident</span>
+      </div>
+
+      <div class="hrow is-ok">
+        <span class="glyph">▸</span>
+        <span class="name">migrations<small>prisma</small></span>
+        <span><span class="token ok">OK</span></span>
+        <span class="detail">head=20260609_chunk_seq · pending=0</span>
+      </div>
+
+      <div class="hrow is-ok">
+        <span class="glyph">▸</span>
+        <span class="name">recall_index<small>ann + fts</small></span>
+        <span><span class="token ok">OK</span></span>
+        <span class="detail">vectors=18.4k · fts fresh</span>
+      </div>
+
+      <div class="hrow is-degraded">
+        <span class="glyph">▴</span>
+        <span class="name">connector_sync<small>worker queue</small></span>
+        <span><span class="token degraded">DEGRADED</span></span>
+        <span class="detail">slack token expired · 1 blocked, 3 healthy</span>
+      </div>
+      <div class="cause">
+        cause: <b>slack token expired</b> — refresh failed at 04:18Z, 1 connector blocked, queue draining.
+        <span class="remedy">remedy: re-run OAuth on slack in connections, or <kbd>conn:reauth slack</kbd></span>
+      </div>
+
+      <div class="hrow is-down" style="border-top:1px solid var(--line);">
+        <span class="glyph">▾</span>
+        <span class="name">scheduler<small>cron / sweep jobs</small></span>
+        <span><span class="token down">DOWN</span></span>
+        <span class="detail">worker not responding · last_beat=31m ago</span>
+      </div>
+
+    </div>
+    <div class="ascii-rule" style="margin-top:14px;">└──────────────────────────────────────────────────────────────────────────────────────────────┘</div>
+
+    <div class="health-foot">
+      <div class="stat"><div class="n">5</div><div class="l">OK</div></div>
+      <div class="stat"><div class="n warn">1</div><div class="l">Degraded</div></div>
+      <div class="stat"><div class="n bad">1</div><div class="l">Down</div></div>
+      <div class="stat"><div class="n">18.4k</div><div class="l">Chunks</div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================================================= -->
+<!-- SCREEN 5 — CONSOLE HOME + ASK                                  -->
+<!-- ============================================================= -->
+<div class="caption">
+  <span class="lbl">// 5 · CONSOLE HOME — ASK</span>
+  <span class="note">answered_by=ollama:qwen3.5(local) · grounded with a source breadcrumb</span>
+</div>
+<div class="frame">
+  <div class="topbar">
+    <div class="seg">
+      <span class="brand"><span class="mark">▚</span> CONNECTAI</span>
+      <span class="kv">operator-console</span>
+    </div>
+    <div class="seg"><span class="kv">instance=</span><span class="instance">acme-self-host</span></div>
+    <div class="seg grow"></div>
+    <div class="seg"><span class="health-pill"><span class="dot"></span>SYSTEM: OK · 7/7</span></div>
+    <div class="seg"><span class="kv">uptime=<b>06d:14h:22m</b></span></div>
+  </div>
+
+  <div class="home-body">
+    <div class="askbar">
+      <div class="prompt">ask&nbsp;❯</div>
+      <input type="text" value="what changed in the slack #ops channel since the last sync" />
+      <div class="provider">
+        <span class="k">answered_by=</span>
+        <span class="v">ollama:qwen3.5<span class="local">(local)</span></span>
+      </div>
+      <div class="send">RUN [↵]</div>
+    </div>
+
+    <div class="answer-wrap">
+      <div class="answer-meta">
+        <span class="tk">answered_by=ollama:qwen3.5<span class="local">(local)</span></span>
+        <span>latency=1.9s</span>
+        <span>·</span>
+        <span>retrieved=8 chunks</span>
+        <span>·</span>
+        <span>grounded=true</span>
+      </div>
+
+      <div class="answer-block">
+        <div class="q"><span class="qmark">❯</span> what changed in the slack #ops channel since the last sync</div>
+        Since the last sync (<strong>04:14Z</strong>), three threads moved in <strong>#ops</strong>. The renewal escalation with <strong>Acme</strong> was reassigned to <strong>Dana</strong>, the staging deploy was rolled back after a failed migration, and the on-call rotation was swapped to cover the weekend. No mutating action was taken on your behalf; this is a read of the connected source.
+
+        <div class="sources">
+          <div class="src-label">// source — grounded on durable chunk</div>
+          <div class="breadcrumb">
+            <span class="prov">slack</span>
+            <span class="arr">›</span>
+            <span class="crumb">#ops · thread "acme renewal — escalation" · 2026-06-10 09:42</span>
+            <span class="link">[ open ↗ ]</span>
+          </div>
+          <div class="breadcrumb">
+            <span class="prov">slack</span>
+            <span class="arr">›</span>
+            <span class="crumb">#ops · "staging rollback — migration 20260609 failed" · 2026-06-10 08:11</span>
+            <span class="link">[ open ↗ ]</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="home-foot">
+      <span>connectai self-host · all reasoning local · raw governed &amp; workspace-isolated</span>
+      <span class="nav">
+        <button class="btn">[ health ]</button>
+        <button class="btn">[ connections ]</button>
+        <button class="btn">[ settings ]</button>
+      </span>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

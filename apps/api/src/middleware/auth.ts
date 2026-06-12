@@ -18,13 +18,20 @@
 import type { FastifyReply, FastifyRequest, HookHandlerDoneFunction } from "fastify";
 import type { PrismaClient } from "@connectai/database";
 import { runWithWorkspace } from "@connectai/database";
-import { getFirebaseAuth } from "../lib/firebase-admin.js";
+import { getIdentityProvider } from "../auth/provider-registry.js";
+import { resolveAuthMode } from "../auth/auth-mode.js";
+import { webOrigins } from "../routes/oauth/request-origin.js";
 import { ERROR_CODE, ERROR_MESSAGE, STATUS } from "../constants.js";
 
 // Firebase Auth UIDs are alphanumeric, typically 28 chars. Allow up to 128 to accommodate
-// custom auth / SAML / OIDC / emulator-generated UIDs. Hyphen and underscore are permitted
-// (safe in composite keys, no path-traversal chars). Excluded: / . ~ * [ ] whitespace.
-const UID_PATTERN = /^[a-zA-Z0-9_-]{1,128}$/;
+// custom auth / SAML / OIDC / emulator-generated UIDs. Hyphen, underscore, and COLON are permitted:
+// colon namespaces the self-host subjects (local:<uuid>, oidc:<iss>:<sub>) the IdentityProvider
+// seam emits, and is safe in composite keys (no path-traversal). The OIDC issuer in the subject is
+// a URL whose "https://" introduces "/" and "." which the pattern still excludes, so the OIDC
+// subject is length-bounded here; that is acceptable because the subject is used only as an exact
+// User.authSubjectId lookup key (never a path), and a too-long / disallowed-char subject simply
+// fails the lookup. Excluded: / . ~ * [ ] whitespace.
+const UID_PATTERN = /^[a-zA-Z0-9_:-]{1,128}$/;
 const BEARER_PREFIX = "Bearer ";
 
 // State-changing HTTP methods. For these the auth hook requires a Bearer token
@@ -32,6 +39,35 @@ const BEARER_PREFIX = "Bearer ";
 // see resolveAuth). A GET/HEAD/OPTIONS may still authenticate cookie-only (the
 // OAuth authorize navigation is a cookie-borne GET).
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * LOCAL-MODE CSRF DEFENSE (S7, sec): the self-host console (AUTH_MODE=local) is cookie-only. The
+ * LocalAuthProvider holds NO Bearer token (the signed __session cookie IS the credential), so the
+ * Bearer-for-mutations CSRF gate would block EVERY authed mutation the console makes (the model
+ * pull, insight drafts, proposal decisions). For local mode we therefore accept the cookie on a
+ * mutating request ONLY when the request Origin is in the configured web-origin allowlist (the SAME
+ * allowlist CORS enforces). This is the standard Origin-header CSRF defense: a browser sets Origin
+ * on every cross-origin (and same-origin non-GET) fetch and JS cannot forge it, so a cross-site
+ * forged POST carries a foreign or absent Origin and is rejected. Firebase / OIDC modes are
+ * UNCHANGED (they hold a real Bearer, so the strict Bearer-for-mutations gate still applies and this
+ * relaxation never engages).
+ *
+ * Returns true when a cookie-borne mutation should be ALLOWED to authenticate (local mode + an
+ * allowlisted Origin). A request with no Origin header (a non-browser client) is NOT allowed the
+ * cookie-mutation path: such a client can and should send a Bearer.
+ */
+/** The first value of a possibly-array header (the Origin header is single-valued in practice). */
+function firstHeader(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function localCookieMutationAllowed(requestOrigin: string | undefined): boolean {
+  if (resolveAuthMode() !== "local") return false;
+  if (!requestOrigin) return false;
+  const allow = webOrigins();
+  const allowed = Array.isArray(allow) ? allow : [allow];
+  return allowed.includes(requestOrigin);
+}
 
 // request.auth shape attached on a successful authed request.
 export interface RequestAuth {
@@ -84,32 +120,28 @@ function sendUnauthorized(reply: FastifyReply): void {
 }
 
 /**
- * Verify a credential to a Firebase uid, swallowing any failure to null (never leak why a token
- * was rejected). The credential is EITHER a Bearer id token OR the `__session` cookie:
- *   - Bearer header: always an id token -> verifyIdToken.
- *   - `__session` cookie: in the emulator path the session route stores the raw id token
- *     (the emulator cannot createSessionCookie), so verifyIdToken; in production the route
- *     stores a real session cookie, so verifySessionCookie(cookie, true) with revocation check.
- * The emulator branch is the SAME branch the session route uses (FIREBASE_AUTH_EMULATOR_HOST),
- * keeping the set and the read coherent (ts-0 / sec-3 / cor-1).
+ * Verify a credential to a stable subject (uid), swallowing any failure to an { error } string
+ * (never leak why a credential was rejected). The credential is EITHER a Bearer token OR the
+ * `__session` cookie; the active IdentityProvider (selected by AUTH_MODE via the registry) owns the
+ * per-source branch logic:
+ *   - firebase (default): Bearer -> verifyIdToken; cookie -> verifySessionCookie (or verifyIdToken
+ *     under the emulator). This is byte-identical to the prior inline Firebase path.
+ *   - local: the jose HS256 __session JWT verifies the same whether Bearer or cookie.
+ *   - oidc: the OIDC id token verifies against the issuer JWKS.
+ * The provider's verify NEVER throws to the client (it returns { ok:false, error }); we map that to
+ * { error } so the hook can log it server-side while the response stays a generic 401.
  */
 async function verifyToUid(
   credential: string,
   source: "bearer" | "cookie",
 ): Promise<{ uid: string } | { error: string }> {
+  // The provider's verify already swallows its own throws to { ok:false, error }. The try/catch
+  // here is a defensive backstop (e.g. a provider construction throw) so a verify failure is always
+  // an { error } the hook logs, never a thrown leak.
   try {
-    const auth = getFirebaseAuth();
-    const usingEmulator = Boolean(process.env["FIREBASE_AUTH_EMULATOR_HOST"]);
-    if (source === "cookie" && !usingEmulator) {
-      const decoded = await auth.verifySessionCookie(credential, true);
-      return { uid: decoded.uid };
-    }
-    const decoded = await auth.verifyIdToken(credential);
-    return { uid: decoded.uid };
+    const res = await getIdentityProvider().verify(credential, source);
+    return res.ok ? { uid: res.subject } : { error: res.error };
   } catch (cause) {
-    // Swallow the reason out of the RESPONSE (never leak why a token was rejected), but RETURN it
-    // so the hook can log it server-side. This is the line that distinguishes a wrong-project /
-    // expired token from a misconfigured firebase-admin (the init throw lands here too).
     return { error: cause instanceof Error ? cause.message : String(cause) };
   }
 }
@@ -136,11 +168,19 @@ export async function resolveAuth(
   authorization: string | undefined,
   sessionCookie: string | undefined,
   isMutating: boolean,
+  // S7: true when a cookie-borne mutation is allowed for THIS request (local mode + an allowlisted
+  // Origin; see localCookieMutationAllowed). Defaults false so the strict Bearer-for-mutations gate
+  // is the behavior unless a same-origin local request opts into it. Firebase/OIDC pass false.
+  cookieMutationAllowed = false,
 ): Promise<AuthResult> {
   const bearer = extractBearerToken(authorization);
-  // sec-2: on a mutating method the cookie is NOT an accepted credential; only a
-  // Bearer token authenticates. A cookie-only mutating request is rejected (401).
-  const credential = bearer ?? (isMutating ? null : sessionCookie || null);
+  // sec-2: on a mutating method the cookie is NOT an accepted credential by default; only a Bearer
+  // token authenticates. EXCEPTION (S7): in local cookie-only mode, a same-origin mutation (Origin
+  // in the web-origin allowlist) may use the cookie, since the local console has no Bearer to send
+  // and the Origin check closes the CSRF vector. A cookie-only mutating request that is neither
+  // (no Bearer, mutation not cookie-allowed) is rejected (401).
+  const cookieUsable = !isMutating || cookieMutationAllowed;
+  const credential = bearer ?? (cookieUsable ? sessionCookie || null : null);
   if (!credential) return { ok: false, failure: { reason: "no-credential" } };
 
   const source = bearer ? "bearer" : "cookie";
@@ -189,11 +229,17 @@ export function createAuthHook(prisma: PrismaClient) {
     // methods. On a state-changing method the cookie is refused and a Bearer is required
     // (sec-2 CSRF gate). See resolveAuth's CSRF GATE note.
     const isMutating = MUTATING_METHODS.has((request.method || "").toUpperCase());
+    // S7: local cookie-only mode permits a mutating request to authenticate via the cookie WHEN its
+    // Origin is allowlisted (same-origin CSRF defense). Firebase/OIDC: this is always false, so the
+    // strict Bearer-for-mutations gate is unchanged.
+    const cookieMutationAllowed =
+      isMutating && localCookieMutationAllowed(firstHeader(request.headers.origin));
     resolveAuth(
       prisma,
       request.headers.authorization,
       request.cookies?.["__session"],
       isMutating,
+      cookieMutationAllowed,
     )
       .then((result) => {
         if (!result.ok) {

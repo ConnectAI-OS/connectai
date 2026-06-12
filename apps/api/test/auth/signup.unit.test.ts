@@ -5,9 +5,17 @@
 // idempotent re-signup, email-collision 409, bad-token 401, and workspace-name derivation.
 // No em dashes (CLAUDE.md).
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
+
+// AUTH_MODE defaults to firebase (unset) for the existing suite. The disablement block below
+// flips it to local and asserts the route 404s. Restore it after the file so no later file leaks.
+const prevAuthMode = process.env["AUTH_MODE"];
+afterAll(() => {
+  if (prevAuthMode === undefined) delete process.env["AUTH_MODE"];
+  else process.env["AUTH_MODE"] = prevAuthMode;
+});
 
 // "token:<uid>" -> { uid }. "token:<uid>:<email>" -> { uid, email }. Anything else throws.
 vi.mock("../../src/lib/firebase-admin.js", () => ({
@@ -79,6 +87,8 @@ let app: FastifyInstance;
 let store: ReturnType<typeof makePrisma>;
 
 beforeEach(async () => {
+  // The existing happy/idempotent/collision assertions run in firebase mode (the default).
+  delete process.env["AUTH_MODE"];
   store = makePrisma();
   app = Fastify();
   registerSignupRoute(app, store.client);
@@ -94,7 +104,9 @@ async function signup(payload: unknown) {
 }
 
 describe("POST /auth/signup", () => {
-  it("provisions exactly one Workspace and one OWNER User on the happy path", async () => {
+  it("provisions exactly one Workspace and one OWNER User on the happy path (firebase mode)", async () => {
+    // S1 Task 9: explicit assertion that firebase mode (the default) is byte-identical to today.
+    expect(process.env["AUTH_MODE"]).toBeUndefined();
     const res = await signup({ idToken: "token:uid-1:jane@acme.com", workspaceName: "Acme" });
 
     expect(res.statusCode).toBe(200);
@@ -217,5 +229,19 @@ describe("POST /auth/signup", () => {
     const body = res.json();
     expect(body.ok).toBe(false);
     expect(body.error.code).toBe("conflict");
+  });
+});
+
+// S1 Task 9: public Firebase signup is disabled outside firebase mode (self-host provisioning is
+// the S2-gated createLocalAdmin path). The guard runs before any token verify, so a valid-looking
+// token still 404s and NO rows are written.
+describe("POST /auth/signup is disabled outside firebase mode", () => {
+  it("returns 404 not_found in AUTH_MODE=local (no provisioning)", async () => {
+    process.env["AUTH_MODE"] = "local";
+    const res = await signup({ idToken: "token:uid-1:jane@acme.com", workspaceName: "Acme" });
+    expect(res.statusCode).toBe(404);
+    expect(res.json().error.code).toBe("not_found");
+    expect(store.workspaces).toHaveLength(0);
+    expect(store.users).toHaveLength(0);
   });
 });

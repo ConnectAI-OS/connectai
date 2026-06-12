@@ -12,7 +12,12 @@ import { RouterProvider } from "react-router-dom";
 import { ThemeModeProvider } from "@/context/ThemeModeContext";
 import { router } from "@/App";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { LocalAuthProvider } from "@/context/LocalAuthContext";
+import { RuntimeConfigProvider } from "@/context/RuntimeConfigContext";
+import type { RuntimeConfig } from "@/services/generated/api-types";
 import { setAuthTokenGetter, setOnUnauthorized } from "@/services/api";
+
+type AuthMode = RuntimeConfig["authMode"];
 
 const rootElement = document.getElementById("root");
 if (!rootElement) {
@@ -49,12 +54,77 @@ function AuthBridge() {
   return <RouterProvider router={router} />;
 }
 
+/**
+ * OidcPlaceholder: a minimal shell rendered when authMode="oidc".
+ *
+ * The OIDC verify path exists server-side, but the in-app OIDC sign-in flow is
+ * deferred this stage (S1). We must NOT fall through to the Firebase AuthProvider
+ * here: that would init the Firebase SDK and demand VITE_FIREBASE_* config an OIDC
+ * deployment does not have. Instead we render a clear operator-facing message so
+ * the misconfiguration (or the not-yet-built flow) is obvious, never silent.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+function OidcPlaceholder() {
+  return (
+    <main
+      className="route-loading"
+      role="alert"
+      style={{ maxWidth: "32rem", margin: "0 auto", padding: "2rem", textAlign: "center" }}
+    >
+      OIDC sign-in is configured but the in-app login flow is not available yet.
+      Contact your operator.
+    </main>
+  );
+}
+
+// Pick the auth provider at runtime from GET /config. The switch is EXHAUSTIVE
+// over the authMode union so a future reviewer sees every mode is handled:
+//   - "firebase" (the cloud default): the UNCHANGED Firebase AuthProvider.
+//   - "local" (self-host): LocalAuthProvider, which never imports the Firebase SDK.
+//   - "oidc": an explicit placeholder shell (the in-app OIDC login flow is
+//     deferred this stage). It deliberately does NOT init the Firebase SDK.
+// firebase and local both publish the same AuthContextValue, so AuthBridge + the
+// router are identical regardless of mode.
+function renderForMode(mode: AuthMode) {
+  switch (mode) {
+    case "local":
+      return (
+        <LocalAuthProvider>
+          <AuthBridge />
+        </LocalAuthProvider>
+      );
+    case "oidc":
+      return <OidcPlaceholder />;
+    case "firebase":
+      return (
+        <AuthProvider>
+          <AuthBridge />
+        </AuthProvider>
+      );
+    default: {
+      // Exhaustiveness guard: a new AuthMode that is not handled above is a
+      // compile error here, not a silent fall-through into Firebase.
+      const _exhaustive: never = mode;
+      return _exhaustive;
+    }
+  }
+}
+
+function AuthRoot() {
+  return (
+    <RuntimeConfigProvider
+      loading={<main className="route-loading">Loading ConnectAI</main>}
+    >
+      {(config) => renderForMode(config.authMode)}
+    </RuntimeConfigProvider>
+  );
+}
+
 createRoot(rootElement).render(
   <StrictMode>
     <ThemeModeProvider>
-      <AuthProvider>
-        <AuthBridge />
-      </AuthProvider>
+      <AuthRoot />
     </ThemeModeProvider>
   </StrictMode>,
 );

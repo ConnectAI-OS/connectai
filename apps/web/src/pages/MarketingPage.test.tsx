@@ -52,6 +52,15 @@ describe("MarketingPage query preview", () => {
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
   });
 
+  it("offers a 'Let's talk about self hosting' link in the footer, reusing the Calendly URL", () => {
+    renderWithProviders(<MarketingPage />);
+    // The "Schedule a demo" CTA was renamed to "Talk about Self Hosting" (Calendly); the footer also
+    // carries a dedicated "Let's talk about self hosting" link to the same Calendly URL.
+    const link = screen.getByRole("link", { name: /let.?s talk about self hosting/i });
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute("href", "https://calendly.com/joi-stafr/new-meeting");
+  });
+
   it("places the supported tools marquee at the bottom of the visible hero", () => {
     const { container } = renderWithProviders(<MarketingPage />);
 

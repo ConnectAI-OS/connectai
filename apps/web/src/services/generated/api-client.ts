@@ -16,6 +16,14 @@ export async function getHealth(options: ApiCallOptions = {}): Promise<ApiTypes.
   });
 }
 
+export async function getComponentHealth(options: ApiCallOptions = {}): Promise<ApiTypes.ComponentsHealth> {
+  return apiRequest<ApiTypes.ComponentsHealth>(`/health/components`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function getWorkspace(params: { id: string }, options: ApiCallOptions = {}): Promise<ApiTypes.Workspace> {
   return apiRequest<ApiTypes.Workspace>(`/workspaces/${params.id}`, {
     method: "GET",
@@ -46,6 +54,66 @@ export async function signout(options: ApiCallOptions = {}): Promise<ApiTypes.Au
   return apiRequest<ApiTypes.AuthOk>(`/auth/signout`, {
     method: "POST",
     authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function localLogin(body: { "email": string; "password": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/local/login`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function changeLocalPassword(body: { "currentPassword": string; "newPassword": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.AuthOk> {
+  return apiRequest<ApiTypes.AuthOk>(`/auth/local/password`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function getConfig(options: ApiCallOptions = {}): Promise<ApiTypes.RuntimeConfig> {
+  return apiRequest<ApiTypes.RuntimeConfig>(`/config`, {
+    method: "GET",
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function bootstrapSetup(body: { "token": string; "email": string; "password": string; "workspaceName"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.BootstrapSetup> {
+  return apiRequest<ApiTypes.BootstrapSetup>(`/bootstrap/setup`, {
+    method: "POST",
+    body,
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function bootstrapStatus(options: ApiCallOptions = {}): Promise<ApiTypes.BootstrapStatus> {
+  return apiRequest<ApiTypes.BootstrapStatus>(`/bootstrap/status`, {
+    method: "GET",
+    authRequired: false,
+    signal: options.signal
+  });
+}
+
+export async function getSetupInferenceModels(options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferenceModels> {
+  return apiRequest<ApiTypes.SetupInferenceModels>(`/setup/inference/models`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function pullSetupInferenceModel(body: { "model": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferencePull> {
+  return apiRequest<ApiTypes.SetupInferencePull>(`/setup/inference/models/pull`, {
+    method: "POST",
+    body,
+    authRequired: true,
     signal: options.signal
   });
 }

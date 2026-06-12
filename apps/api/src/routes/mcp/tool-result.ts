@@ -41,6 +41,7 @@ export function toGenericToolResult(label: string, result: AppResult<unknown>): 
   // `retryFeedback` (S3) is a ROUTER-INTERNAL field: the structured_query compile cause, fed back
   // to the builder model only. It must not cross the MCP boundary to an external client (no internal
   // detail leaks, tool-result.ts header), so strip it from the surfaced structuredContent.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars -- destructure-to-omit: strips retryFeedback from `data`
   const { retryFeedback: _internalRetryFeedback, ...data } = (result.data ?? {}) as Record<string, unknown>;
   const links = citationLinks(data["citations"]);
   return {

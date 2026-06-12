@@ -1,0 +1,166 @@
+/**
+ * Typed fetch wrapper for the ConnectAI API (self-host console copy).
+ *
+ * Mirrors apps/web/src/services/api.ts: every response is the
+ * `{ ok, data } | { ok, error }` envelope emitted by `apps/api`; on `ok:true` the
+ * unwrapped `data` is returned, on `ok:false` (or a non-2xx status) a typed
+ * `ApiError` is thrown.
+ *
+ * AUTH (self-host / local): there is no client-held token. The signed httpOnly
+ * `__session` cookie is the credential, so `getAuthToken` returns null and no
+ * Bearer header is attached; `credentials:'include'` makes the cookie ride every
+ * request. The injected-getter shape is kept identical to the web app so the same
+ * generated client (which imports `apiRequest` from here) compiles unchanged, and
+ * so an OIDC/Bearer path can attach a token later without touching the generator.
+ *
+ * The generated client in `services/generated/api-client.ts` imports `apiRequest`
+ * from here, so this signature is frozen against the generator output.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+const CONTENT_TYPE_JSON = "application/json";
+
+type TokenGetter = () => Promise<string | null>;
+
+let getAuthToken: TokenGetter | null = null;
+let onUnauthorized: (() => void | Promise<void>) | null = null;
+
+/** Inject the id-token getter. Called once at boot by main.tsx. */
+export function setAuthTokenGetter(getter: TokenGetter): void {
+  getAuthToken = getter;
+}
+
+/**
+ * Inject the 401 re-auth hook. Called ONCE on a 401 per request (no loop): the
+ * hook decides to refresh-and-retry or redirect to login. main.tsx wires it.
+ */
+export function setOnUnauthorized(handler: () => void | Promise<void>): void {
+  onUnauthorized = handler;
+}
+
+/** Base URL for the API. Overridable via the `VITE_API_BASE_URL` env var. */
+export const apiBaseUrl = (
+  import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000"
+).replace(/\/+$/, "");
+
+export type ApiMethod = "GET" | "POST" | "PUT" | "DELETE";
+
+export type ApiRequestOptions = {
+  method: ApiMethod;
+  body?: unknown;
+  authRequired?: boolean;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+};
+
+type ApiErrorBody = {
+  code: string;
+  message: string;
+  details?: unknown;
+};
+
+type ApiEnvelope<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: ApiErrorBody };
+
+/** Error thrown when the API returns `{ ok: false }` or a non-2xx response. */
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  readonly details?: unknown;
+
+  constructor(message: string, status: number, code?: string, details?: unknown) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+function buildUrl(path: string): string {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return `${apiBaseUrl}${normalized}`;
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+async function parseJsonSafe(response: Response): Promise<unknown> {
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes(CONTENT_TYPE_JSON)) {
+    return null;
+  }
+  try {
+    return await response.json();
+  } catch {
+    return null;
+  }
+}
+
+async function doFetch(
+  path: string,
+  { method, body, headers, hasBody }: {
+    method: ApiMethod;
+    body?: unknown;
+    headers: Record<string, string>;
+    hasBody: boolean;
+  },
+  signal: AbortSignal | undefined,
+): Promise<Response> {
+  // credentials:'include' makes the httpOnly __session cookie (the local-auth
+  // credential) ride every request. A Bearer header is attached only if a token
+  // getter is wired and returns one (the local provider returns null).
+  const token = getAuthToken ? await getAuthToken() : null;
+  return fetch(buildUrl(path), {
+    method,
+    signal,
+    credentials: "include",
+    headers: {
+      ...(hasBody ? { "Content-Type": CONTENT_TYPE_JSON } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...headers,
+    },
+    body: hasBody ? JSON.stringify(body) : undefined,
+  });
+}
+
+export async function apiRequest<T>(
+  path: string,
+  { method, body, headers = {}, signal }: ApiRequestOptions,
+): Promise<T> {
+  const hasBody = body !== undefined;
+  const fetchArgs = { method, body, headers, hasBody };
+
+  let response = await doFetch(path, fetchArgs, signal);
+
+  // On a 401, run the injected re-auth hook ONCE, then retry ONCE (no loop).
+  if (response.status === 401 && onUnauthorized) {
+    await onUnauthorized();
+    response = await doFetch(path, fetchArgs, signal);
+  }
+
+  const parsed = (await parseJsonSafe(response)) as ApiEnvelope<T> | null;
+
+  if (isObject(parsed) && parsed.ok === false && isObject(parsed.error)) {
+    const { code, message, details } = parsed.error as ApiErrorBody;
+    throw new ApiError(
+      message || `Request failed with status ${response.status}.`,
+      response.status,
+      code,
+      details,
+    );
+  }
+
+  if (!response.ok) {
+    throw new ApiError(`Request failed with status ${response.status}.`, response.status);
+  }
+
+  if (isObject(parsed) && parsed.ok === true && "data" in parsed) {
+    return parsed.data as T;
+  }
+
+  return (parsed as T) ?? (null as T);
+}

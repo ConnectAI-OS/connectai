@@ -33,7 +33,17 @@
 // add the matching entries here; the `as const satisfies` floor flags
 // any place that still needs adjustment.
 
-export type InferenceProviderKind = "GATEWAY" | "OLLAMA";
+// GATEWAY: ConnectAI's billed Vercel AI Gateway (cloud). OLLAMA: local on-box
+// inference (self-host default / dev). BYO: the operator's OWN OpenAI-compatible
+// hosted endpoint (self-host, REQ-O4; their baseURL + key, see byo.ts). In
+// self-host deployment mode the allowed providers are OLLAMA or BYO; the
+// GATEWAY path is fail-closed-forbidden at the chokepoint (gateway.ts).
+import {
+  assertSelfHostGatewayAllowed,
+  resolveInferenceMode,
+} from "./deployment.js";
+
+export type InferenceProviderKind = "GATEWAY" | "OLLAMA" | "BYO";
 export type InferenceModelTier = "premium" | "standard" | "fast";
 
 export interface InferenceModelEntry {
@@ -81,6 +91,18 @@ export const COBRAIN_MODEL_CATALOG = {
     tier: "standard",
     modelId: process.env["OLLAMA_MODEL"] ?? "qwen3.5:latest",
   },
+  // BYO (bring-your-own) hosted text model: the self-host operator's OWN
+  // OpenAI-compatible endpoint (REQ-O4, TASK-23). The modelId is the slug the
+  // operator's endpoint exposes, env-overridable via BYO_CHAT_MODEL (default
+  // gpt-4o-mini, a common OpenAI-compatible chat slug). The baseURL + key live
+  // in byo.ts (env-sourced). Selected via COBRAIN_INFERENCE_PROVIDER=byo.
+  BYO_HOSTED: {
+    key: "BYO_HOSTED",
+    provider: "BYO",
+    label: "BYO hosted (operator OpenAI-compatible)",
+    tier: "standard",
+    modelId: process.env["BYO_CHAT_MODEL"] ?? "gpt-4o-mini",
+  },
 } as const satisfies Record<string, InferenceModelEntry>;
 
 /** The strong default model for derive / synthesize / query (model-routing-by-task). */
@@ -95,6 +117,10 @@ export const INGEST_MODEL: InferenceModelEntry =
 export const OLLAMA_LOCAL_MODEL: InferenceModelEntry =
   COBRAIN_MODEL_CATALOG.OLLAMA_LOCAL;
 
+/** The BYO hosted text model entry (self-host, operator's own endpoint). */
+export const BYO_HOSTED_MODEL: InferenceModelEntry =
+  COBRAIN_MODEL_CATALOG.BYO_HOSTED;
+
 /**
  * Provider-aware default-model resolver for dispatch. Returns the Ollama
  * local entry when COBRAIN_INFERENCE_PROVIDER === "ollama" (the
@@ -105,9 +131,23 @@ export const OLLAMA_LOCAL_MODEL: InferenceModelEntry =
  * code change and no Anthropic key required.
  */
 export function resolveDefaultModel(): InferenceModelEntry {
-  if (process.env["COBRAIN_INFERENCE_PROVIDER"] === "ollama") {
+  // resolveInferenceMode is the SHARED strict resolver: "ollama" -> local,
+  // "byo" -> byo, anything else -> hosted (the gateway). Routing through it means
+  // dispatch and the operator health probe are provably one source of truth (the
+  // strict matching cannot drift between them).
+  const mode = resolveInferenceMode();
+  if (mode === "local") {
     return OLLAMA_LOCAL_MODEL;
   }
+  if (mode === "byo") {
+    return BYO_HOSTED_MODEL;
+  }
+  // Else the ConnectAI-billed GATEWAY default. In self-host mode this is the
+  // forbidden path: fail closed HERE too (defence in depth) so a misconfigured
+  // self-host that never overrides the model still gets a clear error early.
+  // The structural guarantee is the chokepoint guard in gateway.ts; this is the
+  // convenience early-signal, not the only guard.
+  assertSelfHostGatewayAllowed();
   return DEFAULT_MODEL;
 }
 
@@ -182,6 +222,21 @@ export const COBRAIN_EMBEDDING_CATALOG = {
       process.env["COBRAIN_PROD_EMBED_MODEL"] ?? "openai/text-embedding-3-small",
     dimensions: COBRAIN_EMBEDDING_DIM,
   },
+  // BYO (bring-your-own) embedding model: the self-host operator's OWN
+  // OpenAI-compatible endpoint (REQ-O4, TASK-23). modelId env-overridable via
+  // BYO_EMBED_MODEL (default text-embedding-3-small). IMPORTANT: the emitted
+  // dimension MUST equal 1024 (the pinned dim) or runEmbedOnce's assertion
+  // fails closed, protecting the schema + HNSW index. The operator must point
+  // BYO_EMBED_MODEL at a 1024-dim model (or one whose endpoint honors a 1024
+  // dimensions request); a mis-dimensioned BYO embed model is a hard failure,
+  // not silent index corruption.
+  BYO_EMBED: {
+    key: "BYO_EMBED",
+    provider: "BYO",
+    label: "BYO embeddings (operator OpenAI-compatible, 1024-dim)",
+    modelId: process.env["BYO_EMBED_MODEL"] ?? "text-embedding-3-small",
+    dimensions: COBRAIN_EMBEDDING_DIM,
+  },
 } as const satisfies Record<string, InferenceEmbeddingModelEntry>;
 
 /** The local-dev Ollama embedding entry. */
@@ -191,6 +246,10 @@ export const OLLAMA_EMBED_MODEL: InferenceEmbeddingModelEntry =
 /** The production embedding entry (M7-validated). */
 export const PROD_EMBED_MODEL: InferenceEmbeddingModelEntry =
   COBRAIN_EMBEDDING_CATALOG.PROD_EMBED;
+
+/** The BYO hosted embedding entry (self-host, operator's own endpoint). */
+export const BYO_EMBED_MODEL: InferenceEmbeddingModelEntry =
+  COBRAIN_EMBEDDING_CATALOG.BYO_EMBED;
 
 /** Ordered list of embedding catalog entries. */
 export const COBRAIN_EMBEDDING_LIST: readonly InferenceEmbeddingModelEntry[] =
@@ -205,9 +264,18 @@ export const COBRAIN_EMBEDDING_LIST: readonly InferenceEmbeddingModelEntry[] =
  * instance with no code change.
  */
 export function resolveDefaultEmbeddingModel(): InferenceEmbeddingModelEntry {
-  if (process.env["COBRAIN_INFERENCE_PROVIDER"] === "ollama") {
+  // Same SHARED strict resolver as resolveDefaultModel (one source of truth).
+  const mode = resolveInferenceMode();
+  if (mode === "local") {
     return OLLAMA_EMBED_MODEL;
   }
+  if (mode === "byo") {
+    return BYO_EMBED_MODEL;
+  }
+  // Else the ConnectAI-billed GATEWAY embedding default. Same self-host
+  // fail-closed cross-check as resolveDefaultModel (the chokepoint guard in
+  // gateway.ts is the structural guarantee; this is the early signal).
+  assertSelfHostGatewayAllowed();
   return PROD_EMBED_MODEL;
 }
 

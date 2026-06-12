@@ -1,0 +1,226 @@
+/**
+ * ConnectionsPage tests (S8 verification, TASK-9; REQ-U3/E2/E3/W2, AC-3). Drives the
+ * page with a mocked generated client + a stub UiApiClient (for ConnectionHealth):
+ *   - lists connectors with their state (connected / needs-setup);
+ *   - an OAuth connector's Add panel shows the EXACT redirect URL ${api}/oauth/<slug>/callback,
+ *     copyable (REQ-E2);
+ *   - a disconnect on a connected row calls the injected client (REQ-U3);
+ *   - an ?oauth=state_mismatch return renders a redirect-mismatch cause naming the
+ *     expected callback URL (REQ-W2).
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+import { UiApiClientProvider, type UiApiClient } from "@connectai/ui";
+
+import ConnectionsPage from "@/features/connections/ConnectionsPage";
+import { ApiError, apiBaseUrl } from "@/services/api";
+
+const listConnections = vi.fn();
+const connectGranola = vi.fn();
+const connectGitHub = vi.fn();
+const connectDiscord = vi.fn();
+vi.mock("@/services/generated/api-client", () => ({
+  listConnections: (...a: unknown[]) => listConnections(...a),
+  connectGranola: (...a: unknown[]) => connectGranola(...a),
+  connectGitHub: (...a: unknown[]) => connectGitHub(...a),
+  connectDiscord: (...a: unknown[]) => connectDiscord(...a),
+}));
+
+const disconnectConnection = vi.fn().mockResolvedValue({});
+const stubClient: UiApiClient = {
+  apiBaseUrl,
+  disconnectConnection: (p) => disconnectConnection(p),
+  // ConnectionsPage does not use these, but the seam now requires them.
+  listAccessTokens: async () => [],
+  createAccessToken: async (input) => ({ id: "x", label: input.label, token: "cmcp_x" }),
+  revokeAccessToken: async () => {},
+};
+
+function renderPage() {
+  return render(
+    <UiApiClientProvider client={stubClient}>
+      <ConnectionsPage />
+    </UiApiClientProvider>,
+  );
+}
+
+function connectionsPayload(over: Array<{ provider: string; status: string }> = []) {
+  const base = [{ provider: "GMAIL", status: "READY", lastSyncedAt: null, freshness: "fresh" }];
+  return { connections: [...base, ...over.map((o) => ({ ...o, lastSyncedAt: null, freshness: "fresh" }))] };
+}
+
+describe("ConnectionsPage", () => {
+  beforeEach(() => {
+    listConnections.mockReset().mockResolvedValue(connectionsPayload());
+    connectGranola.mockReset().mockResolvedValue({});
+    connectGitHub.mockReset().mockResolvedValue({});
+    connectDiscord.mockReset().mockResolvedValue({});
+    disconnectConnection.mockClear();
+    // jsdom has no real clipboard; stub it.
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
+    window.history.replaceState({}, "", "/connections");
+  });
+  afterEach(() => {
+    window.history.replaceState({}, "", "/connections");
+  });
+
+  it("lists connectors with their state (connected + needs-setup)", async () => {
+    renderPage();
+    // Gmail is READY -> connected.
+    const gmail = await screen.findByTestId("connection-gmail");
+    expect(within(gmail).getByTestId("connection-state-gmail")).toHaveTextContent("connected");
+    // Slack is not in the payload -> needs-setup.
+    const slack = screen.getByTestId("connection-slack");
+    expect(within(slack).getByTestId("connection-state-slack")).toHaveTextContent("needs-setup");
+  });
+
+  it("shows the exact OAuth redirect URL to register, copyable (REQ-E2)", async () => {
+    renderPage();
+    const slack = await screen.findByTestId("connection-slack");
+    await userEvent.click(within(slack).getByTestId("add-slack"));
+    const url = await screen.findByTestId("redirect-url-slack");
+    expect(url).toHaveTextContent(`${apiBaseUrl}/oauth/slack/callback`);
+    await userEvent.click(screen.getByTestId("copy-redirect-slack"));
+    expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith(
+      `${apiBaseUrl}/oauth/slack/callback`,
+    );
+  });
+
+  it("disconnects a connected row via the injected client (REQ-U3)", async () => {
+    renderPage();
+    const gmail = await screen.findByTestId("connection-gmail");
+    await userEvent.click(within(gmail).getByTestId("disconnect-gmail"));
+    await waitFor(() => expect(disconnectConnection).toHaveBeenCalledWith({ provider: "GMAIL" }));
+  });
+
+  it("renders a redirect-mismatch cause naming the expected URL on ?oauth=state_mismatch (REQ-W2)", async () => {
+    window.history.replaceState({}, "", "/connections?oauth=state_mismatch&provider=slack");
+    renderPage();
+    const notice = await screen.findByTestId("oauth-outcome");
+    expect(notice).toHaveTextContent(/redirect url mismatch/i);
+    expect(notice).toHaveTextContent(`${apiBaseUrl}/oauth/slack/callback`);
+    // A11Y (test-4): a connect FAILURE is role="alert" so a screen reader is notified.
+    expect(notice).toHaveAttribute("role", "alert");
+  });
+
+  // -- test-1: list-load failure renders the alert (plain cause) + Retry refetches ---
+  it("renders the list-load failure alert (plain cause, not a stack) and Retry refetches", async () => {
+    listConnections.mockReset().mockRejectedValueOnce(
+      new ApiError("Could not reach the API", 503, "upstream_unavailable"),
+    );
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Could not reach the API");
+    // The plain cause is shown, never a stack trace.
+    expect(alert.textContent ?? "").not.toMatch(/\bat \w+.*\(/);
+
+    // Retry refetches: the next call resolves, the list renders, the alert clears.
+    listConnections.mockResolvedValue(connectionsPayload());
+    await userEvent.click(screen.getByTestId("connections-retry"));
+    await screen.findByTestId("connection-gmail");
+    expect(listConnections).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("falls back to a generic message when a non-ApiError rejects the list load", async () => {
+    listConnections.mockReset().mockRejectedValueOnce(new Error("network blip"));
+    renderPage();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not read your connections/i);
+  });
+
+  // -- test-2: ?oauth=success renders the success Alert AND flips the row to connected -
+  it("renders the success Alert and reloads so the row flips to connected on ?oauth=success", async () => {
+    // First load: Slack not connected. The success reload: Slack now READY.
+    listConnections
+      .mockReset()
+      .mockResolvedValueOnce(connectionsPayload())
+      .mockResolvedValue(connectionsPayload([{ provider: "SLACK", status: "READY" }]));
+    window.history.replaceState({}, "", "/connections?oauth=success&provider=slack");
+    renderPage();
+
+    const notice = await screen.findByTestId("oauth-outcome");
+    expect(notice).toHaveTextContent(/connected\. connectai is deriving/i);
+    // A11Y (test-4): success is announced politely (role=status, aria-live=polite).
+    expect(notice).toHaveAttribute("role", "status");
+    expect(notice).toHaveAttribute("aria-live", "polite");
+
+    // The reload flips Slack's row to connected.
+    await waitFor(() => {
+      const slack = screen.getByTestId("connection-slack");
+      expect(within(slack).getByTestId("connection-state-slack")).toHaveTextContent("connected");
+    });
+  });
+
+  it("coerces an unknown ?oauth= value to the generic error message", async () => {
+    window.history.replaceState({}, "", "/connections?oauth=garbage-value");
+    renderPage();
+    const notice = await screen.findByTestId("oauth-outcome");
+    expect(notice).toHaveTextContent(/something went wrong completing the connection/i);
+    expect(notice).toHaveAttribute("role", "alert");
+  });
+
+  // -- test-3: the non-OAuth KeyConnect paste-form (guard / connect+trim / error) -----
+  it("KeyConnect (Granola): empty submit shows the guard, a key calls connectGranola trimmed and closes the panel", async () => {
+    renderPage();
+    const granola = await screen.findByTestId("connection-granola");
+    await userEvent.click(within(granola).getByTestId("add-granola"));
+
+    // Empty submit -> the guard text, no call.
+    await userEvent.click(screen.getByTestId("connect-granola"));
+    expect(await screen.findByText(/enter your granola api key first/i)).toBeInTheDocument();
+    expect(connectGranola).not.toHaveBeenCalled();
+
+    // A key (with surrounding whitespace) -> connectGranola called with the trimmed value.
+    await userEvent.type(screen.getByTestId("key-input-granola"), "  grn_secret123  ");
+    await userEvent.click(screen.getByTestId("connect-granola"));
+    await waitFor(() => expect(connectGranola).toHaveBeenCalledWith({ apiKey: "grn_secret123" }));
+    // The panel closes after a successful connect.
+    await waitFor(() => expect(screen.queryByTestId("key-input-granola")).not.toBeInTheDocument());
+  });
+
+  it("KeyConnect (GitHub): a rejecting submit shows the named error and keeps the panel open", async () => {
+    connectGitHub.mockReset().mockRejectedValueOnce(
+      new ApiError("Installation id not found", 404, "not_found"),
+    );
+    renderPage();
+    const github = await screen.findByTestId("connection-github");
+    await userEvent.click(within(github).getByTestId("add-github"));
+
+    await userEvent.type(screen.getByTestId("key-input-github"), "12345");
+    await userEvent.click(screen.getByTestId("connect-github"));
+
+    expect(await screen.findByText(/installation id not found/i)).toBeInTheDocument();
+    // The panel stays open so the operator can correct the value.
+    expect(screen.getByTestId("key-input-github")).toBeInTheDocument();
+  });
+
+  // -- race-2: the Sync label is tied to the reload promise, not a flat 600ms timer ---
+  it("clears the Sync label when the reload RESOLVES (not a decoupled timer)", async () => {
+    // Hold the sync reload open, then release it; the label clears on resolve.
+    let release: () => void = () => undefined;
+    renderPage();
+    const gmail = await screen.findByTestId("connection-gmail");
+
+    listConnections.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve(connectionsPayload());
+        }),
+    );
+
+    await userEvent.click(within(gmail).getByTestId("sync-gmail"));
+    // While the reload is in flight the button reads "Syncing...".
+    await waitFor(() => expect(screen.getByTestId("sync-gmail")).toHaveTextContent("Syncing..."));
+
+    release();
+    // It clears only once the reload actually resolves.
+    await waitFor(() => expect(screen.getByTestId("sync-gmail")).toHaveTextContent("Sync now"));
+  });
+});
