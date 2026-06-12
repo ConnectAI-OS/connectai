@@ -42,7 +42,7 @@ import {
   buildLiveSyncEffects,
 } from "./sync/live.js";
 import { getReplica } from "./sync/registry.js";
-import { enqueueInsightPass } from "./insight-pass.js";
+import type { LoopOrchestrator } from "./loop/index.js";
 
 export type SyncPhaseJob = "COLD_START_RECENT" | "INCREMENTAL" | "RECONCILE";
 
@@ -134,8 +134,13 @@ export async function resolveEffects(
   };
 }
 
-// Register all work handlers on a started boss.
-export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
+// Register all work handlers on a started boss. The LoopOrchestrator is injected so the sync.connection
+// success path can fire the loop's "new_data" trigger (replacing the M4 chained insight pass).
+export function registerHandlers(
+  boss: PgBoss,
+  prisma: PrismaClient,
+  loop: LoopOrchestrator,
+): void {
   const replica = getReplica();
 
   // --- sync.tick: the due-connection scan; enqueue sync.connection per due connection ---
@@ -209,15 +214,15 @@ export function registerHandlers(boss: PgBoss, prisma: PrismaClient): void {
             `sync.connection ${phase} for ${connectionId}: ${result.data.ingest.episodesWritten} episode(s); cursorReset=${result.data.cursorReset}`,
           );
         }
-        // M4: chain the proffered-insight pass for this workspace AFTER a successful sync, so the
-        // read-only detectors run on the JUST-SYNCED derived brain (the freshness-guaranteeing route;
-        // the insight.tick cron is the safety net). Idempotent via the dedupe key, so a chained send
-        // plus a cron tick never duplicates a card. A failed enqueue is logged (NO-PII) but does not
-        // fail the sync (the cron tick will still cover the workspace).
+        // v0.7 / CON-9: fire the loop's "new_data" trigger for this workspace AFTER a successful sync,
+        // so the continuous loop reasons over the JUST-SYNCED derived brain (the freshness-guaranteeing
+        // route; the loop.tick cron is the safety net). Idempotent via the per-workspace singletonKey,
+        // so a new_data trigger plus a tick never double-runs a workspace. A failed trigger is logged
+        // (NO-PII) but does not fail the sync (the cron tick will still cover the workspace).
         try {
-          await enqueueInsightPass(boss, workspaceId);
+          await loop.onNewData(workspaceId);
         } catch (e) {
-          warn(`could not enqueue insight pass for workspace ${workspaceId}: ${e instanceof Error ? e.message : String(e)}`);
+          warn(`could not trigger loop new_data for workspace ${workspaceId}: ${e instanceof Error ? e.message : String(e)}`);
         }
       } finally {
         await releaseConnection({ prisma, workspaceId, connectionId, replicaId: replica.replicaId });

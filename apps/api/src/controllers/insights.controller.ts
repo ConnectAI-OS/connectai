@@ -40,24 +40,27 @@
 // relatedEntityId, timestamps). The draftSummary is a DERIVED one-line summary,
 // never a raw body. No sender name / subject / address ever crosses to the SPA.
 
-import type { PrismaClient } from "@connectai/database";
-import { ProposedActionState } from "@connectai/database";
-import type { ApiRequest, ApiResponse } from "../transport/types.js";
+import type { PrismaClient } from '@connectai/database';
+import { ProposedActionState } from '@connectai/database';
+import type { ApiRequest, ApiResponse } from '../transport/types.js';
 import type {
   GetInsightsSchema,
   PostInsightDismissSchema,
   PostInsightDraftSchema,
-} from "../openapi/registry.js";
+} from '../openapi/registry.js';
+import { baseDraftReplyBody } from '../application/learning/draft-template.js';
+import { applyDraftPreferences } from '../application/learning/apply-preferences.js';
+import { loadDraftPreferences } from '../application/learning/read-preferences.js';
 
 // The insight types that get a "Draft a reply" affordance in the feed. An
 // unanswered_email is the MVP-0 deterministic detector that maps to a reply draft;
 // a content_proposal is the S4 governed-raw grounded nudge (also actionable via the
 // same draft_and_send_email flow). A quiet_thread is read-only context.
-const ACTIONABLE_INSIGHT_TYPES = new Set(["unanswered_email", "content_proposal"]);
+const ACTIONABLE_INSIGHT_TYPES = new Set(['unanswered_email', 'content_proposal']);
 
 // A SHORT derived reply subject. No raw subject is ever quoted (we never stored
 // it); this is a generic acknowledgement line.
-const DRAFT_SUBJECT = "Following up on your message";
+const DRAFT_SUBJECT = 'Following up on your message';
 
 function isActionable(insightType: string): boolean {
   return ACTIONABLE_INSIGHT_TYPES.has(insightType);
@@ -70,46 +73,45 @@ function isActionable(insightType: string): boolean {
  */
 function isUniqueViolation(e: unknown): boolean {
   return (
-    typeof e === "object" &&
-    e !== null &&
-    "code" in e &&
-    (e as { code?: unknown }).code === "P2002"
+    typeof e === 'object' && e !== null && 'code' in e && (e as { code?: unknown }).code === 'P2002'
   );
 }
 
 /** A DERIVED one-line summary of a drafted action for the feed (NEVER a raw body). */
 function draftSummaryFor(actionType: string): string {
-  if (actionType === "draft_and_send_email") {
-    return "A short reply drafted from this insight, ready for your approval.";
+  if (actionType === 'draft_and_send_email') {
+    return 'A short reply drafted from this insight, ready for your approval.';
   }
-  return "A drafted action, ready for your approval.";
+  return 'A drafted action, ready for your approval.';
 }
 
 /**
- * Compose the SHORT derived reply body from the insight's derived rationale. No
- * raw provider body, no quoted inbound text. This is the deterministic floor; the
- * founder edits it before approving if they want.
+ * Compose the SHORT derived reply body from the insight's derived rationale,
+ * PERSONALIZED by the owner's learned email-reply preferences (CON-4). The base
+ * template is the deterministic floor; applyDraftPreferences shifts it in the
+ * direction the owner's prior edits demonstrated (drop the attribution, prefer
+ * brevity, append the learned sign-off). With nothing learned yet it returns the
+ * base unchanged. No raw provider body, no quoted inbound text. The founder still
+ * edits it before approving if they want, and that edit feeds the next round of
+ * learning.
  */
-function composeDerivedReply(rationale: string): string {
-  return (
-    "Thanks for reaching out. I wanted to follow up on this. " +
-    "I will review and get back to you shortly.\n\n" +
-    "(Drafted by ConnectAI from a derived insight: " +
-    rationale.replace(/\s+/g, " ").trim() +
-    ")"
-  );
+async function composeDerivedReply(
+  prisma: PrismaClient,
+  workspaceId: string,
+  rationale: string,
+): Promise<string> {
+  const prefs = await loadDraftPreferences(prisma, workspaceId);
+  return applyDraftPreferences(baseDraftReplyBody(rationale), prefs);
 }
 
 export function createInsightsController(prisma: PrismaClient) {
   return {
-    async list(
-      req: ApiRequest<GetInsightsSchema>,
-    ): Promise<ApiResponse<GetInsightsSchema>> {
-      const status = req.query.status ?? "open";
+    async list(req: ApiRequest<GetInsightsSchema>): Promise<ApiResponse<GetInsightsSchema>> {
+      const status = req.query.status ?? 'open';
       const rows = await prisma.insight.findMany({
         where: {
           workspaceId: req.workspaceId,
-          ...(status === "open" ? { dismissedAt: null } : {}),
+          ...(status === 'open' ? { dismissedAt: null } : {}),
         },
         select: {
           id: true,
@@ -123,7 +125,7 @@ export function createInsightsController(prisma: PrismaClient) {
           citationSummary: { select: { breadcrumbs: true } },
           proposedAction: { select: { id: true, state: true } },
         },
-        orderBy: [{ confidence: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ confidence: 'desc' }, { createdAt: 'desc' }],
       });
 
       return {
@@ -142,8 +144,7 @@ export function createInsightsController(prisma: PrismaClient) {
             createdAt: r.createdAt.toISOString(),
             dismissedAt: r.dismissedAt ? r.dismissedAt.toISOString() : null,
             actionable: isActionable(r.insightType),
-            hasPendingProposal:
-              r.proposedAction?.state === ProposedActionState.PENDING,
+            hasPendingProposal: r.proposedAction?.state === ProposedActionState.PENDING,
           })),
         },
       };
@@ -161,8 +162,8 @@ export function createInsightsController(prisma: PrismaClient) {
         return {
           ok: false,
           error: {
-            code: "not_found",
-            message: "No such insight in this workspace.",
+            code: 'not_found',
+            message: 'No such insight in this workspace.',
             statusHint: 404,
           },
         };
@@ -198,8 +199,8 @@ export function createInsightsController(prisma: PrismaClient) {
         return {
           ok: false,
           error: {
-            code: "not_found",
-            message: "No such actionable insight in this workspace.",
+            code: 'not_found',
+            message: 'No such actionable insight in this workspace.',
             statusHint: 404,
           },
         };
@@ -214,7 +215,7 @@ export function createInsightsController(prisma: PrismaClient) {
             proposedActionId: insight.proposedAction.id,
             insightId: insight.id,
             state: insight.proposedAction.state,
-            draftSummary: draftSummaryFor("draft_and_send_email"),
+            draftSummary: draftSummaryFor('draft_and_send_email'),
             created: false,
           },
         };
@@ -226,28 +227,28 @@ export function createInsightsController(prisma: PrismaClient) {
       const account = await prisma.providerAccount.findFirst({
         where: {
           workspaceId: req.workspaceId,
-          provider: "GMAIL",
-          kind: "GMAIL_MAILBOX",
-          status: "READY",
+          provider: 'GMAIL',
+          kind: 'GMAIL_MAILBOX',
+          status: 'READY',
         },
         select: { externalAccountId: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: 'desc' },
       });
       const brainConnection = await prisma.connection.findFirst({
         where: {
           workspaceId: req.workspaceId,
-          connectorType: { key: { contains: "gmail", mode: "insensitive" } },
+          connectorType: { key: { contains: 'gmail', mode: 'insensitive' } },
         },
         select: { id: true },
-        orderBy: { createdAt: "desc" },
+        orderBy: { createdAt: 'desc' },
       });
       if (!account || !brainConnection) {
         return {
           ok: false,
           error: {
-            code: "connection_unavailable",
+            code: 'connection_unavailable',
             message:
-              "No READY Gmail connection is available to draft a reply. Connect Gmail first.",
+              'No READY Gmail connection is available to draft a reply. Connect Gmail first.',
             statusHint: 409,
           },
         };
@@ -268,12 +269,12 @@ export function createInsightsController(prisma: PrismaClient) {
             insightId: insight.id,
             workspaceId: req.workspaceId,
             connectionId: brainConnection.id,
-            actionType: "draft_and_send_email",
+            actionType: 'draft_and_send_email',
             state: ProposedActionState.PENDING,
             draftPayload: {
               to: [account.externalAccountId],
               subject: DRAFT_SUBJECT,
-              body: composeDerivedReply(insight.rationale),
+              body: await composeDerivedReply(prisma, req.workspaceId, insight.rationale),
             },
           },
           select: { id: true, state: true },
@@ -285,7 +286,7 @@ export function createInsightsController(prisma: PrismaClient) {
             proposedActionId: proposal.id,
             insightId: insight.id,
             state: proposal.state,
-            draftSummary: draftSummaryFor("draft_and_send_email"),
+            draftSummary: draftSummaryFor('draft_and_send_email'),
             created: true,
           },
         };
@@ -303,8 +304,8 @@ export function createInsightsController(prisma: PrismaClient) {
           return {
             ok: false,
             error: {
-              code: "conflict",
-              message: "A proposal for this insight is being created; retry.",
+              code: 'conflict',
+              message: 'A proposal for this insight is being created; retry.',
               statusHint: 409,
             },
           };
@@ -315,7 +316,7 @@ export function createInsightsController(prisma: PrismaClient) {
             proposedActionId: existing.id,
             insightId: insight.id,
             state: existing.state,
-            draftSummary: draftSummaryFor("draft_and_send_email"),
+            draftSummary: draftSummaryFor('draft_and_send_email'),
             created: false,
           },
         };
