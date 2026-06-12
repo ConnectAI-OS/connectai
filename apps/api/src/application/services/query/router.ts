@@ -1356,6 +1356,24 @@ function hasReferentialCue(question: string): boolean {
 }
 export const __hasReferentialCue_FOR_TESTS = hasReferentialCue;
 
+// CON-26: a BROAD, TEMPORAL question ("what has changed recently", "what's new", "catch me up",
+// "what should I know") asks for a recency DIGEST but carries no entity/keyword anchor, so the
+// semantic ANN leg returns nothing and the router hard-declines. This detector gates the recency
+// FALLBACK (a deterministic recent_activity dispatch); it runs ONLY after the primary plan grounded
+// nothing, so over-matching is harmless (an anchored temporal query like "what changed with Acme
+// recently" grounds via semantic_search and never reaches the fallback). It pairs a recency/change
+// cue with a broad framing so a specific, anchored question does not trip it on a thin retrieval.
+// Word-boundary, case-insensitive; tests only the question text, no raw content is logged.
+// NOTE: deliberately omits the ambiguous "what should/do I need to know" form. The demo CEO question
+// matches via "what has changed", and that bare form over-matches an ANCHORED ask ("what do I need to
+// know to close the Acme renewal", a blessed scenario), which should keep its own grounded answer.
+const BROAD_TEMPORAL_CUE =
+  /\bwhat('?s| has| have| is|s)?\s+(changed|new|happening|happened|going on|the latest)\b|\b(catch (me )?up|caught up|bring me up to speed|get me up to speed|what(')?s the latest)\b|\b(any|anything) (new|updates?|changes?)\b|\b(update|fill) me in\b|\brecent (activity|updates?|changes?|developments?)\b|\bwhat happened (recently|lately|this week)\b/i;
+function isBroadTemporalQuery(question: string): boolean {
+  return BROAD_TEMPORAL_CUE.test(question);
+}
+export const __isBroadTemporalQuery_FOR_TESTS = isBroadTemporalQuery;
+
 /** Parse the decider output into a typed AgentStepDecision (reusing validatePlan's vocabulary check). */
 function parseAgentDecision(raw: unknown): AgentStepDecision | null {
   if (!raw || typeof raw !== "object") return null;
@@ -1680,10 +1698,38 @@ export async function routeAndAnswer(
   const exec = phase.exec;
   const sawRetryFeedback = phase.sawRetryFeedback;
 
+  // ---- 3b. CON-26 broad-temporal recency fallback. A broad, anchorless temporal question
+  // ("what has changed recently", "what's new", "catch me up") has no entity/keyword anchor, so the
+  // primary plan's semantic ANN grounds NOTHING and the next block would hard-decline ("I don't have
+  // anything connected about that yet."), reading as "the brain is empty" for a natural CEO question.
+  // The raw episode/chunk substrate IS time-ordered, so dispatch the internal recent_activity tool
+  // (a recency digest, NOT in the classifier vocabulary) and feed its passages into the SAME compose
+  // + faithfulness path. Strictly bounded so it cannot mask a more specific outcome: it fires ONLY
+  // when the plan grounded zero citations, raised no typed tool decline, no query-build feedback, and
+  // no dispatch error, AND at least one source is connected (connected==0 stays the inviolable setup
+  // decline), AND the question reads as broad-temporal. Anchored temporal queries ground via
+  // semantic_search and never reach here. Strategy-agnostic, so it covers oneshot (demo) and loop (prod).
+  let recencyCitations = exec.citations;
+  let recencyEvidenceBlocks = exec.evidenceBlocks;
+  if (
+    exec.citations.length === 0 &&
+    !exec.lastDecline &&
+    !sawRetryFeedback &&
+    !exec.dispatchError &&
+    connCtx.connected.length > 0 &&
+    isBroadTemporalQuery(question)
+  ) {
+    const recency = await dispatchOneStep(ctx, question, { tool: "recent_activity", args: {} }, deps, undefined);
+    if (recency.ok && recency.inspected.citations.length > 0) {
+      recencyCitations = recency.inspected.citations;
+      recencyEvidenceBlocks = [recency.inspected.evidenceText];
+    }
+  }
+
   // ---- 4. Ground-or-decline. If a tool explicitly declined (coverage-limit /
   // no-grounding) and produced no citations, surface that decline with texture.
-  const allCitations = exec.citations;
-  const evidenceBlocks = exec.evidenceBlocks;
+  const allCitations = recencyCitations;
+  const evidenceBlocks = recencyEvidenceBlocks;
   const lastDecline = exec.lastDecline;
   const uniqueCitations = dedupeCitations(allCitations);
   // S4: a THIN pass (no-grounding / best-effort) with connected sources can be deepened per provider.
