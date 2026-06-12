@@ -9,10 +9,13 @@
 //   - The detectors + this runInsightPass live in apps/api/src/application/insights/* (this dir).
 //     loop-svc already imports the M1 ingest service from apps/api via relative TS paths
 //     (apps/loop-svc/src/sync/live.ts imports ../../../api/src/application/services/ingest/*), so
-//     the insight pass follows the SAME cross-package import pattern: the loop-svc job imports
+//     the insight pass follows the SAME cross-package import pattern: the loop's propose stage imports
 //     runInsightPass from ../../../api/src/application/insights/run-insight-pass.js.
-//   - The pg-boss SCHEDULE + the per-workspace fan-out job live in apps/loop-svc/src/insight-pass.ts
-//     and register on M3's EXISTING boss (no second boss). See that file + apps/loop-svc/src/pgboss.ts.
+//   - As of v0.7 / CON-9 the pg-boss SCHEDULE + per-workspace fan-out are owned by the continuous
+//     LoopOrchestrator (apps/loop-svc/src/loop/*): runInsightPass is now the loop's default PROPOSE
+//     stage (apps/loop-svc/src/loop/stages.ts), driven on the hybrid trigger (new_data + loop.tick)
+//     instead of the retired insight.tick/insight.pass queues. CON-13 (T3) will split the detectors
+//     into the loop's reason stage and emit proposed actions; this file is left intact until then.
 //
 // THREAD-DIRECTION SIGNAL (per implementation step 1):
 //   M1 did NOT carry a durable thread-level last-direction / message-count signal (gmail-synthesize
