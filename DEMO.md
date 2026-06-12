@@ -13,6 +13,10 @@ management": connectors feed the brain, the brain gives deep cross-functional co
    (text). The seed and proofs default to these (`scripts/dev/demo-seed/demo-env.ts`); override any default
    with a real env var.
 
+> **Running a live design-partner demo?** Use [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md): the T-15 readiness gate
+> (`npm run demo:check` then `npm run demo:prove`), the blessed question set, and the DXEngineer standby /
+> failure-recovery playbook for the MCP-connect segment.
+
 ## 1. Seed the company
 
 ```
@@ -55,9 +59,11 @@ ticket, asks the brain, and acts.
 
 The brain's `ask` quality depends on the compose model. With the default local `qwen3.5`:
 
-- **Set `QUERY_LOOP_MODE=oneshot`** in the API container env (`docker-compose.selfhost.yml` api/loop-svc).
-  The agentic loop is unreliable on a small local model; oneshot classify-then-retrieve is far more
-  reliable. (The proofs already pin oneshot.)
+- **`QUERY_LOOP_MODE=oneshot` is now pinned by default** in `docker-compose.selfhost.yml`'s
+  `environment:` for api + loop-svc (CON-25), so the LIVE web Ask box and the agent-via-MCP `ask`
+  surface use the same reliable classify-then-retrieve path the proofs validate. The agentic loop is
+  unreliable on a small local model; oneshot is far more reliable. Nothing to set for a stock demo. On a
+  stronger BYO compose model you can unset it in the compose `environment:` to opt back into the loop.
 - **For single-shot reliability, use a stronger compose model** via the self-host BYO-provider path
   (gateway/Anthropic for TEXT + Ollama `mxbai-embed-large` for EMBEDDINGS, or a larger local model such as
   `qwen2.5:32b`). Retrieval (`search`) is reliable regardless; only `ask` (compose) needs the stronger

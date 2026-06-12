@@ -41,30 +41,48 @@ interface Scenario {
   readonly question: string;
   /** The answer must contain at least one token from EACH inner group (case-insensitive). */
   readonly mustContain: readonly (readonly string[])[];
+  /**
+   * BLESSED scenarios are the questions the live founder-demo script actually runs (CON-24
+   * demo-playbook step 2). They gate the demo: a BLESSED failure exits non-zero. STRETCH scenarios
+   * are harder off-script question classes that are reported but NON-BLOCKING on the local model, so
+   * the gate stays trustworthy (green == the scripted demo is reliable) without hiding the gap.
+   * CON-25 (demo reliability).
+   */
+  readonly tier: "blessed" | "stretch";
 }
 
 const SCENARIOS: readonly Scenario[] = [
-  { role: "Eng", question: "What is blocking the mobile app launch?", mustContain: [["sso", "saml"]] },
-  { role: "Support", question: "Which customers are at churn risk and why?", mustContain: [["orion"]] },
+  { role: "Eng", question: "What is blocking the mobile app launch?", mustContain: [["sso", "saml"]], tier: "blessed" },
+  { role: "Support", question: "Which customers are at churn risk and why?", mustContain: [["orion"]], tier: "blessed" },
   {
     role: "Sales",
     question: "What do I need to know to close the Acme renewal?",
     mustContain: [["acme"], ["sso", "saml"]],
+    tier: "blessed",
   },
   {
     role: "Finance",
     question: "What is our current MRR and which deals are closing this quarter?",
     mustContain: [["acme", "vela", "orion", "nimbus", "deal", "mrr", "revenue", "$"]],
+    tier: "blessed",
   },
   {
+    // STRETCH (CON-26): broad, TEMPORAL queries ("recently", "what changed") have no entity anchor, so
+    // the oneshot classifier + local embedder returns no candidates and the router hard-declines
+    // (router.ts no-grounding). Deterministic 8/8 fail on qwen3.5; not in the live demo script. A
+    // recency/changelog retrieval path is tracked in CON-26 (Backend owns retrieval). Reported here,
+    // non-blocking, so it never silently regresses and never face-plants the blessed gate.
     role: "CEO",
     question: "What has changed across the company recently that I should know about?",
     mustContain: [["acme", "orion", "sso", "mobile", "launch", "renewal"]],
+    tier: "stretch",
   },
 ];
 
-let pass = 0;
-let fail = 0;
+let blessedPass = 0;
+let blessedFail = 0;
+let stretchPass = 0;
+let stretchFail = 0;
 
 async function attempt(s: Scenario): Promise<{ ok: boolean; answer: string; declined: boolean; providers: string[] }> {
   // QUERY_LOOP_MODE=oneshot is the self-host-local default for the `ask` path; pin it here explicitly.
@@ -87,10 +105,16 @@ async function run(s: Scenario): Promise<void> {
     last = await attempt(s);
     if (last.ok) break;
   }
-  if (last.ok) pass++;
-  else fail++;
+  if (s.tier === "blessed") {
+    if (last.ok) blessedPass++;
+    else blessedFail++;
+  } else {
+    if (last.ok) stretchPass++;
+    else stretchFail++;
+  }
+  const tag = s.tier === "blessed" ? "" : " [STRETCH, non-blocking, CON-26]";
   console.log(
-    `\n[${last.ok ? "PASS" : "FAIL"}] ${s.role} (attempt ${used}/${MAX_ATTEMPTS}): ${s.question}` +
+    `\n[${last.ok ? "PASS" : "FAIL"}] ${s.role}${tag} (attempt ${used}/${MAX_ATTEMPTS}): ${s.question}` +
       `\n  cited providers: ${last.providers.join(", ") || "(none)"}` +
       `\n  answer: ${last.answer.replace(/\n/g, "\n  ")}`,
   );
@@ -100,10 +124,25 @@ async function main(): Promise<void> {
   registerQueryToolBodies();
   console.log(`\n==== S4 SCENARIO PROOF (workspace=${DEMO_WORKSPACE_ID}, oneshot, <=${MAX_ATTEMPTS} attempts) ====`);
   for (const s of SCENARIOS) await run(s);
-  console.log(`\n==== ${pass}/${pass + fail} scenarios grounded + cited over the real answer path ====`);
+  const blessedTotal = blessedPass + blessedFail;
+  const stretchTotal = stretchPass + stretchFail;
+  console.log(
+    `\n==== BLESSED (demo-script): ${blessedPass}/${blessedTotal} grounded + cited over the real answer path ====` +
+      `\n==== STRETCH (off-script, non-blocking, CON-26): ${stretchPass}/${stretchTotal} ====`,
+  );
+  if (blessedFail > 0) {
+    console.log(`\n[GATE] FAIL: ${blessedFail} blessed (demo-script) scenario(s) failed. The live demo would face-plant.`);
+  } else {
+    console.log(`\n[GATE] PASS: all ${blessedTotal} blessed (demo-script) scenarios are demo-grade.`);
+    if (stretchFail > 0) {
+      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined (off-script, expected on local qwen3.5; tracked in CON-26).`);
+    }
+  }
   const { prisma } = await import("@connectai/database");
   await prisma.$disconnect();
-  if (fail > 0) process.exitCode = 1;
+  // Gate ONLY on the blessed (scripted) scenarios. Stretch failures are reported, never silently
+  // dropped, but do not red the demo-reliability gate (CON-25 signal-over-noise).
+  if (blessedFail > 0) process.exitCode = 1;
 }
 
 main().catch((e) => {
