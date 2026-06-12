@@ -207,6 +207,17 @@ beforeAll(async () => {
   // Sanity: the brain connection id is bound so the draft route can target it.
   void brainConn.id;
 
+  // CON-28: the draft route now composes the reply via the owner-voice LLM. Keep
+  // this M5b route suite HERMETIC by forcing the draft dispatchLLM to fail, so
+  // composeOwnerVoiceReply degrades to its deterministic floor (the pre-CON-28
+  // template) without any network call. This suite asserts route + redaction
+  // behavior, not owner-voice generation (covered by compose-draft.unit.test.ts).
+  const insightsCtrl = await import("../../src/controllers/insights.controller.js");
+  insightsCtrl.__setInsightsDispatchLLMForTests(async () => ({
+    ok: false as const,
+    error: { code: "LLM_INFERENCE_FAILED", message: "hermetic test stub", statusHint: 500 },
+  }));
+
   const serverModule = await import("../../src/index.js");
   app = serverModule.buildServer(prisma);
   await app.ready();
@@ -218,6 +229,12 @@ afterAll(async () => {
       "../../src/application/services/query/tools/runtime-deps.js"
     );
     runtimeDeps.__setQueryPrismaForTests(null);
+  } catch {
+    /* ignore */
+  }
+  try {
+    const insightsCtrl = await import("../../src/controllers/insights.controller.js");
+    insightsCtrl.__setInsightsDispatchLLMForTests(null);
   } catch {
     /* ignore */
   }

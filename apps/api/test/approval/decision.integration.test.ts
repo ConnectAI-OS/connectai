@@ -14,11 +14,37 @@ import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 
 import type { PrismaClient } from "@connectai/database";
+import { err } from "@connectai/result";
 import type { ConnectorActPort } from "../../src/application/approval/resume.js";
-import { decideProposal } from "../../src/application/approval/decide.js";
+import {
+  decideProposal as decideProposalImpl,
+  type DecideProposalInput,
+  type DecideProposalDeps,
+  type DecideProposalResult,
+} from "../../src/application/approval/decide.js";
+import type { AppResult } from "@connectai/result";
 import { sweepExpiredProposals } from "../../src/application/approval/sweep-expired.js";
 import { enforceApprovalGate } from "../../src/application/approval/gate.js";
 import { verifyWorkspaceChain, runWithWorkspace } from "@connectai/database";
+
+// CON-28: keep this approval/act/ledger suite HERMETIC. decideProposal now runs
+// LLM-based preference inference on the EDIT path (best-effort, downstream of the
+// send). We inject a stub dispatchLLM that always fails so the inference degrades
+// to its deterministic floor (the exact pre-CON-28 behavior) without any network
+// call. This suite asserts approval/act/ledger mechanics, NOT learning (the
+// learning round-trip is covered by edit-learning.integration.test.ts).
+const HERMETIC_LEARN_DEPS: DecideProposalDeps = {
+  dispatchLLM: async () =>
+    err({ code: "LLM_INFERENCE_FAILED", message: "hermetic test stub", statusHint: 500 }),
+};
+
+function decideProposal(
+  prisma: PrismaClient,
+  actPort: ConnectorActPort,
+  input: DecideProposalInput,
+): Promise<AppResult<DecideProposalResult>> {
+  return decideProposalImpl(prisma, actPort, input, HERMETIC_LEARN_DEPS);
+}
 
 const CONTAINER_NAME = `connectai-f7-api-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55439;

@@ -42,15 +42,18 @@
 
 import type { PrismaClient } from '@connectai/database';
 import { ProposedActionState } from '@connectai/database';
+import { dispatchLLMCall } from '@connectai/inference';
 import type { ApiRequest, ApiResponse } from '../transport/types.js';
 import type {
   GetInsightsSchema,
   PostInsightDismissSchema,
   PostInsightDraftSchema,
 } from '../openapi/registry.js';
-import { baseDraftReplyBody } from '../application/learning/draft-template.js';
-import { applyDraftPreferences } from '../application/learning/apply-preferences.js';
 import { loadDraftPreferences } from '../application/learning/read-preferences.js';
+import {
+  composeOwnerVoiceReply,
+  type DraftComposeLLM,
+} from '../application/learning/compose-draft.js';
 
 // The insight types that get a "Draft a reply" affordance in the feed. An
 // unanswered_email is the MVP-0 deterministic detector that maps to a reply draft;
@@ -86,25 +89,47 @@ function draftSummaryFor(actionType: string): string {
 }
 
 /**
- * Compose the SHORT derived reply body from the insight's derived rationale,
- * PERSONALIZED by the owner's learned email-reply preferences (CON-4). The base
- * template is the deterministic floor; applyDraftPreferences shifts it in the
- * direction the owner's prior edits demonstrated (drop the attribution, prefer
- * brevity, append the learned sign-off). With nothing learned yet it returns the
- * base unchanged. No raw provider body, no quoted inbound text. The founder still
- * edits it before approving if they want, and that edit feeds the next round of
- * learning.
+ * Compose the SHORT derived reply body from the insight's derived rationale (CON-28).
+ * The owner-voice LLM generator writes a short reply in the owner's own voice, with
+ * the workspace's learned PREFERENCE facts injected as the owner's style; the CON-4
+ * deterministic template (applyDraftPreferences over baseDraftReplyBody) remains the
+ * FLOOR / FALLBACK on any LLM failure or gate violation, so the draft surface never
+ * strands on a brain hiccup. With nothing learned yet the draft is the neutral
+ * acknowledgement; once the owner has taught a preference, the next draft of this
+ * type measurably shifts in that direction. No raw provider body, no quoted inbound
+ * text (faithfulness + redaction discipline, database.md). The founder still edits it
+ * before approving if they want, and that edit feeds the next round of learning.
  */
 async function composeDerivedReply(
   prisma: PrismaClient,
+  dispatchLLM: DraftComposeLLM,
   workspaceId: string,
   rationale: string,
 ): Promise<string> {
   const prefs = await loadDraftPreferences(prisma, workspaceId);
-  return applyDraftPreferences(baseDraftReplyBody(rationale), prefs);
+  return composeOwnerVoiceReply({ dispatchLLM, workspaceId, rationale, prefs });
 }
 
-export function createInsightsController(prisma: PrismaClient) {
+/**
+ * Test seam (mirrors the query runtime-deps / dispatch-llm __set*ForTests idiom):
+ * a process-wide override for the owner-voice draft dispatchLLM, resolved LAZILY
+ * per request so a full-app integration test built via buildServer (which
+ * constructs the controller with the production default) can still force the draft
+ * path hermetic. null = use the production chokepoint. Never set in production.
+ */
+let __testDispatchLLM: DraftComposeLLM | null = null;
+export function __setInsightsDispatchLLMForTests(fn: DraftComposeLLM | null): void {
+  __testDispatchLLM = fn;
+}
+
+/**
+ * `dispatchLLM` is injected (defaults to the production dispatchLLMCall chokepoint)
+ * so the owner-voice draft path is hermetically testable without Ollama / the gateway.
+ * When no explicit dispatcher is passed, the test override (if any) is resolved at
+ * request time before falling back to the production chokepoint.
+ */
+export function createInsightsController(prisma: PrismaClient, dispatchLLM?: DraftComposeLLM) {
+  const resolveDispatchLLM = (): DraftComposeLLM => dispatchLLM ?? __testDispatchLLM ?? dispatchLLMCall;
   return {
     async list(req: ApiRequest<GetInsightsSchema>): Promise<ApiResponse<GetInsightsSchema>> {
       const status = req.query.status ?? 'open';
@@ -274,7 +299,12 @@ export function createInsightsController(prisma: PrismaClient) {
             draftPayload: {
               to: [account.externalAccountId],
               subject: DRAFT_SUBJECT,
-              body: await composeDerivedReply(prisma, req.workspaceId, insight.rationale),
+              body: await composeDerivedReply(
+                prisma,
+                resolveDispatchLLM(),
+                req.workspaceId,
+                insight.rationale,
+              ),
             },
           },
           select: { id: true, state: true },

@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { ok, err, type AppResult } from '@connectai/result';
 import { type PrismaClient, type Prisma, ProposedActionState } from '@connectai/database';
 import { getToolMetadata } from '@connectai/tool-bus';
+import { dispatchLLMCall } from '@connectai/inference';
 import {
   RUNTIME_ERROR_APPROVAL_REJECTED,
   RUNTIME_ERROR_CROSS_WORKSPACE_DENIED,
@@ -28,8 +29,22 @@ import {
   RUNTIME_ERROR_EDIT_PAYLOAD_REQUIRED,
 } from './constants.js';
 import { resumeExecution, type ConnectorActPort } from './resume.js';
-import { inferDraftPreferences } from '../learning/infer-preferences.js';
+import {
+  inferDraftPreferencesLLM,
+  type PreferenceInferenceLLM,
+} from '../learning/infer-preferences-llm.js';
 import { commitEditLearning } from '../learning/commit-learning.js';
+
+/**
+ * Optional injected dependencies for decideProposal. `dispatchLLM` backs the CON-28
+ * LLM-based preference inference (defaults to the production dispatchLLMCall
+ * chokepoint); tests inject a deterministic stub so the learn step is hermetic.
+ */
+export interface DecideProposalDeps {
+  readonly dispatchLLM: PreferenceInferenceLLM;
+}
+
+const defaultDecideDeps: DecideProposalDeps = { dispatchLLM: dispatchLLMCall };
 
 export type Decision = 'APPROVE' | 'EDIT' | 'REJECT';
 
@@ -59,6 +74,7 @@ export async function decideProposal(
   prisma: PrismaClient,
   actPort: ConnectorActPort,
   input: DecideProposalInput,
+  deps: DecideProposalDeps = defaultDecideDeps,
 ): Promise<AppResult<DecideProposalResult>> {
   // Cross-tenant + existence check (SR-1/SR-3). Scoped to the session workspace;
   // a foreign or missing proposal does not match.
@@ -262,7 +278,7 @@ export async function decideProposal(
   // never fail an already-sent reply. The diff is over DERIVED bodies only (the
   // composed draft vs the owner's edit), no raw provider content (database.md).
   if (input.decision === 'EDIT') {
-    await learnFromApprovedEdit(prisma, {
+    await learnFromApprovedEdit(prisma, deps.dispatchLLM, {
       workspaceId: decided.workspaceId,
       insightId: decided.insightId,
       proposedActionId: decided.id,
@@ -291,12 +307,16 @@ function bodyOf(payload: unknown): string {
 }
 
 /**
- * Infer and commit the owner's learned preferences from an approved edit.
- * BEST-EFFORT by contract: swallows its own errors so the act path (the send) is
- * never affected by a learning hiccup. No-ops when the diff yields no signals.
+ * Infer and commit the owner's learned preferences from an approved edit (CON-28).
+ * Inference is LLM-driven (inferDraftPreferencesLLM) with the CON-4 deterministic
+ * structural diff as the FLOOR, so an LLM hiccup degrades to the proven behavior,
+ * never worse. BEST-EFFORT by contract: swallows its own errors so the act path (the
+ * send) is never affected by a learning hiccup. No-ops when the diff yields no
+ * signals. The diff is over DERIVED bodies only (database.md).
  */
 async function learnFromApprovedEdit(
   prisma: PrismaClient,
+  dispatchLLM: PreferenceInferenceLLM,
   args: {
     workspaceId: string;
     insightId: string | null;
@@ -311,7 +331,13 @@ async function learnFromApprovedEdit(
     const baseBody = bodyOf(args.draftPayload);
     const editedBody = bodyOf(args.editedPayload);
     if (!baseBody || !editedBody) return;
-    const signals = inferDraftPreferences({ baseBody, editedBody });
+    const signals = await inferDraftPreferencesLLM({
+      dispatchLLM,
+      workspaceId: args.workspaceId,
+      proposedActionId: args.proposedActionId,
+      baseBody,
+      editedBody,
+    });
     if (signals.length === 0) return;
     await commitEditLearning(prisma, {
       workspaceId: args.workspaceId,
