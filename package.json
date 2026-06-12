@@ -26,6 +26,7 @@
     "openapi:client": "node scripts/openapi/generate-web-client.mjs",
     "openapi": "npm run openapi:generate -w @connectai/api && npm run openapi:client",
     "openapi:check": "npm run openapi:generate:check -w @connectai/api && node scripts/openapi/generate-web-client.mjs --check",
+    "demo:check": "bash scripts/dev/demo-seed/preflight.sh",
     "demo:seed": "tsx scripts/dev/demo-seed/run.ts",
     "demo:prove": "tsx scripts/dev/demo-seed/prove-scenarios.ts && tsx scripts/dev/demo-seed/prove-mcp-agent.ts",
     "demo:prove:mcp": "tsx scripts/dev/demo-seed/prove-mcp-agent.ts"
