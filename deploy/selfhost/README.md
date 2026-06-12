@@ -11,16 +11,55 @@ optional local Ollama inference.
 > the Prisma schema (`prisma migrate deploy` + manual indexes/views/RLS, run on
 > api boot) and the MCP layer are the same code, not a fork.
 
+## Quick start (one command)
+
+From a fresh checkout, edit one file and run one command:
+
+```bash
+cp deploy/selfhost/.env.example deploy/selfhost/.env
+$EDITOR deploy/selfhost/.env     # fill in Firebase + any connector OAuth apps
+make selfhost                    # or: ./scripts/selfhost/up.sh
+```
+
+`make selfhost` runs the whole runbook in order, waits on every healthcheck, and
+on success prints the verified MCP endpoint (`http://<host>:4000/mcp`) and the
+`.well-known` discovery URLs. It is **idempotent** — re-run it any time to
+reconcile the stack; already-done steps (existing secrets, provisioned identity,
+running services) are left untouched.
+
+It auto-generates the random infra secrets the stack cannot boot without
+(`INFISICAL_ENCRYPTION_KEY`, `INFISICAL_AUTH_SECRET`, `OAUTH_STATE_SECRET`), so the
+only values you must supply by hand are the user-specific ones: your Firebase
+project (for owner login) and any connector OAuth apps you intend to use. The
+DB + MCP substrate (`/health`, `/mcp`, the `.well-known` docs) comes up without
+Firebase; the SPA login needs it.
+
+```bash
+make selfhost ARGS="--skip-models"   # skip the optional Ollama model pull
+make selfhost-ps                     # service status
+make selfhost-logs                   # tail the api (DB + MCP core) logs
+make selfhost-down                   # stop, keep data volumes
+make selfhost-nuke                   # stop AND drop volumes (DESTROYS the brain DB)
+```
+
 ## What comes up
 
 | Service | Port | What it is |
 |---|---|---|
 | `db` | 5432 | pgvector Postgres — the company-brain DB (1024-dim embeddings, HNSW, RLS) |
-| `api` | 4000 | Fastify API — connections, query, propose/approve, ledger, **and the `/mcp` connect surface** |
+| `api` | 4000 | **the MCP server** — Fastify API serving connections, query, propose/approve, ledger, **and the `/mcp` connect surface** + `.well-known` OAuth discovery (also reachable in-network as `mcp` / `mcp-server`) |
 | `loop-svc` | 4100 | pg-boss worker — per-connection sync, backfill, insight/health passes |
 | `web` | 5173 | the owner-facing SPA |
 | `infisical` (+ db, redis) | 8082 | the credential vault (`cred_<id>` plaintext lives only here, never in the brain DB) |
 | `ollama` | 11434 | local, offline inference (text + 1024-dim embeddings); optional |
+
+**The MCP server is a first-class unit, not a hidden api route.** Per the
+[CON-43](../../CON/issues/CON-43) decision (Option B) it is kept as ONE image /
+ONE MCP core: the MCP layer is *not* forked into a separate process. In the
+compose file the `api` service is labelled (`connectai.role: api+mcp`,
+`connectai.mcp.endpoint: /mcp`, `connectai.mcp.discovery: …`) and answers to the
+`mcp` / `mcp-server` network aliases, so the bundle presents "the MCP server" as
+the deployable thing it is.
 
 Billing is **off by default** (`BILLING_ENABLED` unset), so the whole product is
 open to every workspace on a self-host stand-up — there is no paywall to satisfy.
@@ -28,24 +67,27 @@ open to every workspace on a self-host stand-up — there is no paywall to satis
 ## Prerequisites
 
 - Docker + Docker Compose.
-- Host tools for the two provisioning scripts: `openssl`, `python3`, `curl`.
+- `make` (for the `make selfhost` entrypoint; or call `./scripts/selfhost/up.sh` directly).
+- Host tools used by the provisioning scripts: `openssl`, `python3`, `curl`.
 - A (free) Firebase project for auth (Google + Email/Password sign-in). Pluggable
   self-hosted auth is on the roadmap; today Firebase is required.
 
-## Stand-up
+## What `make selfhost` does (the manual breakdown)
 
+The one command above is a thin, idempotent wrapper over the steps below. Run
+them by hand if you want to drive the stand-up yourself — the result is identical.
 All commands run from the repo root.
 
 ```bash
-# 1. Create your env from the template, then edit it (secrets + Firebase + the
-#    connector OAuth apps you intend to use). Generate the random secrets with the
-#    openssl one-liners noted inline in the file.
+# 1. Create your env from the template, then edit it (Firebase + the connector
+#    OAuth apps you intend to use). `make selfhost` also auto-generates the random
+#    infra secrets; by hand, use the openssl one-liners noted inline in the file.
 cp deploy/selfhost/.env.example deploy/selfhost/.env
 $EDITOR deploy/selfhost/.env
 
 # 2. Bring up Infisical first and provision a machine identity for the app.
 #    (writes INFISICAL_CLIENT_ID/SECRET/PROJECT_ID into deploy/selfhost/.env)
-docker compose -f docker-compose.selfhost.yml up -d infisical
+docker compose -f docker-compose.selfhost.yml up -d --wait infisical
 ./scripts/selfhost/provision-infisical.sh
 
 # 3. Provision the MCP OAuth signing key so the DB + MCP core is reachable.
@@ -54,8 +96,9 @@ docker compose -f docker-compose.selfhost.yml up -d infisical
 ./scripts/selfhost/provision-mcp-oauth.sh
 
 # 4. Bring up the whole stack. The api applies the Prisma migrations + seeds the
-#    connector catalog on boot, so the brain schema stands itself up.
-docker compose -f docker-compose.selfhost.yml up -d
+#    connector catalog on boot, so the brain schema stands itself up. `--wait`
+#    blocks until every service (including the api/MCP healthcheck) is healthy.
+docker compose -f docker-compose.selfhost.yml up -d --wait
 
 # 5. If you kept the bundled Ollama (the default), pull the two models once.
 docker compose -f docker-compose.selfhost.yml exec ollama ollama pull qwen3.5:latest
@@ -66,6 +109,9 @@ Both provisioning scripts are idempotent — re-running them when the values are
 already in the `.env` is a no-op.
 
 ## Verify the substrate
+
+`make selfhost` runs these checks for you and fails loudly if either the api or
+the MCP discovery doc never returns 200. To verify by hand:
 
 ```bash
 # DB + API liveness.
@@ -106,6 +152,9 @@ docker compose -f docker-compose.selfhost.yml exec db \
 ## Teardown
 
 ```bash
+make selfhost-down                                          # keep data volumes
+make selfhost-nuke                                          # also drop volumes (DESTROYS the brain DB)
+# equivalently:
 docker compose -f docker-compose.selfhost.yml down          # keep data volumes
 docker compose -f docker-compose.selfhost.yml down -v       # also drop volumes (DESTROYS the brain DB)
 ```

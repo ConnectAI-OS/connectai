@@ -12,11 +12,20 @@
 #   web             static SPA         -> the owner-facing app
 #   ollama          local inference    -> offline text + embeddings (no API key)
 #
-# First-run order (see README "Self-host"):
-#   1. cp deploy/selfhost/.env.example deploy/selfhost/.env  (fill it in)
-#   2. docker compose -f docker-compose.selfhost.yml up -d infisical
+# First run: ONE command does the whole runbook below, idempotently:
+#
+#   make selfhost                  # or: ./scripts/selfhost/up.sh
+#
+# which performs, in order (see deploy/selfhost/README.md for the breakdown):
+#   1. cp deploy/selfhost/.env.example deploy/selfhost/.env  (+ auto-gen secrets)
+#   2. docker compose -f docker-compose.selfhost.yml up -d --wait infisical
 #   3. ./scripts/selfhost/provision-infisical.sh   (writes INFISICAL_* to the .env)
-#   4. docker compose -f docker-compose.selfhost.yml up -d
+#   4. ./scripts/selfhost/provision-mcp-oauth.sh   (writes MCP_OAUTH_* to the .env)
+#   5. docker compose -f docker-compose.selfhost.yml up -d --wait
+#
+# The MCP connect surface is the `api` service (POST /mcp + the /.well-known
+# OAuth discovery docs). It is the single MCP core: ONE image, ONE process, also
+# reachable in-network under the `mcp` / `mcp-server` aliases (see its labels).
 #
 # Note: pg-boss is the durable queue and runs INSIDE the app Postgres (its own
 # `pgboss` schema), so the app needs no separate Redis. The Redis below belongs
@@ -91,11 +100,24 @@ services:
       timeout: 5s
       retries: 30
 
+  # === THE MCP SERVER (DB + MCP core) =======================================
+  # This single service IS the deployable "MCP server": the Fastify API that
+  # serves the company-brain endpoints AND the remote MCP connect surface at
+  # POST /mcp plus the /.well-known/* OAuth discovery docs. Per the CON-43
+  # decision (Option B) it is kept as ONE image / ONE MCP core: the MCP layer is
+  # not forked into a separate process. It is surfaced as a first-class unit via
+  # the `mcp` / `mcp-server` network aliases and the connectai.mcp.* labels below
+  # so the bundle presents "the MCP server", not a hidden api route.
   api:
     build:
       context: .
       dockerfile: Dockerfile
     restart: unless-stopped
+    labels:
+      connectai.role: "api+mcp"
+      connectai.component: "mcp-server"
+      connectai.mcp.endpoint: "/mcp"
+      connectai.mcp.discovery: "/.well-known/oauth-authorization-server"
     depends_on:
       db:
         condition: service_healthy
@@ -107,8 +129,29 @@ services:
       # Override the .env DATABASE_URL host with the in-network service name.
       DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
       INFISICAL_SITE_URL: http://infisical:8080
+    networks:
+      default:
+        # In-network clients can reach the MCP core by name, e.g.
+        # http://mcp:4000/mcp, so "the MCP server" has a first-class address.
+        aliases:
+          - mcp
+          - mcp-server
     ports:
       - "4000:4000"
+    # Liveness gate so `docker compose up -d --wait` (and `make selfhost`) block
+    # until the MCP core is actually serving. /health is DB-free and unauthed.
+    # node 22 (the runtime image) ships a global fetch; start_period covers the
+    # first-boot prisma migrate + catalog seed in the CMD.
+    healthcheck:
+      test:
+        - "CMD"
+        - "node"
+        - "-e"
+        - "fetch('http://127.0.0.1:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 90s
 
   loop-svc:
     build:
