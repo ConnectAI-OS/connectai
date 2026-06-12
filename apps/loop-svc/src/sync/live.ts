@@ -68,11 +68,14 @@ export const liveEmbedRaw: IngestEmbedRaw = (input) =>
 // The governed-raw durable-write path is wired into the production loop and ENABLED BY DEFAULT:
 // governedRawEnabled() returns true unless the COBRAIN_GOVERNED_RAW kill-switch explicitly disables
 // it (0/false/off). So by default this returns the live raw embedder and ingestGmailBrain writes
-// durable Chunk.rawText + a raw embedding. PROD PRECONDITION (ops, not a code default): the raw zone
-// must be encrypted at rest with key separation (.claude/rules/database.md sections 5 and 7) before
-// real-user production go-live; that is enforced at the deploy layer, not by defaulting the feature
-// off. When the kill-switch disables governed-raw this returns undefined and ingestGmailBrain takes
-// the derived-only path (Chunk.rawText stays null).
+// durable Chunk.rawText + a raw embedding. PROD PRECONDITION (CON-12, .claude/rules/database.md §5/§7):
+// the raw zone must be encrypted at rest with key separation before NON-FOUNDER live accounts are
+// onboarded. Plaintext-at-rest is acceptable for founder-only dogfooding. The fail-closed enforcement
+// is governedRawSafeForNonFounderLiveAccounts() (the predicate the non-founder-onboarding gate
+// consumes), and describeGovernedRawAtRestPosture() is the boot-log helper for surfacing the posture
+// (both in @connectai/inference); provisioning runbook in
+// planning/specs/governed-raw-encryption-at-rest/DESIGN.md. When the kill-switch disables governed-raw
+// this returns undefined and ingestGmailBrain takes the derived-only path (Chunk.rawText stays null).
 export function liveEmbedRawIfEnabled(): IngestEmbedRaw | undefined {
   return governedRawEnabled() ? liveEmbedRaw : undefined;
 }
