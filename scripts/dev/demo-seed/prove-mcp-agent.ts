@@ -15,6 +15,7 @@
 //   DATABASE_URL=postgresql://connectai:change-me-postgres@localhost:5432/connectai \
 //   NODE_ENV=development npx tsx scripts/dev/demo-seed/prove-mcp-agent.ts
 // No em dashes (CLAUDE.md).
+import "./demo-env.js";
 import { prisma, runWithWorkspace } from "@connectai/database";
 import { mintPat, revokePat } from "../../../apps/api/src/routes/mcp/oauth/pat.js";
 

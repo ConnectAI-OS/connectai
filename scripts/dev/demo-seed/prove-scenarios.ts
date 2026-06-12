@@ -19,6 +19,7 @@
 //   COBRAIN_INFERENCE_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:11434 \
 //   OLLAMA_MODEL=qwen3.5:latest NODE_ENV=development npx tsx scripts/dev/demo-seed/prove-scenarios.ts
 // No em dashes (CLAUDE.md).
+import "./demo-env.js";
 import { registerQueryToolBodies } from "../../../apps/api/src/application/services/query/tools/index.js";
 import { routeAndAnswer } from "../../../apps/api/src/application/services/query/router.js";
 import type { AppContext } from "../../../apps/api/src/application/context.js";
