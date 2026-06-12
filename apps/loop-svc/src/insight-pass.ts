@@ -28,6 +28,7 @@ import type PgBoss from "pg-boss";
 import type { PrismaClient } from "@connectai/database";
 import { runInsightPass } from "../../api/src/application/insights/run-insight-pass.js";
 import { QUEUE_INSIGHT_TICK, QUEUE_INSIGHT_PASS, JOB_RETRY_POLICY } from "./pgboss.js";
+import { enqueueProposePas } from "./propose-pass.js";
 
 export interface InsightPassJob {
   workspaceId: string;
@@ -80,6 +81,16 @@ export function registerInsightHandlers(boss: PgBoss, prisma: PrismaClient): voi
           `skipped-duplicate ${result.insightsSkippedDuplicate} ` +
           `(${Object.entries(result.byType).map(([t, n]) => `${t}=${n}`).join(", ") || "none"})`,
       );
+      // CON-27: chain the propose pass so newly detected insights get auto-drafted
+      // without requiring the founder to tap "Draft a reply" in the feed.
+      // Best-effort: a failed enqueue is logged but does not fail the insight pass.
+      try {
+        await enqueueProposePas(boss, workspaceId);
+      } catch (e) {
+        warn(
+          `could not enqueue propose pass for workspace ${workspaceId}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+      }
     } catch (e) {
       // A pass failure is logged NO-PII (workspaceId + message only) and rethrown so pg-boss retries
       // with backoff; the dedupe makes a retry harmless.

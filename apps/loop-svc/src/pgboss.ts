@@ -43,6 +43,9 @@ export const QUEUE_INSIGHT_PASS = "insight.pass";
 // failed-refresh source to ACTION_REQUIRED (so its answers degrade honestly). Runs on
 // a cron cadence here, alongside (NOT a second scheduler) the M3 sync schedules.
 export const QUEUE_CONNECTION_HEALTH = "connection.health";
+// CON-27 LoopOrchestrator propose stage: chained after insight.pass, creates PENDING
+// ProposedActions for every actionable insight that does not yet have one.
+export const QUEUE_PROPOSE_PASS = "propose.pass";
 
 export const ALL_QUEUES = [
   QUEUE_SYNC_TICK,
@@ -52,6 +55,7 @@ export const ALL_QUEUES = [
   QUEUE_INSIGHT_TICK,
   QUEUE_INSIGHT_PASS,
   QUEUE_CONNECTION_HEALTH,
+  QUEUE_PROPOSE_PASS,
 ] as const;
 
 // Cron schedules (tunable defaults). sync.tick every 15 minutes (the re-sync cadence); raw.sweep

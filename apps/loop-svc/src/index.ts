@@ -21,6 +21,7 @@ import {
 } from "./pgboss.js";
 import { registerHandlers } from "./handlers.js";
 import { registerInsightHandlers } from "./insight-pass.js";
+import { registerProposeHandlers } from "./propose-pass.js";
 import { releaseStaleLeases } from "./sync/claim.js";
 import { registerConnectionFreshnessTool } from "./sync/coverage.js";
 import { getReplica } from "./sync/registry.js";
@@ -60,6 +61,7 @@ async function main(): Promise<void> {
   const handle: BossHandle = await createBoss();
   registerHandlers(handle.boss, prisma);
   registerInsightHandlers(handle.boss, prisma);
+  registerProposeHandlers(handle.boss, prisma);
   await registerSchedules(handle.boss);
   await handle.boss.send(QUEUE_SYNC_TICK, {}, JOB_RETRY_POLICY);
   registerConnectionFreshnessTool(prisma);
