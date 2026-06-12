@@ -37,9 +37,14 @@ export async function resetWorkspaceBrain(workspaceId: string): Promise<void> {
   await runWithWorkspace(workspaceId, async () => {
     await prisma.$transaction(async (tx) => {
       const where = { workspaceId };
-      // LearningSignal FKs Insight / ProposedAction / ActionLedgerEntry, so it goes first.
+      // Action/learning rows first: LearningSignal RESTRICT-FKs Insight / ProposedAction /
+      // ActionLedgerEntry, and ProposedAction RESTRICT-FKs Insight, so the chain is
+      // learningSignal -> actionLedgerEntry/proposedAction -> insight (each before its parent).
       await tx.learningSignal.deleteMany({ where });
-      // Episode children.
+      await tx.actionLedgerEntry.deleteMany({ where });
+      await tx.proposedAction.deleteMany({ where });
+      await tx.insight.deleteMany({ where });
+      // Episode children (all RESTRICT-FK Episode), then Episode.
       await tx.embedding.deleteMany({ where });
       await tx.chunk.deleteMany({ where });
       await tx.episodeRaw.deleteMany({ where });
@@ -49,11 +54,10 @@ export async function resetWorkspaceBrain(workspaceId: string): Promise<void> {
       await tx.summary.deleteMany({ where });
       await tx.proceduralRecord.deleteMany({ where });
       await tx.derivedEntity.deleteMany({ where });
-      await tx.insight.deleteMany({ where });
       await tx.episode.deleteMany({ where });
-      // Connection children (the demo never writes these, but a richer workspace might).
-      await tx.actionLedgerEntry.deleteMany({ where });
-      await tx.proposedAction.deleteMany({ where });
+      // Connection children, then Connection. ConnectionSession has no workspaceId (cleared via its
+      // Connection relation). ProviderAccount/ProviderConnection are Workspace-scoped OAuth rows the
+      // demo never writes; cleared for robustness (account before its parent providerConnection).
       await tx.connectionSession.deleteMany({ where: { connection: { workspaceId } } });
       await tx.connectionSyncClaim.deleteMany({ where });
       await tx.providerAccount.deleteMany({ where });
