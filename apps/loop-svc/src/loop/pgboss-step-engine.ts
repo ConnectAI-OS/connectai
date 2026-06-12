@@ -30,6 +30,7 @@ import type {
   LoopStepContext,
   StepEngine,
 } from "./step-engine.js";
+import { toLedgerError, type StepLedger } from "./step-ledger.js";
 
 /** The orchestration-only payload carried on a loop.run job. */
 export interface LoopRunJob {
@@ -45,6 +46,13 @@ export interface PgBossStepEngineDeps {
   readonly tickQueue?: string;
   /** Override the per-job retry/backoff policy (default {@link JOB_RETRY_POLICY}). */
   readonly retryPolicy?: Record<string, unknown>;
+  /**
+   * The execution ledger (CON-27). When supplied, each loop run + step is durably recorded for
+   * observability AND a SUCCEEDED step is replayed from it on a retry (resumability) instead of
+   * being re-run. OPTIONAL: with no ledger the engine behaves exactly as the CON-9 skeleton did
+   * (structured logging + retry on failure, idempotent stages), so existing wiring is unaffected.
+   */
+  readonly ledger?: StepLedger;
   /** Log sink (default console.log with the loop-svc prefix). NO-PII. */
   readonly log?: (message: string) => void;
 }
@@ -59,6 +67,7 @@ export class PgBossStepEngine implements StepEngine {
   private readonly runQueue: string;
   private readonly tickQueue: string;
   private readonly retryPolicy: Record<string, unknown>;
+  private readonly ledger: StepLedger | null;
   private readonly log: (message: string) => void;
 
   private runner: LoopRunner | null = null;
@@ -70,6 +79,7 @@ export class PgBossStepEngine implements StepEngine {
     this.runQueue = deps.runQueue ?? QUEUE_LOOP_RUN;
     this.tickQueue = deps.tickQueue ?? QUEUE_LOOP_TICK;
     this.retryPolicy = deps.retryPolicy ?? (JOB_RETRY_POLICY as Record<string, unknown>);
+    this.ledger = deps.ledger ?? null;
     this.log = deps.log ?? ((m) => console.log(`[loop-svc] ${m}`));
   }
 
@@ -102,28 +112,81 @@ export class PgBossStepEngine implements StepEngine {
     this.boss.work<LoopRunJob>(this.runQueue, async ([job]) => {
       const { workspaceId, cause } = job.data;
       const runId = job.id;
+
+      // CON-27: open (or re-open on retry) the run row. attempt drives retry observability + the
+      // resume log; with no ledger this is a no-op and the engine is the CON-9 skeleton.
+      const { attempt } = this.ledger
+        ? await this.ledger.beginRun({ runId, workspaceId, cause })
+        : { attempt: 0 };
+      this.log(`loop.run ${workspaceId} (cause=${cause}, attempt=${attempt}) start`);
+
       const ctx: LoopStepContext = {
         workspaceId,
         cause,
         runId,
         step: async <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+          // RESUMABILITY: on a retry, a step that already SUCCEEDED is replayed from the ledger
+          // (its memoized NO-PII result) instead of being re-run. This is the cross-retry step
+          // memoization CON-9 deferred to "a future adapter behind this same interface".
+          if (this.ledger) {
+            const cached = await this.ledger.completedStep(runId, name);
+            if (cached) {
+              this.log(`loop.run ${workspaceId} step:${name} resumed (cached, attempt=${attempt})`);
+              return cached.result as T;
+            }
+            await this.ledger.beginStep({ runId, workspaceId, name });
+          }
           this.log(`loop.run ${workspaceId} (cause=${cause}) step:${name} start`);
           try {
             const out = await fn();
             this.log(`loop.run ${workspaceId} step:${name} ok`);
+            await this.ledger?.finishStep({ runId, name, status: "SUCCEEDED", result: out });
             return out;
           } catch (e) {
             // Rethrow so the WHOLE loop.run job fails and pg-boss retries it with backoff. Steps are
-            // idempotent, so a re-delivery that re-runs earlier steps never duplicates work.
+            // idempotent, so a re-delivery that re-runs earlier steps never duplicates work. Record
+            // the failure for observability, but NEVER let a ledger write mask the original error.
             this.log(
               `loop.run ${workspaceId} step:${name} FAILED: ${e instanceof Error ? e.message : String(e)}`,
             );
+            if (this.ledger) {
+              try {
+                await this.ledger.finishStep({
+                  runId,
+                  name,
+                  status: "FAILED",
+                  error: toLedgerError(e),
+                });
+              } catch (ledgerErr) {
+                this.log(
+                  `loop.run ${workspaceId} step:${name} ledger finishStep(FAILED) error: ${toLedgerError(ledgerErr)}`,
+                );
+              }
+            }
             throw e;
           }
         },
         log: (message: string) => this.log(`loop.run ${workspaceId}: ${message}`),
       };
-      await runner(ctx);
+
+      try {
+        await runner(ctx);
+      } catch (e) {
+        // Record the run failure for observability, then rethrow the ORIGINAL error so pg-boss
+        // retries. The ledger write is guarded so a DB blip here never masks the stage error.
+        if (this.ledger) {
+          try {
+            await this.ledger.finishRun({ runId, status: "FAILED", error: toLedgerError(e) });
+          } catch (ledgerErr) {
+            this.log(
+              `loop.run ${workspaceId} ledger finishRun(FAILED) error: ${toLedgerError(ledgerErr)}`,
+            );
+          }
+        }
+        throw e;
+      }
+      await this.ledger?.finishRun({ runId, status: "SUCCEEDED" });
+      this.log(`loop.run ${workspaceId} (cause=${cause}, attempt=${attempt}) DONE status=SUCCEEDED`);
     });
 
     // loop.tick: the periodic safety-net fan-out. Resolve due workspaces, trigger a "tick" run each.

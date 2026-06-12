@@ -451,6 +451,79 @@ model ConnectionSyncClaim {
 }
 
 // ---------------------------------------------------------------------------
+// LoopRun / LoopRunStep: the LoopOrchestrator EXECUTION LEDGER (CON-27). The durable, NO-PII
+// observability + resumability substrate for the continuous loop (apps/loop-svc/src/loop/*).
+//
+// WHY (CON-27): CON-9 stood up the durable step engine but left two of its named acceptance
+// criteria open: `resumable` steps and `observability`. These tables close both, behind the same
+// StepEngine port (a future Inngest adapter would persist the same shape):
+//   - OBSERVABILITY: one LoopRun per durable loop.run job (id = the pg-boss job id, so a retry of
+//     the SAME job upserts the SAME run row), one LoopRunStep per named step (reason / propose),
+//     with status, timing, the stage's NO-PII summary, the retry attempt, and a NO-PII error.
+//   - RESUMABILITY: a SUCCEEDED LoopRunStep is the cross-retry memoization record. On re-delivery
+//     the engine replays its stored `result` instead of re-running the step body.
+//
+// ORCHESTRATION STATE, not brain: this is the SAME class as ConnectionSyncClaim (orchestration ids
+// + non-sensitive run metadata), written by the engine OUTSIDE an ALS context (the global, cross-
+// workspace orchestration path; the stages still do their own runWithWorkspace internally). It is
+// NOT the ActionLedgerEntry (that is the owner-action audit chain with an integrity hash); this is
+// the loop's own run log.
+//
+// PRIVACY (database.md, BINDING): NO-PII. cause/status/step-name are non-sensitive free strings;
+// `result` carries only the stages' orchestration outcomes (ReasonResult.note, ProposeResult
+// counts), NO-PII by the LoopStages contract; `error` is a truncated orchestration error string.
+// No body / subject / address / draft text is ever written here.
+// ---------------------------------------------------------------------------
+
+model LoopRun {
+  // id = the pg-boss loop.run job id (the runId). Using the job id as the PK makes a retry of the
+  // same durable job upsert the same run row (the run is idempotent on re-delivery).
+  id          String        @id
+  workspaceId String
+  // new_data | tick | manual. Free string (matches LoopCause), non-sensitive.
+  cause       String
+  // RUNNING | SUCCEEDED | FAILED. Free string so a new terminal state needs no enum migration.
+  status      String        @default("RUNNING")
+  // How many times this run row has been (re)started (0 on first delivery, +1 per pg-boss retry).
+  // Derived from the upsert, NOT from pg-boss metadata, so it stays adapter-agnostic.
+  attempt     Int           @default(0)
+  // NO-PII orchestration error captured when status = FAILED (truncated). Null on success.
+  error       String?
+  startedAt   DateTime      @default(now())
+  finishedAt  DateTime?
+  updatedAt   DateTime      @updatedAt
+
+  steps       LoopRunStep[]
+
+  @@index([workspaceId])
+  @@index([workspaceId, startedAt])
+}
+
+model LoopRunStep {
+  id          String    @id @default(cuid())
+  loopRunId   String
+  workspaceId String
+  // reason | propose. Free string (the step name passed to ctx.step).
+  name        String
+  // RUNNING | SUCCEEDED | FAILED.
+  status      String    @default("RUNNING")
+  // The step body's NO-PII return value, persisted so a re-delivered run replays it instead of
+  // re-running the step (the resumability memoization). reason -> { shouldPropose, note };
+  // propose -> { proposalsCreated, proposalsSkippedDuplicate, byType }. NO-PII by contract.
+  result      Json?
+  // NO-PII orchestration error captured when status = FAILED (truncated). Null otherwise.
+  error       String?
+  startedAt   DateTime  @default(now())
+  finishedAt  DateTime?
+
+  loopRun     LoopRun   @relation(fields: [loopRunId], references: [id], onDelete: Cascade)
+
+  // One record per (run, step): the memoization key the engine looks up on re-delivery.
+  @@unique([loopRunId, name])
+  @@index([workspaceId])
+}
+
+// ---------------------------------------------------------------------------
 // 4.5 ConnectionSession: vault reference only. No plaintext secrets, ever (SR-6).
 // ---------------------------------------------------------------------------
 

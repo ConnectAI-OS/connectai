@@ -21,28 +21,61 @@ import {
   type BossHandle,
 } from "./pgboss.js";
 import { registerHandlers } from "./handlers.js";
-import { buildLoopOrchestrator } from "./loop/index.js";
+import { buildLoopOrchestrator, PrismaStepLedger } from "./loop/index.js";
+import type { StepLedger } from "./loop/index.js";
 import { releaseStaleLeases } from "./sync/claim.js";
 import { registerConnectionFreshnessTool } from "./sync/coverage.js";
 import { getReplica } from "./sync/registry.js";
 
 const HEALTH_PORT = Number(process.env["LOOP_SVC_HEALTH_PORT"] ?? 4100);
+// The internal /loop/runs observability read returns at most this many runs (clamped from ?limit=).
+const LOOP_RUNS_MAX = 100;
+const LOOP_RUNS_DEFAULT = 20;
 
 function log(message: string): void {
   console.log(`[loop-svc] ${message}`);
 }
 
-function startHealthServer(): Server {
+/**
+ * The worker's internal HTTP surface (not the public api): /healthz for platform probes, and
+ * /loop/runs for LoopOrchestrator observability (CON-27). /loop/runs reads the durable execution
+ * ledger and returns NO-PII run + step metadata only (cause, status, attempt, timing, the stage
+ * summary, a truncated error), optionally filtered to ?workspaceId=, capped at ?limit= (<= 100).
+ */
+function startHealthServer(ledger: StepLedger): Server {
   const server = createServer((req, res) => {
-    if (req.url === "/healthz") {
+    const url = new URL(req.url ?? "/", `http://localhost:${HEALTH_PORT}`);
+
+    if (url.pathname === "/healthz") {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ status: "ok", replicaId: getReplica().replicaId }));
       return;
     }
+
+    if (url.pathname === "/loop/runs") {
+      const workspaceId = url.searchParams.get("workspaceId") ?? undefined;
+      const rawLimit = Number(url.searchParams.get("limit") ?? LOOP_RUNS_DEFAULT);
+      const limit = Number.isFinite(rawLimit)
+        ? Math.min(Math.max(Math.trunc(rawLimit), 1), LOOP_RUNS_MAX)
+        : LOOP_RUNS_DEFAULT;
+      ledger
+        .recentRuns({ ...(workspaceId ? { workspaceId } : {}), limit })
+        .then((runs) => {
+          res.writeHead(200, { "content-type": "application/json" });
+          res.end(JSON.stringify({ runs }));
+        })
+        .catch((e: unknown) => {
+          log(`/loop/runs error: ${e instanceof Error ? e.message : String(e)}`);
+          res.writeHead(500, { "content-type": "application/json" });
+          res.end(JSON.stringify({ error: "loop_runs_unavailable" }));
+        });
+      return;
+    }
+
     res.writeHead(404);
     res.end();
   });
-  server.listen(HEALTH_PORT, () => log(`/healthz listening on :${HEALTH_PORT}`));
+  server.listen(HEALTH_PORT, () => log(`/healthz + /loop/runs listening on :${HEALTH_PORT}`));
   // Do not keep the process alive solely for the health server (the boss + handlers do).
   server.unref();
   return server;
@@ -62,7 +95,10 @@ async function main(): Promise<void> {
   // v0.7 / CON-9: the continuous LoopOrchestrator drives reason->propose per workspace, replacing the
   // M4 scheduled insight pass. Built first so the sync handlers can fire its "new_data" trigger after
   // a successful sync; it registers its own loop.run handler + loop.tick safety-net schedule on start.
-  const loop = buildLoopOrchestrator({ boss: handle.boss, prisma });
+  // CON-27: the durable execution ledger records every run + step (observability) and lets a retry
+  // resume completed steps; it also backs the /loop/runs read on the health server below.
+  const ledger = new PrismaStepLedger(prisma);
+  const loop = buildLoopOrchestrator({ boss: handle.boss, prisma, ledger });
   await loop.scheduleTick(loopTickCron());
   registerHandlers(handle.boss, prisma, loop);
   await registerSchedules(handle.boss);
@@ -70,7 +106,7 @@ async function main(): Promise<void> {
   await handle.boss.send(QUEUE_SYNC_TICK, {}, JOB_RETRY_POLICY);
   registerConnectionFreshnessTool(prisma);
 
-  const health = startHealthServer();
+  const health = startHealthServer(ledger);
   log(`booted (replica ${getReplica().replicaId}); pg-boss schedules active`);
 
   let draining = false;

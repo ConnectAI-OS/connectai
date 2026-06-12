@@ -14,6 +14,8 @@ import type PgBoss from "pg-boss";
 import { PgBossStepEngine, type LoopRunJob } from "../../src/loop/pgboss-step-engine.js";
 import { QUEUE_LOOP_RUN, QUEUE_LOOP_TICK } from "../../src/pgboss.js";
 import type { LoopStepContext } from "../../src/loop/step-engine.js";
+import type { StepLedger } from "../../src/loop/step-ledger.js";
+import { InMemoryStepLedger } from "./fake-step-ledger.js";
 
 type WorkHandler = (jobs: unknown) => Promise<unknown>;
 
@@ -171,5 +173,130 @@ describe("PgBossStepEngine loop.tick handler", () => {
     expect(runs.map((s) => (s.data as LoopRunJob).workspaceId)).toEqual(["ws-a", "ws-b", "ws-c"]);
     expect(runs.every((s) => (s.data as LoopRunJob).cause === "tick")).toBe(true);
     expect(runs.map((s) => s.opts["singletonKey"])).toEqual(["loop:ws-a", "loop:ws-b", "loop:ws-c"]);
+  });
+});
+
+// CON-27: the execution ledger. With a ledger injected, the engine records each run + step
+// (observability) and replays a SUCCEEDED step on a retry instead of re-running it (resumability).
+describe("PgBossStepEngine ledger (CON-27)", () => {
+  async function deliver(
+    engine: PgBossStepEngine,
+    handlers: Map<string, WorkHandler>,
+    job: { id: string; data: LoopRunJob },
+  ): Promise<unknown> {
+    await engine.start(); // idempotent: safe to call before each delivery of the same job id
+    const handler = handlers.get(QUEUE_LOOP_RUN);
+    if (!handler) throw new Error("loop.run handler not registered");
+    return handler([job]);
+  }
+
+  it("records a successful run + its steps (status, attempt, results) in the ledger", async () => {
+    const { boss, handlers } = fakeBoss();
+    const ledger = new InMemoryStepLedger();
+    const engine = new PgBossStepEngine({ boss, ledger, log: noLog });
+    engine.defineLoop(async (ctx: LoopStepContext) => {
+      await ctx.step("reason", async () => ({ shouldPropose: true, note: "ok" }));
+      await ctx.step("propose", async () => ({ proposalsCreated: 2 }));
+    });
+
+    await deliver(engine, handlers, { id: "job-1", data: { workspaceId: "ws-1", cause: "new_data" } });
+
+    const run = ledger.runs.get("job-1");
+    expect(run).toMatchObject({ workspaceId: "ws-1", cause: "new_data", status: "SUCCEEDED", attempt: 0 });
+    expect(run?.finishedAt).not.toBeNull();
+    const runs = await ledger.recentRuns({ limit: 10 });
+    const steps = runs[0]?.steps ?? [];
+    expect(steps.map((s) => `${s.name}:${s.status}`)).toEqual(["reason:SUCCEEDED", "propose:SUCCEEDED"]);
+    expect(steps.find((s) => s.name === "propose")?.result).toEqual({ proposalsCreated: 2 });
+  });
+
+  it("RESUMES a completed step on retry: reason is replayed (not re-run), propose re-runs", async () => {
+    const { boss, handlers } = fakeBoss();
+    const ledger = new InMemoryStepLedger();
+    const engine = new PgBossStepEngine({ boss, ledger, log: noLog });
+
+    let reasonRuns = 0;
+    let proposeRuns = 0;
+    let proposeShouldFail = true;
+    let resumedReason: unknown = null;
+
+    engine.defineLoop(async (ctx: LoopStepContext) => {
+      const reason = await ctx.step("reason", async () => {
+        reasonRuns += 1;
+        return { shouldPropose: true, note: "computed-once" };
+      });
+      resumedReason = reason;
+      await ctx.step("propose", async () => {
+        proposeRuns += 1;
+        if (proposeShouldFail) {
+          proposeShouldFail = false;
+          throw new Error("transient propose failure");
+        }
+        return { proposalsCreated: 1 };
+      });
+    });
+
+    // First delivery: reason succeeds, propose throws -> the job fails (pg-boss would retry).
+    await expect(
+      deliver(engine, handlers, { id: "job-2", data: { workspaceId: "ws-2", cause: "tick" } }),
+    ).rejects.toThrow("transient propose failure");
+
+    // Retry of the SAME job id: reason is replayed from the ledger, propose re-runs and succeeds.
+    await deliver(engine, handlers, { id: "job-2", data: { workspaceId: "ws-2", cause: "tick" } });
+
+    expect(reasonRuns).toBe(1); // reason body ran once; the retry replayed its memoized result
+    expect(proposeRuns).toBe(2); // propose re-ran on the retry
+    expect(resumedReason).toEqual({ shouldPropose: true, note: "computed-once" }); // replayed value
+    const run = ledger.runs.get("job-2");
+    expect(run?.status).toBe("SUCCEEDED");
+    expect(run?.attempt).toBe(1); // one retry
+  });
+
+  it("records a run + step FAILED on a terminal failure and still rethrows", async () => {
+    const { boss, handlers } = fakeBoss();
+    const ledger = new InMemoryStepLedger();
+    const engine = new PgBossStepEngine({ boss, ledger, log: noLog });
+    engine.defineLoop(async (ctx: LoopStepContext) => {
+      await ctx.step("reason", async () => {
+        throw new Error("boom");
+      });
+    });
+
+    await expect(
+      deliver(engine, handlers, { id: "job-3", data: { workspaceId: "ws-3", cause: "manual" } }),
+    ).rejects.toThrow("boom");
+
+    expect(ledger.runs.get("job-3")?.status).toBe("FAILED");
+    expect(ledger.runs.get("job-3")?.error).toContain("boom");
+    const step = [...ledger.steps.values()].find((s) => s.runId === "job-3" && s.name === "reason");
+    expect(step?.status).toBe("FAILED");
+    expect(step?.error).toContain("boom");
+  });
+
+  it("never lets a ledger write mask the original stage error", async () => {
+    const { boss, handlers } = fakeBoss();
+    // A ledger whose terminal writes all throw; the engine must still surface the stage error.
+    const brokenLedger: StepLedger = {
+      beginRun: async () => ({ attempt: 0 }),
+      finishRun: async () => {
+        throw new Error("ledger down (finishRun)");
+      },
+      completedStep: async () => null,
+      beginStep: async () => undefined,
+      finishStep: async () => {
+        throw new Error("ledger down (finishStep)");
+      },
+      recentRuns: async () => [],
+    };
+    const engine = new PgBossStepEngine({ boss, ledger: brokenLedger, log: noLog });
+    engine.defineLoop(async (ctx: LoopStepContext) => {
+      await ctx.step("reason", async () => {
+        throw new Error("the REAL error");
+      });
+    });
+
+    await expect(
+      deliver(engine, handlers, { id: "job-4", data: { workspaceId: "ws-4", cause: "manual" } }),
+    ).rejects.toThrow("the REAL error");
   });
 });

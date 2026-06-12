@@ -7,12 +7,13 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import type PgBoss from "pg-boss";
 import type { PrismaClient } from "@connectai/database";
 import { buildLoopOrchestrator } from "../../src/loop/index.js";
 import type { LoopStages } from "../../src/loop/stages.js";
 import { QUEUE_LOOP_RUN, QUEUE_LOOP_TICK } from "../../src/pgboss.js";
+import { InMemoryStepLedger } from "./fake-step-ledger.js";
 
 type WorkHandler = (jobs: unknown) => Promise<unknown>;
 
@@ -54,10 +55,17 @@ function recordingStages(): { stages: LoopStages; calls: string[] } {
 }
 
 describe("LoopOrchestrator + PgBossStepEngine integration", () => {
-  it("a loop.run job drives reason -> propose through the real adapter", async () => {
+  it("a loop.run job drives reason -> propose through the real adapter, recording the run in the ledger", async () => {
     const { boss, handlers } = fakeBoss();
     const { stages, calls } = recordingStages();
-    const orch = buildLoopOrchestrator({ boss, prisma: {} as PrismaClient, stages, log: () => undefined });
+    const ledger = new InMemoryStepLedger();
+    const orch = buildLoopOrchestrator({
+      boss,
+      prisma: {} as PrismaClient,
+      stages,
+      ledger,
+      log: () => undefined,
+    });
     await orch.scheduleTick("5 * * * *");
     await orch.start();
 
@@ -66,12 +74,17 @@ describe("LoopOrchestrator + PgBossStepEngine integration", () => {
     await runHandler([{ id: "job-1", data: { workspaceId: "ws-a", cause: "new_data" } }]);
 
     expect(calls).toEqual(["reason:ws-a:new_data", "propose:ws-a:new_data"]);
+    // CON-27: the durable ledger captured the run + both steps for observability.
+    const run = ledger.runs.get("job-1");
+    expect(run).toMatchObject({ workspaceId: "ws-a", cause: "new_data", status: "SUCCEEDED" });
+    const recorded = await ledger.recentRuns({ workspaceId: "ws-a", limit: 5 });
+    expect(recorded[0]?.steps.map((s) => s.name)).toEqual(["reason", "propose"]);
   });
 
   it("onNewData and the tick both enqueue the same per-workspace loop.run (idempotency key)", async () => {
     const { boss, handlers, sent, scheduled } = fakeBoss();
     const { stages } = recordingStages();
-    const orch = buildLoopOrchestrator({ boss, prisma: {} as PrismaClient, stages, log: () => undefined });
+    const orch = buildLoopOrchestrator({ boss, prisma: {} as PrismaClient, stages, ledger: null, log: () => undefined });
     await orch.scheduleTick("5 * * * *");
     await orch.start();
 
@@ -105,7 +118,7 @@ describe("LoopOrchestrator + PgBossStepEngine integration", () => {
         return { proposalsCreated: 0, proposalsSkippedDuplicate: 0, byType: {} };
       },
     };
-    const orch = buildLoopOrchestrator({ boss, prisma: {} as PrismaClient, stages, log: () => undefined });
+    const orch = buildLoopOrchestrator({ boss, prisma: {} as PrismaClient, stages, ledger: null, log: () => undefined });
     await orch.start();
 
     const runHandler = handlers.get(QUEUE_LOOP_RUN);
