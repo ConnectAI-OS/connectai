@@ -3,9 +3,8 @@
 // forward-dated Orion save-call. No em dashes (CLAUDE.md).
 import { CalendarConnector } from "@connectai/connections";
 import { createCalendarTransport } from "../../../../packages/connections/src/connectors/calendar/transport.js";
-import type { LakeRecord } from "@connectai/connectors-core";
 
-import type { DemoConnectorSeed } from "../framework.js";
+import { readViaConnector, type DemoConnectorSeed } from "../framework.js";
 import { buildSyntheticFetch, pathMatches, type SyntheticRoute } from "../synthetic-fetch.js";
 import { PEOPLE, ACCOUNTS, daysAgoIso } from "../fixtures/asterops.js";
 import { stubGoogleRepository } from "./google-auth.js";
@@ -99,8 +98,6 @@ export const calendarSeed: DemoConnectorSeed = {
       repository: stubGoogleRepository(),
       transport: createCalendarTransport(buildSyntheticFetch(routes())),
     });
-    const result = await connector.read({ kind: "calendar.event", workspaceId, providerAccountId });
-    if (!result.ok) throw new Error(`calendar read failed: ${JSON.stringify(result.error)}`);
-    return result.data.records as readonly LakeRecord[];
+    return readViaConnector("calendar", { kind: "calendar.event", workspaceId, providerAccountId }, connector);
   },
 };

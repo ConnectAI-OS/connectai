@@ -12,7 +12,21 @@
 // dedupe episodes by (workspaceId, provider, externalId), so re-running the seed never duplicates.
 //
 // No em dashes (CLAUDE.md).
-import type { LakeRecord } from "@connectai/connectors-core";
+import type { Connector, LakeRecord, ReadQuery } from "@connectai/connectors-core";
+
+/**
+ * Run a connector's read and unwrap its records, throwing a labeled error on failure. Collapses the
+ * identical read/ok-check/return tail every connector seed would otherwise repeat. No em dashes.
+ */
+export async function readViaConnector(
+  connectorKey: string,
+  query: ReadQuery,
+  connector: Connector,
+): Promise<readonly LakeRecord[]> {
+  const result = await connector.read(query);
+  if (!result.ok) throw new Error(`${connectorKey} read failed: ${JSON.stringify(result.error)}`);
+  return result.data.records;
+}
 
 /** One connector's contribution to the demo substrate. */
 export interface DemoConnectorSeed {

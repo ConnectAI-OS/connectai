@@ -21,6 +21,52 @@ import type { DemoSeedEffects } from "./framework.js";
 export const DEMO_WORKSPACE_ID = "wsp_demo_asterops";
 export const DEMO_WORKSPACE_NAME = "AsterOps";
 
+/**
+ * Delete the demo workspace's brain rows so `--reset` re-seeds a clean substrate. Scoped to the demo
+ * workspace only; the catalog + Workspace + User rows are kept (ensureWorkspace re-runs anyway).
+ *
+ * The brain FKs have NO cascade (verified against the init migration: ON DELETE RESTRICT / SET NULL),
+ * so this deletes children before parents. The whole sweep runs in ONE transaction, so an ordering
+ * miss fails loudly and atomically instead of half-clearing. EVERY workspace-scoped table that FKs into
+ * the parents below is included (even ones the demo path does not currently write, e.g. EpisodeRaw /
+ * ProviderAccount / LearningSignal) so the reset is robust if this is ever pointed at a richer
+ * workspace. ConnectionSession has no workspaceId column, so it is cleared via its Connection relation.
+ * No em dashes (CLAUDE.md).
+ */
+export async function resetWorkspaceBrain(workspaceId: string): Promise<void> {
+  await runWithWorkspace(workspaceId, async () => {
+    await prisma.$transaction(async (tx) => {
+      const where = { workspaceId };
+      // Action/learning rows first: LearningSignal RESTRICT-FKs Insight / ProposedAction /
+      // ActionLedgerEntry, and ProposedAction RESTRICT-FKs Insight, so the chain is
+      // learningSignal -> actionLedgerEntry/proposedAction -> insight (each before its parent).
+      await tx.learningSignal.deleteMany({ where });
+      await tx.actionLedgerEntry.deleteMany({ where });
+      await tx.proposedAction.deleteMany({ where });
+      await tx.insight.deleteMany({ where });
+      // Episode children (all RESTRICT-FK Episode), then Episode.
+      await tx.embedding.deleteMany({ where });
+      await tx.chunk.deleteMany({ where });
+      await tx.episodeRaw.deleteMany({ where });
+      await tx.episodeParticipant.deleteMany({ where });
+      await tx.entityEdge.deleteMany({ where });
+      await tx.brainFact.deleteMany({ where });
+      await tx.summary.deleteMany({ where });
+      await tx.proceduralRecord.deleteMany({ where });
+      await tx.derivedEntity.deleteMany({ where });
+      await tx.episode.deleteMany({ where });
+      // Connection children, then Connection. ConnectionSession has no workspaceId (cleared via its
+      // Connection relation). ProviderAccount/ProviderConnection are Workspace-scoped OAuth rows the
+      // demo never writes; cleared for robustness (account before its parent providerConnection).
+      await tx.connectionSession.deleteMany({ where: { connection: { workspaceId } } });
+      await tx.connectionSyncClaim.deleteMany({ where });
+      await tx.providerAccount.deleteMany({ where });
+      await tx.providerConnection.deleteMany({ where });
+      await tx.connection.deleteMany({ where });
+    });
+  });
+}
+
 export function buildRealEffects(): DemoSeedEffects {
   return {
     ensureWorkspace: async (workspaceId) => {
