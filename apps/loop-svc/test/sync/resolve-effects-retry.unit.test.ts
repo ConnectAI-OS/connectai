@@ -28,6 +28,7 @@ import type PgBoss from "pg-boss";
 import { buildLiveSyncEffects } from "../../src/sync/live.js";
 import { QUEUE_SYNC_CONNECTION } from "../../src/pgboss.js";
 import { registerHandlers, resolveEffects } from "../../src/handlers.js";
+import type { LoopOrchestrator } from "../../src/loop/index.js";
 
 vi.mock("../../src/sync/live.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../src/sync/live.js")>();
@@ -121,9 +122,13 @@ function captureHandlers(): {
   return { boss, handlers };
 }
 
+// A no-op LoopOrchestrator stub: these tests fail BEFORE the sync success path that fires the loop's
+// new_data trigger, so onNewData is never reached; the stub just satisfies the 3-arg signature.
+const loopStub = { onNewData: async () => undefined } as unknown as LoopOrchestrator;
+
 function syncConnectionHandler(): (jobs: unknown) => Promise<unknown> {
   const { boss, handlers } = captureHandlers();
-  registerHandlers(boss, {} as never);
+  registerHandlers(boss, {} as never, loopStub);
   const handler = handlers.get(QUEUE_SYNC_CONNECTION);
   if (!handler) throw new Error("sync.connection handler was not registered");
   return handler;
