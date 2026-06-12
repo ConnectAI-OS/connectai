@@ -818,6 +818,12 @@
                   "type": "string"
                 },
                 "editableDraft": {},
+                "personalizedBy": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
                 "createdAt": {
                   "type": "string"
                 },
@@ -837,6 +843,7 @@
                 "actionType",
                 "insightId",
                 "draftSummary",
+                "personalizedBy",
                 "createdAt",
                 "state"
               ]
@@ -845,6 +852,91 @@
         },
         "required": [
           "proposals"
+        ]
+      },
+      "LearnedPreferences": {
+        "type": "object",
+        "properties": {
+          "preferences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "omit_attribution",
+                    "brevity",
+                    "signature"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "statement": {
+                  "type": "string"
+                },
+                "learnedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "value": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "key",
+                "label",
+                "statement",
+                "learnedAt",
+                "value"
+              ]
+            }
+          },
+          "lastEdit": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "learnedAt": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "shorter": {
+                "type": "boolean"
+              },
+              "baseLength": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "editedLength": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "learnedAt",
+              "shorter",
+              "baseLength",
+              "editedLength"
+            ]
+          }
+        },
+        "required": [
+          "preferences",
+          "lastEdit"
         ]
       },
       "BrainEntities": {
@@ -2653,6 +2745,57 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/Proposals"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/insights/learned-preferences": {
+      "get": {
+        "operationId": "listLearnedPreferences",
+        "tags": [
+          "insights"
+        ],
+        "summary": "The owner's learned email-reply preferences (derived text only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The learned email-reply preferences for the session's workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LearnedPreferences"
                     }
                   },
                   "required": [

@@ -41,7 +41,9 @@ export type InsightDismiss = { "id": string; "dismissedAt": string; };
 
 export type InsightDraft = { "proposedActionId": string; "insightId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "draftSummary": string; "created": boolean; };
 
-export type Proposals = { "proposals": { "id": string; "actionType": string; "insightId": string | null; "draftSummary": string; "editableDraft"?: unknown; "createdAt": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; }[]; };
+export type Proposals = { "proposals": { "id": string; "actionType": string; "insightId": string | null; "draftSummary": string; "editableDraft"?: unknown; "personalizedBy": string[]; "createdAt": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; }[]; };
+
+export type LearnedPreferences = { "preferences": { "key": "omit_attribution" | "brevity" | "signature"; "label": string; "statement": string; "learnedAt": string | null; "value": string | null; }[]; "lastEdit": { "learnedAt": string | null; "shorter": boolean; "baseLength": number | null; "editedLength": number | null; } | null; };
 
 export type BrainEntities = { "entities": { "id": string; "label": string; "kind": string; "breadcrumb"?: unknown; }[]; };
 

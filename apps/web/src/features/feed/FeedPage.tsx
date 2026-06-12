@@ -15,6 +15,7 @@ import { Link as RouterLink } from "react-router-dom";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import InsightCard from "@/features/feed/InsightCard";
+import LearnedPreferencesPanel from "@/features/feed/LearnedPreferencesPanel";
 import { useAsync } from "@/hooks/useAsync";
 import { useFreshness, providerLabel } from "@/hooks/useFreshness";
 import { listInsights, listProposals } from "@/services/generated/api-client";
@@ -86,6 +87,8 @@ export default function FeedPage() {
           </RouterLink>
         </div>
       ) : null}
+
+      <LearnedPreferencesPanel />
 
       {loading ? (
         <div className="feed" data-testid="feed-loading">

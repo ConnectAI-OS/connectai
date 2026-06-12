@@ -91,6 +91,31 @@ function editedPayloadFor(proposal: Proposal, body: string): unknown {
   return { ...base, body };
 }
 
+// The derived draft text the card renders + the founder edits. For an email
+// proposal this is the PERSONALIZED reply body (editableDraft.body), which is what
+// makes "the next draft shifted" visible. Falls back to the one-line draftSummary
+// for non-editable action types (calendar, etc.) and if no body is present.
+function draftTextFor(proposal: Proposal): string {
+  const d = proposal.editableDraft;
+  if (d && typeof d === "object") {
+    const body = (d as Record<string, unknown>)["body"];
+    if (typeof body === "string" && body.trim()) return body;
+  }
+  return proposal.draftSummary;
+}
+
+// CON-29: owner-facing labels for the learned preferences that shaped this draft.
+// Mirrors the API's PREFERENCE_LABELS so the chip tooltip reads in plain language.
+const LEARNED_LABELS: Record<string, string> = {
+  omit_attribution: "Skips the ConnectAI attribution",
+  brevity: "Keeps replies short",
+  signature: "Adds your sign-off",
+};
+
+function learnedLabelsFor(keys: readonly string[]): string {
+  return keys.map((k) => LEARNED_LABELS[k] ?? k).join(", ");
+}
+
 type InsightCardProps = {
   insight: Insight;
   proposal?: Proposal;
@@ -102,7 +127,8 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<"open" | "sent" | "rejected">("open");
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(proposal?.draftSummary ?? "");
+  const draftText = proposal ? draftTextFor(proposal) : "";
+  const [draft, setDraft] = useState(draftText);
   const [edited, setEdited] = useState(false);
   const [ledgerId, setLedgerId] = useState<string | null>(null);
 
@@ -111,6 +137,9 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
   const action = proposal ? actionLabel(proposal.actionType) : null;
   const editable = proposal?.actionType === "draft_and_send_email";
   const src = sourceLabel(insight.breadcrumb);
+  // CON-29: the learned preferences that shifted this draft (empty until the owner
+  // has edited a prior draft and ConnectAI learned from it).
+  const learnedKeys = proposal?.personalizedBy ?? [];
 
   async function decide(decision: "APPROVE" | "EDIT" | "REJECT") {
     if (!proposal) return;
@@ -195,7 +224,19 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
 
         {proposal ? (
           <div className="draft">
-            <div className="k">I'd {action?.toLowerCase().includes("schedule") ? "do this" : "send this"} in your voice</div>
+            <div className="draft-head">
+              <div className="k">I'd {action?.toLowerCase().includes("schedule") ? "do this" : "send this"} in your voice</div>
+              {learnedKeys.length > 0 ? (
+                <span
+                  className="learned-chip"
+                  data-testid={`proposal-learned-${proposal.id}`}
+                  title={`This draft already shifted from what ConnectAI learned: ${learnedLabelsFor(learnedKeys)}.`}
+                >
+                  <Icon name="check" size={12} />
+                  Learned from your edit
+                </span>
+              ) : null}
+            </div>
             <div
               className={`editable${editing ? " editing" : ""}`}
               contentEditable={editing}
@@ -205,7 +246,7 @@ export default function InsightCard({ insight, proposal, onChanged, onError }: I
                 setEdited(true);
               }}
             >
-              {proposal.draftSummary}
+              {draftText}
             </div>
           </div>
         ) : null}
