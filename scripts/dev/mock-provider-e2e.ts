@@ -55,7 +55,6 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { spawn, type ChildProcess } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -106,46 +105,9 @@ function phase(title: string): void {
   console.log(`\n=== ${title} ===`);
 }
 
-// ---------------------------------------------------------------------------
-// Mock provider HTTP server: spawn it, capture the OS-assigned port from stdout, then point the
-// connector base-URL override envs at it. Identical handshake to the prior harness.
-// ---------------------------------------------------------------------------
-async function startMockServer(): Promise<{ baseUrl: string; stop: () => void }> {
-  const scriptPath = join(__dirname, "..", "test", "provider-mock-server.js");
-  const child: ChildProcess = spawn("node", [scriptPath], {
-    stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env },
-  });
-  child.stderr?.on("data", (d) => process.stderr.write(`  [mock] ${String(d).trim()}\n`));
-
-  const port = await new Promise<number>((resolve, reject) => {
-    let buf = "";
-    const timer = setTimeout(() => reject(new Error("mock server did not print a port in 10s")), 10_000);
-    child.stdout?.on("data", (d) => {
-      buf += String(d);
-      const line = buf.split("\n")[0]?.trim();
-      const parsed = line ? parseInt(line, 10) : NaN;
-      if (Number.isFinite(parsed) && parsed > 0) {
-        clearTimeout(timer);
-        resolve(parsed);
-      }
-    });
-    child.on("error", reject);
-    child.on("exit", (code) => reject(new Error(`mock server exited early (${code})`)));
-  });
-
-  const baseUrl = `http://127.0.0.1:${port}`;
-  return {
-    baseUrl,
-    stop: () => {
-      try {
-        child.kill("SIGTERM");
-      } catch {
-        /* ignore */
-      }
-    },
-  };
-}
+// Mock provider HTTP server: the shared startMockServer helper (spawn provider-mock-server.js, capture
+// the OS-assigned port, kill on stop). Shared with the demo-seed harness so there is one copy.
+import { startMockServer } from "./demo-seed/mock-server.js";
 
 // ---------------------------------------------------------------------------
 // Ollama (optional): a direct client, NOT the @connectai/inference chokepoint (whose budget gate
