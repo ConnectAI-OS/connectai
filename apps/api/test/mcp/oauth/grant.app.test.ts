@@ -353,3 +353,57 @@ describe("M2 full OAuth grant (real HTTP, in-memory prisma)", () => {
     expect((await refresh.json()).error).toBe("invalid_grant");
   });
 });
+
+describe("CON-9: authorize login-redirect is loop-bounded (no infinite redirect)", () => {
+  const verifier = "loop-verifier-abcdefghijklmnopqrstuvwxyz-0123456789";
+  const challenge = pkceChallengeFor(verifier);
+  let clientId: string;
+
+  function authUrl(extra = ""): string {
+    const resource = `${base}/mcp`;
+    return (
+      `${base}/mcp/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}` +
+      `&redirect_uri=${encodeURIComponent(REDIRECT)}&code_challenge=${challenge}` +
+      `&code_challenge_method=S256&scope=mcp:bank.read&state=xyz&resource=${encodeURIComponent(resource)}${extra}`
+    );
+  }
+
+  it("registers a client", async () => {
+    const res = await fetch(`${base}/mcp/oauth/register`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ redirect_uris: [REDIRECT], client_name: "Loop Client" }),
+    });
+    expect(res.status).toBe(201);
+    clientId = (await res.json()).client_id;
+  });
+
+  it("FIRST unauthenticated pass redirects to /login with a returnTo carrying the retry sentinel", async () => {
+    const res = await fetch(authUrl(), { redirect: "manual" }); // no __session cookie
+    expect([302, 303]).toContain(res.status);
+    const location = res.headers.get("location")!;
+    // Bounced to the web login with a returnTo back to authorize.
+    expect(location).toContain("http://localhost:5173/login?returnTo=");
+    const returnTo = new URL(location).searchParams.get("returnTo")!;
+    expect(new URL(returnTo).searchParams.get("mcp_login_retry")).toBe("1");
+  });
+
+  it("SECOND unauthenticated pass (sentinel present) renders a terminal 401 instead of looping", async () => {
+    const res = await fetch(authUrl("&mcp_login_retry=1"), { redirect: "manual" }); // still no cookie
+    expect(res.status).toBe(401); // NOT a 302 back to login
+    expect(res.headers.get("location")).toBeNull();
+    const html = await res.text();
+    expect(html).toContain("Sign-in did not complete");
+    // Un-iframeable, like the consent screen.
+    expect(res.headers.get("x-frame-options")).toBe("DENY");
+  });
+
+  it("with a valid session cookie the sentinel is ignored and the consent screen still renders", async () => {
+    const res = await fetch(authUrl("&mcp_login_retry=1"), {
+      headers: { cookie: `__session=token:${SUBJECT}` },
+      redirect: "manual",
+    });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("Loop Client");
+  });
+});

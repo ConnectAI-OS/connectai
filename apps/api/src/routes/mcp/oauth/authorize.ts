@@ -180,10 +180,44 @@ async function findClient(prisma: PrismaClient, clientId: string | undefined): P
   });
 }
 
+// Loop-breaker sentinel (CON-9). loginRedirect appends this to the returnTo it
+// sends to the web login. If the browser bounces back to authorize STILL without a
+// session cookie (the cookie was never established, or is blocked / stripped), the
+// second pass sees the sentinel and renders a clear error instead of redirecting to
+// login again, which would otherwise be an infinite redirect death loop. It is a
+// pure navigation marker: validateAuthorizeParams reads only the known OAuth params,
+// and the client redirect is rebuilt from v.params (never the raw URL), so the
+// sentinel never leaks downstream.
+const LOGIN_RETRY_PARAM = "mcp_login_retry";
+
+/** A terminal, un-iframeable error page shown when the login round-trip did not yield a session cookie. */
+function renderSessionMissingHtml(): string {
+  return `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Sign-in did not complete</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<body>
+<main style="max-width:32rem;margin:3rem auto;font-family:system-ui,sans-serif;line-height:1.5">
+<h1>Sign-in did not complete</h1>
+<p>You returned from sign-in but ConnectAI did not receive a session for this browser, so the
+connection cannot continue. This is usually caused by third-party cookies being blocked, or by
+signing in to a different ConnectAI account in another tab.</p>
+<p>To continue: open ConnectAI in this browser, sign in (or sign out and back in), then start the
+connection from your agent again.</p>
+</main></body></html>`;
+}
+
 async function loginRedirect(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-  // No Firebase session: bounce to the web login, returning here afterward.
-  const here = `${publicBase(request)}${request.url}`;
-  const target = `${webBase()}/login?returnTo=${encodeURIComponent(here)}`;
+  // No session: bounce to the web login, returning here afterward. CON-9 loop-breaker:
+  // if we ALREADY bounced once (the sentinel is present) and are still unauthenticated,
+  // stop and render an error rather than redirecting into login again forever.
+  const here = new URL(`${publicBase(request)}${request.url}`);
+  if (here.searchParams.get(LOGIN_RETRY_PARAM) === "1") {
+    setUnframeable(reply);
+    void reply.code(401).type("text/html").send(renderSessionMissingHtml());
+    return;
+  }
+  here.searchParams.set(LOGIN_RETRY_PARAM, "1");
+  const target = `${webBase()}/login?returnTo=${encodeURIComponent(here.toString())}`;
   void reply.redirect(target);
 }
 
