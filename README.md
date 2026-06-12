@@ -91,12 +91,22 @@ Local dev defaults to Ollama for inference (`COBRAIN_INFERENCE_PROVIDER=ollama`)
 
 > The Postgres image **must** be `pgvector/pgvector:pg16`: the brain schema declares a `vector(1024)` column plus an HNSW index, which vanilla `postgres` lacks.
 
+### Demo
+
+Want to see the brain answer cross-functional questions without wiring your own accounts? Seed a fictional company (AsterOps) across 10 connectors (Gmail, Calendar, Slack, Granola, Notion, Linear, GitHub, HubSpot, Stripe, Intercom) through the real ingest pipeline, then prove the brain answers grounded questions over it. See [`DEMO.md`](./DEMO.md) for the full runbook (prerequisites, local-model config, connecting your own agents).
+
+```bash
+npm run demo:seed   # reset + ingest the 10 connectors into the self-host Postgres
+npm run demo:prove  # run the cross-functional scenarios + the brain MCP checks
+```
+
 ### Adding a connector
 
 Connectors conform to the `@connectai/connectors-core` contract and register into the loop with no change to the loop itself. The `buildConnector` workflow (see `.claude/skills/buildConnector`) scaffolds one from an app name. The connector emits `rawChunks` (governed-raw windowed text); the brain pipeline handles synthesis, embedding, and retrieval.
 
 ## Documentation
 
+- [`DEMO.md`](./DEMO.md) — seed a fictional company across 10 connectors and watch the brain answer cross-functional questions
 - [`CONTRIBUTING.md`](./CONTRIBUTING.md) — dev setup, the build loop, PR conventions
 - [`CLAUDE.md`](./CLAUDE.md) — repo conventions and the required-reading map
 - [`.claude/rules/database.md`](./.claude/rules/database.md) — the binding governed-raw data rules
