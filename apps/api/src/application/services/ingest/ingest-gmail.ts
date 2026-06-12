@@ -75,11 +75,42 @@ export interface FactToPersist extends ExtractedFact {
   readonly breadcrumb: LakeRecord["breadcrumb"];
   readonly occurredAt: Date | null;
   /**
-   * Owner-approval status (ED-10). Omitted for the general extractor (defaults to
-   * APPROVED at the sink). The preference miner sets PROPOSED so a mined preference
-   * is surfaced for approval but never auto-trusted (query_facts reads APPROVED only).
+   * Owner-approval status (ED-10). The general extractor leaves it to
+   * statusForExtractedFact (PROPOSED for an inferred PREFERENCE/POLICY, otherwise
+   * the sink's APPROVED default). The preference miner sets PROPOSED explicitly, and
+   * commit-learning sets APPROVED for an owner-edit-derived preference. PROPOSED is
+   * surfaced for approval but never auto-trusted (query_facts reads APPROVED only).
    */
   readonly status?: "PROPOSED" | "APPROVED" | "REJECTED";
+}
+
+/**
+ * The inferred fact kinds the general extractor must NEVER auto-trust (ED-10/SR-5).
+ * An extractor-inferred PREFERENCE or POLICY is a MINED belief, not an owner-confirmed
+ * one, so it is born PROPOSED, exactly like the dedicated preference miner: it is
+ * surfaced for approval and stays out of the APPROVED-only read paths (query_facts,
+ * reply-draft preference reads, lookup_policy authority) until an owner approves it.
+ * The other kinds (VOICE / DECISION / PATTERN / CONTEXT) are factual observations the
+ * loop does not act on as owner policy, so they keep the sink's APPROVED default.
+ */
+const MINED_FACT_KINDS = new Set<ExtractedFact["kind"]>(["PREFERENCE", "POLICY"]);
+
+/**
+ * Resolve the owner-approval status for a fact about to be persisted. An explicit
+ * caller status always wins (the preference miner's PROPOSED, commit-learning's
+ * APPROVED). Otherwise an inferred PREFERENCE/POLICY is demoted to PROPOSED so it is
+ * never silently auto-trusted; every other kind returns undefined so the sink applies
+ * its APPROVED default (behavior unchanged for factual kinds). The deference invariant
+ * (a PROPOSED write never clobbers an open APPROVED interval of the same factKey) is
+ * enforced downstream in supersedeFact, so demoting here can never demote a confirmed
+ * fact: it only governs the status a NEW interval is born with.
+ */
+export function statusForExtractedFact(
+  kind: ExtractedFact["kind"],
+  explicitStatus?: FactToPersist["status"],
+): FactToPersist["status"] | undefined {
+  if (explicitStatus) return explicitStatus;
+  return MINED_FACT_KINDS.has(kind) ? "PROPOSED" : undefined;
 }
 
 /** An episode (thread unit) to persist for a read record. */
@@ -265,6 +296,9 @@ export async function ingestGmailRecords(args: {
         factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement),
         breadcrumb: record.breadcrumb,
         occurredAt: record.occurredAt,
+        // ED-10/SR-5: an inferred PREFERENCE/POLICY is born PROPOSED, never
+        // auto-trusted. Other kinds keep the APPROVED default (status undefined).
+        status: statusForExtractedFact(fact.kind),
       });
       if (result.written) factsWritten++;
     }
@@ -608,6 +642,9 @@ export async function ingestGmailBrain(args: {
               // backfill orders by event time, not ingest time), else the run floor.
               validFrom: record.occurredAt ?? validFrom,
               episodeId,
+              // ED-10/SR-5: an inferred PREFERENCE/POLICY is born PROPOSED, never
+              // auto-trusted. Other kinds keep the APPROVED default (status undefined).
+              status: statusForExtractedFact(fact.kind),
             });
             if (result.written) factsWritten++;
           }

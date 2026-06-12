@@ -19,6 +19,7 @@ import {
   ingestGmailRecords,
   parseExtractedFacts,
   deriveFactKey,
+  statusForExtractedFact,
   INGEST_SYSTEM_PROMPT,
   type FactToPersist,
   type EpisodeToPersist,
@@ -105,6 +106,40 @@ describe("ingestGmailRecords", () => {
     expect(persistedEpisodes).toHaveLength(1);
     expect(persistedEpisodes[0].externalId).toBe("thread-AAA");
     expect(persistedEpisodes[0].participantsHash).toBe("ph_opaque_abc");
+  });
+
+  it("born-PROPOSED routes an inferred PREFERENCE/POLICY, leaves factual kinds APPROVED-default (ED-10/SR-5)", async () => {
+    // The general extractor infers a mix of kinds in one thread: a PREFERENCE and a
+    // POLICY (mined beliefs, must never be auto-trusted) plus a DECISION (a factual
+    // observation, unchanged). CON-22: the two mined kinds are born status PROPOSED;
+    // the factual kind carries no status so the sink applies its APPROVED default.
+    const persistedFacts: FactToPersist[] = [];
+    const result = await ingestGmailRecords({
+      workspaceId: "wsp_seed_default",
+      read: async () => ok([lakeRecord("thread-PREF")]),
+      dispatch: async () =>
+        ok({
+          finalText: JSON.stringify([
+            { statement: "Owner prefers terse replies.", kind: "PREFERENCE", confidence: 0.7 },
+            { statement: "Refunds require manager sign-off.", kind: "POLICY", confidence: 0.6 },
+            { statement: "Chose vendor Beta for hosting.", kind: "DECISION", confidence: 0.8 },
+          ]),
+        }),
+      persistEpisode: async () => {},
+      persistFact: async (f) => {
+        persistedFacts.push(f);
+        return { written: true };
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(persistedFacts).toHaveLength(3);
+    const byKind = Object.fromEntries(persistedFacts.map((f) => [f.kind, f.status]));
+    expect(byKind.PREFERENCE).toBe("PROPOSED");
+    expect(byKind.POLICY).toBe("PROPOSED");
+    // Factual kind: no explicit status, so the sink defaults it APPROVED (unchanged).
+    expect(byKind.DECISION).toBeUndefined();
   });
 
   it("skips (warns, not fatal) a thread whose extraction inference fails", async () => {
@@ -223,5 +258,28 @@ describe("deriveFactKey", () => {
     expect(deriveFactKey("t1", "  Hello World  ")).toBe(
       deriveFactKey("t1", "hello world"),
     );
+  });
+});
+
+describe("statusForExtractedFact", () => {
+  it("demotes an inferred PREFERENCE/POLICY to PROPOSED (ED-10/SR-5)", () => {
+    expect(statusForExtractedFact("PREFERENCE")).toBe("PROPOSED");
+    expect(statusForExtractedFact("POLICY")).toBe("PROPOSED");
+  });
+
+  it("leaves factual kinds with no status (sink defaults APPROVED)", () => {
+    expect(statusForExtractedFact("VOICE")).toBeUndefined();
+    expect(statusForExtractedFact("DECISION")).toBeUndefined();
+    expect(statusForExtractedFact("PATTERN")).toBeUndefined();
+    expect(statusForExtractedFact("CONTEXT")).toBeUndefined();
+  });
+
+  it("an explicit caller status always wins (preference miner, commit-learning)", () => {
+    // commit-learning's owner-edit-derived APPROVED preference must NOT be demoted.
+    expect(statusForExtractedFact("PREFERENCE", "APPROVED")).toBe("APPROVED");
+    // an explicit PROPOSED is preserved verbatim.
+    expect(statusForExtractedFact("POLICY", "PROPOSED")).toBe("PROPOSED");
+    // a factual kind with an explicit status keeps it too.
+    expect(statusForExtractedFact("CONTEXT", "APPROVED")).toBe("APPROVED");
   });
 });
