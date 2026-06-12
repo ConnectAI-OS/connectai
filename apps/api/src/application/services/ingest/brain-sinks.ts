@@ -374,9 +374,13 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
             const row = await tx.brainFact.findFirst({
               where: { workspaceId: ws, factKey, validTo: null },
               orderBy: { validFrom: "desc" },
-              select: { id: true, validFrom: true, statement: true },
+              select: { id: true, validFrom: true, statement: true, status: true },
             });
-            return row ? { id: row.id, validFrom: row.validFrom, statement: row.statement } : null;
+            // Carry the open row's status so supersedeFact can apply the ED-10
+            // deference rule (a mined PROPOSED fact never supersedes an APPROVED one).
+            return row
+              ? { id: row.id, validFrom: row.validFrom, statement: row.statement, status: row.status }
+              : null;
           },
           findNextValidFromAfter: async (ws, factKey, after) => {
             // Smallest validFrom strictly greater than `after`, across closed AND
@@ -424,7 +428,10 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
                 confidence: insert.confidence,
                 validFrom: insert.validFrom,
                 validTo: insert.validTo,
-                status: BrainStatus.APPROVED,
+                // ED-10: default APPROVED (the general extractor + every prior
+                // caller), PROPOSED for a mined preference so it is never
+                // auto-trusted (query_facts reads only APPROVED).
+                status: BrainStatus[insert.status ?? "APPROVED"],
                 breadcrumb: insert.breadcrumb,
                 ...(insert.episodeId ? { episodeId: insert.episodeId } : {}),
                 ...(insert.supersedesId ? { supersedesId: insert.supersedesId } : {}),
@@ -444,11 +451,15 @@ export function buildBrainSinks(deps: BrainSinksDeps): BrainPersistSinks {
             validFrom: fact.validFrom,
             breadcrumb: fact.breadcrumb,
             episodeId: fact.episodeId,
+            ...(fact.status ? { status: fact.status } : {}),
           },
           effects,
         );
       });
-      return { written: outcome.kind !== "NOOP_DUPLICATE" };
+      // A pure dedupe no-op and an ED-10 deference no-op both wrote nothing.
+      return {
+        written: outcome.kind !== "NOOP_DUPLICATE" && outcome.kind !== "DEFERRED_TO_APPROVED",
+      };
     });
 
   const persistSummary: BrainPersistSinks["persistSummary"] = (summary) =>

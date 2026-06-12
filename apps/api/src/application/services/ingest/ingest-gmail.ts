@@ -30,6 +30,7 @@ import { embedRawFitting } from "./embed-fit.js";
 import { resolveEntities, type EntityToPersist } from "./entity-resolve.js";
 import { synthesizeSummary, type SummaryToPersist } from "./summary-synthesize.js";
 import { extractProcedures, type ProcedureToPersist } from "./procedural-synthesize.js";
+import { extractPreferences } from "./preference-synthesize.js";
 
 /** The inference dispatch surface this module depends on (a subset of dispatchLLMCall). */
 export type IngestDispatch = (input: {
@@ -73,6 +74,12 @@ export interface FactToPersist extends ExtractedFact {
   readonly factKey: string;
   readonly breadcrumb: LakeRecord["breadcrumb"];
   readonly occurredAt: Date | null;
+  /**
+   * Owner-approval status (ED-10). Omitted for the general extractor (defaults to
+   * APPROVED at the sink). The preference miner sets PROPOSED so a mined preference
+   * is surfaced for approval but never auto-trusted (query_facts reads APPROVED only).
+   */
+  readonly status?: "PROPOSED" | "APPROVED" | "REJECTED";
 }
 
 /** An episode (thread unit) to persist for a read record. */
@@ -364,6 +371,12 @@ export interface BrainIngestSummary {
   readonly summariesWritten: number;
   /** Policy/procedure drafts (PROPOSED) written by the M10 procedural extractor. */
   readonly proceduresWritten: number;
+  /**
+   * Proposed PREFERENCE facts (status PROPOSED) mined from comms by the T6/ED-10
+   * preference miner. Counted separately from factsWritten (the general extractor)
+   * so the two paths stay distinguishable.
+   */
+  readonly proposedPreferencesWritten: number;
   /** Records whose derive stage threw and were skipped (logged via onWarn, no-PII). */
   readonly recordsSkipped: number;
   /**
@@ -421,6 +434,7 @@ export async function ingestGmailBrain(args: {
   let factsWritten = 0;
   let summariesWritten = 0;
   let proceduresWritten = 0;
+  let proposedPreferencesWritten = 0;
   let recordsSkipped = 0;
   let chunksTruncated = 0;
   let embedFailures = 0;
@@ -631,6 +645,37 @@ export async function ingestGmailBrain(args: {
             if (result.written) proceduresWritten++;
           }
         }
+
+        // --- Preference mining (T6, ED-10): mine 0..2 PROPOSED owner-preference
+        // facts (kind PREFERENCE) from the derived summary, conservatively (the
+        // two-gate classifier). Written through the SAME bi-temporal persistFact
+        // sink as every other fact (so they are versioned + reversible), but with
+        // status PROPOSED: query_facts reads only APPROVED, so a mined preference
+        // is surfaced for approval and never auto-trusted, and persistFact defers a
+        // re-mine against an owner-APPROVED version (never demotes a confirmed one).
+        // Feeds T4 (voice-conditioned reply drafting). The two-gate miner spends no
+        // LLM on a non-preference passage, so the common email stays quiet.
+        const preferences = await extractPreferences({
+          workspaceId: args.workspaceId,
+          record,
+          dispatch: args.dispatch,
+          validFrom: record.occurredAt ?? validFrom,
+          onWarn,
+        });
+        for (const preference of preferences) {
+          const result = await args.sinks.persistFact({
+            statement: preference.statement,
+            kind: "PREFERENCE",
+            confidence: preference.confidence,
+            factKey: preference.preferenceKey,
+            breadcrumb: preference.breadcrumb,
+            occurredAt: preference.occurredAt,
+            status: "PROPOSED",
+            validFrom: preference.occurredAt ?? validFrom,
+            episodeId,
+          });
+          if (result.written) proposedPreferencesWritten++;
+        }
       });
     } catch (e) {
       // NO-PII: only the breadcrumb provider/externalId + the error message reach
@@ -653,6 +698,7 @@ export async function ingestGmailBrain(args: {
     factsWritten,
     summariesWritten,
     proceduresWritten,
+    proposedPreferencesWritten,
     recordsSkipped,
     chunksTruncated,
     embedFailures,
