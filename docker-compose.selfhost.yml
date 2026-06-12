@@ -142,6 +142,16 @@ services:
       # token is emitted only in local mode. Overriding the env_file keeps an
       # operator from silently falling back to the firebase default.
       AUTH_MODE: local
+      # Demo-blessed compose mode for the LIVE `ask` path (CON-25). The router
+      # defaults to the agentic loop (query/router.ts), which S4_FINDINGS flags as
+      # unreliable on the small local qwen3.5: it over-thinks, loops, and times out
+      # on a live call. oneshot (classify-then-retrieve) is far more reliable on a
+      # local model, and is what the demo proofs (`npm run demo:prove`) validate.
+      # Pinned HERE so the web Ask box and the agent-via-MCP `ask` surface match the
+      # proven path; the host demo tooling already pins it (demo-seed/demo-env.ts).
+      # Operators on a STRONGER BYO compose model (deploy/selfhost/.env) can unset
+      # this to run the full loop; see SELF_HOSTING.md / DEMO.md.
+      QUERY_LOOP_MODE: oneshot
     ports:
       - "4000:4000"
     healthcheck:
@@ -186,6 +196,9 @@ services:
       # Self-host local auth (see the api service). Pinned here so the worker
       # resolves the same auth mode as the api.
       AUTH_MODE: local
+      # Demo-blessed `ask` mode (CON-25), pinned for parity with the api so any
+      # compose route resolves the same reliable oneshot path on the local model.
+      QUERY_LOOP_MODE: oneshot
     ports:
       - "4100:4100"
 
