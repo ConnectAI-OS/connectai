@@ -1,39 +1,44 @@
 /**
- * ConnectionsPage (S8, TASK-9; REQ-U3/E2/E3/E4/S3/W2, AC-3): the connect-everything
- * surface (design-brief moment 2). Lists the connector roster with each one's state
- * and hand-holds the per-connector add: the EXACT OAuth redirect URL to register,
- * the OAuth connect, a credential/verify result (green / red mismatch), disconnect,
- * and a sync trigger.
+ * ConnectionsPage (S8, TASK-9; REQ-U3/E2/E3/E4/S3/W2, AC-3; CON-35 sovereign flows):
+ * the connect-everything surface (design-brief moment 2). Lists the connector roster
+ * with each one's state and hand-holds the per-connector add. Each provider can offer
+ * MORE THAN ONE connect method; when it does, a method switcher (ToggleButtonGroup)
+ * picks between them and the selected method renders its own form.
  *
- * THE CONNECT FLOW (REQ-E2/E3): for an OAuth connector the "Add" panel shows the
- * exact callback URL the operator pastes into the provider console, derived as
- *   ${apiBase}/oauth/${slug}/callback
- * (apiBase = the console's configured API origin; this is the redirect_uri the F4
- * authorize route byte-matches, so a wrong character fails opaquely today). Copyable,
- * monospace. Clicking Connect does a TOP-LEVEL browser navigation to
- *   ${apiBase}/oauth/${slug}/authorize?returnTo=/connections
- * which carries the httpOnly __session cookie (a fetch could not). The F4 authorize +
- * callback own the exchange; the console does NOT re-implement it. On return the F4
- * callback redirects to ${WEB_ORIGIN}/connections?oauth=<outcome> (in self-host
- * WEB_ORIGIN is this console origin), which this page reads on mount, renders, then
- * clears. A `success` reloads the list (status reflects connected); a typed error
- * names the cause, and a redirect-mismatch (state_mismatch / missing_config) shows
- * the EXPECTED callback URL (REQ-W2).
+ * METHODS:
+ *  - oauth (REQ-E2/E3): the exact callback URL the operator registers
+ *      ${apiBase}/oauth/${slug}/callback (copyable, monospace) plus a TOP-LEVEL
+ *      browser navigation to ${apiBase}/oauth/${slug}/authorize?returnTo=/connections
+ *      that carries the httpOnly __session cookie. The F4 authorize + callback own the
+ *      exchange. On return the callback redirects to ${WEB_ORIGIN}/connections?oauth=<outcome>
+ *      (self-host WEB_ORIGIN = this console), read on mount, rendered, then cleared.
+ *  - token (CON-31 / Option D, BYO token): per-provider paste form, masked entry, live
+ *      validate via POST /connections/token. Single-token providers send `token`;
+ *      multi-field providers (Jira, Zoom) send a `credentials` map. No OAuth app to
+ *      register. Validation failure from the live ping is surfaced inline.
+ *  - sovereign-google (CON-32 / Option E): service-account JSON key upload + the
+ *      domain-wide-delegation setup steps (the SA client_id + exact scopes to authorize
+ *      in Google Admin) + the mailbox subjects to impersonate. POST /connections/sovereign/google.
+ *      One SA key drives Gmail + Calendar, so connecting from either card connects both.
+ *  - sovereign-microsoft (CON-32 / Option E): tenant id / client id / client secret +
+ *      the admin-consent link + a live user enumeration (POST .../microsoft/users) the
+ *      operator selects from. POST /connections/sovereign/microsoft.
+ *  - key / installation / discord-token: the existing single-field paste forms
+ *      (Granola grn_ key, GitHub installation id, Discord bot token).
  *
- * NON-OAuth affordances reuse the existing generated calls: Granola pastes a grn_
- * key (connectGranola), GitHub an installation id (connectGitHub), Discord a bot
- * token (connectDiscord). These show NO redirect URL (not OAuth).
- *
- * DISCONNECT (REQ-U3) + the connected-row status PILL reuse @connectai/ui
- * ConnectionHealth, which disconnects via the injected UiApiClient
- * (DELETE /connections/:provider) and reloads on success.
+ * RECONNECT / DISCONNECT (REQ-U3, CON-35 AC bullet 4): the connected-row pill + disconnect
+ * reuse @connectai/ui ConnectionHealth (DELETE /connections/:provider via the injected
+ * UiApiClient). OAuth-only providers keep ConnectionHealth's OAuth Reconnect. Providers
+ * with a non-OAuth method re-supply credentials through the Add panel instead (the panel
+ * re-opens on ACTION_REQUIRED), so a broken token/sovereign connection is fixable without
+ * an OAuth app.
  *
  * RACE DISCIPLINE (S7 review): a mountedRef + AbortController guard the list fetch; the
- * "Syncing..." label is tied to the reload promise resolving (mountedRef + current-
- * provider guarded), not a flat cosmetic timer decoupled from the actual fetch.
+ * "Syncing..." label is tied to the reload promise resolving, not a cosmetic timer.
  *
- * PRIVACY (BINDING): the list shows provider + status only (from GET /connections),
- * never a mailbox address or display name.
+ * PRIVACY (BINDING): the roster shows provider + status only (from GET /connections),
+ * never a mailbox address or display name. Sovereign credentials (SA key, client secret)
+ * are request-only: typed, posted, never echoed back, and held in the vault by the API.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -47,6 +52,11 @@ import TextField from "@mui/material/TextField";
 import Alert from "@mui/material/Alert";
 import Collapse from "@mui/material/Collapse";
 import LinearProgress from "@mui/material/LinearProgress";
+import Link from "@mui/material/Link";
+import ToggleButton from "@mui/material/ToggleButton";
+import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
+import Checkbox from "@mui/material/Checkbox";
+import FormControlLabel from "@mui/material/FormControlLabel";
 
 import { ConnectionHealth, type ConnectionRow as UiConnectionRow } from "@connectai/ui";
 
@@ -56,6 +66,10 @@ import {
   connectGranola,
   connectGitHub,
   connectDiscord,
+  connectWithToken,
+  connectSovereignGoogle,
+  connectSovereignMicrosoft,
+  listSovereignMicrosoftUsers,
 } from "@/services/generated/api-client";
 import type { Connections } from "@/services/generated/api-types";
 
@@ -63,39 +77,109 @@ type Provider = Connections["connections"][number]["provider"];
 type Status = Connections["connections"][number]["status"];
 type ConnectionRow = Connections["connections"][number];
 
-type Mechanism = "oauth" | "key" | "installation" | "token";
+type Method = "oauth" | "token" | "sovereign-google" | "sovereign-microsoft" | "key" | "installation" | "discord-token";
+
+// The lowercase BYO-token discriminator POST /connections/token keys off (CON-31).
+type ByoProvider = "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom";
+
+type ByoField = { name: string; label: string; placeholder: string; secret: boolean };
+
+// Per-provider Option D field specs + guidance (guidance text mirrors the API descriptors).
+const TOKEN_SPECS: Record<ByoProvider, { guidance: string; fields: readonly ByoField[] }> = {
+  slack: {
+    guidance:
+      "Create a Slack app, install it to your workspace, and paste the Bot User OAuth token (xoxb-) or User OAuth token (xoxp-).",
+    fields: [{ name: "token", label: "Slack token", placeholder: "xoxb-... or xoxp-...", secret: true }],
+  },
+  notion: {
+    guidance:
+      "Create an internal integration at notion.so/my-integrations, share the pages with it, and paste the Internal Integration Token.",
+    fields: [{ name: "token", label: "Notion integration token", placeholder: "secret_...", secret: true }],
+  },
+  linear: {
+    guidance: "Create a personal API key in Linear (Settings, Security & access, Personal API keys) and paste it.",
+    fields: [{ name: "token", label: "Linear API key", placeholder: "lin_api_...", secret: true }],
+  },
+  stripe: {
+    guidance:
+      "Create a restricted API key in Stripe (Developers, API keys) with read access and paste it (rk_live_ or rk_test_).",
+    fields: [{ name: "token", label: "Stripe restricted key", placeholder: "rk_live_... or rk_test_...", secret: true }],
+  },
+  intercom: {
+    guidance: "Create an app in the Intercom Developer Hub and paste its Access Token (Configure, Authentication).",
+    fields: [{ name: "token", label: "Intercom access token", placeholder: "Access token", secret: true }],
+  },
+  calendly: {
+    guidance: "Create a personal access token in Calendly (Integrations, API & webhooks) and paste it.",
+    fields: [{ name: "token", label: "Calendly personal access token", placeholder: "eyJ...", secret: true }],
+  },
+  hubspot: {
+    guidance:
+      "Create a private app in HubSpot (Settings, Integrations, Private Apps) with CRM read scopes and paste its access token (pat-).",
+    fields: [{ name: "token", label: "HubSpot private app token", placeholder: "pat-...", secret: true }],
+  },
+  jira: {
+    guidance:
+      "Create an API token at id.atlassian.com/manage-profile/security/api-tokens, then paste your Atlassian email, the API token, and your site URL.",
+    fields: [
+      { name: "email", label: "Atlassian email", placeholder: "you@company.com", secret: false },
+      { name: "apiToken", label: "API token", placeholder: "API token", secret: true },
+      { name: "siteUrl", label: "Site URL", placeholder: "https://your-team.atlassian.net", secret: false },
+    ],
+  },
+  zoom: {
+    guidance:
+      "Create a Server-to-Server OAuth app in the Zoom Marketplace with cloud_recording read scopes, then paste its Account ID, Client ID, and Client Secret.",
+    fields: [
+      { name: "accountId", label: "Account ID", placeholder: "Account ID", secret: false },
+      { name: "clientId", label: "Client ID", placeholder: "Client ID", secret: false },
+      { name: "clientSecret", label: "Client Secret", placeholder: "Client Secret", secret: true },
+    ],
+  },
+};
 
 // The connector roster. slug = the F4 :provider path segment; provider = the
-// ExternalProvider enum GET /connections returns. mechanism selects the add
-// affordance: oauth -> the authorize navigation + the exact redirect URL panel;
-// key/installation/token -> the existing paste forms (no redirect URL).
+// ExternalProvider enum GET /connections returns. methods (oauth first to preserve the
+// default add affordance) selects which forms the Add panel offers. byo = the Option D
+// discriminator key when a token method is present.
 const PROVIDERS: ReadonlyArray<{
   slug: string;
   provider: Provider;
   label: string;
-  mechanism: Mechanism;
+  methods: readonly Method[];
+  byo?: ByoProvider;
   description: string;
 }> = [
-  { slug: "gmail", provider: "GMAIL", label: "Gmail", mechanism: "oauth", description: "Email context and follow-ups." },
-  { slug: "google-calendar", provider: "GOOGLE_CALENDAR", label: "Google Calendar", mechanism: "oauth", description: "Meetings, attendees, schedule changes." },
-  { slug: "slack", provider: "SLACK", label: "Slack", mechanism: "oauth", description: "Decisions, blockers, customer mentions." },
-  { slug: "notion", provider: "NOTION", label: "Notion", mechanism: "oauth", description: "Docs, policies, operating notes." },
-  { slug: "calendly", provider: "CALENDLY", label: "Calendly", mechanism: "oauth", description: "Bookings and meeting context." },
-  { slug: "linear", provider: "LINEAR", label: "Linear", mechanism: "oauth", description: "Issues, projects, roadmap updates." },
-  { slug: "intercom", provider: "INTERCOM", label: "Intercom", mechanism: "oauth", description: "Support conversations and questions." },
-  { slug: "jira", provider: "JIRA", label: "Jira", mechanism: "oauth", description: "Tickets, sprints, project status." },
-  { slug: "zoom", provider: "ZOOM", label: "Zoom", mechanism: "oauth", description: "Meeting recordings and transcripts." },
-  { slug: "stripe", provider: "STRIPE", label: "Stripe", mechanism: "oauth", description: "Payments, subscriptions, revenue." },
-  { slug: "attio", provider: "ATTIO", label: "Attio", mechanism: "oauth", description: "CRM records, contacts, deals." },
-  { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", mechanism: "oauth", description: "CRM deals, contacts, pipeline." },
-  { slug: "quickbooks-online", provider: "QUICKBOOKS_ONLINE", label: "QuickBooks Online", mechanism: "oauth", description: "Invoices, payments, accounting." },
-  { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", mechanism: "oauth", description: "Microsoft mail, calendar, docs, Teams." },
-  { slug: "granola", provider: "GRANOLA", label: "Granola", mechanism: "key", description: "Meeting notes, decisions, next steps." },
-  { slug: "github", provider: "GITHUB", label: "GitHub", mechanism: "installation", description: "Pull requests, issues, code activity." },
-  { slug: "discord", provider: "DISCORD", label: "Discord", mechanism: "token", description: "Server channels and message history." },
+  { slug: "gmail", provider: "GMAIL", label: "Gmail", methods: ["oauth", "sovereign-google"], description: "Email context and follow-ups." },
+  { slug: "google-calendar", provider: "GOOGLE_CALENDAR", label: "Google Calendar", methods: ["oauth", "sovereign-google"], description: "Meetings, attendees, schedule changes." },
+  { slug: "slack", provider: "SLACK", label: "Slack", methods: ["oauth", "token"], byo: "slack", description: "Decisions, blockers, customer mentions." },
+  { slug: "notion", provider: "NOTION", label: "Notion", methods: ["oauth", "token"], byo: "notion", description: "Docs, policies, operating notes." },
+  { slug: "calendly", provider: "CALENDLY", label: "Calendly", methods: ["oauth", "token"], byo: "calendly", description: "Bookings and meeting context." },
+  { slug: "linear", provider: "LINEAR", label: "Linear", methods: ["oauth", "token"], byo: "linear", description: "Issues, projects, roadmap updates." },
+  { slug: "intercom", provider: "INTERCOM", label: "Intercom", methods: ["oauth", "token"], byo: "intercom", description: "Support conversations and questions." },
+  { slug: "jira", provider: "JIRA", label: "Jira", methods: ["oauth", "token"], byo: "jira", description: "Tickets, sprints, project status." },
+  { slug: "zoom", provider: "ZOOM", label: "Zoom", methods: ["oauth", "token"], byo: "zoom", description: "Meeting recordings and transcripts." },
+  { slug: "stripe", provider: "STRIPE", label: "Stripe", methods: ["oauth", "token"], byo: "stripe", description: "Payments, subscriptions, revenue." },
+  { slug: "attio", provider: "ATTIO", label: "Attio", methods: ["oauth"], description: "CRM records, contacts, deals." },
+  { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", methods: ["oauth", "token"], byo: "hubspot", description: "CRM deals, contacts, pipeline." },
+  { slug: "quickbooks-online", provider: "QUICKBOOKS_ONLINE", label: "QuickBooks Online", methods: ["oauth"], description: "Invoices, payments, accounting." },
+  { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", methods: ["oauth", "sovereign-microsoft"], description: "Microsoft mail, calendar, docs, Teams." },
+  { slug: "granola", provider: "GRANOLA", label: "Granola", methods: ["key"], description: "Meeting notes, decisions, next steps." },
+  { slug: "github", provider: "GITHUB", label: "GitHub", methods: ["installation"], description: "Pull requests, issues, code activity." },
+  { slug: "discord", provider: "DISCORD", label: "Discord", methods: ["discord-token"], description: "Server channels and message history." },
 ];
 
 const RETURN_TO_PATH = "/connections";
+
+const METHOD_LABEL: Record<Method, string> = {
+  oauth: "OAuth",
+  token: "Paste a token",
+  "sovereign-google": "Service account",
+  "sovereign-microsoft": "Tenant app",
+  key: "API key",
+  installation: "Installation id",
+  "discord-token": "Bot token",
+};
 
 /** The exact OAuth callback URL the operator registers with the provider (REQ-E2). */
 function callbackUrl(slug: string): string {
@@ -138,14 +222,13 @@ function stateView(status: Status): { label: string; ok: boolean; tone: "ok" | "
   }
 }
 
-// -- copy-to-clipboard redirect URL panel (REQ-E2, C-2: copyable truth) --------
+// -- copy-to-clipboard field (the redirect URL + the SA client id reuse this) --
 
-function RedirectUrlField({ slug }: { slug: string }) {
-  const url = callbackUrl(slug);
+function CopyField({ label, value, testid }: { label: string; value: string; testid: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {
@@ -155,11 +238,11 @@ function RedirectUrlField({ slug }: { slug: string }) {
   return (
     <Box sx={{ display: "grid", gap: 0.5 }}>
       <Typography sx={{ fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.disabled" }}>
-        Redirect URL to register with the provider
+        {label}
       </Typography>
       <Stack direction="row" spacing={1} alignItems="center">
         <Box
-          data-testid={`redirect-url-${slug}`}
+          data-testid={testid}
           sx={{
             flex: 1,
             fontFamily: "var(--con-mono)",
@@ -173,9 +256,9 @@ function RedirectUrlField({ slug }: { slug: string }) {
             whiteSpace: "nowrap",
           }}
         >
-          {url}
+          {value}
         </Box>
-        <Button size="small" variant="outlined" onClick={() => void copy()} data-testid={`copy-redirect-${slug}`}>
+        <Button size="small" variant="outlined" onClick={() => void copy()} data-testid={`copy-${testid}`}>
           {copied ? "Copied" : "Copy"}
         </Button>
       </Stack>
@@ -183,7 +266,7 @@ function RedirectUrlField({ slug }: { slug: string }) {
   );
 }
 
-// -- non-OAuth paste forms (reuse existing generated calls) --------------------
+// -- single-field paste (Granola / GitHub / Discord) ---------------------------
 
 function KeyConnect({
   slug,
@@ -240,6 +323,435 @@ function KeyConnect({
   );
 }
 
+// -- Option D: BYO token paste (single or multi field) -------------------------
+
+function TokenConnect({
+  slug,
+  byo,
+  label,
+  onConnected,
+}: {
+  slug: string;
+  byo: ByoProvider;
+  label: string;
+  onConnected: () => void;
+}) {
+  const spec = TOKEN_SPECS[byo];
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const submit = async () => {
+    const trimmed: Record<string, string> = {};
+    for (const f of spec.fields) trimmed[f.name] = (values[f.name] ?? "").trim();
+    const missing = spec.fields.find((f) => !trimmed[f.name]);
+    if (missing) {
+      setError(`Enter ${missing.label} first.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      // Single-token providers send `token`; multi-field providers send a `credentials` map.
+      const body =
+        spec.fields.length === 1 && spec.fields[0]!.name === "token"
+          ? { provider: byo, token: trimmed.token! }
+          : { provider: byo, credentials: trimmed };
+      await connectWithToken(body);
+      setValues({});
+      onConnected();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : `Could not connect ${label}. Check the credentials and try again.`);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Box sx={{ display: "grid", gap: 1 }}>
+      <Typography variant="caption" color="text.secondary">
+        {spec.guidance}
+      </Typography>
+      {spec.fields.map((f) => (
+        <TextField
+          key={f.name}
+          size="small"
+          type={f.secret ? "password" : "text"}
+          label={spec.fields.length > 1 ? f.label : undefined}
+          placeholder={f.placeholder}
+          value={values[f.name] ?? ""}
+          onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+          disabled={busy}
+          inputProps={{ "data-testid": `token-field-${slug}-${f.name}`, "aria-label": f.label }}
+          sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+        />
+      ))}
+      {error ? (
+        <Alert severity="error" role="alert" data-testid={`token-error-${slug}`} sx={{ py: 0 }}>
+          {error}
+        </Alert>
+      ) : null}
+      <Box>
+        <Button size="small" variant="contained" disabled={busy} onClick={() => void submit()} data-testid={`token-submit-${slug}`}>
+          {busy ? "Validating..." : "Validate & connect"}
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+// -- Option E (Google): service-account key + DWD setup + mailbox subjects ------
+
+function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnected: () => void }) {
+  const [key, setKey] = useState<Record<string, unknown> | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [subjectsRaw, setSubjectsRaw] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const clientId = typeof key?.client_id === "string" ? (key.client_id as string) : null;
+  const SCOPES = "https://www.googleapis.com/auth/gmail.readonly, https://www.googleapis.com/auth/calendar.readonly";
+
+  const readText = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result ?? ""));
+      reader.onerror = () => reject(reader.error ?? new Error("read failed"));
+      reader.readAsText(file);
+    });
+
+  const onFile = async (file: File | undefined) => {
+    setError(null);
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await readText(file)) as Record<string, unknown>;
+      if (parsed.type !== "service_account" || typeof parsed.client_email !== "string") {
+        setError("That file does not look like a Google service-account key (expected a service_account JSON).");
+        setKey(null);
+        setFileName(null);
+        return;
+      }
+      setKey(parsed);
+      setFileName(file.name);
+    } catch {
+      setError("Could not read that file. Upload the service-account JSON key you downloaded from Google Cloud.");
+      setKey(null);
+      setFileName(null);
+    }
+  };
+
+  const submit = async () => {
+    const subjects = subjectsRaw
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!key) {
+      setError("Upload the service-account JSON key first.");
+      return;
+    }
+    if (subjects.length === 0) {
+      setError("Add at least one mailbox to impersonate.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await connectSovereignGoogle({ serviceAccountKey: key, subjects });
+      onConnected();
+    } catch (e) {
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : "Could not connect. Check the domain-wide-delegation grant and the mailbox addresses, then try again.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Box sx={{ display: "grid", gap: 1.25 }}>
+      <Typography variant="caption" color="text.secondary">
+        Connect Gmail and Google Calendar with a Google Workspace service account, no per-user OAuth. One key drives both.
+      </Typography>
+
+      <Box>
+        <Button size="small" variant="outlined" component="label" data-testid={`sa-upload-btn-${slug}`}>
+          {fileName ? `Key: ${fileName}` : "Upload service-account JSON key"}
+          <input
+            hidden
+            type="file"
+            accept="application/json,.json"
+            data-testid={`sa-upload-${slug}`}
+            onChange={(e) => void onFile(e.target.files?.[0])}
+          />
+        </Button>
+      </Box>
+
+      {clientId ? (
+        <Box sx={{ display: "grid", gap: 0.75, p: 1.25, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
+          <Typography variant="caption" sx={{ fontWeight: 600 }}>
+            Authorize domain-wide delegation
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            In Google Admin, Security, Access and data control, API controls, Domain-wide delegation, add a new client
+            with this client id and these scopes:
+          </Typography>
+          <CopyField label="Client id (unique ID)" value={clientId} testid={`sa-clientid-${slug}`} />
+          <CopyField label="OAuth scopes" value={SCOPES} testid={`sa-scopes-${slug}`} />
+        </Box>
+      ) : null}
+
+      <TextField
+        size="small"
+        label="Mailboxes to impersonate"
+        placeholder="alice@company.com, bob@company.com"
+        value={subjectsRaw}
+        onChange={(e) => setSubjectsRaw(e.target.value)}
+        disabled={busy}
+        multiline
+        minRows={2}
+        helperText="One per line or comma-separated. Each becomes a connected account."
+        inputProps={{ "data-testid": `sa-subjects-${slug}`, "aria-label": "Mailboxes to impersonate" }}
+      />
+
+      {error ? (
+        <Alert severity="error" role="alert" data-testid={`sovereign-google-error-${slug}`} sx={{ py: 0 }}>
+          {error}
+        </Alert>
+      ) : null}
+      <Box>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={busy}
+          onClick={() => void submit()}
+          data-testid={`sovereign-google-submit-${slug}`}
+        >
+          {busy ? "Verifying delegation..." : "Verify & connect"}
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+// -- Option E (Microsoft): tenant app + admin consent + user selection ---------
+
+type MsUser = { id: string; email: string; displayName?: string };
+
+function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConnected: () => void }) {
+  const [tenantId, setTenantId] = useState("");
+  const [clientId, setClientId] = useState("");
+  const [clientSecret, setClientSecret] = useState("");
+  const [users, setUsers] = useState<MsUser[] | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [loadingUsers, setLoadingUsers] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const appFilled = tenantId.trim() && clientId.trim() && clientSecret.trim();
+  const consentUrl = tenantId.trim() && clientId.trim()
+    ? `https://login.microsoftonline.com/${encodeURIComponent(tenantId.trim())}/adminconsent?client_id=${encodeURIComponent(clientId.trim())}`
+    : null;
+
+  const loadUsers = async () => {
+    if (!appFilled) {
+      setError("Enter tenant id, client id, and client secret first.");
+      return;
+    }
+    setLoadingUsers(true);
+    setError(null);
+    try {
+      const res = await listSovereignMicrosoftUsers({
+        tenantId: tenantId.trim(),
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+      });
+      setUsers(res.users);
+      if (res.users.length === 0) {
+        setError("No users returned. Confirm admin consent was granted for User.Read.All.");
+      }
+    } catch (e) {
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : "Could not enumerate users. Confirm the tenant app credentials and that admin consent was granted.",
+      );
+      setUsers(null);
+    } finally {
+      setLoadingUsers(false);
+    }
+  };
+
+  const toggle = (id: string) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const submit = async () => {
+    const userIds = [...selected];
+    if (!appFilled) {
+      setError("Enter tenant id, client id, and client secret first.");
+      return;
+    }
+    if (userIds.length === 0) {
+      setError("Select at least one user to connect.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await connectSovereignMicrosoft({
+        tenantId: tenantId.trim(),
+        clientId: clientId.trim(),
+        clientSecret: clientSecret.trim(),
+        userIds,
+      });
+      onConnected();
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Could not connect the tenant app. Check the credentials and try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Box sx={{ display: "grid", gap: 1.25 }}>
+      <Typography variant="caption" color="text.secondary">
+        Connect Microsoft 365 with an Entra app registration (application permissions). Required Graph permissions:
+        Mail.Read, Calendars.Read, User.Read.All, granted with admin consent.
+      </Typography>
+
+      <TextField
+        size="small"
+        label="Directory (tenant) id"
+        placeholder="00000000-0000-0000-0000-000000000000"
+        value={tenantId}
+        onChange={(e) => setTenantId(e.target.value)}
+        disabled={busy}
+        inputProps={{ "data-testid": `ms-tenant-${slug}`, "aria-label": "Tenant id" }}
+        sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+      />
+      <TextField
+        size="small"
+        label="Application (client) id"
+        placeholder="00000000-0000-0000-0000-000000000000"
+        value={clientId}
+        onChange={(e) => setClientId(e.target.value)}
+        disabled={busy}
+        inputProps={{ "data-testid": `ms-client-${slug}`, "aria-label": "Client id" }}
+        sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+      />
+      <TextField
+        size="small"
+        type="password"
+        label="Client secret"
+        placeholder="Client secret value"
+        value={clientSecret}
+        onChange={(e) => setClientSecret(e.target.value)}
+        disabled={busy}
+        inputProps={{ "data-testid": `ms-secret-${slug}`, "aria-label": "Client secret" }}
+        sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+      />
+
+      {consentUrl ? (
+        <Typography variant="caption" color="text.secondary">
+          Grant admin consent:{" "}
+          <Link href={consentUrl} target="_blank" rel="noreferrer" data-testid={`ms-consent-link-${slug}`}>
+            open the admin-consent prompt
+          </Link>
+          .
+        </Typography>
+      ) : null}
+
+      <Box>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={loadingUsers || !appFilled}
+          onClick={() => void loadUsers()}
+          data-testid={`ms-load-users-${slug}`}
+        >
+          {loadingUsers ? "Loading users..." : users ? "Reload users" : "Load users"}
+        </Button>
+      </Box>
+
+      {users && users.length > 0 ? (
+        <Box
+          data-testid={`ms-users-${slug}`}
+          sx={{ display: "grid", gap: 0.25, maxHeight: 200, overflowY: "auto", border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1 }}
+        >
+          {users.map((u) => (
+            <FormControlLabel
+              key={u.id}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={selected.has(u.id)}
+                  onChange={() => toggle(u.id)}
+                  data-testid={`ms-user-${slug}-${u.id}`}
+                  inputProps={{ "aria-label": u.email }}
+                />
+              }
+              label={
+                <Typography variant="body2">
+                  {u.displayName ? `${u.displayName} ` : ""}
+                  <Box component="span" sx={{ color: "text.secondary", fontFamily: "var(--con-mono)", fontSize: 12 }}>
+                    {u.email}
+                  </Box>
+                </Typography>
+              }
+            />
+          ))}
+        </Box>
+      ) : null}
+
+      {error ? (
+        <Alert severity="error" role="alert" data-testid={`sovereign-ms-error-${slug}`} sx={{ py: 0 }}>
+          {error}
+        </Alert>
+      ) : null}
+      <Box>
+        <Button
+          size="small"
+          variant="contained"
+          disabled={busy}
+          onClick={() => void submit()}
+          data-testid={`sovereign-ms-submit-${slug}`}
+        >
+          {busy ? "Connecting..." : "Connect selected users"}
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+
+// -- OAuth add panel (redirect URL + authorize navigation) ---------------------
+
+function OauthConnect({ slug, label }: { slug: string; label: string }) {
+  return (
+    <>
+      <CopyField label="Redirect URL to register with the provider" value={callbackUrl(slug)} testid={`redirect-url-${slug}`} />
+      <Box>
+        <Button
+          variant="contained"
+          size="small"
+          onClick={() => window.location.assign(authorizeUrl(slug))}
+          data-testid={`connect-${slug}`}
+        >
+          Connect {label}
+        </Button>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+          Register the redirect URL above, then authorize. You will return here with a green check or a named error.
+        </Typography>
+      </Box>
+    </>
+  );
+}
+
 // -- the page ------------------------------------------------------------------
 
 export default function ConnectionsPage() {
@@ -249,6 +761,7 @@ export default function ConnectionsPage() {
   const [notice, setNotice] = useState<OauthNotice | null>(null);
   const [search, setSearch] = useState("");
   const [openAdd, setOpenAdd] = useState<string | null>(null);
+  const [method, setMethod] = useState<Record<string, Method>>({});
   const [syncing, setSyncing] = useState<Provider | null>(null);
 
   const mountedRef = useRef(true);
@@ -317,12 +830,14 @@ export default function ConnectionsPage() {
 
   function syncNow(provider: Provider) {
     setSyncing(provider);
-    // Clear the "Syncing..." label when the reload actually RESOLVES (not on a flat
-    // cosmetic timer that is decoupled from the fetch). Guarded by mountedRef + a
-    // current-provider check so a later sync (or unmount) is not clobbered.
     void reload().finally(() => {
       if (mountedRef.current) setSyncing((cur) => (cur === provider ? null : cur));
     });
+  }
+
+  function closeAndReload() {
+    setOpenAdd(null);
+    void reload();
   }
 
   const noticeText = (n: OauthNotice): string => {
@@ -354,7 +869,8 @@ export default function ConnectionsPage() {
         Connections
       </Typography>
       <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-        Connect each tool by registering its redirect URL with the provider, then authorizing. Connect as many as you like.
+        Connect each tool with OAuth, a pasted token, or a sovereign service account / tenant app. No .env edits. Connect as
+        many as you like.
       </Typography>
 
       <TextField
@@ -368,9 +884,6 @@ export default function ConnectionsPage() {
       />
 
       {notice ? (
-        // A11Y (design-brief moment 2): the connect outcome must reach a screen
-        // reader. role="status" + aria-live="polite" for a benign success, role="alert"
-        // (assertive) for a failure, so the operator is notified either way.
         <Alert
           severity={notice.outcome === "success" ? "success" : "error"}
           data-testid="oauth-outcome"
@@ -405,13 +918,21 @@ export default function ConnectionsPage() {
           const row = rowByProvider.get(p.provider);
           const status: Status = row?.status ?? "NOT_CONNECTED";
           const view = stateView(status);
-          const isConnected = status === "READY" || status === "ACTION_REQUIRED" || status === "PENDING";
+          const isReadyOrPending = status === "READY" || status === "PENDING";
+          const needsReconnect = status === "ACTION_REQUIRED";
           const uiRow: UiConnectionRow = {
             provider: p.provider,
             status,
             freshness: row?.freshness ?? null,
             lastSyncedAt: row?.lastSyncedAt ?? null,
           };
+          // Providers with a non-OAuth method re-supply credentials through the Add panel,
+          // so suppress ConnectionHealth's OAuth Reconnect for them (it would need an app).
+          const hasNonOauth = p.methods.some((m) => m !== "oauth");
+          // Show the Add panel when not connected, or when a non-OAuth connection needs
+          // re-supplying (OAuth-only providers reconnect via ConnectionHealth instead).
+          const showAdd = !isReadyOrPending && (!needsReconnect || hasNonOauth);
+          const active = method[p.slug] ?? p.methods[0]!;
           const addOpen = openAdd === p.slug;
           return (
             <Box
@@ -452,73 +973,71 @@ export default function ConnectionsPage() {
                       {syncing === p.provider ? "Syncing..." : "Sync now"}
                     </Button>
                   ) : null}
-                  {!isConnected ? (
+                  {showAdd ? (
                     <Button
                       size="small"
                       variant="outlined"
                       onClick={() => setOpenAdd((cur) => (cur === p.slug ? null : p.slug))}
                       data-testid={`add-${p.slug}`}
                     >
-                      {addOpen ? "Close" : "Add"}
+                      {addOpen ? "Close" : needsReconnect ? "Fix" : "Add"}
                     </Button>
                   ) : null}
                 </Box>
               </Box>
 
-              {/* The connected/connecting/stale status pill + disconnect/reconnect,
-                  reused from @connectai/ui (disconnects via the injected client). */}
-              {isConnected ? (
+              {/* The connected/connecting/stale status pill + disconnect/reconnect. */}
+              {isReadyOrPending || needsReconnect ? (
                 <Box sx={{ mt: 1.5 }}>
-                  <ConnectionHealth
-                    row={uiRow}
-                    onDisconnected={() => void reload()}
-                    suppressReconnect={p.mechanism !== "oauth"}
-                  />
+                  <ConnectionHealth row={uiRow} onDisconnected={() => void reload()} suppressReconnect={hasNonOauth} />
                 </Box>
               ) : null}
 
-              {/* The add panel: for OAuth, the exact redirect URL + a Connect
-                  navigation; for non-OAuth, the paste form. */}
+              {/* The add panel: a method switcher (when >1) then the selected form. */}
               <Collapse in={addOpen} unmountOnExit>
                 <Box sx={{ mt: 1.5, display: "grid", gap: 1.5 }}>
-                  {p.mechanism === "oauth" ? (
-                    <>
-                      <RedirectUrlField slug={p.slug} />
-                      <Box>
-                        <Button
-                          variant="contained"
-                          size="small"
-                          onClick={() => window.location.assign(authorizeUrl(p.slug))}
-                          data-testid={`connect-${p.slug}`}
-                        >
-                          Connect {p.label}
-                        </Button>
-                        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
-                          Register the redirect URL above, then authorize. You will return here with a green check or a named error.
-                        </Typography>
-                      </Box>
-                    </>
-                  ) : p.mechanism === "key" ? (
+                  {p.methods.length > 1 ? (
+                    <ToggleButtonGroup
+                      size="small"
+                      exclusive
+                      value={active}
+                      onChange={(_e, v: Method | null) => {
+                        if (v) setMethod((cur) => ({ ...cur, [p.slug]: v }));
+                      }}
+                      aria-label={`Connect method for ${p.label}`}
+                      data-testid={`method-${p.slug}`}
+                    >
+                      {p.methods.map((m) => (
+                        <ToggleButton key={m} value={m} data-testid={`method-${p.slug}-${m}`} sx={{ textTransform: "none" }}>
+                          {METHOD_LABEL[m]}
+                        </ToggleButton>
+                      ))}
+                    </ToggleButtonGroup>
+                  ) : null}
+
+                  {active === "oauth" ? (
+                    <OauthConnect slug={p.slug} label={p.label} />
+                  ) : active === "token" && p.byo ? (
+                    <TokenConnect slug={p.slug} byo={p.byo} label={p.label} onConnected={closeAndReload} />
+                  ) : active === "sovereign-google" ? (
+                    <SovereignGoogleConnect slug={p.slug} onConnected={closeAndReload} />
+                  ) : active === "sovereign-microsoft" ? (
+                    <SovereignMicrosoftConnect slug={p.slug} onConnected={closeAndReload} />
+                  ) : active === "key" ? (
                     <KeyConnect
                       slug={p.slug}
                       label="Granola API key"
                       placeholder="grn_..."
                       onSubmit={(v) => connectGranola({ apiKey: v })}
-                      onConnected={() => {
-                        setOpenAdd(null);
-                        void reload();
-                      }}
+                      onConnected={closeAndReload}
                     />
-                  ) : p.mechanism === "installation" ? (
+                  ) : active === "installation" ? (
                     <KeyConnect
                       slug={p.slug}
                       label="GitHub App installation id"
                       placeholder="installation id"
                       onSubmit={(v) => connectGitHub({ installationId: v })}
-                      onConnected={() => {
-                        setOpenAdd(null);
-                        void reload();
-                      }}
+                      onConnected={closeAndReload}
                     />
                   ) : (
                     <KeyConnect
@@ -526,10 +1045,7 @@ export default function ConnectionsPage() {
                       label="Discord bot token"
                       placeholder="bot token"
                       onSubmit={(v) => connectDiscord({ botToken: v })}
-                      onConnected={() => {
-                        setOpenAdd(null);
-                        void reload();
-                      }}
+                      onConnected={closeAndReload}
                     />
                   )}
                 </Box>
