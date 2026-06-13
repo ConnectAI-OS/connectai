@@ -139,6 +139,9 @@ describe("S2 capability gap", () => {
   it("does NOT gap when the model flags capability_gap for a kind that IS connected", async () => {
     // Defensive: the router re-verifies the model's meta-intent against the live available set.
     conn.provider = [{ provider: "GMAIL", status: "READY" }]; // EMAIL_THREAD available
+    // CON-58: the overridden (bogus) gap falls through with zero grounding, so the terminal recall now runs
+    // once; it grounds nothing here, preserving the no-grounding (not capability-gap) decline.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const result = await routeAndAnswer(
       CTX,
       "how many emails",
@@ -153,6 +156,9 @@ describe("S2 capability gap", () => {
 
   it("does NOT gap when the model emits a bogus (non-EpisodeKind) neededKind", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }]; // connected, so the empty-workspace net does not apply
+    // CON-58: the bogus gap falls through with zero grounding, so the terminal recall runs once and grounds
+    // nothing, keeping the no-grounding (not capability-gap) decline.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const result = await routeAndAnswer(
       CTX,
       "do something weird",

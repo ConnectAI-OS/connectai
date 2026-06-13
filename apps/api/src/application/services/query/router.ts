@@ -1082,7 +1082,10 @@ type ExecutionPhase =
  */
 type AgentStepDecision =
   | { readonly action: "call_tool"; readonly tool: string; readonly args: Record<string, unknown> }
-  | { readonly action: "answer" }
+  // `deciderFailed` marks an "answer" SYNTHESIZED from a decider INFERENCE failure (budget-denied / outage /
+  // malformed), distinct from a healthy decider that genuinely chose to stop. The loop uses it to suppress
+  // the CON-58 terminal recall when inference is unhealthy (don't spend a tool call the compose can't use).
+  | { readonly action: "answer"; readonly deciderFailed?: boolean }
   | { readonly action: "clarify"; readonly question: string; readonly options: readonly ClarifyOption[] }
   | { readonly action: "meta"; readonly intent: "list_connections" | "capability_gap"; readonly neededKind?: string };
 
@@ -1296,8 +1299,11 @@ async function agentStep(
   });
   // A mid-loop inference failure or malformed/off-vocabulary decision: STOP (answer over what
   // grounded so far; the terminal phase grounds-or-declines). Never an unbounded retry.
-  if (!decision.ok) return { action: "answer" };
-  return parseAgentDecision(extractJson(decision.data.finalText)) ?? { action: "answer" };
+  if (!decision.ok) return { action: "answer", deciderFailed: true };
+  // A malformed / off-vocabulary decision (parse returns null, e.g. the injection-guard backstop rejecting
+  // an evidence-steered tool) is NOT a healthy clean stop: mark it `deciderFailed` so the CON-58 terminal
+  // recall stays suppressed (we could not derive a usable plan, so decline rather than spend a tool call).
+  return parseAgentDecision(extractJson(decision.data.finalText)) ?? { action: "answer", deciderFailed: true };
 }
 
 /**
@@ -1327,6 +1333,11 @@ async function runLoopExecution(
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
   let dispatchError = false;
+  // CON-58: did the decider EVER exercise semantic_search (the recall path) in-loop? When it never did
+  // (it answered straight from the prompt, or routed an aggregate / value question like "what is our MRR"
+  // to a structured_query that produced no rows), the terminal fallback below does ONE clean recall on the
+  // current question before declining. Distinct from the referential fallback's prior-question retry.
+  let attemptedSearch = false;
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
   const seenIds = new Set<string>();
@@ -1347,9 +1358,14 @@ async function runLoopExecution(
       noProgress: extra?.noProgress ?? false,
     });
 
+  // CON-58: did the decider ever produce a HEALTHY decision (a successful inference call)? A loop that only
+  // ever saw decider inference FAILURES (budget-denied / outage) must not fire the terminal recall: the
+  // compose will fail too, so the tool spend would be wasted. A genuine immediate {action:"answer"} counts.
+  let deciderEverHealthy = false;
   for (let step = 0; step < MAX_STEPS; step++) {
     const decision = await agentStep(ctx, question, distilledBlocks.join("\n"), connCtx, deps, pendingFeedback, priorTurns);
     pendingFeedback = undefined; // consumed by this step's decision
+    if (decision.action !== "answer" || !decision.deciderFailed) deciderEverHealthy = true;
 
     if (decision.action === "meta") {
       trace(step, "meta");
@@ -1409,6 +1425,7 @@ async function runLoopExecution(
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
+    if (decision.tool === "semantic_search") attemptedSearch = true; // CON-58: the recall path WAS exercised.
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
     const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
@@ -1450,6 +1467,44 @@ async function runLoopExecution(
       ctx,
       question,
       { tool: "semantic_search", args: { query: priorQuestion } },
+      deps,
+      resolvedEntityId,
+      pinnedSourceTypes,
+    );
+    if (retry.ok && retry.inspected.citations.length > 0) {
+      const fresh = retry.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
+      accumulateStep(acc, netNewInspected(retry.inspected, fresh));
+      for (const c of fresh) seenIds.add(citationKey(c));
+    }
+  }
+
+  // CON-58: the AGGREGATE / VALUE-question terminal fallback. On an aggregate phrasing ("what is our
+  // current MRR", "which deals are closing this quarter") the decider can route to a structured_query that
+  // produces NO rows, or answer straight without retrieving, so the loop ends with zero grounding even
+  // though the answer IS retrievable by recall (semantic_search returns candidates for the same question).
+  // When the decider NEVER exercised semantic_search, do ONE deterministic recall on the CURRENT question
+  // before the terminal compose decides. This is narrowly gated so it does NOT disturb the deterministic
+  // no-grounding decline the precision tests pin: it fires ONLY when no semantic_search ran in-loop (a
+  // fresh-question search that legitimately grounded nothing keeps its decline), never on a referential
+  // resume (the prior-question branch above owns that), only with connected sources (an unconnected
+  // workspace keeps the setup decline), and never when the question names an unconnected provider (that
+  // keeps its capability-gap answer). Keyed on the CURRENT question, so unlike the referential branch there
+  // is no prior-turn mismatched-evidence risk; the best-effort compose's INSUFFICIENT_EVIDENCE arbiter and
+  // the faithfulness gate still own relevance, so an off-topic rescue still declines.
+  const referentialResume = priorTurns.length > 0 && hasReferentialCue(question);
+  if (
+    acc.citations.length === 0 &&
+    !dispatchError &&
+    deciderEverHealthy &&
+    !attemptedSearch &&
+    !referentialResume &&
+    connCtx.connected.length > 0 &&
+    !namedProviderGapKind(question, connCtx)
+  ) {
+    const retry = await dispatchOneStep(
+      ctx,
+      question,
+      { tool: "semantic_search", args: { query: question.slice(0, 200) } },
       deps,
       resolvedEntityId,
       pinnedSourceTypes,
