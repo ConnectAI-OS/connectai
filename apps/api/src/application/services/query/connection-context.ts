@@ -50,6 +50,7 @@ export const CONNECTOR_CATALOG: Record<ExternalProvider, CatalogEntry> = {
       EpisodeKind.CHAT_THREAD,
     ],
   },
+  PAPERCLIP: { displayName: "Paperclip", kinds: [EpisodeKind.ISSUE_TRACKER_ITEM] },
 };
 
 /**
@@ -82,6 +83,7 @@ export const CONNECTOR_ID_TO_PROVIDER: Record<string, ExternalProvider> = {
   hubspot: ExternalProvider.HUBSPOT,
   discord: ExternalProvider.DISCORD,
   granola: ExternalProvider.GRANOLA,
+  paperclip: ExternalProvider.PAPERCLIP,
 };
 
 /**

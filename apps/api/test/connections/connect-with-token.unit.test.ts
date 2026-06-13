@@ -211,6 +211,55 @@ describe("BYO_TOKEN_PROVIDERS.validate (Zoom server-to-server)", () => {
   });
 });
 
+// CON-78: Paperclip (multi-field: durable read token + base URL host-or-IP + companyId). validate pings
+// the issue list GET (read-only by construction), normalizes the base URL to its origin, and vaults
+// token + baseUrl + companyId. No refresh.
+describe("BYO_TOKEN_PROVIDERS.validate (Paperclip read token)", () => {
+  const creds = {
+    token: "pk_read_valid_token",
+    baseUrl: "http://100.116.156.44:3100/some/path",
+    companyId: "cmp_acme",
+  };
+
+  it("pings the issue list with a GET, normalizes the base URL origin, and vaults token + baseUrl + companyId", async () => {
+    const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
+      expect(url).toBe("http://100.116.156.44:3100/api/companies/cmp_acme/issues?limit=1");
+      expect((init?.method ?? "GET")).toBe("GET");
+      const auth = (init?.headers as Record<string, string>)?.["authorization"] ?? "";
+      expect(auth).toBe("Bearer pk_read_valid_token");
+      return jsonResponse([{ id: "iss_1", identifier: "CON-1" }]);
+    }) as unknown as typeof fetch;
+
+    const result = await BYO_TOKEN_PROVIDERS.paperclip.validate({ creds, fetcher });
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.data).toEqual({
+        provider: "paperclip",
+        token: "pk_read_valid_token",
+        baseUrl: "http://100.116.156.44:3100",
+        companyId: "cmp_acme",
+      });
+    }
+  });
+
+  it("rejects an invalid token (401 from the issue list)", async () => {
+    const fetcher = vi.fn(async () => jsonResponse({ error: "unauthorized" }, 401)) as unknown as typeof fetch;
+    const result = await BYO_TOKEN_PROVIDERS.paperclip.validate({ creds, fetcher });
+    expect(result.ok).toBe(false);
+  });
+
+  it("rejects a non-URL base URL before any ping", async () => {
+    const fetcher = vi.fn() as unknown as typeof fetch;
+    const result = await BYO_TOKEN_PROVIDERS.paperclip.validate({
+      creds: { token: "t", baseUrl: "not-a-url", companyId: "cmp_acme" },
+      fetcher,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.error.code).toBe("PAPERCLIP_BASE_URL_INVALID");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
 describe("connect helper (validate-before-vault ordering)", () => {
   // A prisma proxy that throws on ANY property access, proving no DB write is attempted on the
   // invalid-credential path (the function must return before runWithWorkspace).

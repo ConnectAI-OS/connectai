@@ -59,6 +59,8 @@ export const CONNECTOR_CATALOG_ROWS: readonly CatalogRow[] = [
   { key: 'hubspot', displayName: 'HubSpot', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW, capabilities: { read: ['crm_record'], act: [] } },
   { key: 'discord', displayName: 'Discord', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.MEDIUM, capabilities: { read: ['chat_thread'], act: [] } },
   { key: 'microsoft_365', displayName: 'Microsoft 365', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW, capabilities: { read: ['email_thread', 'calendar_event', 'document', 'chat_thread'], act: [] } },
+  // Paperclip (CON-78): read-only REST connector over the Paperclip control plane (BYO durable token).
+  { key: 'paperclip', displayName: 'Paperclip', mechanism: ConnectorMechanism.API, tosRisk: TosRisk.LOW, capabilities: { read: ['issue_item'], act: [] } },
 ];
 
 /**

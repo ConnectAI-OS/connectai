@@ -258,7 +258,7 @@ export async function preflightSovereignMicrosoft(body: { "tenantId": string; "c
   });
 }
 
-export async function connectWithToken(body: { "provider": "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom"; "token"?: string; "credentials"?: {  [key: string]: string; }; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectWithToken> {
+export async function connectWithToken(body: { "provider": "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom" | "paperclip"; "token"?: string; "credentials"?: {  [key: string]: string; }; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectWithToken> {
   return apiRequest<ApiTypes.ConnectWithToken>(`/connections/token`, {
     method: "POST",
     body,
@@ -267,7 +267,7 @@ export async function connectWithToken(body: { "provider": "slack" | "notion" | 
   });
 }
 
-export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
+export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365" | "PAPERCLIP" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",
     authRequired: true,

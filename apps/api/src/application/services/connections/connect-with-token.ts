@@ -48,6 +48,7 @@ import {
   createCalendlyTransport,
   createHubSpotTransport,
   createJiraTransport,
+  createPaperclipTransport,
   mintZoomS2SAccessToken,
 } from "@connectai/connections";
 
@@ -234,6 +235,40 @@ async function validateZoom(args: {
   return ok({ provider: "zoom", authMode: "s2s", accountId, clientId, clientSecret });
 }
 
+// Paperclip durable read token (CON-78 / CON-76): the operator pastes a board-minted read token plus
+// the base URL (host OR IP, TLS-aware) and the companyId whose issues to ingest. Validated with a live
+// GET ping of one issue (read-only by construction). The vault payload carries token + baseUrl +
+// companyId; the connector reads them directly (no refresh).
+async function validatePaperclip(args: {
+  creds: Record<string, string>;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<Record<string, unknown>>> {
+  const token = args.creds["token"] as string;
+  const rawBaseUrl = args.creds["baseUrl"] as string;
+  const companyId = args.creds["companyId"] as string;
+  let normalizedBaseUrl: string;
+  try {
+    // Accept a host OR an IP base URL (e.g. http://100.116.156.44:3100). Normalize to the origin so a
+    // trailing path or slash is dropped before vaulting; an invalid value is an operator error (400).
+    normalizedBaseUrl = new URL(rawBaseUrl).origin;
+  } catch {
+    return err({
+      code: "PAPERCLIP_BASE_URL_INVALID",
+      message:
+        "The Paperclip base URL must be a full URL with a host or IP (e.g. http://100.116.156.44:3100).",
+      statusHint: 400,
+    });
+  }
+  const ping = await createPaperclipTransport({
+    baseUrl: normalizedBaseUrl,
+    token,
+    companyId,
+    ...(args.fetcher ? { fetcher: args.fetcher } : {}),
+  }).ping();
+  if (!ping.ok) return ping;
+  return ok({ provider: "paperclip", token, baseUrl: normalizedBaseUrl, companyId });
+}
+
 // The BYO-token provider registry. Adding a provider whose existing sync build path already parses a
 // single pasted token is a thin addition here: a descriptor + its validate ping.
 export const BYO_TOKEN_PROVIDERS = {
@@ -353,6 +388,19 @@ export const BYO_TOKEN_PROVIDERS = {
     tokenGuidance:
       "Create a Server-to-Server OAuth app in the Zoom Marketplace with cloud_recording read scopes, then paste its Account ID, Client ID, and Client Secret.",
     validate: validateZoom,
+  },
+  paperclip: {
+    provider: ExternalProvider.PAPERCLIP,
+    connectorKey: "paperclip",
+    credentialType: CredentialType.PAPERCLIP_TOKEN,
+    accountKind: ProviderAccountKind.PAPERCLIP_COMPANY,
+    externalAccountId: "paperclip",
+    accountUrl: "https://paperclip.ing",
+    displayName: "Paperclip",
+    credentialFields: ["token", "baseUrl", "companyId"],
+    tokenGuidance:
+      "Paste a board-minted Paperclip read token, your Paperclip base URL (host or IP, e.g. http://100.116.156.44:3100), and the companyId whose issues to ingest.",
+    validate: validatePaperclip,
   },
 } satisfies Record<string, ByoTokenDescriptor>;
 

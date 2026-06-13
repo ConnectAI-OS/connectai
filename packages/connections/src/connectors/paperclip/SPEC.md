@@ -1,0 +1,136 @@
+# Connector Spec: Paperclip
+
+> CON-78 (CON-75 Phase 1, Connector MVP). The productionized `PAPERCLIP` connector covering issues +
+> comments + identities, slotting into the existing connector -> LakeRecord -> Episode/Chunk/embedding
+> pipeline exactly like Slack / Jira / GitHub. Modality (local / Tailscale / remote) is connection
+> CONFIGURATION (base URL + token), not three builds. No em dashes.
+
+## 0. Contract conformance
+Conforms to `@connectai/connectors-core`. `read()` is synthesize-and-discard plus governed-raw: it
+returns a `ReadResult` (`{ records, nextCursor }`) whose `LakeRecord[]` carry derived text + breadcrumb
++ a single opaque `participantsHash`, with the raw issue/comment text ONLY on `rawChunks`. `read()`
+honors `query.window` (`{ sinceCursor, after, before, limit }`) and returns the advanced `nextCursor`.
+The dotted read kind `issue.item` maps to `EpisodeKind.ISSUE_TRACKER_ITEM` at the persistence boundary
+(an EXISTING enum member; no migration). Paperclip stays the system of record: no DB mirror, no write-back.
+
+## 1. Identity
+- connectorId: `paperclip`
+- displayName: `Paperclip`
+- provider (breadcrumb.provider): `PAPERCLIP`
+- status: `BUILT`
+
+## 2. Mechanism (HARD RULE GATE)
+- mechanism: `API`
+- Sanctioned API exists?: `YES` (the Paperclip control-plane REST API, the same `/api/...` surface this
+  agent uses for coordination; GET-only here).
+- DECISION: a sanctioned API exists, so mechanism is API (compliant). No browser automation.
+
+## 3. Auth model
+- session kind: `OAUTH_TOKEN` (a durable bearer read token; no OAuth dance, no refresh).
+- auth requirement: `API_KEY_PASTE` (BYO durable read token, CON-76) plus two non-secret fields the
+  operator supplies: the base URL (host OR IP) and the companyId whose issues to ingest.
+- capabilities().scopes value: `['issues:read', 'comments:read']` (descriptive; Paperclip has no OAuth
+  scope model, the token is read-only by construction per CON-76).
+- New scopes / new secrets / new vault access beyond standard?: `NO`. Standard BYO-token paste, vaulted
+  under `cred_<id>` exactly like the CON-31/CON-42 token providers (Jira/Zoom multi-field shape).
+- Vault custody: the vault payload `{ provider: 'paperclip', token, baseUrl, companyId }` lives under
+  `cred_<id>`; the DB row holds only the vault key + non-sensitive metadata. The token is request-only,
+  never echoed, never logged. The connector receives it via the live factory, never the vault key.
+- Token refresh: `N/A` (the read token is durable; no rotation).
+
+## 3b. Provider provisioning (HUMAN work, out-of-band, blocks ACTIVATION not merge)
+- One-time platform app registration (OAUTH): `N/A`. There is no ConnectAI-side OAuth app to register;
+  Paperclip uses a board-minted durable read token (CON-76), not an OAuth client.
+- Per-user onboarding (what the OPERATOR does): in the self-host console Connect Paperclip card, paste
+  (1) a board-minted Paperclip read token, (2) the Paperclip base URL as a host or IP
+  (e.g. `http://100.116.156.44:3100`), and (3) the companyId whose issues to ingest. The connect route
+  validates the token live (a GET ping of one issue) before vaulting.
+- Preconditions / gating: the board mints the durable read key (governance action, CON-76); the
+  operator must have network reachability to the base URL (Tailnet host or IP). No plan tier, no
+  marketplace listing.
+- Approval / review lead time: instant once the board has minted the read key (no external review).
+- Provisioning status: `LIVE` (no external provider provisioning is required; the only dependency is the
+  board minting the read key, which CON-76 resolved by redesign).
+
+## 4. Capabilities
+- reads: `[ 'issue.item' ]`
+- actions: `[]` (read-only; Paperclip stays the system of record).
+- per read kind -> EpisodeKind at persistence: `issue.item -> ISSUE_TRACKER_ITEM` (existing enum member).
+
+## 5. Record mapping (per read kind)
+- Provider unit -> one LakeRecord: one Paperclip issue/task PLUS its comment thread (comments folded
+  into the same episode unit, the spike finding: an issue + its comments is one coherent unit).
+- kind: `issue.item`
+- externalId RULE: `companyId + ':' + issue.id` (stable, collision-free across companies; never a
+  per-comment id).
+- occurredAt: `issue.updatedAt` falling back to `issue.createdAt` (the last-activity anchor; also the
+  incremental watermark basis).
+- participantsHash basis: the distinct actor ids on the issue + comments (assigneeAgentId,
+  assigneeUserId, createdByUserId, authorAgentId, authorUserId, reporterId). Opaque control-plane ids,
+  hashed-and-discarded; NO display names / emails durable.
+- breadcrumb: `{ provider: 'PAPERCLIP', externalId: '<companyId>:<id>', permalink:
+  '<baseUrl-origin>/<PREFIX>/issues/<identifier>' }` (PREFIX derived from the identifier, e.g. CON).
+- derived text: a non-verbatim summary the synthesizer produces from the folded raw + the non-PII ticket
+  facts (identifier + status), never a copied body.
+
+## 6. Privacy mapping (synthesized vs dropped) -- BINDING
+- Derived durably (in `derived`): a synthesized summary plus the non-PII ticket facts (identifier,
+  status) the synthesizer is given.
+- Governed-raw durable (rawChunks ONLY): the folded issue title + description + comment bodies,
+  token-windowed via the shared `windowRawText` (the retrieval substrate, database rules section 2).
+- Dropped after synthesis (never on a non-rawChunks field): raw bodies, comment text, actor display
+  names / emails, per-comment ids.
+- Confirm: the emitted LakeRecord passes the privacy lint (no forbidden fields, no email in derived,
+  opaque participantsHash). Proven by the golden harness + a negative-privacy fixture.
+
+## 7. Sync / backfill
+- incremental delta: `window.sinceCursor` carries a serialized `{ v:1, watermark: <ISO updatedAt> }`.
+  The transport skips issues whose last-activity time is at/below the watermark and returns the new max
+  as `nextCursor`. A new comment bumps the issue's `updatedAt` on the control plane, so the updatedAt
+  watermark also captures comment activity (the comment-id cursor is subsumed).
+- cold-start window: `window.after` is the lower bound; with neither cursor nor after, the connector
+  reads the full list (bounded by `window.limit` when the orchestrator caps a page).
+- backfill: the orchestrator drives the bounded full-window reconcile; the transport drains all offset
+  pages within the requested window.
+- cursor: the orchestrator persists the returned `nextCursor` (the serialized updatedAt watermark) as
+  `Connection.syncCursor` and passes it back as the next `window.sinceCursor`.
+- cadence: the standard connector poll + reconcile cadence (no connector-specific override).
+
+## 8. Rate limits & pagination
+- provider limits: the Paperclip control plane has no published quota for the read token; the transport
+  is gentle (one issue list page then per-issue comment fetches).
+- pagination: the issue list is a BARE ARRAY honoring `?limit` and `?offset` (spike finding); the
+  transport advances offset until a short page. Comments via `/api/issues/{id}/comments?order=asc`.
+- backoff: a 429 is classified `PAPERCLIP_RATE_LIMITED` and surfaced as an err; the loop retries.
+
+## 9. Health check
+- API: a GET of one issue (`/api/companies/{companyId}/issues?limit=1`). Success -> HEALTHY; 401/403 ->
+  ACTION_REQUIRED (re-paste the read token); any other failure -> ERROR (transient retry).
+
+## 10. ToS posture
+- tosRisk: `LOW` (ConnectAI's own product, our own control-plane API, an operator-authorized read token
+  scoped to their own company).
+- ToS notes: GET-only, read-only by construction; never-browser-if-sanctioned-API honored.
+
+## 11. Error / ACTION_REQUIRED conditions
+- `PAPERCLIP_UNAUTHORIZED` (401) / `PAPERCLIP_FORBIDDEN` (403) -> `{state:'ACTION_REQUIRED'}`.
+- `PAPERCLIP_RATE_LIMITED` (429) / `PAPERCLIP_PROVIDER_ERROR` (other) -> transient `{state:'ERROR'}`.
+
+## 12. Act semantics (if any actions)
+- `N/A` (read-only; Paperclip stays the system of record).
+
+## 13. Test fixtures & golden cases
+- recorded fixtures: inline `fixtureClient()` (contract test) + an inline fake `fetcher` (transport test).
+- golden read cases: `read({ kind: 'issue.item', ... })` -> `ok({ records: [<one folded issue>],
+  nextCursor: '{"v":1,"watermark":...}' })`.
+- knownForbiddenStrings: the raw title, description, comment body, and actor handles; the lint asserts
+  none appear in any non-rawChunks field.
+- negative privacy fixture: an actor email planted into `derived`, asserted caught (`CONTAINS_EMAIL`).
+
+## 14. Open dependencies
+- No new `ReadQuery` kind (`issue.item` already in the union) and no new `EpisodeKind`
+  (`ISSUE_TRACKER_ITEM` exists), so NO contract change and NO EpisodeKind migration. The only schema
+  change is three additive, non-breaking enum members (`ExternalProvider.PAPERCLIP`,
+  `CredentialType.PAPERCLIP_TOKEN`, `ProviderAccountKind.PAPERCLIP_COMPANY`).
+- Live-tenant e2e validation against a real Paperclip company folds into the connector live-validation
+  track (CON-57 family), not blocking this code merge.
