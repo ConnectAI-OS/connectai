@@ -1167,6 +1167,42 @@ model ToolRequest {
   createdAt DateTime @default(now())
 }
 
+// CON-34 self-host license/entitlement layer (PR2, CON-51). The persisted, verified
+// offline license for a self-host instance. DEPLOYMENT-SCOPED, not tenant-scoped: it
+// is one instance-wide license, so it has no workspaceId and is in NON_TENANT_MODELS.
+//
+// CONTROL-PLANE ONLY (CON-28 constraint 1, database.md): this row holds the signed
+// license token plus the decoded control-plane claims (license id, tier, expiry, grace,
+// capacity counters). It NEVER holds brain data, connection contents, query text, or any
+// provider-derived content, so it sits OUTSIDE the governed-raw encrypted zone (it is
+// config, not intelligence). The signature is re-verified on every read against the
+// bundled trust bundle; stored `claims` are never trusted unchecked (CON-51 deliverable 1).
+//
+// At most one license is "active": the most-recently-imported row (max importedAt) wins,
+// and a newer import supersedes it. Older rows are retained as an import audit trail.
+// `clockHighWaterMark` is the monotonic max(seen now) in epoch millis, carried forward on
+// every import, that defeats trivial clock-rollback of `exp` (design §4, best-effort).
+model SelfHostLicense {
+  id                 String   @id @default(cuid())
+  // The raw signed PASETO v4.public token, re-verified on every read (never trusted blind).
+  rawToken           String
+  // Decoded control-plane claims, mirrored as columns for cheap queries/console display.
+  licenseId          String
+  tier               String
+  issuedAt           DateTime
+  notBefore          DateTime?
+  expiresAt          DateTime
+  graceDays          Int
+  // The full verified claim set (control-plane metadata only; zero brain data).
+  claims             Json
+  importedAt         DateTime @default(now())
+  lastHeartbeatAt    DateTime?
+  // Monotonic high-water-mark of observed wall-clock, epoch millis (clock-rollback defence).
+  clockHighWaterMark BigInt   @default(0)
+
+  @@index([importedAt])
+}
+
 // MCP OAuth (M2): the proxy-and-mint authorization server's durable protocol state.
 // These hold OAuth state (client registrations, consents, short-lived auth codes,
 // refresh tokens), NOT provider-derived brain content (.claude/rules/database.md).

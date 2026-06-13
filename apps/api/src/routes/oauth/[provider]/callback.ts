@@ -64,11 +64,16 @@ import { publicBase, webBase } from '../request-origin.js';
 // and the health flip resolve the SAME brain Connection row freshness reads.
 import { ensureBrainConnection } from '../../../application/services/connections/ensure-brain-connection.js';
 import { enqueueColdStartSync } from '../../../application/services/connections/enqueue-cold-start-sync.js';
+// CON-34 PR2: the self-host license write gate. The OAuth callback is a
+// connection-create write boundary, so it is gated exactly like the paste-key
+// connectors (dormant in cloud; blocks NEW connections in a degraded/unlicensed
+// selfhost instance). Reads are never gated.
+import { evaluateConnectionCreateLicense } from '../../../application/services/license/license-gate.js';
 
 type ProviderParams = { provider: string };
 type CallbackQuery = { code?: string; state?: string; realmId?: string };
 
-type CallbackStatus = 'success' | 'error' | 'state_mismatch' | 'unsupported';
+type CallbackStatus = 'success' | 'error' | 'state_mismatch' | 'unsupported' | 'license_blocked';
 
 // Map an OAuth provider key to its ExternalProvider enum + ProviderAccountKind + display shape.
 function providerShape(
@@ -495,6 +500,21 @@ export function registerOAuthCallbackRoute(app: FastifyInstance, prisma: PrismaC
       }
 
       const returnTo = safeReturnTo(decoded.returnTo);
+
+      // CON-34 PR2 write gate: this is a connection-create boundary. In a degraded /
+      // unlicensed self-host instance, block the NEW connection BEFORE exchanging the
+      // code (no point minting a token we will not persist). Dormant in cloud. The
+      // existing brain + queries are untouched; the operator imports a license to proceed.
+      const licenseDecision = await evaluateConnectionCreateLicense(prisma);
+      if (!licenseDecision.allowed) {
+        request.log.warn(
+          { provider, reason: licenseDecision.reason },
+          'oauth.callback blocked: self-host license does not permit new connections',
+        );
+        clearStateCookie(reply);
+        return redirectWithStatus(reply, redirectBase, returnTo, 'license_blocked', provider);
+      }
+
       const redirectUri = `${apiBase}/oauth/${provider}/callback`;
 
       const grantResult = await resolveGrant(provider, code, redirectUri, request.query.realmId);

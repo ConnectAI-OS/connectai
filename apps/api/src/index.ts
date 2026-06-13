@@ -33,6 +33,7 @@ import { createConnectionsRoutes } from "./routes/connections.js";
 import { createInsightsRoutes } from "./routes/insights.js";
 import { createBrainRoutes } from "./routes/brain.js";
 import { createPoliciesRoutes } from "./routes/policies.js";
+import { createLicenseRoutes } from "./routes/license.js";
 import { resolveRealOrStubActPort } from "./application/approval/real-or-stub-act-port.js";
 import { registerQueryToolBodies } from "./application/services/query/tools/index.js";
 import { disconnectSourceToolBody } from "./application/services/connections/disconnect-tool.js";
@@ -296,6 +297,10 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
     // version, which is what lookup_policy then answers). Session-scoped; mirrored
     // by the decide_policy tool-bus path (agent parity).
     createPoliciesRoutes(prisma),
+    // CON-34 self-host license (PR2): GET /license (state/banner/limits-vs-usage) +
+    // POST /license/import (verify a signed offline license against the bundled trust
+    // bundle, persist). Control-plane only; armed in selfhost mode, dormant in cloud.
+    createLicenseRoutes(prisma),
     // Billing: checkout / portal / status. authRequired:true; allowlisted by the
     // entitlement gate so an unentitled workspace can still reach them to pay.
     createBillingRoutes(prisma),

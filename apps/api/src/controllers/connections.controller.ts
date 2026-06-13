@@ -32,6 +32,25 @@ import { connectGitHubInstallation } from "../application/services/connections/c
 import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
 import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
+import { evaluateConnectionCreateLicense } from "../application/services/license/license-gate.js";
+
+// CON-34 PR2: the self-host license WRITE gate for connection-create. Dormant in
+// cloud (returns allowed). In selfhost mode it blocks NEW connections when the license
+// is degraded / unlicensed / frozen, or over the connector limit. Reads are never
+// gated; this is only called from the mutating connect handlers below.
+async function assertLicenseAllowsConnect(
+  prisma: PrismaClient,
+): Promise<{ code: string; message: string; statusHint: number } | null> {
+  const decision = await evaluateConnectionCreateLicense(prisma);
+  if (decision.allowed) return null;
+  return {
+    code: "LICENSE_WRITES_BLOCKED",
+    message:
+      decision.message ??
+      "New connections are paused: import a valid self-host license. Existing data and queries keep working.",
+    statusHint: 403,
+  };
+}
 
 async function enqueueConnectedBrainColdStart(args: {
   workspaceId: string;
@@ -207,6 +226,8 @@ export function createConnectionsController(prisma: PrismaClient) {
     async connectGranola(
       req: ApiRequest<PostConnectGranolaSchema>,
     ): Promise<ApiResponse<PostConnectGranolaSchema>> {
+      const blocked = await assertLicenseAllowsConnect(prisma);
+      if (blocked) return { ok: false, error: blocked };
       const result = await connectGranolaWithKey(prisma, {
         workspaceId: req.workspaceId,
         apiKey: req.body.apiKey,
@@ -235,6 +256,8 @@ export function createConnectionsController(prisma: PrismaClient) {
     async connectGitHub(
       req: ApiRequest<PostConnectGitHubSchema>,
     ): Promise<ApiResponse<PostConnectGitHubSchema>> {
+      const blocked = await assertLicenseAllowsConnect(prisma);
+      if (blocked) return { ok: false, error: blocked };
       const result = await connectGitHubInstallation(prisma, {
         workspaceId: req.workspaceId,
         installationId: req.body.installationId,
@@ -265,6 +288,8 @@ export function createConnectionsController(prisma: PrismaClient) {
     async connectDiscord(
       req: ApiRequest<PostConnectDiscordSchema>,
     ): Promise<ApiResponse<PostConnectDiscordSchema>> {
+      const blocked = await assertLicenseAllowsConnect(prisma);
+      if (blocked) return { ok: false, error: blocked };
       const result = await connectDiscordWithBotToken(prisma, {
         workspaceId: req.workspaceId,
         botToken: req.body.botToken,
