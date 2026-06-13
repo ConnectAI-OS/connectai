@@ -180,12 +180,16 @@ Local dev defaults to Ollama for inference (`COBRAIN_INFERENCE_PROVIDER=ollama`)
 
 ### Demo
 
-Want to see the brain answer cross-functional questions without wiring your own accounts? Seed a fictional company (AsterOps) across 10 connectors (Gmail, Calendar, Slack, Granola, Notion, Linear, GitHub, HubSpot, Stripe, Intercom) through the real ingest pipeline, then prove the brain answers grounded questions over it. See [`DEMO.md`](./DEMO.md) for the full runbook (prerequisites, local-model config, connecting your own agents).
+Want to see the brain answer cross-functional questions without wiring your own accounts? Seed a fictional company (AsterOps) across 10 connectors (Gmail, Calendar, Slack, Granola, Notion, Linear, GitHub, HubSpot, Stripe, Intercom) through the real ingest pipeline, prove the brain answers grounded questions over it, then point any MCP harness at it. This is the same flow shown in the self-host demo video. See [`DEMO.md`](./DEMO.md) for the full runbook (prerequisites, inference config, connecting your own agents).
 
 ```bash
-npm run demo:seed   # reset + ingest the 10 connectors into the self-host Postgres
-npm run demo:prove  # run the cross-functional scenarios + the brain MCP checks
+docker compose -f docker-compose.selfhost.yml up -d   # 1. cold start: brings up the self-host stack (Postgres+pgvector, API on :4000, console, Ollama, vault)
+npm run demo:check   # 2. preflight: confirms the stack is ready (PREFLIGHT GREEN)
+npm run demo:seed    # 3. connect: reset + ingest all 10 connectors into the self-host Postgres (-> 38 episodes)
+npm run demo:prove   # 4. prove: cross-functional scenarios + 5/5 brain MCP agent-interface checks
 ```
+
+Then **connect an agent harness**: point any MCP client (Claude Code, Claude Desktop, Cursor, or an app you write) at the brain's MCP endpoint at `http://localhost:4000/mcp`, mint a scoped token, and ask a cross-connector question. You get grounded, cited answers over your chosen inference path (fully-local Ollama or a BYO endpoint). See [`DEMO.md`](./DEMO.md#4-connect-your-agents) for the exact MCP client config.
 
 ### Adding a connector
 
