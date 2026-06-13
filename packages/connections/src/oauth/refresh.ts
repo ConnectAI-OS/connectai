@@ -374,6 +374,89 @@ export async function refreshZoomAccessToken({
   });
 }
 
+// Mint a Zoom access token via the server-to-server `account_credentials` grant (CON-42 BYO-token).
+// Unlike the user-OAuth `refresh_token` grant above, a server-to-server (S2S) OAuth app authenticates
+// with the workspace's own accountId + clientId + clientSecret: the clientId:clientSecret pair is sent
+// Basic-auth, and `account_id` is the body parameter. There is no refresh token: the caller re-mints a
+// short-lived access token on demand (createZoomTransport's getAccessToken provider). The clientId /
+// clientSecret here are the BYO credential's own values (vault-held), NOT the platform OAuth env app.
+const ZoomS2SResponseSchema = z
+  .object({
+    access_token: z.string().min(1),
+    expires_in: z.number().int().positive().optional(),
+    scope: z.string().optional(),
+    token_type: z.string().optional(),
+  })
+  .passthrough();
+
+export type ZoomS2SAccessToken = {
+  accessToken: string;
+  /** ISO timestamp when the access token expires. */
+  expiresAt: string;
+};
+
+const ZOOM_OAUTH_TOKEN_URL = "https://zoom.us/oauth/token";
+
+export async function mintZoomS2SAccessToken({
+  accountId,
+  clientId,
+  clientSecret,
+  fetcher = fetch,
+}: {
+  accountId: string;
+  clientId: string;
+  clientSecret: string;
+  fetcher?: typeof fetch;
+}): Promise<AppResult<ZoomS2SAccessToken>> {
+  const tokenUrl = process.env["ZOOM_OAUTH_TOKEN_URL"] ?? ZOOM_OAUTH_TOKEN_URL;
+  const basic = Buffer.from(`${clientId}:${clientSecret}`).toString("base64");
+
+  let response: Response;
+  try {
+    response = await fetcher(tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        authorization: `Basic ${basic}`,
+      },
+      body: new URLSearchParams({
+        grant_type: "account_credentials",
+        account_id: accountId,
+      }),
+    });
+  } catch (cause) {
+    return err({
+      code: "ZOOM_S2S_MINT_FAILED",
+      message: cause instanceof Error ? cause.message : "Zoom S2S token mint failed",
+      statusHint: 502,
+    });
+  }
+
+  if (!response.ok) {
+    return err({
+      code: "ZOOM_S2S_MINT_FAILED",
+      message: `Zoom token endpoint returned HTTP ${response.status}.`,
+      statusHint: response.status === 401 ? 401 : 502,
+    });
+  }
+
+  let parsed: z.infer<typeof ZoomS2SResponseSchema>;
+  try {
+    parsed = ZoomS2SResponseSchema.parse(await response.json());
+  } catch (cause) {
+    return err({
+      code: "ZOOM_S2S_RESPONSE_MALFORMED",
+      message: cause instanceof Error ? cause.message : "malformed Zoom S2S response",
+      statusHint: 502,
+    });
+  }
+
+  return ok({
+    accessToken: parsed.access_token,
+    expiresAt: new Date(Date.now() + (parsed.expires_in ?? 3600) * 1_000).toISOString(),
+  });
+}
+
 // Refresh a Microsoft identity platform access token via the refresh_token grant against
 // https://login.microsoftonline.com/common/oauth2/v2.0/token (the same `microsoft-365` token endpoint
 // the exchange uses). Microsoft rotates the refresh token on every refresh, so the live factory must
