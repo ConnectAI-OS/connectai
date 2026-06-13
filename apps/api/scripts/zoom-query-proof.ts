@@ -208,6 +208,11 @@ async function main(): Promise<void> {
           deps: {
             dispatchLLM: async (input) => {
               if (input.system.includes("query ROUTER")) {
+                // The loop decider re-routes each step; STOP with {"intent":"answer"} once evidence is
+                // gathered so the seeded semantic_search dispatches once before the terminal compose.
+                if (input.messages.map((m) => m.content).join("\n").includes("<<<BEGIN EVIDENCE")) {
+                  return { ok: true, data: { finalText: JSON.stringify({ intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+                }
                 return {
                   ok: true,
                   data: {
@@ -233,12 +238,10 @@ async function main(): Promise<void> {
               return dispatchLLMCall(input);
             },
           },
-          // PIN ONESHOT: this proof deterministically routes EVERY question to semantic_search via the
-          // ONESHOT classifier (the injected dispatchLLM gates on the "query ROUTER" system prompt). After
-          // the S5 flip the code default is the loop (which emits a "LOOP MODE" prompt the injection does
-          // not match), so without this pin the injection would fall through to a real model call and the
-          // proof would no longer prove the deterministic zoom-retrieval path.
-          loopMode: "oneshot",
+          // CON-45: the router always runs the bounded agent loop. This proof deterministically routes
+          // EVERY question to semantic_search via the injected dispatchLLM (it gates on the "query ROUTER"
+          // system prompt the loop decider carries, returns the seeded plan, then answers once evidence
+          // is gathered), so the deterministic zoom-retrieval path is proven without a real model call.
         }),
       );
       if (!result.ok) {

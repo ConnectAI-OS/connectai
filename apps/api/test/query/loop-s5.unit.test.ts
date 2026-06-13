@@ -78,7 +78,7 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
         return { ok: true, data: { finalText: "composed [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
       },
     };
-    const result = await routeAndAnswer(CTX, "pathological", { deps, loopMode: "loop" });
+    const result = await routeAndAnswer(CTX, "pathological", { deps });
     expect(result.ok).toBe(true);
     // The REAL per-turn spend bound: the LLM was called at most MAX_STEPS (deciders) + 1 (compose).
     expect(llmCalls).toBeLessThanOrEqual(MAX_STEPS + 1);
@@ -110,7 +110,6 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
           return { ok: true, data: { finalText: "Product Review: Q3 roadmap [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
     });
 
@@ -138,7 +137,6 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
           return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: [], // NON-resume
     });
     expect(dispatchQueryTool.mock.calls.length).toBe(1); // no fallback retry
@@ -162,7 +160,6 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
           return { ok: true, data: { finalText: "Quarterly Planning offsite [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
     });
     expect(result.ok).toBe(true);
@@ -189,7 +186,6 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
           return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
     });
     expect(result.ok).toBe(true);
@@ -219,7 +215,6 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
           return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: [{ question: "how many invoices are overdue", answer: "You have 5 overdue invoices." }],
     });
     expect(result.ok).toBe(true);
@@ -250,7 +245,6 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
           return { ok: true, data: { finalText: "Product Review: Q3 roadmap [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: [{ question: "how many meetings do I have over the next two weeks", answer: "You have 3 meetings." }],
     });
     expect(result.ok).toBe(true);
@@ -268,7 +262,7 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     const deps: RouterDeps = {
       dispatchLLM: async () => ({ ok: false, error: { code: "BUDGET_EXCEEDED", message: "workspace token budget exhausted" } }),
     };
-    const result = await routeAndAnswer(CTX, "anything", { deps, loopMode: "loop" });
+    const result = await routeAndAnswer(CTX, "anything", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.declined).toBe(true);
@@ -294,7 +288,7 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
         return { ok: false, error: { code: "BUDGET_EXCEEDED", message: "exhausted" } };
       },
     };
-    const result = await routeAndAnswer(CTX, "two-step but budget dies", { deps, loopMode: "loop" });
+    const result = await routeAndAnswer(CTX, "two-step but budget dies", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // Bounded: at most the one step-0 tool dispatch ran; the result is a clean decline (compose denied).
@@ -304,11 +298,12 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
   });
 });
 
-describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switch)", () => {
-  // The S5 flip inverted the code default: with neither an explicit opts.loopMode nor the
-  // QUERY_LOOP_MODE env override, routeAndAnswer now runs the LOOP. QUERY_LOOP_MODE=oneshot is the
-  // kill-switch back to the single-plan path. These two tests pin both directions by inspecting which
-  // decider SYSTEM prompt the dispatch sees ("LOOP MODE" = loop, "query ROUTER" = oneshot).
+describe("CON-45: the product ALWAYS loops (oneshot pipeline + QUERY_LOOP_MODE removed)", () => {
+  // CON-45 removed the oneshot classify-then-execute pipeline AND the env-driven kill-switch entirely:
+  // there is no option, env var, or product entrypoint that can select anything but the bounded agent
+  // loop. These tests pin that invariant by inspecting which routing SYSTEM prompt the dispatch sees:
+  // the loop's decider system carries the "LOOP MODE" marker, and there is no longer any classifier-only
+  // ("query ROUTER" WITHOUT "LOOP MODE") oneshot dispatch.
   function captureSystems(): { systems: string[]; deps: RouterDeps } {
     const systems: string[] = [];
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "c1", statement: "grounded" }], declined: false } });
@@ -329,24 +324,41 @@ describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switc
     };
   }
 
-  it("env UNSET + no loopMode opt routes through the LOOP (the new default)", async () => {
-    delete process.env["QUERY_LOOP_MODE"];
+  it("no loopMode opt routes through the LOOP (the only product strategy)", async () => {
     const cap = captureSystems();
     const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt
     expect(result.ok).toBe(true);
-    // The decider ran the LOOP MODE system (the new default). The oneshot path never emits LOOP MODE,
-    // so its presence is the proof the loop ran; the kill-switch test below pins the inverse.
+    // The decider ran the LOOP MODE system. The oneshot path never emits LOOP MODE, so its presence is
+    // the proof the loop ran; the regression guard below pins that no env var can flip this.
     expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(true);
   });
 
-  it("QUERY_LOOP_MODE=oneshot is the kill-switch back to the single-plan path", async () => {
+  it("CON-40a regression: QUERY_LOOP_MODE=oneshot in the env is IGNORED — the product still loops", async () => {
+    // The kill-switch is gone: routeAndAnswer no longer reads QUERY_LOOP_MODE, so even with the legacy
+    // env set to oneshot a product call (no opts.loopMode) routes through the LOOP. This pins that the
+    // env can never resurrect the oneshot path in the product.
     process.env["QUERY_LOOP_MODE"] = "oneshot";
     const cap = captureSystems();
-    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt -> env decides
+    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt -> env must NOT decide
     expect(result.ok).toBe(true);
-    // The env override forced the oneshot query-ROUTER path; the loop decider never ran.
-    expect(cap.systems.some((s) => s.includes("query ROUTER"))).toBe(true);
-    expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(false);
+    // LOOP MODE present is the proof the loop ran: the oneshot path NEVER emits the LOOP MODE decider
+    // system (see the oneshot test below, which pins its absence). If the env still selected oneshot,
+    // LOOP MODE would be absent.
+    expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(true);
+  });
+
+  it("CON-45: oneshot is GONE — every routing dispatch is the LOOP MODE decider, never a classifier-only call", async () => {
+    // The oneshot pipeline emitted a classifier-only routing system ("query ROUTER" WITHOUT "LOOP MODE").
+    // After the rip-out the ONLY routing dispatch the router ever makes is the loop's decider, whose
+    // system carries the "LOOP MODE" marker. So no dispatched ROUTING system may be a classifier-only
+    // call: every system that mentions "query ROUTER" must also carry "LOOP MODE" (the compose system
+    // mentions neither). This is the structural proof the single-plan oneshot path no longer exists.
+    const cap = captureSystems();
+    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps });
+    expect(result.ok).toBe(true);
+    const routingSystems = cap.systems.filter((s) => s.includes("query ROUTER"));
+    expect(routingSystems.length).toBeGreaterThan(0);
+    expect(routingSystems.every((s) => s.includes("LOOP MODE"))).toBe(true);
   });
 });
 

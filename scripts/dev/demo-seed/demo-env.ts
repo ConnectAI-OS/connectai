@@ -12,7 +12,4 @@ setDefault("COBRAIN_INFERENCE_PROVIDER", "ollama");
 setDefault("OLLAMA_BASE_URL", "http://127.0.0.1:11434");
 setDefault("OLLAMA_MODEL", "qwen3.5:latest");
 setDefault("OLLAMA_EMBED_MODEL", "mxbai-embed-large");
-// Local-model reliability (S4_FINDINGS.md): the agentic loop is unreliable on qwen3.5, so the in-process
-// `ask` proof uses oneshot. The API container needs this in ITS env too for the MCP/web ask path.
-setDefault("QUERY_LOOP_MODE", "oneshot");
 setDefault("NODE_ENV", "development");

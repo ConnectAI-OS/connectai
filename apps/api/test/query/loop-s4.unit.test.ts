@@ -105,7 +105,6 @@ describe("S4 clarify loop action", () => {
   it("a clarify decision returns a RoutedClarify (question + chips), never dispatching a tool", async () => {
     const result = await routeAndAnswer(CTX, "who owns it?", {
       deps: decidingDeps({ decide: () => ({ intent: "clarify", question: "Which deal do you mean?", options: [{ label: "Acme", ref: "acme" }, { label: "Beta", ref: "beta" }] }) }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -121,7 +120,6 @@ describe("S4 clarify loop action", () => {
   it("one clarify per turn: a still-ambiguous RESUME (priorTurnWasClarify) declines `ambiguous`, no loop", async () => {
     const result = await routeAndAnswer(CTX, "the first one", {
       deps: decidingDeps({ decide: () => ({ intent: "clarify", question: "Which one, still?", options: [] }) }),
-      loopMode: "loop",
       priorTurnWasClarify: true,
     });
 
@@ -137,7 +135,6 @@ describe("S4 clarify loop action", () => {
   it("a clarify with no options still clarifies (free-text answer expected)", async () => {
     const result = await routeAndAnswer(CTX, "what about it?", {
       deps: decidingDeps({ decide: () => ({ intent: "clarify", question: "What specifically?" }) }),
-      loopMode: "loop",
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -159,7 +156,6 @@ describe("S4 clarify loop action", () => {
           return { ok: true, data: { finalText: "The owner is on the deal [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "oneshot", // pin explicitly so the parity assertion does not depend on the ambient QUERY_LOOP_MODE
       priorTurnWasClarify: true, // ignored in oneshot
     });
     expect(result.ok).toBe(true);
@@ -188,7 +184,6 @@ describe("S4 clarify loop action", () => {
           return { ok: true, data: { finalText: "should not compose", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);

@@ -108,11 +108,9 @@ function check(name: string, ok: boolean, detail: string): void {
 
 async function main(): Promise<void> {
   registerQueryToolBodies();
-  // S1b: --loop runs the SAME proof through the bounded agent loop (opts.loopMode) instead of the
-  // oneshot pipeline, proving the loop reproduces the oneshot answers in the running app.
-  const loopMode = process.argv.includes("--loop") ? ("loop" as const) : ("oneshot" as const);
-  const ROUTE_OPTS = loopMode === "loop" ? { loopMode } : {};
-  console.log(`\n==== COHESIVE QUERY PROOF (mode=${loopMode}) ====`);
+  // CON-45: the bounded agent loop is the only execution strategy; this proof runs it unconditionally.
+  const ROUTE_OPTS = {};
+  console.log(`\n==== COHESIVE QUERY PROOF (loop) ====`);
   const calWs = await seedCalendarWorkspace();
   const emptyWs = (await prisma.workspace.create({ data: { name: "CohesiveQueryProof Empty" } })).id;
 

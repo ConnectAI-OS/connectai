@@ -4,15 +4,14 @@
 // Each scenario must produce a GROUNDED, CITED answer that contains the load-bearing fact, proving the
 // brain can hand a Paperclip-dispatched agent the cross-functional context it needs before acting.
 //
-// MODE + LOCAL-MODEL NOTE (measured): the substrate is always sufficient (recall returns the right
-// cross-functional passages for every scenario, and compose grounds them well). The variable is the
-// CLASSIFIER. With the small local model (qwen3.5) the agentic LOOP decider is unreliable (~0/6),
-// while ONESHOT classify-then-retrieve is reliable-with-retry (per-scenario ~2-4/4). So the local-model
-// demo pins ONESHOT (set QUERY_LOOP_MODE=oneshot for the MCP/web `ask` path) and re-asks on a miss
-// (the path already self-corrects within an attempt; a demo operator re-asks across attempts). For
-// SINGLE-SHOT reliability, point compose at a stronger model via the self-host BYO-provider path
-// (gateway/Anthropic for text + Ollama for embeddings, or a larger local model); qwen3.5 proves the
-// pipeline, it is not demo-grade for one-shot agentic answers.
+// MODEL NOTE (measured): the substrate is always sufficient (recall returns the right cross-functional
+// passages for every scenario, and compose grounds them well). The variable is the model driving the
+// bounded agent loop decider. CON-45 made the loop the ONLY execution strategy (the oneshot
+// classify-then-retrieve pipeline + the QUERY_LOOP_MODE kill-switch were removed product-wide), so the
+// small local model (qwen3.5) is no longer demo-grade for the agentic loop (~0/6). For reliable demos
+// point the loop at a stronger model via the self-host BYO-provider path (gateway/Anthropic for text +
+// Ollama for embeddings, or a larger local model); qwen3.5 proves the pipeline end to end, not the
+// demo. The capable-model re-prove is the sibling DX issue.
 //
 // RUN (after `npx tsx scripts/dev/demo-seed/run.ts`, with the self-host DB + Ollama up):
 //   DATABASE_URL=postgresql://connectai:change-me-postgres@localhost:5432/connectai \
@@ -85,8 +84,8 @@ let stretchPass = 0;
 let stretchFail = 0;
 
 async function attempt(s: Scenario): Promise<{ ok: boolean; answer: string; declined: boolean; providers: string[] }> {
-  // QUERY_LOOP_MODE=oneshot is the self-host-local default for the `ask` path; pin it here explicitly.
-  const r = await routeAndAnswer(ctx(), s.question, { loopMode: "oneshot" });
+  // CON-45: the bounded agent loop is the only execution strategy; the `ask` path always runs it.
+  const r = await routeAndAnswer(ctx(), s.question, {});
   if (!r.ok) return { ok: false, answer: `error: ${JSON.stringify(r.error)}`, declined: true, providers: [] };
   const citations = r.data.citations ?? [];
   const lower = r.data.answer.toLowerCase();
@@ -122,7 +121,7 @@ async function run(s: Scenario): Promise<void> {
 
 async function main(): Promise<void> {
   registerQueryToolBodies();
-  console.log(`\n==== S4 SCENARIO PROOF (workspace=${DEMO_WORKSPACE_ID}, oneshot, <=${MAX_ATTEMPTS} attempts) ====`);
+  console.log(`\n==== S4 SCENARIO PROOF (workspace=${DEMO_WORKSPACE_ID}, loop, <=${MAX_ATTEMPTS} attempts) ====`);
   for (const s of SCENARIOS) await run(s);
   const blessedTotal = blessedPass + blessedFail;
   const stretchTotal = stretchPass + stretchFail;

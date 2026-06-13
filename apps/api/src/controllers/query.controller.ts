@@ -50,10 +50,10 @@ export function createQueryController() {
           ...(!r.declined && "caveat" in r && r.caveat ? { caveat: r.caveat } : {}),
           // S4: per-provider drill-down options on a thin terminal state (caveat answer / no-grounding).
           ...("drillDown" in r && r.drillDown && r.drillDown.length > 0 ? { drillDown: [...r.drillDown] } : {}),
-          // S4: forward-compat. POST /query is oneshot today (no clarify), but once QUERY_LOOP_MODE
-          // flips ON (S5) a single-shot ambiguous question can clarify; surface the variant + chips so
-          // the consumer can render them. The WEB rendering of a clarify (chips, question bubble, no
-          // freshness chrome) is the deferred S4-FRONTEND stage and must land before the S5 flip.
+          // POST /query always runs the loop (CON-40a: the oneshot kill-switch was removed), so an
+          // ambiguous question can clarify; surface the variant + chips so the consumer can render them.
+          // The WEB rendering of a clarify (chips, question bubble, no freshness chrome) is owned by the
+          // web surface; POST /query just forwards the structured options.
           ...(isClarify(r) ? { clarifying: true, options: [...r.options] } : {}),
         },
       };

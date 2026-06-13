@@ -37,6 +37,9 @@ function seededDeps(primary: "ground" | "insufficient"): RouterDeps {
       const sys = input.system;
       const text = input.messages.map((m) => m.content).join("\n");
       if (sys.includes("query ROUTER")) {
+        // The loop decider re-routes each step; STOP with {"intent":"answer"} once evidence is gathered
+        // so the seeded semantic_search dispatches once before the terminal compose runs.
+        if (text.includes("<<<BEGIN EVIDENCE")) return okOut(JSON.stringify({ intent: "answer" }));
         return okOut(JSON.stringify({ intent: "trivial", steps: [{ tool: "semantic_search", args: { query: QUESTION, topK: 10 } }] }));
       }
       const ids = idsIn(text);
@@ -78,7 +81,7 @@ async function main(): Promise<void> {
   const ws = await seed();
   try {
     // A: a thin (best-effort) pass surfaces drillDown listing BOTH connected providers.
-    const a = await routeAndAnswer(ctxFor(ws), QUESTION, { deps: seededDeps("insufficient"), loopMode: "oneshot" });
+    const a = await routeAndAnswer(ctxFor(ws), QUESTION, { deps: seededDeps("insufficient") });
     if (!a.ok) throw new Error("A failed: " + JSON.stringify(a.error));
     const aDrill = drillOf(a.data);
     const providers = (aDrill ?? []).map((o) => o.provider).sort();
@@ -87,7 +90,7 @@ async function main(): Promise<void> {
       `caveat=${Boolean((a.data as { caveat?: string }).caveat)} drillDown=${JSON.stringify(aDrill)}`);
 
     // B: pinned sourceTypes deterministically scopes the answer to ONLY the Gmail chunk.
-    const b = await routeAndAnswer(ctxFor(ws), QUESTION, { deps: seededDeps("ground"), loopMode: "oneshot", pinnedSourceTypes: ["GMAIL"] });
+    const b = await routeAndAnswer(ctxFor(ws), QUESTION, { deps: seededDeps("ground"), pinnedSourceTypes: ["GMAIL"] });
     if (!b.ok) throw new Error("B failed: " + JSON.stringify(b.error));
     const bExts = extIdsOf(b.data);
     check("B: drill-down pin scopes the answer to ONLY the Gmail provider (Slack chunk excluded)",
@@ -95,7 +98,7 @@ async function main(): Promise<void> {
       `cited externalIds=${JSON.stringify(bExts)}`);
 
     // C: a confident answer carries NO drillDown.
-    const c = await routeAndAnswer(ctxFor(ws), QUESTION, { deps: seededDeps("ground"), loopMode: "oneshot" });
+    const c = await routeAndAnswer(ctxFor(ws), QUESTION, { deps: seededDeps("ground") });
     if (!c.ok) throw new Error("C failed: " + JSON.stringify(c.error));
     check("C: a confident answer carries NO drillDown", !c.data.declined && drillOf(c.data) === undefined,
       `declined=${c.data.declined} caveat=${Boolean((c.data as { caveat?: string }).caveat)} drillDown=${JSON.stringify(drillOf(c.data))}`);

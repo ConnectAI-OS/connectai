@@ -59,12 +59,11 @@ ticket, asks the brain, and acts.
 
 The brain's `ask` quality depends on the compose model. With the default local `qwen3.5`:
 
-- **`QUERY_LOOP_MODE=oneshot` is now pinned by default** in `docker-compose.selfhost.yml`'s
-  `environment:` for api + loop-svc (CON-25), so the LIVE web Ask box and the agent-via-MCP `ask`
-  surface use the same reliable classify-then-retrieve path the proofs validate. The agentic loop is
-  unreliable on a small local model; oneshot is far more reliable. Nothing to set for a stock demo. On a
-  stronger BYO compose model you can unset it in the compose `environment:` to opt back into the loop.
-- **For single-shot reliability, use a stronger compose model** via the self-host BYO-provider path
+- **The query router ALWAYS runs the bounded agent loop** (CON-45 removed the oneshot pipeline and the
+  `QUERY_LOOP_MODE` kill-switch product-wide). The LIVE web Ask box and the agent-via-MCP `ask` surface
+  both run the loop; its answer quality depends on the compose model. The small local `qwen3.5` proves
+  the pipeline but is not demo-grade for agentic answers.
+- **For reliable `ask`, use a stronger compose model** via the self-host BYO-provider path
   (gateway/Anthropic for TEXT + Ollama `mxbai-embed-large` for EMBEDDINGS, or a larger local model such as
   `qwen2.5:32b`). Retrieval (`search`) is reliable regardless; only `ask` (compose) needs the stronger
   model. See `planning/specs/agent-demo-substrate/S4_FINDINGS.md`.

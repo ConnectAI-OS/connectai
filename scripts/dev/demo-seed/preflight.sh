@@ -52,14 +52,6 @@ else
   red "demo workspace $WORKSPACE_ID not seeded (npm run demo:seed)"
 fi
 
-# 4. oneshot pinned for the live ask path
-LOOP="$(docker exec connectai-api-1 printenv QUERY_LOOP_MODE 2>/dev/null | tr -d '[:space:]')"
-if [ "$LOOP" = "oneshot" ]; then
-  green "api QUERY_LOOP_MODE=oneshot (demo-blessed compose mode)"
-else
-  red "api QUERY_LOOP_MODE not oneshot (got '${LOOP:-unset}'); recreate api after pulling the compose change"
-fi
-
 echo "================================="
 if [ "$fail" -eq 0 ]; then
   echo "PREFLIGHT GREEN: stack ready. Next: npm run demo:prove"

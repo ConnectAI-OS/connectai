@@ -6,7 +6,7 @@
 //   - the model's capability_gap meta-intent -> capability-gap answer;
 //   - list_connections -> a direct answer listing connected sources (or the setup link when none).
 // No em dashes (CLAUDE.md).
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
   brain: [] as Array<{ status: string; connectorType: { key: string } }>,
@@ -33,8 +33,14 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer } = await import("../../src/application/services/query/router.js");
+const { routeAndAnswer: __routeAndAnswer } = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+// CON-45: the bounded agent loop is the ONLY execution strategy. These tests assert the per-step
+// capability-gap scan over the decider's single-step plan (validatePlan -> gap scan -> dispatch). The
+// shared deps drive the loop to dispatch the seeded plan once, then STOP with {"intent":"answer"}.
+const routeAndAnswer = (...args: Parameters<typeof __routeAndAnswer>) =>
+  __routeAndAnswer(args[0], args[1], args[2] ?? {});
 
 const CTX = {
   requestId: "req_s2",
@@ -47,6 +53,12 @@ function depsReturning(plan: unknown): RouterDeps {
   return {
     dispatchLLM: async (input) => {
       if (input.system.includes("query ROUTER")) {
+        // The loop decider re-routes each step; once evidence is gathered it STOPS with
+        // {"intent":"answer"} so the loop dispatches the seeded plan exactly once before composing.
+        const text = input.messages.map((m) => m.content).join("\n");
+        if (text.includes("<<<BEGIN EVIDENCE")) {
+          return { ok: true, data: { finalText: JSON.stringify({ intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        }
         return {
           ok: true,
           data: { finalText: JSON.stringify(plan), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
@@ -71,17 +83,9 @@ const CALENDAR_COUNT_PLAN = {
 };
 
 beforeEach(() => {
-  // These tests assert the ONESHOT single-plan routing strategy (validatePlan -> dispatch).
-  // The S5 flip made the loop the code default, so pin oneshot here to keep asserting the
-  // oneshot semantics directly (the loop's own capability-gap behavior is covered in loop-s*).
-  process.env["QUERY_LOOP_MODE"] = "oneshot";
   conn.brain = [];
   conn.provider = [];
   dispatchQueryTool.mockReset();
-});
-
-afterEach(() => {
-  delete process.env["QUERY_LOOP_MODE"];
 });
 
 describe("S2 capability gap", () => {
