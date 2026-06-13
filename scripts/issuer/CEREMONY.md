@@ -37,11 +37,29 @@ Requirements:
 - A host with **no network interface enabled** during the ceremony (physically
   disconnected, or a clean VM with networking removed). Wi-Fi off, ethernet unplugged.
 - A stock **Node.js 18+** (the tool uses only `node:crypto`/`node:fs`; no `npm install`).
-- A **hardware secret store** for the resulting private key: an HSM, a hardware
-  security token, or at minimum an encrypted offline vault on removable media kept in
-  a safe. Two custodians, dual-control where possible.
+- A **secret store** for the resulting private key. See **Custody mechanism** below
+  for the pinned direction (encrypted offline vault first; HSM as a documented
+  upgrade). Two custodians, dual-control where possible.
 - Copy only `scripts/issuer/connectai-issuer.mjs` onto the host (via read-only media).
   The tool is self-contained; it needs nothing else from the monorepo.
+
+### Custody mechanism (pinned direction)
+
+Decided by CEO + CTO, recorded in [CON-55](/CON/issues/CON-55) (the durable record of
+the [CON-52](/CON/issues/CON-52) custody/timing decision). Concrete custodian
+identities and the physical storage location are confirmed **at ceremony time** (team
+shape may change before the first commercial release).
+
+- **First key: encrypted offline vault on an air-gapped host.** This is the chosen
+  mechanism for the first signing key, not a fallback. Encrypted vault on removable
+  media kept in a safe, generated and stored entirely offline.
+- **HSM: the documented upgrade.** Move custody to an HSM (or hardware security
+  token) when **commercial volume** or a **contractual security commitment** (a
+  customer DPA / security addendum) warrants it. The ceremony and rotation steps below
+  are unchanged by the storage medium, so this upgrade is a custody migration, not a
+  re-keying event.
+- **Custodians: two-person control, CEO + CTO as joint custodians.** Neither acts on
+  the private key alone; the chain-of-custody record below is signed by both.
 
 Verify the tool is intact before trusting it (run on any host, online is fine):
 
