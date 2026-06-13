@@ -5,11 +5,11 @@ Narrative: ConnectAI is the company brain layer over the tools a business alread
 
 ## 1. Title
 
-The setup-and-agent layer for the self-improving company.
+The company-brain layer: a self-hostable database plus a read-only MCP server.
 
-ConnectAI sits across the tools a company already uses, ingests them into a durable company brain, and runs a continuous agent loop that proposes the next action for one-tap approval.
+ConnectAI sits across the tools a company already uses and ingests them into a durable, governed-raw company brain (a database the business can self-host), then serves that brain to any agent over a read-only MCP server. Self-host primary, managed cloud second. The continuous agent loop that proposes the next action for one-tap approval is the reference proof-of-concept that runs on top.
 
-Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable, with a thin proof of action, built on Gmail first.
+Honest status: no users or revenue. This is a platform thesis with an MVP-0 wedge: connected and queryable (in the product and over MCP), with a thin proof of action, built on Gmail first.
 
 ## 2. Fragmentation
 
@@ -39,12 +39,12 @@ A self-improving loop has five layers: the sensor layer (emails, tickets, cancel
 
 ## 5. Product Architecture
 
-ConnectAI is built as connections, a data lake, a continuous loop, and an action ledger.
+ConnectAI is built as connections, a governed-raw brain database, and a read-only MCP server. The reference loop (with its approval gate and action ledger) runs on top.
 
 1. Connections ingest from the tools the business already uses: Granola, Slack, and Gmail as first-class connectors by go-to-market, with document stores like Drive and SharePoint on deck via browser-use for the long tail.
-2. Data lake makes the company legible (if it was recorded, it happened to the AI) and derives a durable Company Brain. Because you cannot pump 100,000 hours into a context window, it diarizes, aggregates, and synthesizes the business into breadcrumbs back to the source.
-3. Loop runtime senses new data, reasons over the brain and action history, and proposes the next action.
-4. Approval gate routes every mutating action through one tap, recording it in the action ledger.
+2. Brain database makes the company legible (if it was recorded, it happened to the AI) and derives a durable, governed-raw Company Brain in Postgres with vector search. Because you cannot pump 100,000 hours into a context window, it diarizes, aggregates, and synthesizes the business into breadcrumbs back to the source. It is self-hostable: self-host primary, managed cloud second.
+3. MCP server serves the brain read-only to any agent (Claude, Cursor, a CLI, an app), OAuth-authenticated and scoped to the workspace.
+4. Reference loop senses new data, reasons over the brain and action history, and proposes the next action. Every mutating action routes through a one-tap approval gate and lands in the action ledger.
 5. Learning captures approvals, edits, rejections, and outcomes to improve the brain and the next loop.
 
 ## 6. Why Agents Need This Layer
@@ -118,11 +118,11 @@ The platform compounds in three places.
 
 ## 13. Business Model
 
-Sell the self-improving service, not seats.
+Self-host primary, managed cloud second. Sell the service, not seats.
 
-- Managed setup: concierge onboarding, source connections, Company Brain seeding.
-- Monthly platform: the brain, the feed, the approval system, the connectors, the action ledger.
-- Usage upside: rewarded as more of the business runs through the loop.
+- Self-host: a business runs the brain database and MCP server on its own infrastructure, owning the substrate and the data.
+- Managed cloud: concierge onboarding, source connections, Company Brain seeding, the feed, the approval system, the connectors, and the action ledger, run for you.
+- Usage upside on managed cloud: rewarded as more of the business runs through the loop.
 
 Specific pricing is deliberately deferred. The principle: price as a partner aligned with value, not a per-seat tax.
 

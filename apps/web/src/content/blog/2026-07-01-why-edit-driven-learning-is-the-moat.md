@@ -7,17 +7,20 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 7
 primary_keyword: "AI learns from edits"
-excerpt: "The highest-value training signal in ConnectAI is not a survey or a dashboard setting. It is the owner's normal edit before approval."
-meta_description: "ConnectAI learns from owner edits so drafts, policies, voice, and proposed actions improve inside the company brain over time."
+excerpt: "The highest-value training signal in ConnectAI's reference loop is not a survey or a dashboard setting. It is the owner's normal edit before approval, which compounds into the company-brain substrate."
+meta_description: "ConnectAI's reference loop learns from owner edits so drafts, policies, voice, and proposed actions improve inside the self-hostable company brain over time."
 tags:
   - ConnectAI
   - learning loop
   - owner edits
   - company brain
-cta: "Correct the draft once, then make the correction part of the company brain."
+  - reference loop
+cta: "Correct the draft once, then make the correction part of the company brain you own."
 ---
 
 # The moat is learning from edits
+
+A note on framing: ConnectAI's product is the substrate, a self-hostable company brain (a governed-raw database) plus a read-only MCP server over it. The propose-and-learn loop in this post is the reference proof-of-concept that runs on that substrate. Edit-driven learning is how that loop compounds value into the brain. The moat it describes is the per-business brain itself, the durable database the owner keeps.
 
 Most software asks users to configure preferences before it can behave well.
 
@@ -108,7 +111,7 @@ The owner does not have to visit a training center, fill out a preference panel,
 
 They just do the work.
 
-ConnectAI turns the normal correction into a durable improvement.
+ConnectAI's reference loop turns the normal correction into a durable improvement, written into the brain the company owns and can self-host.
 
 ## The product should earn fewer edits
 
@@ -122,4 +125,4 @@ More of the routine work should arrive already right. More of the owner's time s
 
 That is the promise of edit-driven learning.
 
-Correct the draft once, then make the correction part of the company brain.
+Correct the draft once, then make the correction part of the company brain you own.

@@ -7,14 +7,15 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 6
 primary_keyword: "AI answers with citations"
-excerpt: "A company brain is only useful when the owner can see what grounded the answer, how current the sources are, and where the system lacks coverage."
-meta_description: "ConnectAI makes citations, freshness, and coverage visible so owners can trust grounded company answers and know when the system should decline."
+excerpt: "A company brain is only useful when the owner can see what grounded the answer, how current the sources are, and where the system lacks coverage. ConnectAI builds that into retrieval over the brain, whether you query it in the product or from your own agent over MCP."
+meta_description: "ConnectAI makes citations, freshness, and coverage visible so owners can trust grounded company answers, in the product or through the read-only MCP server, and know when the system should decline."
 tags:
   - ConnectAI
   - citations
   - freshness
   - trustworthy AI
-cta: "Ask for the answer, then check the citation, freshness, and coverage before you trust it."
+  - MCP server
+cta: "Ask the brain for the answer, in the product or over MCP, then check the citation, freshness, and coverage before you trust it."
 ---
 
 # Trustworthy company answers need citations, freshness, and coverage
@@ -125,6 +126,6 @@ The owner needs to see it in the product. A freshness stamp. A citation list. A 
 
 These details may look small, but they change the relationship between the owner and the system. They make the AI less like an oracle and more like a careful colleague showing its work.
 
-That is the posture ConnectAI wants.
+That is the posture ConnectAI wants. And because grounding is built into retrieval over the brain itself, it travels with the substrate: the same citations, freshness, and coverage signals reach an agent that queries the brain through the read-only MCP server, not just the in-product surface. Trust is a property of the database, not a feature of one screen.
 
-Ask for the answer, then check the citation, freshness, and coverage before you trust it.
+Ask the brain for the answer, in the product or over MCP, then check the citation, freshness, and coverage before you trust it.

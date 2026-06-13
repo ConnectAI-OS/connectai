@@ -5,9 +5,9 @@ Narrative: ConnectAI removes the owner's busywork and gives back owner-hours by 
 
 ## 1. Title
 
-Burn tokens, not headcount. Run the whole business without adding people.
+Own a queryable company brain. Burn tokens, not headcount.
 
-ConnectAI connects the tools a business already uses, derives a company brain you can query, and surfaces the insights and small actions it would take, one tap to approve. The constraint becomes token usage, not hiring. The owner keeps the relationships; ConnectAI removes the after-hours admin.
+ConnectAI connects the tools a business already uses and derives a company brain you own: a governed-raw database you can self-host (managed cloud is the second option), queryable in the product or from your own agent over a read-only MCP server. The reference loop on top surfaces the insights and small actions it would take, one tap to approve. The constraint becomes token usage, not hiring. The owner keeps the relationships; ConnectAI removes the after-hours admin.
 
 Honest status: pre-users, pre-revenue. The first milestone (MVP-0) is connected and queryable, with a thin proof of action.
 
@@ -30,13 +30,13 @@ The market offers tools, not operating leverage.
 - Use automation: brittle rules with no judgment and no memory.
 - Use copilots: individual speed, but a human still has to drive every step.
 
-ConnectAI difference: a self-improving loop with an ingested brain, one-tap approval, and learning from your edits.
+ConnectAI difference: a company brain you own and can self-host (a governed-raw database), served to any agent over a read-only MCP server, with a reference loop that proposes, takes one-tap-approved action, and learns from your edits.
 
 ## 4. Solution
 
-ConnectAI turns the tools the business already uses into managed self-improving loops.
+ConnectAI turns the tools the business already uses into a company brain the owner keeps, with self-improving loops on top.
 
-The owner connects their core tools (Granola, Slack, and Gmail first, with Drive and SharePoint on deck via browser-use), ConnectAI derives the brain, and the owner can query it and get proffered insights. The first release also proves a small approved action: a Gmail send or a Calendar event, each logged.
+The owner connects their core tools (Granola, Slack, and Gmail first, with Drive and SharePoint on deck via browser-use), and ConnectAI derives a governed-raw brain the business owns and can self-host (managed cloud is the second option). The owner can query it, in the product or from their own agent over the read-only MCP server, and get proffered insights. The reference loop also proves a small approved action: a Gmail send or a Calendar event, each logged.
 
 ## 5. ROI Loops
 
@@ -108,11 +108,11 @@ ConnectAI gets harder to replace as it learns how the business actually runs.
 
 ## 12. Business Model
 
-Sell the self-improving service, not seats.
+Self-host primary, managed cloud second. Sell the service, not seats.
 
-- Managed setup: concierge onboarding, source connections, brain seeding.
-- Monthly platform: the brain, the feed, the approval system, the connectors, the ledger.
-- Usage upside: rewarded as more of the business runs through the loop.
+- Self-host: run the brain database and MCP server on your own infrastructure, owning the substrate and the data.
+- Managed cloud: concierge onboarding, source connections, brain seeding, the feed, the approval system, the connectors, and the ledger, run for you.
+- Usage upside on managed cloud: rewarded as more of the business runs through the loop.
 
 Specific pricing is deliberately deferred. The principle: price as a partner aligned with owner-hours removed, not a per-seat tax on a business with no seats.
 

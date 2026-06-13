@@ -7,17 +7,20 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 8
 primary_keyword: "owner-hours saved"
-excerpt: "For small businesses, the scarce resource is not seats. It is owner attention. ConnectAI is built around removing owner-hours from routine work while keeping judgment in place."
-meta_description: "ConnectAI should be measured by owner-hours saved: less context assembly, fewer repeated edits, and more useful decisions with the owner still in control."
+excerpt: "When ConnectAI runs as a managed service, the scarce resource it returns is owner attention, not seats. Owner-hours is the managed-cloud success metric for the reference loop on top of a self-hostable company brain."
+meta_description: "Owner-hours saved is how the managed-cloud reference loop measures value: less context assembly, fewer repeated edits, more useful decisions. The substrate underneath is a self-hostable company brain you own."
 tags:
   - ConnectAI
   - owner-hours
   - small business
   - AI productivity
-cta: "Measure the product by how much owner attention it returns without taking authority away."
+  - managed cloud
+cta: "When you run the managed reference loop, measure it by how much owner attention it returns without taking authority away."
 ---
 
 # The only metric that matters is owner attention returned
+
+A note on framing: ConnectAI's product is the substrate, a self-hostable company brain (a governed-raw database) plus a read-only MCP server over it. Self-host is the primary way to run it; managed cloud is the second. This post is about how to measure the managed reference loop, the proof-of-concept that runs on the substrate. Owner-hours returned is a managed-service success metric, not a claim that managed cloud is the only way to run ConnectAI. A self-hosting team measures the substrate differently (coverage, grounding, retrieval quality over a brain they own). What follows is the managed-loop lens.
 
 Small-business software often prices and measures itself like a company is a miniature enterprise.
 
@@ -103,15 +106,17 @@ A generic assistant can save time on day one, then plateau. A self-improving com
 
 The owner should feel that difference as less repeated work.
 
-## Pricing should follow value, not seats
+## Managed-cloud pricing should follow value, not seats
 
-If owner-hours are the constraint, per-seat thinking is a poor fit.
+This section is about the managed-cloud option. Self-hosting teams run the substrate on their own infrastructure and are not the subject here.
 
-The value of ConnectAI is not that another user can log in. The value is that the business runs with less owner drag. It answers questions faster. It catches cracks earlier. It drafts routine actions. It learns from corrections.
+For managed cloud, if owner-hours are the constraint, per-seat thinking is a poor fit.
 
-The pricing model should eventually reflect that alignment. The exact packaging can be decided with beta evidence, but the principle is clear: ConnectAI should be rewarded when it returns meaningful time and helps more of the business flow through the loop.
+The value of the managed loop is not that another user can log in. The value is that the business runs with less owner drag. It answers questions faster. It catches cracks earlier. It drafts routine actions. It learns from corrections.
 
-That is a different mental model from conventional SaaS.
+The managed pricing model should eventually reflect that alignment. The exact packaging can be decided with beta evidence, but the principle is clear: the managed service should be rewarded when it returns meaningful time and helps more of the business flow through the loop. Self-host stays available for teams that want to own and run the brain themselves.
+
+That is a different mental model from conventional per-seat SaaS.
 
 ## What to measure
 
@@ -137,6 +142,6 @@ The promise is more grounded: the company should carry more of its own context. 
 
 That returns owner-hours without pretending the owner no longer matters.
 
-For small businesses, that is the point.
+For small businesses running the managed loop, that is the point. For teams that would rather own and self-host the brain, the substrate is the same; only the success metric changes.
 
-Measure the product by how much owner attention it returns without taking authority away.
+When you run the managed reference loop, measure it by how much owner attention it returns without taking authority away.

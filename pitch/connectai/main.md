@@ -7,11 +7,11 @@ Reference: https://www.forumvc.com/playbooks/pitch-decks-that-raise-guide
 
 ## 1. Cover
 
-The self-improving company, out of the box.
+The self-hostable company brain. Out of the box.
 
-Connect your tools. ConnectAI builds a brain from them, proposes the next move, and acts on your one-tap approval. Then it learns from every edit.
+ConnectAI is a governed-raw database that ingests the tools a business already uses, plus a read-only MCP server that serves that brain to any agent. Self-host first, managed cloud second. The self-improving loop is the reference proof-of-concept that runs on top.
 
-Pre-revenue. This round funds MVP-0: a company that is connected, queryable, and takes its first approved action.
+Pre-revenue. This round funds MVP-0: a brain that is connected, queryable (in the product and over MCP), and proves a first approved action through the reference loop.
 
 ## 2. Team
 
@@ -56,21 +56,24 @@ A copilot bolted onto the org chart buys you 20 to 30%: a stronger engine on the
 
 Plaid for Agent Knowledge.
 
-ConnectAI becomes the layer every business runs an agent on. It reaches the companies that will never write a line of code: a salon, a three-person agency, a plumber.
+ConnectAI becomes the layer every business runs an agent on: the brain a business owns, served over MCP. It reaches the companies that will never write a line of code: a salon, a three-person agency, a plumber.
 
-- Sell the service, not seats: price on owner-hours removed. Managed setup, a monthly platform, and upside as more of the business runs through the loop.
+- The layer, not the app: the durable product is the brain (a self-hostable database) plus the read-only MCP server over it. Self-host primary, managed cloud second. Any agent reads the brain over MCP.
+- Two ways to run it: self-host on your own infrastructure, or use managed cloud (managed setup, a monthly platform, and upside as more of the business runs through the loop). The substrate is the same either way.
 - Ephemeral software, durable brain: the UI is disposable and regenerates as models improve. The brain is what we keep.
 
 ## 6. Solution
 
-A managed self-improving company OS. The customer manages nothing.
+A self-hostable company brain plus a read-only MCP server. The reference loop runs on top.
 
-The owner opens a feed of actions, not a dashboard. "Three leads went cold while you were on a job. I drafted replies in your voice. Approve to send." One tap to act, edit, or reject. The edit teaches the brain.
+The product is the substrate: a governed-raw database derived from the tools a business already uses, served to any agent over a read-only MCP server. Self-host primary, managed cloud second.
 
-Connect -> derive -> notice -> propose -> learn.
+The reference proof-of-concept is a self-improving loop. The owner opens a feed of actions, not a dashboard. "Three leads went cold while you were on a job. I drafted replies in your voice. Approve to send." One tap to act, edit, or reject. The edit teaches the brain. It runs as the live hosted demo, proving what the substrate makes possible.
+
+Connect -> derive -> serve over MCP, then the reference loop: notice -> propose -> learn.
 
 - Connections: native connectors for Granola, Slack, and Gmail. A secured browser agent covers the long tail. Onboarding a tool is a login, not an integration project.
-- Trust, a marketed feature: high-impact actions wait for your one-tap approval. The vault stores sessions, never passwords. Every action is logged.
+- Trust, a marketed feature: the brain is workspace-isolated, encrypted at rest, and self-hostable, so the company's most sensitive intelligence can stay on its own infrastructure. In the reference loop, high-impact actions wait for one-tap approval, the vault stores sessions never passwords, and every action is logged.
 
 ## 7. Market and why now
 

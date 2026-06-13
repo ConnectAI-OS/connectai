@@ -7,14 +7,15 @@ status: "revised"
 series: "Why ConnectAI"
 article_number: 2
 primary_keyword: "queryable company"
-excerpt: "A queryable company is one where scattered business context becomes answerable, cited, and current enough to trust."
-meta_description: "A queryable company lets founders ask across email, calendar, notes, CRM, and policies with cited answers instead of reconstructing context by hand."
+excerpt: "A queryable company is one where scattered business context becomes answerable, cited, and current enough to trust. ConnectAI makes it queryable through a self-hostable company brain (a governed-raw database) and a read-only MCP server."
+meta_description: "A queryable company lets founders ask across email, calendar, notes, CRM, and policies with cited answers. ConnectAI delivers it as a self-hostable brain database plus a read-only MCP server for any agent."
 tags:
   - ConnectAI
   - company brain
   - queryable company
-  - founders
-cta: "Connect the tools your company already runs on, then ask the first question you normally answer by memory."
+  - MCP server
+  - self-host
+cta: "Connect the tools your company already runs on, self-host the brain, then ask it the first question you normally answer by memory (in the product, or from your own agent over MCP)."
 ---
 
 # Your company should be queryable before it is autonomous
@@ -68,13 +69,13 @@ Queryable comes before autonomous for a reason.
 
 The raw sources are not enough on their own. Email is not a brain. Slack is not a brain. Meeting transcripts are not a brain. A CRM is not a brain.
 
-The brain is the derived layer that makes the company understandable across sources and time.
+The brain is the derived layer that makes the company understandable across sources and time. Concretely, it is a database: a governed-raw, per-workspace store in Postgres with vector search, holding the chunked source content plus the synthesized layer over it.
 
 It can hold voice, policies, entities, decisions, relationships, summaries, and procedural records. It can connect the person in a meeting note to the customer in a thread. It can preserve the history of what changed, not just the current state. It can distinguish an approved policy from a loose guess.
 
-That is the layer a founder actually wants to ask.
+That is the layer a founder actually wants to ask. And because it is a database the company can self-host, the company owns it: the brain runs on the company's own infrastructure by default, with managed cloud as a second option. ConnectAI also exposes it through a read-only MCP server, so the owner can point their own agent (Claude, Cursor, a CLI, an app) at the brain, scoped to their workspace.
 
-Without it, every assistant becomes a wrapper around scattered sources. With it, the company starts to have memory.
+Without it, every assistant becomes a wrapper around scattered sources. With it, the company starts to have memory it owns.
 
 ## Querying saves attention before it saves labor
 
@@ -121,6 +122,6 @@ The long-term vision is larger than answering questions. ConnectAI is being buil
 
 But the first proof is simple: can the company answer?
 
-If the answer is yes, the company has crossed an important threshold. It is no longer just a pile of tools and memories. It has become queryable.
+If the answer is yes, the company has crossed an important threshold. It is no longer just a pile of tools and memories. It has become queryable, over a brain the company owns and can self-host, reachable by any agent over MCP.
 
-Connect the tools your company already runs on, then ask the first question you normally answer by memory.
+Connect the tools your company already runs on, self-host the brain, then ask it the first question you normally answer by memory (in the product, or from your own agent over MCP).
