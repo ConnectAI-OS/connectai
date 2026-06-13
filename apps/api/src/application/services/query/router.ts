@@ -1333,11 +1333,13 @@ async function runLoopExecution(
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
   let dispatchError = false;
-  // CON-58: did the decider EVER exercise semantic_search (the recall path) in-loop? When it never did
-  // (it answered straight from the prompt, or routed an aggregate / value question like "what is our MRR"
-  // to a structured_query that produced no rows), the terminal fallback below does ONE clean recall on the
-  // current question before declining. Distinct from the referential fallback's prior-question retry.
-  let attemptedSearch = false;
+  // CON-58: did the decider dispatch any retrieval/structured tool OTHER than the aggregate structured_query?
+  // semantic_search (recall), or a TARGETED structured tool (lookup_policy / get_entity / as_of /
+  // whats_changed / find_stale), is a DELIBERATE retrieval whose empty result is an HONEST decline (e.g.
+  // "what is our policy on X" -> lookup_policy finds nothing -> no-grounding). The terminal recall below must
+  // NOT override those. It fires ONLY when the decider never retrieved at all, or retrieved SOLELY via
+  // structured_query (the count/aggregate path) that produced no rows -- the Finance aggregate failure mode.
+  let dispatchedNonAggregateTool = false;
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
   const seenIds = new Set<string>();
@@ -1425,7 +1427,9 @@ async function runLoopExecution(
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
-    if (decision.tool === "semantic_search") attemptedSearch = true; // CON-58: the recall path WAS exercised.
+    // CON-58: any dispatched tool other than the aggregate structured_query is a deliberate retrieval whose
+    // empty result is an honest decline; record it so the terminal recall stays out of its way.
+    if (decision.tool !== "structured_query") dispatchedNonAggregateTool = true;
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
     const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
@@ -1482,21 +1486,25 @@ async function runLoopExecution(
   // current MRR", "which deals are closing this quarter") the decider can route to a structured_query that
   // produces NO rows, or answer straight without retrieving, so the loop ends with zero grounding even
   // though the answer IS retrievable by recall (semantic_search returns candidates for the same question).
-  // When the decider NEVER exercised semantic_search, do ONE deterministic recall on the CURRENT question
-  // before the terminal compose decides. This is narrowly gated so it does NOT disturb the deterministic
-  // no-grounding decline the precision tests pin: it fires ONLY when no semantic_search ran in-loop (a
-  // fresh-question search that legitimately grounded nothing keeps its decline), never on a referential
-  // resume (the prior-question branch above owns that), only with connected sources (an unconnected
-  // workspace keeps the setup decline), and never when the question names an unconnected provider (that
-  // keeps its capability-gap answer). Keyed on the CURRENT question, so unlike the referential branch there
-  // is no prior-turn mismatched-evidence risk; the best-effort compose's INSUFFICIENT_EVIDENCE arbiter and
-  // the faithfulness gate still own relevance, so an off-topic rescue still declines.
+  // In that case do ONE deterministic recall on the CURRENT question before the terminal compose decides.
+  // Narrowly gated so it does NOT override any deliberate decline:
+  //   - dispatchedNonAggregateTool: the decider must NOT have used semantic_search OR a targeted structured
+  //     tool (lookup_policy / get_entity / as_of / whats_changed / find_stale). Those are deliberate
+  //     retrievals whose empty result is an HONEST decline (a policy / entity / temporal / change / staleness
+  //     question that genuinely has no answer), so a topical recall must not paper over them. The rescue is
+  //     reserved for the structured_query-aggregate-empty and answered-straight paths -- the Finance failure.
+  //   - deciderEverHealthy: a budget-denied / malformed / injection-rejected decider does not spend a recall.
+  //   - referentialResume: the prior-question branch above owns that.
+  //   - connected sources only (an unconnected workspace keeps the setup decline), and never when the
+  //     question names an unconnected provider (that keeps its capability-gap answer).
+  // Keyed on the CURRENT question, so unlike the referential branch there is no prior-turn mismatched-evidence
+  // risk; the best-effort compose's INSUFFICIENT_EVIDENCE arbiter + faithfulness gate still own relevance.
   const referentialResume = priorTurns.length > 0 && hasReferentialCue(question);
   if (
     acc.citations.length === 0 &&
     !dispatchError &&
     deciderEverHealthy &&
-    !attemptedSearch &&
+    !dispatchedNonAggregateTool &&
     !referentialResume &&
     connCtx.connected.length > 0 &&
     !namedProviderGapKind(question, connCtx)

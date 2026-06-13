@@ -292,9 +292,9 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
   });
 
   it("CON-58: the terminal recall is SUPPRESSED when the decider DID search in-loop (a fresh search that grounds nothing keeps its decline)", async () => {
-    // Pins the !attemptedSearch leg: a fresh question whose in-loop semantic_search legitimately grounds
-    // nothing must NOT trigger a second redundant recall (that would re-run the search the decider already
-    // ran). Exactly one dispatch, and the turn keeps its deterministic no-grounding decline.
+    // Pins the dispatchedNonAggregateTool leg for semantic_search: a fresh question whose in-loop
+    // semantic_search legitimately grounds nothing must NOT trigger a second redundant recall (that would
+    // re-run the search the decider already ran). Exactly one dispatch, and the turn keeps its decline.
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     let m = 0;
     const result = await routeAndAnswer(CTX, "what is our headcount by department", {
@@ -311,6 +311,39 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(dispatchQueryTool.mock.calls.length).toBe(1); // in-loop search already ran; no terminal recall
+    expect(result.data.declined).toBe(true);
+  });
+
+  it("CON-58: the terminal recall does NOT override a DELIBERATE structured-tool decline (golden decline-flavor rows)", async () => {
+    // Regression guard for the eval-gate: a policy / entity / temporal / change / staleness question routes
+    // to a TARGETED structured tool (here lookup_policy) whose empty result is an HONEST no-grounding decline.
+    // Even though a topical semantic_search WOULD surface a loosely-related passage, the terminal recall must
+    // stay out of the way (dispatchedNonAggregateTool is set by the non-structured_query dispatch). Pins that
+    // the rescue is reserved for the structured_query-aggregate-empty / answered-straight paths, so it never
+    // papers over a deliberate decline with off-topic content. A regression here re-breaks 12 golden rows.
+    dispatchQueryTool.mockImplementation(async (...a: unknown[]) => {
+      const tool = a[1] as string;
+      if (tool === "semantic_search") return { ok: true, data: { citations: [{ id: "c1", statement: "A Jira issue mentions beta release work" }], declined: false } };
+      return { ok: true, data: { citations: [], declined: false } }; // lookup_policy: no confirmed policy -> no grounding
+    });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "What is our policy on cryptocurrency payments?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            const decision = m === 1 ? { intent: "trivial", steps: [{ tool: "lookup_policy", args: { topic: "cryptocurrency" } }] } : { intent: "answer" };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Only the lookup_policy dispatch ran; NO terminal recall despite candidates being available.
+    expect(dispatchQueryTool.mock.calls.length).toBe(1);
+    expect(dispatchQueryTool.mock.calls[0]![1]).toBe("lookup_policy");
     expect(result.data.declined).toBe(true);
   });
 
