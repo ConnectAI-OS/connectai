@@ -1,22 +1,21 @@
 // S4: prove the demo SCENARIOS over the REAL answer path. Each COMPANY_BIBLE.md demo question runs
 // through routeAndAnswer (the exact entry the web `ask` and the MCP `ask` tool call) against the seeded
-// AsterOps workspace, with real Ollama retrieval (mxbai-embed-large) + real Ollama compose (qwen3.5).
+// AsterOps workspace, with real Ollama retrieval (mxbai-embed-large) + a real capable compose model.
 // Each scenario must produce a GROUNDED, CITED answer that contains the load-bearing fact, proving the
 // brain can hand a Paperclip-dispatched agent the cross-functional context it needs before acting.
 //
 // MODEL NOTE (measured): the substrate is always sufficient (recall returns the right cross-functional
 // passages for every scenario, and compose grounds them well). The variable is the model driving the
-// bounded agent loop decider. CON-45 made the loop the ONLY execution strategy (the oneshot
-// classify-then-retrieve pipeline + the QUERY_LOOP_MODE kill-switch were removed product-wide), so the
-// small local model (qwen3.5) is no longer demo-grade for the agentic loop (~0/6). For reliable demos
-// point the loop at a stronger model via the self-host BYO-provider path (gateway/Anthropic for text +
-// Ollama for embeddings, or a larger local model); qwen3.5 proves the pipeline end to end, not the
-// demo. The capable-model re-prove is the sibling DX issue.
+// bounded agent loop decider, which is the only execution strategy. The small local qwen3.5 is
+// pipeline-proof only (search is demo-grade) but not strong enough to drive the agentic loop (~0/6),
+// so demo:prove must run a self-host-legal capable path (CON-40 decision): a larger LOCAL model
+// (e.g. qwen2.5:32b) or a BYO own-endpoint model (COBRAIN_INFERENCE_PROVIDER=byo). ConnectAI's hosted
+// gateway is forbidden in self-host. Keep Ollama mxbai-embed-large for the 1024-dim embeddings.
 //
 // RUN (after `npx tsx scripts/dev/demo-seed/run.ts`, with the self-host DB + Ollama up):
 //   DATABASE_URL=postgresql://connectai:change-me-postgres@localhost:5432/connectai \
 //   COBRAIN_INFERENCE_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:11434 \
-//   OLLAMA_MODEL=qwen3.5:latest NODE_ENV=development npx tsx scripts/dev/demo-seed/prove-scenarios.ts
+//   OLLAMA_MODEL=qwen2.5:32b NODE_ENV=development npx tsx scripts/dev/demo-seed/prove-scenarios.ts
 // No em dashes (CLAUDE.md).
 import "./demo-env.js";
 import { registerQueryToolBodies } from "../../../apps/api/src/application/services/query/tools/index.js";
@@ -67,8 +66,8 @@ const SCENARIOS: readonly Scenario[] = [
   },
   {
     // STRETCH (CON-26): broad, TEMPORAL queries ("recently", "what changed") have no entity anchor, so
-    // the oneshot classifier + local embedder returns no candidates and the router hard-declines
-    // (router.ts no-grounding). Deterministic 8/8 fail on qwen3.5; not in the live demo script. A
+    // recall returns no candidates and the router hard-declines (router.ts no-grounding). A stronger
+    // compose model does NOT fix this (no anchor -> no retrieval). Not in the live demo script. A
     // recency/changelog retrieval path is tracked in CON-26 (Backend owns retrieval). Reported here,
     // non-blocking, so it never silently regresses and never face-plants the blessed gate.
     role: "CEO",
@@ -134,7 +133,7 @@ async function main(): Promise<void> {
   } else {
     console.log(`\n[GATE] PASS: all ${blessedTotal} blessed (demo-script) scenarios are demo-grade.`);
     if (stretchFail > 0) {
-      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined (off-script, expected on local qwen3.5; tracked in CON-26).`);
+      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined (off-script broad-temporal; a stronger compose model does not fix it; tracked in CON-26).`);
     }
   }
   const { prisma } = await import("@connectai/database");

@@ -9,9 +9,10 @@ management": connectors feed the brain, the brain gives deep cross-functional co
 
 1. The self-host stack running (`docker compose -f docker-compose.selfhost.yml up -d`, or `make selfhost`
    once the self-host kit is on your branch): the API on `:4000`, pgvector on `:5432`, Ollama on `:11434`.
-2. Ollama models pulled: `ollama pull mxbai-embed-large` (1024-dim embeddings) and `ollama pull qwen3.5`
-   (text). The seed and proofs default to these (`scripts/dev/demo-seed/demo-env.ts`); override any default
-   with a real env var.
+2. Ollama models pulled: `ollama pull mxbai-embed-large` (1024-dim embeddings, required) plus a compose
+   (TEXT) model. The seed and proofs default to `qwen3.5` (`scripts/dev/demo-seed/demo-env.ts`), which is
+   **pipeline-proof only**; for a reliable live `ask` you must point the compose model at the stronger
+   model described in "Local-model configuration" below. Override any default with a real env var.
 
 > **Running a live design-partner demo?** Use [DEMO_RUNBOOK.md](DEMO_RUNBOOK.md): the T-15 readiness gate
 > (`npm run demo:check` then `npm run demo:prove`), the blessed question set, and the DXEngineer standby /
@@ -57,16 +58,47 @@ ticket, asks the brain, and acts.
 
 ## Local-model configuration (important)
 
-The brain's `ask` quality depends on the compose model. With the default local `qwen3.5`:
+> **Positioning (CON-40):** the live ConnectAI cloud demo runs on hosted models; OSS self-host runs your
+> own capable local model or your own BYO endpoint, never ConnectAI's hosted gateway. The self-host
+> inference guard rejects the ConnectAI gateway so a self-host demo never misrepresents reliability as
+> ours-on-our-bill.
 
-- **The query router ALWAYS runs the bounded agent loop** (CON-45 removed the oneshot pipeline and the
-  `QUERY_LOOP_MODE` kill-switch product-wide). The LIVE web Ask box and the agent-via-MCP `ask` surface
-  both run the loop; its answer quality depends on the compose model. The small local `qwen3.5` proves
-  the pipeline but is not demo-grade for agentic answers.
-- **For reliable `ask`, use a stronger compose model** via the self-host BYO-provider path
-  (gateway/Anthropic for TEXT + Ollama `mxbai-embed-large` for EMBEDDINGS, or a larger local model such as
-  `qwen2.5:32b`). Retrieval (`search`) is reliable regardless; only `ask` (compose) needs the stronger
-  model. See `planning/specs/agent-demo-substrate/S4_FINDINGS.md`.
+The query router always runs the bounded agent loop: the LIVE web Ask box and the agent-via-MCP `ask`
+surface both drive a multi-step tool loop, and answer quality depends on the compose (TEXT) model. The
+two surfaces behave differently:
+
+- **`search` / retrieval is reliable on any model.** The substrate (recall over `mxbai-embed-large@1024`)
+  returns the right cross-functional passages regardless of the compose model. The MCP `search`, `list_sources`,
+  and the cited passages are demo-grade on stock `qwen3.5`.
+- **`ask` / compose needs a capable model.** Driving the agentic loop (decide -> retrieve -> compose ->
+  faithfulness gate) is too much for the small local `qwen3.5`: it is **pipeline-proof only** and not
+  demo-grade for live `ask`. Reliable `ask` requires a stronger compose model.
+
+**Choose one capable compose path for a live `ask` demo** (keep Ollama `mxbai-embed-large` for EMBEDDINGS
+in both, to preserve the 1024-dim brain pin):
+
+1. **Fully local** (preserves the self-host private / no-external-billing positioning, CON-42): pull and
+   point the compose model at a larger local model:
+   ```
+   ollama pull qwen2.5:32b
+   # deploy/selfhost/.env  ->  OLLAMA_MODEL=qwen2.5:32b
+   ```
+   Needs a capable host (~20GB RAM or a GPU). This is the recommended default when the demo machine can
+   run it.
+2. **BYO hosted** (proven-reliable, lighter hardware): point ConnectAI at YOUR OWN OpenAI-compatible
+   endpoint for TEXT (e.g. a Claude Haiku 4.5-class model via your gateway). In `deploy/selfhost/.env`:
+   ```
+   COBRAIN_INFERENCE_PROVIDER=byo
+   BYO_INFERENCE_BASE_URL=https://your-endpoint.example/v1
+   BYO_INFERENCE_API_KEY=...
+   BYO_CHAT_MODEL=<your capable model>
+   # embeddings stay on Ollama mxbai-embed-large (1024-dim)
+   ```
+   ConnectAI's own hosted gateway is forbidden in self-host mode (the guard rejects it), so the only
+   hosted option is your own account or proxy: no ConnectAI-billed path. See `deploy/selfhost/.env.example`.
+
+`npm run demo:check` verifies the configured compose model is present/configured before the demo. See
+`planning/specs/agent-demo-substrate/S4_FINDINGS.md` for the measured model-reliability gap.
 
 ## What this is
 

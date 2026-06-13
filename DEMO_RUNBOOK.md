@@ -44,13 +44,18 @@ and pivot to a blessed question. Do not let a broad-temporal decline read as "th
 
 ## 3. Compose-model config (demo-blessed)
 
-- **Local default (stock demo):** `QUERY_LOOP_MODE=oneshot` is now pinned in
-  `docker-compose.selfhost.yml` for api + loop-svc (CON-25), so the live web Ask box and the MCP `ask`
-  surface use the reliable classify-then-retrieve path. Nothing to set.
-- **Higher single-shot quality (recommended for a high-stakes call):** point compose at a stronger model
-  via the BYO path in `deploy/selfhost/.env` (`COBRAIN_INFERENCE_PROVIDER=byo` + your own OpenAI-compatible
-  endpoint for TEXT; keep Ollama `mxbai-embed-large` for 1024-dim EMBEDDINGS). Retrieval (`search`) is
-  reliable regardless; only `ask` (compose) benefits. See DEMO.md "Local-model configuration".
+The query router always runs the bounded agent loop, so live `ask` quality rests entirely on the compose
+(TEXT) model. Stock `qwen3.5` is **pipeline-proof only** (retrieval / `search` is demo-grade; the agentic
+`ask` loop is not). For a blessed live demo, run one self-host-legal capable path (never ConnectAI's
+hosted gateway, which the self-host inference guard rejects):
+
+- **Fully local (best positioning):** pull a larger local model and pin it in `deploy/selfhost/.env`:
+  `ollama pull qwen2.5:32b`, then `OLLAMA_MODEL=qwen2.5:32b`. Needs a capable host (~20GB RAM or a GPU).
+- **BYO own-endpoint (lighter hardware):** `COBRAIN_INFERENCE_PROVIDER=byo` + YOUR OWN OpenAI-compatible
+  endpoint for TEXT (a Claude Haiku 4.5-class model on your own key).
+
+Keep Ollama `mxbai-embed-large` for the 1024-dim EMBEDDINGS in both paths. Retrieval (`search`) is reliable
+regardless; only `ask` (compose) needs the capable model. See DEMO.md "Local-model configuration".
 
 ## 4. The MCP-connect / self-host segment (DXEngineer drives, 6 min)
 
@@ -72,7 +77,7 @@ this segment is live-ready. To drive it by hand, mirror the steps in
 |---------|-------|----------|
 | `demo:check` API red | api container down/unhealthy | `docker compose -f docker-compose.selfhost.yml up -d api`; wait for `/health`; re-check |
 | First `ask` is very slow | Ollama model cold | warm it before the call: ask one blessed question during setup so the model is resident |
-| `ask` declines on a scripted question | classifier miss (local model) | re-ask once (oneshot self-corrects across attempts); if persistent, switch to a BYO compose model (section 3) |
+| `ask` declines on a scripted question | compose model under-powered for the loop | the prove harness re-asks; if a blessed question persists, the compose model is too weak: switch to the capable local model (`qwen2.5:32b`) or a BYO own-endpoint (section 3) |
 | `ask` declines on a broad/temporal question | known limitation (CON-26) | expected; reframe to an anchored question (section 2). Not a bug to debug live |
 | MCP `search` returns 401 unexpectedly | PAT not minted / already revoked | re-mint the `cmcp_` PAT; confirm the workspace id |
 | `demo:check` workspace empty | DB reset / not seeded | `npm run demo:seed` (a few minutes), then re-run the gate |

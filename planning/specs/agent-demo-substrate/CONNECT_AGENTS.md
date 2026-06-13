@@ -81,12 +81,14 @@ the brain (Sales / Support / Eng / Finance / CEO).
 
 ## Local-model configuration (load-bearing, see S4_FINDINGS.md)
 
-The brain's `ask` quality depends on the compose model. With the default local `qwen3.5`:
-- set `QUERY_LOOP_MODE=oneshot` in the API env so the local `ask` path uses the more-reliable
-  classify-then-retrieve (the agentic loop is unreliable on a small local model);
-- for single-shot reliability, point the TEXT model at a stronger model via the self-host BYO-provider
-  path (gateway/Anthropic for text + Ollama `mxbai-embed-large` for embeddings, or a larger local
-  model). `search` (retrieval) is reliable regardless; only `ask` (compose) needs the stronger model.
+The brain's `ask` quality depends on the compose model. The query router always runs the bounded agent
+loop, so live `ask` rests on the compose (TEXT) model. The default local `qwen3.5` is pipeline-proof only
+(`search` / retrieval is reliable) but not strong enough to drive the agentic loop. For a reliable `ask`,
+run one self-host-legal capable path (CON-40 decision; never ConnectAI's hosted gateway):
+- a larger LOCAL model (e.g. `qwen2.5:32b`) pinned via `OLLAMA_MODEL`, or
+- a BYO own-endpoint model (`COBRAIN_INFERENCE_PROVIDER=byo` + your own OpenAI-compatible TEXT endpoint).
+Keep Ollama `mxbai-embed-large` for embeddings. `search` is reliable regardless; only `ask` needs the
+capable model.
 
 ## Open item (deeper integration, deferred)
 

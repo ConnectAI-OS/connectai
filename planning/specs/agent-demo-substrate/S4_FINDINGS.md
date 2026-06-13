@@ -2,6 +2,8 @@
 
 > Proven over the real `routeAndAnswer` path (the entry web `ask` + the MCP `ask` tool call) against the seeded `wsp_demo_asterops`, with Ollama embeddings (mxbai-embed-large) + Ollama compose (qwen3.5). No em dashes (CLAUDE.md).
 
+> **SUPERSEDED in part (CON-40, 2026-06):** the "pin `QUERY_LOOP_MODE=oneshot`" recommendation below is no longer valid. The board removed oneshot product-wide (CON-45) and the query router now always runs the bounded agent loop. The measured reliability gap stands (stock `qwen3.5` is pipeline-proof only, not demo-grade for the agentic `ask` loop), but the fix is now a capable, self-host-legal compose model: a larger LOCAL model (e.g. `qwen2.5:32b`) or a BYO own-endpoint, never ConnectAI's hosted gateway. See DEMO.md "Local-model configuration".
+
 ## The substrate is sufficient (proven, deterministic)
 
 For every one of the 5 demo scenarios, `recall()` returns the right cross-functional passages (S2/S3 already showed 4-7 distinct providers per scenario), and the real compose, when handed that evidence, grounds a cited answer. Example (Eng scenario), real compose output:

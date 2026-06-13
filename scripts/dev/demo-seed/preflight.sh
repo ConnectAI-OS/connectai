@@ -21,6 +21,8 @@ EMBED_MODEL="${OLLAMA_EMBED_MODEL:-mxbai-embed-large}"
 fail=0
 green() { printf '  \033[32mOK\033[0m   %s\n' "$1"; }
 red()   { printf '  \033[31mFAIL\033[0m %s\n' "$1"; fail=1; }
+warn()  { printf '  \033[33mWARN\033[0m %s\n' "$1"; }
+INFERENCE_PROVIDER="${COBRAIN_INFERENCE_PROVIDER:-ollama}"
 
 echo "==== demo preflight (CON-25) ===="
 
@@ -31,16 +33,34 @@ else
   red "API not healthy at $API_URL (docker compose -f docker-compose.selfhost.yml up -d api)"
 fi
 
-# 2. Ollama up + both models pulled
+# 2. Ollama up + embedding model pulled (embeddings are always local: mxbai-embed-large @ 1024-dim)
 TAGS="$(curl -fsS --max-time 5 "$OLLAMA_BASE_URL/api/tags" 2>/dev/null)"
 if [ -n "$TAGS" ]; then
   green "Ollama reachable at $OLLAMA_BASE_URL"
-  echo "$TAGS" | grep -q "${CHAT_MODEL%%:*}" && green "compose model present: $CHAT_MODEL" \
-    || red "compose model missing: $CHAT_MODEL (ollama pull $CHAT_MODEL)"
   echo "$TAGS" | grep -q "$EMBED_MODEL" && green "embed model present: $EMBED_MODEL" \
     || red "embed model missing: $EMBED_MODEL (ollama pull $EMBED_MODEL)"
 else
   red "Ollama not reachable at $OLLAMA_BASE_URL"
+fi
+
+# 2b. Mandated capable COMPOSE path for live `ask` (CON-40). The router always runs the agentic loop,
+# so `ask` needs a capable, self-host-legal compose model: a larger local model OR a BYO own-endpoint.
+# ConnectAI's hosted gateway is forbidden in self-host. Stock qwen3.5 is pipeline-proof only (search ok).
+if [ "$INFERENCE_PROVIDER" = "byo" ]; then
+  if [ -n "${BYO_INFERENCE_BASE_URL:-}" ] && [ -n "${BYO_CHAT_MODEL:-}" ]; then
+    green "compose: BYO own-endpoint configured ($BYO_CHAT_MODEL @ $BYO_INFERENCE_BASE_URL)"
+  else
+    red "compose: COBRAIN_INFERENCE_PROVIDER=byo but BYO_INFERENCE_BASE_URL / BYO_CHAT_MODEL unset (see deploy/selfhost/.env.example)"
+  fi
+elif [ -n "$TAGS" ]; then
+  if echo "$TAGS" | grep -q "${CHAT_MODEL%%:*}"; then
+    case "$CHAT_MODEL" in
+      qwen3.5*) warn "compose model is $CHAT_MODEL (PIPELINE-PROOF ONLY: search reliable, but live \`ask\` is not demo-grade). For a blessed demo pin a capable local model (OLLAMA_MODEL=qwen2.5:32b) or use the BYO path." ;;
+      *) green "compose model present and capable: $CHAT_MODEL" ;;
+    esac
+  else
+    red "compose model missing: $CHAT_MODEL (ollama pull $CHAT_MODEL)"
+  fi
 fi
 
 # 3. Workspace seeded (episodes present)

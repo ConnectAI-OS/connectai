@@ -142,10 +142,10 @@ services:
       # token is emitted only in local mode. Overriding the env_file keeps an
       # operator from silently falling back to the firebase default.
       AUTH_MODE: local
-      # The query router always runs the bounded agent loop (CON-45 removed the oneshot
-      # pipeline + the QUERY_LOOP_MODE kill-switch). For reliable live `ask` answers on a
-      # self-host stack, point compose at a capable BYO model (deploy/selfhost/.env); the
-      # small local qwen3.5 proves the pipeline but is not demo-grade. See DEMO.md.
+      # The query router always runs the bounded agent loop, so live `ask` quality depends
+      # on the compose model. For reliable `ask` answers on a self-host stack, pin a larger
+      # local model (OLLAMA_MODEL=qwen2.5:32b in deploy/selfhost/.env) or a capable BYO model;
+      # the small local qwen3.5 proves the pipeline but is not demo-grade. See DEMO.md.
     ports:
       - "4000:4000"
     healthcheck:
