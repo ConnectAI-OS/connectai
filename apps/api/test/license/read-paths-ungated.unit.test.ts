@@ -26,7 +26,16 @@ const READ_PATHS = [
 ];
 
 // Tokens that would indicate a read path is touching the write gate.
-const FORBIDDEN = ["license-gate", "evaluateConnectionCreateLicense", "assertLicenseAllowsConnect"];
+// Includes the PR3 licenseGuard hook + its request decoration: a read route must not
+// import the hook or branch on request.licenseWrite (reads are never gated, design §5).
+const FORBIDDEN = [
+  "license-gate",
+  "evaluateConnectionCreateLicense",
+  "assertLicenseAllowsConnect",
+  "license-guard",
+  "licenseGuard",
+  "licenseWrite",
+];
 
 function collectFiles(path: string): string[] {
   let st;
