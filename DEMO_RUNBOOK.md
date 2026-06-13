@@ -28,7 +28,7 @@ selfhost`), then pull the models (DEMO.md prerequisites), then re-run the gate.
 
 ## 2. The blessed question set (ask these live)
 
-These answer reliably, grounded + cited, on the stock local stack (verified attempt 1/8 each):
+These answer reliably, grounded + cited, on the blessed gateway Sonnet path (CON-46):
 
 | Role | Question | Lands |
 |------|----------|-------|
@@ -44,13 +44,21 @@ and pivot to a blessed question. Do not let a broad-temporal decline read as "th
 
 ## 3. Compose-model config (demo-blessed)
 
-- **Local default (stock demo):** `QUERY_LOOP_MODE=oneshot` is now pinned in
-  `docker-compose.selfhost.yml` for api + loop-svc (CON-25), so the live web Ask box and the MCP `ask`
-  surface use the reliable classify-then-retrieve path. Nothing to set.
-- **Higher single-shot quality (recommended for a high-stakes call):** point compose at a stronger model
-  via the BYO path in `deploy/selfhost/.env` (`COBRAIN_INFERENCE_PROVIDER=byo` + your own OpenAI-compatible
-  endpoint for TEXT; keep Ollama `mxbai-embed-large` for 1024-dim EMBEDDINGS). Retrieval (`search`) is
-  reliable regardless; only `ask` (compose) benefits. See DEMO.md "Local-model configuration".
+The router ALWAYS runs the bounded agent loop (CON-45 made the loop the only execution strategy
+product-wide; there is no env switch or alternate pipeline). Loop answer quality depends on the compose model, so the
+live demo pins a capable hosted model (CON-46):
+
+- **Blessed founder demo (mandated):** the hosted gateway, Claude Sonnet-class. Set `AI_GATEWAY_API_KEY`
+  in the demo env (never committed; `.env.local` is auto-loaded by the demo scripts) and leave
+  `COBRAIN_INFERENCE_PROVIDER` unset, so text routes to `anthropic/claude-sonnet-4-6` and embeddings to
+  the gateway openai slug under one key. This is the config `npm run demo:prove` proves green. Runs in
+  cloud deployment mode (the gateway is by design forbidden in self-host mode).
+- **Offline fallback (OSS self-host, degraded):** `COBRAIN_INFERENCE_PROVIDER=ollama` + local `qwen3.5`
+  / `mxbai-embed-large`. Fully offline, no key; loop answers are degraded but the pipeline is intact.
+- **Self-host capable:** `COBRAIN_DEPLOYMENT_MODE=selfhost` + `COBRAIN_INFERENCE_PROVIDER=byo` + the
+  operator's OWN OpenAI-compatible endpoint/key (`BYO_INFERENCE_BASE_URL` + `BYO_INFERENCE_API_KEY` +
+  a Sonnet-capable `BYO_CHAT_MODEL`). Retrieval (`search`) is reliable on any model; only `ask` (the
+  loop) needs the capable model. See DEMO.md "Inference configuration".
 
 ## 4. The MCP-connect / self-host segment (DXEngineer drives, 6 min)
 
@@ -72,7 +80,7 @@ this segment is live-ready. To drive it by hand, mirror the steps in
 |---------|-------|----------|
 | `demo:check` API red | api container down/unhealthy | `docker compose -f docker-compose.selfhost.yml up -d api`; wait for `/health`; re-check |
 | First `ask` is very slow | Ollama model cold | warm it before the call: ask one blessed question during setup so the model is resident |
-| `ask` declines on a scripted question | classifier miss (local model) | re-ask once (oneshot self-corrects across attempts); if persistent, switch to a BYO compose model (section 3) |
+| `ask` declines on a scripted question | weak compose model | confirm the blessed gateway path is active (`AI_GATEWAY_API_KEY` set, `COBRAIN_INFERENCE_PROVIDER` unset); re-ask once (the loop self-corrects across attempts); if on the offline model, that is expected |
 | `ask` declines on a broad/temporal question | known limitation (CON-26) | expected; reframe to an anchored question (section 2). Not a bug to debug live |
 | MCP `search` returns 401 unexpectedly | PAT not minted / already revoked | re-mint the `cmcp_` PAT; confirm the workspace id |
 | `demo:check` workspace empty | DB reset / not seeded | `npm run demo:seed` (a few minutes), then re-run the gate |
@@ -81,6 +89,8 @@ this segment is live-ready. To drive it by hand, mirror the steps in
 ## 6. Standby commitment
 
 For scheduled design-partner founder demos, DXEngineer is on call for the MCP-connect / self-host segment:
-run the section 1 gate at T-15, warm the model, and be reachable on the call channel for the section 5
-recovery actions. Escalate product/answer-quality questions to CTO; escalate retrieval gaps to Backend
-(CON-26).
+confirm the **blessed hosted gateway path** is live (`AI_GATEWAY_API_KEY` set, `COBRAIN_INFERENCE_PROVIDER`
+unset, text on `anthropic/claude-sonnet-4-6`; NOT the offline `qwen3.5` model), run the section 1 gate
+at T-15, warm the model, and be reachable on the call channel for the
+section 5 recovery actions. Escalate product/answer-quality questions to CTO; escalate retrieval gaps to
+Backend (CON-26).

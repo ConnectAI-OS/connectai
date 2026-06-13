@@ -1,23 +1,27 @@
 // S4: prove the demo SCENARIOS over the REAL answer path. Each COMPANY_BIBLE.md demo question runs
 // through routeAndAnswer (the exact entry the web `ask` and the MCP `ask` tool call) against the seeded
-// AsterOps workspace, with real Ollama retrieval (mxbai-embed-large) + real Ollama compose (qwen3.5).
+// AsterOps workspace, over the bounded agent loop (CON-45 made the loop the only execution strategy).
 // Each scenario must produce a GROUNDED, CITED answer that contains the load-bearing fact, proving the
 // brain can hand a Paperclip-dispatched agent the cross-functional context it needs before acting.
 //
 // MODEL NOTE (measured): the substrate is always sufficient (recall returns the right cross-functional
 // passages for every scenario, and compose grounds them well). The variable is the model driving the
-// bounded agent loop decider. CON-45 made the loop the ONLY execution strategy (the oneshot
-// classify-then-retrieve pipeline + the QUERY_LOOP_MODE kill-switch were removed product-wide), so the
-// small local model (qwen3.5) is no longer demo-grade for the agentic loop (~0/6). For reliable demos
-// point the loop at a stronger model via the self-host BYO-provider path (gateway/Anthropic for text +
-// Ollama for embeddings, or a larger local model); qwen3.5 proves the pipeline end to end, not the
-// demo. The capable-model re-prove is the sibling DX issue.
+// bounded agent loop decider. The small local qwen3.5 is not demo-grade for the agentic loop (~0/6),
+// so the blessed founder-demo path (CON-46) pins a capable HOSTED Claude Sonnet-class model via the
+// ConnectAI gateway (text -> anthropic/claude-sonnet-4-6, embeddings -> the gateway openai slug, one
+// AI_GATEWAY_API_KEY). qwen3.5 stays the documented OFFLINE fallback for OSS self-hosters (degraded
+// loop answers acceptable, the loop is still the only strategy). Self-hosters who want a capable model
+// use the BYO provider path (their own key) instead of the ConnectAI gateway.
 //
-// RUN (after `npx tsx scripts/dev/demo-seed/run.ts`, with the self-host DB + Ollama up):
-//   DATABASE_URL=postgresql://connectai:change-me-postgres@localhost:5432/connectai \
-//   COBRAIN_INFERENCE_PROVIDER=ollama OLLAMA_BASE_URL=http://127.0.0.1:11434 \
-//   OLLAMA_MODEL=qwen3.5:latest NODE_ENV=development npx tsx scripts/dev/demo-seed/prove-scenarios.ts
+// RUN (after `npm run demo:seed` on the SAME provider, with the demo DB up):
+//   blessed (gateway, default):  npm run demo:prove        # AI_GATEWAY_API_KEY from .env.local / demo env
+//   offline fallback (ollama):   COBRAIN_INFERENCE_PROVIDER=ollama npm run demo:prove
+// Seed and prove MUST share the provider (corpus + query embed into the same vector space).
 // No em dashes (CLAUDE.md).
+// load-env-local FIRST (it loads .env.local, where AI_GATEWAY_API_KEY lives) so the blessed gateway
+// path has its key; then demo-env backfills still-unset keys. Without this the gateway embed/text call
+// has no key, retrieval returns nothing, and every scenario declines no-grounding (CON-46).
+import "../load-env-local.js";
 import "./demo-env.js";
 import { registerQueryToolBodies } from "../../../apps/api/src/application/services/query/tools/index.js";
 import { routeAndAnswer } from "../../../apps/api/src/application/services/query/router.js";
@@ -67,10 +71,10 @@ const SCENARIOS: readonly Scenario[] = [
   },
   {
     // STRETCH (CON-26): broad, TEMPORAL queries ("recently", "what changed") have no entity anchor, so
-    // the oneshot classifier + local embedder returns no candidates and the router hard-declines
-    // (router.ts no-grounding). Deterministic 8/8 fail on qwen3.5; not in the live demo script. A
-    // recency/changelog retrieval path is tracked in CON-26 (Backend owns retrieval). Reported here,
-    // non-blocking, so it never silently regresses and never face-plants the blessed gate.
+    // retrieval returns no candidates and the router hard-declines (router.ts no-grounding). Not in the
+    // live demo script. A recency/changelog retrieval path is tracked in CON-26 (Backend owns
+    // retrieval). Reported here, non-blocking, so it never silently regresses and never face-plants the
+    // blessed gate.
     role: "CEO",
     question: "What has changed across the company recently that I should know about?",
     mustContain: [["acme", "orion", "sso", "mobile", "launch", "renewal"]],
