@@ -7,7 +7,7 @@ import { err, ok, type AppResult } from "@connectai/result";
 import { prisma } from "@connectai/database";
 import { readSecret, writeSecret } from "@connectai/vault";
 import { ConnectorRegistry, type Connector } from "@connectai/connectors-core";
-import { refreshZoomAccessToken } from "../../oauth/refresh.js";
+import { refreshZoomAccessToken, mintZoomS2SAccessToken } from "../../oauth/refresh.js";
 import {
   ZoomConnector,
   type ZoomSynthesize,
@@ -16,15 +16,29 @@ import {
 import { createZoomTransport } from "./transport.js";
 import { normalizeGrantedScopes } from "../connector-helpers.js";
 
+// Two credential shapes (CON-42). The user-OAuth path vaults { refreshToken } and exchanges it for a
+// short-lived access token. A BYO server-to-server (S2S) app vaults { authMode: "s2s", accountId,
+// clientId, clientSecret } and mints an access token on demand via the account_credentials grant (no
+// refresh token: the token provider re-mints a fresh token each sync tick).
 const ZoomCredentialSecretSchema = z
   .object({
     provider: z.literal("zoom").optional(),
-    refreshToken: z.string().min(1),
-    userId: z.string().min(1).optional(),
+    authMode: z.enum(["oauth", "s2s"]).optional(),
+    refreshToken: z.string().optional(),
     accountId: z.string().optional(),
+    clientId: z.string().optional(),
+    clientSecret: z.string().optional(),
+    userId: z.string().min(1).optional(),
     scopes: z.union([z.string(), z.array(z.string())]).optional(),
   })
   .passthrough();
+
+function isS2SZoom(secret: z.infer<typeof ZoomCredentialSecretSchema>): boolean {
+  return (
+    secret.authMode === "s2s" ||
+    (!secret.refreshToken && !!secret.accountId && !!secret.clientId && !!secret.clientSecret)
+  );
+}
 
 export type BuildZoomConnectorResult = {
   registry: ConnectorRegistry;
@@ -87,10 +101,38 @@ export async function buildZoomConnector(args: {
     });
   }
 
+  const s2s = isS2SZoom(secret);
+  if (s2s && (!secret.accountId || !secret.clientId || !secret.clientSecret)) {
+    return err({
+      code: "PROVIDER_CREDENTIAL_UNREADABLE",
+      message: "Zoom S2S credential is missing accountId, clientId, or clientSecret.",
+      statusHint: 500,
+    });
+  }
+  if (!s2s && !secret.refreshToken) {
+    return err({
+      code: "PROVIDER_CREDENTIAL_UNREADABLE",
+      message: "Zoom OAuth credential is missing a refreshToken.",
+      statusHint: 500,
+    });
+  }
+
   const client = createZoomTransport({
     getAccessToken: async () => {
+      // S2S: mint a fresh access token from the account_credentials grant on every tick (no refresh
+      // token to rotate or persist). OAuth: exchange and write back a rotated refresh token.
+      if (s2s) {
+        const minted = await mintZoomS2SAccessToken({
+          accountId: secret.accountId as string,
+          clientId: secret.clientId as string,
+          clientSecret: secret.clientSecret as string,
+          ...(args.fetcher ? { fetcher: args.fetcher } : {}),
+        });
+        if (!minted.ok) return minted;
+        return ok(minted.data.accessToken);
+      }
       const refreshed = await refreshZoomAccessToken({
-        refreshToken: secret.refreshToken,
+        refreshToken: secret.refreshToken as string,
         ...(args.fetcher ? { fetcher: args.fetcher } : {}),
       });
       if (!refreshed.ok) return refreshed;

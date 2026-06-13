@@ -14,6 +14,7 @@ import {
   PostConnectGranolaSchema,
   PostConnectGitHubSchema,
   PostConnectDiscordSchema,
+  PostConnectWithTokenSchema,
 } from "../openapi/registry.js";
 import { createConnectionsController } from "../controllers/connections.controller.js";
 
@@ -67,6 +68,19 @@ export function createConnectionsRoutes(
         tags: ["connections"],
         schema: PostConnectDiscordSchema,
         handler: handlers.connectDiscord,
+        options: { authRequired: true },
+      }),
+      // CON-31: POST /connections/token is the generalized BYO-token onboarding
+      // path (Slack, Notion, Linear, Stripe, Intercom, Calendly). Validates the
+      // pasted token live, vaults it, and creates the READY connection + brain
+      // Connection. One endpoint, discriminated by `provider`.
+      defineRoute({
+        method: "POST",
+        path: "/token",
+        summary: "Connect a token-capable provider with a pasted token",
+        tags: ["connections"],
+        schema: PostConnectWithTokenSchema,
+        handler: handlers.connectWithToken,
         options: { authRequired: true },
       }),
       // M8-3: DELETE /connections/:provider disconnects a source (mutating,

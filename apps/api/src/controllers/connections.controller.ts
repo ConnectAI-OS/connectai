@@ -25,11 +25,13 @@ import type {
   PostConnectGranolaSchema,
   PostConnectGitHubSchema,
   PostConnectDiscordSchema,
+  PostConnectWithTokenSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
 import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
 import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
+import { connectProviderWithCredentials } from "../application/services/connections/connect-with-token.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
 import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
 
@@ -270,6 +272,43 @@ export function createConnectionsController(prisma: PrismaClient) {
         botToken: req.body.botToken,
         ...(req.body.guildIds ? { guildIds: req.body.guildIds } : {}),
         ...(req.body.channelIds ? { channelIds: req.body.channelIds } : {}),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      await enqueueConnectedBrainColdStart({
+        workspaceId: req.workspaceId,
+        connectionId: result.data.brainConnectionId,
+        logger: req.logger,
+      });
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/token: generalized BYO-token onboarding (CON-31, CON-42).
+    // Validates the pasted credential live, vaults it, and creates the READY
+    // connection + brain Connection for the selected provider. workspaceId is
+    // session-bound (req.workspaceId, SR-1), never from the body; the credential is
+    // request-only and never echoed back. Single-token providers send `token`;
+    // multi-field providers (Jira, Zoom) send `credentials`. Both fold into one
+    // credential map so the helper handles every provider uniformly.
+    async connectWithToken(
+      req: ApiRequest<PostConnectWithTokenSchema>,
+    ): Promise<ApiResponse<PostConnectWithTokenSchema>> {
+      const credentials: Record<string, string> = {
+        ...(req.body.credentials ?? {}),
+        ...(req.body.token !== undefined ? { token: req.body.token } : {}),
+      };
+      const result = await connectProviderWithCredentials(prisma, {
+        workspaceId: req.workspaceId,
+        provider: req.body.provider,
+        credentials,
       });
       if (!result.ok) {
         return {

@@ -57,8 +57,8 @@ export type {
   Microsoft365TokenExchangeResult,
 } from "./token-exchange.js";
 
-export { refreshGoogleAccessToken, refreshCalendlyAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken, refreshHubSpotAccessToken, refreshMicrosoftAccessToken } from "./refresh.js";
-export type { GoogleAccessTokenRefresh, CalendlyAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh, HubSpotAccessTokenRefresh, MicrosoftAccessTokenRefresh } from "./refresh.js";
+export { refreshGoogleAccessToken, refreshCalendlyAccessToken, refreshAtlassianAccessToken, refreshZoomAccessToken, mintZoomS2SAccessToken, refreshHubSpotAccessToken, refreshMicrosoftAccessToken } from "./refresh.js";
+export type { GoogleAccessTokenRefresh, CalendlyAccessTokenRefresh, AtlassianAccessTokenRefresh, ZoomAccessTokenRefresh, ZoomS2SAccessToken, HubSpotAccessTokenRefresh, MicrosoftAccessTokenRefresh } from "./refresh.js";
 
 export { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "./revoke.js";
 export type { RevokeResult } from "./revoke.js";
