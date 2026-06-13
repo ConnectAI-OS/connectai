@@ -161,7 +161,7 @@ boot fills the secrets for you; these are the values that matter:
 | `AUTH_MODE` | `local` (first-party password, the self-host default), `oidc` (your own IdP), or `firebase` (cloud only). | `local`. Pinned in the compose `environment:` for api + loop-svc so it cannot be unset by editing the `.env`. |
 | `COBRAIN_DEPLOYMENT_MODE` | `selfhost` ARMS the fail-closed inference guard. | `selfhost`. Pinned in the compose `environment:`. |
 | `COBRAIN_INFERENCE_PROVIDER` | `ollama` (bundled, offline) or `byo` (your own hosted endpoint). **Env-pinned**: change it here and restart, not in the console (the console Settings page shows it read-only). | `ollama`. |
-| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | The bundled Ollama endpoint + chat model. | `http://ollama:11434` / `qwen3.5:latest`. |
+| `OLLAMA_BASE_URL` / `OLLAMA_MODEL` | The bundled Ollama endpoint + chat model. The default is right-sized to fit a modest (~8 GB) box alongside the embedder; a larger model composes better but needs more RAM or it OOMs (see [Inference](#inference), CON-94). | `http://ollama:11434` / `qwen2.5:1.5b`. |
 | `OLLAMA_EMBED_MODEL` | The bundled Ollama **embedding** model. MUST emit **1024-dim** vectors (the pinned brain dimension), or embeds fail closed. | `mxbai-embed-large` (1024-dim). |
 | `BYO_INFERENCE_BASE_URL` / `BYO_INFERENCE_API_KEY` / `BYO_CHAT_MODEL` / `BYO_EMBED_MODEL` | Your own OpenAI-compatible endpoint, used when `COBRAIN_INFERENCE_PROVIDER=byo`. The embed model MUST emit 1024-dim vectors. | unset. |
 | `COBRAIN_LICENSE_TRUST_BUNDLE` | The pinned issuer **public-key** trust bundle for offline license verification, as a `{ "<kid>": "<base64url ed25519 pubkey>" }` JSON object. Baked into the official release image; only override to import a rotated trust bundle out of band. Public keys only (no secret); the signing private key never leaves ConnectAI's offline issuer. Empty/unset is **fail-closed**: the instance trusts no license and runs UNLICENSED (reads work, new connections/ingest paused) until a license is imported. | Set in the official image. |
@@ -567,16 +567,35 @@ with progress; to pull manually:
 
 ```bash
 docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml \
-  exec ollama ollama pull qwen3.5:latest
+  exec ollama ollama pull qwen2.5:1.5b
 docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.yml \
   exec ollama ollama pull mxbai-embed-large
 ```
 
-The two model names come from `OLLAMA_MODEL` (chat, default `qwen3.5:latest`) and
+The two model names come from `OLLAMA_MODEL` (chat, default `qwen2.5:1.5b`) and
 `OLLAMA_EMBED_MODEL` (embeddings, default `mxbai-embed-large`); if you override
 `OLLAMA_EMBED_MODEL`, the replacement MUST also emit **1024-dim** vectors. The Ask
 bar is gated until the models are ready, so "queryable" trails "booted" by the pull
 time on the default profile.
+
+**Host RAM and choosing the chat model (CON-94).** The chat model and the embedder
+(`mxbai-embed-large`, ~700 MB) both load into RAM at the same time during ingest and
+ask. A chat model that does not leave room for the embedder OOM-kills `llama-server`:
+Ollama then returns HTTP 500 and per-record ingest synthesis fails, producing a
+degraded cold-start (few or zero usable episodes). The default is right-sized so the
+substrate works on a modest box. Choose by host size:
+
+| Model | ~RAM (with embedder) | Fits | Trade-off |
+| --- | --- | --- | --- |
+| `qwen2.5:1.5b` (**default**) | ~8 GB | modest box | Ingest + retrieval + citation work. Composes `ask` prose weakly (tends to decline). |
+| `qwen2.5:3b` | ~8-12 GB | mid box | Composes better; slow on CPU-only (the `ask` oneshot can time out). |
+| `qwen3.5:latest` | ~16 GB+ | large box / GPU | Strongest local composer; **OOMs a small box.** |
+
+Retrieval (`search`) is reliable on every option; only `ask` **prose** needs the
+stronger model. For demo-grade answers without a large box, use **BYO** (below) with a
+Sonnet-class model rather than a big local model. On a slow CPU-only box, the first
+cold-start ingest can outrun the per-connection sync lease (default 15 min); widen it
+with `COBRAIN_SYNC_LEASE_MS=3600000` so one cold-start finishes inside the lease.
 
 **Bring your own hosted inference (BYO).** Point ConnectAI at YOUR OWN
 OpenAI-compatible endpoint (your own provider account, or a proxy: LiteLLM, vLLM,

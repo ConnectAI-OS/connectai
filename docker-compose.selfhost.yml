@@ -145,8 +145,10 @@ services:
       # The query router always runs the bounded agent loop, so live `ask` quality depends on
       # the compose model. The blessed founder demo runs in CLOUD mode on a hosted Sonnet model;
       # on a self-host stack point compose at a capable BYO model or a larger local model
-      # (deploy/selfhost/.env). The small local qwen3.5 proves the pipeline but is not
-      # demo-grade for agentic `ask`. See DEMO.md.
+      # (deploy/selfhost/.env). The right-sized local default (qwen2.5:1.5b, CON-94) fits a
+      # modest ~8 GB box and proves ingest + retrieval but is not demo-grade for agentic `ask`
+      # prose; a larger local model (qwen3.5) composes better but needs ~16 GB+ RAM or it
+      # OOM-kills the embedder. See DEMO.md and deploy/selfhost/.env.example (HOST-RAM note).
     ports:
       - "4000:4000"
     healthcheck:

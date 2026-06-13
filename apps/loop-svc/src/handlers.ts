@@ -64,6 +64,41 @@ function info(message: string): void {
   console.log(`[loop-svc] ${message}`);
 }
 
+// CON-94: a single, prominent WARN when an ingest drain read records but produced a
+// DEGRADED result, so a silent first-run failure points at its cause. Per-record onWarn
+// lines exist but get buried, and the per-phase summary ("0 episode(s)") is an INFO line
+// that reads as benign. The classic cause on a self-host box is the chat model OOM-killing
+// llama-server (Ollama HTTP 500) because it does not fit alongside the embedder, so the
+// per-record synthesis fails for every record. NO-PII: counts only, never any body text.
+//
+// Returns the warning string it emitted (or null when the ingest was healthy / empty), so the
+// behavior is unit-testable without capturing console output. The `emit` sink defaults to `warn`.
+export function warnIfDegradedIngest(
+  label: string,
+  summary: {
+    threadsRead: number;
+    episodesWritten: number;
+    recordsSkipped: number;
+    embedFailures: number;
+  },
+  emit: (message: string) => void = warn,
+): string | null {
+  const { threadsRead, episodesWritten, recordsSkipped, embedFailures } = summary;
+  if (threadsRead === 0) return null; // nothing to ingest is not a failure
+  if (recordsSkipped === 0 && embedFailures === 0 && episodesWritten > 0) return null; // healthy
+  const reasons: string[] = [];
+  if (episodesWritten === 0) reasons.push(`0 of ${threadsRead} records produced an episode`);
+  if (recordsSkipped > 0) reasons.push(`${recordsSkipped} record(s) skipped (derive stage threw)`);
+  if (embedFailures > 0) reasons.push(`${embedFailures} embed failure(s)`);
+  const message =
+    `DEGRADED ingest for ${label}: ${reasons.join("; ")}. ` +
+    `Likely cause: the inference host returned errors (e.g. Ollama HTTP 500 from an OOM-killed ` +
+    `chat model that does not fit alongside the embedder). Check loop-svc + ollama logs and ` +
+    `right-size OLLAMA_MODEL for the host RAM (see deploy/selfhost/.env.example, CON-94).`;
+  emit(message);
+  return message;
+}
+
 // TRANSIENT effect-build failures: the provider account / credential is not resolvable YET. This is
 // the race right after an OAuth connect, where the connect callback immediately enqueues a cold-start
 // sync.connection but the just-written account is not yet visible (read-replica lag) or not yet flipped
@@ -206,6 +241,7 @@ export function registerHandlers(
           info(
             `cold-start phase 1 for ${connectionId}: ${result.data.phase1.ingest.episodesWritten} episode(s); enqueueing backfill`,
           );
+          warnIfDegradedIngest(`cold-start ${connectionId}`, result.data.phase1.ingest);
           await boss.send(
             QUEUE_SYNC_BACKFILL,
             { workspaceId, connectionId },
@@ -219,6 +255,7 @@ export function registerHandlers(
           info(
             `sync.connection ${phase} for ${connectionId}: ${result.data.ingest.episodesWritten} episode(s); cursorReset=${result.data.cursorReset}`,
           );
+          warnIfDegradedIngest(`sync.connection ${phase} ${connectionId}`, result.data.ingest);
         }
         // v0.7 / CON-9: fire the loop's "new_data" trigger for this workspace AFTER a successful sync,
         // so the continuous loop reasons over the JUST-SYNCED derived brain (the freshness-guaranteeing
