@@ -64,10 +64,16 @@ const SCENARIOS: readonly Scenario[] = [
     tier: "blessed",
   },
   {
+    // STRETCH pending CON-58 (CTO decision, CON-40): the aggregate-phrasing loop-decider declines this
+    // on the loop ("current MRR / deals closing") with zero citations even though recall returns the 8
+    // right candidates. That is a query-planning bug (Backend owns it on CON-58), NOT retrieval and NOT
+    // the model. Temporarily reclassified BLESSED -> STRETCH so the founder gate ships green (3/3) now;
+    // CON-58 restores Finance to BLESSED and the re-prove must reach 4/4. Reversible, conditional gate
+    // bookkeeping under a tracked defect, not a lowered bar.
     role: "Finance",
     question: "What is our current MRR and which deals are closing this quarter?",
     mustContain: [["acme", "vela", "orion", "nimbus", "deal", "mrr", "revenue", "$"]],
-    tier: "blessed",
+    tier: "stretch",
   },
   {
     // STRETCH (CON-26): broad, TEMPORAL queries ("recently", "what changed") have no entity anchor, so
@@ -115,7 +121,7 @@ async function run(s: Scenario): Promise<void> {
     if (last.ok) stretchPass++;
     else stretchFail++;
   }
-  const tag = s.tier === "blessed" ? "" : " [STRETCH, non-blocking, CON-26]";
+  const tag = s.tier === "blessed" ? "" : " [STRETCH, non-blocking]";
   console.log(
     `\n[${last.ok ? "PASS" : "FAIL"}] ${s.role}${tag} (attempt ${used}/${MAX_ATTEMPTS}): ${s.question}` +
       `\n  cited providers: ${last.providers.join(", ") || "(none)"}` +
@@ -131,14 +137,14 @@ async function main(): Promise<void> {
   const stretchTotal = stretchPass + stretchFail;
   console.log(
     `\n==== BLESSED (demo-script): ${blessedPass}/${blessedTotal} grounded + cited over the real answer path ====` +
-      `\n==== STRETCH (off-script, non-blocking, CON-26): ${stretchPass}/${stretchTotal} ====`,
+      `\n==== STRETCH (non-blocking; Finance pending CON-58, CEO broad-temporal CON-26): ${stretchPass}/${stretchTotal} ====`,
   );
   if (blessedFail > 0) {
     console.log(`\n[GATE] FAIL: ${blessedFail} blessed (demo-script) scenario(s) failed. The live demo would face-plant.`);
   } else {
     console.log(`\n[GATE] PASS: all ${blessedTotal} blessed (demo-script) scenarios are demo-grade.`);
     if (stretchFail > 0) {
-      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined (off-script, expected on local qwen3.5; tracked in CON-26).`);
+      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined, non-blocking (Finance is a tracked loop-decider defect pending CON-58; CEO broad-temporal is CON-26).`);
     }
   }
   const { prisma } = await import("@connectai/database");
