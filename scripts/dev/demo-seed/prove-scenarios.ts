@@ -137,14 +137,14 @@ async function main(): Promise<void> {
   const stretchTotal = stretchPass + stretchFail;
   console.log(
     `\n==== BLESSED (demo-script): ${blessedPass}/${blessedTotal} grounded + cited over the real answer path ====` +
-      `\n==== STRETCH (non-blocking; Finance pending CON-58, CEO broad-temporal CON-26): ${stretchPass}/${stretchTotal} ====`,
+      `\n==== STRETCH (non-blocking; CEO broad-temporal CON-26): ${stretchPass}/${stretchTotal} ====`,
   );
   if (blessedFail > 0) {
     console.log(`\n[GATE] FAIL: ${blessedFail} blessed (demo-script) scenario(s) failed. The live demo would face-plant.`);
   } else {
     console.log(`\n[GATE] PASS: all ${blessedTotal} blessed (demo-script) scenarios are demo-grade.`);
     if (stretchFail > 0) {
-      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined, non-blocking (Finance is a tracked loop-decider defect pending CON-58; CEO broad-temporal is CON-26).`);
+      console.log(`[GATE] note: ${stretchFail} stretch scenario(s) declined, non-blocking (CEO broad-temporal is CON-26).`);
     }
   }
   const { prisma } = await import("@connectai/database");

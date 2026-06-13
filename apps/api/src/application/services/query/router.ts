@@ -245,6 +245,16 @@ export function isClarify(r: RoutedResult): r is RoutedClarify {
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
 
+// CON-58: the STRUCTURED VALUE/FACT-query tools. structured_query (counts / aggregates / rankings) and
+// query_facts (precise current-fact lookup) query STRUCTURED facets; when they return nothing the answer
+// may still live in UNSTRUCTURED content (passages), so a content recall is a legitimate rescue (the
+// Finance "current MRR / deals closing" path routes to query_facts, finds no structured fact, but the
+// answer IS in Slack/HubSpot passages). Every OTHER retrieval tool makes an empty result an HONEST decline
+// the terminal recall must NOT override: semantic_search is already a content recall (if it found nothing,
+// re-running it will not help), and lookup_policy / get_entity / as_of / whats_changed / find_stale are
+// pointed or temporal lookups whose emptiness is authoritative ("no such policy / entity / change").
+const STRUCTURED_VALUE_QUERY_TOOLS: ReadonlySet<string> = new Set(["structured_query", "query_facts"]);
+
 // M8-1: a generic, no-PII clean-decline answer used whenever a dispatched tool
 // returns an AppError (validation or otherwise). NEVER surface the raw error
 // text (the zod validation message, the entityType-unmappable message, etc.):
@@ -1333,13 +1343,13 @@ async function runLoopExecution(
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
   let dispatchError = false;
-  // CON-58: did the decider dispatch any retrieval/structured tool OTHER than the aggregate structured_query?
-  // semantic_search (recall), or a TARGETED structured tool (lookup_policy / get_entity / as_of /
-  // whats_changed / find_stale), is a DELIBERATE retrieval whose empty result is an HONEST decline (e.g.
-  // "what is our policy on X" -> lookup_policy finds nothing -> no-grounding). The terminal recall below must
-  // NOT override those. It fires ONLY when the decider never retrieved at all, or retrieved SOLELY via
-  // structured_query (the count/aggregate path) that produced no rows -- the Finance aggregate failure mode.
-  let dispatchedNonAggregateTool = false;
+  // CON-58: did the decider dispatch any retrieval tool OUTSIDE the structured value/fact-query set
+  // (STRUCTURED_VALUE_QUERY_TOOLS)? Such a tool (semantic_search, or a pointed/temporal lookup like
+  // lookup_policy / get_entity / as_of / whats_changed / find_stale) is a DELIBERATE retrieval whose empty
+  // result is an HONEST decline, so the terminal recall below must NOT override it. The recall fires ONLY
+  // when the decider never retrieved at all, or retrieved SOLELY via the structured value-query tools
+  // (structured_query / query_facts) that found no structured value -- the Finance failure mode.
+  let dispatchedNonStructuredQueryTool = false;
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
   const seenIds = new Set<string>();
@@ -1427,9 +1437,9 @@ async function runLoopExecution(
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
-    // CON-58: any dispatched tool other than the aggregate structured_query is a deliberate retrieval whose
+    // CON-58: any dispatched tool outside the structured value-query set is a deliberate retrieval whose
     // empty result is an honest decline; record it so the terminal recall stays out of its way.
-    if (decision.tool !== "structured_query") dispatchedNonAggregateTool = true;
+    if (!STRUCTURED_VALUE_QUERY_TOOLS.has(decision.tool)) dispatchedNonStructuredQueryTool = true;
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
     const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
@@ -1488,11 +1498,13 @@ async function runLoopExecution(
   // though the answer IS retrievable by recall (semantic_search returns candidates for the same question).
   // In that case do ONE deterministic recall on the CURRENT question before the terminal compose decides.
   // Narrowly gated so it does NOT override any deliberate decline:
-  //   - dispatchedNonAggregateTool: the decider must NOT have used semantic_search OR a targeted structured
-  //     tool (lookup_policy / get_entity / as_of / whats_changed / find_stale). Those are deliberate
-  //     retrievals whose empty result is an HONEST decline (a policy / entity / temporal / change / staleness
-  //     question that genuinely has no answer), so a topical recall must not paper over them. The rescue is
-  //     reserved for the structured_query-aggregate-empty and answered-straight paths -- the Finance failure.
+  //   - dispatchedNonStructuredQueryTool: the decider must have retrieved SOLELY via the structured
+  //     value-query tools (structured_query / query_facts) or not retrieved at all. Any other tool
+  //     (semantic_search, or a pointed/temporal lookup_policy / get_entity / as_of / whats_changed /
+  //     find_stale) is a deliberate retrieval whose empty result is an HONEST decline, so a topical recall
+  //     must not paper over it. The rescue is reserved for the structured-value-empty and answered-straight
+  //     paths -- the Finance failure (the gateway decider routes "current MRR" to query_facts, finds no
+  //     structured fact, and the answer lives in unstructured Slack/HubSpot passages a recall surfaces).
   //   - deciderEverHealthy: a budget-denied / malformed / injection-rejected decider does not spend a recall.
   //   - referentialResume: the prior-question branch above owns that.
   //   - connected sources only (an unconnected workspace keeps the setup decline), and never when the
@@ -1504,7 +1516,7 @@ async function runLoopExecution(
     acc.citations.length === 0 &&
     !dispatchError &&
     deciderEverHealthy &&
-    !dispatchedNonAggregateTool &&
+    !dispatchedNonStructuredQueryTool &&
     !referentialResume &&
     connCtx.connected.length > 0 &&
     !namedProviderGapKind(question, connCtx)
