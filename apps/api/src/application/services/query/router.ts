@@ -245,6 +245,16 @@ export function isClarify(r: RoutedResult): r is RoutedClarify {
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
 
+// CON-58: the STRUCTURED VALUE/FACT-query tools. structured_query (counts / aggregates / rankings) and
+// query_facts (precise current-fact lookup) query STRUCTURED facets; when they return nothing the answer
+// may still live in UNSTRUCTURED content (passages), so a content recall is a legitimate rescue (the
+// Finance "current MRR / deals closing" path routes to query_facts, finds no structured fact, but the
+// answer IS in Slack/HubSpot passages). Every OTHER retrieval tool makes an empty result an HONEST decline
+// the terminal recall must NOT override: semantic_search is already a content recall (if it found nothing,
+// re-running it will not help), and lookup_policy / get_entity / as_of / whats_changed / find_stale are
+// pointed or temporal lookups whose emptiness is authoritative ("no such policy / entity / change").
+const STRUCTURED_VALUE_QUERY_TOOLS: ReadonlySet<string> = new Set(["structured_query", "query_facts"]);
+
 // M8-1: a generic, no-PII clean-decline answer used whenever a dispatched tool
 // returns an AppError (validation or otherwise). NEVER surface the raw error
 // text (the zod validation message, the entityType-unmappable message, etc.):
@@ -1082,7 +1092,10 @@ type ExecutionPhase =
  */
 type AgentStepDecision =
   | { readonly action: "call_tool"; readonly tool: string; readonly args: Record<string, unknown> }
-  | { readonly action: "answer" }
+  // `deciderFailed` marks an "answer" SYNTHESIZED from a decider INFERENCE failure (budget-denied / outage /
+  // malformed), distinct from a healthy decider that genuinely chose to stop. The loop uses it to suppress
+  // the CON-58 terminal recall when inference is unhealthy (don't spend a tool call the compose can't use).
+  | { readonly action: "answer"; readonly deciderFailed?: boolean }
   | { readonly action: "clarify"; readonly question: string; readonly options: readonly ClarifyOption[] }
   | { readonly action: "meta"; readonly intent: "list_connections" | "capability_gap"; readonly neededKind?: string };
 
@@ -1296,8 +1309,11 @@ async function agentStep(
   });
   // A mid-loop inference failure or malformed/off-vocabulary decision: STOP (answer over what
   // grounded so far; the terminal phase grounds-or-declines). Never an unbounded retry.
-  if (!decision.ok) return { action: "answer" };
-  return parseAgentDecision(extractJson(decision.data.finalText)) ?? { action: "answer" };
+  if (!decision.ok) return { action: "answer", deciderFailed: true };
+  // A malformed / off-vocabulary decision (parse returns null, e.g. the injection-guard backstop rejecting
+  // an evidence-steered tool) is NOT a healthy clean stop: mark it `deciderFailed` so the CON-58 terminal
+  // recall stays suppressed (we could not derive a usable plan, so decline rather than spend a tool call).
+  return parseAgentDecision(extractJson(decision.data.finalText)) ?? { action: "answer", deciderFailed: true };
 }
 
 /**
@@ -1327,6 +1343,13 @@ async function runLoopExecution(
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
   let dispatchError = false;
+  // CON-58: did the decider dispatch any retrieval tool OUTSIDE the structured value/fact-query set
+  // (STRUCTURED_VALUE_QUERY_TOOLS)? Such a tool (semantic_search, or a pointed/temporal lookup like
+  // lookup_policy / get_entity / as_of / whats_changed / find_stale) is a DELIBERATE retrieval whose empty
+  // result is an HONEST decline, so the terminal recall below must NOT override it. The recall fires ONLY
+  // when the decider never retrieved at all, or retrieved SOLELY via the structured value-query tools
+  // (structured_query / query_facts) that found no structured value -- the Finance failure mode.
+  let dispatchedNonStructuredQueryTool = false;
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
   const seenIds = new Set<string>();
@@ -1347,9 +1370,14 @@ async function runLoopExecution(
       noProgress: extra?.noProgress ?? false,
     });
 
+  // CON-58: did the decider ever produce a HEALTHY decision (a successful inference call)? A loop that only
+  // ever saw decider inference FAILURES (budget-denied / outage) must not fire the terminal recall: the
+  // compose will fail too, so the tool spend would be wasted. A genuine immediate {action:"answer"} counts.
+  let deciderEverHealthy = false;
   for (let step = 0; step < MAX_STEPS; step++) {
     const decision = await agentStep(ctx, question, distilledBlocks.join("\n"), connCtx, deps, pendingFeedback, priorTurns);
     pendingFeedback = undefined; // consumed by this step's decision
+    if (decision.action !== "answer" || !decision.deciderFailed) deciderEverHealthy = true;
 
     if (decision.action === "meta") {
       trace(step, "meta");
@@ -1409,6 +1437,9 @@ async function runLoopExecution(
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
+    // CON-58: any dispatched tool outside the structured value-query set is a deliberate retrieval whose
+    // empty result is an honest decline; record it so the terminal recall stays out of its way.
+    if (!STRUCTURED_VALUE_QUERY_TOOLS.has(decision.tool)) dispatchedNonStructuredQueryTool = true;
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
     const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
@@ -1450,6 +1481,50 @@ async function runLoopExecution(
       ctx,
       question,
       { tool: "semantic_search", args: { query: priorQuestion } },
+      deps,
+      resolvedEntityId,
+      pinnedSourceTypes,
+    );
+    if (retry.ok && retry.inspected.citations.length > 0) {
+      const fresh = retry.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
+      accumulateStep(acc, netNewInspected(retry.inspected, fresh));
+      for (const c of fresh) seenIds.add(citationKey(c));
+    }
+  }
+
+  // CON-58: the AGGREGATE / VALUE-question terminal fallback. On an aggregate phrasing ("what is our
+  // current MRR", "which deals are closing this quarter") the decider can route to a structured_query that
+  // produces NO rows, or answer straight without retrieving, so the loop ends with zero grounding even
+  // though the answer IS retrievable by recall (semantic_search returns candidates for the same question).
+  // In that case do ONE deterministic recall on the CURRENT question before the terminal compose decides.
+  // Narrowly gated so it does NOT override any deliberate decline:
+  //   - dispatchedNonStructuredQueryTool: the decider must have retrieved SOLELY via the structured
+  //     value-query tools (structured_query / query_facts) or not retrieved at all. Any other tool
+  //     (semantic_search, or a pointed/temporal lookup_policy / get_entity / as_of / whats_changed /
+  //     find_stale) is a deliberate retrieval whose empty result is an HONEST decline, so a topical recall
+  //     must not paper over it. The rescue is reserved for the structured-value-empty and answered-straight
+  //     paths -- the Finance failure (the gateway decider routes "current MRR" to query_facts, finds no
+  //     structured fact, and the answer lives in unstructured Slack/HubSpot passages a recall surfaces).
+  //   - deciderEverHealthy: a budget-denied / malformed / injection-rejected decider does not spend a recall.
+  //   - referentialResume: the prior-question branch above owns that.
+  //   - connected sources only (an unconnected workspace keeps the setup decline), and never when the
+  //     question names an unconnected provider (that keeps its capability-gap answer).
+  // Keyed on the CURRENT question, so unlike the referential branch there is no prior-turn mismatched-evidence
+  // risk; the best-effort compose's INSUFFICIENT_EVIDENCE arbiter + faithfulness gate still own relevance.
+  const referentialResume = priorTurns.length > 0 && hasReferentialCue(question);
+  if (
+    acc.citations.length === 0 &&
+    !dispatchError &&
+    deciderEverHealthy &&
+    !dispatchedNonStructuredQueryTool &&
+    !referentialResume &&
+    connCtx.connected.length > 0 &&
+    !namedProviderGapKind(question, connCtx)
+  ) {
+    const retry = await dispatchOneStep(
+      ctx,
+      question,
+      { tool: "semantic_search", args: { query: question.slice(0, 200) } },
       deps,
       resolvedEntityId,
       pinnedSourceTypes,

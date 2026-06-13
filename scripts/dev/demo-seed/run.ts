@@ -42,9 +42,18 @@ const SEEDS: readonly DemoConnectorSeed[] = [
 
 async function main(): Promise<void> {
   requireEnv("DATABASE_URL");
-  // Default the brain to local Ollama unless the caller pinned a provider.
-  if (!process.env["COBRAIN_INFERENCE_PROVIDER"]) {
-    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+  // Inference posture (CON-46): the blessed demo path is the hosted gateway (Claude Sonnet-class for
+  // text, gateway openai for embeddings) under one AI_GATEWAY_API_KEY. Leaving COBRAIN_INFERENCE_PROVIDER
+  // UNSET selects it. The offline fallback is explicit: COBRAIN_INFERENCE_PROVIDER=ollama. We do NOT
+  // silently default to ollama any more, so `npm run demo:seed` seeds into the SAME vector space the
+  // blessed `demo:prove` queries against (mixing providers across seed/prove breaks retrieval).
+  const provider = process.env["COBRAIN_INFERENCE_PROVIDER"];
+  if (provider !== "ollama" && provider !== "byo" && !process.env["AI_GATEWAY_API_KEY"]) {
+    throw new Error(
+      "demo:seed wants the hosted gateway (blessed demo path) but AI_GATEWAY_API_KEY is unset. " +
+        "Set it (demo env only, never committed; .env.local is auto-loaded), or run the offline " +
+        "fallback with COBRAIN_INFERENCE_PROVIDER=ollama npm run demo:seed.",
+    );
   }
 
   try {
