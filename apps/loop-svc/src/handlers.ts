@@ -28,6 +28,7 @@ import {
 } from "./sync/sync-connection.js";
 import { coldStart } from "./sync/cold-start.js";
 import { runBackfillPage } from "./sync/backfill.js";
+import { loopLicenseAllowsWrites } from "./license-gate.js";
 import { sweepExpiredEpisodeRaw } from "./sync/raw-sweep.js";
 import {
   claimConnection,
@@ -166,6 +167,11 @@ export function registerHandlers(
   // --- sync.connection: run one connection's sync (cold-start / incremental / reconcile) ---
   boss.work<SyncConnectionJob>(QUEUE_SYNC_CONNECTION, async ([job]) => {
     const { workspaceId, connectionId, phase } = job.data;
+    // CON-34 PR2 license gate (selfhost-only, dormant in cloud): a degraded /
+    // unlicensed self-host instance does NO new ingest/synthesis, BEFORE burning
+    // concurrency or claiming the lease. The derived brain stays queryable; the next
+    // tick re-checks and resumes the moment a valid license is imported.
+    if (!(await loopLicenseAllowsWrites(prisma, `sync.connection ${connectionId}`, info))) return;
     const begun = replica.concurrency.begin(`sync:${connectionId}`);
     if (!begun) {
       info(`sync.connection ${connectionId} deferred (replica at cap / draining)`);
@@ -235,6 +241,10 @@ export function registerHandlers(
   // --- sync.backfill: run one budget-gated backfill page; re-enqueue to page / defer ---
   boss.work<BackfillJob>(QUEUE_SYNC_BACKFILL, async ([job]) => {
     const { workspaceId, connectionId } = job.data;
+    // CON-34 PR2 license gate: backfill is also an ingest WRITE boundary. Skip it in a
+    // degraded/unlicensed selfhost instance (dormant in cloud). The already-ingested
+    // brain is untouched and stays queryable; the backfill resumes after a license import.
+    if (!(await loopLicenseAllowsWrites(prisma, `backfill ${connectionId}`, info))) return;
     const effects = await resolveEffects(prisma, workspaceId, connectionId);
     if (!effects) return;
 

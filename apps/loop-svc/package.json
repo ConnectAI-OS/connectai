@@ -18,6 +18,7 @@
     "@connectai/connectors-core": "*",
     "@connectai/database": "*",
     "@connectai/inference": "*",
+    "@connectai/license": "*",
     "@connectai/result": "*",
     "@connectai/tool-bus": "*",
     "pg-boss": "^10.4.2",

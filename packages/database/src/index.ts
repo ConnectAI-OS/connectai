@@ -33,6 +33,21 @@ export {
 // plus the kill-switch (isBillingEnabled) that opens the whole product when off.
 export { isWorkspaceEntitled, ENTITLED_STATUSES, isBillingEnabled } from "./entitlement.js";
 
+// CON-34 self-host license layer (PR2, CON-51): the I/O seam over @connectai/license
+// that both the API and the loop reach for offline-license import + degradation state.
+export {
+  resolveTrustBundle,
+  isLicenseEnforcementArmed,
+  importSelfHostLicense,
+  loadSelfHostLicenseState,
+  bumpClockHighWaterMark,
+  loadCapacityUsage,
+  evaluateCapacityForResource,
+  LICENSE_TRUST_BUNDLE_ENV,
+  type ImportLicenseResult,
+  type LoadedLicenseState,
+} from "./self-host-license.js";
+
 // The ConnectorType catalog (reference data) + its idempotent seeder. Exposed so the seed scripts
 // (prisma/seed.ts, prisma/seed-catalog.ts) and the connector-key drift guard share one source of truth.
 export { CONNECTOR_CATALOG_ROWS, seedConnectorCatalog } from "./connector-catalog.js";
@@ -69,6 +84,7 @@ const NON_TENANT_MODELS = new Set<Prisma.ModelName>([
   "McpOAuthClient", // M2 OAuth client registry; global (registered pre-login, no workspaceId)
   "LocalCredential", // S1 self-host: account-identity keyed to User (itself workspace-scoped),
   // looked up pre-auth by login email exactly like the User lookup; no workspaceId column
+  "SelfHostLicense", // CON-34: deployment-scoped license (one per instance), control-plane only, no workspaceId
 ]);
 
 // Operations that accept a `where` filter and read/write existing rows. `create` and

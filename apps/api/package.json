@@ -23,6 +23,7 @@
     "@connectai/connectors-core": "*",
     "@connectai/database": "*",
     "@connectai/inference": "*",
+    "@connectai/license": "*",
     "@connectai/result": "*",
     "@connectai/tool-bus": "*",
     "@connectai/vault": "*",

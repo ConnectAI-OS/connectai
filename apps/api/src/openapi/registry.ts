@@ -2190,6 +2190,100 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// CON-34 self-host license (PR2, CON-51): offline-license import + status.
+// Control-plane only: these payloads carry license metadata (tier / expiry / grace /
+// limits-vs-usage), NEVER brain data. The status surface drives the console banner;
+// the import endpoint verifies a pasted/uploaded signed token against the bundled
+// trust bundle and persists it.
+// ---------------------------------------------------------------------------
+
+// The evaluated license state surfaced to the console + app banner. A READ shape:
+// it reports state, it never gates a request.
+export const LicenseStatusDataSchema = registry.register(
+  'LicenseStatus',
+  z.object({
+    // True when the license layer is armed (selfhost mode). In cloud it is dormant.
+    armed: z.boolean(),
+    // Present when armed: the degradation state machine result.
+    status: z
+      .enum(['active', 'grace', 'degraded', 'unlicensed', 'frozen'])
+      .nullable(),
+    writes: z.enum(['allow', 'block']).nullable(),
+    tier: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    graceDaysRemaining: z.number().int().nonnegative(),
+    banner: z.string().nullable(),
+    // Limits-vs-usage for the console (null limit = unmetered).
+    usage: z
+      .object({
+        workspaces: z.number().int().nonnegative(),
+        seats: z.number().int().nonnegative(),
+        connectors: z.number().int().nonnegative(),
+      })
+      .nullable(),
+    limits: z
+      .object({
+        max_workspaces: z.number().int().nonnegative(),
+        max_seats: z.number().int().nonnegative(),
+        max_connectors: z.number().int().nonnegative(),
+      })
+      .nullable(),
+  }),
+);
+
+export const GetLicenseStatusSchema = {
+  response: LicenseStatusDataSchema,
+} satisfies RouteSchema;
+export type GetLicenseStatusSchema = typeof GetLicenseStatusSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/license',
+  operationId: 'getLicenseStatus',
+  tags: ['license'],
+  summary: 'Self-host license state (tier, expiry, grace, limits-vs-usage, banner)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: 'The evaluated self-host license state',
+      content: { 'application/json': { schema: okEnvelope(LicenseStatusDataSchema) } },
+    },
+  },
+});
+
+// The raw signed token is request-only (verified, then the row is persisted). It is
+// control-plane metadata (not a secret), but we still never echo the raw token back.
+export const ImportLicenseBodySchema = z.object({
+  token: z.string().min(1),
+});
+
+export const PostLicenseImportSchema = {
+  body: ImportLicenseBodySchema,
+  response: LicenseStatusDataSchema,
+} satisfies RouteSchema;
+export type PostLicenseImportSchema = typeof PostLicenseImportSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/license/import',
+  operationId: 'importLicense',
+  tags: ['license'],
+  summary: 'Import a signed offline license (verify against the bundled trust bundle, persist)',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: { 'application/json': { schema: ImportLicenseBodySchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'License imported; the new evaluated state',
+      content: { 'application/json': { schema: okEnvelope(LicenseStatusDataSchema) } },
+    },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);
