@@ -86,18 +86,10 @@ function recipientHandle(recipient: unknown): string {
 
 export function createMicrosoft365Transport(args: {
   getAccessToken: Microsoft365AccessTokenProvider;
-  // Optional impersonation target. Delegated OAuth tokens are bound to one user, so the Graph paths use
-  // `/me`. App-only (sovereign Option E, CON-32) tokens are tenant-wide, so the user being read must be
-  // named explicitly: `userId` (an id or userPrincipalName) switches every surface to `/users/{id}`.
-  userId?: string;
   fetcher?: Fetcher;
 }): Microsoft365Client {
   const apiBase = process.env["MICROSOFT_GRAPH_URL"] ?? GRAPH_BASE;
   const fetcher = args.fetcher ?? fetch;
-  // The per-user Graph base: `/me` for delegated tokens, `/users/{id}` for app-only tenant tokens.
-  const userBase = args.userId
-    ? `/users/${encodeURIComponent(args.userId)}`
-    : "/me";
 
   async function authHeaders(): Promise<AppResult<Record<string, string>>> {
     const token = await args.getAccessToken();
@@ -182,7 +174,7 @@ export function createMicrosoft365Transport(args: {
 
   return {
     async healthCheck(): Promise<AppResult<string>> {
-      const res = await getJson(userBase);
+      const res = await getJson("/me");
       if (!res.ok) return res;
       const id = asString(asRecord(res.data).id) || "microsoft-graph-user";
       return ok(id);
@@ -212,7 +204,7 @@ export function createMicrosoft365Transport(args: {
       const select =
         "id,conversationId,subject,receivedDateTime,from,toRecipients,ccRecipients,webLink,body,bodyPreview";
       let next: string | undefined =
-        `${userBase}/messages?$top=${PAGE_SIZE}&$orderby=receivedDateTime desc&$select=${encodeURIComponent(
+        `/me/messages?$top=${PAGE_SIZE}&$orderby=receivedDateTime desc&$select=${encodeURIComponent(
           select,
         )}`;
 
@@ -319,7 +311,7 @@ export function createMicrosoft365Transport(args: {
       const select =
         "id,subject,bodyPreview,body,start,end,location,organizer,attendees,webLink,lastModifiedDateTime";
       let next: string | undefined =
-        `${userBase}/events?$top=${PAGE_SIZE}&$orderby=lastModifiedDateTime desc&$select=${encodeURIComponent(
+        `/me/events?$top=${PAGE_SIZE}&$orderby=lastModifiedDateTime desc&$select=${encodeURIComponent(
           select,
         )}`;
 
@@ -396,7 +388,7 @@ export function createMicrosoft365Transport(args: {
       let next: string | undefined =
         window?.sinceCursor && window.sinceCursor.startsWith("http")
           ? window.sinceCursor
-          : `${userBase}/drive/root/delta?$top=${PAGE_SIZE}`;
+          : `/me/drive/root/delta?$top=${PAGE_SIZE}`;
 
       const items: Microsoft365Record[] = [];
       let watermark = lowerBound?.toISOString();
@@ -470,7 +462,7 @@ export function createMicrosoft365Transport(args: {
       const { lowerBound, upperBound, cap } = resolveBounds(window);
 
       // First list the user's chats, then read each chat's messages and roll them into one thread record.
-      const chatsRes = await getJson(`${userBase}/chats?$top=${PAGE_SIZE}`);
+      const chatsRes = await getJson(`/me/chats?$top=${PAGE_SIZE}`);
       if (!chatsRes.ok) return chatsRes;
       const chatIds: string[] = [];
       {
