@@ -24,11 +24,19 @@ const listConnections = vi.fn();
 const connectGranola = vi.fn();
 const connectGitHub = vi.fn();
 const connectDiscord = vi.fn();
+const connectWithToken = vi.fn();
+const connectSovereignGoogle = vi.fn();
+const connectSovereignMicrosoft = vi.fn();
+const listSovereignMicrosoftUsers = vi.fn();
 vi.mock("@/services/generated/api-client", () => ({
   listConnections: (...a: unknown[]) => listConnections(...a),
   connectGranola: (...a: unknown[]) => connectGranola(...a),
   connectGitHub: (...a: unknown[]) => connectGitHub(...a),
   connectDiscord: (...a: unknown[]) => connectDiscord(...a),
+  connectWithToken: (...a: unknown[]) => connectWithToken(...a),
+  connectSovereignGoogle: (...a: unknown[]) => connectSovereignGoogle(...a),
+  connectSovereignMicrosoft: (...a: unknown[]) => connectSovereignMicrosoft(...a),
+  listSovereignMicrosoftUsers: (...a: unknown[]) => listSovereignMicrosoftUsers(...a),
 }));
 
 const disconnectConnection = vi.fn().mockResolvedValue({});
@@ -60,6 +68,10 @@ describe("ConnectionsPage", () => {
     connectGranola.mockReset().mockResolvedValue({});
     connectGitHub.mockReset().mockResolvedValue({});
     connectDiscord.mockReset().mockResolvedValue({});
+    connectWithToken.mockReset().mockResolvedValue({ provider: "slack", status: "READY", providerConnectionId: "p", brainConnectionId: "b" });
+    connectSovereignGoogle.mockReset().mockResolvedValue({ provider: "GMAIL", status: "READY", accountsCreated: 1, providerConnectionIds: ["p"], brainConnectionIds: ["b"] });
+    connectSovereignMicrosoft.mockReset().mockResolvedValue({ provider: "MICROSOFT_365", status: "READY", accountsCreated: 1, providerConnectionIds: ["p"], brainConnectionIds: ["b"] });
+    listSovereignMicrosoftUsers.mockReset().mockResolvedValue({ users: [{ id: "u1", email: "alice@company.com", displayName: "Alice" }] });
     disconnectConnection.mockClear();
     // jsdom has no real clipboard; stub it.
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -85,7 +97,7 @@ describe("ConnectionsPage", () => {
     await userEvent.click(within(slack).getByTestId("add-slack"));
     const url = await screen.findByTestId("redirect-url-slack");
     expect(url).toHaveTextContent(`${apiBaseUrl}/oauth/slack/callback`);
-    await userEvent.click(screen.getByTestId("copy-redirect-slack"));
+    await userEvent.click(screen.getByTestId("copy-redirect-url-slack"));
     expect((navigator.clipboard.writeText as ReturnType<typeof vi.fn>)).toHaveBeenCalledWith(
       `${apiBaseUrl}/oauth/slack/callback`,
     );
@@ -222,5 +234,131 @@ describe("ConnectionsPage", () => {
     release();
     // It clears only once the reload actually resolves.
     await waitFor(() => expect(screen.getByTestId("sync-gmail")).toHaveTextContent("Sync now"));
+  });
+
+  // -- CON-35 / Option D: BYO token paste -------------------------------------------
+  it("token flow (Slack, single field): switching method then pasting calls connectWithToken with the trimmed token", async () => {
+    renderPage();
+    const slack = await screen.findByTestId("connection-slack");
+    await userEvent.click(within(slack).getByTestId("add-slack"));
+    // Switch from the default OAuth method to the token paste method.
+    await userEvent.click(within(slack).getByTestId("method-slack-token"));
+
+    await userEvent.type(screen.getByTestId("token-field-slack-token"), "  xoxb-abc  ");
+    await userEvent.click(screen.getByTestId("token-submit-slack"));
+    await waitFor(() => expect(connectWithToken).toHaveBeenCalledWith({ provider: "slack", token: "xoxb-abc" }));
+    // The panel closes after a successful validate-and-connect.
+    await waitFor(() => expect(screen.queryByTestId("token-field-slack-token")).not.toBeInTheDocument());
+  });
+
+  it("token flow (Jira, multi field): sends a credentials map; a failed live validate is surfaced inline", async () => {
+    connectWithToken.mockReset().mockRejectedValueOnce(new ApiError("Invalid Jira credentials", 400, "validate_failed"));
+    renderPage();
+    const jira = await screen.findByTestId("connection-jira");
+    await userEvent.click(within(jira).getByTestId("add-jira"));
+    await userEvent.click(within(jira).getByTestId("method-jira-token"));
+
+    await userEvent.type(screen.getByTestId("token-field-jira-email"), "me@co.com");
+    await userEvent.type(screen.getByTestId("token-field-jira-apiToken"), "tok123");
+    await userEvent.type(screen.getByTestId("token-field-jira-siteUrl"), "https://co.atlassian.net");
+    await userEvent.click(screen.getByTestId("token-submit-jira"));
+
+    await waitFor(() =>
+      expect(connectWithToken).toHaveBeenCalledWith({
+        provider: "jira",
+        credentials: { email: "me@co.com", apiToken: "tok123", siteUrl: "https://co.atlassian.net" },
+      }),
+    );
+    // The live-validate failure shows inline and the panel stays open to correct.
+    expect(await screen.findByTestId("token-error-jira")).toHaveTextContent(/invalid jira credentials/i);
+    expect(screen.getByTestId("token-field-jira-email")).toBeInTheDocument();
+  });
+
+  // -- CON-35 / Option E (Google): service-account key + DWD + subjects --------------
+  it("sovereign Google: uploading the SA key reveals the client id + scopes, then connect sends key + subjects", async () => {
+    renderPage();
+    const gcal = await screen.findByTestId("connection-google-calendar");
+    await userEvent.click(within(gcal).getByTestId("add-google-calendar"));
+    await userEvent.click(within(gcal).getByTestId("method-google-calendar-sovereign-google"));
+
+    const saKey = { type: "service_account", client_email: "svc@proj.iam.gserviceaccount.com", client_id: "12345-clientid" };
+    const file = new File([JSON.stringify(saKey)], "key.json", { type: "application/json" });
+    await userEvent.upload(screen.getByTestId("sa-upload-google-calendar"), file);
+
+    // The DWD client id is surfaced for the Google Admin grant.
+    expect(await screen.findByTestId("sa-clientid-google-calendar")).toHaveTextContent("12345-clientid");
+
+    await userEvent.type(screen.getByTestId("sa-subjects-google-calendar"), "alice@company.com, bob@company.com");
+    await userEvent.click(screen.getByTestId("sovereign-google-submit-google-calendar"));
+
+    await waitFor(() =>
+      expect(connectSovereignGoogle).toHaveBeenCalledWith({
+        serviceAccountKey: saKey,
+        subjects: ["alice@company.com", "bob@company.com"],
+      }),
+    );
+  });
+
+  it("sovereign Google: a non-service-account JSON is rejected before any connect call", async () => {
+    renderPage();
+    // Google Calendar is not in the base payload -> not connected, Add panel available.
+    const gcal = await screen.findByTestId("connection-google-calendar");
+    await userEvent.click(within(gcal).getByTestId("add-google-calendar"));
+    await userEvent.click(within(gcal).getByTestId("method-google-calendar-sovereign-google"));
+
+    const bad = new File([JSON.stringify({ hello: "world" })], "bad.json", { type: "application/json" });
+    await userEvent.upload(screen.getByTestId("sa-upload-google-calendar"), bad);
+
+    expect(await screen.findByTestId("sovereign-google-error-google-calendar")).toHaveTextContent(/service-account/i);
+    await userEvent.click(screen.getByTestId("sovereign-google-submit-google-calendar"));
+    expect(connectSovereignGoogle).not.toHaveBeenCalled();
+  });
+
+  // -- CON-35 / Option E (Microsoft): tenant app + user enumeration + selection ------
+  it("sovereign Microsoft: load users, select one, then connect sends the app creds + userIds", async () => {
+    renderPage();
+    const ms = await screen.findByTestId("connection-microsoft-365");
+    await userEvent.click(within(ms).getByTestId("add-microsoft-365"));
+    await userEvent.click(within(ms).getByTestId("method-microsoft-365-sovereign-microsoft"));
+
+    await userEvent.type(screen.getByTestId("ms-tenant-microsoft-365"), "tenant-1");
+    await userEvent.type(screen.getByTestId("ms-client-microsoft-365"), "client-1");
+    await userEvent.type(screen.getByTestId("ms-secret-microsoft-365"), "secret-1");
+
+    await userEvent.click(screen.getByTestId("ms-load-users-microsoft-365"));
+    await waitFor(() =>
+      expect(listSovereignMicrosoftUsers).toHaveBeenCalledWith({
+        tenantId: "tenant-1",
+        clientId: "client-1",
+        clientSecret: "secret-1",
+      }),
+    );
+
+    await userEvent.click(await screen.findByTestId("ms-user-microsoft-365-u1"));
+    await userEvent.click(screen.getByTestId("sovereign-ms-submit-microsoft-365"));
+
+    await waitFor(() =>
+      expect(connectSovereignMicrosoft).toHaveBeenCalledWith({
+        tenantId: "tenant-1",
+        clientId: "client-1",
+        clientSecret: "secret-1",
+        userIds: ["u1"],
+      }),
+    );
+  });
+
+  it("sovereign Microsoft: connecting with no user selected shows the guard, no call", async () => {
+    renderPage();
+    const ms = await screen.findByTestId("connection-microsoft-365");
+    await userEvent.click(within(ms).getByTestId("add-microsoft-365"));
+    await userEvent.click(within(ms).getByTestId("method-microsoft-365-sovereign-microsoft"));
+
+    await userEvent.type(screen.getByTestId("ms-tenant-microsoft-365"), "tenant-1");
+    await userEvent.type(screen.getByTestId("ms-client-microsoft-365"), "client-1");
+    await userEvent.type(screen.getByTestId("ms-secret-microsoft-365"), "secret-1");
+    await userEvent.click(screen.getByTestId("sovereign-ms-submit-microsoft-365"));
+
+    expect(await screen.findByTestId("sovereign-ms-error-microsoft-365")).toHaveTextContent(/select at least one user/i);
+    expect(connectSovereignMicrosoft).not.toHaveBeenCalled();
   });
 });
