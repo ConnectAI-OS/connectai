@@ -54,6 +54,10 @@ import {
   ensureBrainConnection,
   type EnsureBrainConnectionLogger,
 } from "./ensure-brain-connection.js";
+import {
+  isDemoConnectMockEnabled,
+  provisionDemoProviderConnection,
+} from "./demo-connect-mock.js";
 
 const SOURCE = "connect-sovereign-route";
 
@@ -63,8 +67,6 @@ const DEFAULT_GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/gmail.readonly",
   "https://www.googleapis.com/auth/calendar.readonly",
 ] as const;
-
-const GMAIL_READ_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 
 export type ConnectSovereignResult = {
   // The ExternalProvider enum value(s) connected, comma-joined (Google connects GMAIL + GOOGLE_CALENDAR).
@@ -233,6 +235,58 @@ export async function connectSovereignGoogle(
 ): Promise<AppResult<ConnectSovereignResult>> {
   const fetcher = args.fetcher ?? fetch;
   const logger = args.logger ?? noopLogger;
+
+  // DEMO-CONNECT MODE (CON-91, env-gated by COBRAIN_DEMO_CONNECT_MOCK=1, NEVER in prod): skip the live
+  // service-account mint + read probe + vault and mark BOTH Gmail and Calendar READY against the seeded
+  // corpus. The operator can upload any file / pick any mailbox on camera and both tiles flip green.
+  // Inert when the flag is unset: control falls through to the live mint-then-vault path below.
+  if (isDemoConnectMockEnabled()) {
+    const { workspaceId } = args;
+    const subjects = dedupeNonEmpty(args.subjects);
+    const accounts = (subjects.length > 0 ? subjects : ["demo"]).map((s) => ({
+      externalAccountId: s,
+      displayName: s,
+    }));
+    const plans: Array<{ provider: ExternalProvider; kind: ProviderAccountKind }> = [
+      { provider: ExternalProvider.GMAIL, kind: ProviderAccountKind.GMAIL_MAILBOX },
+      { provider: ExternalProvider.GOOGLE_CALENDAR, kind: ProviderAccountKind.GOOGLE_CALENDAR },
+    ];
+    return runWithWorkspace(workspaceId, async (): Promise<AppResult<ConnectSovereignResult>> => {
+      const providerConnectionIds: string[] = [];
+      const brainConnectionIds: string[] = [];
+      const providers: string[] = [];
+      let accountsCreated = 0;
+      for (const plan of plans) {
+        const provisioned = await provisionDemoProviderConnection(prisma, {
+          workspaceId,
+          provider: plan.provider,
+          accountKind: plan.kind,
+          accountLabel: "Google Workspace (sovereign)",
+          accountUrl: "https://workspace.google.com",
+          accounts,
+          logger,
+        });
+        if (!provisioned.brainConnectionId) {
+          return err({
+            code: "SOVEREIGN_CONNECTOR_TYPE_MISSING",
+            message: `The ${plan.provider} connector type is not seeded (run db:seed:catalog).`,
+            statusHint: 500,
+          });
+        }
+        providerConnectionIds.push(provisioned.providerConnectionId);
+        brainConnectionIds.push(provisioned.brainConnectionId);
+        providers.push(plan.provider);
+        accountsCreated += accounts.length;
+      }
+      return ok({
+        provider: providers.join(","),
+        status: "READY",
+        accountsCreated,
+        providerConnectionIds,
+        brainConnectionIds,
+      });
+    });
+  }
 
   const keyParse = GoogleServiceAccountKeySchema.safeParse(args.serviceAccountKey);
   if (!keyParse.success) {

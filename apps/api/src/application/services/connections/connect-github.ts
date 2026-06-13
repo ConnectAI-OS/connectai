@@ -24,8 +24,14 @@ import {
   GITHUB_REQUIRED_PERMISSIONS,
   validateGitHubInstallation,
 } from "@connectai/connections";
+import {
+  isDemoConnectMockEnabled,
+  provisionDemoProviderConnection,
+} from "./demo-connect-mock.js";
 
 const GITHUB_CONNECTOR_KEY = "github";
+// Stable externalAccountId for the demo mock account (no real installation id is validated in demo mode).
+const DEMO_EXTERNAL_ACCOUNT_ID = "github";
 const ACCOUNT_URL = "https://github.com/settings/installations";
 const SOURCE = "connect-github-route";
 
@@ -58,6 +64,36 @@ export async function connectGitHubInstallation(
     saveCredentialFn?: typeof saveCredential;
   },
 ): Promise<AppResult<ConnectGitHubResult>> {
+  // DEMO-CONNECT MODE (CON-91, env-gated by COBRAIN_DEMO_CONNECT_MOCK=1, NEVER in prod): skip the live
+  // installation validation + the vault and mark GitHub READY against the seeded corpus. The operator can
+  // paste any installation id on camera and the tile flips green. Inert when the flag is unset.
+  if (isDemoConnectMockEnabled()) {
+    const { workspaceId } = args;
+    return runWithWorkspace(workspaceId, async (): Promise<AppResult<ConnectGitHubResult>> => {
+      const provisioned = await provisionDemoProviderConnection(prisma, {
+        workspaceId,
+        provider: ExternalProvider.GITHUB,
+        accountKind: ProviderAccountKind.GITHUB_INSTALLATION,
+        accountLabel: "GitHub",
+        accountUrl: ACCOUNT_URL,
+        accounts: [{ externalAccountId: DEMO_EXTERNAL_ACCOUNT_ID, displayName: "GitHub" }],
+      });
+      if (!provisioned.brainConnectionId) {
+        return err({
+          code: "GITHUB_CONNECTOR_TYPE_MISSING",
+          message: "The GitHub connector type is not seeded.",
+          statusHint: 500,
+        });
+      }
+      return ok({
+        provider: "GITHUB",
+        status: "READY",
+        providerConnectionId: provisioned.providerConnectionId,
+        brainConnectionId: provisioned.brainConnectionId,
+      });
+    });
+  }
+
   const normalized = normalizeInstallationId(args.installationId);
   if (!normalized.ok) return normalized;
 

@@ -47,6 +47,7 @@ import {
 } from "../application/services/connections/connect-preflight.js";
 import { connectProviderWithCredentials } from "../application/services/connections/connect-with-token.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
+import { isDemoConnectMockEnabled } from "../application/services/connections/demo-connect-mock.js";
 import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
 import { evaluateConnectionCreateLicense } from "../application/services/license/license-gate.js";
 
@@ -73,6 +74,12 @@ async function enqueueConnectedBrainColdStart(args: {
   connectionId: string;
   logger?: ApiRequest["logger"];
 }): Promise<void> {
+  // DEMO-CONNECT MODE (CON-91): the demo corpus is already seeded, so a freshly "connected" demo source
+  // needs no cold-start ingest. Skip the enqueue entirely when the env flag is set (inert otherwise). The
+  // one-time security warning from isDemoConnectMockEnabled already flags that demo mode is active.
+  if (isDemoConnectMockEnabled()) {
+    return;
+  }
   const enqueued = await enqueueColdStartSync({
     workspaceId: args.workspaceId,
     connectionId: args.connectionId,
