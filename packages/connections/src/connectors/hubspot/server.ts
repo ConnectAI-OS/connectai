@@ -19,10 +19,15 @@ import {
 import { createHubSpotTransport } from "./transport.js";
 import { normalizeGrantedScopes } from "../connector-helpers.js";
 
+// Two credential shapes (CON-42). The OAuth public-app path vaults { refreshToken } and refreshes a
+// short-lived access token. A BYO private-app token is itself a durable access token used directly as a
+// Bearer (no refresh, no token endpoint), mirroring Calendly's PAT carve-out: when `accessToken` is
+// present and there is no `refreshToken`, the connector uses it verbatim.
 const HubSpotCredentialSecretSchema = z
   .object({
     provider: z.literal("hubspot").optional(),
-    refreshToken: z.string().min(1),
+    accessToken: z.string().optional(),
+    refreshToken: z.string().optional(),
     hubId: z.union([z.string(), z.number()]).optional(),
     scopes: z.union([z.string(), z.array(z.string())]).optional(),
   })
@@ -90,34 +95,60 @@ export async function buildHubSpotConnector(args: {
   }
 
   const grantedScopes = normalizeGrantedScopes(secret.scopes, HUBSPOT_CRM_READ_SCOPES);
-  const refresh = () =>
-    refreshHubSpotAccessToken({
-      refreshToken: secret.refreshToken,
-      ...(args.fetcher ? { fetcher: args.fetcher } : {}),
-    });
 
-  const refreshed = await refresh();
-  if (!refreshed.ok) return refreshed;
+  // Private-app (BYO) mode: a durable access token with no refresh token. Use it verbatim; the
+  // refreshProbe is a no-op that re-presents the same token (a private-app token does not expire and
+  // there is no token endpoint to call). OAuth mode keeps the refresh-on-build + refreshProbe behavior.
+  const isPrivateApp = !secret.refreshToken && !!secret.accessToken;
 
-  const hubId = secret.hubId !== undefined ? String(secret.hubId) : refreshed.data.hubId;
-  if (refreshed.data.refreshToken && refreshed.data.refreshToken !== secret.refreshToken) {
-    secret = { ...secret, refreshToken: refreshed.data.refreshToken, hubId, scopes: grantedScopes };
-    await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
+  let accessToken: string;
+  let hubId: string | undefined;
+  let refreshProbe: () => Promise<AppResult<string>>;
+
+  if (isPrivateApp) {
+    accessToken = secret.accessToken as string;
+    hubId = secret.hubId !== undefined ? String(secret.hubId) : undefined;
+    refreshProbe = async () => ok(accessToken);
+  } else {
+    if (!secret.refreshToken) {
+      return err({
+        code: "PROVIDER_CREDENTIAL_UNREADABLE",
+        message: "HubSpot credential is missing both accessToken and refreshToken.",
+        statusHint: 500,
+      });
+    }
+    const refreshToken = secret.refreshToken;
+    const refresh = () =>
+      refreshHubSpotAccessToken({
+        refreshToken,
+        ...(args.fetcher ? { fetcher: args.fetcher } : {}),
+      });
+
+    const refreshed = await refresh();
+    if (!refreshed.ok) return refreshed;
+
+    accessToken = refreshed.data.accessToken;
+    hubId = secret.hubId !== undefined ? String(secret.hubId) : refreshed.data.hubId;
+    if (refreshed.data.refreshToken && refreshed.data.refreshToken !== secret.refreshToken) {
+      secret = { ...secret, refreshToken: refreshed.data.refreshToken, hubId, scopes: grantedScopes };
+      await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
+    }
+    refreshProbe = async () => {
+      const probe = await refresh();
+      if (!probe.ok) return probe;
+      return ok(probe.data.accessToken);
+    };
   }
 
   const client = createHubSpotTransport({
-    accessToken: refreshed.data.accessToken,
+    accessToken,
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
     options: { ...(hubId ? { hubId } : {}) },
   });
   const hubspot = new HubSpotConnector({
     client,
     scopes: grantedScopes,
-    refreshProbe: async () => {
-      const probe = await refresh();
-      if (!probe.ok) return probe;
-      return ok(probe.data.accessToken);
-    },
+    refreshProbe,
     ...(args.synthesize ? { synthesize: args.synthesize } : {}),
   });
 

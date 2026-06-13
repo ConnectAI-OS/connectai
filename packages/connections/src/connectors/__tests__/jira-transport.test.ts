@@ -103,7 +103,10 @@ describe("createJiraTransport ADF-to-text rawText assembly", () => {
       return jsonResponse({ accountId: "acct-1" });
     }) as unknown as typeof fetch;
 
-    const client = createJiraTransport({ accessToken: "t", cloudId: "cloud-1", fetcher });
+    const client = createJiraTransport({
+      auth: { mode: "oauth", accessToken: "t", cloudId: "cloud-1" },
+      fetcher,
+    });
     const res = await client.listIssues({ window: { after: new Date("2026-06-03T15:00:00.000Z") } });
     expect(res.ok).toBe(true);
     if (!res.ok) return;
@@ -156,8 +159,7 @@ describe("createJiraTransport cursoring", () => {
     }) as unknown as typeof fetch;
 
     const client = createJiraTransport({
-      accessToken: "fixture-token",
-      cloudId: "cloud-1",
+      auth: { mode: "oauth", accessToken: "fixture-token", cloudId: "cloud-1" },
       fetcher,
     });
 

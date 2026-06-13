@@ -30,12 +30,40 @@ export interface JiraTransportOptions {
   maxResults?: number;
 }
 
-function authHeaders(accessToken: string): Record<string, string> {
+// Two authentication shapes (CON-42). OAuth 3LO authenticates with a Bearer access token against the
+// api.atlassian.com/ex/jira/{cloudId} gateway. A Jira API token authenticates with HTTP Basic
+// (email:apiToken) against the workspace's own site base URL (e.g. https://acme.atlassian.net). The
+// REST paths (/rest/api/3/...) are identical for both; only the base URL and the Authorization header
+// differ, so the rest of the transport is shape-agnostic.
+export type JiraAuth =
+  | { mode: "oauth"; accessToken: string; cloudId: string; siteUrl?: string }
+  | { mode: "api_token"; email: string; apiToken: string; siteUrl: string };
+
+function bearerHeaders(accessToken: string): Record<string, string> {
   return {
     authorization: `Bearer ${accessToken}`,
     accept: "application/json",
     "content-type": "application/json",
   };
+}
+
+function basicHeaders(email: string, apiToken: string): Record<string, string> {
+  const basic = Buffer.from(`${email}:${apiToken}`).toString("base64");
+  return {
+    authorization: `Basic ${basic}`,
+    accept: "application/json",
+    "content-type": "application/json",
+  };
+}
+
+// A stable, collision-free externalId namespace for api-token mode (which has no cloudId): the site
+// host (e.g. "acme.atlassian.net"). OAuth keeps using the opaque cloudId.
+function jiraSiteNamespace(siteUrl: string): string {
+  try {
+    return new URL(siteUrl).host;
+  } catch {
+    return siteUrl.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  }
 }
 
 function asObject(value: unknown): JsonObject {
@@ -261,14 +289,28 @@ function issueOccurredAt(issue: unknown): Date | null {
 }
 
 export function createJiraTransport(args: {
-  accessToken: string;
-  cloudId: string;
-  siteUrl?: string;
+  auth: JiraAuth;
   fetcher?: Fetcher;
   options?: JiraTransportOptions;
 }): JiraClient {
+  const { auth } = args;
+  // OAuth 3LO calls the api.atlassian.com/ex/jira/{cloudId} gateway with a Bearer token. An API token
+  // calls the workspace's own site base URL with HTTP Basic (email:apiToken). The REST paths below are
+  // identical for both; only the base URL, the Authorization header, and the externalId namespace differ.
   const root = process.env["ATLASSIAN_API_URL"] ?? ATLASSIAN_API_BASE;
-  const apiBase = `${root.replace(/\/$/, "")}/ex/jira/${encodeURIComponent(args.cloudId)}`;
+  const apiBase =
+    auth.mode === "oauth"
+      ? `${root.replace(/\/$/, "")}/ex/jira/${encodeURIComponent(auth.cloudId)}`
+      : auth.siteUrl.replace(/\/$/, "");
+  const headers =
+    auth.mode === "oauth"
+      ? bearerHeaders(auth.accessToken)
+      : basicHeaders(auth.email, auth.apiToken);
+  // The externalId namespace must be stable and collision-free across workspaces. OAuth uses the opaque
+  // cloudId; api-token mode (no cloudId) uses the site host. The permalink site comes from whichever
+  // shape carries it (OAuth siteUrl is optional metadata; api-token siteUrl is the base URL itself).
+  const namespace = auth.mode === "oauth" ? auth.cloudId : jiraSiteNamespace(auth.siteUrl);
+  const siteUrl = auth.siteUrl;
   const fetcher = args.fetcher ?? fetch;
   const maxResults =
     args.options?.maxResults && args.options.maxResults > 0
@@ -282,7 +324,7 @@ export function createJiraTransport(args: {
   ): Promise<{ ok: boolean; status: number; data: unknown }> {
     const response = await fetcher(`${apiBase}${path}`, {
       method,
-      headers: authHeaders(args.accessToken),
+      headers,
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const data: unknown = await response.json().catch(() => null);
@@ -364,12 +406,12 @@ export function createJiraTransport(args: {
     if (issueType) facts.issueType = issueType;
 
     return {
-      externalId: `${args.cloudId}:${id}`,
+      externalId: `${namespace}:${id}`,
       issueKey: key,
       occurredAt: updated ?? created,
       rawText: rawParts.join("\n"),
       participantHandles: Array.from(participantIds),
-      permalink: buildPermalink(args.siteUrl, key),
+      permalink: buildPermalink(siteUrl, key),
       facts,
     };
   }

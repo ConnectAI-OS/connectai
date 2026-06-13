@@ -15,19 +15,29 @@ import {
   JIRA_DEFAULT_SCOPES,
   type JiraSynthesize,
 } from "../jira-connector.js";
-import { createJiraTransport, type JiraTransportOptions } from "./transport.js";
+import { createJiraTransport, type JiraTransportOptions, type JiraAuth } from "./transport.js";
 import { normalizeGrantedScopes } from "../connector-helpers.js";
 import { refreshAtlassianAccessToken } from "../../oauth/refresh.js";
 
+// Two credential shapes (CON-42). OAuth 3LO vaults { refreshToken, cloudId, siteUrl? } and refreshes a
+// short-lived Bearer token. A BYO Jira API token vaults { authMode: "api_token", email, apiToken,
+// siteUrl } and authenticates with HTTP Basic against the site base URL (no refresh, no cloudId).
 const JiraCredentialSecretSchema = z
   .object({
     provider: z.literal("jira").optional(),
-    refreshToken: z.string().min(1),
-    cloudId: z.string().min(1),
+    authMode: z.enum(["oauth", "api_token"]).optional(),
+    refreshToken: z.string().optional(),
+    cloudId: z.string().optional(),
     siteUrl: z.string().url().optional(),
+    email: z.string().optional(),
+    apiToken: z.string().optional(),
     scopes: z.union([z.string(), z.array(z.string())]).optional(),
   })
   .passthrough();
+
+function isApiTokenJira(secret: z.infer<typeof JiraCredentialSecretSchema>): boolean {
+  return secret.authMode === "api_token" || (!!secret.apiToken && !!secret.email && !!secret.siteUrl);
+}
 
 const JiraConnectionConfigSchema = z
   .object({
@@ -104,23 +114,59 @@ export async function buildJiraConnector(args: {
     });
   }
 
-  const refreshed = await refreshAtlassianAccessToken({
-    refreshToken: secret.refreshToken,
-    ...(args.fetcher ? { fetcher: args.fetcher } : {}),
-  });
-  if (!refreshed.ok) return refreshed;
-
-  if (refreshed.data.refreshToken && refreshed.data.refreshToken !== secret.refreshToken) {
-    secret = { ...secret, refreshToken: refreshed.data.refreshToken };
-    try {
-      await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
-    } catch (cause) {
+  // Resolve the transport auth shape. The api-token path is refresh-free (HTTP Basic against the site
+  // base URL); the OAuth path refreshes a short-lived Bearer token and writes back a rotated refresh
+  // token. grantedScopes is moot for an API token (a Jira API token inherits the user's permissions),
+  // so we fall back to the default scope set for the connector's read window.
+  let auth: JiraAuth;
+  if (isApiTokenJira(secret)) {
+    if (!secret.email || !secret.apiToken || !secret.siteUrl) {
       return err({
-        code: "PROVIDER_CREDENTIAL_WRITE_FAILED",
-        message: cause instanceof Error ? cause.message : "Could not update Jira credential.",
+        code: "PROVIDER_CREDENTIAL_UNREADABLE",
+        message: "Jira API-token credential is missing email, apiToken, or siteUrl.",
         statusHint: 500,
       });
     }
+    auth = {
+      mode: "api_token",
+      email: secret.email,
+      apiToken: secret.apiToken,
+      siteUrl: secret.siteUrl,
+    };
+  } else {
+    if (!secret.refreshToken || !secret.cloudId) {
+      return err({
+        code: "PROVIDER_CREDENTIAL_UNREADABLE",
+        message: "Jira OAuth credential is missing refreshToken or cloudId.",
+        statusHint: 500,
+      });
+    }
+    // Capture before the secret reassignment below (which re-widens the narrowed type).
+    const cloudId = secret.cloudId;
+    const refreshed = await refreshAtlassianAccessToken({
+      refreshToken: secret.refreshToken,
+      ...(args.fetcher ? { fetcher: args.fetcher } : {}),
+    });
+    if (!refreshed.ok) return refreshed;
+
+    if (refreshed.data.refreshToken && refreshed.data.refreshToken !== secret.refreshToken) {
+      secret = { ...secret, refreshToken: refreshed.data.refreshToken };
+      try {
+        await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
+      } catch (cause) {
+        return err({
+          code: "PROVIDER_CREDENTIAL_WRITE_FAILED",
+          message: cause instanceof Error ? cause.message : "Could not update Jira credential.",
+          statusHint: 500,
+        });
+      }
+    }
+    auth = {
+      mode: "oauth",
+      accessToken: refreshed.data.accessToken,
+      cloudId,
+      ...(secret.siteUrl ? { siteUrl: secret.siteUrl } : {}),
+    };
   }
 
   const grantedScopes = normalizeGrantedScopes(secret.scopes, JIRA_DEFAULT_SCOPES);
@@ -134,9 +180,7 @@ export async function buildJiraConnector(args: {
   }
 
   const client = createJiraTransport({
-    accessToken: refreshed.data.accessToken,
-    cloudId: secret.cloudId,
-    ...(secret.siteUrl ? { siteUrl: secret.siteUrl } : {}),
+    auth,
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
     options: transportOptions,
   });
