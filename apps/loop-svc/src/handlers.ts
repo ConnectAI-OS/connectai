@@ -33,6 +33,7 @@ import { sweepExpiredEpisodeRaw } from "./sync/raw-sweep.js";
 import {
   claimConnection,
   releaseConnection,
+  startLeaseRefresher,
   CONNECTION_BUSY,
 } from "./sync/claim.js";
 import {
@@ -229,6 +230,22 @@ export function registerHandlers(
         }
         throw new Error(`${claim.error.code}: ${claim.error.message}`);
       }
+      // CON-95: keep the lease alive while this sync drains. A slow CPU-only self-host box can run the
+      // first cold-start's per-record LLM synthesis longer than the lease; the refresher extends it on
+      // a timer (fenced to this replica) so the claim does not expire mid-run into a re-claim loop. It
+      // is cancelled in the finally below, alongside releaseConnection, and a crash drops the timer.
+      const refresher = startLeaseRefresher({
+        prisma,
+        workspaceId,
+        connectionId,
+        replicaId: replica.replicaId,
+        onLost: () =>
+          warn(`sync.connection ${connectionId} lost its lease mid-run; another replica may re-claim`),
+        onError: (e) =>
+          warn(
+            `sync.connection ${connectionId} lease refresh failed: ${e instanceof Error ? e.message : String(e)}`,
+          ),
+      });
       try {
         const effects = await resolveEffects(prisma, workspaceId, connectionId);
         if (!effects) return;
@@ -268,6 +285,7 @@ export function registerHandlers(
           warn(`could not trigger loop new_data for workspace ${workspaceId}: ${e instanceof Error ? e.message : String(e)}`);
         }
       } finally {
+        refresher.stop();
         await releaseConnection({ prisma, workspaceId, connectionId, replicaId: replica.replicaId });
       }
     } finally {

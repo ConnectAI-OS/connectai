@@ -29,7 +29,7 @@ import {
 } from "../../src/sync/sync-connection.js";
 import { buildSyncStateRepo } from "../../src/sync/live.js";
 import { runBackfillPage } from "../../src/sync/backfill.js";
-import { claimConnection, releaseConnection, CONNECTION_BUSY, releaseStaleLeases, saveBackfillCursor } from "../../src/sync/claim.js";
+import { claimConnection, releaseConnection, refreshLease, CONNECTION_BUSY, releaseStaleLeases, saveBackfillCursor } from "../../src/sync/claim.js";
 import { getCoverage, buildConnectionFreshnessTool } from "../../src/sync/coverage.js";
 import { sweepExpiredEpisodeRaw, countExpiredEpisodeRaw } from "../../src/sync/raw-sweep.js";
 import { parseSyncCursor } from "../../src/sync/phases.js";
@@ -361,6 +361,74 @@ describe("M3 ingestion orchestration (integration)", () => {
     });
     expect(reclaim.ok).toBe(true); // the holder's fenced release freed it
     await releaseConnection({ prisma: db.prisma, workspaceId: workspaceB, connectionId: connectionB, replicaId: "replica-4" });
+  });
+
+  it("CON-95 mid-run lease refresh: a long drain keeps its lease (fenced), a crash lets it expire", async () => {
+    await releaseStaleLeases({ prisma: db.prisma, now: new Date(0) });
+
+    // The holder claims with a SHORT lease (simulating a slow box where the drain outlasts the lease).
+    const holder = "replica-hold";
+    const t0 = new Date();
+    const claim = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: workspaceB,
+      connectionId: connectionB,
+      phase: "COLD_START_RECENT",
+      replicaId: holder,
+      now: t0,
+      leaseMs: 50,
+    });
+    expect(claim.ok).toBe(true);
+
+    // A non-holder's refresh is fenced (replicaId != self) -> 0 rows, never touches our lease.
+    const fenced = await refreshLease({
+      prisma: db.prisma,
+      workspaceId: workspaceB,
+      connectionId: connectionB,
+      replicaId: "replica-not-holder",
+      now: t0,
+      leaseMs: 60_000,
+    });
+    expect(fenced).toBe(0);
+
+    // The holder refreshes mid-run: extends the lease far into the future even though 50ms passed.
+    const tRefresh = new Date(t0.getTime() + 40);
+    const extended = await refreshLease({
+      prisma: db.prisma,
+      workspaceId: workspaceB,
+      connectionId: connectionB,
+      replicaId: holder,
+      now: tRefresh,
+      leaseMs: 60_000,
+    });
+    expect(extended).toBe(1);
+
+    // Well past the ORIGINAL 50ms lease, a competing replica still cannot claim: the refresh held it.
+    const tLater = new Date(t0.getTime() + 5_000);
+    const stillBusy = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: workspaceB,
+      connectionId: connectionB,
+      phase: "INCREMENTAL",
+      replicaId: "replica-competitor",
+      now: tLater,
+    });
+    expect(stillBusy.ok).toBe(false); // refreshed lease is live -> CONNECTION_BUSY
+
+    // Crash semantics: with NO further refresh, evaluate the CAS past the REFRESHED expiry. A competitor
+    // now re-claims (the crashed holder's lease expired on schedule; nothing kept extending it).
+    const afterRefreshedExpiry = new Date(tRefresh.getTime() + 60_001);
+    const reclaim = await claimConnection({
+      prisma: db.prisma,
+      workspaceId: workspaceB,
+      connectionId: connectionB,
+      phase: "INCREMENTAL",
+      replicaId: "replica-after-crash",
+      now: afterRefreshedExpiry,
+    });
+    expect(reclaim.ok).toBe(true); // expired -> re-claimable, no permanent lock
+
+    await releaseConnection({ prisma: db.prisma, workspaceId: workspaceB, connectionId: connectionB, replicaId: "replica-after-crash" });
   });
 
   it("EpisodeRaw TTL sweep deletes expired raw and leaves ZERO rows past TTL", async () => {
