@@ -1,15 +1,8 @@
-// Live Microsoft 365 connector factory. Resolves a READY MICROSOFT_365 ProviderAccount, reads the
-// credential from the vault by cred_<id>, wires a Microsoft Graph transport, and registers the connector
-// under "microsoft-365".
-//
-// Two credential modes are supported (CON-32):
-//   - Delegated OAuth (legacy): a per-user refresh token. Microsoft rotates it on every refresh, so a
-//     returned replacement is written back to the vault (mirrors the Zoom/Atlassian rotation path). Graph
-//     reads target `/me`.
-//   - Sovereign app-only (Option E): the customer's OWN Entra tenant app (tenant id + client id +
-//     secret), admin-consented. No ConnectAI-owned app, no per-user OAuth. A client-credentials token
-//     reads tenant-wide; the user this ProviderAccount represents (externalAccountId) is named at the
-//     Graph path layer (`/users/{id}`), so one tenant app drives a per-user account per mailbox.
+// Live Microsoft 365 connector factory. Resolves a READY MICROSOFT_365 ProviderAccount, reads the OAuth
+// refresh token from the vault by cred_<id>, wires a token-refreshing Microsoft Graph transport, and
+// registers the connector under "microsoft-365". Microsoft rotates the refresh token on every refresh,
+// so a returned replacement is written back to the vault (mirrors the Zoom/Atlassian rotation path).
+// Provider OAuth app registration and any tenant admin consent are human provisioning work.
 
 import { z } from "zod";
 import { err, ok, type AppResult } from "@connectai/result";
@@ -18,11 +11,6 @@ import { readSecret, writeSecret } from "@connectai/vault";
 import { ConnectorRegistry, type Connector } from "@connectai/connectors-core";
 import { refreshMicrosoftAccessToken } from "../../oauth/refresh.js";
 import {
-  SovereignMicrosoftCredentialSchema,
-  mintMicrosoftAppOnlyToken,
-} from "../../oauth/sovereign.js";
-import type { Microsoft365AccessTokenProvider } from "./transport.js";
-import {
   Microsoft365Connector,
   type Microsoft365Synthesize,
   MICROSOFT_365_CONNECTOR_SCOPES,
@@ -30,7 +18,7 @@ import {
 import { createMicrosoft365Transport } from "./transport.js";
 import { normalizeGrantedScopes } from "../connector-helpers.js";
 
-const Microsoft365OAuthCredentialSecretSchema = z
+const Microsoft365CredentialSecretSchema = z
   .object({
     provider: z.literal("microsoft-365").optional(),
     refreshToken: z.string().min(1),
@@ -60,7 +48,6 @@ export async function buildMicrosoft365Connector(args: {
     select: {
       id: true,
       status: true,
-      externalAccountId: true,
       credentialId: true,
       connection: { select: { credentialId: true } },
     },
@@ -88,9 +75,11 @@ export async function buildMicrosoft365Connector(args: {
     });
   }
 
-  let raw: unknown;
+  let secret: z.infer<typeof Microsoft365CredentialSecretSchema>;
   try {
-    raw = JSON.parse(await readSecret(`cred_${credentialId}`));
+    secret = Microsoft365CredentialSecretSchema.parse(
+      JSON.parse(await readSecret(`cred_${credentialId}`)),
+    );
   } catch (cause) {
     return err({
       code: "PROVIDER_CREDENTIAL_UNREADABLE",
@@ -100,54 +89,8 @@ export async function buildMicrosoft365Connector(args: {
     });
   }
 
-  // Branch on credential mode. Both arms produce a token provider + the Graph user target + granted
-  // scopes; the connector mechanics downstream are identical. Discriminate by safeParse (the OAuth arm
-  // is a passthrough object, so `in`-narrowing would not work).
-  let getAccessToken: Microsoft365AccessTokenProvider;
-  let userId: string | undefined;
-  let grantedScopes: string[];
-
-  const sovereign = SovereignMicrosoftCredentialSchema.safeParse(raw);
-  if (sovereign.success) {
-    // Sovereign app-only: the user to read is this account's externalAccountId (an id or UPN).
-    const target = account.externalAccountId;
-    if (!target) {
-      return err({
-        code: "PROVIDER_SUBJECT_MISSING",
-        message: "Sovereign Microsoft 365 account has no user to read.",
-        statusHint: 412,
-      });
-    }
-    const cred = sovereign.data;
-    userId = target;
-    grantedScopes = [...MICROSOFT_365_CONNECTOR_SCOPES];
-    getAccessToken = async () => {
-      const minted = await mintMicrosoftAppOnlyToken({
-        tenantId: cred.tenantId,
-        clientId: cred.clientId,
-        clientSecret: cred.clientSecret,
-        ...(args.fetcher ? { fetcher: args.fetcher } : {}),
-      });
-      if (!minted.ok) return minted;
-      return ok(minted.data.accessToken);
-    };
-  } else {
-    const parsed = Microsoft365OAuthCredentialSecretSchema.safeParse(raw);
-    if (!parsed.success) {
-      return err({
-        code: "PROVIDER_CREDENTIAL_UNREADABLE",
-        message:
-          "Credential did not match the OAuth or sovereign Microsoft 365 shape.",
-        statusHint: 500,
-      });
-    }
-    // Delegated OAuth: refresh + rotate-on-refresh against `/me`. `secret` is mutable so the rotated
-    // refresh token is reused within this factory instance after it is persisted.
-    let secret = parsed.data;
-    grantedScopes = normalizeGrantedScopes(secret.scopes, [
-      ...MICROSOFT_365_CONNECTOR_SCOPES,
-    ]);
-    getAccessToken = async () => {
+  const client = createMicrosoft365Transport({
+    getAccessToken: async () => {
       const refreshed = await refreshMicrosoftAccessToken({
         refreshToken: secret.refreshToken,
         ...(args.fetcher ? { fetcher: args.fetcher } : {}),
@@ -162,18 +105,13 @@ export async function buildMicrosoft365Connector(args: {
         await writeSecret(`cred_${credentialId}`, JSON.stringify(secret));
       }
       return ok(refreshed.data.accessToken);
-    };
-  }
-
-  const client = createMicrosoft365Transport({
-    getAccessToken,
-    ...(userId ? { userId } : {}),
+    },
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
   });
 
   const microsoft365 = new Microsoft365Connector({
     client,
-    scopes: grantedScopes,
+    scopes: normalizeGrantedScopes(secret.scopes, [...MICROSOFT_365_CONNECTOR_SCOPES]),
     ...(args.synthesize ? { synthesize: args.synthesize } : {}),
   });
 

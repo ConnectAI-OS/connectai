@@ -67,19 +67,3 @@ export { buildRfc822Message, sendGmailMessage } from "./transport.js";
 export type { GmailSendInput, GmailSendResult } from "./transport.js";
 
 export { safeReturnTo } from "./safe-return-to.js";
-
-export {
-  GoogleServiceAccountKeySchema,
-  SovereignGoogleCredentialSchema,
-  SovereignMicrosoftCredentialSchema,
-  mintGoogleImpersonatedToken,
-  mintMicrosoftAppOnlyToken,
-  listMicrosoftTenantUsers,
-} from "./sovereign.js";
-export type {
-  GoogleServiceAccountKey,
-  SovereignGoogleCredential,
-  SovereignMicrosoftCredential,
-  SovereignAccessToken,
-  DirectoryUser,
-} from "./sovereign.js";
