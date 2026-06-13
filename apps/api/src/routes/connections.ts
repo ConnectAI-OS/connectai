@@ -17,6 +17,8 @@ import {
   PostConnectSovereignGoogleSchema,
   PostConnectSovereignMicrosoftSchema,
   PostSovereignMicrosoftUsersSchema,
+  PostSovereignGooglePreflightSchema,
+  PostSovereignMicrosoftPreflightSchema,
   PostConnectWithTokenSchema,
 } from "../openapi/registry.js";
 import { createConnectionsController } from "../controllers/connections.controller.js";
@@ -106,6 +108,30 @@ export function createConnectionsRoutes(
         tags: ["connections"],
         schema: PostSovereignMicrosoftUsersSchema,
         handler: handlers.listSovereignMicrosoftUsers,
+        options: { authRequired: true },
+      }),
+      // CON-73: POST /connections/sovereign/google/preflight self-tests a Google
+      // Workspace sovereign credential (per-scope mint + minimal Gmail/Calendar
+      // read) WITHOUT writing, returning an actionable pass/fail report.
+      defineRoute({
+        method: "POST",
+        path: "/sovereign/google/preflight",
+        summary: "Self-test a Google Workspace sovereign credential (mint + minimal read, no write)",
+        tags: ["connections"],
+        schema: PostSovereignGooglePreflightSchema,
+        handler: handlers.preflightSovereignGoogle,
+        options: { authRequired: true },
+      }),
+      // CON-73: POST /connections/sovereign/microsoft/preflight self-tests a
+      // Microsoft 365 sovereign credential (app-only mint + minimal mailbox +
+      // calendar read for the target user) WITHOUT writing.
+      defineRoute({
+        method: "POST",
+        path: "/sovereign/microsoft/preflight",
+        summary: "Self-test a Microsoft 365 sovereign credential (mint + minimal read, no write)",
+        tags: ["connections"],
+        schema: PostSovereignMicrosoftPreflightSchema,
+        handler: handlers.preflightSovereignMicrosoft,
         options: { authRequired: true },
       }),
       // CON-31: POST /connections/token is the generalized BYO-token onboarding

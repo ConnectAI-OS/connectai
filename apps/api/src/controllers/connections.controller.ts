@@ -28,6 +28,8 @@ import type {
   PostConnectSovereignGoogleSchema,
   PostConnectSovereignMicrosoftSchema,
   PostSovereignMicrosoftUsersSchema,
+  PostSovereignGooglePreflightSchema,
+  PostSovereignMicrosoftPreflightSchema,
   PostConnectWithTokenSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
@@ -39,6 +41,10 @@ import {
   connectSovereignMicrosoft,
   enumerateSovereignMicrosoftUsers,
 } from "../application/services/connections/connect-sovereign.js";
+import {
+  preflightSovereignGoogle,
+  preflightSovereignMicrosoft,
+} from "../application/services/connections/connect-preflight.js";
 import { connectProviderWithCredentials } from "../application/services/connections/connect-with-token.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
 import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
@@ -418,6 +424,60 @@ export function createConnectionsController(prisma: PrismaClient) {
         };
       }
       return { ok: true, data: { users: result.data } };
+    },
+
+    // POST /connections/sovereign/google/preflight (CON-73): self-test a Google Workspace sovereign
+    // credential WITHOUT writing. Mints a per-scope impersonated token + a minimal Gmail/Calendar read
+    // for the supplied mailbox, returning a per-capability pass/fail report with actionable, scope-
+    // specific remediation. A failed self-test is a 200 with `data.ok:false` (a misconfiguration is a
+    // successful diagnostic); only a malformed key / missing subject is a 400. The SA key is request-
+    // only, never persisted on this path, never echoed. Reads are diagnostic, so no license gate.
+    async preflightSovereignGoogle(
+      req: ApiRequest<PostSovereignGooglePreflightSchema>,
+    ): Promise<ApiResponse<PostSovereignGooglePreflightSchema>> {
+      const result = await preflightSovereignGoogle({
+        serviceAccountKey: req.body.serviceAccountKey,
+        subject: req.body.subject,
+        ...(req.body.scopes ? { scopes: req.body.scopes } : {}),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/sovereign/microsoft/preflight (CON-73): self-test a Microsoft 365 sovereign
+    // credential WITHOUT writing. Mints an app-only token + a minimal mailbox (Mail.Read) and calendar
+    // (Calendars.Read) read for the supplied user, returning a per-permission pass/fail report. Reading
+    // a mailbox/calendar is what proves those application permissions; /users (the enumerate endpoint)
+    // does not. A failed self-test is a 200 with `data.ok:false`; missing tenant fields / user is a 400.
+    async preflightSovereignMicrosoft(
+      req: ApiRequest<PostSovereignMicrosoftPreflightSchema>,
+    ): Promise<ApiResponse<PostSovereignMicrosoftPreflightSchema>> {
+      const result = await preflightSovereignMicrosoft({
+        tenantId: req.body.tenantId,
+        clientId: req.body.clientId,
+        clientSecret: req.body.clientSecret,
+        userId: req.body.userId,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: result.data };
     },
 
     // POST /connections/token: generalized BYO-token onboarding (CON-31, CON-42).
