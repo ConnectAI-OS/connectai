@@ -196,7 +196,9 @@ npm run demo:check   # -> PREFLIGHT GREEN
 npm run demo:prove   # cross-functional scenarios + the brain MCP agent-interface checks (5/5)
 ```
 
-Then point any MCP client (Claude Code, Claude Desktop, a CLI, or an app you write) at the brain and ask a cross-connector question, the same harness-agnostic finale the video shows. See [`planning/specs/agent-demo-substrate/CONNECT_AGENTS.md`](./planning/specs/agent-demo-substrate/CONNECT_AGENTS.md).
+Open the console (the first-run wizard lands you there): the **Connections** page shows the seeded connectors and the **Ask** page answers a cross-connector question, grounded with citations, in the UI. Then point any MCP client at the same brain over the MCP server, the harness-agnostic finale: the demo video does this with **Claude Code** (`claude -p`, pointed at the self-host MCP), but Claude Desktop, a CLI, or an app you write work the same way. See [`planning/specs/agent-demo-substrate/CONNECT_AGENTS.md`](./planning/specs/agent-demo-substrate/CONNECT_AGENTS.md).
+
+> **Watching the demo video?** The connector tiles in the video flip green instantly because the recording uses a guided demo presentation over a pre-seeded corpus. Connecting your **own** accounts is different: each connector needs a real credential (a self-stood-up OAuth app or a pasted BYO token), the token is validated before anything is saved, and the brain answers only **after the first sync completes**, not the instant the tile turns green. See [`SELF_HOSTING.md`](./SELF_HOSTING.md) for the real per-connector setup.
 
 ### Adding a connector
 
