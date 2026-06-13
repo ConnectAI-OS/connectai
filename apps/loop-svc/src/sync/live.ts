@@ -160,7 +160,8 @@ type LiveProvider =
   | "HUBSPOT"
   | "ZOOM"
   | "MICROSOFT_365"
-  | "DISCORD";
+  | "DISCORD"
+  | "PAPERCLIP";
 
 const PROVIDER_BY_CONNECTOR_KEY: Record<string, LiveProvider> = {
   gmail: "GMAIL",
@@ -180,6 +181,7 @@ const PROVIDER_BY_CONNECTOR_KEY: Record<string, LiveProvider> = {
   zoom: "ZOOM",
   microsoft_365: "MICROSOFT_365",
   discord: "DISCORD",
+  paperclip: "PAPERCLIP",
 };
 
 // Resolve the workspace's READY ProviderAccount for a connector-platform provider. The provider is

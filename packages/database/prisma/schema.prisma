@@ -203,6 +203,10 @@ enum ExternalProvider {
   DISCORD
   // Microsoft 365 (connector-platform): delegated OAuth read-only Microsoft Graph connector.
   MICROSOFT_365
+  // Paperclip (connector-platform, CON-78): a read-only REST connector over the Paperclip control
+  // plane, authenticated by an operator-pasted durable read token (BYO-token, CON-76) against an
+  // operator-supplied base URL (host or IP). Paperclip stays the system of record (no write-back).
+  PAPERCLIP
 }
 
 // The concrete account kind under a ProviderConnection (F4). Part of the ProviderAccount lookup
@@ -230,6 +234,8 @@ enum ProviderAccountKind {
   DISCORD_USER
   DISCORD_BOT
   MICROSOFT_365_USER
+  // Paperclip (CON-78): one account per connected company (the companyId whose issues are ingested).
+  PAPERCLIP_COMPANY
 }
 
 // Credential provider type (ERD section 4.5; database privacy rule section 5). The DB row is
@@ -280,6 +286,9 @@ enum CredentialType {
   DISCORD_BOT
   // Microsoft 365 delegated OAuth refresh token. Vault payload: `{ provider, refreshToken, expiresAt, scopes }`.
   MICROSOFT_365_OAUTH
+  // Paperclip durable read token (connector-platform, CON-78 / CON-76). Vault payload:
+  // `{ provider: 'paperclip', token, baseUrl, companyId }`. Read-only, no refresh.
+  PAPERCLIP_TOKEN
 }
 
 // ---------------------------------------------------------------------------

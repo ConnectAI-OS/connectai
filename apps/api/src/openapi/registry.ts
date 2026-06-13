@@ -1235,7 +1235,7 @@ registry.registerPath({
 
 export const ConnectionItemSchema = z.object({
   // The external provider enum. A non-PII identifier.
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365"]),
+  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365", "PAPERCLIP"]),
   // The connection lifecycle status (NOT_CONNECTED | PENDING | READY |
   // ACTION_REQUIRED). Non-PII metadata only.
   status: z.enum(['NOT_CONNECTED', 'PENDING', 'READY', 'ACTION_REQUIRED']),
@@ -1783,6 +1783,8 @@ export const BYO_TOKEN_PROVIDER_KEYS = [
   "hubspot",
   "jira",
   "zoom",
+  // CON-78: Paperclip durable read token (multi-field: token + baseUrl + companyId).
+  "paperclip",
 ] as const;
 
 export const ConnectWithTokenBodySchema = z.object({
@@ -1864,14 +1866,14 @@ registry.registerPath({
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365"])
+    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365", "PAPERCLIP"])
     .openapi({ param: { name: "provider", in: "path" } }),
 });
 
 export const DisconnectDataSchema = registry.register(
   'Disconnect',
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365"]),
+    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365", "PAPERCLIP"]),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
     status: z.literal('NOT_CONNECTED'),
     // True when a vault credential was dropped (false when there was none).

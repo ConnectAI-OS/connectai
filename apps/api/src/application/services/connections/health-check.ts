@@ -303,6 +303,8 @@ function connectorIdForProvider(provider: ExternalProvider): string {
       return "discord";
     case "MICROSOFT_365":
       return "microsoft_365";
+    case "PAPERCLIP":
+      return "paperclip";
     case "GMAIL":
       return "gmail";
     default:
@@ -355,6 +357,8 @@ export function brainConnectorKeyForProvider(provider: ExternalProvider): string
       return "discord";
     case "MICROSOFT_365":
       return "microsoft_365";
+    case "PAPERCLIP":
+      return "paperclip";
     case "GMAIL":
       return "gmail";
     default:

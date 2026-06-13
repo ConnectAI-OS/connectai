@@ -29,6 +29,7 @@ import { buildAttioConnector } from "./attio/server.js";
 import { buildHubSpotConnector } from "./hubspot/server.js";
 import { buildMicrosoft365Connector } from "./microsoft-365/server.js";
 import { buildDiscordConnector } from "./discord/server.js";
+import { buildPaperclipConnector } from "./paperclip/server.js";
 import type { GmailSynthesize } from "./gmail-connector.js";
 import type { CalendarSynthesize } from "./calendar-connector.js";
 import type { CalendlySynthesize } from "./calendly-connector.js";
@@ -250,6 +251,14 @@ export async function resolveLiveConnector(args: {
       });
       if (!built.ok) return built;
       return ok({ connectorId: "discord", readKind: "chat.thread", connector: built.data.discord });
+    }
+    case "PAPERCLIP": {
+      const built = await buildPaperclipConnector({
+        ...base,
+        ...(synth.textSynthesize ? { synthesize: synth.textSynthesize } : {}),
+      });
+      if (!built.ok) return built;
+      return ok({ connectorId: "paperclip", readKind: "issue.item", connector: built.data.paperclip });
     }
     case "MICROSOFT_365": {
       const built = await buildMicrosoft365Connector({

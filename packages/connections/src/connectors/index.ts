@@ -222,6 +222,21 @@ export type { Microsoft365AccessTokenProvider } from "./microsoft-365/transport.
 export { buildMicrosoft365Connector } from "./microsoft-365/server.js";
 export type { BuildMicrosoft365ConnectorResult } from "./microsoft-365/server.js";
 
+export { PaperclipConnector } from "./paperclip-connector.js";
+export type {
+  PaperclipConnectorDeps,
+  PaperclipClient,
+  PaperclipTask,
+  PaperclipSynthesize,
+  PaperclipParticipantsResolver,
+} from "./paperclip-connector.js";
+
+export { createPaperclipTransport } from "./paperclip/transport.js";
+export type { PaperclipTransportOptions } from "./paperclip/transport.js";
+
+export { buildPaperclipConnector } from "./paperclip/server.js";
+export type { BuildPaperclipConnectorResult } from "./paperclip/server.js";
+
 export {
   DiscordConnector,
   DISCORD_CONNECTOR_SCOPES,

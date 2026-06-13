@@ -713,7 +713,8 @@
                     "ATTIO",
                     "HUBSPOT",
                     "DISCORD",
-                    "MICROSOFT_365"
+                    "MICROSOFT_365",
+                    "PAPERCLIP"
                   ]
                 },
                 "status": {
@@ -1012,7 +1013,8 @@
               "ATTIO",
               "HUBSPOT",
               "DISCORD",
-              "MICROSOFT_365"
+              "MICROSOFT_365",
+              "PAPERCLIP"
             ]
           },
           "status": {
@@ -3943,7 +3945,8 @@
                       "calendly",
                       "hubspot",
                       "jira",
-                      "zoom"
+                      "zoom",
+                      "paperclip"
                     ]
                   },
                   "token": {
@@ -4046,7 +4049,8 @@
                 "ATTIO",
                 "HUBSPOT",
                 "DISCORD",
-                "MICROSOFT_365"
+                "MICROSOFT_365",
+                "PAPERCLIP"
               ]
             },
             "required": true,
