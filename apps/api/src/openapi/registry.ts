@@ -1505,6 +1505,156 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Sovereign connect (CON-32, Option E): admin-provisioned TENANT credentials for
+// Google Workspace + Microsoft 365, the providers Option D (token-paste) cannot
+// reach. Zero per-user OAuth, zero ConnectAI-owned OAuth app: the credential lives
+// entirely in the customer's own cloud tenant. Three endpoints, all authRequired
+// and session-scoped (SR-1); the credential is request-only (vault only), never
+// echoed back:
+//   - POST /connections/sovereign/google     (SA key + DWD, per-mailbox accounts)
+//   - POST /connections/sovereign/microsoft  (tenant app + admin consent, per-user)
+//   - POST /connections/sovereign/microsoft/users  (enumerate selectable users)
+// Each connect validates the credential LIVE (mint a token + one read) before any
+// write. Console UX is the frontend sibling; this is the exposed API contract.
+// ---------------------------------------------------------------------------
+
+const SovereignConnectDataSchema = registry.register(
+  "SovereignConnect",
+  z.object({
+    // ExternalProvider enum value(s) connected, comma-joined (Google = "GMAIL,GOOGLE_CALENDAR").
+    provider: z.string(),
+    status: z.literal("READY"),
+    // One account per selected mailbox/user, summed across provisioned connectors.
+    accountsCreated: z.number().int().nonnegative(),
+    providerConnectionIds: z.array(z.string()),
+    brainConnectionIds: z.array(z.string()),
+  }),
+);
+
+export const ConnectSovereignGoogleBodySchema = z.object({
+  // The service-account JSON key file the admin downloads from their GCP project and uploads, verbatim.
+  // Request-only: stored in the vault under cred_<id>, never in the DB, never returned.
+  serviceAccountKey: z.record(z.string(), z.unknown()),
+  // The mailboxes to impersonate + ingest (the connect-flow selection). One account is created per entry.
+  subjects: z.array(z.string().min(1)).min(1),
+  // Optional DWD scopes; defaults to gmail.readonly + calendar.readonly (least-scope read).
+  scopes: z.array(z.string().min(1)).optional(),
+});
+
+export const PostConnectSovereignGoogleSchema = {
+  body: ConnectSovereignGoogleBodySchema,
+  response: SovereignConnectDataSchema,
+} satisfies RouteSchema;
+export type PostConnectSovereignGoogleSchema = typeof PostConnectSovereignGoogleSchema;
+
+export const ConnectSovereignMicrosoftBodySchema = z.object({
+  tenantId: z.string().min(1),
+  clientId: z.string().min(1),
+  // The app client secret. Request-only: vaulted under cred_<id>, never in the DB, never returned.
+  clientSecret: z.string().min(1),
+  // The users to ingest (id or userPrincipalName). One account is created per entry.
+  userIds: z.array(z.string().min(1)).min(1),
+});
+
+export const PostConnectSovereignMicrosoftSchema = {
+  body: ConnectSovereignMicrosoftBodySchema,
+  response: SovereignConnectDataSchema,
+} satisfies RouteSchema;
+export type PostConnectSovereignMicrosoftSchema = typeof PostConnectSovereignMicrosoftSchema;
+
+export const SovereignMicrosoftUsersBodySchema = z.object({
+  tenantId: z.string().min(1),
+  clientId: z.string().min(1),
+  clientSecret: z.string().min(1),
+  limit: z.number().int().positive().max(999).optional(),
+});
+
+export const SovereignMicrosoftUsersDataSchema = registry.register(
+  "SovereignMicrosoftUsers",
+  z.object({
+    users: z.array(
+      z.object({
+        id: z.string(),
+        email: z.string(),
+        displayName: z.string().optional(),
+      }),
+    ),
+  }),
+);
+
+export const PostSovereignMicrosoftUsersSchema = {
+  body: SovereignMicrosoftUsersBodySchema,
+  response: SovereignMicrosoftUsersDataSchema,
+} satisfies RouteSchema;
+export type PostSovereignMicrosoftUsersSchema = typeof PostSovereignMicrosoftUsersSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/sovereign/google",
+  operationId: "connectSovereignGoogle",
+  tags: ["connections"],
+  summary:
+    "Connect Google Workspace via an uploaded service-account key + domain-wide delegation (validate live, vault the key, create one account per selected mailbox)",
+  security: bearerSecurity,
+  request: {
+    body: { content: { "application/json": { schema: ConnectSovereignGoogleBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: "Google Workspace connected (READY)",
+      content: { "application/json": { schema: okEnvelope(SovereignConnectDataSchema) } },
+    },
+    400: { description: "Missing/invalid key, subjects, or scopes", ...apiError },
+    401: { description: "Unauthorized", ...apiError },
+    502: { description: "Token mint or read probe failed (check DWD grant)", ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/sovereign/microsoft",
+  operationId: "connectSovereignMicrosoft",
+  tags: ["connections"],
+  summary:
+    "Connect Microsoft 365 via a tenant app registration + admin consent (validate live, vault the secret, create one account per selected user)",
+  security: bearerSecurity,
+  request: {
+    body: { content: { "application/json": { schema: ConnectSovereignMicrosoftBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: "Microsoft 365 connected (READY)",
+      content: { "application/json": { schema: okEnvelope(SovereignConnectDataSchema) } },
+    },
+    400: { description: "Missing tenant fields or users", ...apiError },
+    401: { description: "Unauthorized", ...apiError },
+    502: { description: "Token mint or Graph read failed (check admin consent)", ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/sovereign/microsoft/users",
+  operationId: "listSovereignMicrosoftUsers",
+  tags: ["connections"],
+  summary:
+    "Enumerate selectable Microsoft 365 tenant users for the connect flow (mint an app-only token, list /users)",
+  security: bearerSecurity,
+  request: {
+    body: { content: { "application/json": { schema: SovereignMicrosoftUsersBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: "Tenant users",
+      content: { "application/json": { schema: okEnvelope(SovereignMicrosoftUsersDataSchema) } },
+    },
+    400: { description: "Missing tenant fields", ...apiError },
+    401: { description: "Unauthorized", ...apiError },
+    502: { description: "Token mint or Graph read failed", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
 // a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
 // DROPS the vault credential (mandatory, no orphaned token), best-effort revokes

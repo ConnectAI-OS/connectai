@@ -22,6 +22,11 @@ import {
   type Connector,
 } from "@connectai/connectors-core";
 import { refreshGoogleAccessToken } from "../oauth/refresh.js";
+import {
+  SovereignGoogleCredentialSchema,
+  mintGoogleImpersonatedToken,
+  type GoogleServiceAccountKey,
+} from "../oauth/sovereign.js";
 import { OAUTH_CONFIG } from "../oauth/platforms.js";
 import { sendGmailMessage } from "../oauth/transport.js";
 import {
@@ -41,7 +46,7 @@ const GOOGLE_API_BASE = "https://gmail.googleapis.com/gmail/v1";
 
 // The vault credential payload shape for a Google OAuth account: a refresh token + the connected
 // mailbox address (the owner's own mailbox, the OAuth-side identity, not a third-party address).
-const GoogleCredentialSecretSchema = z
+const GoogleOAuthCredentialSecretSchema = z
   .object({
     provider: z.enum(["gmail", "google-calendar"]).optional(),
     refreshToken: z.string().min(1),
@@ -49,13 +54,35 @@ const GoogleCredentialSecretSchema = z
   })
   .passthrough();
 
+// The Google credential is now one of two shapes: the legacy per-user OAuth refresh token, OR a
+// sovereign service-account credential (Option E, CON-32). resolveAccountSecret discriminates by
+// safeParse (the OAuth shape is a passthrough object, so `in`-narrowing would not work), and the token
+// getter either refreshes (OAuth) or mints an impersonated token (DWD).
+
+// The DWD scopes a sovereign Google token is minted with when the credential does not pin its own. The
+// shared Gmail+Calendar account (if-3 invariant) reads both surfaces, so the default covers both
+// read-only scopes. The admin's granted scopes (credential.scopes) override this when present.
+const DEFAULT_SOVEREIGN_GOOGLE_SCOPES = [
+  "https://www.googleapis.com/auth/gmail.readonly",
+  "https://www.googleapis.com/auth/calendar.readonly",
+] as const;
+
+type SovereignGoogle = {
+  serviceAccountKey: GoogleServiceAccountKey;
+  subject: string;
+  scopes: string[];
+};
+
 type ResolvedAccount = {
   workspaceId: string;
   providerAccountId: string;
   provider: ExternalProvider;
   credentialId: string;
   emailAddress: string;
-  refreshToken: string;
+  // Exactly one of these is set. OAuth accounts carry a refresh token; sovereign accounts carry the
+  // service-account credential + impersonation subject.
+  refreshToken: string | null;
+  sovereign: SovereignGoogle | null;
 };
 
 function factoryError(
@@ -107,11 +134,9 @@ async function resolveAccountSecret(args: {
     );
   }
 
-  let secret: z.infer<typeof GoogleCredentialSecretSchema>;
+  let raw: unknown;
   try {
-    secret = GoogleCredentialSecretSchema.parse(
-      JSON.parse(await readSecret(`cred_${credentialId}`)),
-    );
+    raw = JSON.parse(await readSecret(`cred_${credentialId}`));
   } catch (cause) {
     return factoryError(
       "PROVIDER_CREDENTIAL_UNREADABLE",
@@ -120,29 +145,100 @@ async function resolveAccountSecret(args: {
     );
   }
 
+  // Discriminate the credential mode by safeParse rather than `in` narrowing: the OAuth arm is a
+  // passthrough object (an index signature), so `"kind" in secret` is always true and would not narrow.
+  const sovereign = SovereignGoogleCredentialSchema.safeParse(raw);
+  if (sovereign.success) {
+    // Sovereign (Option E): the impersonation subject is the mailbox this ProviderAccount represents
+    // (externalAccountId). One service-account key drives a subject per mailbox, so the subject is taken
+    // from the account row, not the credential. The credential's `subjects` list is the connect-flow
+    // selection that produced these accounts; it is not re-checked per read here.
+    const subject = account.externalAccountId;
+    if (!subject) {
+      return factoryError(
+        "PROVIDER_SUBJECT_MISSING",
+        "Sovereign Google account has no mailbox subject to impersonate.",
+        412,
+      );
+    }
+    const cred = sovereign.data;
+    return ok({
+      workspaceId: account.workspaceId,
+      providerAccountId: account.id,
+      provider: account.provider,
+      credentialId,
+      emailAddress: subject,
+      refreshToken: null,
+      sovereign: {
+        serviceAccountKey: cred.serviceAccountKey,
+        subject,
+        scopes:
+          cred.scopes && cred.scopes.length > 0
+            ? cred.scopes
+            : [...DEFAULT_SOVEREIGN_GOOGLE_SCOPES],
+      },
+    });
+  }
+
+  const oauth = GoogleOAuthCredentialSecretSchema.safeParse(raw);
+  if (!oauth.success) {
+    return factoryError(
+      "PROVIDER_CREDENTIAL_UNREADABLE",
+      "Credential did not match the OAuth or sovereign Google shape.",
+      500,
+    );
+  }
   return ok({
     workspaceId: account.workspaceId,
     providerAccountId: account.id,
     provider: account.provider,
     credentialId,
-    emailAddress: secret.emailAddress ?? account.externalAccountId,
-    refreshToken: secret.refreshToken,
+    emailAddress: oauth.data.emailAddress ?? account.externalAccountId,
+    refreshToken: oauth.data.refreshToken,
+    sovereign: null,
   });
+}
+
+// Mint a Google access token for the resolved account: refresh an OAuth refresh token, or mint an
+// impersonated DWD token for a sovereign service-account credential. The single branch point both the
+// repository token getter and the refresh probe route through, so OAuth and sovereign accounts are
+// indistinguishable to the connector mechanics downstream.
+async function mintGoogleAccessTokenFor(
+  resolved: ResolvedAccount,
+  fetcher: typeof fetch,
+): Promise<AppResult<string>> {
+  if (resolved.sovereign) {
+    const minted = await mintGoogleImpersonatedToken({
+      serviceAccountKey: resolved.sovereign.serviceAccountKey,
+      subject: resolved.sovereign.subject,
+      scopes: resolved.sovereign.scopes,
+      fetcher,
+    });
+    if (!minted.ok) return minted;
+    return ok(minted.data.accessToken);
+  }
+  if (!resolved.refreshToken) {
+    return factoryError(
+      "PROVIDER_CREDENTIAL_MISSING",
+      "Account has no refresh token or service-account credential.",
+      412,
+    );
+  }
+  const refreshed = await refreshGoogleAccessToken({
+    provider: resolved.provider === "GMAIL" ? "gmail" : "google-calendar",
+    refreshToken: resolved.refreshToken,
+    fetcher,
+  });
+  if (!refreshed.ok) return refreshed;
+  return ok(refreshed.data.accessToken);
 }
 
 // A repository whose access-token getter refreshes a fresh Google access token from the vault-held
 // refresh token at call time (Google tokens are short-lived; we never cache one). This is the
 // (workspaceId, providerAccountId) access port the lifted Gmail / Calendar mechanics consume.
 function buildRepository(resolved: ResolvedAccount, fetcher: typeof fetch) {
-  const accessToken = async (): Promise<AppResult<string>> => {
-    const refreshed = await refreshGoogleAccessToken({
-      provider: resolved.provider === "GMAIL" ? "gmail" : "google-calendar",
-      refreshToken: resolved.refreshToken,
-      fetcher,
-    });
-    if (!refreshed.ok) return refreshed;
-    return ok(refreshed.data.accessToken);
-  };
+  const accessToken = async (): Promise<AppResult<string>> =>
+    mintGoogleAccessTokenFor(resolved, fetcher);
 
   return {
     async getAccountAccessToken(): Promise<AppResult<string>> {
@@ -168,8 +264,10 @@ function buildRepository(resolved: ResolvedAccount, fetcher: typeof fetch) {
       // `to` is the account mailbox by default (the live recipient comes from the action when a new
       // conversation is started); subject / threading headers are resolved live by the caller.
       void replyArgs;
+      // Sovereign (Option E) accounts have no refresh token; send is out of scope for them. The empty
+      // string flows through the send path, which is unused for sovereign read-only ingestion.
       return ok({
-        refreshToken: resolved.refreshToken,
+        refreshToken: resolved.refreshToken ?? "",
         credentialId: resolved.credentialId,
         from: resolved.emailAddress,
         to: resolved.emailAddress,
@@ -189,7 +287,7 @@ function buildRepository(resolved: ResolvedAccount, fetcher: typeof fetch) {
       }>
     > {
       return ok({
-        refreshToken: resolved.refreshToken,
+        refreshToken: resolved.refreshToken ?? "",
         credentialId: resolved.credentialId,
         from: resolved.emailAddress,
         to: newArgs.to,
@@ -348,15 +446,8 @@ export async function buildServerConnectors(args: {
 
   const send: GmailSendFn = (input) => sendGmailMessage({ ...input, fetcher });
 
-  const refreshProbe = async (): Promise<AppResult<string>> => {
-    const refreshed = await refreshGoogleAccessToken({
-      provider: resolved.data.provider === "GMAIL" ? "gmail" : "google-calendar",
-      refreshToken: resolved.data.refreshToken,
-      fetcher,
-    });
-    if (!refreshed.ok) return refreshed;
-    return ok(refreshed.data.accessToken);
-  };
+  const refreshProbe = async (): Promise<AppResult<string>> =>
+    mintGoogleAccessTokenFor(resolved.data, fetcher);
 
   // Production owner-identity resolver for the activity-graph per-person edges, SHARED by both
   // connectors (Gmail + Calendar resolve from the same account): returns the owner's own connected
