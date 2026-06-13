@@ -64,16 +64,16 @@ const SCENARIOS: readonly Scenario[] = [
     tier: "blessed",
   },
   {
-    // STRETCH pending CON-58 (CTO decision, CON-40): the aggregate-phrasing loop-decider declines this
-    // on the loop ("current MRR / deals closing") with zero citations even though recall returns the 8
-    // right candidates. That is a query-planning bug (Backend owns it on CON-58), NOT retrieval and NOT
-    // the model. Temporarily reclassified BLESSED -> STRETCH so the founder gate ships green (3/3) now;
-    // CON-58 restores Finance to BLESSED and the re-prove must reach 4/4. Reversible, conditional gate
-    // bookkeeping under a tracked defect, not a lowered bar.
+    // BLESSED (restored, CON-58 resolved): the aggregate-phrasing loop-decider USED to decline this on the
+    // loop ("current MRR / deals closing") with zero citations even though recall returns the 8 right
+    // candidates. CON-58 fixed it (the terminal recall fallback in runLoopExecution: when the loop ends
+    // with zero grounding and the decider never ran semantic_search, do one recall on the question). The
+    // CTO's temporary BLESSED -> STRETCH hedge was conditioned on CON-58; the gateway re-prove (CON-65)
+    // reached BLESSED 4/4 with Finance grounding + citing on attempt 1, so it is restored to BLESSED here.
     role: "Finance",
     question: "What is our current MRR and which deals are closing this quarter?",
     mustContain: [["acme", "vela", "orion", "nimbus", "deal", "mrr", "revenue", "$"]],
-    tier: "stretch",
+    tier: "blessed",
   },
   {
     // STRETCH (CON-26): broad, TEMPORAL queries ("recently", "what changed") have no entity anchor, so
