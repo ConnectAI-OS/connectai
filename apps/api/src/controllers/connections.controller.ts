@@ -28,6 +28,7 @@ import type {
   PostConnectSovereignGoogleSchema,
   PostConnectSovereignMicrosoftSchema,
   PostSovereignMicrosoftUsersSchema,
+  PostConnectWithTokenSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
@@ -38,6 +39,7 @@ import {
   connectSovereignMicrosoft,
   enumerateSovereignMicrosoftUsers,
 } from "../application/services/connections/connect-sovereign.js";
+import { connectProviderWithCredentials } from "../application/services/connections/connect-with-token.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
 import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
 import { evaluateConnectionCreateLicense } from "../application/services/license/license-gate.js";
@@ -416,6 +418,43 @@ export function createConnectionsController(prisma: PrismaClient) {
         };
       }
       return { ok: true, data: { users: result.data } };
+    },
+
+    // POST /connections/token: generalized BYO-token onboarding (CON-31, CON-42).
+    // Validates the pasted credential live, vaults it, and creates the READY
+    // connection + brain Connection for the selected provider. workspaceId is
+    // session-bound (req.workspaceId, SR-1), never from the body; the credential is
+    // request-only and never echoed back. Single-token providers send `token`;
+    // multi-field providers (Jira, Zoom) send `credentials`. Both fold into one
+    // credential map so the helper handles every provider uniformly.
+    async connectWithToken(
+      req: ApiRequest<PostConnectWithTokenSchema>,
+    ): Promise<ApiResponse<PostConnectWithTokenSchema>> {
+      const credentials: Record<string, string> = {
+        ...(req.body.credentials ?? {}),
+        ...(req.body.token !== undefined ? { token: req.body.token } : {}),
+      };
+      const result = await connectProviderWithCredentials(prisma, {
+        workspaceId: req.workspaceId,
+        provider: req.body.provider,
+        credentials,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      await enqueueConnectedBrainColdStart({
+        workspaceId: req.workspaceId,
+        connectionId: result.data.brainConnectionId,
+        logger: req.logger,
+      });
+      return { ok: true, data: result.data };
     },
   };
 }

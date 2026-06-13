@@ -213,6 +213,42 @@ export async function connectDiscord(body: { "botToken": string; "guildIds"?: st
   });
 }
 
+export async function connectSovereignGoogle(body: { "serviceAccountKey": {  [key: string]: unknown; }; "subjects": string[]; "scopes"?: string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.SovereignConnect> {
+  return apiRequest<ApiTypes.SovereignConnect>(`/connections/sovereign/google`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function connectSovereignMicrosoft(body: { "tenantId": string; "clientId": string; "clientSecret": string; "userIds": string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.SovereignConnect> {
+  return apiRequest<ApiTypes.SovereignConnect>(`/connections/sovereign/microsoft`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function listSovereignMicrosoftUsers(body: { "tenantId": string; "clientId": string; "clientSecret": string; "limit"?: number; }, options: ApiCallOptions = {}): Promise<ApiTypes.SovereignMicrosoftUsers> {
+  return apiRequest<ApiTypes.SovereignMicrosoftUsers>(`/connections/sovereign/microsoft/users`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function connectWithToken(body: { "provider": "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom"; "token"?: string; "credentials"?: {  [key: string]: string; }; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectWithToken> {
+  return apiRequest<ApiTypes.ConnectWithToken>(`/connections/token`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function disconnectConnection(params: { provider: "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365" }, options: ApiCallOptions = {}): Promise<ApiTypes.Disconnect> {
   return apiRequest<ApiTypes.Disconnect>(`/connections/${params.provider}`, {
     method: "DELETE",

@@ -45,6 +45,12 @@ export type ConnectGitHub = { "provider": "GITHUB"; "status": "READY"; "provider
 
 export type ConnectDiscord = { "provider": "DISCORD"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 
+export type SovereignConnect = { "provider": string; "status": "READY"; "accountsCreated": number; "providerConnectionIds": string[]; "brainConnectionIds": string[]; };
+
+export type SovereignMicrosoftUsers = { "users": { "id": string; "email": string; "displayName"?: string; }[]; };
+
+export type ConnectWithToken = { "provider": string; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
+
 export type Disconnect = { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED"; "credentialDropped": boolean; "tokenRevoked": boolean; "brainKept": boolean; };
 
 export type Insights = { "insights": { "id": string; "insightType": string; "observation": string; "rationale": string; "confidence": number; "breadcrumb"?: unknown; "relatedEntityId": string | null; "createdAt": string; "dismissedAt": string | null; "actionable": boolean; "hasPendingProposal": boolean; }[]; };

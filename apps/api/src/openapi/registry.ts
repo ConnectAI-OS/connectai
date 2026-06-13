@@ -1655,6 +1655,95 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Connect with a BYO token (CON-31, Option D sovereign-default): POST
+// /connections/token is the GENERALIZED paste-and-validate path for every
+// provider that supports a durable long-lived token (Slack, Notion, Linear,
+// Stripe, Intercom, Calendly). The body carries the provider key + the pasted
+// token; the handler validates it LIVE via a transport ping, vaults it, and
+// creates the READY connection + brain Connection. authRequired:true; the
+// workspace is session-bound (SR-1). The token is request-only, never echoed.
+// One endpoint, discriminated by `provider`, so the console has a single
+// contract for the whole BYO-token provider set.
+// ---------------------------------------------------------------------------
+
+export const BYO_TOKEN_PROVIDER_KEYS = [
+  "slack",
+  "notion",
+  "linear",
+  "stripe",
+  "intercom",
+  "calendly",
+  // CON-42: connector/sync-path changes (no-refresh, Basic-over-site, S2S minting) landed these three.
+  "hubspot",
+  "jira",
+  "zoom",
+] as const;
+
+export const ConnectWithTokenBodySchema = z.object({
+  // The provider to connect. Must be one of the BYO-token-capable providers.
+  provider: z.enum(BYO_TOKEN_PROVIDER_KEYS),
+  // The pasted long-lived token for single-credential providers (PAT / API key / private-app token /
+  // bot token). Request-only: never stored in the DB (vault only), never returned. Multi-field
+  // providers (Jira: email/apiToken/siteUrl, Zoom: accountId/clientId/clientSecret) use `credentials`.
+  token: z.string().min(1).optional(),
+  // Multi-field credential map for providers whose auth needs more than one value. Each value is
+  // request-only and vault-only at rest, exactly like `token`.
+  credentials: z.record(z.string(), z.string()).optional(),
+});
+
+export const ConnectWithTokenDataSchema = registry.register(
+  "ConnectWithToken",
+  z.object({
+    // The ExternalProvider enum value for the connected provider (e.g. "SLACK").
+    provider: z.string(),
+    status: z.literal("READY"),
+    providerConnectionId: z.string(),
+    brainConnectionId: z.string(),
+  }),
+);
+
+export const PostConnectWithTokenSchema = {
+  body: ConnectWithTokenBodySchema,
+  response: ConnectWithTokenDataSchema,
+} satisfies RouteSchema;
+export type PostConnectWithTokenSchema = typeof PostConnectWithTokenSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/token",
+  operationId: "connectWithToken",
+  tags: ["connections"],
+  summary:
+    "Connect a token-capable provider with a pasted token (validate live, vault the token, create the connection)",
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        "application/json": { schema: ConnectWithTokenBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: "Provider connected (READY)",
+      content: {
+        "application/json": {
+          schema: okEnvelope(ConnectWithTokenDataSchema),
+        },
+      },
+    },
+    400: {
+      description: "Missing/invalid token, or unsupported provider",
+      ...apiError,
+    },
+    401: {
+      description: "Unauthorized",
+      ...apiError,
+    },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Disconnect (M8-3, UI/agent parity): DELETE /connections/:provider disconnects
 // a source. It flips ProviderConnection + ProviderAccount to NOT_CONNECTED,
 // DROPS the vault credential (mandatory, no orphaned token), best-effort revokes
