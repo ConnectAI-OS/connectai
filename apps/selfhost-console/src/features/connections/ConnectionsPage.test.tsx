@@ -28,6 +28,8 @@ const connectWithToken = vi.fn();
 const connectSovereignGoogle = vi.fn();
 const connectSovereignMicrosoft = vi.fn();
 const listSovereignMicrosoftUsers = vi.fn();
+const preflightSovereignGoogle = vi.fn();
+const preflightSovereignMicrosoft = vi.fn();
 vi.mock("@/services/generated/api-client", () => ({
   listConnections: (...a: unknown[]) => listConnections(...a),
   connectGranola: (...a: unknown[]) => connectGranola(...a),
@@ -37,6 +39,8 @@ vi.mock("@/services/generated/api-client", () => ({
   connectSovereignGoogle: (...a: unknown[]) => connectSovereignGoogle(...a),
   connectSovereignMicrosoft: (...a: unknown[]) => connectSovereignMicrosoft(...a),
   listSovereignMicrosoftUsers: (...a: unknown[]) => listSovereignMicrosoftUsers(...a),
+  preflightSovereignGoogle: (...a: unknown[]) => preflightSovereignGoogle(...a),
+  preflightSovereignMicrosoft: (...a: unknown[]) => preflightSovereignMicrosoft(...a),
 }));
 
 const disconnectConnection = vi.fn().mockResolvedValue({});
@@ -72,6 +76,8 @@ describe("ConnectionsPage", () => {
     connectSovereignGoogle.mockReset().mockResolvedValue({ provider: "GMAIL", status: "READY", accountsCreated: 1, providerConnectionIds: ["p"], brainConnectionIds: ["b"] });
     connectSovereignMicrosoft.mockReset().mockResolvedValue({ provider: "MICROSOFT_365", status: "READY", accountsCreated: 1, providerConnectionIds: ["p"], brainConnectionIds: ["b"] });
     listSovereignMicrosoftUsers.mockReset().mockResolvedValue({ users: [{ id: "u1", email: "alice@company.com", displayName: "Alice" }] });
+    preflightSovereignGoogle.mockReset();
+    preflightSovereignMicrosoft.mockReset();
     disconnectConnection.mockClear();
     // jsdom has no real clipboard; stub it.
     Object.assign(navigator, { clipboard: { writeText: vi.fn().mockResolvedValue(undefined) } });
@@ -360,5 +366,159 @@ describe("ConnectionsPage", () => {
 
     expect(await screen.findByTestId("sovereign-ms-error-microsoft-365")).toHaveTextContent(/select at least one user/i);
     expect(connectSovereignMicrosoft).not.toHaveBeenCalled();
+  });
+
+  // -- CON-74: sovereign-connect self-test (preflight) ------------------------------
+
+  // Open the Google Calendar sovereign-google form with a valid SA key + subjects loaded.
+  async function openGoogleSovereign() {
+    const gcal = await screen.findByTestId("connection-google-calendar");
+    await userEvent.click(within(gcal).getByTestId("add-google-calendar"));
+    await userEvent.click(within(gcal).getByTestId("method-google-calendar-sovereign-google"));
+    const saKey = { type: "service_account", client_email: "svc@proj.iam.gserviceaccount.com", client_id: "cid" };
+    const file = new File([JSON.stringify(saKey)], "key.json", { type: "application/json" });
+    await userEvent.upload(screen.getByTestId("sa-upload-google-calendar"), file);
+    await screen.findByTestId("sa-clientid-google-calendar");
+    await userEvent.type(screen.getByTestId("sa-subjects-google-calendar"), "alice@company.com, bob@company.com");
+    return saKey;
+  }
+
+  it("Google self-test: passes the first subject, renders the ok:true summary + PASS rows", async () => {
+    preflightSovereignGoogle.mockResolvedValue({
+      provider: "GMAIL",
+      ok: true,
+      subject: "alice@company.com",
+      checks: [
+        { id: "key", label: "Service-account key", status: "PASS", message: "Key parsed and authenticated." },
+        { id: "dwd", label: "Domain-wide delegation", status: "PASS", message: "Impersonation succeeded." },
+      ],
+    });
+    renderPage();
+    await openGoogleSovereign();
+    await userEvent.click(screen.getByTestId("preflight-google-google-calendar"));
+
+    // The first subject is used (single-subject preflight contract).
+    await waitFor(() =>
+      expect(preflightSovereignGoogle).toHaveBeenCalledWith(
+        { serviceAccountKey: expect.objectContaining({ type: "service_account" }), subject: "alice@company.com" },
+        expect.objectContaining({ signal: expect.anything() }),
+      ),
+    );
+    const summary = await screen.findByTestId("preflight-google-google-calendar-summary");
+    expect(summary).toHaveTextContent(/connection verified for alice@company\.com/i);
+    expect(screen.getByTestId("preflight-google-google-calendar-check-dwd")).toHaveTextContent(/impersonation succeeded/i);
+    // The button offers a re-run after a result.
+    expect(screen.getByTestId("preflight-google-google-calendar")).toHaveTextContent(/re-run self-test/i);
+    // The credential is never echoed back into the report DOM.
+    expect(summary.closest("[data-testid='preflight-google-google-calendar-region']")?.textContent ?? "").not.toContain(
+      "svc@proj.iam.gserviceaccount.com",
+    );
+  });
+
+  it("Google self-test: a 200 ok:false renders the actionable remediation (not an error toast)", async () => {
+    preflightSovereignGoogle.mockResolvedValue({
+      provider: "GMAIL",
+      ok: false,
+      subject: "alice@company.com",
+      checks: [
+        { id: "key", label: "Service-account key", status: "PASS", message: "Key parsed." },
+        {
+          id: "dwd",
+          label: "Domain-wide delegation",
+          status: "FAIL",
+          code: "DWD_SCOPE_MISSING",
+          message: "Impersonation was refused for gmail.readonly.",
+          remediation: "In Google Admin, grant client id cid the scope https://www.googleapis.com/auth/gmail.readonly.",
+        },
+      ],
+    });
+    renderPage();
+    await openGoogleSovereign();
+    await userEvent.click(screen.getByTestId("preflight-google-google-calendar"));
+
+    const summary = await screen.findByTestId("preflight-google-google-calendar-summary");
+    expect(summary).toHaveTextContent(/found problems/i);
+    // It is NOT routed to the request-error alert.
+    expect(screen.queryByTestId("preflight-google-google-calendar-error")).not.toBeInTheDocument();
+    // The load-bearing remediation is visible inline.
+    const fail = screen.getByTestId("preflight-google-google-calendar-check-dwd");
+    expect(fail).toHaveAttribute("data-status", "FAIL");
+    expect(within(fail).getByTestId("preflight-google-google-calendar-check-dwd-remediation")).toHaveTextContent(
+      /grant client id cid the scope/i,
+    );
+  });
+
+  it("Google self-test: a 400 malformed request renders the request-error alert (distinct from ok:false)", async () => {
+    preflightSovereignGoogle.mockRejectedValueOnce(new ApiError("Malformed service-account key", 400, "bad_request"));
+    renderPage();
+    await openGoogleSovereign();
+    await userEvent.click(screen.getByTestId("preflight-google-google-calendar"));
+
+    const err = await screen.findByTestId("preflight-google-google-calendar-error");
+    expect(err).toHaveTextContent(/malformed service-account key/i);
+    expect(err).toHaveAttribute("role", "alert");
+    expect(screen.queryByTestId("preflight-google-google-calendar-summary")).not.toBeInTheDocument();
+  });
+
+  it("Google self-test: an empty checks array shows the defensive fallback", async () => {
+    preflightSovereignGoogle.mockResolvedValue({ provider: "GMAIL", ok: true, subject: "alice@company.com", checks: [] });
+    renderPage();
+    await openGoogleSovereign();
+    await userEvent.click(screen.getByTestId("preflight-google-google-calendar"));
+    expect(await screen.findByTestId("preflight-google-google-calendar-empty")).toHaveTextContent(/returned no checks/i);
+  });
+
+  it("Microsoft self-test: passes the first selected user id; ok:false renders the consent remediation", async () => {
+    preflightSovereignMicrosoft.mockResolvedValue({
+      provider: "MICROSOFT_365",
+      ok: false,
+      subject: "u1",
+      checks: [
+        {
+          id: "mail",
+          label: "Mail.Read application permission",
+          status: "FAIL",
+          code: "CONSENT_MISSING",
+          message: "Graph returned 403 reading the mailbox.",
+          remediation: "Admin-consent the Mail.Read application permission in Entra, then re-run.",
+        },
+      ],
+    });
+    renderPage();
+    const ms = await screen.findByTestId("connection-microsoft-365");
+    await userEvent.click(within(ms).getByTestId("add-microsoft-365"));
+    await userEvent.click(within(ms).getByTestId("method-microsoft-365-sovereign-microsoft"));
+    await userEvent.type(screen.getByTestId("ms-tenant-microsoft-365"), "tenant-1");
+    await userEvent.type(screen.getByTestId("ms-client-microsoft-365"), "client-1");
+    await userEvent.type(screen.getByTestId("ms-secret-microsoft-365"), "secret-1");
+    await userEvent.click(screen.getByTestId("ms-load-users-microsoft-365"));
+    await userEvent.click(await screen.findByTestId("ms-user-microsoft-365-u1"));
+    await userEvent.click(screen.getByTestId("preflight-ms-microsoft-365"));
+
+    await waitFor(() =>
+      expect(preflightSovereignMicrosoft).toHaveBeenCalledWith(
+        { tenantId: "tenant-1", clientId: "client-1", clientSecret: "secret-1", userId: "u1" },
+        expect.objectContaining({ signal: expect.anything() }),
+      ),
+    );
+    expect(await screen.findByTestId("preflight-ms-microsoft-365-summary")).toHaveTextContent(/found problems/i);
+    expect(screen.getByTestId("preflight-ms-microsoft-365-check-mail-remediation")).toHaveTextContent(
+      /admin-consent the mail\.read/i,
+    );
+  });
+
+  it("Microsoft self-test: the Test button is disabled until a user is selected", async () => {
+    renderPage();
+    const ms = await screen.findByTestId("connection-microsoft-365");
+    await userEvent.click(within(ms).getByTestId("add-microsoft-365"));
+    await userEvent.click(within(ms).getByTestId("method-microsoft-365-sovereign-microsoft"));
+    await userEvent.type(screen.getByTestId("ms-tenant-microsoft-365"), "tenant-1");
+    await userEvent.type(screen.getByTestId("ms-client-microsoft-365"), "client-1");
+    await userEvent.type(screen.getByTestId("ms-secret-microsoft-365"), "secret-1");
+    // No user selected yet -> disabled, no call possible.
+    expect(screen.getByTestId("preflight-ms-microsoft-365")).toBeDisabled();
+    await userEvent.click(screen.getByTestId("ms-load-users-microsoft-365"));
+    await userEvent.click(await screen.findByTestId("ms-user-microsoft-365-u1"));
+    expect(screen.getByTestId("preflight-ms-microsoft-365")).toBeEnabled();
   });
 });

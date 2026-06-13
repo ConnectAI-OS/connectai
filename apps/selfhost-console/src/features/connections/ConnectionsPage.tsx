@@ -57,6 +57,7 @@ import ToggleButton from "@mui/material/ToggleButton";
 import ToggleButtonGroup from "@mui/material/ToggleButtonGroup";
 import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
+import Skeleton from "@mui/material/Skeleton";
 
 import { ConnectionHealth, type ConnectionRow as UiConnectionRow } from "@connectai/ui";
 
@@ -70,8 +71,10 @@ import {
   connectSovereignGoogle,
   connectSovereignMicrosoft,
   listSovereignMicrosoftUsers,
+  preflightSovereignGoogle,
+  preflightSovereignMicrosoft,
 } from "@/services/generated/api-client";
-import type { Connections } from "@/services/generated/api-types";
+import type { Connections, SovereignPreflight } from "@/services/generated/api-types";
 
 type Provider = Connections["connections"][number]["provider"];
 type Status = Connections["connections"][number]["status"];
@@ -400,6 +403,191 @@ function TokenConnect({
   );
 }
 
+// -- Sovereign self-test (CON-74): preflight a sovereign credential against the ---
+// real tenant and render the per-check report. A FAILED self-test is a 200 with
+// ok:false carrying actionable per-check remediation, NOT an error toast; only a
+// malformed request is an error. The report carries pass/fail + status only and
+// never echoes the credential (privacy: database.md s5).
+
+type PreflightState =
+  | { kind: "idle" }
+  | { kind: "loading" }
+  | { kind: "result"; report: SovereignPreflight }
+  | { kind: "error"; message: string };
+
+type PreflightCheck = SovereignPreflight["checks"][number];
+
+/** Run a preflight call with an AbortController, mapping it into PreflightState. */
+function usePreflight() {
+  const [state, setState] = useState<PreflightState>({ kind: "idle" });
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(
+    () => () => {
+      abortRef.current?.abort();
+    },
+    [],
+  );
+
+  const run = useCallback((fn: (signal: AbortSignal) => Promise<SovereignPreflight>) => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setState({ kind: "loading" });
+    void (async () => {
+      try {
+        const report = await fn(controller.signal);
+        if (controller.signal.aborted) return;
+        setState({ kind: "result", report });
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        // A 400 (malformed request) lands here; ok:false does NOT (it is a 200).
+        setState({
+          kind: "error",
+          message:
+            e instanceof ApiError
+              ? e.message
+              : "Could not run the self-test. Check your connection to the API and try again.",
+        });
+      }
+    })();
+  }, []);
+
+  return { state, run };
+}
+
+// Status conveyed by text label + glyph + color (never color alone) for a11y.
+const CHECK_VIEW: Record<PreflightCheck["status"], { label: string; glyph: string; color: string }> = {
+  PASS: { label: "PASS", glyph: "✓", color: "success.main" },
+  FAIL: { label: "FAIL", glyph: "✕", color: "error.main" },
+  SKIPPED: { label: "SKIPPED", glyph: "–", color: "text.disabled" },
+};
+
+function PreflightCheckRow({ check, testid }: { check: PreflightCheck; testid: string }) {
+  const view = CHECK_VIEW[check.status] ?? CHECK_VIEW.SKIPPED;
+  const isFail = check.status === "FAIL";
+  return (
+    <Box
+      component="li"
+      data-testid={testid}
+      data-status={check.status}
+      sx={{
+        display: "grid",
+        gap: 0.5,
+        p: 1,
+        border: "1px solid",
+        borderColor: isFail ? "error.main" : "divider",
+        borderRadius: 1,
+      }}
+    >
+      <Stack direction="row" spacing={1} alignItems="baseline">
+        <Box
+          component="span"
+          aria-label={view.label}
+          sx={{ color: view.color, fontFamily: "var(--con-mono)", fontSize: 11, fontWeight: 700, minWidth: 56 }}
+        >
+          {view.glyph} {view.label}
+        </Box>
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>
+          {check.label}
+        </Typography>
+      </Stack>
+      <Typography variant="caption" color="text.secondary">
+        {check.message}
+      </Typography>
+      {/* Load-bearing remediation stays visible (not a tooltip footnote). */}
+      {check.remediation ? (
+        <Box
+          data-testid={`${testid}-remediation`}
+          sx={{
+            mt: 0.25,
+            p: 0.75,
+            bgcolor: "action.hover",
+            borderRadius: 1,
+            borderLeft: "3px solid",
+            borderColor: isFail ? "error.main" : "divider",
+          }}
+        >
+          <Typography variant="caption" sx={{ display: "block", color: "text.primary" }}>
+            <Box component="span" sx={{ fontWeight: 700 }}>
+              Fix:{" "}
+            </Box>
+            {check.remediation}
+          </Typography>
+        </Box>
+      ) : null}
+    </Box>
+  );
+}
+
+/** The self-test results region: idle (nothing), loading, error (400/network), result (ok or not). */
+function PreflightReport({ state, testid }: { state: PreflightState; testid: string }) {
+  if (state.kind === "idle") return null;
+  return (
+    <Box
+      data-testid={`${testid}-region`}
+      aria-live="polite"
+      sx={{ display: "grid", gap: 1, mt: 0.5, minHeight: 96 }}
+    >
+      {state.kind === "loading" ? (
+        <Box data-testid={`${testid}-loading`} sx={{ display: "grid", gap: 0.75 }}>
+          <Typography variant="caption" color="text.secondary">
+            Running self-test against the tenant...
+          </Typography>
+          <LinearProgress aria-label="Running self-test" />
+          {/* Reserve space so the report does not shift in when checks arrive (no-jank). */}
+          {[0, 1, 2].map((i) => (
+            <Skeleton key={i} variant="rounded" height={28} />
+          ))}
+        </Box>
+      ) : null}
+
+      {state.kind === "error" ? (
+        <Alert severity="error" role="alert" data-testid={`${testid}-error`} sx={{ py: 0 }}>
+          {state.message}
+        </Alert>
+      ) : null}
+
+      {state.kind === "result" ? <PreflightResult report={state.report} testid={testid} /> : null}
+    </Box>
+  );
+}
+
+function PreflightResult({ report, testid }: { report: SovereignPreflight; testid: string }) {
+  // Resilient-data-handling: guard a null/missing checks array.
+  const checks = Array.isArray(report.checks) ? report.checks : [];
+  const subject = report.subject || "the selected mailbox/user";
+  return (
+    <Box sx={{ display: "grid", gap: 1 }}>
+      <Alert
+        severity={report.ok ? "success" : "warning"}
+        role="status"
+        data-testid={`${testid}-summary`}
+        sx={{ py: 0 }}
+      >
+        {report.ok
+          ? `Connection verified for ${subject}. All checks passed.`
+          : `Self-test found problems for ${subject}. Fix the failing checks below, then re-run.`}
+      </Alert>
+      {checks.length === 0 ? (
+        <Typography variant="caption" color="text.secondary" data-testid={`${testid}-empty`}>
+          The self-test returned no checks. Re-run, or contact support if this persists.
+        </Typography>
+      ) : (
+        <Box
+          component="ul"
+          data-testid={`${testid}-checks`}
+          sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 0.75 }}
+        >
+          {checks.map((c) => (
+            <PreflightCheckRow key={c.id} check={c} testid={`${testid}-check-${c.id}`} />
+          ))}
+        </Box>
+      )}
+    </Box>
+  );
+}
+
 // -- Option E (Google): service-account key + DWD setup + mailbox subjects ------
 
 function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnected: () => void }) {
@@ -408,9 +596,33 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
   const [subjectsRaw, setSubjectsRaw] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { state: pfState, run: runPreflight } = usePreflight();
 
   const clientId = typeof key?.client_id === "string" ? (key.client_id as string) : null;
   const SCOPES = "https://www.googleapis.com/auth/gmail.readonly, https://www.googleapis.com/auth/calendar.readonly";
+
+  const parseSubjects = (raw: string) =>
+    raw
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+  const subjects = parseSubjects(subjectsRaw);
+  const canTest = Boolean(key) && subjects.length > 0;
+
+  // Self-test (CON-74): preflight the SA key + DWD against the first mailbox, before connecting.
+  const testConnection = () => {
+    if (!key) {
+      setError("Upload the service-account JSON key first.");
+      return;
+    }
+    if (subjects.length === 0) {
+      setError("Add at least one mailbox to impersonate, then test.");
+      return;
+    }
+    setError(null);
+    runPreflight((signal) => preflightSovereignGoogle({ serviceAccountKey: key, subject: subjects[0]! }, { signal }));
+  };
 
   const readText = (file: File): Promise<string> =>
     new Promise((resolve, reject) => {
@@ -441,10 +653,6 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
   };
 
   const submit = async () => {
-    const subjects = subjectsRaw
-      .split(/[\s,]+/)
-      .map((s) => s.trim())
-      .filter(Boolean);
     if (!key) {
       setError("Upload the service-account JSON key first.");
       return;
@@ -520,7 +728,24 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
           {error}
         </Alert>
       ) : null}
-      <Box>
+
+      <Typography variant="caption" color="text.secondary">
+        Test runs a real read against the first mailbox to verify the domain-wide-delegation grant before you connect.
+      </Typography>
+      <Stack direction="row" spacing={1}>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={busy || !canTest || pfState.kind === "loading"}
+          onClick={testConnection}
+          data-testid={`preflight-google-${slug}`}
+        >
+          {pfState.kind === "loading"
+            ? "Testing..."
+            : pfState.kind === "result" || pfState.kind === "error"
+              ? "Re-run self-test"
+              : "Test connection"}
+        </Button>
         <Button
           size="small"
           variant="contained"
@@ -530,7 +755,9 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
         >
           {busy ? "Verifying delegation..." : "Verify & connect"}
         </Button>
-      </Box>
+      </Stack>
+
+      <PreflightReport state={pfState} testid={`preflight-google-${slug}`} />
     </Box>
   );
 }
@@ -548,6 +775,7 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
   const [loadingUsers, setLoadingUsers] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { state: pfState, run: runPreflight } = usePreflight();
 
   const appFilled = tenantId.trim() && clientId.trim() && clientSecret.trim();
   const consentUrl = tenantId.trim() && clientId.trim()
@@ -590,6 +818,28 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
       else next.add(id);
       return next;
     });
+
+  const canTest = Boolean(appFilled) && selected.size > 0;
+
+  // Self-test (CON-74): preflight the tenant app against the first selected user before connecting.
+  const testConnection = () => {
+    const userId = [...selected][0];
+    if (!appFilled) {
+      setError("Enter tenant id, client id, and client secret first.");
+      return;
+    }
+    if (!userId) {
+      setError("Select a user to test the connection against.");
+      return;
+    }
+    setError(null);
+    runPreflight((signal) =>
+      preflightSovereignMicrosoft(
+        { tenantId: tenantId.trim(), clientId: clientId.trim(), clientSecret: clientSecret.trim(), userId },
+        { signal },
+      ),
+    );
+  };
 
   const submit = async () => {
     const userIds = [...selected];
@@ -714,7 +964,25 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
           {error}
         </Alert>
       ) : null}
-      <Box>
+
+      <Typography variant="caption" color="text.secondary">
+        Test runs a real Graph read against the first selected user to verify the application permissions and admin
+        consent before you connect.
+      </Typography>
+      <Stack direction="row" spacing={1}>
+        <Button
+          size="small"
+          variant="outlined"
+          disabled={busy || !canTest || pfState.kind === "loading"}
+          onClick={testConnection}
+          data-testid={`preflight-ms-${slug}`}
+        >
+          {pfState.kind === "loading"
+            ? "Testing..."
+            : pfState.kind === "result" || pfState.kind === "error"
+              ? "Re-run self-test"
+              : "Test connection"}
+        </Button>
         <Button
           size="small"
           variant="contained"
@@ -724,7 +992,9 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
         >
           {busy ? "Connecting..." : "Connect selected users"}
         </Button>
-      </Box>
+      </Stack>
+
+      <PreflightReport state={pfState} testid={`preflight-ms-${slug}`} />
     </Box>
   );
 }
