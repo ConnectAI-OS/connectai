@@ -2190,6 +2190,116 @@ registry.registerPath({
   },
 });
 
+// ---------------------------------------------------------------------------
+// Self-host license (CON-34 PR2): the operator-only control-plane endpoints the
+// console License page consumes. GET /selfhost/license returns the evaluated
+// state (tier/status/expiry/limits + the GRACE/DEGRADED banner); POST
+// /selfhost/license/import verifies a signed PASETO token against the bundled
+// trust bundle, persists it, and returns the re-evaluated state. Both
+// authRequired:true. These are control-plane only; the write-gate enforcement is
+// CON-34 PR3. Reads are never gated.
+// ---------------------------------------------------------------------------
+
+export const LicenseLimitsSchema = z.object({
+  max_workspaces: z.number(),
+  max_seats: z.number(),
+  max_connectors: z.number(),
+});
+
+export const LicenseStateDataSchema = registry.register(
+  'LicenseState',
+  z.object({
+    // Is there a persisted license row at all? false on a fresh / purged box.
+    present: z.boolean(),
+    // Is the license layer armed (self-host mode)? false in cloud (Stripe governs).
+    armed: z.boolean(),
+    status: z.enum(['active', 'grace', 'degraded', 'unlicensed', 'frozen']),
+    // Reads are ALWAYS allowed; this is the NEW-write decision (design §4).
+    writes: z.enum(['allow', 'block']),
+    // Load-bearing banner text (GRACE/DEGRADED/UNLICENSED), or null when ACTIVE.
+    banner: z.string().nullable(),
+    graceDaysRemaining: z.number(),
+    reason: z.string(),
+    tier: z.string().nullable(),
+    licenseId: z.string().nullable(),
+    issuedAt: z.string().nullable(),
+    notBefore: z.string().nullable(),
+    expiresAt: z.string().nullable(),
+    limits: LicenseLimitsSchema.nullable(),
+    features: z.array(z.string()).nullable(),
+    heartbeat: z
+      .object({ mode: z.enum(['off', 'optional']), url: z.string().optional(), interval_days: z.number().optional() })
+      .nullable(),
+    lastHeartbeatAt: z.string().nullable(),
+    importedAt: z.string().nullable(),
+  }),
+);
+
+export const GetLicenseStateSchema = {
+  response: LicenseStateDataSchema,
+} satisfies RouteSchema;
+export type GetLicenseStateSchema = typeof GetLicenseStateSchema;
+
+export const LicenseImportBodySchema = z.object({
+  // The signed PASETO v4.public license token, pasted or read from an uploaded file.
+  token: z.string().min(1).max(8192),
+});
+
+export const PostLicenseImportSchema = {
+  body: LicenseImportBodySchema,
+  response: LicenseStateDataSchema,
+} satisfies RouteSchema;
+export type PostLicenseImportSchema = typeof PostLicenseImportSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/selfhost/license',
+  operationId: 'getSelfHostLicense',
+  tags: ['selfhost'],
+  summary: 'The current evaluated self-host license state (operator-only)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description:
+        'The evaluated license state (tier/status/expiry/limits + the GRACE/DEGRADED banner). On a fresh box with no license it returns the UNLICENSED view with an import CTA.',
+      content: {
+        'application/json': { schema: okEnvelope(LicenseStateDataSchema) },
+      },
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/selfhost/license/import',
+  operationId: 'importSelfHostLicense',
+  tags: ['selfhost'],
+  summary: 'Verify + persist a signed license token, returning the re-evaluated state',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: LicenseImportBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'The token verified; it was persisted (replacing any prior license) and the new state is returned',
+      content: {
+        'application/json': { schema: okEnvelope(LicenseStateDataSchema) },
+      },
+    },
+    400: {
+      description:
+        'The token could not be verified (untrusted_kid / bad_signature / malformed / bad_claims); nothing was persisted (validation_failed, with the reason in error.details)',
+      ...apiError,
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
 // -- Document builder -------------------------------------------------------
 export function buildOpenApiDocument() {
   const generator = new OpenApiGeneratorV31(registry.definitions);

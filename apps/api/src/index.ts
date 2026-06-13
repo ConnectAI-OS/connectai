@@ -41,6 +41,7 @@ import { registerAuthRoutes } from "./routes/auth/index.js";
 import { registerConfigRoute } from "./routes/config.js";
 import { registerBootstrapRoutes } from "./routes/bootstrap.js";
 import { registerSetupInferenceRoutes } from "./routes/setup-inference.js";
+import { registerLicenseRoutes } from "./routes/license.js";
 import { registerOAuthRoutes } from "./routes/oauth/index.js";
 import { registerMcpRoutes } from "./routes/mcp/index.js";
 import { registerMcpOAuthRoutes } from "./routes/mcp/oauth/index.js";
@@ -228,6 +229,13 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // resolved via the canonical strict resolver and the hosted path never pings the ConnectAI gateway
   // (S3 guard).
   registerSetupInferenceRoutes(app);
+
+  // CON-34 PR2: the self-host License control-plane endpoints (GET /selfhost/license +
+  // POST /selfhost/license/import). authRequired:true operator surface for the console
+  // License page: verify a signed token against the bundled trust bundle, persist, and
+  // surface the evaluated state (ACTIVE/GRACE/DEGRADED). NOT the write-gate enforcement
+  // (that is PR3 / CON-50); reads are never gated.
+  registerLicenseRoutes(app, prisma);
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);
