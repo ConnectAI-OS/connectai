@@ -84,23 +84,35 @@ The dotted read kind `issue.item` maps to `EpisodeKind.ISSUE_TRACKER_ITEM` at th
   opaque participantsHash). Proven by the golden harness + a negative-privacy fixture.
 
 ## 7. Sync / backfill
-- incremental delta: `window.sinceCursor` carries a serialized `{ v:1, watermark: <ISO updatedAt> }`.
-  The transport skips issues whose last-activity time is at/below the watermark and returns the new max
-  as `nextCursor`. A new comment bumps the issue's `updatedAt` on the control plane, so the updatedAt
-  watermark also captures comment activity (the comment-id cursor is subsumed).
-- cold-start window: `window.after` is the lower bound; with neither cursor nor after, the connector
-  reads the full list (bounded by `window.limit` when the orchestrator caps a page).
-- backfill: the orchestrator drives the bounded full-window reconcile; the transport drains all offset
-  pages within the requested window.
-- cursor: the orchestrator persists the returned `nextCursor` (the serialized updatedAt watermark) as
-  `Connection.syncCursor` and passes it back as the next `window.sinceCursor`.
+The list endpoint has NO server-side date filter (only limit/offset), so each pass DRAINS all offset
+pages, then applies the window in memory and computes one global high-water mark. Comment fetches (the
+expensive call) are bounded to the windowed subset, not every issue.
+- incremental delta: `window.sinceCursor` carries `{ v:1, watermark: <ISO updatedAt> }`. The transport
+  keeps issues strictly NEWER than the watermark (exclusive, so the watermark item is not re-read). A
+  new comment bumps the issue's `updatedAt` on the control plane, so the watermark also captures comment
+  activity (the comment-id cursor is subsumed).
+- cold-start window: `window.after` is the lower bound; with no bound the connector reads the full list.
+- backfill: the orchestrator pages BACKWARD by passing `{ before, limit }` and lowering `before` to the
+  earliest synthesized episode each page. The transport returns issues strictly OLDER than `before`,
+  NEWEST-first, capped at `limit`, so the earliest of the returned page becomes the next `before` and
+  paging steps backward with no gap or duplicate. Completion is the orchestrator's `threadsRead === 0`
+  when no older issues remain.
+- cursor: `nextCursor` is the GLOBAL newest `updatedAt` seen (independent of the window bounds), so a
+  BACKFILL page (older issues) never moves the incremental cursor backward; the orchestrator persists it
+  as `Connection.syncCursor` and passes it back as the next `window.sinceCursor`.
 - cadence: the standard connector poll + reconcile cadence (no connector-specific override).
 
 ## 8. Rate limits & pagination
 - provider limits: the Paperclip control plane has no published quota for the read token; the transport
-  is gentle (one issue list page then per-issue comment fetches).
+  is gentle (the issue list pages, then per-issue comment fetches for the windowed subset only).
 - pagination: the issue list is a BARE ARRAY honoring `?limit` and `?offset` (spike finding); the
-  transport advances offset until a short page. Comments via `/api/issues/{id}/comments?order=asc`.
+  transport advances offset until a short page, draining ALL pages each pass (no server-side date
+  filter). Comments via `/api/issues/{id}/comments?order=asc`. SCALING NOTE: draining the full list each
+  pass is fine for control-plane-sized issue counts (hundreds); a server-side `updatedAt` filter is the
+  future optimization when issue volume grows.
+- per-issue resilience: an auth failure on a comment fetch (401/403) aborts the pass (the re-auth gate);
+  any other per-issue comment failure (404/429/5xx) degrades to no comments so one bad issue cannot
+  wedge the connection (the issue body still ingests).
 - backoff: a 429 is classified `PAPERCLIP_RATE_LIMITED` and surfaced as an err; the loop retries.
 
 ## 9. Health check

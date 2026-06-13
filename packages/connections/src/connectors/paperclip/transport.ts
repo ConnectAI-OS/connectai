@@ -221,18 +221,20 @@ export function createPaperclipTransport(args: {
       window?: ReadWindow;
     }): Promise<AppResult<{ items: PaperclipTask[]; nextCursor?: string }>> {
       const cursor = parseCursor(window?.sinceCursor);
-      // The incremental floor: the persisted watermark takes precedence, else the cold-start window.after.
-      const skipThrough = cursor.watermark ?? window?.after;
+      // Bounds. lower (exclusive): the persisted incremental watermark, else the cold-start after-floor.
+      // before (exclusive): the BACKFILL upper bound the orchestrator lowers each page to step backward.
+      const lower = cursor.watermark ?? window?.after;
+      const before = window?.before;
       const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
-      const items: PaperclipTask[] = [];
-      let watermark: Date | undefined = cursor.watermark ?? window?.after;
-      let offset = 0;
 
+      // Drain EVERY offset page. The Paperclip list endpoint is a bare array with NO server-side date
+      // filter (only limit/offset, CON-77 spike finding), so the window is applied in memory below; we
+      // must read all pages to find changed/old items. Comment fetches (the expensive call) are bounded
+      // to the windowed subset, not every issue. (Scaling note in SPEC section 8.)
+      const rawIssues: RawIssue[] = [];
+      let offset = 0;
       for (;;) {
-        const params = new URLSearchParams({
-          limit: String(pageLimit),
-          offset: String(offset),
-        });
+        const params = new URLSearchParams({ limit: String(pageLimit), offset: String(offset) });
         const page = await get(
           `/api/companies/${encodeURIComponent(companyId)}/issues?${params.toString()}`,
         );
@@ -245,48 +247,67 @@ export function createPaperclipTransport(args: {
         }
         const rows = Array.isArray(page.data) ? page.data : [];
         if (rows.length === 0) break;
-
         for (const row of rows) {
           const issue = parseIssue(row);
-          if (!issue) continue;
-          // Incremental: skip issues at/below the watermark (already ingested in a prior pass).
-          if (
-            skipThrough &&
-            issue.occurredAt &&
-            issue.occurredAt.getTime() <= skipThrough.getTime()
-          ) {
-            continue;
-          }
-          const comments = await fetchComments(issue.id);
-          if (!comments.ok) return comments;
-          const actorIds = new Set<string>(issue.actorIds);
-          for (const comment of comments.data) {
-            for (const id of comment.actorIds) actorIds.add(id);
-          }
-          items.push({
-            externalId: `${companyId}:${issue.id}`,
-            occurredAt: issue.occurredAt,
-            rawText: foldRawText(issue, comments.data),
-            participantHandles: Array.from(actorIds),
-            permalink: buildPermalink(baseUrl, issue.identifier),
-            identifier: issue.identifier,
-            status: issue.status,
-          });
-          if (
-            issue.occurredAt &&
-            (!watermark || issue.occurredAt.getTime() > watermark.getTime())
-          ) {
-            watermark = issue.occurredAt;
-          }
-          if (cap && items.length >= cap) break;
+          if (issue) rawIssues.push(issue);
         }
-
-        if (cap && items.length >= cap) break;
         if (rows.length < pageLimit) break;
         offset += rows.length;
       }
 
-      const nextCursor = serializeCursor(watermark);
+      // The GLOBAL high-water mark (newest issue overall), independent of the window bounds. Returning
+      // this as nextCursor means a BACKFILL page (which returns OLDER issues) NEVER moves the
+      // incremental cursor backward; an incremental/cold-start pass still advances to the newest seen.
+      let globalWatermark: Date | undefined;
+      for (const issue of rawIssues) {
+        if (issue.occurredAt && (!globalWatermark || issue.occurredAt.getTime() > globalWatermark.getTime())) {
+          globalWatermark = issue.occurredAt;
+        }
+      }
+
+      // Window filter: newer than `lower` (exclusive, so the watermark item is not re-read) AND older
+      // than `before` (exclusive, so a backfill page steps strictly backward with no gap or duplicate).
+      // An undated issue can only be placed when there is no bound, so it is included only then.
+      let windowed = rawIssues.filter((issue) => {
+        if (!issue.occurredAt) return !lower && !before;
+        if (lower && issue.occurredAt.getTime() <= lower.getTime()) return false;
+        if (before && issue.occurredAt.getTime() >= before.getTime()) return false;
+        return true;
+      });
+      // Newest-first so a capped BACKFILL page keeps the NEWEST of the older region: the earliest
+      // occurredAt in the returned page becomes the next backfill `before`, stepping backward with no
+      // skipped rows (everything not in this page is strictly older than the page and read next time).
+      windowed.sort((a, b) => (b.occurredAt?.getTime() ?? 0) - (a.occurredAt?.getTime() ?? 0));
+      if (cap) windowed = windowed.slice(0, cap);
+
+      const items: PaperclipTask[] = [];
+      for (const issue of windowed) {
+        const comments = await fetchComments(issue.id);
+        if (!comments.ok) {
+          // An auth failure is the re-auth gate: abort the whole pass. Any other per-issue failure
+          // (a 404 / 429 / 5xx on one issue's comments) degrades to no comments so a single bad issue
+          // cannot wedge the connection's sync (the issue body still ingests).
+          if (comments.error.code === "PAPERCLIP_UNAUTHORIZED" || comments.error.code === "PAPERCLIP_FORBIDDEN") {
+            return comments;
+          }
+        }
+        const commentData = comments.ok ? comments.data : [];
+        const actorIds = new Set<string>(issue.actorIds);
+        for (const comment of commentData) {
+          for (const id of comment.actorIds) actorIds.add(id);
+        }
+        items.push({
+          externalId: `${companyId}:${issue.id}`,
+          occurredAt: issue.occurredAt,
+          rawText: foldRawText(issue, commentData),
+          participantHandles: Array.from(actorIds),
+          permalink: buildPermalink(baseUrl, issue.identifier),
+          identifier: issue.identifier,
+          status: issue.status,
+        });
+      }
+
+      const nextCursor = serializeCursor(globalWatermark);
       return ok({ items, ...(nextCursor ? { nextCursor } : {}) });
     },
   };

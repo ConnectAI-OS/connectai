@@ -76,19 +76,45 @@ describe("createPaperclipTransport pagination", () => {
     expect(listCalls[2]).toContain("offset=100");
   });
 
-  it("honors a window.limit cap and stops paginating early", async () => {
-    const issues = Array.from({ length: 120 }, (_, i) =>
-      issue(`iss_${i}`, `CON-${i}`, `2026-06-13T00:00:${String(i % 60).padStart(2, "0")}.000Z`),
+  it("honors a window.limit cap by returning the newest `limit` (after draining + sorting)", async () => {
+    // 30 issues at increasing minutes; cap=10 must return the 10 NEWEST (sorted desc), not the first
+    // page in arbitrary list order. The list has no server-side date filter, so all pages are drained.
+    const issues = Array.from({ length: 30 }, (_, i) =>
+      issue(`iss_${i}`, `CON-${i}`, `2026-06-13T00:${String(i).padStart(2, "0")}:00.000Z`),
     );
-    const { fetcher, listCalls } = makeFetcher(issues);
+    const { fetcher } = makeFetcher(issues);
     const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
 
     const result = await transport.listTasks({ window: { limit: 10 } });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.items).toHaveLength(10);
-    // Only the first page was needed.
-    expect(listCalls).toHaveLength(1);
+    // The newest 10 (CON-29 .. CON-20), newest first.
+    expect(result.data.items[0]!.identifier).toBe("CON-29");
+    expect(result.data.items.map((t) => t.identifier)).toContain("CON-20");
+    expect(result.data.items.map((t) => t.identifier)).not.toContain("CON-19");
+    // nextCursor is the GLOBAL newest (CON-29 @ 00:29), not disturbed by the cap.
+    expect(result.data.nextCursor).toBe(JSON.stringify({ v: 1, watermark: "2026-06-13T00:29:00.000Z" }));
+  });
+
+  it("honors window.before (BACKFILL): returns only issues older than `before`, newest-first, capped", async () => {
+    const issues = [
+      issue("iss_1", "CON-1", "2026-06-13T09:00:00.000Z"),
+      issue("iss_2", "CON-2", "2026-06-13T10:00:00.000Z"),
+      issue("iss_3", "CON-3", "2026-06-13T11:00:00.000Z"),
+      issue("iss_4", "CON-4", "2026-06-13T12:00:00.000Z"),
+    ];
+    const { fetcher } = makeFetcher(issues);
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    // Backfill page: everything strictly older than 11:00, newest 2 first.
+    const result = await transport.listTasks({ window: { before: new Date("2026-06-13T11:00:00.000Z"), limit: 2 } });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // CON-3 (11:00) is excluded (>= before); CON-2 (10:00) then CON-1 (09:00) are the older region.
+    expect(result.data.items.map((t) => t.identifier)).toEqual(["CON-2", "CON-1"]);
+    // nextCursor stays the GLOBAL newest (CON-4 @ 12:00): backfill must NOT move the incremental cursor back.
+    expect(result.data.nextCursor).toBe(JSON.stringify({ v: 1, watermark: "2026-06-13T12:00:00.000Z" }));
   });
 
   it("folds the issue body + comment into rawText and builds an absolute permalink", async () => {
@@ -139,6 +165,50 @@ describe("createPaperclipTransport cursor incrementality", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.data.nextCursor).toBe(JSON.stringify({ v: 1, watermark: "2026-06-13T10:00:00.000Z" }));
+  });
+});
+
+describe("createPaperclipTransport per-issue comment resilience", () => {
+  it("degrades a transient comment failure (404 on one issue) to empty comments, not a whole-pass abort", async () => {
+    const issues = [issue("iss_1", "CON-1", "2026-06-13T10:00:00.000Z"), issue("iss_2", "CON-2", "2026-06-13T11:00:00.000Z")];
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes(`/api/companies/${COMPANY_ID}/issues`)) {
+        const parsed = new URL(u);
+        const offset = Number(parsed.searchParams.get("offset") ?? "0");
+        const limit = Number(parsed.searchParams.get("limit") ?? "50");
+        return jsonResponse(issues.slice(offset, offset + limit));
+      }
+      if (u.includes("/api/issues/iss_2/comments")) return jsonResponse({ error: "not found" }, 404);
+      if (u.includes("/comments")) return jsonResponse([{ id: "c1", body: "ok", authorUserId: "u1" }]);
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    const result = await transport.listTasks({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Both issues ingest; iss_2's body is present even though its comment fetch 404'd (no comment text).
+    expect(result.data.items).toHaveLength(2);
+    const con2 = result.data.items.find((t) => t.identifier === "CON-2")!;
+    expect(con2.rawText).toContain("Body for CON-2");
+    expect(con2.rawText).not.toContain("--- comment ---");
+  });
+
+  it("aborts the whole pass on an auth failure on comments (the re-auth gate)", async () => {
+    const issues = [issue("iss_1", "CON-1", "2026-06-13T10:00:00.000Z")];
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes(`/api/companies/${COMPANY_ID}/issues`)) return jsonResponse(issues);
+      if (u.includes("/comments")) return jsonResponse({ error: "unauthorized" }, 401);
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    const result = await transport.listTasks({});
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PAPERCLIP_UNAUTHORIZED");
   });
 });
 
