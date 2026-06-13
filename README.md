@@ -180,12 +180,23 @@ Local dev defaults to Ollama for inference (`COBRAIN_INFERENCE_PROVIDER=ollama`)
 
 ### Demo
 
-Want to see the brain answer cross-functional questions without wiring your own accounts? Seed a fictional company (AsterOps) across 10 connectors (Gmail, Calendar, Slack, Granola, Notion, Linear, GitHub, HubSpot, Stripe, Intercom) through the real ingest pipeline, then prove the brain answers grounded questions over it. See [`DEMO.md`](./DEMO.md) for the full runbook (prerequisites, local-model config, connecting your own agents).
+Want to see the brain answer cross-functional questions without wiring your own accounts? Seed a fictional company (**AsterOps**) across 10 connectors (Gmail, Calendar, Slack, Granola, Notion, Linear, GitHub, HubSpot, Stripe, Intercom) through the real ingest pipeline, prove the brain answers grounded questions over it, then point your own agent at it. This is the same arc the self-host demo video walks through. See [`DEMO.md`](./DEMO.md) for the full runbook (prerequisites, inference config, connecting your own agents) and [`DEMO_RUNBOOK.md`](./DEMO_RUNBOOK.md) for the live-demo readiness gate.
 
 ```bash
-npm run demo:seed   # reset + ingest the 10 connectors into the self-host Postgres
-npm run demo:prove  # run the cross-functional scenarios + the brain MCP checks
+# 1. Bring the self-host stack up (8 services: api, console, db, ollama, infisical x3, loop-svc)
+docker compose -f docker-compose.selfhost.yml up -d   # or: make selfhost
+
+# 2. Reset + ingest the 10 connectors through the real pipeline into the self-host Postgres
+npm run demo:seed    # -> 38 episodes across 10 connectors, one private brain
+
+# 3. Readiness gate: confirm the stack, inference path, and seeded brain are ready
+npm run demo:check   # -> PREFLIGHT GREEN
+
+# 4. Prove the brain answers and the MCP access is scoped
+npm run demo:prove   # cross-functional scenarios + the brain MCP agent-interface checks (5/5)
 ```
+
+Then point any MCP client (Claude Code, Claude Desktop, a CLI, or an app you write) at the brain and ask a cross-connector question, the same harness-agnostic finale the video shows. See [`planning/specs/agent-demo-substrate/CONNECT_AGENTS.md`](./planning/specs/agent-demo-substrate/CONNECT_AGENTS.md).
 
 ### Adding a connector
 
