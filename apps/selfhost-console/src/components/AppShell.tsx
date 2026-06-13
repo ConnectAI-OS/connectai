@@ -39,7 +39,10 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     heading: "Admin",
-    items: [{ label: "Settings", to: "/settings" }],
+    items: [
+      { label: "License", to: "/license" },
+      { label: "Settings", to: "/settings" },
+    ],
   },
 ];
 

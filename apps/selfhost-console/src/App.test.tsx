@@ -38,7 +38,7 @@ describe("console route table", () => {
     // unconfigured instance with no operator); the operator sections stay guarded.
     expect(paths).toContain("/login");
     expect(paths).toContain("/setup");
-    for (const p of ["health", "connections", "ask", "agents", "settings"]) {
+    for (const p of ["health", "connections", "ask", "agents", "settings", "license"]) {
       expect(paths).toContain(p);
     }
     // An index route lands the authed operator.
@@ -73,7 +73,7 @@ describe("console route table", () => {
     expect(guarded).toBeDefined();
     const guardedPaths = (guarded?.children ?? []).map((c) => c.path ?? (c.index ? "(index)" : ""));
     expect(guardedPaths).toEqual(
-      expect.arrayContaining(["(index)", "health", "connections", "ask", "agents", "settings"]),
+      expect.arrayContaining(["(index)", "health", "connections", "ask", "agents", "settings", "license"]),
     );
     // /setup is deliberately NOT guarded (the public first-run wizard, S7).
     expect(guardedPaths).not.toContain("setup");
