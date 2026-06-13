@@ -14,6 +14,9 @@ import {
   PostConnectGranolaSchema,
   PostConnectGitHubSchema,
   PostConnectDiscordSchema,
+  PostConnectSovereignGoogleSchema,
+  PostConnectSovereignMicrosoftSchema,
+  PostSovereignMicrosoftUsersSchema,
 } from "../openapi/registry.js";
 import { createConnectionsController } from "../controllers/connections.controller.js";
 
@@ -67,6 +70,41 @@ export function createConnectionsRoutes(
         tags: ["connections"],
         schema: PostConnectDiscordSchema,
         handler: handlers.connectDiscord,
+        options: { authRequired: true },
+      }),
+      // CON-32 (Option E, sovereign): POST /connections/sovereign/google connects
+      // Google Workspace via an uploaded service-account key + domain-wide delegation
+      // (one account per selected mailbox, zero per-user OAuth, zero ConnectAI app).
+      defineRoute({
+        method: "POST",
+        path: "/sovereign/google",
+        summary: "Connect Google Workspace via a service-account key + domain-wide delegation",
+        tags: ["connections"],
+        schema: PostConnectSovereignGoogleSchema,
+        handler: handlers.connectSovereignGoogle,
+        options: { authRequired: true },
+      }),
+      // CON-32 (Option E, sovereign): POST /connections/sovereign/microsoft connects
+      // Microsoft 365 via a tenant app registration + admin consent (app-only,
+      // one account per selected user).
+      defineRoute({
+        method: "POST",
+        path: "/sovereign/microsoft",
+        summary: "Connect Microsoft 365 via a tenant app registration + admin consent",
+        tags: ["connections"],
+        schema: PostConnectSovereignMicrosoftSchema,
+        handler: handlers.connectSovereignMicrosoft,
+        options: { authRequired: true },
+      }),
+      // CON-32: POST /connections/sovereign/microsoft/users enumerates the tenant's
+      // users for the connect-flow selection step (no write; mints an app-only token).
+      defineRoute({
+        method: "POST",
+        path: "/sovereign/microsoft/users",
+        summary: "Enumerate selectable Microsoft 365 tenant users for the connect flow",
+        tags: ["connections"],
+        schema: PostSovereignMicrosoftUsersSchema,
+        handler: handlers.listSovereignMicrosoftUsers,
         options: { authRequired: true },
       }),
       // M8-3: DELETE /connections/:provider disconnects a source (mutating,

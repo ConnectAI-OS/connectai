@@ -25,11 +25,19 @@ import type {
   PostConnectGranolaSchema,
   PostConnectGitHubSchema,
   PostConnectDiscordSchema,
+  PostConnectSovereignGoogleSchema,
+  PostConnectSovereignMicrosoftSchema,
+  PostSovereignMicrosoftUsersSchema,
 } from "../openapi/registry.js";
 import { disconnectProvider } from "../application/services/connections/disconnect.js";
 import { connectGranolaWithKey } from "../application/services/connections/connect-granola.js";
 import { connectGitHubInstallation } from "../application/services/connections/connect-github.js";
 import { connectDiscordWithBotToken } from "../application/services/connections/connect-discord.js";
+import {
+  connectSovereignGoogle,
+  connectSovereignMicrosoft,
+  enumerateSovereignMicrosoftUsers,
+} from "../application/services/connections/connect-sovereign.js";
 import { enqueueColdStartSync } from "../application/services/connections/enqueue-cold-start-sync.js";
 import { freshnessVerdict } from "../application/services/connections/freshness-verdict.js";
 
@@ -287,6 +295,102 @@ export function createConnectionsController(prisma: PrismaClient) {
         logger: req.logger,
       });
       return { ok: true, data: result.data };
+    },
+
+    // POST /connections/sovereign/google (CON-32, Option E): connect Google Workspace via an
+    // uploaded service-account key + domain-wide delegation. Validates the key LIVE (mint an
+    // impersonated token + one read) before vaulting it, then creates one account per selected
+    // mailbox across Gmail + Calendar. workspaceId is session-bound (SR-1); the SA key is
+    // request-only (vault only), never echoed back. Cold-starts every provisioned brain Connection.
+    async connectSovereignGoogle(
+      req: ApiRequest<PostConnectSovereignGoogleSchema>,
+    ): Promise<ApiResponse<PostConnectSovereignGoogleSchema>> {
+      const result = await connectSovereignGoogle(prisma, {
+        workspaceId: req.workspaceId,
+        serviceAccountKey: req.body.serviceAccountKey,
+        subjects: req.body.subjects,
+        ...(req.body.scopes ? { scopes: req.body.scopes } : {}),
+        logger: req.logger,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      for (const connectionId of result.data.brainConnectionIds) {
+        await enqueueConnectedBrainColdStart({
+          workspaceId: req.workspaceId,
+          connectionId,
+          logger: req.logger,
+        });
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/sovereign/microsoft (CON-32, Option E): connect Microsoft 365 via a tenant
+    // app registration + admin consent. Validates the credential LIVE (mint an app-only token + one
+    // Graph read) before vaulting it, then creates one account per selected user. The client secret
+    // is request-only (vault only), never echoed back.
+    async connectSovereignMicrosoft(
+      req: ApiRequest<PostConnectSovereignMicrosoftSchema>,
+    ): Promise<ApiResponse<PostConnectSovereignMicrosoftSchema>> {
+      const result = await connectSovereignMicrosoft(prisma, {
+        workspaceId: req.workspaceId,
+        tenantId: req.body.tenantId,
+        clientId: req.body.clientId,
+        clientSecret: req.body.clientSecret,
+        userIds: req.body.userIds,
+        logger: req.logger,
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      for (const connectionId of result.data.brainConnectionIds) {
+        await enqueueConnectedBrainColdStart({
+          workspaceId: req.workspaceId,
+          connectionId,
+          logger: req.logger,
+        });
+      }
+      return { ok: true, data: result.data };
+    },
+
+    // POST /connections/sovereign/microsoft/users (CON-32): enumerate the tenant's users so the
+    // console can present the selection step BEFORE committing the connect. Mints an app-only token
+    // from the supplied tenant credential and lists Graph /users. No write happens here; the
+    // credential is request-only and never persisted on this path.
+    async listSovereignMicrosoftUsers(
+      req: ApiRequest<PostSovereignMicrosoftUsersSchema>,
+    ): Promise<ApiResponse<PostSovereignMicrosoftUsersSchema>> {
+      const result = await enumerateSovereignMicrosoftUsers({
+        tenantId: req.body.tenantId,
+        clientId: req.body.clientId,
+        clientSecret: req.body.clientSecret,
+        ...(req.body.limit ? { limit: req.body.limit } : {}),
+      });
+      if (!result.ok) {
+        return {
+          ok: false,
+          error: {
+            code: result.error.code,
+            message: result.error.message,
+            statusHint: result.error.statusHint,
+          },
+        };
+      }
+      return { ok: true, data: { users: result.data } };
     },
   };
 }
