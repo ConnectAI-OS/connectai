@@ -1276,3 +1276,44 @@ model McpAccessLog {
   @@index([workspaceId])
   @@index([correlationId])
 }
+
+// CON-34 PR2 (self-host license layer, design §7): the single deployment-scoped
+// license row for a self-host instance. NOT in the governed-raw encrypted zone
+// and NOT tenant-scoped: it holds zero brain data, it is control-plane config
+// (CON-28 constraint 1). It carries no workspaceId, so it is exempt from the
+// tenant-scoping backstop (NON_TENANT_MODELS in src/index.ts + the model-coverage
+// guard test).
+//
+// At most ONE row exists: importing a license transactionally replaces the prior
+// row (importSelfHostLicense), so "the active license" is just the single row (or
+// none on a fresh box -> UNLICENSED). rawToken is the verified PASETO v4.public
+// token; it is persisted because the license is NOT secret (it is control-plane
+// metadata the operator may read, design §2), and re-evaluation reads it back
+// without re-deriving claims. The verify/state core that consumes these fields is
+// @connectai/license (pure, I/O-free).
+//
+// clockHighWaterMark is the monotonic max(observed now) for the clock-rollback
+// mitigation (design §0/§4): expiry is evaluated against max(now, highWaterMark),
+// so rolling the local clock back cannot un-expire a license. It is carried
+// FORWARD across imports (a new import never lowers it). Best-effort, not a
+// guarantee against a DB-level operator (acceptable per design §0).
+model SelfHostLicense {
+  id                 String    @id @default(cuid())
+  // The verified PASETO v4.public token (control-plane metadata, not a secret).
+  rawToken           String
+  // Decoded claims, projected to columns for display/query + kept whole in `claims`.
+  licenseId          String // claims.lic (opaque uuid)
+  tier               String // claims.tier (LicenseTier string; enum lives in @connectai/license)
+  issuedAt           DateTime // claims.iat
+  notBefore          DateTime? // claims.nbf (optional)
+  expiresAt          DateTime // claims.exp
+  graceDays          Int // claims.grace_days (DEFAULT_GRACE_DAYS applied at import if absent)
+  claims             Json // the full decoded claim set (limits / features / heartbeat / hard_stop)
+  importedAt         DateTime  @default(now())
+  // Opt-in connected-tier heartbeat bookkeeping (design §6); null until a heartbeat lands.
+  lastHeartbeatAt    DateTime?
+  // Monotonic max(observed now) for the clock-rollback mitigation (design §4).
+  clockHighWaterMark DateTime
+
+  @@index([licenseId])
+}

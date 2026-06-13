@@ -53,6 +53,16 @@ export {
   type SemanticNeighbor,
 } from "./embeddings.js";
 
+// CON-34 PR2: the single deployment-scoped SelfHostLicense row read/write. I/O
+// only; the verify + state-machine core is the pure @connectai/license package.
+export {
+  getActiveSelfHostLicense,
+  importSelfHostLicense,
+  advanceClockHighWaterMark,
+  type ImportSelfHostLicenseInput,
+  type SelfHostLicense,
+} from "./self-host-license.js";
+
 import { PrismaClient, Prisma } from "./generated/prisma/index.js";
 import { getWorkspaceContext } from "./session-context.js";
 
@@ -69,6 +79,8 @@ const NON_TENANT_MODELS = new Set<Prisma.ModelName>([
   "McpOAuthClient", // M2 OAuth client registry; global (registered pre-login, no workspaceId)
   "LocalCredential", // S1 self-host: account-identity keyed to User (itself workspace-scoped),
   // looked up pre-auth by login email exactly like the User lookup; no workspaceId column
+  "SelfHostLicense", // CON-34: deployment-scoped license row (control-plane config, zero brain
+  // data, at most one row); no workspaceId column by design (database.md / CON-28 constraint 1)
 ]);
 
 // Operations that accept a `where` filter and read/write existing rows. `create` and
