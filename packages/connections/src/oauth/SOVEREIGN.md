@@ -26,7 +26,10 @@ credential**:
 | Google resolution branch (refresh vs DWD mint) | `connectors/server-connectors.ts` (`resolveAccountSecret`, `mintGoogleAccessTokenFor`) |
 | M365 resolution branch (refresh vs app-only mint) | `connectors/microsoft-365/server.ts` |
 | Per-user Graph targeting (`/me` vs `/users/{id}`) | `connectors/microsoft-365/transport.ts` (`userId`) |
-| Tests (success + failure, both providers) | `oauth/__tests__/sovereign.test.ts` |
+| Connect endpoints (validate-live, vault, provision accounts) | `apps/api/.../connections/connect-sovereign.ts` |
+| Routes + OpenAPI contract | `apps/api/src/routes/connections.ts`, `apps/api/src/openapi/registry.ts` |
+| Tests (mint success + failure, both providers) | `oauth/__tests__/sovereign.test.ts` |
+| Tests (connect service: fan-out, validate-before-write) | `apps/api/test/connections/connect-sovereign.unit.test.ts` |
 
 The connector mechanics downstream of the token getter are identical for OAuth and sovereign accounts:
 the only difference is whether `getAccessToken` refreshes a user token or mints a tenant token.
@@ -66,20 +69,27 @@ the account's `externalAccountId`.
 
 ## API contract for the console (frontend sibling)
 
-The backend exposes these primitives; the console wires the UX:
+The backend exposes these HTTP endpoints (all authRequired, session-scoped SR-1; the credential is
+request-only, vault-only, never echoed back). The console wires the UX:
 
-1. **Key / tenant upload.** Persist the credential shape above to the vault, create the `Connection`, and
-   stamp `connection.credentialId`.
-2. **User enumeration.** After the credential is stored, list selectable mailboxes/users:
-   - Microsoft: `listMicrosoftTenantUsers({ accessToken })` over Graph `/users` (mint an app-only token
-     first). Returns `{ id, email, displayName }[]`.
-   - Google: enumerate via the Admin SDK Directory API (`/admin/directory/v1/users`) impersonating an
-     admin subject with the `admin.directory.user.readonly` scope. (Helper deferred: see CON-32 follow-up.)
-3. **Selection + account creation.** For each selected mailbox/user, create a READY `ProviderAccount`
-   whose `externalAccountId` is the mailbox address (Google `sub`) or the user id/UPN (M365 `/users/{id}`).
-4. **Live validation before READY.** Mint a token and make one read call (e.g. the connector's
-   `healthCheck`) so a misconfigured DWD grant or missing admin consent fails at connect time, not at
-   first ingest.
+1. **Enumerate (optional, before commit).** `POST /connections/sovereign/microsoft/users`
+   `{ tenantId, clientId, clientSecret }` mints an app-only token and returns
+   `{ users: { id, email, displayName? }[] }` so the operator can pick which users to ingest. No write.
+   (Google mailbox enumeration via the Admin SDK Directory API is a CON-32 follow-up; for Google the
+   operator supplies `subjects` directly.)
+2. **Connect (key / tenant upload + selection + provision, one call).**
+   - `POST /connections/sovereign/google` `{ serviceAccountKey, subjects[], scopes? }` connects Google
+     Workspace: one account per mailbox across Gmail + Calendar (only the connectors whose scope was
+     granted are provisioned). Defaults to `gmail.readonly` + `calendar.readonly`.
+   - `POST /connections/sovereign/microsoft` `{ tenantId, clientId, clientSecret, userIds[] }` connects
+     Microsoft 365: one account per selected user.
+   - Both return `{ provider, status: "READY", accountsCreated, providerConnectionIds[], brainConnectionIds[] }`.
+3. **Live validation before READY (server-side, automatic).** Each connect mints a token and makes one
+   read call (Gmail/Calendar profile, or Graph `/users`) BEFORE vaulting or writing anything, so a
+   misconfigured DWD grant or missing admin consent fails at connect time, not at first ingest.
+4. **Selection + account creation (server-side).** For each selected mailbox/user a READY
+   `ProviderAccount` is created whose `externalAccountId` is the mailbox address (Google `sub`) or the
+   user id/UPN (M365 `/users/{id}`); the one credential is shared across them.
 
 ## Least-scope guidance (database rules section 7: broad credential blast-radius)
 
