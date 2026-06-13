@@ -1655,6 +1655,112 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
+// Sovereign-connect PREFLIGHT / self-test (CON-73). After (or before) saving a
+// sovereign credential, an admin runs a real token-mint + a real minimal read
+// against the configured tenant and gets a per-capability pass/fail with an
+// actionable, scope-specific remediation. A FAILED self-test is a 200 with a
+// report whose `ok:false` carries the failures (a misconfiguration is a
+// successful diagnostic, not a server fault); only a malformed request is a 400.
+// authRequired + session-scoped; the credential is request-only, never echoed.
+//   - POST /connections/sovereign/google/preflight     (per-mailbox, per-scope)
+//   - POST /connections/sovereign/microsoft/preflight  (per-user, per-permission)
+// ---------------------------------------------------------------------------
+
+const SovereignPreflightCheckSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  status: z.enum(["PASS", "FAIL", "SKIPPED"]),
+  code: z.string().optional(),
+  message: z.string(),
+  remediation: z.string().optional(),
+});
+
+const SovereignPreflightDataSchema = registry.register(
+  "SovereignPreflight",
+  z.object({
+    // "GOOGLE" or "MICROSOFT_365".
+    provider: z.string(),
+    // True only when every non-skipped check passed.
+    ok: z.boolean(),
+    // The mailbox/user the probe targeted (echoed from the request).
+    subject: z.string(),
+    checks: z.array(SovereignPreflightCheckSchema),
+  }),
+);
+
+export const SovereignGooglePreflightBodySchema = z.object({
+  // The service-account JSON key file, verbatim. Request-only: never persisted on this path, never echoed.
+  serviceAccountKey: z.record(z.string(), z.unknown()),
+  // The single mailbox to self-test (the impersonation subject).
+  subject: z.string().min(1),
+  // Optional DWD scopes; defaults to gmail.readonly + calendar.readonly (least-scope read).
+  scopes: z.array(z.string().min(1)).optional(),
+});
+
+export const PostSovereignGooglePreflightSchema = {
+  body: SovereignGooglePreflightBodySchema,
+  response: SovereignPreflightDataSchema,
+} satisfies RouteSchema;
+export type PostSovereignGooglePreflightSchema = typeof PostSovereignGooglePreflightSchema;
+
+export const SovereignMicrosoftPreflightBodySchema = z.object({
+  tenantId: z.string().min(1),
+  clientId: z.string().min(1),
+  // The app client secret. Request-only: never persisted on this path, never echoed.
+  clientSecret: z.string().min(1),
+  // The single user (id or userPrincipalName) to self-test.
+  userId: z.string().min(1),
+});
+
+export const PostSovereignMicrosoftPreflightSchema = {
+  body: SovereignMicrosoftPreflightBodySchema,
+  response: SovereignPreflightDataSchema,
+} satisfies RouteSchema;
+export type PostSovereignMicrosoftPreflightSchema = typeof PostSovereignMicrosoftPreflightSchema;
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/sovereign/google/preflight",
+  operationId: "preflightSovereignGoogle",
+  tags: ["connections"],
+  summary:
+    "Self-test a Google Workspace sovereign credential: mint an impersonated token + minimal Gmail/Calendar read per granted scope, report actionable pass/fail (no write)",
+  security: bearerSecurity,
+  request: {
+    body: { content: { "application/json": { schema: SovereignGooglePreflightBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: "Self-test report (check `ok` and per-check `status`)",
+      content: { "application/json": { schema: okEnvelope(SovereignPreflightDataSchema) } },
+    },
+    400: { description: "Malformed key or missing subject", ...apiError },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/connections/sovereign/microsoft/preflight",
+  operationId: "preflightSovereignMicrosoft",
+  tags: ["connections"],
+  summary:
+    "Self-test a Microsoft 365 sovereign credential: mint an app-only token + minimal mailbox/calendar read for the target user, report actionable pass/fail (no write)",
+  security: bearerSecurity,
+  request: {
+    body: { content: { "application/json": { schema: SovereignMicrosoftPreflightBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: "Self-test report (check `ok` and per-check `status`)",
+      content: { "application/json": { schema: okEnvelope(SovereignPreflightDataSchema) } },
+    },
+    400: { description: "Missing tenant fields or user", ...apiError },
+    401: { description: "Unauthorized", ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
 // Connect with a BYO token (CON-31, Option D sovereign-default): POST
 // /connections/token is the GENERALIZED paste-and-validate path for every
 // provider that supports a durable long-lived token (Slack, Notion, Linear,

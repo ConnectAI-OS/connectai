@@ -240,6 +240,24 @@ export async function listSovereignMicrosoftUsers(body: { "tenantId": string; "c
   });
 }
 
+export async function preflightSovereignGoogle(body: { "serviceAccountKey": {  [key: string]: unknown; }; "subject": string; "scopes"?: string[]; }, options: ApiCallOptions = {}): Promise<ApiTypes.SovereignPreflight> {
+  return apiRequest<ApiTypes.SovereignPreflight>(`/connections/sovereign/google/preflight`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function preflightSovereignMicrosoft(body: { "tenantId": string; "clientId": string; "clientSecret": string; "userId": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.SovereignPreflight> {
+  return apiRequest<ApiTypes.SovereignPreflight>(`/connections/sovereign/microsoft/preflight`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function connectWithToken(body: { "provider": "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom"; "token"?: string; "credentials"?: {  [key: string]: string; }; }, options: ApiCallOptions = {}): Promise<ApiTypes.ConnectWithToken> {
   return apiRequest<ApiTypes.ConnectWithToken>(`/connections/token`, {
     method: "POST",

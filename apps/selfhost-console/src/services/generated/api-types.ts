@@ -49,6 +49,8 @@ export type SovereignConnect = { "provider": string; "status": "READY"; "account
 
 export type SovereignMicrosoftUsers = { "users": { "id": string; "email": string; "displayName"?: string; }[]; };
 
+export type SovereignPreflight = { "provider": string; "ok": boolean; "subject": string; "checks": { "id": string; "label": string; "status": "PASS" | "FAIL" | "SKIPPED"; "code"?: string; "message": string; "remediation"?: string; }[]; };
+
 export type ConnectWithToken = { "provider": string; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 
 export type Disconnect = { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED"; "credentialDropped": boolean; "tokenRevoked": boolean; "brainKept": boolean; };
