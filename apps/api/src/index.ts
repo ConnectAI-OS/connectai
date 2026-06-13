@@ -18,9 +18,10 @@ import {
   registerToolIfAbsent,
   setLedgerPort,
 } from "@connectai/tool-bus";
-import { assertDeploymentInferenceCoherent } from "@connectai/inference";
+import { assertDeploymentInferenceCoherent, resolveDeploymentMode } from "@connectai/inference";
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
+import { createLicenseGuardHook } from "./middleware/license-guard.js";
 import { resolveAuthMode } from "./auth/auth-mode.js";
 import { getSetupToken } from "./auth/setup-token.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
@@ -207,6 +208,20 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (entitlement.ts, Stripe checkout/portal/webhook, isWorkspaceEntitled) stays
   // in tree, dormant, ready to re-wire here if the paywall is reinstated. The MCP
   // bank-access endpoint keeps its OWN entitlement check inside its handler.
+
+  // CON-34 PR3 (CON-50): the self-host license write gate, registered AFTER the auth
+  // hook (so it sees the resolved request / deployment mode) and ONLY in self-host
+  // mode. It is the self-host analogue of createEntitlementHook and MUTUALLY EXCLUSIVE
+  // with it: the Stripe entitlement path governs `cloud`, this license path governs
+  // `selfhost`, and at most one is ever registered (gate.ts is the single switch that
+  // prevents double-gating). It blocks NEW connection-create writes (POST /connections/*)
+  // in a degraded/unlicensed/over-limit instance while leaving ALL reads ungated, and
+  // surfaces the evaluated decision on request.licenseWrite. In an OSS/eval self-host
+  // build with no bundled issuer keys the gate self-detects as dormant (allows), so a
+  // fresh `make selfhost` box is never bricked.
+  if (resolveDeploymentMode() === "selfhost") {
+    app.addHook("onRequest", createLicenseGuardHook(prisma));
+  }
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw
   // reply access for cookies), not via the typed defineRoute adapter.

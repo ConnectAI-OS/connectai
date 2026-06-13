@@ -16,6 +16,7 @@ import { resolveDeploymentMode } from "@connectai/inference/deployment.js";
 import { resolveWriteGate } from "@connectai/license";
 import {
   loadSelfHostLicenseState,
+  bumpClockHighWaterMark,
   resolveTrustBundle,
   isLicenseEnforcementArmed,
   type PrismaClient,
@@ -25,6 +26,12 @@ import {
  * True if the loop may ingest/synthesize under the self-host license. When false,
  * logs a SKIP line via `log` (so the caller does `if (!(await loopLicenseAllows(...))) return;`),
  * exactly like loopEntitled. Cloud mode is always allowed here (dormant).
+ *
+ * The loop tick is the natural HEARTBEAT that advances the monotonic clock
+ * high-water-mark (CON-34 design §4 rollback defence): every gated check bumps it
+ * best-effort, so the mark advances on a running instance even if its operator
+ * never opens the console. The bump is fire-and-forget (a persist failure must
+ * never stop ingest); evaluation already reads the persisted mark.
  */
 export async function loopLicenseAllowsWrites(
   prisma: PrismaClient,
@@ -36,6 +43,7 @@ export async function loopLicenseAllowsWrites(
   if (!isLicenseEnforcementArmed(bundle)) return true; // OSS/eval build with no issuer keys: ungated
 
   const { state } = await loadSelfHostLicenseState(prisma, { bundle });
+  void bumpClockHighWaterMark(prisma).catch(() => {});
   if (resolveWriteGate("selfhost", state.writes) === "block") {
     log(`${label} SKIP: self-host license ${state.status}; ingest paused, existing brain stays queryable`);
     return false;
