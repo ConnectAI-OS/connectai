@@ -304,11 +304,11 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
   });
 });
 
-describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switch)", () => {
-  // The S5 flip inverted the code default: with neither an explicit opts.loopMode nor the
-  // QUERY_LOOP_MODE env override, routeAndAnswer now runs the LOOP. QUERY_LOOP_MODE=oneshot is the
-  // kill-switch back to the single-plan path. These two tests pin both directions by inspecting which
-  // decider SYSTEM prompt the dispatch sees ("LOOP MODE" = loop, "query ROUTER" = oneshot).
+describe("CON-40a: the product ALWAYS loops (no env kill-switch back to oneshot)", () => {
+  // CON-40a removed the env-driven oneshot kill-switch: no product entrypoint can select oneshot, and
+  // the env var is no longer read at all. These tests pin that invariant by inspecting which decider
+  // SYSTEM prompt the dispatch sees ("LOOP MODE" = loop, "query ROUTER" = oneshot). Oneshot survives
+  // TEST/EVAL-ONLY, reachable solely via opts.loopMode (the hermetic eval-harness pins it).
   function captureSystems(): { systems: string[]; deps: RouterDeps } {
     const systems: string[] = [];
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [{ id: "c1", statement: "grounded" }], declined: false } });
@@ -329,22 +329,35 @@ describe("S5 flip: the loop is the proven DEFAULT (oneshot is the env kill-switc
     };
   }
 
-  it("env UNSET + no loopMode opt routes through the LOOP (the new default)", async () => {
-    delete process.env["QUERY_LOOP_MODE"];
+  it("no loopMode opt routes through the LOOP (the only product strategy)", async () => {
     const cap = captureSystems();
     const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt
     expect(result.ok).toBe(true);
-    // The decider ran the LOOP MODE system (the new default). The oneshot path never emits LOOP MODE,
-    // so its presence is the proof the loop ran; the kill-switch test below pins the inverse.
+    // The decider ran the LOOP MODE system. The oneshot path never emits LOOP MODE, so its presence is
+    // the proof the loop ran; the regression guard below pins that no env var can flip this.
     expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(true);
   });
 
-  it("QUERY_LOOP_MODE=oneshot is the kill-switch back to the single-plan path", async () => {
+  it("CON-40a regression: QUERY_LOOP_MODE=oneshot in the env is IGNORED — the product still loops", async () => {
+    // The kill-switch is gone: routeAndAnswer no longer reads QUERY_LOOP_MODE, so even with the legacy
+    // env set to oneshot a product call (no opts.loopMode) routes through the LOOP. This pins that the
+    // env can never resurrect the oneshot path in the product.
     process.env["QUERY_LOOP_MODE"] = "oneshot";
     const cap = captureSystems();
-    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt -> env decides
+    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps }); // no loopMode opt -> env must NOT decide
     expect(result.ok).toBe(true);
-    // The env override forced the oneshot query-ROUTER path; the loop decider never ran.
+    // LOOP MODE present is the proof the loop ran: the oneshot path NEVER emits the LOOP MODE decider
+    // system (see the oneshot test below, which pins its absence). If the env still selected oneshot,
+    // LOOP MODE would be absent.
+    expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(true);
+  });
+
+  it("oneshot survives TEST/EVAL-ONLY: opts.loopMode='oneshot' still reaches the single-plan path", async () => {
+    // The eval-harness pins oneshot via opts.loopMode for seeded-dispatch determinism; that path must
+    // still work even though no env var or product entrypoint can select it.
+    const cap = captureSystems();
+    const result = await routeAndAnswer(CTX, "anything", { deps: cap.deps, loopMode: "oneshot" });
+    expect(result.ok).toBe(true);
     expect(cap.systems.some((s) => s.includes("query ROUTER"))).toBe(true);
     expect(cap.systems.some((s) => s.includes("LOOP MODE"))).toBe(false);
   });

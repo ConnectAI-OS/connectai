@@ -7,7 +7,7 @@
 //     "I could not turn that into a supported query." string, never the raw cause);
 //   - the raw cause never appears in the surfaced answer.
 // No em dashes (CLAUDE.md).
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
   brain: [] as Array<{ status: string; connectorType: { key: string } }>,
@@ -34,8 +34,14 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer } = await import("../../src/application/services/query/router.js");
+const { routeAndAnswer: __routeAndAnswer } = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+// Oneshot is TEST/EVAL-ONLY (CON-40a removed the QUERY_LOOP_MODE env kill-switch). S3 self-correct is
+// an oneshot-strategy behavior (compile-feedback retry within a single plan), so pin oneshot via
+// opts.loopMode (a call may still override by passing its own loopMode).
+const routeAndAnswer = (...args: Parameters<typeof __routeAndAnswer>) =>
+  __routeAndAnswer(args[0], args[1], { loopMode: "oneshot", ...(args[2] ?? {}) });
 
 const CTX = {
   requestId: "req_s3",
@@ -75,16 +81,10 @@ function recordingDeps(): { deps: RouterDeps; classifyUserMsgs: string[] } {
 }
 
 beforeEach(() => {
-  // S3 self-correct is an ONESHOT-strategy behavior (compile-feedback retry within a single plan).
-  // The S5 flip made the loop the code default, so pin oneshot here. No em dashes (CLAUDE.md).
-  process.env["QUERY_LOOP_MODE"] = "oneshot";
+  // Oneshot is pinned via the wrapped routeAndAnswer (opts.loopMode), not an env var.
   conn.brain = [];
   conn.provider = [{ provider: "GMAIL", status: "READY" }]; // connected, so empty-workspace net is off
   dispatchQueryTool.mockReset();
-});
-
-afterEach(() => {
-  delete process.env["QUERY_LOOP_MODE"];
 });
 
 describe("S3 self-correcting compile-feedback loop", () => {

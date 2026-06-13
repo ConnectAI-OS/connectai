@@ -6,7 +6,7 @@
 //   - the model's capability_gap meta-intent -> capability-gap answer;
 //   - list_connections -> a direct answer listing connected sources (or the setup link when none).
 // No em dashes (CLAUDE.md).
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
 const conn = vi.hoisted(() => ({
   brain: [] as Array<{ status: string; connectorType: { key: string } }>,
@@ -33,8 +33,14 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer } = await import("../../src/application/services/query/router.js");
+const { routeAndAnswer: __routeAndAnswer } = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+// Oneshot is TEST/EVAL-ONLY (CON-40a removed the QUERY_LOOP_MODE env kill-switch). These tests assert
+// the oneshot single-plan routing strategy (validatePlan -> dispatch), so pin oneshot via opts.loopMode
+// (the loop's own capability-gap behavior is covered in loop-s*). A call may override its own loopMode.
+const routeAndAnswer = (...args: Parameters<typeof __routeAndAnswer>) =>
+  __routeAndAnswer(args[0], args[1], { loopMode: "oneshot", ...(args[2] ?? {}) });
 
 const CTX = {
   requestId: "req_s2",
@@ -71,17 +77,10 @@ const CALENDAR_COUNT_PLAN = {
 };
 
 beforeEach(() => {
-  // These tests assert the ONESHOT single-plan routing strategy (validatePlan -> dispatch).
-  // The S5 flip made the loop the code default, so pin oneshot here to keep asserting the
-  // oneshot semantics directly (the loop's own capability-gap behavior is covered in loop-s*).
-  process.env["QUERY_LOOP_MODE"] = "oneshot";
+  // Oneshot is pinned via the wrapped routeAndAnswer (opts.loopMode), not an env var.
   conn.brain = [];
   conn.provider = [];
   dispatchQueryTool.mockReset();
-});
-
-afterEach(() => {
-  delete process.env["QUERY_LOOP_MODE"];
 });
 
 describe("S2 capability gap", () => {

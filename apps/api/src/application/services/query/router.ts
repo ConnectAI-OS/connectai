@@ -1058,8 +1058,8 @@ export const __unqueryableAttribute_FOR_TESTS = unqueryableAttribute;
 
 /**
  * The per-ATTRIBUTE capability gap, SHARED by oneshot and the loop so it declines IDENTICALLY on both
- * strategies (the loop is the shipping prod default post-S5-flip; oneshot is the QUERY_LOOP_MODE=oneshot
- * kill-switch, so the guard must protect BOTH paths). If any step is a structured_query targeting a recognized-but-
+ * strategies (the loop is the only product strategy; oneshot is test/eval-only via opts.loopMode, so
+ * the guard must protect BOTH paths). If any step is a structured_query targeting a recognized-but-
  * unqueryable attribute, return the honest capability-gap decline. This ALWAYS dominates a partial
  * compose: the prior grounding for such a step is typically the RAW TEXT carrying the unqueryable value
  * (invoice bodies with amounts, events with times), and composing over it would let the model fabricate
@@ -1153,8 +1153,8 @@ type ExecutionPhase =
  * The oneshot execution pipeline: classify a whole plan, short-circuit a meta-intent, run the
  * plan, and SELF-CORRECT (S3) on a compile/dispatch failure with the typed cause fed back
  * (bounded), falling back once to a plain semantic_search. Extracted verbatim from the prior
- * inline routeAndAnswer body; behavior is unchanged. Post-S5-flip this is the kill-switch
- * strategy (selected by QUERY_LOOP_MODE=oneshot or opts.loopMode), not the default.
+ * inline routeAndAnswer body; behavior is unchanged. This is the test/eval-only strategy
+ * (selected solely via opts.loopMode), never reachable from a product entrypoint.
  */
 async function runOneShotExecution(
   ctx: AppContext,
@@ -1425,8 +1425,8 @@ async function agentStep(
 /**
  * The bounded agent loop (S1b): observe-then-decide one step at a time. The decider (agentStep)
  * chooses REACH (which tool, when to stop, a meta intent); the SHARED terminal phase decides TRUTH
- * (compose grounded ONLY in the accumulated evidence + the faithfulness gate). The shipping prod default
- * post-S5-flip (QUERY_LOOP_MODE=oneshot is the kill-switch). Born-with-the-loop controls: the MAX_STEPS budget; the no-progress
+ * (compose grounded ONLY in the accumulated evidence + the faithfulness gate). The only product
+ * strategy (oneshot is test/eval-only via opts.loopMode). Born-with-the-loop controls: the MAX_STEPS budget; the no-progress
  * valve (a step AFTER the first that gathers zero net-new citations cannot move the answer forward,
  * so terminate, which also prevents accumulating an evidence block twice, a count-inflation surface);
  * the per-step capability-gap scan + meta short-circuit (shared with oneshot, so a gap declines
@@ -1600,24 +1600,24 @@ async function runLoopExecution(
 /**
  * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
  * tests and proof scripts); `loopMode` selects the execution strategy (S1b). AskRouter stays the
- * 2-arg type, so MCP `ask` and POST /query structurally cannot pass options: post-S5-flip they take the
- * code DEFAULT, which is now the loop (QUERY_LOOP_MODE=oneshot is the kill-switch). S3 extends this with
- * the web-only `priorTurns`.
+ * 2-arg type, so MCP `ask` and POST /query structurally cannot pass options: they take the code
+ * DEFAULT, which is the loop. The product always loops; oneshot is reachable only via `opts.loopMode`
+ * (tests + eval-harness). S3 extends this with the web-only `priorTurns`.
  */
 export interface RouteOptions {
   deps?: RouterDeps;
   /**
-   * S1b: the execution strategy. "oneshot" is the classify-then-execute pipeline; "loop" (the post-S5-flip
-   * DEFAULT) is the bounded agent loop. With no opts.loopMode the default is loop unless
-   * QUERY_LOOP_MODE=oneshot (the kill-switch); opts.loopMode pins it for tests and the proof scripts.
+   * S1b: the execution strategy. "oneshot" is the classify-then-execute pipeline (TEST/EVAL-ONLY);
+   * "loop" is the bounded agent loop and the only strategy any product entrypoint can select. With no
+   * opts.loopMode the strategy is always loop; opts.loopMode pins oneshot for tests and the proof scripts.
    */
   loopMode?: "oneshot" | "loop";
   /**
    * S3: the prior conversation turns, WEB-ONLY by construction (server-populated from the RLS-scoped
    * transcript, Invariant 5). Threaded into the loop decider + the compose so a referent resolves; the
    * 2-arg AskRouter and POST /query pass no opts, so they cannot inject prior context. Ignored in
-   * oneshot mode (whether selected by the QUERY_LOOP_MODE=oneshot kill-switch or opts.loopMode), so the
-   * oneshot path stays byte-identical to the no-prior-turns single-shot.
+   * oneshot mode (test/eval-only, selected via opts.loopMode), so the oneshot path stays byte-identical
+   * to the no-prior-turns single-shot.
    */
   priorTurns?: readonly ChatTurn[];
   /**
@@ -1659,14 +1659,15 @@ export async function routeAndAnswer(
   // ---- 1-3. Execute via the selected strategy. The oneshot pipeline and the bounded agent loop both
   // classify -> run -> self-correct and yield either a meta short-circuit (list_connections /
   // capability_gap, answered directly) or a PlanExecution for the shared terminal phase below.
-  // S5 FLIP: the loop is now the proven DEFAULT (the golden-trajectory eval passes 4/4 on both the Ollama
-  // floor and the prod Anthropic model). `QUERY_LOOP_MODE=oneshot` is the kill-switch back to the
-  // classify-then-execute pipeline; `opts.loopMode` pins the strategy for tests/proofs (the hermetic
-  // eval-harness pins oneshot to keep its seeded-dispatch determinism). MCP `ask` and POST /query pass no
-  // opts, so they now run the loop (the 1-hop question is the loop's fast path: the decider answers after
-  // one tool call). priorTurns stays web-only by construction (the 2-arg AskRouter cannot pass it).
-  const mode: "oneshot" | "loop" =
-    opts.loopMode ?? (process.env["QUERY_LOOP_MODE"] === "oneshot" ? "oneshot" : "loop");
+  // The product ALWAYS loops: there is no env var or product entrypoint that can select oneshot
+  // (the env-driven oneshot kill-switch was removed in CON-40a). The loop is the proven default (the
+  // golden-trajectory eval passes 4/4 on both the Ollama floor and the prod Anthropic model). The
+  // oneshot classify-then-execute pipeline is retained TEST/EVAL-ONLY, reachable solely via
+  // `opts.loopMode` from tests and the hermetic eval-harness (which pins oneshot to keep its
+  // seeded-dispatch determinism). MCP `ask`, web `ask`, and POST /query pass no opts, so they run the
+  // loop (the 1-hop question is the loop's fast path: the decider answers after one tool call).
+  // priorTurns stays web-only by construction (the 2-arg AskRouter cannot pass it).
+  const mode: "oneshot" | "loop" = opts.loopMode ?? "loop";
   // S3: prior turns take effect ONLY in loop mode (the decider resolves referents; the classify-only
   // oneshot path cannot, so threading them there would compose over evidence gathered without referent
   // resolution). Empty in oneshot keeps the oneshot path byte-identical to a no-prior-turns single-shot.

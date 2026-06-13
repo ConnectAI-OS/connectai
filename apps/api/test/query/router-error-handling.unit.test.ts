@@ -13,7 +13,7 @@
 //
 // No em dashes (CLAUDE.md).
 
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
 // --- Mock the bus dispatch seam so we can force an INVALID_TOOL_INPUT error or
 // a grounded result without a DB. The router imports dispatchQueryTool from
@@ -46,9 +46,15 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
   }),
 }));
 
-const { routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =
+const { routeAndAnswer: __routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPOSE_SYSTEM_FOR_TESTS } =
   await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
+
+// Oneshot is TEST/EVAL-ONLY (CON-40a removed the QUERY_LOOP_MODE env kill-switch). These M8-1
+// error-leak tests assert the oneshot compose path's typed-decline texture, so pin oneshot via
+// opts.loopMode (a call may still override by passing its own loopMode).
+const routeAndAnswer = (...args: Parameters<typeof __routeAndAnswer>) =>
+  __routeAndAnswer(args[0], args[1], { loopMode: "oneshot", ...(args[2] ?? {}) });
 import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 import { EpisodeKind } from "@connectai/database";
 
@@ -66,14 +72,8 @@ const RAW_ZOD_ERROR =
   '"message":"expected one of COLD_LEAD|OVERDUE|UNANSWERED"}]';
 
 beforeEach(() => {
-  // These M8-1 error-leak tests assert the ONESHOT compose path's typed-decline texture. The S5
-  // flip made the loop the code default, so pin oneshot here. No em dashes (CLAUDE.md).
-  process.env["QUERY_LOOP_MODE"] = "oneshot";
+  // Oneshot is pinned via the wrapped routeAndAnswer (opts.loopMode), not an env var.
   dispatchQueryTool.mockReset();
-});
-
-afterEach(() => {
-  delete process.env["QUERY_LOOP_MODE"];
 });
 
 // A classifier that routes the security question to find_stale with an off-enum
