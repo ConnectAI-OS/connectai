@@ -132,8 +132,16 @@ export function buildRealEffects(): DemoSeedEffects {
       // Mirror an OAuth-side ProviderConnection so the workspace looks connected on the Connections page
       // and the MCP list_sources tool (both read ProviderConnection, not the brain Connection).
       // Idempotent by (workspaceId, provider); reset clears it.
+      //
+      // DEMO RECORDING MODE (CON-89): when COBRAIN_DEMO_CONNECT_MOCK=1 we DELIBERATELY skip the
+      // ProviderConnection mirror so the brain corpus is pre-seeded but every connector starts
+      // DISCONNECTED on the Connections page. The demo video then connects each one on camera through
+      // the real UI (the API's env-gated mock-connect path creates the READY ProviderConnection). The
+      // brain Connection + episodes above are still seeded, so retrieval/ask answer the moment a
+      // connector flips READY. No flag => the live behavior (mirror READY immediately) is unchanged.
       const provider = CONNECTOR_TO_PROVIDER[connectorKey];
-      if (provider) {
+      const startDisconnected = process.env["COBRAIN_DEMO_CONNECT_MOCK"] === "1";
+      if (provider && !startDisconnected) {
         await runWithWorkspace(workspaceId, async () => {
           const existing = await prisma.providerConnection.findFirst({
             where: { workspaceId, provider },
