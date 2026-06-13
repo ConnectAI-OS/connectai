@@ -18,6 +18,7 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 
 import { useAuth } from "@/context/AuthContext";
+import LicenseBanner from "@/features/license/LicenseBanner";
 
 type NavItem = { label: string; to: string };
 type NavSection = { heading: string; items: NavItem[] };
@@ -39,7 +40,10 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     heading: "Admin",
-    items: [{ label: "Settings", to: "/settings" }],
+    items: [
+      { label: "Settings", to: "/settings" },
+      { label: "License", to: "/license" },
+    ],
   },
 ];
 
@@ -155,6 +159,7 @@ export default function AppShell() {
       </Box>
 
       <Box component="main" sx={{ flex: 1, p: 4, overflow: "auto" }}>
+        <LicenseBanner />
         <Outlet />
       </Box>
     </Box>

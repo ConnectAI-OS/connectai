@@ -18,3 +18,4 @@ export { default as ConnectionsPage } from "@/features/connections/ConnectionsPa
 export { default as AskPage } from "@/features/ask/AskPage";
 export { default as AgentTokensPage } from "@/features/agents/AgentTokensPage";
 export { default as SettingsPage } from "@/features/settings/SettingsPage";
+export { default as LicensePage } from "@/features/license/LicensePage";

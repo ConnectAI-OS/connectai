@@ -37,6 +37,7 @@ import {
   AskPage,
   AgentTokensPage,
   SettingsPage,
+  LicensePage,
 } from "@/pages";
 
 export const routes = [
@@ -60,6 +61,7 @@ export const routes = [
       { path: "ask", element: <AskPage /> },
       { path: "agents", element: <AgentTokensPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "license", element: <LicensePage /> },
     ],
   },
   {
