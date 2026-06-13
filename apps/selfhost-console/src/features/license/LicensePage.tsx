@@ -80,7 +80,9 @@ function expiryLabel(iso: string | null): string {
   if (!iso) return "no expiry";
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return iso;
-  return new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+  // Expiry is a calendar date (UTC midnight), not a wall-clock instant. Render it in UTC
+  // so an operator west of UTC does not see the previous day (QA off-by-one nit, CON-53).
+  return new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
 /** The 5-state status token (text label + glyph + semantic hue, never color-only). */

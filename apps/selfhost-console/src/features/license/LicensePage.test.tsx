@@ -81,6 +81,16 @@ describe("LicensePage", () => {
     expect(screen.getByTestId("license-upload-button")).toBeInTheDocument();
   });
 
+  it("renders expiry as a UTC calendar date (no west-of-UTC off-by-one)", async () => {
+    // expiresAt is UTC midnight on 2027-01-01. Rendering must show Jan 1, not the prior
+    // day, regardless of the host timezone (QA off-by-one nit, CON-53).
+    getLicenseStatus.mockResolvedValue(armed({ expiresAt: "2027-01-01T00:00:00.000Z" }));
+    render(<LicensePage />);
+
+    const expires = await screen.findByTestId("license-detail-expires");
+    expect(expires).toHaveTextContent("Jan 1, 2027");
+  });
+
   it("renders the dormant notice with NO import form or meters when unarmed (cloud / OSS build)", async () => {
     getLicenseStatus.mockResolvedValue(DORMANT);
     render(<LicensePage />);
