@@ -255,6 +255,88 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(result.data.declined).toBe(false);
   });
 
+  it("CON-58: a fresh AGGREGATE question the decider routed to structured_query (never searched) is rescued by a terminal recall", async () => {
+    // The Finance blessed-demo failure: on the aggregate phrasing the decider routes to a structured_query
+    // that produces ZERO rows (no citations) and then answers, so the loop ends with zero grounding even
+    // though the question's answer IS retrievable by semantic_search. Because no semantic_search ran in-loop,
+    // the terminal CON-58 fallback does ONE recall keyed on the CURRENT question, which grounds. Single-shot
+    // (no priorTurns), connected workspace, no named-provider gap -> the fallback fires and the turn grounds.
+    dispatchQueryTool.mockImplementation(async (...a: unknown[]) => {
+      const tool = a[1] as string;
+      if (tool === "semantic_search") return { ok: true, data: { citations: [{ id: "c1", statement: "Acme deal closing this quarter, $40k MRR" }], declined: false } };
+      return { ok: true, data: { citations: [], declined: false } }; // structured_query: no rows -> no citations
+    });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "What is our current MRR and which deals are closing this quarter?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            // step 0 routes to a structured_query (the mis-route); step 1 answers over the (empty) evidence.
+            const decision = m === 1 ? { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes", aggregate: { fn: "count" } } }] } : { intent: "answer" };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "Acme deal is closing this quarter at $40k MRR [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+      // single-shot: NO priorTurns (MCP `ask` / POST /query), so this is not a referential resume.
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Two dispatches: the mis-routed structured_query, then the terminal CON-58 recall keyed on the question.
+    expect(dispatchQueryTool.mock.calls.length).toBe(2);
+    expect(dispatchQueryTool.mock.calls[1]![1]).toBe("semantic_search");
+    expect((dispatchQueryTool.mock.calls[1]![2] as { query?: string }).query).toContain("MRR");
+    // The fallback grounded, so the turn is a real answer, NOT a no-grounding decline.
+    expect(result.data.declined).toBe(false);
+  });
+
+  it("CON-58: the terminal recall is SUPPRESSED when the decider DID search in-loop (a fresh search that grounds nothing keeps its decline)", async () => {
+    // Pins the !attemptedSearch leg: a fresh question whose in-loop semantic_search legitimately grounds
+    // nothing must NOT trigger a second redundant recall (that would re-run the search the decider already
+    // ran). Exactly one dispatch, and the turn keeps its deterministic no-grounding decline.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what is our headcount by department", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            return { ok: true, data: { finalText: JSON.stringify(m === 1 ? { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "headcount by department" } }] } : { intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(dispatchQueryTool.mock.calls.length).toBe(1); // in-loop search already ran; no terminal recall
+    expect(result.data.declined).toBe(true);
+  });
+
+  it("CON-58: the terminal recall does NOT fire when the question names an UNCONNECTED provider (capability-gap preserved)", async () => {
+    // Pins the !namedProviderGapKind leg: only GMAIL is connected, and the question names Stripe (whose
+    // kinds are all absent). Even though the decider never searched, the fallback must stay out of the way
+    // so the deterministic capability-gap answer ("Stripe isn't connected") owns the turn. No tool dispatch.
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
+    const result = await routeAndAnswer(CTX, "what is our Stripe MRR", {
+      deps: {
+        dispatchLLM: async (input) => {
+          // The decider answers immediately (never retrieves); the up-front named-provider gap should win.
+          if (input.system.includes("LOOP MODE")) {
+            return { ok: true, data: { finalText: JSON.stringify({ intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
+          return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(dispatchQueryTool).not.toHaveBeenCalled(); // no terminal recall when a named-provider gap applies
+    expect(result.data.declined).toBe(true);
+  });
+
   it("a budget-denied DECIDER dispatch stops the loop gracefully (no tool dispatched, a clean decline)", async () => {
     // Simulates the workspace budget gate (checkWorkspaceBudget) denying the very first decider call.
     // agentStep maps a failed dispatch to {action:'answer'}, so the loop stops; the terminal compose is
