@@ -38,6 +38,11 @@ export function syncLeaseMs(): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : SYNC_LEASE_MS_DEFAULT;
 }
 
+// Refresh the lease this often relative to its length (a third of the lease, so a refresh lands with
+// margin before expiry even if one tick is delayed): a 15-min lease refreshes every 5 min, a widened
+// 1-hr lease every 20 min. Floor at 1s so a tiny test lease still ticks.
+export const SYNC_LEASE_REFRESH_DIVISOR = 3;
+
 // Ensure a ConnectionSyncClaim row exists for the connection (so the CAS UPDATE has a row to match).
 // Idempotent: a second caller's create collides on connectionId @unique and is swallowed.
 async function ensureClaimRow(args: {
@@ -127,6 +132,96 @@ export async function releaseConnection(args: {
       AND "workspaceId" = ${args.workspaceId}
       AND "replicaId" = ${args.replicaId}
   `;
+}
+
+// Extend the lease on a claim THIS replica still holds (mid-run refresh for long local cold-starts:
+// CON-95). A slow CPU-only self-host box can run the first cold-start ingest's per-record LLM
+// synthesis serially for longer than the lease; without a refresh the lease expires mid-run and a
+// re-claim loop ensues. This is the same fenced CAS as releaseConnection: WHERE replicaId = self, so
+// it can NEVER extend a lease another replica re-claimed after ours expired (their replicaId differs,
+// 0 rows match) and a released claim (replicaId NULL) also matches 0. Returns the affected-row count:
+// 1 when we still hold the claim (extended), 0 when we no longer do (lost / released) so the caller
+// stops refreshing. A crashed worker simply stops calling this, so its lease expires on schedule and
+// is re-claimable (releaseStaleLeases / the CAS expiry predicate). Hand-scopes "workspaceId".
+export async function refreshLease(args: {
+  prisma: Pick<PrismaClient, "$executeRaw">;
+  workspaceId: string;
+  connectionId: string;
+  replicaId: string;
+  now?: Date;
+  leaseMs?: number;
+}): Promise<number> {
+  const now = args.now ?? new Date();
+  const leaseExpiresAt = new Date(now.getTime() + (args.leaseMs ?? syncLeaseMs()));
+  return args.prisma.$executeRaw`
+    UPDATE "ConnectionSyncClaim"
+    SET "leaseExpiresAt" = ${leaseExpiresAt},
+        "updatedAt" = ${now}
+    WHERE "connectionId" = ${args.connectionId}
+      AND "workspaceId" = ${args.workspaceId}
+      AND "replicaId" = ${args.replicaId}
+  `;
+}
+
+export interface LeaseRefresher {
+  /** Stop the periodic refresh. Idempotent. Call in `finally`, alongside releaseConnection. */
+  stop: () => void;
+}
+
+// Start a bounded periodic lease-extension while a sync actively drains (CON-95). Every `intervalMs`
+// (default a third of the lease, so a refresh lands well before expiry) it extends the lease via the
+// fenced refreshLease CAS. If a tick finds the claim is no longer ours (rows === 0) it invokes onLost
+// and stops itself (no point extending a lease we lost). The timer is unref'd so it never keeps the
+// process alive, and a crashed worker drops the timer with the process so the lease expires for
+// re-claim. Overlap-safe: a still-in-flight tick is skipped rather than stacked.
+export function startLeaseRefresher(args: {
+  prisma: Pick<PrismaClient, "$executeRaw">;
+  workspaceId: string;
+  connectionId: string;
+  replicaId: string;
+  leaseMs?: number;
+  intervalMs?: number;
+  onLost?: () => void;
+  onError?: (e: unknown) => void;
+}): LeaseRefresher {
+  const leaseMs = args.leaseMs ?? syncLeaseMs();
+  const intervalMs =
+    args.intervalMs ?? Math.max(1000, Math.floor(leaseMs / SYNC_LEASE_REFRESH_DIVISOR));
+
+  let stopped = false;
+  let inFlight = false;
+
+  function stop(): void {
+    if (stopped) return;
+    stopped = true;
+    clearInterval(timer);
+  }
+
+  const timer = setInterval(() => {
+    if (stopped || inFlight) return;
+    inFlight = true;
+    void refreshLease({
+      prisma: args.prisma,
+      workspaceId: args.workspaceId,
+      connectionId: args.connectionId,
+      replicaId: args.replicaId,
+      leaseMs,
+    })
+      .then((rows) => {
+        if (rows === 0 && !stopped) {
+          args.onLost?.();
+          stop();
+        }
+      })
+      .catch((e) => args.onError?.(e))
+      .finally(() => {
+        inFlight = false;
+      });
+  }, intervalMs);
+  // Never keep the event loop alive for a refresh timer (Node Timeout has unref; guard for safety).
+  (timer as { unref?: () => void }).unref?.();
+
+  return { stop };
 }
 
 // Persist the backfill watermark on the claim row (resumable backfill). Hand-scopes "workspaceId".
