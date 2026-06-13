@@ -233,21 +233,20 @@ org, or a token provider, **without registering any OAuth app**. Model 4 stays
 available for operators who prefer a classic OAuth app, and is the **only** path for
 Attio and QuickBooks Online (no sovereign or token path for those yet).
 
-> **Console wiring status (read this).** The operator console's **Connections** page
-> today drives the **OAuth-app path (model 4)** for the OAuth providers and the
-> **key/installation pastes (model 3)** for Granola, GitHub, and Discord. The
-> **sovereign (model 1)** and **paste-a-token (model 2)** flows are live on the
-> **API** now; the console UI for them is a tracked follow-up
-> ([CON-61](/CON/issues/CON-61)). Until that lands, connect models 1 and 2 with the
-> authenticated API calls below. The capability is shipped; only the console form is
-> pending.
+> **Connect from the console or the API.** The operator console's **Connections** page
+> supports all four models: each provider's **Add** panel has a method switcher (OAuth,
+> Paste a token, Service account, Tenant app, or the key/installation pastes), so a
+> non-developer admin can connect a source with no `.env` edit and no OAuth app. The
+> console is the interactive path; the same flows are also available directly on the
+> **API** (shown below) for headless or scripted setup.
 
-### Authenticating the connect API calls (self-host, local auth)
+### Connecting over the API (headless / scripted setup)
 
-The connect routes are session-scoped. In the default `local` auth mode the signed
-`__session` cookie IS the credential, and a mutating call must also carry an `Origin`
-header in your `WEB_ORIGIN` allowlist (the standard CSRF defense). So a raw call
-needs two things from your logged-in console session:
+The console covers the interactive path; this section is for scripting the connect
+step. The connect routes are session-scoped. In the default `local` auth mode the
+signed `__session` cookie IS the credential, and a mutating call must also carry an
+`Origin` header in your `WEB_ORIGIN` allowlist (the standard CSRF defense). So a raw
+call needs two things from your logged-in console session:
 
 1. Log into the console, open your browser dev tools, and copy the `__session`
    cookie value.
@@ -269,6 +268,11 @@ you are set.
 The marquee enterprise unlock: connect a whole org with **zero per-user OAuth** and
 **zero ConnectAI-owned OAuth app**. The credential lives entirely in your own cloud
 tenant. Always grant **read-only** scopes (`database.md` section 7 least-scope rule).
+
+In the console, open **Connections**, pick Gmail/Calendar or Microsoft 365, and switch
+the Add panel to **Service account** (Google) or **Tenant app** (Microsoft). The
+provider-side setup below is the same whether you finish in the console or script it
+over the API.
 
 **Google Workspace (service account + domain-wide delegation).**
 
@@ -342,8 +346,10 @@ across all mailboxes. Full operator guidance (least-scope, rotation, revocation)
 
 For Slack, Notion, Linear, Stripe, Intercom, Calendly, HubSpot, Jira, and Zoom you can
 paste a read-scoped token you mint in the provider, instead of registering an OAuth
-app. One endpoint, discriminated by `provider`. The server validates the token live (a
-real API call) before vaulting it, so a bad token fails immediately.
+app. In the console, pick the provider and switch the Add panel to **Paste a token**.
+Scripted, it is one endpoint discriminated by `provider`. Either way the server
+validates the token live (a real API call) before vaulting it, so a bad token fails
+immediately.
 
 Single-token providers (`slack`, `notion`, `linear`, `stripe`, `intercom`,
 `calendly`, `hubspot`) take a `token` field:
@@ -403,8 +409,9 @@ These take effect immediately.
 
 If you prefer a classic OAuth app, or you are connecting **Attio** or **QuickBooks
 Online** (which have no sovereign or token path yet), register your own OAuth app with
-the provider and put its client ID + secret in `deploy/selfhost/.env`. This is the
-path the console's Connections page drives today.
+the provider and put its client ID + secret in `deploy/selfhost/.env`. In the console,
+this is the **OAuth** method on the provider's Add panel (the only method offered for
+Attio and QuickBooks Online).
 
 The console (or the OAuth `authorize` route) shows the exact redirect URL to register.
 The redirect URL is built per **provider key** (the slug in the URL), not a single
