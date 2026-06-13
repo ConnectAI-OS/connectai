@@ -907,6 +907,32 @@
           "users"
         ]
       },
+      "ConnectWithToken": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "READY"
+            ]
+          },
+          "providerConnectionId": {
+            "type": "string"
+          },
+          "brainConnectionId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "provider",
+          "status",
+          "providerConnectionId",
+          "brainConnectionId"
+        ]
+      },
       "Disconnect": {
         "type": "object",
         "properties": {
@@ -3635,6 +3661,105 @@
           },
           "502": {
             "description": "Token mint or Graph read failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/connections/token": {
+      "post": {
+        "operationId": "connectWithToken",
+        "tags": [
+          "connections"
+        ],
+        "summary": "Connect a token-capable provider with a pasted token (validate live, vault the token, create the connection)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "slack",
+                      "notion",
+                      "linear",
+                      "stripe",
+                      "intercom",
+                      "calendly",
+                      "hubspot",
+                      "jira",
+                      "zoom"
+                    ]
+                  },
+                  "token": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "credentials": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "provider"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Provider connected (READY)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/ConnectWithToken"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing/invalid token, or unsupported provider",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
