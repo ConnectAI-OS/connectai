@@ -1,0 +1,22 @@
+{
+  "name": "@connectai/license",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-host license / entitlement layer (CON-34). Offline-validatable PASETO v4.public (Ed25519) signed license tokens, a graceful-degradation state machine, and capacity counters. The verify + state core is pure and I/O-free (node:crypto only) so the air-gap zero-phone-home guarantee is structural, not a config. Consumed by apps/api and apps/loop-svc; mirrors @connectai/inference.",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint src",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.9.0",
+    "typescript": "^5.6.3",
+    "vitest": "^3.0.5"
+  }
+}
