@@ -23,7 +23,7 @@ export type SetupInferencePull = { "model": string; "status": "present" | "missi
 
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 
-export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; };
+export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap" | "service-unavailable"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; "caveat"?: string; "drillDown"?: { "provider": string; "displayName": string; }[]; };
 
 export type ChatMessage = { "id": string; "turnId": string | null; "turnOrdinal": number | null; "role": "USER" | "ASSISTANT"; "content": string; "answerSnapshot": QueryAnswer & { } | null; "createdAt": string; };
 
@@ -37,7 +37,7 @@ export type Chats = { "chats": ChatSummary[]; };
 
 export type DeleteChat = { "id": string; "deletedAt": string; };
 
-export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale"; }[]; };
+export type Connections = { "connections": { "provider": "GMAIL" | "GOOGLE_CALENDAR" | "GRANOLA" | "SLACK" | "NOTION" | "CALENDLY" | "LINEAR" | "GITHUB" | "INTERCOM" | "QUICKBOOKS_ONLINE" | "JIRA" | "ZOOM" | "STRIPE" | "ATTIO" | "HUBSPOT" | "DISCORD" | "MICROSOFT_365"; "status": "NOT_CONNECTED" | "PENDING" | "READY" | "ACTION_REQUIRED"; "lastSyncedAt": string | null; "freshness": "fresh" | "pending" | "stale" | "degraded"; }[]; };
 
 export type ConnectGranola = { "provider": "GRANOLA"; "status": "READY"; "providerConnectionId": string; "brainConnectionId": string; };
 
@@ -70,4 +70,6 @@ export type CheckoutUrl = { "url": string; };
 export type PortalUrl = { "url": string; };
 
 export type BillingStatus = { "status": string | null; "entitled": boolean; "currentPeriodEnd": string | null; "cancelAtPeriodEnd": boolean; };
+
+export type LicenseStatus = { "armed": boolean; "status": "active" | "grace" | "degraded" | "unlicensed" | "frozen" | null; "writes": "allow" | "block" | null; "tier": string | null; "expiresAt": string | null; "graceDaysRemaining": number; "banner": string | null; "usage": { "workspaces": number; "seats": number; "connectors": number; } | null; "limits": { "max_workspaces": number; "max_seats": number; "max_connectors": number; } | null; };
 

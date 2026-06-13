@@ -32,7 +32,7 @@ describe("AppShell nav", () => {
 
     expect(screen.getByText("Operate")).toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
-    for (const label of ["Setup", "Health", "Connections", "Ask", "Agents", "Settings"]) {
+    for (const label of ["Setup", "Health", "Connections", "Ask", "Agents", "Settings", "License"]) {
       expect(screen.getByRole("link", { name: label })).toBeInTheDocument();
     }
     // The signed-in operator email + sign-out are present.

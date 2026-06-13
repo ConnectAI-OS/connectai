@@ -1359,6 +1359,122 @@
           "currentPeriodEnd",
           "cancelAtPeriodEnd"
         ]
+      },
+      "LicenseStatus": {
+        "type": "object",
+        "properties": {
+          "armed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "active",
+              "grace",
+              "degraded",
+              "unlicensed",
+              "frozen",
+              null
+            ]
+          },
+          "writes": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "allow",
+              "block",
+              null
+            ]
+          },
+          "tier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "graceDaysRemaining": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "banner": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "usage": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "workspaces": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "seats": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "connectors": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "workspaces",
+              "seats",
+              "connectors"
+            ]
+          },
+          "limits": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "max_workspaces": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_seats": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "max_connectors": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "max_workspaces",
+              "max_seats",
+              "max_connectors"
+            ]
+          }
+        },
+        "required": [
+          "armed",
+          "status",
+          "writes",
+          "tier",
+          "expiresAt",
+          "graceDaysRemaining",
+          "banner",
+          "usage",
+          "limits"
+        ]
       }
     },
     "parameters": {}
@@ -3976,6 +4092,106 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/BillingStatus"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/license": {
+      "get": {
+        "operationId": "getLicenseStatus",
+        "tags": [
+          "license"
+        ],
+        "summary": "Self-host license state (tier, expiry, grace, limits-vs-usage, banner)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The evaluated self-host license state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LicenseStatus"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/license/import": {
+      "post": {
+        "operationId": "importLicense",
+        "tags": [
+          "license"
+        ],
+        "summary": "Import a signed offline license (verify against the bundled trust bundle, persist)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "token": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "token"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "License imported; the new evaluated state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/LicenseStatus"
                     }
                   },
                   "required": [

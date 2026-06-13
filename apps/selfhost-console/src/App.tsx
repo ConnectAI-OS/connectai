@@ -17,6 +17,7 @@
  *       - /ask          the Ask query bar (placeholder, S8).
  *       - /agents        mint/revoke read-only agent tokens for POST /mcp (S11).
  *       - /settings      day-2 config editing (placeholder).
+ *       - /license       self-host license import + entitlement state (CON-34 / CON-53).
  *   - anything else -> redirect to /.
  *
  * REQ-U5 / C-4: there are deliberately NO marketing, pricing, signup, or billing
@@ -37,6 +38,7 @@ import {
   AskPage,
   AgentTokensPage,
   SettingsPage,
+  LicensePage,
 } from "@/pages";
 
 export const routes = [
@@ -60,6 +62,7 @@ export const routes = [
       { path: "ask", element: <AskPage /> },
       { path: "agents", element: <AgentTokensPage /> },
       { path: "settings", element: <SettingsPage /> },
+      { path: "license", element: <LicensePage /> },
     ],
   },
   {

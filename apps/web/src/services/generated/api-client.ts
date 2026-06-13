@@ -333,3 +333,20 @@ export async function getBillingStatus(options: ApiCallOptions = {}): Promise<Ap
   });
 }
 
+export async function getLicenseStatus(options: ApiCallOptions = {}): Promise<ApiTypes.LicenseStatus> {
+  return apiRequest<ApiTypes.LicenseStatus>(`/license`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function importLicense(body: { "token": string; }, options: ApiCallOptions = {}): Promise<ApiTypes.LicenseStatus> {
+  return apiRequest<ApiTypes.LicenseStatus>(`/license/import`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+

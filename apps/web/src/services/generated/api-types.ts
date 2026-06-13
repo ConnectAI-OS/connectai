@@ -71,3 +71,5 @@ export type PortalUrl = { "url": string; };
 
 export type BillingStatus = { "status": string | null; "entitled": boolean; "currentPeriodEnd": string | null; "cancelAtPeriodEnd": boolean; };
 
+export type LicenseStatus = { "armed": boolean; "status": "active" | "grace" | "degraded" | "unlicensed" | "frozen" | null; "writes": "allow" | "block" | null; "tier": string | null; "expiresAt": string | null; "graceDaysRemaining": number; "banner": string | null; "usage": { "workspaces": number; "seats": number; "connectors": number; } | null; "limits": { "max_workspaces": number; "max_seats": number; "max_connectors": number; } | null; };
+
