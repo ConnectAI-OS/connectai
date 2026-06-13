@@ -245,10 +245,6 @@ export function isClarify(r: RoutedResult): r is RoutedClarify {
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
 
-// S3: the hard bound on self-correcting feedback retries (a plan that fails to compile is
-// rebuilt with the typed cause fed back, at most this many times, before falling back).
-const MAX_QUERY_RETRIES = 2;
-
 // M8-1: a generic, no-PII clean-decline answer used whenever a dispatched tool
 // returns an AppError (validation or otherwise). NEVER surface the raw error
 // text (the zod validation message, the entityType-unmappable message, etc.):
@@ -405,11 +401,6 @@ function validatePlan(raw: unknown): ToolPlan | null {
     return { intent, steps: [steps[0] as PlanStep] };
   }
   return { intent, steps };
-}
-
-// A safe fallback plan when the classifier is unreachable or returns garbage.
-function fallbackPlan(): ToolPlan {
-  return { intent: "trivial", steps: [{ tool: "semantic_search", args: {} }] };
 }
 
 const MODEL_ENTITY_TYPES = new Set(["PERSON", "COMPANY", "DEAL", "PROJECT", "TOPIC"]);
@@ -711,34 +702,6 @@ function clarify(question: string, options: readonly ClarifyOption[], freshness:
 // ---------------------------------------------------------------------------
 // routeAndAnswer
 // ---------------------------------------------------------------------------
-
-/**
- * Classify the question into a validated ToolPlan. On any classifier failure
- * (unreachable model, non-JSON, off-vocabulary plan), fall back to the safe
- * single-tool default (semantic_search over the question).
- */
-async function classify(
-  ctx: AppContext,
-  question: string,
-  deps: RouterDeps,
-  connCtx: ConnectionContext,
-  feedback?: string,
-): Promise<ToolPlan> {
-  const classification = await deps.dispatchLLM({
-    workspaceId: ctx.actor.workspaceId,
-    // S2: append the live connection context so the planner grounds in what is connected,
-    // can answer "what's connected", and can flag a capability gap.
-    system: CLASSIFIER_SYSTEM + buildConnectionContextBlock(connCtx),
-    // S3: `feedback` carries the previous plan's typed failure cause on a self-correcting retry.
-    messages: [{ role: "user", content: buildClassifierUser(question, ctx.now.toISOString(), feedback) }],
-    kind: "query",
-    maxTokens: 512,
-  });
-  if (classification.ok) {
-    return validatePlan(extractJson(classification.data.finalText)) ?? fallbackPlan();
-  }
-  return fallbackPlan();
-}
 
 /** The setup link the capability-gap / empty-connections answers point the owner at. */
 function connectionsUrl(): string {
@@ -1057,9 +1020,9 @@ function unqueryableAttribute(tool: string, args: Record<string, unknown>): stri
 export const __unqueryableAttribute_FOR_TESTS = unqueryableAttribute;
 
 /**
- * The per-ATTRIBUTE capability gap, SHARED by oneshot and the loop so it declines IDENTICALLY on both
- * strategies (the loop is the only product strategy; oneshot is test/eval-only via opts.loopMode, so
- * the guard must protect BOTH paths). If any step is a structured_query targeting a recognized-but-
+ * The per-ATTRIBUTE capability gap, applied by the loop over each call_tool decision so an
+ * unqueryable-attribute query declines IDENTICALLY wherever it is reached. If any step is a
+ * structured_query targeting a recognized-but-
  * unqueryable attribute, return the honest capability-gap decline. This ALWAYS dominates a partial
  * compose: the prior grounding for such a step is typically the RAW TEXT carrying the unqueryable value
  * (invoice bodies with amounts, events with times), and composing over it would let the model fabricate
@@ -1087,9 +1050,9 @@ function attributeGapDecline(plan: ToolPlan, freshness: Freshness): AppResult<Ro
 /**
  * The meta short-circuit: a list_connections plan is answered from the connection context, and a
  * structured_query targeting a kind no connected source produces (or an explicit capability_gap
- * meta intent) is answered with the capability-gap texture. SINGLE source shared by oneshot (over
- * the classified plan) and the loop (over each call_tool decision + the decider's meta intent), so
- * a capability gap declines identically on both strategies. Returns null when there is no meta.
+ * meta intent) is answered with the capability-gap texture. SINGLE source applied by the loop over
+ * each call_tool decision + the decider's meta intent, so a capability gap declines identically
+ * wherever it is reached. Returns null when there is no meta.
  */
 function metaShortCircuit(
   plan: ToolPlan,
@@ -1102,101 +1065,16 @@ function metaShortCircuit(
   return null;
 }
 
-async function runPlan(
-  ctx: AppContext,
-  question: string,
-  plan: ToolPlan,
-  deps: RouterDeps,
-  pinnedSourceTypes?: readonly string[],
-): Promise<PlanExecution> {
-  const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
-  let resolvedEntityId: string | undefined;
-  let dispatchError = false;
-  let dispatchErrorFeedback: string | null = null;
-
-  const steps = plan.steps.slice(0, MAX_STEPS);
-  for (const step of steps) {
-    const r = await dispatchOneStep(ctx, question, step, deps, resolvedEntityId, pinnedSourceTypes);
-    if (!r.ok) {
-      dispatchError = true;
-      dispatchErrorFeedback = r.dispatchErrorFeedback;
-      break;
-    }
-    accumulateStep(acc, r.inspected);
-    // Capture a resolved entity id for downstream steps.
-    if (r.resolvedEntityId) resolvedEntityId = r.resolvedEntityId;
-  }
-
-  return {
-    citations: acc.citations,
-    evidenceBlocks: acc.evidenceBlocks,
-    lastDecline: acc.lastDecline,
-    dispatchError,
-    dispatchErrorFeedback,
-    retryFeedback: acc.retryFeedback,
-  };
-}
-
 // ---------------------------------------------------------------------------
-// Execution strategies (S1b). routeAndAnswer selects ONE, then runs the SHARED
-// terminal phase (ground-or-decline + compose + faithfulness gate) on its result.
-// "oneshot" is the classify-then-execute pipeline; "loop" is the bounded agent loop.
-// Both yield a meta short-circuit (list_connections / capability_gap, answered
-// directly) OR a PlanExecution for the terminal phase.
+// Execution (S1b). routeAndAnswer runs the bounded agent loop, then runs the SHARED terminal phase
+// (ground-or-decline + compose + faithfulness gate) on its result. The loop yields a meta
+// short-circuit (list_connections / capability_gap, answered directly) OR a PlanExecution for the
+// terminal phase.
 // ---------------------------------------------------------------------------
 
 type ExecutionPhase =
   | { readonly kind: "short"; readonly result: AppResult<RoutedResult> }
   | { readonly kind: "exec"; readonly exec: PlanExecution; readonly sawRetryFeedback: boolean };
-
-/**
- * The oneshot execution pipeline: classify a whole plan, short-circuit a meta-intent, run the
- * plan, and SELF-CORRECT (S3) on a compile/dispatch failure with the typed cause fed back
- * (bounded), falling back once to a plain semantic_search. Extracted verbatim from the prior
- * inline routeAndAnswer body; behavior is unchanged. This is the test/eval-only strategy
- * (selected solely via opts.loopMode), never reachable from a product entrypoint.
- */
-async function runOneShotExecution(
-  ctx: AppContext,
-  question: string,
-  deps: RouterDeps,
-  connCtx: ConnectionContext,
-  freshness: Freshness,
-  pinnedSourceTypes?: readonly string[],
-): Promise<ExecutionPhase> {
-  let plan = await classify(ctx, question, deps, connCtx);
-
-  // The per-attribute gap is checked BEFORE the kind gap (it dominates) and BEFORE dispatch, so an
-  // unqueryable-attribute query declines honestly here instead of compile-failing, retrying, and
-  // falling back to a semantic_search whose raw bodies the compose could sum into a fabricated total.
-  const attrShort = attributeGapDecline(plan, freshness);
-  if (attrShort) return { kind: "short", result: attrShort };
-  const short = metaShortCircuit(plan, connCtx, freshness);
-  if (short) return { kind: "short", result: short };
-
-  let exec = await runPlan(ctx, question, plan, deps, pinnedSourceTypes);
-  let sawRetryFeedback = Boolean(exec.retryFeedback);
-  let retries = 0;
-  while (
-    exec.citations.length === 0 &&
-    (exec.retryFeedback || exec.dispatchError) &&
-    retries < MAX_QUERY_RETRIES
-  ) {
-    retries++;
-    const cause = exec.retryFeedback ?? exec.dispatchErrorFeedback ?? "the previous plan was invalid";
-    plan = await classify(ctx, question, deps, connCtx, cause);
-    const retryAttr = attributeGapDecline(plan, freshness);
-    if (retryAttr) return { kind: "short", result: retryAttr };
-    const retryShort = metaShortCircuit(plan, connCtx, freshness);
-    if (retryShort) return { kind: "short", result: retryShort };
-    exec = await runPlan(ctx, question, plan, deps, pinnedSourceTypes);
-    if (exec.retryFeedback) sawRetryFeedback = true;
-  }
-  if (exec.citations.length === 0 && (exec.retryFeedback || exec.dispatchError)) {
-    exec = await runPlan(ctx, question, fallbackPlan(), deps, pinnedSourceTypes);
-  }
-  return { kind: "exec", exec, sawRetryFeedback };
-}
 
 /**
  * The decision the decider (agentStep) returns for ONE loop step. The agent chooses REACH;
@@ -1425,11 +1303,11 @@ async function agentStep(
 /**
  * The bounded agent loop (S1b): observe-then-decide one step at a time. The decider (agentStep)
  * chooses REACH (which tool, when to stop, a meta intent); the SHARED terminal phase decides TRUTH
- * (compose grounded ONLY in the accumulated evidence + the faithfulness gate). The only product
- * strategy (oneshot is test/eval-only via opts.loopMode). Born-with-the-loop controls: the MAX_STEPS budget; the no-progress
+ * (compose grounded ONLY in the accumulated evidence + the faithfulness gate). The ONLY execution
+ * strategy. Born-with-the-loop controls: the MAX_STEPS budget; the no-progress
  * valve (a step AFTER the first that gathers zero net-new citations cannot move the answer forward,
  * so terminate, which also prevents accumulating an evidence block twice, a count-inflation surface);
- * the per-step capability-gap scan + meta short-circuit (shared with oneshot, so a gap declines
+ * the per-step capability-gap scan + meta short-circuit (so a gap declines
  * identically); S3 self-correction (a compile cause feeds the next decision); the decider injection
  * guard (DECIDER_ADDENDUM + delimiter-wrapped evidence + the validatePlan backstop); the onAgentStep
  * trace; S2 per-step distillation (the decider sees a truncated, line-capped view of the evidence) and
@@ -1599,25 +1477,17 @@ async function runLoopExecution(
 
 /**
  * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
- * tests and proof scripts); `loopMode` selects the execution strategy (S1b). AskRouter stays the
- * 2-arg type, so MCP `ask` and POST /query structurally cannot pass options: they take the code
- * DEFAULT, which is the loop. The product always loops; oneshot is reachable only via `opts.loopMode`
- * (tests + eval-harness). S3 extends this with the web-only `priorTurns`.
+ * tests and proof scripts). AskRouter stays the 2-arg type, so MCP `ask` and POST /query
+ * structurally cannot pass options. The product ALWAYS runs the bounded agent loop — there is no
+ * option, env var, or entrypoint that selects any other strategy. S3 extends this with the
+ * web-only `priorTurns`.
  */
 export interface RouteOptions {
   deps?: RouterDeps;
   /**
-   * S1b: the execution strategy. "oneshot" is the classify-then-execute pipeline (TEST/EVAL-ONLY);
-   * "loop" is the bounded agent loop and the only strategy any product entrypoint can select. With no
-   * opts.loopMode the strategy is always loop; opts.loopMode pins oneshot for tests and the proof scripts.
-   */
-  loopMode?: "oneshot" | "loop";
-  /**
    * S3: the prior conversation turns, WEB-ONLY by construction (server-populated from the RLS-scoped
    * transcript, Invariant 5). Threaded into the loop decider + the compose so a referent resolves; the
-   * 2-arg AskRouter and POST /query pass no opts, so they cannot inject prior context. Ignored in
-   * oneshot mode (test/eval-only, selected via opts.loopMode), so the oneshot path stays byte-identical
-   * to the no-prior-turns single-shot.
+   * 2-arg AskRouter and POST /query pass no opts, so they cannot inject prior context.
    */
   priorTurns?: readonly ChatTurn[];
   /**
@@ -1625,7 +1495,7 @@ export interface RouteOptions {
    * controller from the prior turn's persisted snapshot (the surface that owns cross-turn state); a
    * still-ambiguous resume then falls back to the `ambiguous` decline instead of clarifying again. MCP
    * `ask` and POST /query are stateless single-shot and never set it (the caller owns cross-turn), so
-   * they are bounded to one clarify PER CALL but not across calls. Loop-only; oneshot never clarifies.
+   * they are bounded to one clarify PER CALL but not across calls.
    */
   priorTurnWasClarify?: boolean;
   /**
@@ -1656,27 +1526,26 @@ export async function routeAndAnswer(
   // workspace's data". Empty block when the name is unavailable, so the no-name path is unchanged.
   const identityBlock = buildWorkspaceIdentityBlock(await loadWorkspaceIdentity(workspaceId, client));
 
-  // ---- 1-3. Execute via the selected strategy. The oneshot pipeline and the bounded agent loop both
-  // classify -> run -> self-correct and yield either a meta short-circuit (list_connections /
-  // capability_gap, answered directly) or a PlanExecution for the shared terminal phase below.
-  // The product ALWAYS loops: there is no env var or product entrypoint that can select oneshot
-  // (the env-driven oneshot kill-switch was removed in CON-40a). The loop is the proven default (the
-  // golden-trajectory eval passes 4/4 on both the Ollama floor and the prod Anthropic model). The
-  // oneshot classify-then-execute pipeline is retained TEST/EVAL-ONLY, reachable solely via
-  // `opts.loopMode` from tests and the hermetic eval-harness (which pins oneshot to keep its
-  // seeded-dispatch determinism). MCP `ask`, web `ask`, and POST /query pass no opts, so they run the
-  // loop (the 1-hop question is the loop's fast path: the decider answers after one tool call).
+  // ---- 1-3. Execute the bounded agent loop: observe-then-decide one step at a time, yielding either
+  // a meta short-circuit (list_connections / capability_gap, answered directly) or a PlanExecution for
+  // the shared terminal phase below. The loop is the ONLY execution strategy: there is no option, env
+  // var, or product entrypoint that can select anything else (CON-45 removed the oneshot pipeline and
+  // the QUERY_LOOP_MODE kill-switch product-wide). It is the proven default (the golden-trajectory eval
+  // passes 4/4 on both the Ollama floor and the prod Anthropic model); the 1-hop question is its fast
+  // path (the decider answers after one tool call). MCP `ask`, web `ask`, and POST /query pass no opts.
   // priorTurns stays web-only by construction (the 2-arg AskRouter cannot pass it).
-  const mode: "oneshot" | "loop" = opts.loopMode ?? "loop";
-  // S3: prior turns take effect ONLY in loop mode (the decider resolves referents; the classify-only
-  // oneshot path cannot, so threading them there would compose over evidence gathered without referent
-  // resolution). Empty in oneshot keeps the oneshot path byte-identical to a no-prior-turns single-shot.
-  const priorTurns = mode === "loop" ? (opts.priorTurns ?? []) : [];
-  const priorTurnWasClarify = mode === "loop" ? (opts.priorTurnWasClarify ?? false) : false;
-  const phase =
-    mode === "loop"
-      ? await runLoopExecution(ctx, question, deps, connCtx, freshness, priorTurns, priorTurnWasClarify, opts.pinnedSourceTypes)
-      : await runOneShotExecution(ctx, question, deps, connCtx, freshness, opts.pinnedSourceTypes);
+  const priorTurns = opts.priorTurns ?? [];
+  const priorTurnWasClarify = opts.priorTurnWasClarify ?? false;
+  const phase = await runLoopExecution(
+    ctx,
+    question,
+    deps,
+    connCtx,
+    freshness,
+    priorTurns,
+    priorTurnWasClarify,
+    opts.pinnedSourceTypes,
+  );
   if (phase.kind === "short") return phase.result;
   const exec = phase.exec;
   const sawRetryFeedback = phase.sawRetryFeedback;
@@ -1747,9 +1616,9 @@ export async function routeAndAnswer(
 
   // ---- Compose grounded ONLY in returned evidence.
   const evidence = evidenceBlocks.join("\n");
-  // S3: in loop mode, prepend the prior turns so the compose RESTATES what an earlier-conversation
-  // referent resolved to (referent legibility), and add the REFERENT_ADDENDUM. Empty in oneshot, so
-  // the system string + messages are byte-identical to the prior behavior (parity).
+  // S3: prepend the prior turns so the compose RESTATES what an earlier-conversation referent resolved
+  // to (referent legibility), and add the REFERENT_ADDENDUM. Empty when there are no prior turns (MCP
+  // `ask` / POST /query), so the system string + messages are byte-identical to a single-shot.
   const composePriorTurns = priorTurnMessages(priorTurns);
   const returnedIds = new Set(uniqueCitations.map((c) => c.id));
 

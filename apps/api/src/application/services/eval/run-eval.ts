@@ -80,21 +80,29 @@ function seededDispatchForRow(row: GoldenRow): RouterDeps {
   // The SEED is the golden row's OWN expectedTools[0]: the golden set is the
   // authority for the tool + bound args the router should select for this exact
   // phrasing. Asserting the seeded routing == the golden expectation is the hermetic
-  // zero-misroute gate (the live-Ollama classifier is measured separately, TRACKED).
+  // zero-misroute gate (the live-Ollama decider is measured separately, TRACKED).
   const plan = row.expectedTools[0] ?? { name: "semantic_search", args: {} };
   return {
     dispatchLLM: async (
       input: LLMDispatchInput,
     ): Promise<AppResult<LLMDispatchOutput>> => {
       const text = input.messages.map((m) => m.content).join("\n");
-      if (input.system.includes("query ROUTER")) {
+      // The bounded agent loop's decider (the ONLY execution strategy post-CON-45). Its system carries
+      // the DECIDER_ADDENDUM marker "LOOP MODE:". We script a deterministic 2-step trajectory: route the
+      // SEEDED one-step plan first (no evidence gathered yet), then STOP with {"intent":"answer"} once
+      // the gathered EVIDENCE is present in the user message (the loop wraps each item in
+      // "<<<BEGIN EVIDENCE ...>>>"). A capability-gap / unqueryable-attribute seed short-circuits on the
+      // first call_tool decision before any evidence, and a zero-citation dispatch terminates on the
+      // loop's no-progress valve — so this drives the SAME seeded single-step routing the gate asserts.
+      if (input.system.includes("LOOP MODE:")) {
+        const evidenceGathered = text.includes("<<<BEGIN EVIDENCE");
+        const decision = evidenceGathered
+          ? { intent: "answer" }
+          : { intent: "trivial", steps: [{ tool: plan.name, args: plan.args }] };
         return {
           ok: true,
           data: {
-            finalText: JSON.stringify({
-              intent: "trivial",
-              steps: [{ tool: plan.name, args: plan.args }],
-            }),
+            finalText: JSON.stringify(decision),
             finishReason: "end_turn",
             contractOk: true,
             contractRetries: 0,
@@ -180,11 +188,13 @@ export async function runEval(args: {
         if (executed === null) executed = { tool: d.tool, args: d.args };
       },
     };
-    // PIN ONESHOT: the hermetic gate asserts the SEEDED single-step routing determinism, so it must use
-    // the classify-then-execute pipeline regardless of the S5 loop-default flip. (The live LOOP routing
-    // is measured separately by the golden-trajectory eval over a real model.)
+    // The hermetic gate asserts the SEEDED single-step routing determinism. The router always runs the
+    // bounded agent loop (CON-45 removed the oneshot pipeline); the seeded deps script the decider to a
+    // deterministic single-step trajectory, so the FIRST captured dispatch IS the seeded routing the
+    // gate asserts. (The live LOOP routing is measured separately by the golden-trajectory eval over a
+    // real model.)
     const result = await args.runWithWorkspace(workspaceId, () =>
-      routeAndAnswer(ctx, row.phrasing, { deps, loopMode: "oneshot" }),
+      routeAndAnswer(ctx, row.phrasing, { deps }),
     );
 
     // The routed tool/args come from the captured EXECUTED dispatch (the real

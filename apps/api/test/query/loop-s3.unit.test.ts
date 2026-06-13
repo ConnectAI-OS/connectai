@@ -172,7 +172,7 @@ describe("S3 multi-turn threading", () => {
   it("LOOP: prior turns are threaded into the decider as chat history before the current step", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
     const cap = capturingDeps({});
-    await routeAndAnswer(CTX, "what about last week", { deps: cap.deps, loopMode: "loop", priorTurns: PRIOR });
+    await routeAndAnswer(CTX, "what about last week", { deps: cap.deps, priorTurns: PRIOR });
 
     const d = cap.decider1();
     expect(d).not.toBeNull();
@@ -195,7 +195,7 @@ describe("S3 multi-turn threading", () => {
   it("LOOP: prior turns + the referent addendum reach the compose (referent legibility)", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
     const cap = capturingDeps({ composeText: "Those are the titles of your 5 meetings [c1]" });
-    await routeAndAnswer(CTX, "what are their times", { deps: cap.deps, loopMode: "loop", priorTurns: PRIOR });
+    await routeAndAnswer(CTX, "what are their times", { deps: cap.deps, priorTurns: PRIOR });
 
     const c = cap.compose();
     expect(c).not.toBeNull();
@@ -206,10 +206,13 @@ describe("S3 multi-turn threading", () => {
     expect(c!.messages[c!.messages.length - 1]!.content).toContain("what are their times");
   });
 
-  it("ONESHOT ignores prior turns: no history in compose, system byte-identical (parity)", async () => {
+  it("NO prior turns (MCP ask / POST /query): no history in compose, system byte-identical single-turn shape (parity)", async () => {
+    // CON-45: the loop is the only strategy and threads prior turns whenever present. The parity that
+    // still matters is the stateless surface: MCP `ask` and POST /query pass no priorTurns, so the loop's
+    // compose must be byte-identical to a single-turn shape — no CONVERSATION addendum, a single message.
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
     const cap = capturingDeps({});
-    await routeAndAnswer(CTX, "what about last week", { deps: cap.deps, loopMode: "oneshot", priorTurns: PRIOR }); // pin oneshot (S5 flip made loop the default)
+    await routeAndAnswer(CTX, "what about last week", { deps: cap.deps }); // no priorTurns: the stateless surface
 
     const c = cap.compose();
     expect(c).not.toBeNull();
@@ -233,7 +236,6 @@ describe("S3 multi-turn threading", () => {
           return { ok: true, data: { finalText: "They are worth $9,999 [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
       priorTurns: PRIOR,
     });
 
@@ -257,7 +259,7 @@ describe("S3 multi-turn threading", () => {
       { question: "what are they worth", answer: "I can't query amounts yet, only the text of those records." },
     ];
     const cap = capturingDeps({});
-    await routeAndAnswer(CTX, "what about their times", { deps: cap.deps, loopMode: "loop", priorTurns: declinedPrior });
+    await routeAndAnswer(CTX, "what about their times", { deps: cap.deps, priorTurns: declinedPrior });
 
     const d = cap.decider1();
     expect(d).not.toBeNull();

@@ -50,11 +50,11 @@ const { routeAndAnswer: __routeAndAnswer, __CLASSIFIER_SYSTEM_FOR_TESTS, __COMPO
   await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 
-// Oneshot is TEST/EVAL-ONLY (CON-40a removed the QUERY_LOOP_MODE env kill-switch). These M8-1
-// error-leak tests assert the oneshot compose path's typed-decline texture, so pin oneshot via
-// opts.loopMode (a call may still override by passing its own loopMode).
+// CON-45: the bounded agent loop is the ONLY execution strategy. These M8-1 error-leak tests assert
+// the compose path's typed-decline texture under the loop's self-correction (a dispatch error feeds the
+// typed cause back to the decider, which re-plans to a different tool).
 const routeAndAnswer = (...args: Parameters<typeof __routeAndAnswer>) =>
-  __routeAndAnswer(args[0], args[1], { loopMode: "oneshot", ...(args[2] ?? {}) });
+  __routeAndAnswer(args[0], args[1], args[2] ?? {});
 import { COLUMNS } from "../../src/application/services/query/tools/compile-structured-query.js";
 import { EpisodeKind } from "@connectai/database";
 
@@ -72,28 +72,28 @@ const RAW_ZOD_ERROR =
   '"message":"expected one of COLD_LEAD|OVERDUE|UNANSWERED"}]';
 
 beforeEach(() => {
-  // Oneshot is pinned via the wrapped routeAndAnswer (opts.loopMode), not an env var.
   dispatchQueryTool.mockReset();
 });
 
-// A classifier that routes the security question to find_stale with an off-enum
-// staleKind (the live misroute). validatePlan ACCEPTS this (find_stale is in the
-// vocabulary, args is an object); the bus rejects it at schema validation.
+// A loop decider that routes the security question to find_stale with an off-enum staleKind (the live
+// misroute). validatePlan ACCEPTS this (find_stale is in the vocabulary, args is an object); the bus
+// rejects it at schema validation. The loop feeds the typed dispatch cause back to the decider, which
+// then re-plans to semantic_search (the corrected route). Once evidence is gathered the decider STOPS
+// with {"intent":"answer"}, so the terminal compose grounds-or-declines over the accumulated evidence.
 function classifyToInvalidFindStale(): RouterDeps["dispatchLLM"] {
+  let routed = 0;
   return async (input) => {
-    if (input.system.includes("query ROUTER")) {
-      return {
-        ok: true,
-        data: {
-          finalText: JSON.stringify({
-            intent: "trivial",
-            steps: [{ tool: "find_stale", args: { staleKind: "account_security" } }],
-          }),
-          finishReason: "end_turn",
-          contractOk: true,
-          contractRetries: 0,
-        },
-      };
+    if (input.system.includes("LOOP MODE")) {
+      const text = input.messages.map((m) => m.content).join("\n");
+      if (text.includes("<<<BEGIN EVIDENCE")) {
+        return { ok: true, data: { finalText: JSON.stringify({ intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+      }
+      routed += 1;
+      const plan =
+        routed === 1
+          ? { intent: "trivial", steps: [{ tool: "find_stale", args: { staleKind: "account_security" } }] }
+          : { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "account security" } }] };
+      return { ok: true, data: { finalText: JSON.stringify(plan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
     }
     // Compose leg: echo a grounded answer citing the first evidence id.
     const text = input.messages.map((m) => m.content).join("\n");
@@ -111,15 +111,14 @@ function classifyToInvalidFindStale(): RouterDeps["dispatchLLM"] {
 }
 
 describe("query router error handling (M8-1)", () => {
-  it("a dispatch INVALID_TOOL_INPUT NEVER leaks the raw error; cleanly declines when re-plan also has no grounding", async () => {
-    // First dispatch (find_stale) returns INVALID_TOOL_INPUT; the re-plan
-    // (semantic_search) finds nothing -> a clean no-grounding decline.
-    dispatchQueryTool
-      .mockResolvedValueOnce({
-        ok: false,
-        error: { code: "INVALID_TOOL_INPUT", message: RAW_ZOD_ERROR, statusHint: 400 },
-      })
-      .mockResolvedValueOnce({ ok: true, data: { citations: [], declined: false } });
+  it("a HARD dispatch INVALID_TOOL_INPUT NEVER leaks the raw error; the loop breaks and cleanly declines", async () => {
+    // CON-45: a hard dispatch error (ok:false) is terminal in the loop — it breaks and declines cleanly,
+    // it does NOT re-plan to a fallback tool (the removed oneshot pipeline did). find_stale is dispatched
+    // exactly once. The headline invariant is the leak safety: the raw zod array never reaches the answer.
+    dispatchQueryTool.mockResolvedValueOnce({
+      ok: false,
+      error: { code: "INVALID_TOOL_INPUT", message: RAW_ZOD_ERROR, statusHint: 400 },
+    });
 
     const deps: RouterDeps = { dispatchLLM: classifyToInvalidFindStale() };
     const result = await routeAndAnswer(CTX, "anything about account security?", { deps });
@@ -139,21 +138,20 @@ describe("query router error handling (M8-1)", () => {
     expect(r.answer).not.toContain(RAW_ZOD_ERROR);
     // It still carries the freshness stamp (degrade honestly, never blank).
     expect(r.freshness.label).toContain("as of last sync");
-    // The bus was hit twice here because the 2nd dispatch grounds nothing and ends the S3
-    // feedback loop; the loop's full bound on a persistent dispatch error is pinned separately in
-    // self-correct.unit.test.ts ("a bus dispatch (schema) error also flows through the feedback loop").
-    expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
+    // The loop breaks on the first hard dispatch error: exactly one dispatch, no oneshot-style re-plan.
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(1);
   });
 
-  it("re-plans ONCE after a dispatch error and grounds a faithful answer (faithfulness gate stays green)", async () => {
-    // First dispatch fails; the re-plan (semantic_search) returns a citation, so
-    // the router composes a grounded, cited answer (faithfulness passes).
+  it("the loop re-plans after a RECOVERABLE compile decline and grounds a faithful answer (faithfulness gate stays green)", async () => {
+    // A COMPILE decline (ok:true, declined, retryFeedback) IS recoverable: the loop feeds the typed cause
+    // to the next decider step, which re-plans to semantic_search and grounds a cited answer. (A hard
+    // dispatch error is NOT recoverable — see the test above.) The raw cause never reaches the answer.
     dispatchQueryTool
       .mockResolvedValueOnce({
-        ok: false,
-        error: { code: "INVALID_TOOL_INPUT", message: RAW_ZOD_ERROR, statusHint: 400 },
+        ok: true,
+        data: { citations: [], declined: true, reason: "no-grounding", detail: "I could not turn that into a supported query.", retryFeedback: "find_stale: staleKind off-enum" },
       })
-      .mockResolvedValueOnce({
+      .mockResolvedValue({
         ok: true,
         data: {
           citations: [
@@ -174,15 +172,12 @@ describe("query router error handling (M8-1)", () => {
     if (!result.ok) return;
     const r = result.data;
 
-    // A grounded answer, NOT a decline, and NOT the raw error.
+    // A grounded answer, NOT a decline, and NOT the raw cause.
     expect(r.declined).toBe(false);
-    expect(r.answer).not.toContain("invalid_value");
     expect(r.answer).not.toContain("staleKind");
-    expect(r.answer).not.toContain("INVALID_TOOL_INPUT");
     // The faithfulness gate kept the answer grounded in the returned citation.
     expect(r.citations.length).toBeGreaterThanOrEqual(1);
     expect(r.citations[0]?.statement).toContain("2FA");
-    expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
   });
 });
 

@@ -126,7 +126,6 @@ describe("S1b agent loop", () => {
     const trace: Trace[] = [];
     const result = await routeAndAnswer(CTX, "how many emails do I have", {
       deps: loopDeps({ firstAction: COUNT_PLAN, answerOnEvidence: true, composeId: "sq_agg", trace }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -152,7 +151,6 @@ describe("S1b agent loop", () => {
     const trace: Trace[] = [];
     const result = await routeAndAnswer(CTX, "how many emails do I have", {
       deps: loopDeps({ firstAction: COUNT_PLAN, answerOnEvidence: false, composeId: "sq_agg", trace }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -173,7 +171,6 @@ describe("S1b agent loop", () => {
     const trace: Trace[] = [];
     const result = await routeAndAnswer(CTX, "keep going", {
       deps: loopDeps({ firstAction: COUNT_PLAN, answerOnEvidence: false, composeId: "sq_0", trace }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -193,7 +190,6 @@ describe("S1b agent loop", () => {
     const injected = { intent: "trivial", steps: [{ tool: "exfiltrate_secrets", args: { target: "all" } }] };
     const result = await routeAndAnswer(CTX, "anything", {
       deps: loopDeps({ firstAction: injected, answerOnEvidence: false, composeId: "x", trace }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -212,7 +208,6 @@ describe("S1b agent loop", () => {
     const trace: Trace[] = [];
     const result = await routeAndAnswer(CTX, "what's connected?", {
       deps: decidingDeps({ decide: () => ({ intent: "list_connections" }), trace }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -227,7 +222,6 @@ describe("S1b agent loop", () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }]; // email only, no calendar
     const result = await routeAndAnswer(CTX, "what's my schedule", {
       deps: decidingDeps({ decide: () => ({ intent: "capability_gap", neededKind: "CALENDAR_EVENT" }) }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -252,7 +246,6 @@ describe("S1b agent loop", () => {
     };
     const result = await routeAndAnswer(CTX, "how many meetings", {
       deps: decidingDeps({ decide: () => calPlan }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -272,7 +265,6 @@ describe("S1b agent loop", () => {
     });
     const result = await routeAndAnswer(CTX, "how many emails do I have", {
       deps: decidingDeps({ decide: () => COUNT_PLAN }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -315,7 +307,6 @@ describe("S1b agent loop", () => {
           };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -348,7 +339,6 @@ describe("S1b agent loop", () => {
           return { ok: true, data: { finalText: "ok [a] [b]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -385,7 +375,6 @@ describe("S1b agent loop", () => {
           return { ok: true, data: { finalText: "a, b, c [a] [b] [c]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -415,7 +404,6 @@ describe("S1b agent loop", () => {
           return { ok: true, data: { finalText: "Your emails: ... [e1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -432,7 +420,6 @@ describe("S1b agent loop", () => {
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const result = await routeAndAnswer(CTX, "how many emails", {
       deps: decidingDeps({ decide: () => ({ intent: "capability_gap", neededKind: "EMAIL_THREAD" }) }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -468,7 +455,6 @@ describe("S1b agent loop", () => {
           return { ok: true, data: { finalText: "12 and 5 [sq_agg]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -503,7 +489,6 @@ describe("S1b agent loop", () => {
           return { ok: true, data: { finalText: "answer [g1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);

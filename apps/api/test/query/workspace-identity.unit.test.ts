@@ -88,7 +88,7 @@ describe("workspace identity in the compose prompt", () => {
       },
     };
 
-    const result = await routeAndAnswer(CTX, "what do you know about AsterOps?", { deps, loopMode: "oneshot" });
+    const result = await routeAndAnswer(CTX, "what do you know about AsterOps?", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // The compose model was told the workspace name and that the evidence is the workspace's own data.
@@ -110,7 +110,7 @@ describe("workspace identity in the compose prompt", () => {
       },
     };
 
-    const result = await routeAndAnswer(CTX, "what do you know about us?", { deps, loopMode: "oneshot" });
+    const result = await routeAndAnswer(CTX, "what do you know about us?", { deps });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     // No workspace name -> no identity block (we never invent a name), but the prompt is still valid.

@@ -112,7 +112,6 @@ describe("S2 agent loop controls", () => {
     const amountPlan = { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } }] };
     const result = await routeAndAnswer(CTX, "what revenue did we book", {
       deps: decidingDeps({ decide: () => amountPlan }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -144,7 +143,6 @@ describe("S2 agent loop controls", () => {
           return { ok: true, data: { finalText: "ok [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     // The DECIDER's view is truncated (the full 500-char body is absent; the truncation marker is present).
@@ -164,7 +162,6 @@ describe("S2 agent loop controls", () => {
     let m = 0;
     const result = await routeAndAnswer(CTX, "what is the total of my Acme invoices", {
       deps: decidingDeps({ decide: () => (++m === 1 ? searchPlan : sumPlan), composeText: "The total is $4,200 [inv1]" }),
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -198,7 +195,6 @@ describe("S2 agent loop controls", () => {
           return { ok: true, data: { finalText: "ok [c0]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     // The decider sees at most 12 evidence blocks + a remainder note; the terminal compose sees all 20.
@@ -224,7 +220,6 @@ describe("S2 agent loop controls", () => {
           return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(step1Ev).toContain("(no matching evidence)");
@@ -253,7 +248,6 @@ describe("S2 agent loop controls", () => {
           return { ok: true, data: { finalText: "topics and 9 [s1] [q1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
 
     expect(result.ok).toBe(true);
@@ -264,22 +258,22 @@ describe("S2 agent loop controls", () => {
     expect(result.data.declined).toBe(false);
   });
 
-  it("per-attribute gap fires on ONESHOT too (the production-default strategy), never fabricating a total", async () => {
-    // The whole point of the per-attribute guard is the confident-wrong-number safety; the loop is
-    // flag-gated OFF in prod until S5, so it MUST also fire on the oneshot path that actually ships.
+  it("per-attribute gap fires on a single-step decider plan, never fabricating a total", async () => {
+    // The whole point of the per-attribute guard is the confident-wrong-number safety: a decider that
+    // routes a sum-over-amount structured_query must decline before dispatch, never letting compose
+    // fabricate a figure from raw bodies.
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
     const amountPlan = { intent: "trivial", steps: [{ tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } }] };
     const result = await routeAndAnswer(CTX, "what is the total of my invoices", {
       deps: {
         dispatchLLM: async (input) => {
-          // The classifier is identified by "query ROUTER"; compose would otherwise fabricate a figure.
-          if (input.system.includes("query ROUTER")) {
+          // The loop decider is identified by "LOOP MODE"; compose would otherwise fabricate a figure.
+          if (input.system.includes("LOOP MODE")) {
             return { ok: true, data: { finalText: JSON.stringify(amountPlan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
           }
           return { ok: true, data: { finalText: "The total is $4,200 [sq_agg]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      // No loopMode -> oneshot (the production default).
     });
 
     expect(result.ok).toBe(true);
@@ -292,29 +286,31 @@ describe("S2 agent loop controls", () => {
     expect(dispatchQueryTool).not.toHaveBeenCalled(); // declined before any dispatch / compile round-trip
   });
 
-  it("oneshot: a COMPOSITE plan whose LATER step names an unqueryable attribute declines the whole plan before step 0 dispatches", async () => {
-    // attributeGapDecline scans ALL of plan.steps, so an unqueryable attribute in step 1 dominates and
-    // declines before the answerable step 0 (semantic_search) runs. Pins the whole-plan scan: a future
-    // refactor that only scanned steps[0] would dispatch the raw-body search and let compose sum it.
+  it("loop collapses a multi-step decider plan to step[0] and gap-scans it: an unqueryable-amount first step declines before any dispatch", async () => {
+    // CON-45: the loop has no whole-plan pre-scan (it never commits to a multi-step plan — each step is
+    // re-decided and re-scanned one at a time). The safety property the old oneshot whole-plan scan
+    // protected — never dispatching a raw-body search whose amounts compose could sum — is upheld here by
+    // parseAgentDecision collapsing ANY multi-step decider output to step[0], which the per-step gap scan
+    // then declines. So a decider that emits a composite plan led by the unqueryable amount declines
+    // before any dispatch. (The complementary case — a LATER step naming the amount after an earlier
+    // grounding step — is the "declines EVEN WITH prior grounding" loop test above.)
     conn.provider = [{ provider: "GMAIL", status: "READY" }];
-    // A COMPOSITE plan preserves ALL steps (a trivial plan is truncated to steps[0] by validatePlan).
-    const compositePlan = {
+    const compositePlanAmountFirst = {
       intent: "composite",
       steps: [
-        { tool: "semantic_search", args: { query: "invoices" } },
         { tool: "structured_query", args: { source: "episodes", aggregate: { fn: "sum", field: "amount" } } },
+        { tool: "semantic_search", args: { query: "invoices" } },
       ],
     };
-    const result = await routeAndAnswer(CTX, "find my invoices and total them", {
+    const result = await routeAndAnswer(CTX, "total my invoices and find them", {
       deps: {
         dispatchLLM: async (input) => {
-          if (input.system.includes("query ROUTER")) {
-            return { ok: true, data: { finalText: JSON.stringify(compositePlan), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          if (input.system.includes("LOOP MODE")) {
+            return { ok: true, data: { finalText: JSON.stringify(compositePlanAmountFirst), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
           }
           return { ok: true, data: { finalText: "The total is $4,200 [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "oneshot", // S5 flip made loop the default; this test pins the oneshot whole-plan scan
     });
 
     expect(result.ok).toBe(true);
@@ -323,7 +319,7 @@ describe("S2 agent loop controls", () => {
     if (!result.data.declined) return;
     expect(result.data.reason).toBe("capability-gap");
     expect(result.data.answer).not.toContain("4,200");
-    expect(dispatchQueryTool).not.toHaveBeenCalled(); // step 0 never dispatched: the whole plan declined first
+    expect(dispatchQueryTool).not.toHaveBeenCalled(); // step[0] is the amount gap: declined before any dispatch
   });
 });
 
@@ -363,7 +359,6 @@ describe("distill boundary", () => {
           return { ok: true, data: { finalText: "ok [c0]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
-      loopMode: "loop",
     });
     return step1;
   }

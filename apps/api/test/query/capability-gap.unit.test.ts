@@ -36,11 +36,11 @@ vi.mock("../../src/application/services/query/tools/runtime-deps.js", () => ({
 const { routeAndAnswer: __routeAndAnswer } = await import("../../src/application/services/query/router.js");
 import type { RouterDeps } from "../../src/application/services/query/router.js";
 
-// Oneshot is TEST/EVAL-ONLY (CON-40a removed the QUERY_LOOP_MODE env kill-switch). These tests assert
-// the oneshot single-plan routing strategy (validatePlan -> dispatch), so pin oneshot via opts.loopMode
-// (the loop's own capability-gap behavior is covered in loop-s*). A call may override its own loopMode.
+// CON-45: the bounded agent loop is the ONLY execution strategy. These tests assert the per-step
+// capability-gap scan over the decider's single-step plan (validatePlan -> gap scan -> dispatch). The
+// shared deps drive the loop to dispatch the seeded plan once, then STOP with {"intent":"answer"}.
 const routeAndAnswer = (...args: Parameters<typeof __routeAndAnswer>) =>
-  __routeAndAnswer(args[0], args[1], { loopMode: "oneshot", ...(args[2] ?? {}) });
+  __routeAndAnswer(args[0], args[1], args[2] ?? {});
 
 const CTX = {
   requestId: "req_s2",
@@ -53,6 +53,12 @@ function depsReturning(plan: unknown): RouterDeps {
   return {
     dispatchLLM: async (input) => {
       if (input.system.includes("query ROUTER")) {
+        // The loop decider re-routes each step; once evidence is gathered it STOPS with
+        // {"intent":"answer"} so the loop dispatches the seeded plan exactly once before composing.
+        const text = input.messages.map((m) => m.content).join("\n");
+        if (text.includes("<<<BEGIN EVIDENCE")) {
+          return { ok: true, data: { finalText: JSON.stringify({ intent: "answer" }), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        }
         return {
           ok: true,
           data: { finalText: JSON.stringify(plan), finishReason: "end_turn", contractOk: true, contractRetries: 0 },
@@ -77,7 +83,6 @@ const CALENDAR_COUNT_PLAN = {
 };
 
 beforeEach(() => {
-  // Oneshot is pinned via the wrapped routeAndAnswer (opts.loopMode), not an env var.
   conn.brain = [];
   conn.provider = [];
   dispatchQueryTool.mockReset();
