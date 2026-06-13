@@ -22,6 +22,10 @@ import {
 } from "@connectai/database";
 import { saveCredential } from "@connectai/vault";
 import { createGranolaTransport } from "@connectai/connections";
+import {
+  isDemoConnectMockEnabled,
+  provisionDemoProviderConnection,
+} from "./demo-connect-mock.js";
 
 const GRANOLA_CONNECTOR_KEY = "granola";
 // One Granola account per workspace for MVP; a stable externalAccountId for the account unique key.
@@ -40,6 +44,36 @@ export async function connectGranolaWithKey(
   prisma: PrismaClient,
   args: { workspaceId: string; apiKey: string; fetcher?: typeof fetch },
 ): Promise<AppResult<ConnectGranolaResult>> {
+  // DEMO-CONNECT MODE (CON-91, env-gated by COBRAIN_DEMO_CONNECT_MOCK=1, NEVER in prod): skip the live
+  // key validation + the vault and mark Granola READY against the seeded corpus. The operator can paste
+  // any key on camera and the tile flips green. Inert when the flag is unset.
+  if (isDemoConnectMockEnabled()) {
+    const { workspaceId } = args;
+    return runWithWorkspace(workspaceId, async (): Promise<AppResult<ConnectGranolaResult>> => {
+      const provisioned = await provisionDemoProviderConnection(prisma, {
+        workspaceId,
+        provider: ExternalProvider.GRANOLA,
+        accountKind: ProviderAccountKind.GRANOLA_NOTES,
+        accountLabel: "Granola",
+        accountUrl: ACCOUNT_URL,
+        accounts: [{ externalAccountId: EXTERNAL_ACCOUNT_ID, displayName: "Granola" }],
+      });
+      if (!provisioned.brainConnectionId) {
+        return err({
+          code: "GRANOLA_CONNECTOR_TYPE_MISSING",
+          message: "The Granola connector type is not seeded.",
+          statusHint: 500,
+        });
+      }
+      return ok({
+        provider: "GRANOLA",
+        status: "READY",
+        providerConnectionId: provisioned.providerConnectionId,
+        brainConnectionId: provisioned.brainConnectionId,
+      });
+    });
+  }
+
   const apiKey = args.apiKey.trim();
   if (apiKey.length === 0) {
     return err({

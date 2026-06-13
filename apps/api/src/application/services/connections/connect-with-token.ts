@@ -51,6 +51,10 @@ import {
   createPaperclipTransport,
   mintZoomS2SAccessToken,
 } from "@connectai/connections";
+import {
+  isDemoConnectMockEnabled,
+  provisionDemoProviderConnection,
+} from "./demo-connect-mock.js";
 
 export type ConnectWithTokenResult = {
   provider: string;
@@ -453,6 +457,39 @@ export async function connectProviderWithCredentials(
       code: "BYO_TOKEN_PROVIDER_UNSUPPORTED",
       message: `Provider ${JSON.stringify(args.provider)} does not support BYO-token onboarding.`,
       statusHint: 400,
+    });
+  }
+
+  // DEMO-CONNECT MODE (CON-91, env-gated by COBRAIN_DEMO_CONNECT_MOCK=1, NEVER in prod): skip live
+  // credential validation + the vault entirely and mark the connector READY against the seeded corpus.
+  // The operator can paste anything (no field-presence check) and the tile flips green on camera. Inert
+  // when the flag is unset: control falls through to the live validate-then-vault path below.
+  if (isDemoConnectMockEnabled()) {
+    const { workspaceId } = args;
+    return runWithWorkspace(workspaceId, async (): Promise<AppResult<ConnectWithTokenResult>> => {
+      const provisioned = await provisionDemoProviderConnection(prisma, {
+        workspaceId,
+        provider: descriptor.provider,
+        accountKind: descriptor.accountKind,
+        accountLabel: descriptor.displayName,
+        accountUrl: descriptor.accountUrl,
+        accounts: [
+          { externalAccountId: descriptor.externalAccountId, displayName: descriptor.displayName },
+        ],
+      });
+      if (!provisioned.brainConnectionId) {
+        return err({
+          code: `${descriptor.connectorKey.toUpperCase()}_CONNECTOR_TYPE_MISSING`,
+          message: `The ${descriptor.displayName} connector type is not seeded.`,
+          statusHint: 500,
+        });
+      }
+      return ok({
+        provider: descriptor.provider,
+        status: "READY",
+        providerConnectionId: provisioned.providerConnectionId,
+        brainConnectionId: provisioned.brainConnectionId,
+      });
     });
   }
 
