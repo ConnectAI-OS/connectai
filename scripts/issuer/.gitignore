@@ -1,0 +1,9 @@
+# CON-52 key custody: a generated issuer SECRET must never enter git history.
+# The signing private key lives only in offline HSM / vault custody.
+*.private.json
+out/
+# Public-key files and the merged trust bundle are public, but keep the issuer
+# directory clean by default: commit a real prod pubkey via the release build's
+# LICENSE_TRUST_BUNDLE env, not by checking key files into the repo.
+issuer-*.public.json
+bundle.json
