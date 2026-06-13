@@ -25,6 +25,14 @@ WORKDIR /repo
 ENV NODE_ENV=production
 ENV LOOP_SVC_HEALTH_PORT=4100
 
+# CON-52 / CON-34 key custody: the loop-svc is the second license enforcement
+# point (it gates brain-mutating jobs). It must arm identically to the api, so the
+# COMMERCIAL release bakes the same issuer PUBLIC-key trust bundle here. OSS / eval
+# omits the build-arg, keeping the default empty (DORMANT). See Dockerfile (api) for
+# the full rationale; a runtime env still overrides for rotation. Public keys only.
+ARG COBRAIN_LICENSE_TRUST_BUNDLE=""
+ENV COBRAIN_LICENSE_TRUST_BUNDLE=$COBRAIN_LICENSE_TRUST_BUNDLE
+
 # Whole repo source minus the .dockerignore exclusions (node_modules, **/dist,
 # apps/web, planning, .git, .turbo, .worktrees).
 COPY . .

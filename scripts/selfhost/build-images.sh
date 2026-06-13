@@ -16,6 +16,12 @@
 #             refs in docker-compose.selfhost.yml which pin :latest; set TAG=vX.Y.Z
 #             for a versioned release and pin the same tag in the compose)
 #   PUSH      "1" to `docker push` after building (needs `docker login` first)
+#   LICENSE_TRUST_BUNDLE
+#             COMMERCIAL release only: the `{ "<kid>": "<base64url-pubkey>" }` JSON
+#             from the offline issuer ceremony (scripts/issuer/CEREMONY.md). When set,
+#             it is baked into the api + loop-svc images as COBRAIN_LICENSE_TRUST_BUNDLE,
+#             which ARMS license enforcement. Leave UNSET to build the dormant OSS / eval
+#             image. Public keys only; the signing private key never touches this build.
 #
 # NOTE (honest): publishing requires registry credentials (a `docker login` to
 # ghcr.io or your registry) that are a CI/release concern, not part of an operator
@@ -45,6 +51,15 @@ build_one() {
   # published console image targets the right API origin.
   if [[ "${image}" == "connectai-console" && -n "${VITE_API_BASE_URL:-}" ]]; then
     args+=(--build-arg "VITE_API_BASE_URL=${VITE_API_BASE_URL}")
+  fi
+  # CON-52 / CON-34 key custody: the COMMERCIAL release bakes the pinned issuer
+  # PUBLIC-key trust bundle into the api + loop-svc (the two enforcement points),
+  # which arms license enforcement. Set LICENSE_TRUST_BUNDLE to the `{ kid: pubkey }`
+  # JSON exported from the offline issuer ceremony (scripts/issuer/CEREMONY.md). LEAVE
+  # IT UNSET to build the OSS / eval image, where the layer stays dormant. Public keys
+  # only: the signing private key never leaves offline custody, never touches CI.
+  if [[ ( "${image}" == "connectai-api" || "${image}" == "connectai-loop-svc" ) && -n "${LICENSE_TRUST_BUNDLE:-}" ]]; then
+    args+=(--build-arg "COBRAIN_LICENSE_TRUST_BUNDLE=${LICENSE_TRUST_BUNDLE}")
   fi
   docker build -f "${ROOT}/${dockerfile}" -t "${ref}" "${args[@]}" "${ROOT}"
   if [[ "${PUSH}" == "1" ]]; then

@@ -97,6 +97,16 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV API_PORT=4000
 
+# CON-52 / CON-34 key custody: the COMMERCIAL release bakes the pinned issuer
+# PUBLIC-key trust bundle here, which arms license enforcement (isLicenseEnforcementArmed).
+# The build passes --build-arg COBRAIN_LICENSE_TRUST_BUNDLE='{"prod-2026":"<pubkey>"}'
+# (public keys only; the signing private key never leaves the offline issuer). The
+# OSS / eval build omits the arg, so the default empty value keeps the layer DORMANT
+# (fail-closed: no trusted key -> behaves UNLICENSED, never silently ACTIVE; a runtime
+# COBRAIN_LICENSE_TRUST_BUNDLE env still overrides this baked default for rotation).
+ARG COBRAIN_LICENSE_TRUST_BUNDLE=""
+ENV COBRAIN_LICENSE_TRUST_BUNDLE=$COBRAIN_LICENSE_TRUST_BUNDLE
+
 RUN groupadd --system --gid 1001 nodejs && useradd --system --uid 1001 connectai
 
 # Root manifest + node_modules (fastify, tsx, prisma CLI, @prisma/client, and
