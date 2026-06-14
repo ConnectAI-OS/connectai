@@ -87,11 +87,22 @@ const ALLOWED_TOP_KEYS = new Set([
   // GOVERNED-RAW (database rules section 2): the dedicated raw carrier. The ONLY field on a
   // LakeRecord that may hold raw provider content; the key allowlist permits it, and the content /
   // forbidden-key scans below EXEMPT its subtree (raw belongs there, nowhere else).
-  // NOTE (S2 scope): `participants` (#95) is deliberately NOT added here. This lint is exercised only
-  // by its own unit test + the buildConnector harness over derived-only fixtures; the participants
-  // edge (with its label carve-out) is out of the S2 "IN" list and untouched here.
   "rawChunks",
+  // Activity-graph participation edges (database rules section 2, participant handles + the display-label
+  // carve-out, founder decision 2026-06-04). Each entry is an opaque per-person `handle` plus a role and
+  // OPTIONALLY a `label` / `personKey` (a display NAME / merge token only, never a raw body / subject /
+  // snippet). The content scans below EXEMPT only `participants[].label` and `participants[].personKey`
+  // (the sanctioned carve-out); the handle is still asserted opaque and every other field stays scanned,
+  // so a raw body smuggled into any non-label participant field still fires. Enabled by Paperclip CON-82
+  // (the first connector to emit the activity graph through this lint).
+  "participants",
 ]);
+
+// The two participant sub-fields the display-label carve-out sanctions (database rules section 2): a
+// display label (a name and/or email) and the denormalized merge key derived from it. The email /
+// verbatim-leak content scans skip ONLY these two paths; the opaque `handle` and all other fields stay
+// scanned. Matches `participants[<n>].label` / `participants[<n>].personKey` at any index.
+const PARTICIPANT_LABEL_PATH = /^participants\[\d+\]\.(label|personKey)$/;
 const ALLOWED_BREADCRUMB_KEYS = new Set(["provider", "externalId", "permalink"]);
 
 // The keys WITHIN a RawChunkRef. These are non-sensitive structural fields (order + offsets); only
@@ -207,6 +218,11 @@ function lintRecord(record: LakeRecord, index: number, options: PrivacyLintOptio
     // bodies HERE (that is the governed carrier); the email + verbatim-leak checks below stay live for
     // EVERY other field, so raw planted in `derived` (or anywhere else) still fires.
     if (path === "rawChunks" || path.startsWith("rawChunks[") || path.startsWith("rawChunks.")) continue;
+    // DISPLAY-LABEL CARVE-OUT (database rules section 2): a participant edge's `label` / `personKey`
+    // legitimately carries a display name (and/or email), so the email + verbatim-leak checks skip ONLY
+    // those two sub-fields. Every other participant field (handle, role, ...) stays scanned, so a raw
+    // body smuggled into the edge anywhere except the sanctioned label still fires.
+    if (PARTICIPANT_LABEL_PATH.test(path)) continue;
     if (EMAIL.test(value)) {
       violations.push({
         recordIndex: index,

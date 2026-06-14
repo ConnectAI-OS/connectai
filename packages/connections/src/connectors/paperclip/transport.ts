@@ -21,8 +21,14 @@
 // for hashing. Nothing here writes a durable row; the raw text never leaves the connector's read().
 
 import { err, ok, type AppResult } from "@connectai/result";
-import type { ReadWindow } from "@connectai/connectors-core";
-import type { PaperclipClient, PaperclipTask } from "../paperclip-connector.js";
+import type { ReadWindow, ParticipantRole } from "@connectai/connectors-core";
+import type {
+  PaperclipActor,
+  PaperclipClient,
+  PaperclipTask,
+  PaperclipRun,
+  PaperclipDecision,
+} from "../paperclip-connector.js";
 
 const PAGE_SIZE = 50;
 // Remote-modality hardening defaults (CON-83). Each request is bounded by a per-attempt timeout and a
@@ -70,12 +76,14 @@ interface RawIssue {
   status: string;
   description: string | null;
   occurredAt: Date | null;
-  actorIds: string[];
+  // The issue's own structured actors (assignee / creator / reporter) with roles, for the activity
+  // graph. Comment + document-revision authors are merged in during listTasks. Phase 2 (CON-82).
+  actors: RawActor[];
 }
 
 interface RawComment {
   body: string;
-  actorIds: string[];
+  actors: RawActor[];
 }
 
 function asObject(value: unknown): JsonObject {
@@ -167,22 +175,6 @@ function serializeCursor(watermark: Date | undefined): string | undefined {
   return JSON.stringify({ v: 1, watermark: watermark.toISOString() });
 }
 
-// Collect every actor id present on an issue / comment record (assignee / reporter / author, agent or
-// user). These are opaque control-plane ids, hashed-and-discarded downstream; never display names.
-function collectActorIds(record: JsonObject, ids: Set<string>): void {
-  for (const key of [
-    "assigneeAgentId",
-    "assigneeUserId",
-    "createdByUserId",
-    "authorAgentId",
-    "authorUserId",
-    "reporterId",
-  ]) {
-    const value = record[key];
-    if (typeof value === "string" && value.length > 0) ids.add(value);
-  }
-}
-
 function buildPermalink(baseUrl: string, identifier: string): string {
   const prefix = identifier.split("-")[0];
   if (!prefix || !identifier) return "";
@@ -193,13 +185,192 @@ function buildPermalink(baseUrl: string, identifier: string): string {
   }
 }
 
+// Build an absolute permalink for an arbitrary company-prefixed path (runs, approvals). `prefix` is the
+// company ticket prefix (e.g. CON); an empty prefix or unparseable base yields "" so the breadcrumb
+// degrades honestly. Phase 2 (CON-82).
+function buildPrefixedPermalink(baseUrl: string, prefix: string, path: string): string {
+  if (!prefix) return "";
+  try {
+    return new URL(`/${prefix}${path}`, baseUrl).toString();
+  } catch {
+    return "";
+  }
+}
+
+// Phase 2 (CON-82) actor collection with roles. Each spec entry names a control-plane id field, the
+// participation role it implies in this context, and whether the id is an agent (so a display label can
+// be attached). The values are cleartext ids consumed transiently; the connector hashes them.
+interface RawActor {
+  id: string;
+  role: ParticipantRole;
+  isAgent: boolean;
+}
+type ActorFieldSpec = ReadonlyArray<readonly [key: string, role: ParticipantRole, isAgent: boolean]>;
+function collectActors(record: JsonObject, spec: ActorFieldSpec, out: RawActor[]): void {
+  for (const [key, role, isAgent] of spec) {
+    const value = record[key];
+    if (typeof value === "string" && value.length > 0) out.push({ id: value, role, isAgent });
+  }
+}
+
+// Map raw actors to PaperclipActor edges, attaching the display-label carve-out (a NAME only) for agents
+// from the resolved agents map. Users get no label (the read surface exposes only opaque user ids), so
+// the edge degrades honestly to an opaque handle. Dedup + role promotion happen in the connector.
+function toActors(raw: readonly RawActor[], agentLabels: Map<string, string>): PaperclipActor[] {
+  return raw.map((a) => {
+    const label = a.isAgent ? agentLabels.get(a.id) : undefined;
+    return {
+      id: a.id,
+      role: a.role,
+      ...(label ? { label } : {}),
+    };
+  });
+}
+
+// One activity event over a work item (CON-82). `runId` groups events into a run; `details` carries
+// human-readable raw (a comment body snippet, an issue title) -> governed raw, rawChunks ONLY.
+interface RawActivityEvent {
+  action: string;
+  actorType: string;
+  actorId: string;
+  agentId: string | null;
+  runId: string | null;
+  detail: string;
+  occurredAt: Date | null;
+}
+
+// Extract a compact, human-readable detail line from an activity event's `details` object. This is
+// GOVERNED RAW (it can contain a comment body snippet / issue title), so it only ever reaches rawText ->
+// rawChunks. Pulls the few descriptive fields the control plane sets; falls back to a compact JSON dump.
+function extractActivityDetail(details: unknown): string {
+  const obj = asObject(details);
+  const parts: string[] = [];
+  for (const key of ["bodySnippet", "label", "resolutionNote", "handoffReason", "status", "outcome"]) {
+    const v = obj[key];
+    if (typeof v === "string" && v.length > 0) parts.push(v);
+  }
+  return parts.join(" | ");
+}
+
+function parseActivityEvent(value: unknown): RawActivityEvent | null {
+  const object = asObject(value);
+  const action = getString(object["action"]);
+  const actorId = getString(object["actorId"]);
+  if (!action && !actorId) return null;
+  return {
+    action,
+    actorType: getString(object["actorType"]),
+    actorId,
+    agentId: typeof object["agentId"] === "string" ? object["agentId"] : null,
+    runId: typeof object["runId"] === "string" ? object["runId"] : null,
+    detail: extractActivityDetail(object["details"]),
+    occurredAt: parseDate(object["createdAt"]),
+  };
+}
+
+// One document revision folded under a work item (CON-82). `title + changeSummary + body` is governed
+// raw; the authors become activity-graph edges.
+interface RawDocRevision {
+  key: string;
+  revisionNumber: number;
+  title: string;
+  changeSummary: string;
+  body: string;
+  authorIds: RawActor[];
+  occurredAt: Date | null;
+}
+
+function parseDocRevision(value: unknown): RawDocRevision | null {
+  const object = asObject(value);
+  const key = getString(object["key"]);
+  const body = getString(object["body"]);
+  const title = getString(object["title"]);
+  if (!body && !title) return null;
+  const authorIds: RawActor[] = [];
+  collectActors(
+    object,
+    [
+      ["createdByAgentId", "PARTICIPANT", true],
+      ["createdByUserId", "PARTICIPANT", false],
+    ],
+    authorIds,
+  );
+  return {
+    key,
+    revisionNumber: typeof object["revisionNumber"] === "number" ? object["revisionNumber"] : 0,
+    title,
+    changeSummary: getString(object["changeSummary"]),
+    body,
+    authorIds,
+    occurredAt: parseDate(object["createdAt"]),
+  };
+}
+
+// One approval / governance decision (CON-82).
+interface RawApproval {
+  id: string;
+  type: string;
+  status: string;
+  title: string;
+  summary: string;
+  risks: string[];
+  decisionNote: string;
+  occurredAt: Date | null;
+  updatedAt: Date | null;
+  actors: RawActor[];
+}
+
+function parseApproval(value: unknown): RawApproval | null {
+  const object = asObject(value);
+  const id = getString(object["id"]);
+  if (!id) return null;
+  const payload = asObject(object["payload"]);
+  const risksRaw = payload["risks"];
+  const risks = Array.isArray(risksRaw) ? risksRaw.filter((r): r is string => typeof r === "string") : [];
+  const decidedAt = parseDate(object["decidedAt"]);
+  const updatedAt = parseDate(object["updatedAt"]);
+  const createdAt = parseDate(object["createdAt"]);
+  const actors: RawActor[] = [];
+  collectActors(
+    object,
+    [
+      ["decidedByUserId", "ORIGINATOR", false],
+      ["requestedByAgentId", "PARTICIPANT", true],
+      ["requestedByUserId", "PARTICIPANT", false],
+    ],
+    actors,
+  );
+  return {
+    id,
+    type: getString(object["type"]),
+    status: getString(object["status"]),
+    title: getString(payload["title"]),
+    summary: getString(payload["summary"]),
+    risks,
+    decisionNote: getString(object["decisionNote"]),
+    occurredAt: decidedAt ?? updatedAt ?? createdAt,
+    updatedAt: updatedAt ?? createdAt,
+    actors,
+  };
+}
+
 function parseIssue(value: unknown): RawIssue | null {
   const object = asObject(value);
   const id = getString(object["id"]);
   const identifier = getString(object["identifier"]);
   if (!id || !identifier) return null;
-  const actorIds = new Set<string>();
-  collectActorIds(object, actorIds);
+  // The assignee + creator are the doers (ORIGINATOR); the assignee-user and reporter are PARTICIPANT.
+  const actors: RawActor[] = [];
+  collectActors(
+    object,
+    [
+      ["assigneeAgentId", "ORIGINATOR", true],
+      ["createdByUserId", "ORIGINATOR", false],
+      ["assigneeUserId", "PARTICIPANT", false],
+      ["reporterId", "PARTICIPANT", false],
+    ],
+    actors,
+  );
   return {
     id,
     identifier,
@@ -207,27 +378,69 @@ function parseIssue(value: unknown): RawIssue | null {
     status: getString(object["status"]),
     description: typeof object["description"] === "string" ? object["description"] : null,
     occurredAt: parseDate(object["updatedAt"]) ?? parseDate(object["createdAt"]),
-    actorIds: Array.from(actorIds),
+    actors,
   };
 }
 
 function parseComment(value: unknown): RawComment | null {
   const object = asObject(value);
   const body = getString(object["body"]);
-  const actorIds = new Set<string>();
-  collectActorIds(object, actorIds);
-  if (!body && actorIds.size === 0) return null;
-  return { body, actorIds: Array.from(actorIds) };
+  // A comment author participates in the issue unit (PARTICIPANT); they may be an agent or a user.
+  const actors: RawActor[] = [];
+  collectActors(
+    object,
+    [
+      ["authorAgentId", "PARTICIPANT", true],
+      ["authorUserId", "PARTICIPANT", false],
+    ],
+    actors,
+  );
+  if (!body && actors.length === 0) return null;
+  return { body, actors };
 }
 
-// Fold one issue + its comments into the episode-unit raw text. Title + description first, then each
-// comment body delimited so the synthesizer + FTS see coherent boundaries.
-function foldRawText(issue: RawIssue, comments: RawComment[]): string {
+// Fold one issue + its comments + its document revisions into the episode-unit raw text. Title +
+// description first, then each comment body, then each plan/issue-document revision (CON-82: "plan /
+// issue-document revisions -> folded chunks under the task"), delimited so the synthesizer + FTS see
+// coherent boundaries.
+function foldRawText(issue: RawIssue, comments: RawComment[], revisions: RawDocRevision[]): string {
   const parts: string[] = [`${issue.identifier}: ${issue.title}`.trim(), `Status: ${issue.status}`];
   if (issue.description) parts.push(issue.description);
   for (const comment of comments) {
     if (comment.body) parts.push(`--- comment ---\n${comment.body}`);
   }
+  for (const rev of revisions) {
+    const header = `--- document ${rev.key} (rev ${rev.revisionNumber}) ---`;
+    const lines = [header];
+    if (rev.title) lines.push(rev.title);
+    if (rev.changeSummary) lines.push(`Change: ${rev.changeSummary}`);
+    if (rev.body) lines.push(rev.body);
+    parts.push(lines.join("\n"));
+  }
+  return parts.filter((p) => p.length > 0).join("\n\n");
+}
+
+// Fold a run's ordered activity events into governed raw text: a header plus one line per event
+// (timestamp, action enum, and any human-readable detail). The action enums are non-PII but the detail
+// can carry a body snippet, so the whole fold is rawChunks-only. Phase 2 (CON-82).
+function foldRunRawText(identifier: string, runId: string, events: RawActivityEvent[]): string {
+  const lines = [`Run ${runId} on ${identifier}`];
+  for (const e of events) {
+    const ts = e.occurredAt ? e.occurredAt.toISOString() : "";
+    const detail = e.detail ? `: ${e.detail}` : "";
+    lines.push(`${ts} ${e.action}${detail}`.trim());
+  }
+  return lines.join("\n");
+}
+
+// Fold an approval into governed raw text: title + summary + risks + decision note + outcome. Phase 2.
+function foldDecisionRawText(approval: RawApproval): string {
+  const parts: string[] = [];
+  if (approval.title) parts.push(approval.title);
+  if (approval.summary) parts.push(approval.summary);
+  for (const risk of approval.risks) parts.push(`Risk: ${risk}`);
+  if (approval.decisionNote) parts.push(`Decision: ${approval.decisionNote}`);
+  parts.push(`Outcome: ${approval.status || "pending"}`);
   return parts.filter((p) => p.length > 0).join("\n\n");
 }
 
@@ -327,6 +540,136 @@ export function createPaperclipTransport(args: {
     return ok(comments);
   }
 
+  // Drain EVERY offset page of the company issue list into RawIssue[] (the bare-array list has no
+  // server-side date filter, CON-77 spike finding). Shared by listTasks + listRuns (runs gate which
+  // issues to fetch activity for by the issue's updatedAt). An auth/permanent failure surfaces as err.
+  async function drainIssues(): Promise<AppResult<RawIssue[]>> {
+    const rawIssues: RawIssue[] = [];
+    let offset = 0;
+    for (;;) {
+      const params = new URLSearchParams({ limit: String(pageLimit), offset: String(offset) });
+      const page = await get(`/api/companies/${encodeURIComponent(companyId)}/issues?${params.toString()}`);
+      if (!page.ok) {
+        return err({
+          code: page.code,
+          message: `Paperclip issue list failed: ${page.message}`,
+          statusHint: page.status || 502,
+        });
+      }
+      const rows = Array.isArray(page.data) ? page.data : [];
+      if (rows.length === 0) break;
+      for (const row of rows) {
+        const issue = parseIssue(row);
+        if (issue) rawIssues.push(issue);
+      }
+      if (rows.length < pageLimit) break;
+      offset += rows.length;
+    }
+    return ok(rawIssues);
+  }
+
+  // Memoized agent-id -> display-name map for the display-label carve-out (database rules section 2).
+  // Best-effort: a failure to load the agents list yields an empty map so edges degrade to handle-only
+  // rather than failing the pass. Fetched at most once per transport instance.
+  let agentLabelsPromise: Promise<Map<string, string>> | undefined;
+  function loadAgentLabels(): Promise<Map<string, string>> {
+    if (!agentLabelsPromise) {
+      agentLabelsPromise = (async () => {
+        const labels = new Map<string, string>();
+        const res = await get(`/api/companies/${encodeURIComponent(companyId)}/agents`);
+        if (res.ok && Array.isArray(res.data)) {
+          for (const row of res.data) {
+            const obj = asObject(row);
+            const id = getString(obj["id"]);
+            const name = getString(obj["name"]);
+            if (id && name) labels.set(id, name);
+          }
+        }
+        return labels;
+      })();
+    }
+    return agentLabelsPromise;
+  }
+
+  // Memoized company ticket prefix (e.g. CON) for run / approval permalinks, derived from the first
+  // issue's identifier. Best-effort: "" when no issue is reachable, so the breadcrumb degrades honestly.
+  let prefixPromise: Promise<string> | undefined;
+  function loadCompanyPrefix(): Promise<string> {
+    if (!prefixPromise) {
+      prefixPromise = (async () => {
+        const res = await get(`/api/companies/${encodeURIComponent(companyId)}/issues?limit=1`);
+        if (res.ok && Array.isArray(res.data) && res.data.length > 0) {
+          const id = getString(asObject(res.data[0])["identifier"]);
+          return id.split("-")[0] ?? "";
+        }
+        return "";
+      })();
+    }
+    return prefixPromise;
+  }
+
+  // Fetch one issue's activity feed (CON-82). The feed is a bare array (no server-side filter); a
+  // per-issue failure degrades to no events (the run sync is not wedged by one bad issue), except an
+  // auth failure which propagates as the re-auth gate.
+  async function fetchActivity(issueId: string): Promise<AppResult<RawActivityEvent[]>> {
+    const res = await get(`/api/issues/${encodeURIComponent(issueId)}/activity`);
+    if (!res.ok) {
+      return err({ code: res.code, message: `${res.message} (activity for issue)`, statusHint: res.status || 502 });
+    }
+    const rows = Array.isArray(res.data) ? res.data : [];
+    const events: RawActivityEvent[] = [];
+    for (const row of rows) {
+      const parsed = parseActivityEvent(row);
+      if (parsed) events.push(parsed);
+    }
+    return ok(events);
+  }
+
+  // Fetch one issue's document revisions across all document keys (CON-82). Lists the documents, then
+  // pulls each key's revision history; degrades to none on a per-issue failure (auth propagates).
+  async function fetchDocRevisions(issueId: string): Promise<AppResult<RawDocRevision[]>> {
+    const list = await get(`/api/issues/${encodeURIComponent(issueId)}/documents`);
+    if (!list.ok) {
+      return err({ code: list.code, message: `${list.message} (documents for issue)`, statusHint: list.status || 502 });
+    }
+    const docs = Array.isArray(list.data) ? list.data : [];
+    const revisions: RawDocRevision[] = [];
+    for (const doc of docs) {
+      const key = getString(asObject(doc)["key"]);
+      if (!key) continue;
+      const res = await get(
+        `/api/issues/${encodeURIComponent(issueId)}/documents/${encodeURIComponent(key)}/revisions`,
+      );
+      if (!res.ok) {
+        if (res.code === "PAPERCLIP_UNAUTHORIZED" || res.code === "PAPERCLIP_FORBIDDEN") {
+          return err({ code: res.code, message: `${res.message} (document revisions)`, statusHint: res.status || 502 });
+        }
+        continue;
+      }
+      const rows = Array.isArray(res.data) ? res.data : [];
+      for (const row of rows) {
+        const parsed = parseDocRevision(row);
+        if (parsed) revisions.push(parsed);
+      }
+    }
+    return ok(revisions);
+  }
+
+  // Fetch the company approvals (CON-82). Bare array; an auth/permanent failure surfaces as err.
+  async function fetchApprovals(): Promise<AppResult<RawApproval[]>> {
+    const res = await get(`/api/companies/${encodeURIComponent(companyId)}/approvals`);
+    if (!res.ok) {
+      return err({ code: res.code, message: `Paperclip approvals failed: ${res.message}`, statusHint: res.status || 502 });
+    }
+    const rows = Array.isArray(res.data) ? res.data : [];
+    const approvals: RawApproval[] = [];
+    for (const row of rows) {
+      const parsed = parseApproval(row);
+      if (parsed) approvals.push(parsed);
+    }
+    return ok(approvals);
+  }
+
   return {
     async ping(): Promise<AppResult<string>> {
       const res = await get(`/api/companies/${encodeURIComponent(companyId)}/issues?limit=1`);
@@ -352,33 +695,9 @@ export function createPaperclipTransport(args: {
       const before = window?.before;
       const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
 
-      // Drain EVERY offset page. The Paperclip list endpoint is a bare array with NO server-side date
-      // filter (only limit/offset, CON-77 spike finding), so the window is applied in memory below; we
-      // must read all pages to find changed/old items. Comment fetches (the expensive call) are bounded
-      // to the windowed subset, not every issue. (Scaling note in SPEC section 8.)
-      const rawIssues: RawIssue[] = [];
-      let offset = 0;
-      for (;;) {
-        const params = new URLSearchParams({ limit: String(pageLimit), offset: String(offset) });
-        const page = await get(
-          `/api/companies/${encodeURIComponent(companyId)}/issues?${params.toString()}`,
-        );
-        if (!page.ok) {
-          return err({
-            code: page.code,
-            message: `Paperclip issue list failed: ${page.message}`,
-            statusHint: page.status || 502,
-          });
-        }
-        const rows = Array.isArray(page.data) ? page.data : [];
-        if (rows.length === 0) break;
-        for (const row of rows) {
-          const issue = parseIssue(row);
-          if (issue) rawIssues.push(issue);
-        }
-        if (rows.length < pageLimit) break;
-        offset += rows.length;
-      }
+      const drained = await drainIssues();
+      if (!drained.ok) return drained;
+      const rawIssues = drained.data;
 
       // The GLOBAL high-water mark (newest issue overall), independent of the window bounds. Returning
       // this as nextCursor means a BACKFILL page (which returns OLDER issues) NEVER moves the
@@ -405,6 +724,7 @@ export function createPaperclipTransport(args: {
       windowed.sort((a, b) => (b.occurredAt?.getTime() ?? 0) - (a.occurredAt?.getTime() ?? 0));
       if (cap) windowed = windowed.slice(0, cap);
 
+      const agentLabels = await loadAgentLabels();
       const items: PaperclipTask[] = [];
       for (const issue of windowed) {
         const comments = await fetchComments(issue.id);
@@ -417,23 +737,167 @@ export function createPaperclipTransport(args: {
           }
         }
         const commentData = comments.ok ? comments.data : [];
-        const actorIds = new Set<string>(issue.actorIds);
-        for (const comment of commentData) {
-          for (const id of comment.actorIds) actorIds.add(id);
+        // Document revisions fold under the task (CON-82). Same per-issue resilience: auth aborts, any
+        // other failure degrades to no revisions.
+        const revs = await fetchDocRevisions(issue.id);
+        if (!revs.ok && (revs.error.code === "PAPERCLIP_UNAUTHORIZED" || revs.error.code === "PAPERCLIP_FORBIDDEN")) {
+          return revs;
         }
+        const revData = revs.ok ? revs.data : [];
+        // Activity-graph edges: the issue's own actors + comment authors + document-revision authors.
+        const rawActors: RawActor[] = [...issue.actors];
+        for (const comment of commentData) rawActors.push(...comment.actors);
+        for (const rev of revData) rawActors.push(...rev.authorIds);
+        const actors = toActors(rawActors, agentLabels);
         items.push({
           externalId: `${companyId}:${issue.id}`,
           occurredAt: issue.occurredAt,
-          rawText: foldRawText(issue, commentData),
-          participantHandles: Array.from(actorIds),
+          rawText: foldRawText(issue, commentData, revData),
+          participantHandles: Array.from(new Set(rawActors.map((a) => a.id))),
           permalink: buildPermalink(baseUrl, issue.identifier),
           identifier: issue.identifier,
           status: issue.status,
+          actors,
         });
       }
 
       const nextCursor = serializeCursor(globalWatermark);
       return ok({ items, ...(nextCursor ? { nextCursor } : {}) });
+    },
+
+    async listRuns({
+      window,
+    }: {
+      window?: ReadWindow;
+    }): Promise<AppResult<{ items: PaperclipRun[]; nextCursor?: string }>> {
+      const cursor = parseCursor(window?.sinceCursor);
+      // The run watermark is over ACTIVITY createdAt (a new run implies new activity); lower/before/cap
+      // are applied to the run's occurredAt (its latest event time).
+      const lower = cursor.watermark ?? window?.after;
+      const before = window?.before;
+      const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
+
+      const drained = await drainIssues();
+      if (!drained.ok) return drained;
+      // Gate which issues to fetch activity for: an issue with a run newer than the watermark has its
+      // updatedAt >= that run's latest event > lower, so gating by issue.occurredAt > lower never drops a
+      // new run while keeping steady-state cheap (only recently-active issues are fetched). With no
+      // lower bound (cold start) every issue is a candidate.
+      const candidates = drained.data.filter((i) => !lower || !i.occurredAt || i.occurredAt.getTime() > lower.getTime());
+
+      const agentLabels = await loadAgentLabels();
+      const runs: PaperclipRun[] = [];
+      let maxActivity: Date | undefined;
+      let fetchedAny = false;
+      for (const issue of candidates) {
+        const activity = await fetchActivity(issue.id);
+        if (!activity.ok) {
+          if (activity.error.code === "PAPERCLIP_UNAUTHORIZED" || activity.error.code === "PAPERCLIP_FORBIDDEN") {
+            return activity;
+          }
+          continue; // a per-issue activity failure degrades to no runs for that issue
+        }
+        fetchedAny = true;
+        // Group this issue's events by run id (oldest-first within a run so the folded log reads in order).
+        const byRun = new Map<string, RawActivityEvent[]>();
+        for (const e of activity.data) {
+          if (e.occurredAt && (!maxActivity || e.occurredAt.getTime() > maxActivity.getTime())) maxActivity = e.occurredAt;
+          if (!e.runId) continue;
+          const list = byRun.get(e.runId) ?? [];
+          list.push(e);
+          byRun.set(e.runId, list);
+        }
+        for (const [runId, events] of byRun) {
+          events.sort((a, b) => (a.occurredAt?.getTime() ?? 0) - (b.occurredAt?.getTime() ?? 0));
+          const occurredAt = events.reduce<Date | null>(
+            (max, e) => (e.occurredAt && (!max || e.occurredAt.getTime() > max.getTime()) ? e.occurredAt : max),
+            null,
+          );
+          // The acting agent (ORIGINATOR) is the run's agentId; other event actors participate.
+          const runAgentId = events.find((e) => e.agentId)?.agentId ?? null;
+          const rawActors: RawActor[] = [];
+          if (runAgentId) rawActors.push({ id: runAgentId, role: "ORIGINATOR", isAgent: true });
+          for (const e of events) {
+            if (e.actorId && e.actorId !== runAgentId) {
+              rawActors.push({ id: e.actorId, role: "PARTICIPANT", isAgent: e.actorType === "agent" });
+            }
+          }
+          const actionLabels = Array.from(new Set(events.map((e) => e.action))).join(", ");
+          runs.push({
+            externalId: `${companyId}:run:${runId}`,
+            occurredAt,
+            rawText: foldRunRawText(issue.identifier, runId, events),
+            summaryFacts: `Run on ${issue.identifier} (${events.length} actions: ${actionLabels})`,
+            permalink: runAgentId
+              ? buildPrefixedPermalink(baseUrl, issue.identifier.split("-")[0] ?? "", `/agents/${runAgentId}/runs/${runId}`)
+              : "",
+            actors: toActors(rawActors, agentLabels),
+          });
+        }
+      }
+
+      // Window the runs by occurredAt (exclusive bounds, newest-first, capped) like the issue path.
+      let windowed = runs.filter((run) => {
+        if (!run.occurredAt) return !lower && !before;
+        if (lower && run.occurredAt.getTime() <= lower.getTime()) return false;
+        if (before && run.occurredAt.getTime() >= before.getTime()) return false;
+        return true;
+      });
+      windowed.sort((a, b) => (b.occurredAt?.getTime() ?? 0) - (a.occurredAt?.getTime() ?? 0));
+      if (cap) windowed = windowed.slice(0, cap);
+
+      // Advance the watermark to the newest activity SEEN (even if windowed out), so steady state does
+      // not reprocess. When nothing was fetched (no candidates), keep the prior watermark (omit cursor).
+      const advanced = maxActivity ?? (fetchedAny ? cursor.watermark : undefined);
+      const nextCursor = serializeCursor(advanced);
+      return ok({ items: windowed, ...(nextCursor ? { nextCursor } : {}) });
+    },
+
+    async listDecisions({
+      window,
+    }: {
+      window?: ReadWindow;
+    }): Promise<AppResult<{ items: PaperclipDecision[]; nextCursor?: string }>> {
+      const cursor = parseCursor(window?.sinceCursor);
+      const lower = cursor.watermark ?? window?.after;
+      const before = window?.before;
+      const cap = window?.limit && window.limit > 0 ? window.limit : undefined;
+
+      const approvalsRes = await fetchApprovals();
+      if (!approvalsRes.ok) return approvalsRes;
+      const approvals = approvalsRes.data;
+      const [agentLabels, prefix] = await Promise.all([loadAgentLabels(), loadCompanyPrefix()]);
+
+      // Advance the watermark to the newest approval updatedAt SEEN (independent of the window bounds),
+      // mirroring the issue path's global high-water mark.
+      let globalWatermark: Date | undefined;
+      for (const a of approvals) {
+        if (a.updatedAt && (!globalWatermark || a.updatedAt.getTime() > globalWatermark.getTime())) {
+          globalWatermark = a.updatedAt;
+        }
+      }
+
+      const items: PaperclipDecision[] = approvals
+        .filter((a) => {
+          // Window by the approval's updatedAt (its change time), exclusive bounds.
+          if (!a.updatedAt) return !lower && !before;
+          if (lower && a.updatedAt.getTime() <= lower.getTime()) return false;
+          if (before && a.updatedAt.getTime() >= before.getTime()) return false;
+          return true;
+        })
+        .sort((a, b) => (b.occurredAt?.getTime() ?? 0) - (a.occurredAt?.getTime() ?? 0))
+        .map((a) => ({
+          externalId: `${companyId}:approval:${a.id}`,
+          occurredAt: a.occurredAt,
+          rawText: foldDecisionRawText(a),
+          summaryFacts: `Approval (${a.type || "decision"}) outcome: ${a.status || "pending"}`,
+          permalink: buildPrefixedPermalink(baseUrl, prefix, `/approvals/${a.id}`),
+          actors: toActors(a.actors, agentLabels),
+        }));
+      const capped = cap ? items.slice(0, cap) : items;
+
+      const nextCursor = serializeCursor(globalWatermark);
+      return ok({ items: capped, ...(nextCursor ? { nextCursor } : {}) });
     },
   };
 }
