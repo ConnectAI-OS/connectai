@@ -689,13 +689,23 @@ export const __COMPOSE_SYSTEM_FOR_TESTS = COMPOSE_SYSTEM;
  *    as a best-effort-with-caveat answer over the retrieved evidence (citation-tolerant).
  *  - "fabricated": the answer cited an id NOT in the returned set. This is the hard
  *    anti-fabrication floor and ALWAYS downgrades to a decline, on every tier.
+ *
+ * CON-103 (live follow-up): the citation regex excludes Markdown LINKS "[label](url)" via the
+ * (?!\() negative lookahead. The ingested PAPERCLIP content is full of issue links like
+ * "[CON-78](/CON/issues/CON-78)", and the weak self-host model (qwen2.5:1.5b/3b) reproduces them in
+ * its prose. Without the lookahead the link LABEL "[CON-78]" was parsed as a cited evidence id,
+ * "CON-78" is not an evidence id in the retrieved set, and a correct grounded answer like
+ * "Blocked by [CON-78](...)" was misclassified as "fabricated" -> silent hard decline (the exact
+ * weak-tier over-decline CON-103 set out to kill, still live after the no-citations fix). An evidence
+ * citation is a BARE "[c1]"/"[chk_ab]" bracket (never followed by "("), so the lookahead keeps real
+ * citations while dropping link labels; a genuinely fabricated bare "[c_FAKE]" is still caught.
  */
 type FaithfulnessResult =
   | { ok: true; citedIds: string[] }
   | { ok: false; reason: "no-citations" | "fabricated"; citedIds: string[] };
 
 function faithfulnessOk(answer: string, returnedIds: ReadonlySet<string>): FaithfulnessResult {
-  const cited = Array.from(answer.matchAll(/\[([A-Za-z0-9_:.-]+)\]/g), (m) => m[1] as string);
+  const cited = Array.from(answer.matchAll(/\[([A-Za-z0-9_:.-]+)\](?!\()/g), (m) => m[1] as string);
   if (cited.length === 0) return { ok: false, reason: "no-citations", citedIds: [] };
   for (const id of cited) {
     if (!returnedIds.has(id)) return { ok: false, reason: "fabricated", citedIds: cited };
