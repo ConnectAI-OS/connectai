@@ -409,63 +409,6 @@ by pasting a value (no `.env` edit, no restart):
 
 These take effect immediately.
 
-### Connecting Paperclip (your own company brain's issues)
-
-Paperclip is a multi-field token connector (Model 2 shape) that ingests a Paperclip
-company's **issues + comments** into the brain, read-only. Paperclip stays the system
-of record: the connector only ever issues GETs and never writes back. You supply three
-fields:
-
-- `token` -- a board-minted Paperclip **read** token (the board mints it; no agent
-  holds it). Paste-only, vaulted, never logged.
-- `baseUrl` -- the Paperclip base URL as a **host or IP** (the scheme decides TLS).
-- `companyId` -- the company whose issues to ingest.
-
-```bash
-curl -s -X POST "$API/connections/token" \
-  -H "Origin: $ORIGIN" -H "Content-Type: application/json" --cookie "__session=$SESSION" \
-  -d '{ "provider": "paperclip",
-        "credentials": { "token": "<board-minted-read-token>",
-                         "baseUrl": "https://paperclip.example.com",
-                         "companyId": "<companyId>" } }'
-# -> { "ok": true, "data": { "provider": "PAPERCLIP", "status": "READY", ... } }
-```
-
-The connect route validates the token **live** (a GET ping of one issue) and normalizes
-the base URL to its origin before vaulting, so a bad token or an unparseable URL fails
-immediately (`PAPERCLIP_BASE_URL_INVALID`) rather than at first sync.
-
-**One connector, three deployment modalities (config, not three builds).** The base URL
-is the only thing that changes:
-
-| Modality | `baseUrl` example | TLS | When |
-|----------|-------------------|-----|------|
-| **Local** (same host / compose network) | `http://localhost:3100` | none (loopback) | The Paperclip control plane runs beside ConnectAI. |
-| **Tailnet** (private mesh) | `http://100.116.156.44:3100` | none (private link) | Reach Paperclip over Tailscale. **Use the IP**, not the MagicDNS host: the MagicDNS name NXDOMAINs intermittently (CON-77 finding), an IP is stable. |
-| **Remote** (public) | `https://paperclip.example.com` | **required** | Paperclip is reachable on the public internet. |
-
-**Remote / TLS specifics:**
-
-- Use **`https://`** for any public deployment. The read token is a bearer credential;
-  over plain `http://` on a public network it is sent in cleartext. `http://` stays
-  fine for local / Tailnet where the link is already private.
-- **Certificate verification is on by default** (the platform default) and there is **no
-  verify-off knob**: a bad or self-signed cert on a public base URL fails closed as a
-  transient fault, it is never silently trusted. Put a real cert on your public Paperclip
-  endpoint (or keep it on the Tailnet and use the IP modality).
-- A public deployment can be slower and flakier than a loopback one, so every request is
-  **bounded and retried in-transport**: a per-attempt timeout (default 15s) plus
-  exponential backoff with jitter (up to 3 attempts) on a transient fault (network/TLS
-  error, timeout, `429` honoring `Retry-After`, or `5xx`). A `401/403` is permanent (it
-  flips the connection to **ACTION_REQUIRED** -- re-paste the token); a transient fault
-  that survives the retries is recorded in the connection's **last error** and the
-  connection keeps its prior state (no re-auth nag for a blip). Sync status, last cursor,
-  and last error are visible per connection in the console's Connections page.
-- Tuning (optional, only for an unusually latent remote): set any of
-  `maxAttempts`, `baseDelayMs`, `maxBackoffMs`, `timeoutMs`, `pageLimit` under a
-  `paperclip` key in the connection metadata. The defaults are hardened; most operators
-  never touch them.
-
 ### Model 4: bring your own OAuth app (Option A, escape hatch)
 
 If you prefer a classic OAuth app, or you are connecting **Attio** or **QuickBooks
@@ -552,6 +495,32 @@ encrypted, `http` is not), so pick the form that matches how you reach your cont
 > use the tailscale **IP** in the Base URL instead of the name, for example
 > `http://100.116.156.44:3100`. The connector accepts a host or an IP identically; only
 > the origin is used (any trailing path or slash is dropped before it is vaulted).
+
+#### Remote (public HTTPS): TLS, retries, and tuning
+
+The **Remote** modality reads a Paperclip control plane over the public internet, so it
+gets extra hardening over the loopback / tailnet cases:
+
+- **Use `https://`.** The read token is a bearer credential; over plain `http://` on a
+  public network it travels in cleartext. `http://` stays fine for local / tailnet where
+  the link is already private, but a public Base URL should be `https`.
+- **Certificate verification is on by default and there is no verify-off knob.** A bad or
+  self-signed cert on a public Base URL fails closed (it surfaces as a transient fault),
+  it is never silently trusted. Put a real cert on a public Paperclip endpoint, or keep it
+  on the tailnet and use the IP form.
+- **Every request is bounded and retried in-transport.** Each `GET` has a per-attempt
+  timeout (default 15s) and retries a transient fault (a network / TLS error, a timeout, a
+  `429` honoring `Retry-After`, or a `5xx`) with exponential backoff + jitter, up to 3
+  attempts, before giving up. A `401` / `403` is permanent (it is the re-auth signal, no
+  retry). A transient fault that survives the retries is recorded as the connection's
+  **last error** and the connection keeps its prior state (no re-auth nag for a network
+  blip); a non-http(s) or unparseable Base URL is rejected up front as
+  `PAPERCLIP_BASE_URL_INVALID`. Sync status, last cursor, and last error are visible per
+  connection on the console's Connections page.
+- **Tuning (optional).** For an unusually latent remote you can override the retry/timeout
+  defaults by setting any of `maxAttempts`, `baseDelayMs`, `maxBackoffMs`, `timeoutMs`
+  (and `pageLimit`) under a `paperclip` key in the connection metadata. The defaults are
+  hardened; most operators never touch them.
 
 #### Connect over the API
 
