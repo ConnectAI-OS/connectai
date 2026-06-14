@@ -577,3 +577,115 @@ describe("Floor rethink: best-effort is gated by the model's judgment, not an ab
     expect(result.data.reason).toBe("no-grounding");
   });
 });
+
+describe("CON-97: best-effort RELAY backstop engages on on-topic content when the weak model over-refuses", () => {
+  it("primary + best-effort BOTH refuse, but the evidence is ON-TOPIC: a RELAY compose grounds + caveats (no hard decline)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      // The retrieved passage IS the answer and shares salient terms ("staffing", "plan") with the question.
+      data: { citations: [{ id: "c1", statement: "The staffing plan calls for 7 engineers.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    let relayCalls = 0;
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("RELAY MODE")) {
+            relayCalls++;
+            return textResp("The staffing plan calls for 7 engineers. [c1]");
+          }
+          // BOTH the primary COMPOSE and the BEST-EFFORT rescue refuse (the weak self-host failure mode).
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(relayCalls).toBe(1); // the relay backstop actually ran
+    expect(result.data.declined).toBe(false); // best-effort engaged instead of hard-declining
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT); // surfaced WITH the load-bearing caveat
+    expect(result.data.answer).toContain("7 engineers");
+    expect(result.data.citations.length).toBeGreaterThan(0);
+  });
+
+  it("does NOT run the relay when the evidence is genuinely OFF-TOPIC (no shared salient term): honest decline", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Unrelated newsletter spam.", relevance: 0.1 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    let relayCalls = 0;
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("RELAY MODE")) {
+            relayCalls++;
+            return textResp("should not be reached [c1]");
+          }
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(relayCalls).toBe(0); // off-topic gate prevents the backstop (genuinely off-topic -> decline)
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("no-grounding");
+  });
+
+  it("the relay's OWN faithfulness gate still holds: a relay citing a non-returned id is rejected, not surfaced", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "The staffing plan calls for 7 engineers.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("RELAY MODE")) return textResp("The team has 42 people. [c_FABRICATED]");
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("no-grounding");
+    expect(result.data.answer).not.toContain("42"); // fabricated content never reaches the user
+  });
+
+  it("an on-topic relay-compose OUTAGE surfaces service-unavailable, not no-grounding", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "The staffing plan calls for 7 engineers.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("RELAY MODE")) {
+            return { ok: false, error: { code: "LLM_PROVIDER_OVERLOAD", message: "overload", statusHint: 429 } };
+          }
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("service-unavailable");
+  });
+});
