@@ -811,4 +811,62 @@ describe("CON-103: an on-topic answer that omits [id] brackets is best-effort-wi
     expect(result.data.answer).toContain("blocked");
     expect(result.data.citations.length).toBeGreaterThan(0);
   });
+
+  it("a Markdown LINK in the answer ([CON-78](/CON/issues/CON-78)) is NOT mistaken for a fabricated citation: surfaced best-effort", async () => {
+    // Live CON-103 follow-up: the ingested PAPERCLIP content is full of issue links, and the weak model
+    // reproduces them. The ONLY bracket here is a Markdown link LABEL, not an evidence-id citation. Before
+    // the (?!\() lookahead, "[CON-78]" was read as a cited id, "CON-78" is absent from the returned set,
+    // and this grounded answer was hard-declined as "fabricated" (still failing 5/5 live on qwen2.5:1.5b
+    // after the no-citations fix).
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-82 is blocked by CON-78 and auto-resumes on blockers-resolved." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "blocked" } }] };
+    const result = await routeAndAnswer(CTX, "what is blocked in the Paperclip connector work", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // The rescue grounds the answer but writes the issue reference as a Markdown link (no real cite).
+          if (input.system.includes("BEST-EFFORT")) return textResp("Blocked by [CON-78](/CON/issues/CON-78). Auto-resumes on blockers-resolved.");
+          return textResp("Some uncited prose.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false); // grounded answer surfaced, not mis-declined as fabricated
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT);
+    expect(result.data.answer).toContain("CON-78");
+    expect(result.data.citations.length).toBeGreaterThan(0);
+  });
+
+  it("a Markdown link AND a genuinely fabricated bare [c_FAKE] cite together still hard-declines (link is ignored, fake id is caught)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-82 is blocked by CON-78." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "blocked" } }] };
+    const result = await routeAndAnswer(CTX, "what is blocked in the Paperclip connector work", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // The link is excluded, but the bare [c_FAKE] is a real fabricated evidence id -> must decline.
+          if (input.system.includes("BEST-EFFORT")) return textResp("Blocked by [CON-78](/CON/issues/CON-78), and 42 people [c_FAKE].");
+          return textResp("Some uncited prose.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true); // the genuine fabrication is still caught
+    if (!result.data.declined) return;
+    expect(result.data.reason).toBe("no-grounding");
+    expect(result.data.answer ?? "").not.toContain("42");
+  });
 });
