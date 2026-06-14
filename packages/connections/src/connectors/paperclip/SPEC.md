@@ -53,9 +53,13 @@ The dotted read kind `issue.item` maps to `EpisodeKind.ISSUE_TRACKER_ITEM` at th
   board minting the read key, which CON-76 resolved by redesign).
 
 ## 4. Capabilities
-- reads: `[ 'issue.item' ]`
+- reads: `[ 'issue.item', 'agent.run', 'agent.decision' ]` (CON-82 Phase 2 adds the two agent-history
+  read kinds; see section 15).
 - actions: `[]` (read-only; Paperclip stays the system of record).
-- per read kind -> EpisodeKind at persistence: `issue.item -> ISSUE_TRACKER_ITEM` (existing enum member).
+- per read kind -> EpisodeKind at persistence: `issue.item -> ISSUE_TRACKER_ITEM`,
+  `agent.run -> ISSUE_TRACKER_ITEM`, `agent.decision -> ISSUE_TRACKER_ITEM` (all the existing enum
+  member; a run / decision on a work item is issue-tracker activity, so NO new EpisodeKind / migration
+  and the `ask` source gate already covers them).
 
 ## 5. Record mapping (per read kind)
 - Provider unit -> one LakeRecord: one Paperclip issue/task PLUS its comment thread (comments folded
@@ -164,9 +168,40 @@ expensive call) are bounded to the windowed subset, not every issue.
 - negative privacy fixture: an actor email planted into `derived`, asserted caught (`CONTAINS_EMAIL`).
 
 ## 14. Open dependencies
-- No new `ReadQuery` kind (`issue.item` already in the union) and no new `EpisodeKind`
-  (`ISSUE_TRACKER_ITEM` exists), so NO contract change and NO EpisodeKind migration. The only schema
-  change is three additive, non-breaking enum members (`ExternalProvider.PAPERCLIP`,
-  `CredentialType.PAPERCLIP_TOKEN`, `ProviderAccountKind.PAPERCLIP_COMPANY`).
+- Phase 1 (CON-78): no new `EpisodeKind` (`ISSUE_TRACKER_ITEM` exists). The schema change was three
+  additive, non-breaking enum members (`ExternalProvider.PAPERCLIP`, `CredentialType.PAPERCLIP_TOKEN`,
+  `ProviderAccountKind.PAPERCLIP_COMPANY`).
+- Phase 2 (CON-82): two additive `ReadQuery` union members (`agent.run`, `agent.decision`) in
+  `@connectai/connectors-core` and their `EPISODE_KIND_BY_READ_KIND` entries (both -> ISSUE_TRACKER_ITEM)
+  in `brain-sinks.ts`. STILL no EpisodeKind migration and no `ask` source-gate change.
 - Live-tenant e2e validation against a real Paperclip company folds into the connector live-validation
   track (CON-57 family), not blocking this code merge.
+
+## 15. Phase 2 -- Agent-history depth (CON-82)
+
+Extends the connector beyond issues+comments to the full agent history, driven by the loop-svc
+multi-kind read fan-out (`apps/loop-svc/src/sync/live.ts`): `capabilities().reads` advertises three
+kinds, each gets its OWN per-kind sub-cursor packed into the one composite `Connection.syncCursor`, so
+steady-state runs / approvals sync stays cheap. All three persist as `ISSUE_TRACKER_ITEM`.
+
+| Read kind | Source (GET-only) | Episode unit | rawText (governed raw, rawChunks ONLY) | occurredAt | incremental watermark | breadcrumb permalink |
+|---|---|---|---|---|---|---|
+| `issue.item` | `/api/companies/{c}/issues` + `/api/issues/{id}/comments` + `/api/issues/{id}/documents{,/{key}/revisions}` | one issue + comments + document revisions | title + description + comment bodies + each revision (title + changeSummary + body) | `issue.updatedAt ?? createdAt` | global max `updatedAt` | `/<prefix>/issues/<identifier>` |
+| `agent.run` | `/api/issues/{id}/activity` (bare array, drained; issues gated by `updatedAt > watermark`) | one run = activity events sharing a `runId` | the ordered action log (action enum + `details` snippet per event) | max event `createdAt` | global max activity `createdAt` seen | `/<prefix>/agents/<agentId>/runs/<runId>` |
+| `agent.decision` | `/api/companies/{c}/approvals` (bare array) | one approval | `payload.title` + `payload.summary` + risks + `decisionNote` + outcome (`status`) | `decidedAt ?? updatedAt ?? createdAt` | global max approval `updatedAt` | `/<prefix>/approvals/<id>` |
+
+- **Activity graph (`participants`).** Each record carries `participants: ParticipantRef[]` (the
+  rankable per-person edges) so "who did what" falls out of edges: the assignee / creator / run-agent /
+  approver are `ORIGINATOR`, everyone else `PARTICIPANT`. Handles are opaque (`hashParticipant`).
+  **Display-label carve-out** (database rules section 2): an agent's company-visible name is resolved
+  from a memoized `/api/companies/{c}/agents` map and attached as `ParticipantRef.label`; users get no
+  label (the read surface exposes only opaque user ids), degrading honestly to a handle.
+- **Privacy.** The activity `details` object (comment body snippet, issue title) and approval payload are
+  governed raw -> `rawChunks` only. The privacy lint was extended to ALLOW the `participants` key and
+  EXEMPT only `participants[].label` / `participants[].personKey` from the email / verbatim scans (the
+  sanctioned carve-out); every other participant field stays scanned and the handle stays asserted
+  opaque. Proven by the golden harness (run + decision read cases, run-detail-leak negative fixture) and
+  the connector unit test (carve-out passes, a raw value in a non-label participant field still fires).
+- **Scaling note.** `agent.run` fetches `/activity` per recently-updated issue (gated by the issue
+  `updatedAt` watermark, so steady state only touches changed issues). Bounded by company size; a
+  server-side activity filter is the future optimization, same posture as the issue-list drain (section 8).

@@ -68,6 +68,11 @@ const EPISODE_KIND_BY_READ_KIND: Record<ReadQuery["kind"], EpisodeKind> = {
   "chat.thread": EpisodeKind.CHAT_THREAD,
   document: EpisodeKind.DOCUMENT,
   "issue.item": EpisodeKind.ISSUE_TRACKER_ITEM,
+  // Agent-history read kinds (Paperclip CON-82): a run / approval-decision on a work item is
+  // issue-tracker activity, so both persist as ISSUE_TRACKER_ITEM (no new EpisodeKind / migration; the
+  // ask source-gate already covers ISSUE_TRACKER_ITEM, so runs / decisions are queryable on ingest).
+  "agent.run": EpisodeKind.ISSUE_TRACKER_ITEM,
+  "agent.decision": EpisodeKind.ISSUE_TRACKER_ITEM,
   "crm.record": EpisodeKind.CRM_RECORD,
   payment: EpisodeKind.PAYMENT,
   "support.ticket": EpisodeKind.SUPPORT_TICKET,

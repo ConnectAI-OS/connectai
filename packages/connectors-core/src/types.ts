@@ -244,6 +244,27 @@ export type ReadQuery =
       window?: ReadWindow;
     }
   | {
+      // An agent / automation RUN or execution over a work item (the operating history of
+      // who-did-what): one run, grouped by its native run id, summarizing the actions taken with the
+      // acting agent as participant. Maps to EpisodeKind.ISSUE_TRACKER_ITEM at the persistence boundary
+      // (a run on a task is issue-tracker activity, so it stays queryable through the existing source
+      // gate with NO new EpisodeKind / migration). Added by the Paperclip agent-history connector (CON-82).
+      kind: "agent.run";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
+    }
+  | {
+      // An approval / governance DECISION on a work item: one decision (summary + outcome) with the
+      // approver as participant. Maps to EpisodeKind.ISSUE_TRACKER_ITEM at the persistence boundary (a
+      // decision on a task is issue-tracker activity), so it is queryable through the existing source
+      // gate with NO new EpisodeKind / migration. Added by the Paperclip agent-history connector (CON-82).
+      kind: "agent.decision";
+      workspaceId: string;
+      providerAccountId: string;
+      window?: ReadWindow;
+    }
+  | {
       // CRM records such as deals, companies, contacts, or tenant-specific objects. Maps to
       // EpisodeKind.CRM_RECORD at the persistence boundary.
       kind: "crm.record";

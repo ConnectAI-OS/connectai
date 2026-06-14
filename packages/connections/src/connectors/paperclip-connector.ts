@@ -30,8 +30,10 @@ import type {
   ConnectionStatus,
   ReadQuery,
   ConnectorAction,
+  ParticipantRef,
+  ParticipantRole,
 } from "@connectai/connectors-core";
-import { hashParticipants } from "./privacy.js";
+import { hashParticipants, hashParticipant } from "./privacy.js";
 import { windowRawText } from "./raw-window.js";
 
 const PAPERCLIP_CONNECTOR_ID = "paperclip";
@@ -39,7 +41,32 @@ const PAPERCLIP_PROVIDER = "PAPERCLIP";
 // Read-only by construction: the durable token is a board-minted read key (CON-76) and the connector
 // only ever issues GETs. The "scope" set is descriptive (Paperclip has no OAuth scope model); it
 // records what the connection is allowed to read for capabilities().scopes.
-const PAPERCLIP_DEFAULT_SCOPES = ["issues:read", "comments:read"];
+const PAPERCLIP_DEFAULT_SCOPES = [
+  "issues:read",
+  "comments:read",
+  // Phase 2 agent-history (CON-82): the run/execution activity feed, approvals, and document revisions.
+  "activity:read",
+  "approvals:read",
+  "documents:read",
+];
+
+// A single actor on an episode unit (the activity-graph edge input), in cleartext, transient. The
+// connector hashes `id` to an opaque per-person handle and keeps `role` + the optional display `label`
+// (the carve-out: a name only). `id` and any other raw value are dropped after the edge is built.
+export interface PaperclipActor {
+  // The control-plane actor id (agent or user). Hashed to an opaque handle; never returned cleartext.
+  id: string;
+  // The normalized participation role. The acting agent / approver / author is ORIGINATOR; everyone
+  // else on the unit is PARTICIPANT.
+  role: ParticipantRole;
+  // Optional display name (the display-label carve-out, database rules section 2). Resolved for agents
+  // (their company-visible name); omitted for users whose name the read surface does not expose, so the
+  // edge degrades honestly to an opaque handle. A NAME only, never a raw body / subject.
+  label?: string;
+  // True when this actor is the workspace owner's own connected identity. Paperclip ingests the
+  // company's own operating history, so there is no single "owner" actor; defaults to false.
+  isOwnerSide?: boolean;
+}
 
 // One Paperclip issue (task) plus its comment thread, reduced to what the connector needs. `rawText`
 // (the issue title + description + joined comment bodies) is the transient material the synthesizer
@@ -66,6 +93,46 @@ export interface PaperclipTask {
   // so the derived line carries the ticket id + state without copying the raw body. NOT raw content.
   identifier: string;
   status: string;
+  // The activity-graph edges for this issue (assignee / reporter / comment + document authors), with
+  // roles and the agent display-label carve-out. Optional: when omitted the connector still emits the
+  // set-level participantsHash from participantHandles (back-compatible). Phase 2 (CON-82).
+  actors?: PaperclipActor[];
+}
+
+// One agent / automation RUN over a work item (CON-82): the activity events sharing one run id, folded
+// into a single episode. `rawText` (the ordered action log + any human-readable detail) is the governed
+// raw; `summaryFacts` is the non-PII line (identifier + run id + action labels) the synthesizer is given.
+export interface PaperclipRun {
+  // The episode-unit id: companyId + ":run:" + runId (stable, collision-free). Never a per-event id.
+  externalId: string;
+  // The run's last-activity time (max event createdAt). Drives occurredAt and the run watermark.
+  occurredAt: Date | null;
+  // The ordered action log + human-readable details for the run. Governed raw: rawChunks ONLY.
+  rawText: string;
+  // Non-PII facts (issue identifier, run id, action labels) handed to the synthesizer alongside the raw.
+  summaryFacts: string;
+  // A permalink to the live run (/<prefix>/agents/<agentId>/runs/<runId>); empty when unbuildable.
+  permalink: string;
+  // The activity-graph edges: the acting agent (ORIGINATOR) plus any other actors in the run.
+  actors: PaperclipActor[];
+}
+
+// One approval / governance DECISION on a work item (CON-82). `rawText` (title + summary + risks +
+// decision note) is the governed raw; `summaryFacts` is the non-PII line (type + outcome) given to the
+// synthesizer.
+export interface PaperclipDecision {
+  // The episode-unit id: companyId + ":approval:" + approvalId (stable). Never a payload field.
+  externalId: string;
+  // The decision time (decidedAt, falling back to updatedAt then createdAt). Drives occurredAt + watermark.
+  occurredAt: Date | null;
+  // The approval title + summary + risks + decision note. Governed raw: rawChunks ONLY.
+  rawText: string;
+  // Non-PII facts (approval type + outcome/status) handed to the synthesizer alongside the raw.
+  summaryFacts: string;
+  // A permalink to the live approval (/<prefix>/approvals/<id>); empty when unbuildable.
+  permalink: string;
+  // The activity-graph edges: the approver / decider (ORIGINATOR) plus the requester (PARTICIPANT).
+  actors: PaperclipActor[];
 }
 
 // The provider client the live factory injects (the REST transport). It honors the M3 window
@@ -75,6 +142,16 @@ export interface PaperclipTask {
 export interface PaperclipClient {
   listTasks(args: { window?: ReadWindow }): Promise<
     AppResult<{ items: PaperclipTask[]; nextCursor?: string }>
+  >;
+  // Phase 2 (CON-82): agent runs over the activity feed, grouped by run id. Honors window.sinceCursor
+  // (the serialized activity-createdAt watermark) and returns the advanced watermark as nextCursor.
+  listRuns(args: { window?: ReadWindow }): Promise<
+    AppResult<{ items: PaperclipRun[]; nextCursor?: string }>
+  >;
+  // Phase 2 (CON-82): company approvals as governance decisions. Honors window.sinceCursor (the
+  // serialized approval-updatedAt watermark) and returns the advanced watermark as nextCursor.
+  listDecisions(args: { window?: ReadWindow }): Promise<
+    AppResult<{ items: PaperclipDecision[]; nextCursor?: string }>
   >;
   // A cheap liveness + token-validity probe (a GET of one issue). A 401/403 is the re-auth signal.
   ping(): Promise<AppResult<string>>;
@@ -116,7 +193,10 @@ export class PaperclipConnector implements Connector {
     return {
       connectorId: PAPERCLIP_CONNECTOR_ID,
       provider: PAPERCLIP_PROVIDER,
-      reads: ["issue.item"],
+      // Phase 2 (CON-82): issues + the agent history (runs, decisions). The loop-svc multi-kind read
+      // driver fans these out off this list, each with its own per-kind sub-cursor (composite cursor),
+      // so steady-state sync stays cheap. All three persist as ISSUE_TRACKER_ITEM (no new EpisodeKind).
+      reads: ["issue.item", "agent.run", "agent.decision"],
       // Read-only: Paperclip stays the system of record (no write-back, CON-78 scope). actions stays empty.
       actions: [],
       scopes: this.deps.scopes ? [...this.deps.scopes] : [...PAPERCLIP_DEFAULT_SCOPES],
@@ -124,61 +204,156 @@ export class PaperclipConnector implements Connector {
   }
 
   async read(query: ReadQuery): Promise<AppResult<ReadResult>> {
-    if (query.kind !== "issue.item") {
-      return err({
-        code: "PAPERCLIP_READ_KIND_UNSUPPORTED",
-        message: `PaperclipConnector cannot read kind '${query.kind}'`,
-        statusHint: 400,
-      });
-    }
     if (!this.deps.client) return notIntegrated("Paperclip read");
+    switch (query.kind) {
+      case "issue.item":
+        return this.readIssues(query.window);
+      case "agent.run":
+        return this.readRuns(query.window);
+      case "agent.decision":
+        return this.readDecisions(query.window);
+      default:
+        return err({
+          code: "PAPERCLIP_READ_KIND_UNSUPPORTED",
+          message: `PaperclipConnector cannot read kind '${query.kind}'`,
+          statusHint: 400,
+        });
+    }
+  }
 
+  // Build the activity-graph edges for an episode unit from its cleartext actors. Each actor id is
+  // hashed to an opaque per-person handle (dropped after); the role + the display-label carve-out (a
+  // NAME only) survive. Actors are deduped by handle, keeping the strongest role (ORIGINATOR wins) and
+  // the first non-empty label. Returns undefined when there are no resolvable actors.
+  private buildParticipants(actors: readonly PaperclipActor[]): ParticipantRef[] | undefined {
+    const byHandle = new Map<string, ParticipantRef>();
+    for (const actor of actors) {
+      const handle = hashParticipant(actor.id);
+      if (!handle) continue;
+      const existing = byHandle.get(handle);
+      if (!existing) {
+        byHandle.set(handle, {
+          handle,
+          role: actor.role,
+          isOwnerSide: actor.isOwnerSide ?? false,
+          ...(actor.label ? { label: actor.label } : {}),
+        });
+        continue;
+      }
+      // Promote to ORIGINATOR if any edge for this person is ORIGINATOR; backfill a missing label.
+      if (actor.role === "ORIGINATOR") existing.role = "ORIGINATOR";
+      if (!existing.label && actor.label) existing.label = actor.label;
+      if (actor.isOwnerSide) existing.isOwnerSide = true;
+    }
+    return byHandle.size > 0 ? [...byHandle.values()] : undefined;
+  }
+
+  // Shared record assembler (GOVERNED-RAW). `rawText` feeds the synthesizer (its output is the only
+  // text on a non-rawChunks field) AND is token-windowed onto rawChunks (the ONLY raw carrier).
+  // `summaryFacts` are non-PII (identifier / outcome / action labels) prepended for the synthesizer.
+  // The activity-graph `participants` plus the set-level `participantsHash` are derived from `actors`.
+  private async assembleRecord(args: {
+    kind: "issue.item" | "agent.run" | "agent.decision";
+    externalId: string;
+    occurredAt: Date | null;
+    rawText: string;
+    summaryFacts: string;
+    permalink: string;
+    actors: readonly PaperclipActor[];
+  }): Promise<LakeRecord> {
+    const synthesize = this.deps.synthesize ?? defaultSynthesize;
+    const derived = await synthesize({ text: `${args.summaryFacts}\n${args.rawText}` });
+    const rawChunks = windowRawText(args.rawText);
+    // The set-level hash stays a cheap dedupe key. When a resolver is wired it maps ids to stable
+    // handles first; either way only the sha256 digest survives.
+    const actorIds = args.actors.map((a) => a.id);
+    const handles = this.deps.resolveParticipants
+      ? this.deps.resolveParticipants(actorIds)
+      : actorIds;
+    const participantsHash = hashParticipants(handles);
+    const participants = this.buildParticipants(args.actors);
+    return {
+      connectorId: PAPERCLIP_CONNECTOR_ID,
+      kind: args.kind,
+      derived,
+      breadcrumb: {
+        provider: PAPERCLIP_PROVIDER,
+        externalId: args.externalId,
+        // Omit a best-effort-failed permalink rather than emit an empty string (degrade honestly).
+        ...(args.permalink ? { permalink: args.permalink } : {}),
+      },
+      occurredAt: args.occurredAt,
+      ...(participantsHash ? { participantsHash } : {}),
+      ...(participants ? { participants } : {}),
+      rawChunks,
+    };
+  }
+
+  private async readIssues(window?: ReadWindow): Promise<AppResult<ReadResult>> {
     // Honor the M3 window (Paperclip maps window.sinceCursor -> the serialized updatedAt watermark,
     // window.after -> the cold-start lower bound, window.limit -> a fetch cap). The transport drains
-    // the issue list pages internally within the window and folds each issue's comments.
-    const listed = await this.deps.client.listTasks({ window: query.window });
+    // the issue list pages internally within the window, folds each issue's comments + document
+    // revisions, and surfaces the activity-graph actors.
+    const listed = await this.deps.client!.listTasks({ window });
     if (!listed.ok) return listed;
-
-    const synthesize = this.deps.synthesize ?? defaultSynthesize;
-    const resolveParticipants = this.deps.resolveParticipants;
     const records: LakeRecord[] = [];
-
     for (const task of listed.data.items) {
-      // GOVERNED-RAW: rawText (title + description + comment bodies) feeds the synthesizer AND the
-      // durable rawChunks substrate below. It stays out of every NON-rawChunks field; the derived line
-      // is synthesized from the raw plus the non-PII ticket facts.
-      const derived = await synthesize({
-        text: `Issue ${task.identifier} (status: ${task.status})\n${task.rawText}`,
-      });
-      // The task rawText is token-windowed onto rawChunks (database rules section 2, allowed durable:
-      // chunked raw provider content) via the shared windowRawText. An empty array when the issue has
-      // no body / comments.
-      const rawChunks = windowRawText(task.rawText);
-      // The actor ids feed the one-way hash here, then are dropped. When a resolver is wired it maps
-      // ids to stable handles first; either way only the single sha256 digest survives.
-      const handles = resolveParticipants
-        ? resolveParticipants(task.participantHandles)
-        : task.participantHandles;
-      const participantsHash = hashParticipants(handles);
-
-      records.push({
-        connectorId: PAPERCLIP_CONNECTOR_ID,
-        kind: "issue.item",
-        derived,
-        breadcrumb: {
-          provider: PAPERCLIP_PROVIDER,
+      records.push(
+        await this.assembleRecord({
+          kind: "issue.item",
           externalId: task.externalId,
-          // Omit a best-effort-failed permalink rather than emit an empty string (degrade honestly).
-          ...(task.permalink ? { permalink: task.permalink } : {}),
-        },
-        occurredAt: task.occurredAt,
-        ...(participantsHash ? { participantsHash } : {}),
-        rawChunks,
-      });
+          occurredAt: task.occurredAt,
+          rawText: task.rawText,
+          summaryFacts: `Issue ${task.identifier} (status: ${task.status})`,
+          permalink: task.permalink,
+          // Prefer the rich actor edges; fall back to handle-only edges from participantHandles so an
+          // older transport (or the existing fixtures) still emits a set-level participantsHash.
+          actors:
+            task.actors ??
+            task.participantHandles.map((id) => ({ id, role: "PARTICIPANT" as ParticipantRole })),
+        }),
+      );
     }
+    return ok({ records, ...(listed.data.nextCursor ? { nextCursor: listed.data.nextCursor } : {}) });
+  }
 
-    // The advanced updatedAt watermark (serialized) the orchestrator persists as Connection.syncCursor
-    // and passes back as the next window.sinceCursor.
+  private async readRuns(window?: ReadWindow): Promise<AppResult<ReadResult>> {
+    const listed = await this.deps.client!.listRuns({ window });
+    if (!listed.ok) return listed;
+    const records: LakeRecord[] = [];
+    for (const run of listed.data.items) {
+      records.push(
+        await this.assembleRecord({
+          kind: "agent.run",
+          externalId: run.externalId,
+          occurredAt: run.occurredAt,
+          rawText: run.rawText,
+          summaryFacts: run.summaryFacts,
+          permalink: run.permalink,
+          actors: run.actors,
+        }),
+      );
+    }
+    return ok({ records, ...(listed.data.nextCursor ? { nextCursor: listed.data.nextCursor } : {}) });
+  }
+
+  private async readDecisions(window?: ReadWindow): Promise<AppResult<ReadResult>> {
+    const listed = await this.deps.client!.listDecisions({ window });
+    if (!listed.ok) return listed;
+    const records: LakeRecord[] = [];
+    for (const decision of listed.data.items) {
+      records.push(
+        await this.assembleRecord({
+          kind: "agent.decision",
+          externalId: decision.externalId,
+          occurredAt: decision.occurredAt,
+          rawText: decision.rawText,
+          summaryFacts: decision.summaryFacts,
+          permalink: decision.permalink,
+          actors: decision.actors,
+        }),
+      );
+    }
     return ok({ records, ...(listed.data.nextCursor ? { nextCursor: listed.data.nextCursor } : {}) });
   }
 

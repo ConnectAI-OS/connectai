@@ -51,6 +51,11 @@ function makeFetcher(issues: Array<Record<string, unknown>>): {
         { id: `c_${issueId}`, body: `Comment on ${issueId}`, authorUserId: `usr_${issueId}` },
       ]);
     }
+    // Phase 2 (CON-82): listTasks now also resolves agent labels and folds document revisions. The base
+    // fetcher serves them EMPTY so the existing issue/comment assertions are unchanged; dedicated tests
+    // below exercise the real run / decision / doc-revision surfaces.
+    if (u.includes(`/api/companies/${COMPANY_ID}/agents`)) return jsonResponse([]);
+    if (u.includes("/documents")) return jsonResponse([]);
     throw new Error(`unexpected fetch: ${u}`);
   }) as unknown as typeof fetch;
   return { fetcher, listCalls };
@@ -421,5 +426,187 @@ describe("createPaperclipTransport TLS / base-URL handling (CON-83)", () => {
     if (result.ok) return;
     expect(result.error.code).toBe("PAPERCLIP_BASE_URL_INVALID");
     expect(calls).toBe(0); // short-circuited before any network call
+  });
+});
+
+// ---- Phase 2 (CON-82): agent-history depth (runs, decisions, document revisions) ----
+
+const SECRET_RUN_SNIPPET = "Dana shipped the spike and closed the loop"; // governed raw in activity.details
+const SECRET_DOC_BODY = "Governed-raw flip rationale: durable raw with one-tap purge."; // doc revision body
+const SECRET_DECISION_SUMMARY = "Board accepts durable governed raw."; // approval payload.summary
+
+describe("createPaperclipTransport listRuns (activity -> agent.run)", () => {
+  it("groups activity by runId, folds the action log + details as governed raw, and resolves the agent label", async () => {
+    const issues = [issue("iss_1", "CON-78", "2026-06-13T12:00:06.000Z")];
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes(`/api/companies/${COMPANY_ID}/agents`)) {
+        return jsonResponse([{ id: "agt_dx", name: "DXEngineer" }]);
+      }
+      if (u.includes(`/api/companies/${COMPANY_ID}/issues`)) return jsonResponse(issues);
+      if (u.match(/\/api\/issues\/[^/]+\/activity/)) {
+        return jsonResponse([
+          {
+            id: "a1", action: "issue.comment_added", actorType: "agent", actorId: "agt_dx",
+            agentId: "agt_dx", runId: "run_1", details: { bodySnippet: SECRET_RUN_SNIPPET },
+            createdAt: "2026-06-13T12:00:05.000Z",
+          },
+          {
+            id: "a2", action: "issue.updated", actorType: "agent", actorId: "agt_dx",
+            agentId: "agt_dx", runId: "run_1", details: {}, createdAt: "2026-06-13T12:00:06.000Z",
+          },
+          {
+            id: "a3", action: "issue.read_marked", actorType: "user", actorId: "usr_x",
+            agentId: null, runId: null, details: {}, createdAt: "2026-06-13T12:00:04.000Z",
+          },
+        ]);
+      }
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    const result = await transport.listRuns({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // One run (run_1); the runId-less event is excluded.
+    expect(result.data.items).toHaveLength(1);
+    const run = result.data.items[0]!;
+    expect(run.externalId).toBe(`${COMPANY_ID}:run:run_1`);
+    expect(run.rawText).toContain("issue.comment_added");
+    expect(run.rawText).toContain(SECRET_RUN_SNIPPET); // governed raw lives in the folded run text
+    expect(run.summaryFacts).toContain("CON-78"); // non-PII facts the synthesizer is given
+    expect(run.summaryFacts).not.toContain(SECRET_RUN_SNIPPET);
+    expect(run.permalink).toBe(`${BASE_URL}/CON/agents/agt_dx/runs/run_1`);
+    const origin = run.actors.find((a) => a.role === "ORIGINATOR")!;
+    expect(origin.id).toBe("agt_dx");
+    expect(origin.label).toBe("DXEngineer"); // display-label carve-out
+    // occurredAt = latest event; cursor advances to the newest activity createdAt seen.
+    expect(run.occurredAt?.toISOString()).toBe("2026-06-13T12:00:06.000Z");
+    expect(result.data.nextCursor).toBe(JSON.stringify({ v: 1, watermark: "2026-06-13T12:00:06.000Z" }));
+  });
+
+  it("gates issue activity fetches by the run watermark (steady-state stays cheap)", async () => {
+    const issues = [
+      issue("iss_old", "CON-1", "2026-06-13T10:00:00.000Z"),
+      issue("iss_new", "CON-2", "2026-06-13T12:00:00.000Z"),
+    ];
+    const activityFetched: string[] = [];
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes(`/api/companies/${COMPANY_ID}/agents`)) return jsonResponse([]);
+      if (u.includes(`/api/companies/${COMPANY_ID}/issues`)) return jsonResponse(issues);
+      const m = u.match(/\/api\/issues\/([^/]+)\/activity/);
+      if (m) {
+        activityFetched.push(m[1]!);
+        return jsonResponse([
+          { id: "a", action: "issue.updated", actorType: "agent", actorId: "agt_x", agentId: "agt_x", runId: "r", details: {}, createdAt: "2026-06-13T12:00:00.000Z" },
+        ]);
+      }
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    // Watermark at 11:00: only the issue updated after it (iss_new) is a candidate for an activity fetch.
+    const sinceCursor = JSON.stringify({ v: 1, watermark: "2026-06-13T11:00:00.000Z" });
+    const result = await transport.listRuns({ window: { sinceCursor } });
+    expect(result.ok).toBe(true);
+    expect(activityFetched).toEqual(["iss_new"]); // iss_old gated out, not fetched
+  });
+});
+
+describe("createPaperclipTransport listDecisions (approvals -> agent.decision)", () => {
+  it("maps an approval to a decision with governed-raw payload, approver edge, and an approvals permalink", async () => {
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes(`/api/companies/${COMPANY_ID}/approvals`)) {
+        return jsonResponse([
+          {
+            id: "apr_1", type: "request_board_approval", status: "approved",
+            payload: { title: "Approve the governed-raw flip", summary: SECRET_DECISION_SUMMARY, risks: ["Breach blast radius grows"] },
+            decisionNote: "One-tap purge required.", decidedByUserId: "local-board",
+            requestedByAgentId: "agt_cto", requestedByUserId: null,
+            decidedAt: "2026-06-12T22:28:54.000Z", updatedAt: "2026-06-12T22:28:54.000Z", createdAt: "2026-06-12T21:00:00.000Z",
+          },
+        ]);
+      }
+      if (u.includes(`/api/companies/${COMPANY_ID}/agents`)) return jsonResponse([{ id: "agt_cto", name: "CTO" }]);
+      if (u.includes(`/api/companies/${COMPANY_ID}/issues`)) return jsonResponse([issue("iss_1", "CON-78", "2026-06-13T12:00:00.000Z")]);
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    const result = await transport.listDecisions({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.items).toHaveLength(1);
+    const d = result.data.items[0]!;
+    expect(d.externalId).toBe(`${COMPANY_ID}:approval:apr_1`);
+    expect(d.rawText).toContain(SECRET_DECISION_SUMMARY);
+    expect(d.rawText).toContain("Risk: Breach blast radius grows");
+    expect(d.rawText).toContain("Decision: One-tap purge required.");
+    expect(d.rawText).toContain("Outcome: approved");
+    expect(d.summaryFacts).toContain("approved");
+    expect(d.summaryFacts).not.toContain(SECRET_DECISION_SUMMARY);
+    expect(d.permalink).toBe(`${BASE_URL}/CON/approvals/apr_1`); // prefix discovered from the issue list
+    expect(d.occurredAt?.toISOString()).toBe("2026-06-12T22:28:54.000Z");
+    const approver = d.actors.find((a) => a.role === "ORIGINATOR")!;
+    expect(approver.id).toBe("local-board");
+    const requester = d.actors.find((a) => a.id === "agt_cto")!;
+    expect(requester.label).toBe("CTO");
+    expect(result.data.nextCursor).toBe(JSON.stringify({ v: 1, watermark: "2026-06-12T22:28:54.000Z" }));
+  });
+
+  it("windows approvals by updatedAt against the watermark (incremental)", async () => {
+    const approvals = [
+      { id: "old", type: "t", status: "approved", payload: {}, updatedAt: "2026-06-12T10:00:00.000Z", decidedAt: "2026-06-12T10:00:00.000Z", createdAt: "2026-06-12T09:00:00.000Z" },
+      { id: "new", type: "t", status: "approved", payload: {}, updatedAt: "2026-06-12T12:00:00.000Z", decidedAt: "2026-06-12T12:00:00.000Z", createdAt: "2026-06-12T11:00:00.000Z" },
+    ];
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes("/approvals")) return jsonResponse(approvals);
+      if (u.includes("/agents")) return jsonResponse([]);
+      if (u.includes("/issues")) return jsonResponse([issue("iss_1", "CON-78", "2026-06-13T12:00:00.000Z")]);
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    const sinceCursor = JSON.stringify({ v: 1, watermark: "2026-06-12T11:00:00.000Z" });
+    const result = await transport.listDecisions({ window: { sinceCursor } });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.items.map((d) => d.externalId)).toEqual([`${COMPANY_ID}:approval:new`]);
+    // Watermark still advances to the global newest updatedAt (12:00), independent of the window.
+    expect(result.data.nextCursor).toBe(JSON.stringify({ v: 1, watermark: "2026-06-12T12:00:00.000Z" }));
+  });
+});
+
+describe("createPaperclipTransport document-revision folding (CON-82)", () => {
+  it("folds each document revision body under the issue and adds the revision author as a participant", async () => {
+    const issues = [issue("iss_1", "CON-78", "2026-06-13T12:00:00.000Z")];
+    const fetcher = (async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes(`/api/companies/${COMPANY_ID}/agents`)) return jsonResponse([{ id: "agt_author", name: "Author" }]);
+      if (u.includes(`/api/companies/${COMPANY_ID}/issues`)) return jsonResponse(issues);
+      if (u.match(/\/api\/issues\/[^/]+\/comments/)) return jsonResponse([]);
+      if (u.match(/\/api\/issues\/[^/]+\/documents\/[^/]+\/revisions/)) {
+        return jsonResponse([
+          { id: "rev_1", key: "plan", revisionNumber: 1, title: "Plan", changeSummary: "init", body: SECRET_DOC_BODY, createdByAgentId: "agt_author", createdAt: "2026-06-13T11:00:00.000Z" },
+        ]);
+      }
+      if (u.match(/\/api\/issues\/[^/]+\/documents$/)) return jsonResponse([{ key: "plan", title: "Plan" }]);
+      throw new Error(`unexpected: ${u}`);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({ baseUrl: BASE_URL, token: TOKEN, companyId: COMPANY_ID, fetcher });
+
+    const result = await transport.listTasks({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const task = result.data.items[0]!;
+    expect(task.rawText).toContain("--- document plan (rev 1) ---");
+    expect(task.rawText).toContain(SECRET_DOC_BODY); // revision body folded as governed raw under the task
+    const author = task.actors!.find((a) => a.id === "agt_author")!;
+    expect(author).toBeDefined();
+    expect(author.label).toBe("Author");
+    expect(task.participantHandles).toContain("agt_author");
   });
 });
