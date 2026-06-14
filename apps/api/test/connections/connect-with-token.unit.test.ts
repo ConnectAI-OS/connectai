@@ -258,6 +258,25 @@ describe("BYO_TOKEN_PROVIDERS.validate (Paperclip read token)", () => {
     if (!result.ok) expect(result.error.code).toBe("PAPERCLIP_BASE_URL_INVALID");
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  // CON-99 BUG-2: a well-formed but unreachable base URL (the ping's fetch throws / times out) is a
+  // base-URL problem, not a credential problem. validate must return the distinct, helpful
+  // PAPERCLIP_BASE_URL_UNREACHABLE (502) naming the URL, NOT a generic token-invalid / 500.
+  it("classifies an unreachable base URL distinctly (not a credential error)", async () => {
+    const fetcher = vi.fn(async () => {
+      throw new TypeError("fetch failed"); // ECONNREFUSED / DNS failure surfaces as a thrown fetch
+    }) as unknown as typeof fetch;
+    const result = await BYO_TOKEN_PROVIDERS.paperclip.validate({
+      creds: { token: "t", baseUrl: "http://100.116.156.44:9999", companyId: "cmp_acme" },
+      fetcher,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("PAPERCLIP_BASE_URL_UNREACHABLE");
+      expect(result.error.statusHint).toBe(502);
+      expect(result.error.message).toContain("http://100.116.156.44:9999");
+    }
+  });
 });
 
 describe("connect helper (validate-before-vault ordering)", () => {
@@ -341,5 +360,60 @@ describe("connect helper (validate-before-vault ordering)", () => {
       expect(result.error.code).toBe("ZOOM_TOKEN_INVALID");
     }
     expect(saveCredentialFn).not.toHaveBeenCalled();
+  });
+});
+
+// CON-99: the operator-facing status/code contract the console card depends on. A third-party
+// credential rejection must NOT surface as HTTP 401 (the console's global re-auth interceptor treats
+// any 401 as session expiry and redirects to /login, hijacking the inline card error); and a bad base
+// URL must surface a distinct, non-401, non-500 classified error so the card renders it inline.
+describe("connect helper (CON-99 console-card error contract)", () => {
+  const explodingPrisma = new Proxy(
+    {},
+    {
+      get() {
+        throw new Error("prisma must not be touched when the credential is invalid");
+      },
+    },
+  ) as never;
+
+  const creds = { token: "bad", baseUrl: "http://100.116.156.44:3100", companyId: "cmp_acme" };
+
+  it("BUG-1: clamps an upstream 401 token rejection to 422 (never 401, no /login redirect)", async () => {
+    // The Paperclip control-plane ping returns 401 for a bad read token; that upstream 401 must be
+    // clamped so the route status is 422, not 401.
+    const fetcher = vi.fn(async () => jsonResponse({ error: "unauthorized" }, 401)) as unknown as typeof fetch;
+    const result = await connectProviderWithCredentials(explodingPrisma, {
+      workspaceId: "ws_1",
+      provider: "paperclip",
+      credentials: creds,
+      fetcher,
+      saveCredentialFn: vi.fn() as never,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("PAPERCLIP_TOKEN_INVALID");
+      expect(result.error.statusHint).toBe(422);
+      expect(result.error.statusHint).not.toBe(401);
+    }
+  });
+
+  it("BUG-2: passes through an unreachable base URL as a classified 502 (not a generic token error / 500)", async () => {
+    const fetcher = vi.fn(async () => {
+      throw new TypeError("fetch failed");
+    }) as unknown as typeof fetch;
+    const result = await connectProviderWithCredentials(explodingPrisma, {
+      workspaceId: "ws_1",
+      provider: "paperclip",
+      credentials: { ...creds, baseUrl: "http://100.116.156.44:9999" },
+      fetcher,
+      saveCredentialFn: vi.fn() as never,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("PAPERCLIP_BASE_URL_UNREACHABLE");
+      expect(result.error.statusHint).toBe(502);
+      expect(result.error.message).toContain("http://100.116.156.44:9999");
+    }
   });
 });

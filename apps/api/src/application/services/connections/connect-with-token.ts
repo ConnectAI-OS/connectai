@@ -267,9 +267,35 @@ async function validatePaperclip(args: {
     baseUrl: normalizedBaseUrl,
     token,
     companyId,
+    // Connect-time probe: fail FAST. A short per-attempt timeout and at most one retry (vs the sync
+    // loop's 3 x 15s) so a wrong / unreachable base URL surfaces as a clean classified error in
+    // seconds instead of hanging the interactive connect for ~45s and tripping a gateway 500
+    // (CON-99 BUG-2). The CON-83 retry/backoff is for the unattended background sync, not connect.
+    options: { maxAttempts: 2, timeoutMs: 5_000 },
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
   }).ping();
-  if (!ping.ok) return ping;
+  if (!ping.ok) {
+    // A network / timeout / gateway failure is NOT a credential problem: the base URL is unreachable
+    // (wrong host or port, deployment down, blocked). Surface a distinct, helpful error so the card
+    // tells the operator to check the URL rather than blaming the token, and never as a generic 500
+    // (CON-99 BUG-2). An auth rejection (401/403) falls through to the caller's token-invalid funnel.
+    const hint = ping.error.statusHint;
+    const unreachable =
+      ping.error.code === "PAPERCLIP_NETWORK_ERROR" ||
+      ping.error.code === "PAPERCLIP_TIMEOUT" ||
+      hint === 0 ||
+      hint === 502 ||
+      hint === 503 ||
+      hint === 504;
+    if (unreachable) {
+      return err({
+        code: "PAPERCLIP_BASE_URL_UNREACHABLE",
+        message: `Could not reach the Paperclip base URL ${normalizedBaseUrl}. Check the URL (host or IP and port) and that the deployment is reachable.`,
+        statusHint: 502,
+      });
+    }
+    return ping;
+  }
   return ok({ provider: "paperclip", token, baseUrl: normalizedBaseUrl, companyId });
 }
 
@@ -518,10 +544,24 @@ export async function connectProviderWithCredentials(
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
   });
   if (!validated.ok) {
+    const rawHint = validated.error.statusHint ?? 400;
+    // A third-party-credential rejection must NEVER surface as HTTP 401/403: those statuses are
+    // reserved for the operator's OWN ConnectAI session auth, and the console's global re-auth
+    // interceptor treats any 401 as session expiry and redirects to /login, hijacking the inline
+    // card error (CON-99 BUG-1). Clamp an upstream auth-rejection to 422 so the card renders the
+    // inline error like every other BYO connector.
+    const statusHint = rawHint === 401 || rawHint === 403 ? 422 : rawHint;
+    // A pre-classified operator-config error (a malformed or unreachable base/site URL) is NOT a
+    // credential rejection: pass it through with its own helpful message instead of masking it as a
+    // generic "<Provider>_TOKEN_INVALID" + paste guidance (CON-99 BUG-2). Everything else is a
+    // credential rejection funneled to the uniform token-invalid error.
+    if (/_(BASE_URL|SITE_URL)_(INVALID|UNREACHABLE)$/.test(validated.error.code)) {
+      return err({ code: validated.error.code, message: validated.error.message, statusHint });
+    }
     return err({
       code: `${descriptor.connectorKey.toUpperCase()}_TOKEN_INVALID`,
       message: `The ${descriptor.displayName} credential could not be validated. ${descriptor.tokenGuidance}`,
-      statusHint: validated.error.statusHint ?? 400,
+      statusHint,
     });
   }
   const payload = validated.data;
