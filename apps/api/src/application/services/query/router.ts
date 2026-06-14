@@ -680,21 +680,39 @@ export const __COMPOSE_SYSTEM_FOR_TESTS = COMPOSE_SYSTEM;
 /**
  * DETERMINISTIC faithfulness self-check (no judge model). The compose prompt is
  * asked to cite evidence ids inline. We extract every cited id from the answer
- * and confirm each maps to a citation actually returned by the tools. If the
- * answer cited NOTHING (and is not the explicit INSUFFICIENT_EVIDENCE token), it
- * is unbacked -> downgrade to a decline. Any cited id that is NOT in the
- * returned set is a fabricated citation -> downgrade to a decline.
+ * and confirm each maps to a citation actually returned by the tools. The result
+ * distinguishes three states (CON-103):
+ *   - "ok": cited >=1 id and every cited id is in the returned set.
+ *   - "uncited": cited NOTHING (no [id] brackets at all). A weak self-host model
+ *     (qwen2.5:1.5b/3b) routinely writes a correct, grounded answer in prose but
+ *     omits the brackets. This is NOT a fabricated citation; the best-effort path
+ *     may still surface it WITH the load-bearing caveat when the evidence is
+ *     on-topic (founder D1: surface more, do not silently decline).
+ *   - "fabricated": cited an id that is NOT in the returned set. This is the hard
+ *     anti-fabrication floor (.claude/CLAUDE.md): always downgrade to a decline,
+ *     best-effort never means fabricate.
+ * `ok` stays a boolean (= status === "ok") so the existing callers/tests that gate
+ * on `.ok` keep their meaning; new code branches on `.status`.
  */
+type FaithStatus = "ok" | "uncited" | "fabricated";
 function faithfulnessOk(
   answer: string,
   returnedIds: ReadonlySet<string>,
-): { ok: boolean; citedIds: string[] } {
-  const cited = Array.from(answer.matchAll(/\[([A-Za-z0-9_:.-]+)\]/g), (m) => m[1] as string);
-  if (cited.length === 0) return { ok: false, citedIds: [] };
+): { ok: boolean; status: FaithStatus; citedIds: string[] } {
+  // CON-103: the negative lookahead (?!\() excludes Markdown LINKS "[label](url)" from citation
+  // extraction. The ingested PAPERCLIP content is full of issue links like "[CON-78](/CON/issues/CON-78)",
+  // and the weak self-host model (qwen2.5:1.5b/3b) reproduces them in its prose. Without the lookahead,
+  // the link LABEL "[CON-78]" was parsed as a cited evidence id, "CON-78" is not an evidence id in the
+  // retrieved set, and a correct, grounded answer was misclassified as "fabricated" -> silent hard decline.
+  // An evidence-id citation is a BARE "[c1]" / "[chk_ab]" bracket (never followed by "("), so the
+  // lookahead keeps real citations while dropping link labels; a genuinely fabricated bare "[c_FAKE]"
+  // citation is still caught (anti-fabrication floor intact).
+  const cited = Array.from(answer.matchAll(/\[([A-Za-z0-9_:.-]+)\](?!\()/g), (m) => m[1] as string);
+  if (cited.length === 0) return { ok: false, status: "uncited", citedIds: [] };
   for (const id of cited) {
-    if (!returnedIds.has(id)) return { ok: false, citedIds: cited };
+    if (!returnedIds.has(id)) return { ok: false, status: "fabricated", citedIds: cited };
   }
-  return { ok: true, citedIds: cited };
+  return { ok: true, status: "ok", citedIds: cited };
 }
 
 // ---------------------------------------------------------------------------
@@ -1838,6 +1856,35 @@ export async function routeAndAnswer(
       });
     };
 
+    // CON-103: terminal disposition for ANY best-effort/relay compose text. Shared by the rescue path
+    // and the CON-97 relay backstop so they handle the weak-tier failure mode identically. The weak
+    // self-host model (qwen2.5:1.5b/3b) routinely writes a correct, grounded answer in PROSE but OMITS
+    // the inline [id] citation brackets. The pre-CON-103 code treated that "uncited" miss the same as a
+    // FABRICATED-citation miss and hard-declined (router.ts no-grounding) with no caveat, on grounded,
+    // on-topic content -- exactly the founder-D1 violation CON-97 set out to kill, on an uncovered
+    // sibling path. The three faithfulness states now diverge:
+    //   - fabricated  -> ALWAYS decline (hard anti-fabrication floor; best-effort never fabricates).
+    //   - uncited     -> surface best-effort-with-CAVEAT *only* when the evidence is ON-TOPIC, over the
+    //                    KNOWN retrieved citations (the model chose none, so caveatedAnswer([]) attaches
+    //                    all retrieved evidence). Genuinely off-topic uncited prose still declines.
+    //   - ok          -> surface best-effort over the model's own cited ids.
+    // The on-topic gate (deterministic, the same one CON-97 uses) is what keeps this from surfacing
+    // genuinely-unrelated content; the FIXED caveat is load-bearing UI telling the owner to verify.
+    const settleBestEffort = (text: string): AppResult<RoutedResult> => {
+      if (text === "" || /^INSUFFICIENT_EVIDENCE\b/i.test(text)) return honestNoGrounding();
+      const faith = faithfulnessOk(text, returnedIds);
+      if (faith.status === "fabricated") {
+        return ok(
+          decline("no-grounding", "I could not ground a confident answer in the connected sources.", freshness, uniqueCitations),
+        );
+      }
+      if (faith.status === "uncited") {
+        if (!evidenceIsOnTopic(question, evidence)) return honestNoGrounding();
+        return caveatedAnswer(text, []);
+      }
+      return caveatedAnswer(text, faith.citedIds);
+    };
+
     const rescueText = rescue.data.finalText.trim();
     if (/^INSUFFICIENT_EVIDENCE\b/i.test(rescueText)) {
       // CON-97: the best-effort rescue ALSO refused. On a capable model that is a real "genuinely
@@ -1862,21 +1909,12 @@ export async function routeAndAnswer(
         }
         return honestNoGrounding();
       }
-      const relayText = relay.data.finalText.trim();
-      // The relay can still come back empty/degenerate or refuse anyway; the faithfulness gate is the
-      // floor (best-effort never fabricates). Either way -> honest decline, never an unbacked answer.
-      if (relayText === "" || /^INSUFFICIENT_EVIDENCE\b/i.test(relayText)) return honestNoGrounding();
-      const relayFaith = faithfulnessOk(relayText, returnedIds);
-      if (!relayFaith.ok) return honestNoGrounding();
-      return caveatedAnswer(relayText, relayFaith.citedIds);
+      // CON-103: the relay can come back empty/refusing (-> decline), grounded+cited (-> surface), or
+      // grounded-but-uncited on the weak tier. settleBestEffort tolerates the last over on-topic
+      // evidence (the on-topic gate already held to reach the relay) instead of declining it.
+      return settleBestEffort(relay.data.finalText.trim());
     }
-    const rfaith = faithfulnessOk(rescueText, returnedIds);
-    if (!rfaith.ok) {
-      return ok(
-        decline("no-grounding", "I could not ground a confident answer in the connected sources.", freshness, uniqueCitations),
-      );
-    }
-    return caveatedAnswer(rescueText, rfaith.citedIds);
+    return settleBestEffort(rescueText);
   }
 
   const compose = await deps.dispatchLLM({

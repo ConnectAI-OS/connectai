@@ -689,3 +689,150 @@ describe("CON-97: best-effort RELAY backstop engages on on-topic content when th
     expect(result.data.reason).toBe("service-unavailable");
   });
 });
+
+// CON-103: the residual over-decline CON-101 found on the weak self-host tier. The weak model
+// (qwen2.5:1.5b/3b) writes a correct, grounded answer in PROSE but OMITS the inline [id] brackets, so
+// faithfulness fails for "uncited" (not "fabricated"). Pre-CON-103 that hard-declined grounded, on-topic
+// content with NO caveat (the same founder-D1 violation CON-97 set out to fix, on an uncovered sibling
+// path). The fix: surface an uncited answer best-effort-WITH-CAVEAT over the KNOWN retrieved evidence
+// when the evidence is on-topic; a FABRICATED citation still hard-declines (anti-fabrication floor).
+describe("CON-103: best-effort tolerates a grounded answer that OMITS [id] cites on on-topic evidence", () => {
+  it("rescue writes grounded PROSE with no [id] brackets on ON-TOPIC evidence: surfaced best-effort-with-CAVEAT, not a hard decline", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-78 is the Paperclip connector MVP, shipped to PR.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "CON-78" } }] };
+    const result = await routeAndAnswer(CTX, "what is CON-78", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // BOTH composes write a correct grounded answer but OMIT the [id] brackets (the weak-tier
+          // failure mode). The rescue text is NOT INSUFFICIENT_EVIDENCE, so the relay branch is skipped:
+          // the bug was the hard decline on this exact "uncited prose" path.
+          if (input.system.includes("BEST-EFFORT")) return textResp("CON-78 is the Paperclip connector MVP, shipped to PR.");
+          return textResp("CON-78 is a milestone in the Paperclip project.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false); // pre-CON-103 this hard-declined (no caveat)
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT); // load-bearing caveat is present
+    expect(result.data.answer).toContain("CON-78");
+    expect(result.data.citations.length).toBeGreaterThan(0); // surfaced over the KNOWN retrieved evidence
+  });
+
+  it("rescue writes uncited prose but the evidence is OFF-TOPIC: still an honest decline (no surfacing unrelated content)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Unrelated newsletter spam.", relevance: 0.1 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("BEST-EFFORT")) return textResp("Some prose with no citation brackets at all.");
+          return textResp("Some uncited prose.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true); // off-topic uncited prose is NOT surfaced
+    expect(result.data.reason).toBe("no-grounding");
+  });
+
+  it("the RELAY backstop also tolerates uncited grounded prose on on-topic evidence (the weak tier never brackets)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "The staffing plan calls for 7 engineers.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    let relayCalls = 0;
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // Primary + best-effort refuse -> relay runs; the relay grounds but OMITS the [id] brackets.
+          if (input.system.includes("RELAY MODE")) {
+            relayCalls++;
+            return textResp("The staffing plan calls for 7 engineers.");
+          }
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(relayCalls).toBe(1);
+    expect(result.data.declined).toBe(false); // uncited relay is surfaced (pre-CON-103 it declined here too)
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT);
+    expect(result.data.answer).toContain("7 engineers");
+    expect(result.data.citations.length).toBeGreaterThan(0);
+  });
+
+  it("a Markdown LINK in the answer ([CON-78](/CON/issues/CON-78)) is NOT mistaken for a fabricated citation: surfaced best-effort", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-82 is blocked by CON-78 and auto-resumes on blockers-resolved.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "blocked" } }] };
+    const result = await routeAndAnswer(CTX, "what is blocked in the Paperclip connector work", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // The weak model reproduces the ingested issue link form. The ONLY bracket is a Markdown link
+          // label, not an evidence-id citation. Pre-CON-103 the regex read "[CON-78]" as a cited id, found
+          // it absent from the returned set, and hard-declined a grounded answer as "fabricated".
+          if (input.system.includes("BEST-EFFORT")) return textResp("Blocked by [CON-78](/CON/issues/CON-78). Auto-resumes on blockers-resolved.");
+          return textResp("Some uncited prose.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false); // grounded answer is surfaced, not mis-declined as fabricated
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT);
+    expect(result.data.answer).toContain("CON-78");
+    expect(result.data.citations.length).toBeGreaterThan(0);
+  });
+
+  it("a rescue answer that FABRICATES a citation on on-topic evidence is STILL hard-declined (anti-fabrication floor intact)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "The staffing plan calls for 7 engineers.", relevance: 0.2 }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "staffing" } }] };
+    const result = await routeAndAnswer(CTX, "what is the staffing plan", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // On-topic evidence, but the rescue cites an id NOT in the returned set: fabrication, NOT an
+          // uncited miss. The on-topic tolerance must NOT apply -> hard decline, content suppressed.
+          if (input.system.includes("BEST-EFFORT")) return textResp("The team has 42 people. [c_FABRICATED]");
+          return textResp("Some uncited prose.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true);
+    expect(result.data.reason).toBe("no-grounding");
+    expect(result.data.answer).not.toContain("42"); // fabricated content never reaches the user
+  });
+});
