@@ -3,21 +3,25 @@ import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const listConnections = vi.fn();
 const connectGranola = vi.fn();
+const connectWithToken = vi.fn();
 const disconnectConnection = vi.fn();
 
 vi.mock("@/services/generated/api-client", () => ({
   listConnections: (...a: unknown[]) => listConnections(...a),
   connectGranola: (...a: unknown[]) => connectGranola(...a),
+  connectWithToken: (...a: unknown[]) => connectWithToken(...a),
   disconnectConnection: (...a: unknown[]) => disconnectConnection(...a),
 }));
 
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
+import { ApiError } from "@/services/api";
 import { renderWithProviders } from "@/test/render";
 
 describe("ConnectionsPage", () => {
   beforeEach(() => {
     listConnections.mockReset();
     connectGranola.mockReset();
+    connectWithToken.mockReset();
     disconnectConnection.mockReset();
     window.history.replaceState({}, "", "/connections");
     listConnections.mockResolvedValue({
@@ -169,5 +173,85 @@ describe("ConnectionsPage", () => {
       "Intercom authorization succeeded, but ConnectAI could not read the Intercom workspace profile.",
     );
     expect(window.location.search).toBe("");
+  });
+
+  it("renders Paperclip in the roster with the multi-field token connect (parity with the console)", async () => {
+    renderWithProviders(<ConnectionsPage />);
+
+    const paperclip = await screen.findByTestId("connection-paperclip");
+    expect(within(paperclip).getByText("Paperclip")).toBeInTheDocument();
+    expect(within(paperclip).getByText("Issues, comments, and team identities.")).toBeInTheDocument();
+
+    // The form is behind the Connect button (no OAuth href, no fields until opened).
+    expect(within(paperclip).getByTestId("connect-paperclip").tagName).toBe("BUTTON");
+    expect(screen.queryByTestId("token-field-paperclip-baseUrl")).not.toBeInTheDocument();
+
+    fireEvent.click(within(paperclip).getByTestId("connect-paperclip"));
+
+    expect(screen.getByTestId("token-field-paperclip-baseUrl")).toBeInTheDocument();
+    expect(screen.getByTestId("token-field-paperclip-token")).toBeInTheDocument();
+    expect(screen.getByTestId("token-field-paperclip-companyId")).toBeInTheDocument();
+    // The secret token field is masked; the base-URL/companyId fields are not.
+    expect(screen.getByTestId("token-field-paperclip-token")).toHaveAttribute("type", "password");
+    expect(screen.getByTestId("token-field-paperclip-baseUrl")).toHaveAttribute("type", "text");
+  });
+
+  it("submits all three Paperclip fields (trimmed) as a credentials map and reloads on success", async () => {
+    connectWithToken.mockResolvedValue({});
+    renderWithProviders(<ConnectionsPage />);
+
+    const paperclip = await screen.findByTestId("connection-paperclip");
+    fireEvent.click(within(paperclip).getByTestId("connect-paperclip"));
+
+    fireEvent.change(screen.getByTestId("token-field-paperclip-baseUrl"), {
+      target: { value: "  http://100.116.156.44:3100  " },
+    });
+    fireEvent.change(screen.getByTestId("token-field-paperclip-token"), {
+      target: { value: "  pcl-read-token  " },
+    });
+    fireEvent.change(screen.getByTestId("token-field-paperclip-companyId"), {
+      target: { value: "  company-123  " },
+    });
+    fireEvent.click(screen.getByTestId("token-submit-paperclip"));
+
+    await waitFor(() =>
+      expect(connectWithToken).toHaveBeenCalledWith({
+        provider: "paperclip",
+        credentials: {
+          baseUrl: "http://100.116.156.44:3100",
+          token: "pcl-read-token",
+          companyId: "company-123",
+        },
+      }),
+    );
+    // Success closes the dialog and reloads the connection list.
+    await waitFor(() => expect(screen.queryByTestId("token-field-paperclip-token")).not.toBeInTheDocument());
+    expect(listConnections).toHaveBeenCalledTimes(2);
+  });
+
+  it("surfaces the API's classified inline error (a bad base URL is not read as 'token invalid')", async () => {
+    // CON-99 contract: a bad base URL returns 422 with a specific message, never a
+    // 401 (so no /login bounce) and never the generic token-invalid copy.
+    connectWithToken.mockRejectedValue(
+      new ApiError(
+        "Paperclip base URL must be a full URL with a host or IP and reachable.",
+        422,
+        "PAPERCLIP_BASE_URL_UNREACHABLE",
+      ),
+    );
+    renderWithProviders(<ConnectionsPage />);
+
+    const paperclip = await screen.findByTestId("connection-paperclip");
+    fireEvent.click(within(paperclip).getByTestId("connect-paperclip"));
+
+    fireEvent.change(screen.getByTestId("token-field-paperclip-baseUrl"), { target: { value: "not-a-url" } });
+    fireEvent.change(screen.getByTestId("token-field-paperclip-token"), { target: { value: "bad-token" } });
+    fireEvent.change(screen.getByTestId("token-field-paperclip-companyId"), { target: { value: "company-123" } });
+    fireEvent.click(screen.getByTestId("token-submit-paperclip"));
+
+    const err = await screen.findByTestId("token-error-paperclip");
+    expect(err).toHaveTextContent(/must be a full url with a host or ip/i);
+    // The form stays open with the inputs preserved so the operator can fix the URL.
+    expect(screen.getByTestId("token-field-paperclip-baseUrl")).toBeInTheDocument();
   });
 });
