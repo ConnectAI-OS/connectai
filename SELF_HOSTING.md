@@ -416,8 +416,11 @@ company's **issues + comments** into the brain, read-only. Paperclip stays the s
 of record: the connector only ever issues GETs and never writes back. You supply three
 fields:
 
-- `token` -- a board-minted Paperclip **read** token (the board mints it; no agent
-  holds it). Paste-only, vaulted, never logged.
+- `token` -- a long-lived, agent-scoped Paperclip API key. A board user mints it from a
+  Paperclip agent page (`POST /api/agents/:agentId/keys`, full value shown once);
+  Paperclip has no company / board level token. Mint it from a least-privilege
+  **ConnectAI-Ingest** service agent (see **Minting the API key** below). Paste-only,
+  vaulted, never logged.
 - `baseUrl` -- the Paperclip base URL as a **host or IP** (the scheme decides TLS).
 - `companyId` -- the company whose issues to ingest.
 
@@ -425,7 +428,7 @@ fields:
 curl -s -X POST "$API/connections/token" \
   -H "Origin: $ORIGIN" -H "Content-Type: application/json" --cookie "__session=$SESSION" \
   -d '{ "provider": "paperclip",
-        "credentials": { "token": "<board-minted-read-token>",
+        "credentials": { "token": "<paperclip-api-key>",
                          "baseUrl": "https://paperclip.example.com",
                          "companyId": "<companyId>" } }'
 # -> { "ok": true, "data": { "provider": "PAPERCLIP", "status": "READY", ... } }
@@ -530,9 +533,28 @@ Paperclip instance** to read from. That is just three values, no OAuth app:
 
 | Field | What it is | Where it comes from |
 |-------|-----------|---------------------|
-| **Read token** | A board-minted, read-only Paperclip API token. The token is read-only by construction; no scope dance. | Your Paperclip board mints a durable read key (the governance action tracked in [CON-76](/CON/issues/CON-76)). Paste that value; no agent ever holds it. |
+| **API key** | A long-lived, agent-scoped Paperclip API key. The connector is read-only by construction (GET-only); no scope dance. | A board user mints it from a Paperclip **agent** page (Create API key, full value shown once). Paperclip has no company / board level token. See **Minting the API key** below. |
 | **Base URL** | The origin of the Paperclip control plane to read, as a full URL with a host **or** an IP. | Your deployment. This single field is what selects the modality (below). |
 | **Company ID** | The Paperclip company whose issues to ingest. | The id in your Paperclip workspace URL / API. One connection ingests one company. |
+
+#### Minting the API key
+
+Paperclip mints API keys at the **agent** level only (`POST /api/agents/:agentId/keys`, board access
+required, full value shown once). There is **no** company or board level token, so mint the key from a
+dedicated, least-privilege **ConnectAI-Ingest** service agent rather than a real worker (CEO / an
+engineer): the connector is read-only, but a purpose-built agent bounds the blast radius if the vaulted
+key ever leaks. Steps:
+
+1. Create (or choose) the **ConnectAI-Ingest** service agent. Make it a paused, minimal-permission
+   identity whose only job is to own this key (the governance setup is tracked in
+   [CON-124](/CON/issues/CON-124)).
+2. As a board user, open that agent's page and use **Create API key** to mint a long-lived key.
+3. Copy the full value **once** (it is shown only at creation) and paste it into the Connect Paperclip
+   card's **API key** field, alongside the Base URL and Company ID.
+
+A key minted from a *paused* agent still authenticates read API calls: pausing stops the agent's own
+heartbeats, not its key. Read access is **company-wide** (the key reads the whole Paperclip company),
+and the ConnectAI connector only ever issues GETs, so it can never write back.
 
 #### The three modalities are just the base URL
 
@@ -599,7 +621,7 @@ curl -s -X POST "$API/connections/token" \
   -d '{
     "provider": "paperclip",
     "credentials": {
-      "token": "<board-minted-read-token>",
+      "token": "<paperclip-api-key>",
       "baseUrl": "http://100.116.156.44:3100",
       "companyId": "<your-company-id>"
     }

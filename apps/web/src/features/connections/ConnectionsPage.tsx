@@ -69,15 +69,15 @@ type TokenField = { name: string; label: string; placeholder: string; secret: bo
 // TOKEN_SPECS, CON-79). The guidance spells out the 3-modality base-URL hint.
 const TOKEN_SPECS: Record<ByoProvider, { guidance: string; fields: readonly TokenField[] }> = {
   // Paperclip (CON-115 / CON-79 / CON-78): one card serves all three modalities. The
-  // operator pastes a board-minted read-only token plus the base URL (host or IP,
-  // TLS-aware) and the companyId whose issues to ingest. The base-URL helper spells
-  // out the local / team-tailnet / remote forms.
+  // operator pastes a long-lived Paperclip API key (minted from an agent page; see
+  // CON-125) plus the base URL (host or IP, TLS-aware) and the companyId whose issues
+  // to ingest. The base-URL helper spells out the local / team-tailnet / remote forms.
   paperclip: {
     guidance:
-      "Paste a board-minted read-only Paperclip API token, your Paperclip base URL, and the companyId whose issues to ingest. Base URL: Local -> localhost:<port>; Team/Tailscale -> your tailnet address; Remote -> your public HTTPS URL.",
+      "Paste a long-lived Paperclip API key, your Paperclip base URL, and the companyId whose issues to ingest. Mint the key from a Paperclip agent page (Create API key); use the dedicated read-only ConnectAI-Ingest service agent. Base URL: Local -> localhost:<port>; Team/Tailscale -> your tailnet address; Remote -> your public HTTPS URL.",
     fields: [
       { name: "baseUrl", label: "Paperclip API base URL", placeholder: "http://localhost:3100 or http://100.116.156.44:3100", secret: false },
-      { name: "token", label: "Read-only API token", placeholder: "Paperclip read token", secret: true },
+      { name: "token", label: "Paperclip API key", placeholder: "long-lived API key from an agent page", secret: true },
       { name: "companyId", label: "Company ID", placeholder: "companyId whose issues to ingest", secret: false },
     ],
   },
