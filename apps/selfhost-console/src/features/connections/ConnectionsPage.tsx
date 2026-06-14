@@ -83,7 +83,7 @@ type ConnectionRow = Connections["connections"][number];
 type Method = "oauth" | "token" | "sovereign-google" | "sovereign-microsoft" | "key" | "installation" | "discord-token";
 
 // The lowercase BYO-token discriminator POST /connections/token keys off (CON-31).
-type ByoProvider = "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom";
+type ByoProvider = "slack" | "notion" | "linear" | "stripe" | "intercom" | "calendly" | "hubspot" | "jira" | "zoom" | "paperclip";
 
 type ByoField = { name: string; label: string; placeholder: string; secret: boolean };
 
@@ -139,6 +139,19 @@ const TOKEN_SPECS: Record<ByoProvider, { guidance: string; fields: readonly ByoF
       { name: "clientSecret", label: "Client Secret", placeholder: "Client Secret", secret: true },
     ],
   },
+  // Paperclip (CON-79 / CON-78): one card serves all three modalities (issues, comments,
+  // identities). The operator pastes a board-minted read-only token plus the base URL (host
+  // or IP, TLS-aware) and the companyId whose issues to ingest. The base-URL helper spells
+  // out the local / team-tailnet / remote forms.
+  paperclip: {
+    guidance:
+      "Paste a board-minted read-only Paperclip API token, your Paperclip base URL, and the companyId whose issues to ingest. Base URL: Local -> localhost:<port>; Team/Tailscale -> your tailnet address; Remote -> your public HTTPS URL.",
+    fields: [
+      { name: "baseUrl", label: "Paperclip API base URL", placeholder: "http://localhost:3100 or http://100.116.156.44:3100", secret: false },
+      { name: "token", label: "Read-only API token", placeholder: "Paperclip read token", secret: true },
+      { name: "companyId", label: "Company ID", placeholder: "companyId whose issues to ingest", secret: false },
+    ],
+  },
 };
 
 // The connector roster. slug = the F4 :provider path segment; provider = the
@@ -170,6 +183,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "granola", provider: "GRANOLA", label: "Granola", methods: ["key"], description: "Meeting notes, decisions, next steps." },
   { slug: "github", provider: "GITHUB", label: "GitHub", methods: ["installation"], description: "Pull requests, issues, code activity." },
   { slug: "discord", provider: "DISCORD", label: "Discord", methods: ["discord-token"], description: "Server channels and message history." },
+  { slug: "paperclip", provider: "PAPERCLIP", label: "Paperclip", methods: ["token"], byo: "paperclip", description: "Issues, comments, and team identities." },
 ];
 
 const RETURN_TO_PATH = "/connections";

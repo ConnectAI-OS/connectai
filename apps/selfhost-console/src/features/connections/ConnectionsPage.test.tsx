@@ -280,6 +280,54 @@ describe("ConnectionsPage", () => {
     expect(screen.getByTestId("token-field-jira-email")).toBeInTheDocument();
   });
 
+  // -- CON-79 / CON-78: Paperclip BYO read token (base URL + token + companyId) -------
+  it("token flow (Paperclip): single-method card opens straight to the form, sends base URL + token + companyId", async () => {
+    renderPage();
+    const paperclip = await screen.findByTestId("connection-paperclip");
+    // Paperclip offers only the token method, so Add opens the form directly (no switcher).
+    await userEvent.click(within(paperclip).getByTestId("add-paperclip"));
+    expect(within(paperclip).queryByTestId("method-paperclip")).not.toBeInTheDocument();
+
+    await userEvent.type(screen.getByTestId("token-field-paperclip-baseUrl"), "  http://100.116.156.44:3100  ");
+    await userEvent.type(screen.getByTestId("token-field-paperclip-token"), "  pcl-read-token  ");
+    await userEvent.type(screen.getByTestId("token-field-paperclip-companyId"), "  company-123  ");
+    await userEvent.click(screen.getByTestId("token-submit-paperclip"));
+
+    await waitFor(() =>
+      expect(connectWithToken).toHaveBeenCalledWith({
+        provider: "paperclip",
+        credentials: { baseUrl: "http://100.116.156.44:3100", token: "pcl-read-token", companyId: "company-123" },
+      }),
+    );
+    // The panel closes after a successful validate-and-connect.
+    await waitFor(() => expect(screen.queryByTestId("token-field-paperclip-token")).not.toBeInTheDocument());
+  });
+
+  it("token flow (Paperclip): a bad base URL / token surfaces the real backend error inline, panel stays open", async () => {
+    connectWithToken
+      .mockReset()
+      .mockRejectedValueOnce(
+        new ApiError(
+          "The Paperclip base URL must be a full URL with a host or IP (e.g. http://100.116.156.44:3100).",
+          400,
+          "PAPERCLIP_BASE_URL_INVALID",
+        ),
+      );
+    renderPage();
+    const paperclip = await screen.findByTestId("connection-paperclip");
+    await userEvent.click(within(paperclip).getByTestId("add-paperclip"));
+
+    await userEvent.type(screen.getByTestId("token-field-paperclip-baseUrl"), "not-a-url");
+    await userEvent.type(screen.getByTestId("token-field-paperclip-token"), "bad-token");
+    await userEvent.type(screen.getByTestId("token-field-paperclip-companyId"), "company-123");
+    await userEvent.click(screen.getByTestId("token-submit-paperclip"));
+
+    // CON-60 pattern: the real backend provider error renders inline, not a silent failure.
+    expect(await screen.findByTestId("token-error-paperclip")).toHaveTextContent(/must be a full url with a host or ip/i);
+    // The panel stays open so the operator can correct and retry.
+    expect(screen.getByTestId("token-field-paperclip-baseUrl")).toBeInTheDocument();
+  });
+
   // -- CON-35 / Option E (Google): service-account key + DWD + subjects --------------
   it("sovereign Google: uploading the SA key reveals the client id + scopes, then connect sends key + subjects", async () => {
     renderPage();
