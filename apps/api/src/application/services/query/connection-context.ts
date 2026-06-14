@@ -138,6 +138,7 @@ export const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readon
   { re: /\bcalendly\b/i, provider: ExternalProvider.CALENDLY },
   { re: /\bdiscord\b/i, provider: ExternalProvider.DISCORD },
   { re: /\bquickbooks\b/i, provider: ExternalProvider.QUICKBOOKS_ONLINE },
+  { re: /\bpaperclip\b/i, provider: ExternalProvider.PAPERCLIP },
 ];
 
 /**

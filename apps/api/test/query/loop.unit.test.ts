@@ -233,8 +233,10 @@ describe("S1b agent loop", () => {
     expect(dispatchQueryTool).not.toHaveBeenCalled();
   });
 
-  it("a call_tool structured_query for an UNAVAILABLE kind declines as capability-gap (parity), never dispatched", async () => {
+  it("CON-100: a call_tool structured_query for an UNAVAILABLE kind soft-redirects to recall, then surfaces the gap when recall grounds nothing", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }]; // no calendar connected
+    // The redirected semantic_search grounds nothing (no calendar data on a Gmail-only workspace).
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const calPlan = {
       intent: "trivial",
       steps: [
@@ -252,9 +254,11 @@ describe("S1b agent loop", () => {
     if (!result.ok) return;
     expect(result.data.declined).toBe(true);
     if (!result.data.declined) return;
+    // GENUINE gap (nothing grounds anywhere): the captured kind is surfaced as the capability-gap.
     expect(result.data.reason).toBe("capability-gap");
-    // The deterministic gap scan fires BEFORE dispatch, exactly as oneshot's metaShortCircuit does.
-    expect(dispatchQueryTool).not.toHaveBeenCalled();
+    // CON-100: the gap is now a SOFT redirect, so the recall WAS attempted (the structured_query as
+    // emitted was never dispatched) before falling back to the honest capability-gap message.
+    expect(dispatchQueryTool).toHaveBeenCalled();
   });
 
   it("a dispatch error mid-loop terminates cleanly and declines with the generic texture (no raw error leak)", async () => {
@@ -411,8 +415,11 @@ describe("S1b agent loop", () => {
     // The calendar gap on step 1 must NOT throw away the email grounding from step 0: it composes the
     // emails instead of returning a pure "nothing connected" capability-gap decline.
     expect(result.data.declined).toBe(false);
-    expect(result.data.citations.length).toBe(1);
-    expect(dispatchQueryTool).toHaveBeenCalledTimes(1); // only the email step dispatched; calendar gapped pre-dispatch
+    expect(result.data.citations.length).toBe(1); // the calendar recall re-surfaced e1 (already seen) -> no net-new
+    // CON-100: the calendar half now SOFT-redirects to a recall (semantic_search) rather than gapping
+    // pre-dispatch, so the tool is dispatched twice (email step + redirected calendar step). The prior
+    // grounding is still preserved (citations stays at 1) and the answer still composes the emails.
+    expect(dispatchQueryTool).toHaveBeenCalledTimes(2);
   });
 
   it("a bogus capability_gap (the decider names an AVAILABLE kind) does not produce a capability-gap decline", async () => {
