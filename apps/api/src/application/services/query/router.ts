@@ -1430,6 +1430,11 @@ async function runLoopExecution(
   // ever saw decider inference FAILURES (budget-denied / outage) must not fire the terminal recall: the
   // compose will fail too, so the tool spend would be wasted. A genuine immediate {action:"answer"} counts.
   let deciderEverHealthy = false;
+  // CON-100: the kind a weak planner mis-named in a structured_query whose `kind` filter targets an
+  // unavailable kind. We do NOT hard-decline on it (a wrong-kind plan over a connected source must
+  // still fall through to recall); we capture it and only surface its capability-gap message at the
+  // terminal phase IF the whole loop grounds nothing and no provider was explicitly named.
+  let capturedGapKind: EpisodeKind | null = null;
   for (let step = 0; step < MAX_STEPS; step++) {
     const decision = await agentStep(ctx, question, distilledBlocks.join("\n"), connCtx, deps, pendingFeedback, priorTurns);
     pendingFeedback = undefined; // consumed by this step's decision
@@ -1475,32 +1480,40 @@ async function runLoopExecution(
       return { kind: "short", result: attrShort };
     }
 
-    // The KIND gap: a structured_query filtered on an unavailable kind declines with the capability-gap
-    // texture instead of dispatching and degrading to a generic no-grounding. groundedShort here does
-    // NOT discard evidence earlier steps already grounded (unlike the per-attribute gap above).
-    const gapShort = metaShortCircuit(stepPlan, connCtx, freshness);
-    if (gapShort) {
-      trace(step, "meta");
-      const out = groundedShort(gapShort, acc);
-      if (out) return out;
-      break;
+    // CON-100: the KIND gap is a SOFT redirect, not a hard decline. A structured_query whose `kind`
+    // filter targets an unavailable kind is, on a weak self-host tier, usually a planner artifact (the
+    // kind a connected source DOES produce was mis-named), not a genuine gap: PAPERCLIP is registered
+    // for ISSUE_TRACKER_ITEM, yet a wrong-kind plan for "what is blocked and on whom?" would otherwise
+    // hard-decline as a capability gap even though a semantic_search grounds. So: capture the gap kind,
+    // substitute a semantic_search over the question for THIS step, and continue, letting retrieval
+    // ground. The captured kind only becomes a user-facing capability-gap message at the terminal phase
+    // if the whole loop grounds nothing AND no provider was named (preserving the helpful "connect a
+    // calendar" UX for GENUINE gaps). The per-ATTRIBUTE gap above keeps its HARD decline: it never
+    // composes over prior grounding, so it must still win; only the kind gap soft-redirects here.
+    let stepTool = decision.tool;
+    let stepArgs = decision.args;
+    const gapKind = capabilityGapKind(stepPlan, connCtx);
+    if (gapKind) {
+      capturedGapKind = capturedGapKind ?? gapKind;
+      stepTool = "semantic_search";
+      stepArgs = { query: question.slice(0, 200) };
     }
 
-    const r = await dispatchOneStep(ctx, question, { tool: decision.tool, args: decision.args }, deps, resolvedEntityId, pinnedSourceTypes);
+    const r = await dispatchOneStep(ctx, question, { tool: stepTool, args: stepArgs }, deps, resolvedEntityId, pinnedSourceTypes);
     if (!r.ok) {
-      trace(step, "call_tool", { tool: decision.tool });
+      trace(step, "call_tool", { tool: stepTool });
       dispatchError = true;
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
     // CON-58: any dispatched tool outside the structured value-query set is a deliberate retrieval whose
     // empty result is an honest decline; record it so the terminal recall stays out of its way.
-    if (!STRUCTURED_VALUE_QUERY_TOOLS.has(decision.tool)) dispatchedNonStructuredQueryTool = true;
+    if (!STRUCTURED_VALUE_QUERY_TOOLS.has(stepTool)) dispatchedNonStructuredQueryTool = true;
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
     const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
     const noProgress = isNoProgressStep(step, newCitations.length, r.inspected);
-    trace(step, "call_tool", { tool: decision.tool, newCitationIds: newCitations.length, noProgress });
+    trace(step, "call_tool", { tool: stepTool, newCitationIds: newCitations.length, noProgress });
     if (noProgress) break;
 
     // Accumulate ONLY the net-new citations (netNewInspected rebuilds the evidence block to match), so
@@ -1590,6 +1603,23 @@ async function runLoopExecution(
       accumulateStep(acc, netNewInspected(retry.inspected, fresh));
       for (const c of fresh) seenIds.add(citationKey(c));
     }
+  }
+
+  // CON-100: a wrong-kind structured_query was soft-redirected to recall in the loop above. If that
+  // recall (and every other step) STILL grounded nothing, the captured kind gap is the honest, helpful
+  // explanation, SO LONG AS the question did not name a specific unconnected provider (that path keeps
+  // its own capability message at the terminal compose, after its own recall) and the workspace HAS a
+  // connected source (connected.length === 0 keeps the inviolable setup decline at the terminal phase).
+  // This preserves the "connect a calendar" UX for a GENUINE gap (a calendar question on a Gmail-only
+  // workspace) while letting a weak planner's mis-named kind over a connected source fall through to a
+  // grounded answer whenever one exists.
+  if (
+    acc.citations.length === 0 &&
+    capturedGapKind &&
+    connCtx.connected.length > 0 &&
+    !namedProviderGapKind(question, connCtx)
+  ) {
+    return { kind: "short", result: ok(capabilityGapAnswer(capturedGapKind, freshness)) };
   }
 
   return {

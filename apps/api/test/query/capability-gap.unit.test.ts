@@ -89,8 +89,12 @@ beforeEach(() => {
 });
 
 describe("S2 capability gap", () => {
-  it("a calendar question with NO calendar connected returns a capability-gap answer (deterministic, no dispatch)", async () => {
+  it("a calendar question with NO calendar connected returns a capability-gap answer (CON-100 soft-redirect: recall first, gap last)", async () => {
     conn.provider = [{ provider: "GMAIL", status: "READY" }]; // email only, no calendar
+    // CON-100: the wrong-kind structured_query is soft-redirected to a semantic_search over the
+    // question; it grounds nothing (no calendar data anywhere), so the captured kind gap is surfaced
+    // at the terminal phase. The GENUINE-gap UX (connect-a-calendar message) is preserved.
+    dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
     const result = await routeAndAnswer(CTX, "how many meetings do I have", { deps: depsReturning(CALENDAR_COUNT_PLAN) });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -103,8 +107,34 @@ describe("S2 capability gap", () => {
     expect(r.answer).toContain("Calendly");
     expect(r.answer).toContain("Microsoft 365");
     expect(r.answer).toContain("/connections");
-    // The tool was NEVER dispatched (we short-circuited before runPlan).
-    expect(dispatchQueryTool).not.toHaveBeenCalled();
+    // CON-100: the soft-redirect DID dispatch a recall (semantic_search) before declining, rather than
+    // hard-declining without ever attempting retrieval. The structured_query itself is never dispatched.
+    expect(dispatchQueryTool).toHaveBeenCalled();
+  });
+
+  it("CON-100: a wrong-kind structured_query that recall GROUNDS returns a grounded answer, not a capability-gap (PAPERCLIP)", async () => {
+    // The defect: on a weak self-host tier the planner emits a structured_query whose kind filter
+    // targets an unavailable kind (here CALENDAR_EVENT) even though PAPERCLIP IS connected for
+    // ISSUE_TRACKER_ITEM and a semantic_search grounds. The soft-redirect substitutes a semantic_search
+    // for the wrong-kind step; because it grounds, the loop returns a real answer, NOT a false gap.
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }]; // ISSUE_TRACKER_ITEM available
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: {
+        // id matches the shared compose mock's citation ([sq_agg]) so the faithfulness gate passes.
+        citations: [{ id: "sq_agg", statement: "CON-42 is blocked on the SecurityEngineer review." }],
+        declined: false,
+      },
+    });
+    const result = await routeAndAnswer(CTX, "what is blocked and on whom?", {
+      deps: depsReturning(CALENDAR_COUNT_PLAN),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Grounded: the recall found issue evidence, so it is NOT a capability-gap decline.
+    expect(result.data.declined).toBe(false);
+    // It dispatched the redirected recall (the structured_query was never run as-is).
+    expect(dispatchQueryTool).toHaveBeenCalled();
   });
 
   it("the SAME plan with a calendar connected does NOT gap (dispatches normally)", async () => {
