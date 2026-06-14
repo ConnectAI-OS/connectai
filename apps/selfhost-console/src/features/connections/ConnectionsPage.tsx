@@ -61,6 +61,7 @@ import Skeleton from "@mui/material/Skeleton";
 
 import { ConnectionHealth, type ConnectionRow as UiConnectionRow } from "@connectai/ui";
 
+import PageHeader from "@/components/PageHeader";
 import { ApiError, apiBaseUrl } from "@/services/api";
 import {
   listConnections,
@@ -1143,19 +1144,12 @@ export default function ConnectionsPage() {
 
   return (
     <Box component="section" aria-labelledby="connections-title" sx={{ maxWidth: 880 }}>
-      <Typography
-        component="span"
-        sx={{ fontFamily: "var(--con-mono)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "text.secondary" }}
-      >
-        Operate
-      </Typography>
-      <Typography id="connections-title" variant="h1" sx={{ mt: 0.5, mb: 1 }}>
-        Connections
-      </Typography>
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 2 }}>
-        Connect each tool with OAuth, a pasted token, or a sovereign service account / tenant app. No .env edits. Connect as
-        many as you like.
-      </Typography>
+      <PageHeader
+        section="Operate"
+        title="Connections"
+        titleId="connections-title"
+        description="Connect each tool with OAuth, a pasted token, or a sovereign service account / tenant app. No .env edits. Connect as many as you like."
+      />
 
       <TextField
         size="small"

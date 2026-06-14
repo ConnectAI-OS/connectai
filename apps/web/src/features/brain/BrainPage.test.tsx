@@ -128,7 +128,10 @@ function threadAnimationCount(): number {
 }
 
 function appKitCss(): string {
-  return readFileSync("src/styles/app-kit.css", "utf8");
+  // app-kit.css was promoted into the shared @connectai/ui package (CON-105).
+  // Vitest runs this workspace with cwd = apps/web, so reach the relocated file
+  // one level up in packages/ui.
+  return readFileSync("../../packages/ui/src/styles/app-kit.css", "utf8");
 }
 
 async function askOnBrain(): Promise<void> {

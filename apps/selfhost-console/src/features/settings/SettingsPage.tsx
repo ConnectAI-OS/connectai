@@ -36,6 +36,7 @@ import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
 
+import PageHeader from "@/components/PageHeader";
 import { useRuntimeConfig } from "@/context/RuntimeConfigContext";
 import { ApiError } from "@/services/api";
 import { changeLocalPassword } from "@/services/generated/api-client";
@@ -155,18 +156,13 @@ export default function SettingsPage() {
 
   return (
     <Box component="section" aria-labelledby="settings-title" sx={{ maxWidth: 720 }}>
-      <Typography
-        component="span"
-        sx={{ fontFamily: "var(--con-mono)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "text.secondary" }}
-      >
-        Admin
-      </Typography>
-      <Typography id="settings-title" variant="h1" sx={{ mt: 0.5, mb: 1 }}>
-        Settings
-      </Typography>
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-        Change values that take effect at runtime, and review the env-pinned configuration of this instance.
-      </Typography>
+      <PageHeader
+        section="Admin"
+        title="Settings"
+        titleId="settings-title"
+        description="Change values that take effect at runtime, and review the env-pinned configuration of this instance."
+      />
+      <Box sx={{ mb: 1 }} />
 
       {/* a. Change password: the runtime-editable surface (config is not write-once). */}
       <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>

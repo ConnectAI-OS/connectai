@@ -49,6 +49,7 @@ import AlertTitle from "@mui/material/AlertTitle";
 import TextField from "@mui/material/TextField";
 import LinearProgress from "@mui/material/LinearProgress";
 
+import PageHeader from "@/components/PageHeader";
 import { ApiError } from "@/services/api";
 import { getLicenseStatus, importLicense } from "@/services/generated/api-client";
 import type { LicenseStatus } from "@/services/generated/api-types";
@@ -276,19 +277,13 @@ export default function LicensePage() {
 
   return (
     <Box component="section" aria-labelledby="license-title" sx={{ maxWidth: 760 }}>
-      <Typography
-        component="span"
-        sx={{ fontFamily: "var(--con-mono)", fontSize: 11, letterSpacing: "0.1em", textTransform: "uppercase", color: "text.secondary" }}
-      >
-        Admin
-      </Typography>
-      <Typography id="license-title" variant="h1" sx={{ mt: 0.5, mb: 1 }}>
-        License
-      </Typography>
-      <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-        Import a signed offline license and review this instance's entitlement state. No
-        phone-home: licenses are verified on-box against the bundled trust bundle.
-      </Typography>
+      <PageHeader
+        section="Admin"
+        title="License"
+        titleId="license-title"
+        description="Import a signed offline license and review this instance's entitlement state. No phone-home: licenses are verified on-box against the bundled trust bundle."
+      />
+      <Box sx={{ mb: 1 }} />
 
       {/* Transport failure (the only error path for the read; the status endpoint itself
           never 500s the state). Plain language + retry, never a stack trace (C-5). */}
