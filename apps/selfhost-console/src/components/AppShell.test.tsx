@@ -6,11 +6,27 @@
  *
  * No em dashes (CLAUDE.md).
  */
-import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 import AppShell, { NAV_SECTIONS } from "@/components/AppShell";
+
+// jsdom has no matchMedia; MUI useMediaQuery falls back to false (desktop). For
+// the mobile-collapse test (CON-117) we install a mock that reports the rail
+// breakpoint as matched.
+function mockMatchMedia(matches: boolean) {
+  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+    matches,
+    media: query,
+    onchange: null,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  }));
+}
 
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({
@@ -23,6 +39,11 @@ vi.mock("@/context/AuthContext", () => ({
 }));
 
 describe("AppShell nav", () => {
+  afterEach(() => {
+    // @ts-expect-error reset the per-test matchMedia override
+    delete window.matchMedia;
+  });
+
   it("renders the operator section headings and links", () => {
     render(
       <MemoryRouter>
@@ -48,5 +69,27 @@ describe("AppShell nav", () => {
       expect(labels.some((l) => l.includes(term))).toBe(false);
       expect(targets.some((t) => t.includes(term))).toBe(false);
     }
+  });
+
+  it("collapses the rail into a toggleable drawer at mobile widths (CON-117)", () => {
+    mockMatchMedia(true); // report the <=640px breakpoint as matched
+
+    render(
+      <MemoryRouter>
+        <AppShell />
+      </MemoryRouter>,
+    );
+
+    // The rail is collapsed: a hamburger toggle is the entry point, and the nav
+    // links are hidden inside the closed (aria-hidden) drawer so the content
+    // column gets the full width.
+    const menuButton = screen.getByRole("button", { name: /open navigation menu/i });
+    expect(menuButton).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connections" })).not.toBeInTheDocument();
+
+    // Opening the drawer surfaces the operator links.
+    fireEvent.click(menuButton);
+    expect(screen.getByRole("link", { name: "Connections" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ask" })).toBeInTheDocument();
   });
 });
