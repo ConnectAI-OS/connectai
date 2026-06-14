@@ -233,6 +233,10 @@ org, or a token provider, **without registering any OAuth app**. Model 4 stays
 available for operators who prefer a classic OAuth app, and is the **only** path for
 Attio and QuickBooks Online (no sovereign or token path for those yet).
 
+You can also connect **Paperclip itself** (your own ConnectAI control plane) as an
+internal source, a paste-a-token connector with a base-URL twist: see
+[Connect Paperclip](#connect-paperclip-your-own-control-plane-as-a-source).
+
 > **Connect from the console or the API.** The operator console's **Connections** page
 > supports all four models: each provider's **Add** panel has a method switcher (OAuth,
 > Paste a token, Service account, Tenant app, or the key/installation pastes), so a
@@ -454,6 +458,105 @@ redirect URL it shows, and start the connect flow.
 > Registering OAuth apps and minting tokens/keys is your responsibility: the
 > credentials are yours and the OAuth tokens / SA keys / secrets live in your vault.
 > ConnectAI provides no shared app and holds no copy of your credentials.
+
+### Connect Paperclip (your own control plane as a source)
+
+Paperclip is ConnectAI's own agent control plane (issues, comments, the agents
+working them). Connecting it ingests your **own internal** issue activity into the
+brain, the same way Jira or GitHub would, so an agent can ask the brain about the
+work itself. It is **read-only by construction**: the connector only issues `GET`
+calls, Paperclip stays the system of record, and ConnectAI keeps no mirror and never
+writes back.
+
+It is a paste-a-token connector like Model 2, with one twist: you also tell it **which
+Paperclip instance** to read from. That is just three values, no OAuth app:
+
+| Field | What it is | Where it comes from |
+|-------|-----------|---------------------|
+| **Read token** | A board-minted, read-only Paperclip API token. The token is read-only by construction; no scope dance. | Your Paperclip board mints a durable read key (the governance action tracked in [CON-76](/CON/issues/CON-76)). Paste that value; no agent ever holds it. |
+| **Base URL** | The origin of the Paperclip control plane to read, as a full URL with a host **or** an IP. | Your deployment. This single field is what selects the modality (below). |
+| **Company ID** | The Paperclip company whose issues to ingest. | The id in your Paperclip workspace URL / API. One connection ingests one company. |
+
+#### The three modalities are just the base URL
+
+There is one connector and one connect flow. "Local", "Team / Tailscale", and "Remote"
+are **not** three builds or three modes: they are three shapes of the **Base URL** field.
+The connector takes the URL verbatim, and its **scheme decides TLS** (`https` is
+encrypted, `http` is not), so pick the form that matches how you reach your control plane:
+
+| Modality | Base URL form | Example |
+|----------|---------------|---------|
+| **Local** (same box) | `http://localhost:<port>` | `http://localhost:3100` |
+| **Team / Tailscale** (tailnet) | the tailnet MagicDNS host, or the tailscale **IP** | `http://paperclip.your-tailnet.ts.net:3100` |
+| **Remote** (public) | a public **HTTPS** URL | `https://paperclip.example.com` |
+
+> **MagicDNS NXDOMAIN escape hatch.** On some hosts the tailnet MagicDNS name does not
+> resolve (the lookup `NXDOMAIN`s) even though the node is reachable. When that happens,
+> use the tailscale **IP** in the Base URL instead of the name, for example
+> `http://100.116.156.44:3100`. The connector accepts a host or an IP identically; only
+> the origin is used (any trailing path or slash is dropped before it is vaulted).
+
+#### Connect over the API
+
+> **Console card.** The interactive **Connect Paperclip** card on the console Connections
+> page (the three fields above behind a method switcher) lands with [CON-79](/CON/issues/CON-79).
+> Until it ships, connect over the API below; it is the same validate-before-vault
+> contract the card will drive, so nothing about the connection differs.
+
+Paperclip is a multi-field token provider, so it takes a `credentials` object (the same
+shape as Jira and Zoom), discriminated by `provider: "paperclip"`. The call uses the same
+session-scoped, `Origin`-checked path as the other connect routes (see
+[Connecting over the API](#connecting-over-the-api-headless--scripted-setup) for the
+`SESSION` / `ORIGIN` setup):
+
+```bash
+curl -s -X POST "$API/connections/token" \
+  -H "Origin: $ORIGIN" -H "Content-Type: application/json" \
+  --cookie "__session=$SESSION" \
+  -d '{
+    "provider": "paperclip",
+    "credentials": {
+      "token": "<board-minted-read-token>",
+      "baseUrl": "http://100.116.156.44:3100",
+      "companyId": "<your-company-id>"
+    }
+  }'
+# -> { "ok": true, "data": { "provider": "PAPERCLIP", "status": "READY", ... } }
+```
+
+The server validates the token **before** vaulting anything: it does one live `GET` of a
+single issue (`/api/companies/{companyId}/issues?limit=1`) against your Base URL. A bad
+token or an unreachable URL fails the connect call immediately (it never stores a credential
+that does not work). On success the connection is `READY`, the token is written only to the
+vault under `cred_<id>` (never echoed, never logged), and a first cold-start ingest is
+queued.
+
+#### Privacy note (governed-raw applies to internal data too)
+
+Your Paperclip issues are internal data, and they are held under the **same governed-raw
+posture** as every other source (the binding
+[`.claude/rules/database.md`](./.claude/rules/database.md)): the raw issue title,
+description, and comment bodies are stored **only** as encrypted, workspace-isolated,
+retention-controlled, one-tap-purgeable raw chunks (the retrieval substrate). Actor ids
+(assignee, author, reporter) are folded into a single **opaque** `participantsHash`, never
+durable display names or emails. Each ingested item keeps a breadcrumb permalink back to
+the live issue (`<base-url-origin>/<PREFIX>/issues/<identifier>`, e.g.
+`.../CON/issues/CON-81`). Internal does not mean ungoverned: the same controls apply.
+
+#### Troubleshooting
+
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| Connect fails with `PAPERCLIP_BASE_URL_INVALID` (400) | The Base URL is not a full URL with a host or IP (e.g. a bare host with no scheme, or empty). | Supply a full origin including the scheme, e.g. `http://localhost:3100` or `https://paperclip.example.com`. |
+| Connect fails, the Base URL looks right but nothing responds | The control plane is unreachable from the API container (wrong port, not on the tailnet, or a MagicDNS name that does not resolve). | Confirm the URL responds from the **API host** (`curl <baseUrl>/api/...`). On a tailnet, if the MagicDNS name `NXDOMAIN`s, use the tailscale **IP** instead (escape hatch above). |
+| Connect fails with `PAPERCLIP_UNAUTHORIZED` (401) or `PAPERCLIP_FORBIDDEN` (403); the connection shows **ACTION_REQUIRED** | The read token is wrong, revoked, or not authorized for that `companyId`. | Re-mint the board read token and re-connect with the correct `companyId`. The connect call re-validates live, so a good token connects on the next try. |
+| Connect fails with `PAPERCLIP_RATE_LIMITED` (429) or `PAPERCLIP_PROVIDER_ERROR` | A transient control-plane error (rate limit or a 5xx). | These are transient: the sync loop retries automatically. Re-run the connect after a moment if it was the initial connect ping. |
+| Connection is `READY` but no Paperclip episodes appear | Cold-start ingest is still running, or the company genuinely has no issues yet. | Watch ingest in the health dashboard; on a slow CPU-only box a large backfill can outrun the sync lease (widen it with `COBRAIN_SYNC_LEASE_MS`, see [Inference](#inference)). |
+
+**Connection states at a glance:** `PENDING` (connecting / first ingest queued) ->
+`READY` (token validated, ingest running and queryable) ; `ACTION_REQUIRED` means the
+token stopped working (401/403) and must be re-pasted ; a transient `ERROR` is retried by
+the loop.
 
 ---
 
