@@ -25,13 +25,39 @@ import type { ReadWindow } from "@connectai/connectors-core";
 import type { PaperclipClient, PaperclipTask } from "../paperclip-connector.js";
 
 const PAGE_SIZE = 50;
+// Remote-modality hardening defaults (CON-83). Each request is bounded by a per-attempt timeout and a
+// small number of retries with exponential backoff + jitter, so a slow / flaky public-HTTPS deployment
+// degrades into a clean classified err rather than a hung pass or an uncaught throw.
+const DEFAULT_MAX_ATTEMPTS = 3; // total tries (1 initial + 2 retries) on a transient fault
+const DEFAULT_BASE_DELAY_MS = 250; // first backoff; doubles each retry
+const DEFAULT_MAX_BACKOFF_MS = 5_000; // cap on any single backoff wait (and on a Retry-After hint)
+const DEFAULT_TIMEOUT_MS = 15_000; // per-attempt deadline; an over-deadline attempt is a transient fault
 type Fetcher = typeof fetch;
 type JsonObject = Record<string, unknown>;
 
 export interface PaperclipTransportOptions {
   // Per-request page size for the issue list; defaults to 50. Clamped to a sane ceiling.
   pageLimit?: number;
+  // Total attempts per request before a transient fault (network error, timeout, 429, 5xx) surfaces as
+  // an err. Defaults to 3. Clamped to >= 1 (1 disables retry).
+  maxAttempts?: number;
+  // First backoff in ms (doubles each retry, jittered). Defaults to 250.
+  baseDelayMs?: number;
+  // Cap on any single backoff wait, including a server Retry-After hint. Defaults to 5000.
+  maxBackoffMs?: number;
+  // Per-attempt deadline in ms. An attempt past it is aborted and treated as a transient fault.
+  // Defaults to 15000. <= 0 disables the timeout.
+  timeoutMs?: number;
+  // Injectable delay (tests pass a no-op so retries do not actually sleep). Defaults to a real timer.
+  sleep?: (ms: number) => Promise<void>;
 }
+
+// The outcome of a single bounded GET. A success carries the parsed body; a failure carries the
+// classified code + message + the originating HTTP status (0 for a network / timeout fault). Callers
+// propagate the code verbatim so a remote network/TLS/5xx fault is observable as a real err, never a throw.
+type GetOutcome =
+  | { ok: true; status: number; data: unknown }
+  | { ok: false; status: number; code: string; message: string };
 
 interface PaperclipCursor {
   watermark?: Date;
@@ -71,6 +97,55 @@ function classify(status: number): string {
   if (status === 403) return "PAPERCLIP_FORBIDDEN";
   if (status === 429) return "PAPERCLIP_RATE_LIMITED";
   return "PAPERCLIP_PROVIDER_ERROR";
+}
+
+// A status worth retrying: 429 (rate limited) and any 5xx (transient upstream fault). 4xx other than
+// 429 (a 401/403/404/400) is a permanent condition for this request and is never retried.
+function isTransientStatus(status: number): boolean {
+  return status === 429 || status >= 500;
+}
+
+// Honor a Retry-After header (delta-seconds; an HTTP-date form is ignored in favor of computed backoff)
+// for a 429 / 503, capped at maxBackoffMs. Returns undefined when absent / unparseable so the caller
+// falls back to exponential backoff.
+function parseRetryAfterMs(headers: Headers, maxBackoffMs: number): number | undefined {
+  const raw = headers.get("retry-after");
+  if (!raw) return undefined;
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds < 0) return undefined;
+  return Math.min(seconds * 1000, maxBackoffMs);
+}
+
+// Exponential backoff with full jitter, capped. attempt is 0-based (0 = the wait after the first try).
+function backoffMs(attempt: number, baseDelayMs: number, maxBackoffMs: number): number {
+  const ceiling = Math.min(baseDelayMs * 2 ** attempt, maxBackoffMs);
+  return Math.round(ceiling * (0.5 + Math.random() * 0.5));
+}
+
+const realSleep = (ms: number): Promise<void> =>
+  ms <= 0 ? Promise.resolve() : new Promise((resolve) => setTimeout(resolve, ms));
+
+// Validate the operator base URL ONCE at construction. The scheme decides TLS (http stays allowed for a
+// local / Tailnet deployment; a public deployment should be https so the bearer token is not sent in
+// cleartext, see SELF_HOSTING.md). A non-http(s) or unparseable base URL is a configuration error
+// surfaced on every call rather than a malformed request URL that throws at fetch time. NOTE: TLS
+// certificate verification is the platform default (undici verifies); this transport installs NO
+// insecure dispatcher and offers NO verify-off knob, so a bad/self-signed cert on a public base URL
+// fails closed as a transient network fault.
+function validateBaseUrl(baseUrl: string): { code: string; message: string } | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    return { code: "PAPERCLIP_BASE_URL_INVALID", message: `Paperclip base URL is not a valid URL: ${baseUrl}` };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return {
+      code: "PAPERCLIP_BASE_URL_INVALID",
+      message: `Paperclip base URL must be http(s); got ${parsed.protocol}`,
+    };
+  }
+  return null;
 }
 
 function parseCursor(value: string | undefined): PaperclipCursor {
@@ -172,25 +247,75 @@ export function createPaperclipTransport(args: {
     args.options?.pageLimit && args.options.pageLimit > 0
       ? Math.min(args.options.pageLimit, PAGE_SIZE)
       : PAGE_SIZE;
+  const maxAttempts = Math.max(1, args.options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
+  const baseDelayMs = args.options?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
+  const maxBackoffMs = args.options?.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+  const timeoutMs = args.options?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const sleep = args.options?.sleep ?? realSleep;
+  // Validated once: an invalid / non-http(s) base URL short-circuits every request to a clean config err.
+  const baseUrlError = validateBaseUrl(baseUrl);
 
-  // The single, GET-ONLY network seam. Read-only by construction: no caller can issue a non-GET. A
-  // non-2xx is classified and returned as an err (no thrown control flow); the token is never logged.
-  async function get(path: string): Promise<{ ok: boolean; status: number; data: unknown }> {
-    const response = await fetcher(`${baseUrl}${path}`, {
-      method: "GET",
-      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-    });
-    const data: unknown = await response.json().catch(() => null);
-    return { ok: response.ok, status: response.status, data };
+  // The single, GET-ONLY network seam. Read-only by construction: no caller can issue a non-GET. Every
+  // outcome is a classified GetOutcome (no thrown control flow escapes), and the token is never logged.
+  // Remote hardening (CON-83): each attempt is bounded by a timeout (AbortController); a network/TLS
+  // fault, a timeout, a 429, or a 5xx is retried with exponential backoff + jitter (a 429 honors
+  // Retry-After) up to maxAttempts; a 401/403/4xx is permanent and returned immediately.
+  async function get(path: string): Promise<GetOutcome> {
+    if (baseUrlError) return { ok: false, status: 0, ...baseUrlError };
+
+    let last: GetOutcome = { ok: false, status: 0, code: "PAPERCLIP_NETWORK_ERROR", message: "no attempt made" };
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const controller = timeoutMs > 0 ? new AbortController() : undefined;
+      const timer =
+        controller && timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+      try {
+        const response = await fetcher(`${baseUrl}${path}`, {
+          method: "GET",
+          headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (response.ok) {
+          const data: unknown = await response.json().catch(() => null);
+          return { ok: true, status: response.status, data };
+        }
+        last = {
+          ok: false,
+          status: response.status,
+          code: classify(response.status),
+          message: `Paperclip request failed (HTTP ${response.status})`,
+        };
+        if (!isTransientStatus(response.status) || attempt === maxAttempts - 1) return last;
+        const retryAfter = parseRetryAfterMs(response.headers, maxBackoffMs);
+        await sleep(retryAfter ?? backoffMs(attempt, baseDelayMs, maxBackoffMs));
+      } catch (cause) {
+        // A thrown fetch (DNS failure, connection refused, TLS error, or our own abort/timeout) is a
+        // transient network fault: classify it, retry with backoff, and surface it as an err if it
+        // persists, so a remote outage is observable (lastError) instead of crashing the pass.
+        const aborted = cause instanceof Error && cause.name === "AbortError";
+        last = {
+          ok: false,
+          status: 0,
+          code: aborted ? "PAPERCLIP_TIMEOUT" : "PAPERCLIP_NETWORK_ERROR",
+          message: aborted
+            ? `Paperclip request timed out after ${timeoutMs}ms`
+            : `Paperclip request failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+        };
+        if (attempt === maxAttempts - 1) return last;
+        await sleep(backoffMs(attempt, baseDelayMs, maxBackoffMs));
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
+    return last;
   }
 
   async function fetchComments(issueId: string): Promise<AppResult<RawComment[]>> {
     const res = await get(`/api/issues/${encodeURIComponent(issueId)}/comments?order=asc`);
     if (!res.ok) {
       return err({
-        code: classify(res.status),
-        message: `Paperclip comments failed for issue (${res.status})`,
-        statusHint: res.status,
+        code: res.code,
+        message: `${res.message} (comments for issue)`,
+        statusHint: res.status || 502,
       });
     }
     const rows = Array.isArray(res.data) ? res.data : [];
@@ -207,9 +332,9 @@ export function createPaperclipTransport(args: {
       const res = await get(`/api/companies/${encodeURIComponent(companyId)}/issues?limit=1`);
       if (!res.ok) {
         return err({
-          code: classify(res.status),
-          message: `Paperclip ping failed (${res.status})`,
-          statusHint: res.status,
+          code: res.code,
+          message: `Paperclip ping failed: ${res.message}`,
+          statusHint: res.status || 502,
         });
       }
       return ok(companyId);
@@ -240,9 +365,9 @@ export function createPaperclipTransport(args: {
         );
         if (!page.ok) {
           return err({
-            code: classify(page.status),
-            message: `Paperclip issue list failed (${page.status})`,
-            statusHint: page.status,
+            code: page.code,
+            message: `Paperclip issue list failed: ${page.message}`,
+            statusHint: page.status || 502,
           });
         }
         const rows = Array.isArray(page.data) ? page.data : [];

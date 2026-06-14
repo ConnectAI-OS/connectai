@@ -208,7 +208,7 @@ export class PaperclipConnector implements Connector {
     }
     return ok({
       state: "ERROR",
-      reason: `Paperclip auth check error (${code}).`,
+      reason: `Paperclip health probe error (${code}); transient (network/TLS/timeout/5xx), will retry.`,
     });
   }
 }
