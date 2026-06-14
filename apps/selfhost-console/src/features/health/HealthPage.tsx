@@ -120,11 +120,13 @@ export default function HealthPage() {
       <Typography
         component="span"
         sx={{
+          display: "block",
           fontFamily: "var(--con-mono)",
-          fontSize: 11,
-          letterSpacing: "0.1em",
+          fontSize: 10.5,
+          letterSpacing: "0.14em",
           textTransform: "uppercase",
-          color: "text.secondary",
+          // Shared `.eyebrow` accent treatment (parity with PageHeader / apps/web).
+          color: "var(--accent)",
         }}
       >
         Operate
