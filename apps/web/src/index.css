@@ -1,4 +1,8 @@
-@import url('https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,500;1,6..72,500&display=swap');
+/* Design tokens + web-font loading are promoted to @connectai/ui (CON-105):
+   main.tsx imports "@connectai/ui/styles/tokens.css" before this file, so the
+   font @import and the :root / :root[data-theme='light'] token vars below come
+   from the shared layer. This file keeps Tailwind, the @theme mapping, and the
+   app's own base + marketing CSS. No em dashes (CLAUDE.md). */
 @import 'tailwindcss';
 
 @theme {
@@ -12,87 +16,6 @@
   --color-gold: var(--gold);
   --color-clay: var(--clay);
   --color-slate: var(--slate);
-}
-
-:root {
-  color-scheme: dark;
-  --bg: #10140f;
-  --surface: #141a16;
-  --panel: #1b231e;
-  --panel-raised: #212b25;
-  --panel-sunken: #111611;
-  --fg: #f3f1e8;
-  --fg-strong: #fbfaf4;
-  --fg-muted: #b7c2ba;
-  --fg-subtle: #9ca89f;
-  --accent: #3f9b82;
-  --accent-hover: #54b094;
-  --accent-ink: #bfe6d9;
-  --accent-wash: rgba(63, 155, 130, 0.16);
-  --page-accent-glow: transparent;
-  --page-gold-glow: transparent;
-  --draft-accent-glow: color-mix(in srgb, var(--accent) 4%, transparent);
-  --gold: #e0b860;
-  --gold-wash: rgba(224, 184, 96, 0.16);
-  --clay: #cf7350;
-  --clay-wash: rgba(207, 115, 80, 0.16);
-  --slate: #6f8fd6;
-  --slate-wash: rgba(111, 143, 214, 0.16);
-  --ok: #56c98c;
-  --warn: #e0b860;
-  --alert: #e08363;
-  --idle: #8a988f;
-  --line: rgba(243, 241, 232, 0.12);
-  --line-strong: rgba(243, 241, 232, 0.26);
-  --shadow-panel: 0 10px 28px rgba(0, 0, 0, 0.22);
-  --shadow-pop: 0 24px 72px rgba(0, 0, 0, 0.36);
-  --font-serif: 'Newsreader', Georgia, serif;
-  --font-sans: 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
-  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', monospace;
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 18px;
-  --radius-full: 999px;
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --dur-fast: 120ms;
-  --dur-base: 200ms;
-  --dur-slow: 320ms;
-}
-
-:root[data-theme='light'] {
-  color-scheme: light;
-  --bg: #f6f4ed;
-  --surface: #ffffff;
-  --panel: #ffffff;
-  --panel-raised: #f6f4ed;
-  --panel-sunken: #efece3;
-  --fg: #17201b;
-  --fg-strong: #11150f;
-  --fg-muted: #3a463f;
-  --fg-subtle: #5d6a63;
-  --accent: #256d5a;
-  --accent-hover: #2f8a72;
-  --accent-ink: #1c5446;
-  --accent-wash: rgba(37, 109, 90, 0.08);
-  --page-accent-glow: rgba(37, 109, 90, 0.07);
-  --page-gold-glow: rgba(215, 168, 66, 0.05);
-  --draft-accent-glow: rgba(37, 109, 90, 0.035);
-  --gold: #d7a842;
-  --gold-wash: rgba(215, 168, 66, 0.14);
-  --clay: #b75b38;
-  --clay-wash: rgba(183, 91, 56, 0.1);
-  --slate: #314d86;
-  --slate-wash: rgba(49, 77, 134, 0.1);
-  --ok: #2f8a5e;
-  --warn: #c08a1e;
-  --alert: #b04a2f;
-  --idle: #6b7a72;
-  --line: rgba(23, 32, 27, 0.12);
-  --line-strong: rgba(23, 32, 27, 0.24);
-  --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 8px 28px rgba(23, 32, 27, 0.08);
-  --shadow-pop: 0 18px 50px rgba(23, 32, 27, 0.16);
 }
 
 * {

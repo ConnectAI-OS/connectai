@@ -16,6 +16,12 @@
  * No em dashes (CLAUDE.md).
  */
 
+// Shared design tokens + web-font loading (CON-105): the CSS-var token set and
+// the Google Fonts @import (Geist, Geist Mono, Newsreader) come from
+// @connectai/ui, the same layer apps/web uses. Loaded FIRST so the :root vars
+// and fonts exist before the console's own resets and the MUI theme read them.
+// No Tailwind is pulled in: tokens.css is plain CSS variables + font @import.
+import "@connectai/ui/styles/tokens.css";
 import "./index.css";
 
 import { StrictMode, useEffect } from "react";
