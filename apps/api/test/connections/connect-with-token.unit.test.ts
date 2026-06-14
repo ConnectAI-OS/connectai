@@ -326,6 +326,61 @@ describe("connect helper (validate-before-vault ordering)", () => {
     expect(saveCredentialFn).not.toHaveBeenCalled();
   });
 
+  // CON-99 BUG-1: a provider credential rejection must NOT surface as ConnectAI's own HTTP 401 (the
+  // console's global re-auth hook treats any 401 as session-expiry and redirects to /login, hiding the
+  // card's inline error). The wrapper clamps an upstream 401 to a 4xx (422), keeping the TOKEN_INVALID
+  // code so the card renders inline like the other BYO connectors.
+  it("clamps a Paperclip bad-token (upstream 401) to a non-401 4xx with TOKEN_INVALID", async () => {
+    const fetcher = vi.fn(async () => jsonResponse({ error: "unauthorized" }, 401)) as unknown as typeof fetch;
+    const saveCredentialFn = vi.fn();
+    const result = await connectProviderWithCredentials(explodingPrisma, {
+      workspaceId: "ws_1",
+      provider: "paperclip",
+      credentials: {
+        token: "bogus",
+        baseUrl: "http://100.116.156.44:3100",
+        companyId: "cmp_acme",
+      },
+      fetcher,
+      saveCredentialFn: saveCredentialFn as never,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("PAPERCLIP_TOKEN_INVALID");
+      expect(result.error.statusHint).not.toBe(401);
+      expect(result.error.statusHint).toBe(422);
+    }
+    expect(saveCredentialFn).not.toHaveBeenCalled();
+  });
+
+  // CON-99 BUG-2: an unreachable base URL (the live ping throws / refuses) must surface a clear
+  // reachability error with a 4xx (not a generic HTTP 500), so the card shows a helpful inline message.
+  it("surfaces a clear 4xx reachability error when the Paperclip base URL is unreachable", async () => {
+    const fetcher = vi.fn(async () => {
+      throw new Error("connect ECONNREFUSED 100.116.156.44:9999");
+    }) as unknown as typeof fetch;
+    const saveCredentialFn = vi.fn();
+    const result = await connectProviderWithCredentials(explodingPrisma, {
+      workspaceId: "ws_1",
+      provider: "paperclip",
+      credentials: {
+        token: "any-token",
+        baseUrl: "http://100.116.156.44:9999",
+        companyId: "cmp_acme",
+      },
+      fetcher,
+      saveCredentialFn: saveCredentialFn as never,
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error.code).toBe("PAPERCLIP_BASE_URL_UNREACHABLE");
+      expect(result.error.message).toMatch(/reach the Paperclip base URL/i);
+      expect(result.error.statusHint).toBeGreaterThanOrEqual(400);
+      expect(result.error.statusHint).toBeLessThan(500);
+    }
+    expect(saveCredentialFn).not.toHaveBeenCalled();
+  });
+
   it("rejects invalid Zoom S2S creds without vaulting", async () => {
     const fetcher = vi.fn(async () => jsonResponse({ reason: "bad" }, 401)) as unknown as typeof fetch;
     const saveCredentialFn = vi.fn();
