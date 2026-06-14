@@ -148,10 +148,15 @@ export const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readon
  *   - MICROSOFT_365: ambiguous brand, and its kinds overlap connected providers (EMAIL_THREAD,
  *     CALENDAR_EVENT, DOCUMENT, CHAT_THREAD), so a kinds[0]=EMAIL_THREAD gap would mis-fire on a
  *     Gmail-connected workspace. Naming it must NOT deterministically gap.
+ *   - PAPERCLIP: "paperclip" is a generic everyday word (the office object, attachment icon), not a
+ *     distinctive brand token, so it would false-positive on ordinary questions; and its kind
+ *     (ISSUE_TRACKER_ITEM) overlaps connected providers (Linear/GitHub/Jira), so naming it must not
+ *     deterministically gap when another issue tracker is connected.
  */
 export const PROVIDER_NAME_OMISSIONS: ReadonlySet<ExternalProvider> = new Set([
   ExternalProvider.GOOGLE_CALENDAR,
   ExternalProvider.MICROSOFT_365,
+  ExternalProvider.PAPERCLIP,
 ]);
 
 /**
