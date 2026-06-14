@@ -601,6 +601,44 @@ gets extra hardening over the loopback / tailnet cases:
   (and `pageLimit`) under a `paperclip` key in the connection metadata. The defaults are
   hardened; most operators never touch them.
 
+#### Connecting the hosted (cloud) ConnectAI to a Tailscale Paperclip
+
+A tailscale **IP** (the `100.x.y.z` range) or a `*.ts.net` MagicDNS name is private to your
+tailnet: it only routes from a device that is **joined to the same tailnet**. The
+**Team / Tailscale** modality therefore only works when the ConnectAI side is *also* on the
+tailnet, which is the case when you **self-host** ConnectAI on a tailnet node.
+
+The hosted ConnectAI (the cloud SaaS at the public ConnectAI URL) is **not** a node on your
+tailnet, so it can never reach a `http://100.x.y.z:3100` base URL. This is inherent to how
+Tailscale works, not a missing piece in the connector: the request leaves the public
+internet and there is no route into your private mesh. The connect call fails closed with
+`PAPERCLIP_BASE_URL_UNREACHABLE` ("Could not reach the Paperclip base URL ... Paperclip ping
+failed: fetch failed"), which is the correct, honest signal.
+
+To connect the **hosted** ConnectAI to a Tailscale-run Paperclip, give Paperclip a publicly
+reachable URL and use the **Remote (public HTTPS)** modality below. Two ways:
+
+- **Tailscale Funnel (recommended).** Funnel exposes one tailnet service to the public
+  internet over HTTPS at a stable, TLS-terminated `*.ts.net` hostname, without opening a
+  port on your router. On the Paperclip host:
+
+  ```bash
+  tailscale funnel 3100        # serves https://<machine>.<tailnet>.ts.net -> localhost:3100
+  ```
+
+  Then set the **Base URL** to that funnel origin, with **no port** (Funnel terminates TLS on
+  443): `https://<machine>.<tailnet>.ts.net`. Because it is `https://` with a real
+  Tailscale-issued cert, the connector's certificate verification passes and the read token
+  travels encrypted. (Funnel must be enabled for your tailnet in the admin console ACLs.)
+
+- **Your own reverse proxy.** Put Paperclip behind any public HTTPS endpoint with a valid
+  cert (Caddy, nginx + Let's Encrypt, a cloud load balancer) and use that origin as the Base
+  URL. Same `https://` requirement applies.
+
+If you would rather keep Paperclip private, the alternative is to **self-host ConnectAI on a
+tailnet node** instead of using the hosted SaaS; then the `http://100.x.y.z:3100` IP form
+works directly because both ends share the mesh.
+
 #### Connect over the API
 
 > **Console card.** The interactive **Connect Paperclip** card on the console Connections
@@ -654,6 +692,7 @@ the live issue (`<base-url-origin>/<PREFIX>/issues/<identifier>`, e.g.
 |---------|-------|-----|
 | Connect fails with `PAPERCLIP_BASE_URL_INVALID` (400) | The Base URL is not a full URL with a host or IP (e.g. a bare host with no scheme, or empty). | Supply a full origin including the scheme, e.g. `http://localhost:3100` or `https://paperclip.example.com`. |
 | Connect fails, the Base URL looks right but nothing responds | The control plane is unreachable from the API container (wrong port, not on the tailnet, or a MagicDNS name that does not resolve). | Confirm the URL responds from the **API host** (`curl <baseUrl>/api/...`). On a tailnet, if the MagicDNS name `NXDOMAIN`s, use the tailscale **IP** instead (escape hatch above). |
+| Connect fails with `PAPERCLIP_BASE_URL_UNREACHABLE` from the **hosted (cloud) ConnectAI** when the Base URL is a `100.x.y.z` IP or a `*.ts.net` name | A tailscale IP / MagicDNS name is private to your tailnet; the hosted ConnectAI is not a node on it, so there is no route. Not a connector bug. | Give Paperclip a public HTTPS URL (Tailscale **Funnel** or a reverse proxy) and use the **Remote** modality, or self-host ConnectAI on the same tailnet. See [Connecting the hosted (cloud) ConnectAI to a Tailscale Paperclip](#connecting-the-hosted-cloud-connectai-to-a-tailscale-paperclip). |
 | Connect fails with `PAPERCLIP_UNAUTHORIZED` (401) or `PAPERCLIP_FORBIDDEN` (403); the connection shows **ACTION_REQUIRED** | The read token is wrong, revoked, or not authorized for that `companyId`. | Re-mint the board read token and re-connect with the correct `companyId`. The connect call re-validates live, so a good token connects on the next try. |
 | Connect fails with `PAPERCLIP_RATE_LIMITED` (429) or `PAPERCLIP_PROVIDER_ERROR` | A transient control-plane error (rate limit or a 5xx). | These are transient: the sync loop retries automatically. Re-run the connect after a moment if it was the initial connect ping. |
 | Connection is `READY` but no Paperclip episodes appear | Cold-start ingest is still running, or the company genuinely has no issues yet. | Watch ingest in the health dashboard; on a slow CPU-only box a large backfill can outrun the sync lease (widen it with `COBRAIN_SYNC_LEASE_MS`, see [Inference](#inference)). |
