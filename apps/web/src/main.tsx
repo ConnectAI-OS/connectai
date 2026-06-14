@@ -1,9 +1,15 @@
-// Import Tailwind (index.css) FIRST so its preflight layer lands before MUI's
+// Shared design tokens + web-font loading (CON-105): the CSS-var token set and
+// the Google Fonts @import now live in @connectai/ui so apps/web and the
+// self-host console share one source. Loaded FIRST so the :root vars exist
+// before any consuming layer reads them.
+import "@connectai/ui/styles/tokens.css";
+// Tailwind (index.css) loads next so its preflight layer lands before MUI's
 // CssBaseline mounts. This keeps the cascade order deterministic and avoids
-// Tailwind preflight fighting MUI's baseline resets. The app-kit design-system
-// layer loads after so it can read index.css tokens and own the authed surfaces.
+// Tailwind preflight fighting MUI's baseline resets. The shared app-kit
+// design-system layer loads after so it can read the tokens and own the authed
+// surfaces (also promoted to @connectai/ui under CON-105).
 import "./index.css";
-import "./styles/app-kit.css";
+import "@connectai/ui/styles/app-kit.css";
 
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
