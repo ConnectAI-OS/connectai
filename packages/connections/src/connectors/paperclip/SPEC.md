@@ -111,13 +111,34 @@ expensive call) are bounded to the windowed subset, not every issue.
   pass is fine for control-plane-sized issue counts (hundreds); a server-side `updatedAt` filter is the
   future optimization when issue volume grows.
 - per-issue resilience: an auth failure on a comment fetch (401/403) aborts the pass (the re-auth gate);
-  any other per-issue comment failure (404/429/5xx) degrades to no comments so one bad issue cannot
-  wedge the connection (the issue body still ingests).
-- backoff: a 429 is classified `PAPERCLIP_RATE_LIMITED` and surfaced as an err; the loop retries.
+  any other per-issue comment failure (404/429/5xx/network) degrades to no comments so one bad issue
+  cannot wedge the connection (the issue body still ingests).
+- backoff (CON-83, in-transport): every GET is bounded by a per-attempt timeout (AbortController,
+  `timeoutMs`, default 15s) and retried with exponential backoff + full jitter (`baseDelayMs` default
+  250ms, capped at `maxBackoffMs` default 5s) up to `maxAttempts` (default 3) on a TRANSIENT fault:
+  a thrown network/TLS error (`PAPERCLIP_NETWORK_ERROR`), an abort/timeout (`PAPERCLIP_TIMEOUT`), a 429
+  (`PAPERCLIP_RATE_LIMITED`, honoring `Retry-After`), or any 5xx (`PAPERCLIP_PROVIDER_ERROR`). A 401/403
+  or other 4xx is PERMANENT and returned immediately (no retry). When retries are exhausted the fault
+  surfaces as a classified err (never an uncaught throw), so `healthCheck` maps it to `ERROR` and the
+  blip is recorded in `ProviderAccount.lastError` rather than crashing the pass. All four knobs are
+  optional connection metadata under `paperclip.*` (hardened defaults; override only for a latent remote).
 
 ## 9. Health check
 - API: a GET of one issue (`/api/companies/{companyId}/issues?limit=1`). Success -> HEALTHY; 401/403 ->
-  ACTION_REQUIRED (re-paste the read token); any other failure -> ERROR (transient retry).
+  ACTION_REQUIRED (re-paste the read token); any other failure (network/TLS/timeout/5xx/`PAPERCLIP_BASE_URL_INVALID`)
+  -> ERROR (transient, recorded in `lastError`). The probe inherits the in-transport timeout + retry, so a
+  slow / unreachable remote yields a clean ERROR verdict, never a hung or throwing health pass.
+
+## 9b. TLS / egress (CON-83, remote modality)
+- The operator base URL is taken verbatim and its scheme decides TLS. A public deployment SHOULD be
+  `https://paperclip.<domain>` so the bearer read token is not sent in cleartext; `http://` stays allowed
+  for a local / Tailnet (IP) deployment where the link is already private.
+- TLS certificate verification is the platform default (undici). The transport installs NO insecure
+  dispatcher and exposes NO verify-off knob: a bad / self-signed cert on a public base URL fails closed
+  as a transient network fault (it is not silently trusted).
+- The base URL is validated once at construction. A non-http(s) scheme or an unparseable URL short-circuits
+  every request to `PAPERCLIP_BASE_URL_INVALID` (a config error) instead of building a malformed request
+  URL that throws at fetch time.
 
 ## 10. ToS posture
 - tosRisk: `LOW` (ConnectAI's own product, our own control-plane API, an operator-authorized read token
@@ -126,7 +147,10 @@ expensive call) are bounded to the windowed subset, not every issue.
 
 ## 11. Error / ACTION_REQUIRED conditions
 - `PAPERCLIP_UNAUTHORIZED` (401) / `PAPERCLIP_FORBIDDEN` (403) -> `{state:'ACTION_REQUIRED'}`.
-- `PAPERCLIP_RATE_LIMITED` (429) / `PAPERCLIP_PROVIDER_ERROR` (other) -> transient `{state:'ERROR'}`.
+- `PAPERCLIP_RATE_LIMITED` (429) / `PAPERCLIP_PROVIDER_ERROR` (5xx/other) / `PAPERCLIP_NETWORK_ERROR`
+  (thrown fetch / DNS / connection refused / TLS) / `PAPERCLIP_TIMEOUT` (per-attempt deadline) /
+  `PAPERCLIP_BASE_URL_INVALID` (config) -> transient `{state:'ERROR'}` (after the in-transport retries are
+  exhausted; recorded in `lastError`).
 
 ## 12. Act semantics (if any actions)
 - `N/A` (read-only; Paperclip stays the system of record).

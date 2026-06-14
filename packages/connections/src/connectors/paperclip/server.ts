@@ -25,12 +25,20 @@ const PaperclipCredentialSecretSchema = z
   })
   .passthrough();
 
+// Remote-modality tuning (CON-83) lives in the non-secret connection metadata, not the vault payload:
+// retry count, backoff, and per-attempt timeout for a slow / flaky public-HTTPS deployment. All optional
+// with hardened defaults; an operator only overrides them for an unusually latent remote.
+const PaperclipTuningSchema = z.object({
+  pageLimit: z.number().int().positive().optional(),
+  maxAttempts: z.number().int().positive().optional(),
+  baseDelayMs: z.number().int().nonnegative().optional(),
+  maxBackoffMs: z.number().int().nonnegative().optional(),
+  timeoutMs: z.number().int().nonnegative().optional(),
+});
+
 const PaperclipConnectionConfigSchema = z
   .object({
-    paperclip: z
-      .object({ pageLimit: z.number().int().positive().optional() })
-      .passthrough()
-      .optional(),
+    paperclip: PaperclipTuningSchema.passthrough().optional(),
     pageLimit: z.number().int().positive().optional(),
   })
   .passthrough();
@@ -99,8 +107,18 @@ export async function buildPaperclipConnector(args: {
   const parsedConfig = PaperclipConnectionConfigSchema.safeParse(account.connection.metadata ?? {});
   const transportOptions: PaperclipTransportOptions = {};
   if (parsedConfig.success) {
-    const cfg = parsedConfig.data.paperclip ?? parsedConfig.data;
-    if (cfg.pageLimit) transportOptions.pageLimit = cfg.pageLimit;
+    // Prefer the nested `paperclip` block; fall back to top-level keys. Re-validate the merged candidate
+    // through the tuning schema so every value is a clean number (or absent) before it reaches options.
+    const merged = { ...parsedConfig.data, ...(parsedConfig.data.paperclip ?? {}) };
+    const tuning = PaperclipTuningSchema.safeParse(merged);
+    if (tuning.success) {
+      const t = tuning.data;
+      if (t.pageLimit !== undefined) transportOptions.pageLimit = t.pageLimit;
+      if (t.maxAttempts !== undefined) transportOptions.maxAttempts = t.maxAttempts;
+      if (t.baseDelayMs !== undefined) transportOptions.baseDelayMs = t.baseDelayMs;
+      if (t.maxBackoffMs !== undefined) transportOptions.maxBackoffMs = t.maxBackoffMs;
+      if (t.timeoutMs !== undefined) transportOptions.timeoutMs = t.timeoutMs;
+    }
   }
 
   const client = createPaperclipTransport({

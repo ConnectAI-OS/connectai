@@ -222,3 +222,204 @@ describe("createPaperclipTransport auth classification", () => {
     expect(result.error.code).toBe("PAPERCLIP_UNAUTHORIZED");
   });
 });
+
+// CON-83 remote-modality hardening: bounded retry/backoff on transient faults, a per-attempt timeout,
+// and base-URL/TLS validation. A no-op `sleep` is injected so retries do not actually wait.
+const noopSleep = async (): Promise<void> => {};
+
+describe("createPaperclipTransport retry / backoff (CON-83)", () => {
+  it("retries a transient 5xx then succeeds", async () => {
+    let calls = 0;
+    const fetcher = (async (url: string | URL) => {
+      if (String(url).includes("/issues")) {
+        calls += 1;
+        if (calls < 3) return jsonResponse({ error: "bad gateway" }, 502);
+        return jsonResponse([]); // empty list -> ok pass
+      }
+      return jsonResponse([]);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep },
+    });
+    const result = await transport.listTasks({});
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(3); // two 502s retried, third succeeds
+  });
+
+  it("retries a 429 honoring Retry-After then succeeds", async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      if (calls < 2) {
+        return new Response(JSON.stringify({ error: "slow down" }), {
+          status: 429,
+          headers: { "content-type": "application/json", "retry-after": "1" },
+        });
+      }
+      return jsonResponse([]);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep },
+    });
+    const result = await transport.ping();
+    expect(result.ok).toBe(true);
+    expect(calls).toBe(2);
+  });
+
+  it("surfaces PAPERCLIP_RATE_LIMITED after exhausting retries on a persistent 429", async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      return jsonResponse({ error: "slow down" }, 429);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep, maxAttempts: 3 },
+    });
+    const result = await transport.ping();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PAPERCLIP_RATE_LIMITED");
+    expect(calls).toBe(3);
+  });
+
+  it("classifies a thrown network fault as PAPERCLIP_NETWORK_ERROR (no uncaught throw) and retries", async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      throw new Error("ECONNREFUSED 100.116.156.44:3100");
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep, maxAttempts: 2 },
+    });
+    const result = await transport.ping();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PAPERCLIP_NETWORK_ERROR");
+    expect(calls).toBe(2);
+  });
+
+  it("aborts a hung request on the per-attempt timeout and classifies PAPERCLIP_TIMEOUT", async () => {
+    // The fetcher never resolves on its own; it rejects with an AbortError only when the timeout fires.
+    const fetcher = ((_url: string | URL, init?: { signal?: AbortSignal }) =>
+      new Promise((_resolve, reject) => {
+        const signal = init?.signal;
+        if (signal) {
+          signal.addEventListener("abort", () => {
+            const e = new Error("the operation was aborted");
+            e.name = "AbortError";
+            reject(e);
+          });
+        }
+      })) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep, maxAttempts: 1, timeoutMs: 10 },
+    });
+    const result = await transport.ping();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PAPERCLIP_TIMEOUT");
+  });
+
+  it("does NOT retry a 401 (auth is permanent, not transient)", async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      return jsonResponse({ error: "unauthorized" }, 401);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: BASE_URL,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep, maxAttempts: 3 },
+    });
+    const result = await transport.ping();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PAPERCLIP_UNAUTHORIZED");
+    expect(calls).toBe(1); // no retry on a permanent 4xx
+  });
+});
+
+describe("createPaperclipTransport TLS / base-URL handling (CON-83)", () => {
+  it("accepts an https://paperclip.<domain> base URL: requests + permalinks are https", async () => {
+    const httpsBase = "https://paperclip.example.com";
+    const requested: string[] = [];
+    const fetcher = (async (url: string | URL) => {
+      requested.push(String(url));
+      if (String(url).includes("/issues") && !String(url).includes("/comments")) {
+        return jsonResponse([issue("iss_1", "CON-78", "2026-06-13T12:00:00.000Z")]);
+      }
+      return jsonResponse([{ id: "c1", body: "hi", authorUserId: "u1" }]);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: httpsBase,
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep },
+    });
+    const result = await transport.listTasks({});
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(requested.every((u) => u.startsWith("https://paperclip.example.com"))).toBe(true);
+    expect(result.data.items[0]!.permalink).toBe("https://paperclip.example.com/CON/issues/CON-78");
+  });
+
+  it("trailing slash on the base URL does not double-slash the request path", async () => {
+    const requested: string[] = [];
+    const fetcher = (async (url: string | URL) => {
+      requested.push(String(url));
+      return jsonResponse([]);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: "https://paperclip.example.com/",
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep },
+    });
+    await transport.ping();
+    expect(requested[0]).toBe(`https://paperclip.example.com/api/companies/${COMPANY_ID}/issues?limit=1`);
+  });
+
+  it("rejects an invalid / non-http(s) base URL with PAPERCLIP_BASE_URL_INVALID (no fetch attempted)", async () => {
+    let calls = 0;
+    const fetcher = (async () => {
+      calls += 1;
+      return jsonResponse([]);
+    }) as unknown as typeof fetch;
+    const transport = createPaperclipTransport({
+      baseUrl: "ftp://paperclip.example.com",
+      token: TOKEN,
+      companyId: COMPANY_ID,
+      fetcher,
+      options: { sleep: noopSleep },
+    });
+    const result = await transport.ping();
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error.code).toBe("PAPERCLIP_BASE_URL_INVALID");
+    expect(calls).toBe(0); // short-circuited before any network call
+  });
+});
