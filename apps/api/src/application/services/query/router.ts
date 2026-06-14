@@ -680,19 +680,25 @@ export const __COMPOSE_SYSTEM_FOR_TESTS = COMPOSE_SYSTEM;
 /**
  * DETERMINISTIC faithfulness self-check (no judge model). The compose prompt is
  * asked to cite evidence ids inline. We extract every cited id from the answer
- * and confirm each maps to a citation actually returned by the tools. If the
- * answer cited NOTHING (and is not the explicit INSUFFICIENT_EVIDENCE token), it
- * is unbacked -> downgrade to a decline. Any cited id that is NOT in the
- * returned set is a fabricated citation -> downgrade to a decline.
+ * and confirm each maps to a citation actually returned by the tools.
+ *
+ * CON-103: the two failure modes are kept DISTINCT, because they mean different things:
+ *  - "no-citations": the answer cited NOTHING (no [id] brackets at all). On the weak
+ *    self-host tier this is just a model that wrote a correct, grounded answer but omitted
+ *    the brackets. It is NOT a fabrication, so on on-topic evidence the caller may surface it
+ *    as a best-effort-with-caveat answer over the retrieved evidence (citation-tolerant).
+ *  - "fabricated": the answer cited an id NOT in the returned set. This is the hard
+ *    anti-fabrication floor and ALWAYS downgrades to a decline, on every tier.
  */
-function faithfulnessOk(
-  answer: string,
-  returnedIds: ReadonlySet<string>,
-): { ok: boolean; citedIds: string[] } {
+type FaithfulnessResult =
+  | { ok: true; citedIds: string[] }
+  | { ok: false; reason: "no-citations" | "fabricated"; citedIds: string[] };
+
+function faithfulnessOk(answer: string, returnedIds: ReadonlySet<string>): FaithfulnessResult {
   const cited = Array.from(answer.matchAll(/\[([A-Za-z0-9_:.-]+)\]/g), (m) => m[1] as string);
-  if (cited.length === 0) return { ok: false, citedIds: [] };
+  if (cited.length === 0) return { ok: false, reason: "no-citations", citedIds: [] };
   for (const id of cited) {
-    if (!returnedIds.has(id)) return { ok: false, citedIds: cited };
+    if (!returnedIds.has(id)) return { ok: false, reason: "fabricated", citedIds: cited };
   }
   return { ok: true, citedIds: cited };
 }
@@ -1808,6 +1814,24 @@ export async function routeAndAnswer(
       });
     };
 
+    // CON-103: surface an on-topic, non-empty best-effort answer that ONLY failed faithfulness for
+    // lack of inline [id] brackets (the weak self-host tier writes correct grounded prose but omits
+    // citations). This is citation-tolerant: caveatedAnswer with no specific cited ids falls back to
+    // surfacing every retrieved evidence breadcrumb. A FABRICATED id (reason: "fabricated") still
+    // hard-declines (anti-fabrication floor), and an empty answer still declines. The fixed CAVEAT_TEXT
+    // remains load-bearing UI so the owner knows to verify the specifics.
+    const bestEffortOrDecline = (
+      text: string,
+      faith: FaithfulnessResult,
+      declineResult: () => AppResult<RoutedResult>,
+    ): AppResult<RoutedResult> => {
+      if (faith.ok) return caveatedAnswer(text, faith.citedIds);
+      if (faith.reason === "no-citations" && text !== "" && evidenceIsOnTopic(question, evidence)) {
+        return caveatedAnswer(text, []);
+      }
+      return declineResult();
+    };
+
     const rescueText = rescue.data.finalText.trim();
     if (/^INSUFFICIENT_EVIDENCE\b/i.test(rescueText)) {
       // CON-97: the best-effort rescue ALSO refused. On a capable model that is a real "genuinely
@@ -1834,19 +1858,24 @@ export async function routeAndAnswer(
       }
       const relayText = relay.data.finalText.trim();
       // The relay can still come back empty/degenerate or refuse anyway; the faithfulness gate is the
-      // floor (best-effort never fabricates). Either way -> honest decline, never an unbacked answer.
+      // floor (best-effort never FABRICATES). An empty/refusing relay -> honest decline. CON-103: a
+      // relay that wrote a grounded answer but (like the weak tier's primary/rescue) omitted [id]
+      // brackets is NOT a fabrication; since we are already inside the on-topic gate, surface it as
+      // best-effort-with-caveat rather than re-declining. A fabricated id still declines.
       if (relayText === "" || /^INSUFFICIENT_EVIDENCE\b/i.test(relayText)) return honestNoGrounding();
       const relayFaith = faithfulnessOk(relayText, returnedIds);
-      if (!relayFaith.ok) return honestNoGrounding();
-      return caveatedAnswer(relayText, relayFaith.citedIds);
+      return bestEffortOrDecline(relayText, relayFaith, honestNoGrounding);
     }
     const rfaith = faithfulnessOk(rescueText, returnedIds);
-    if (!rfaith.ok) {
-      return ok(
+    // CON-103: the rescue wrote a non-empty answer but it failed faithfulness. If it ONLY lacked
+    // [id] brackets on on-topic evidence (weak-tier failure mode), surface it as best-effort-with-
+    // caveat; a fabricated id (or off-topic/empty) still hard-declines. This was the silent
+    // no-caveat hard decline the weak self-host tier hit (router.ts, the CON-97 sibling path).
+    return bestEffortOrDecline(rescueText, rfaith, () =>
+      ok(
         decline("no-grounding", "I could not ground a confident answer in the connected sources.", freshness, uniqueCitations),
-      );
-    }
-    return caveatedAnswer(rescueText, rfaith.citedIds);
+      ),
+    );
   }
 
   const compose = await deps.dispatchLLM({

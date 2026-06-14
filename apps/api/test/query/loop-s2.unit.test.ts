@@ -689,3 +689,126 @@ describe("CON-97: best-effort RELAY backstop engages on on-topic content when th
     expect(result.data.reason).toBe("service-unavailable");
   });
 });
+
+// CON-103: the weak self-host tier (qwen2.5:1.5b/3b) writes a CORRECT, grounded answer but omits the
+// inline [id] citation brackets, so the faithfulness gate failed for "no citations" and the path
+// HARD-DECLINED with no caveat (the CON-97 sibling path). The fix distinguishes "no brackets emitted"
+// (a weak-model formatting failure, surfaced as best-effort-with-caveat on on-topic evidence) from
+// "cited a fabricated id" (the anti-fabrication floor, which still declines on every tier).
+describe("CON-103: an on-topic answer that omits [id] brackets is best-effort-with-caveat, not a hard decline", () => {
+  it("rescue path: primary + rescue write grounded prose with NO [id] cites on ON-TOPIC evidence -> caveat, not decline", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-78 is the connector MVP, Phase 1 of the Paperclip work." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "CON-78" } }] };
+    let relayCalls = 0;
+    const result = await routeAndAnswer(CTX, "What is CON-78?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("RELAY MODE")) {
+            relayCalls++;
+            return textResp("relay should not be needed [c1]");
+          }
+          // BOTH the primary COMPOSE and the BEST-EFFORT rescue write a correct, grounded answer
+          // but omit the [id] brackets (the exact weak-tier failure captured in the CON-103 traces).
+          if (input.system.includes("BEST-EFFORT")) return textResp("CON-78 is the connector MVP that has been built and shipped.");
+          return textResp("CON-78 is Phase 1 of the Connector MVP in the Paperclip project.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(false); // best-effort engaged instead of the silent hard decline
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT); // the load-bearing caveat IS present (was the bug: no caveat)
+    expect(result.data.answer).toContain("connector MVP"); // the grounded answer reaches the owner
+    expect(result.data.citations.length).toBeGreaterThan(0); // retrieved evidence surfaced citation-tolerantly
+    expect(relayCalls).toBe(0); // the rescue already grounded; no extra relay compose needed
+  });
+
+  it("rescue path: a no-[id] answer on OFF-TOPIC evidence still declines (no ungrounded best-effort)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "gmail" } }];
+    conn.provider = [{ provider: "GMAIL", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "Quarterly newsletter about office coffee and recipes." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "x" } }] };
+    const result = await routeAndAnswer(CTX, "What is CON-78?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // Grounded-looking but no [id] brackets, and the evidence shares NO salient term with "CON-78".
+          if (input.system.includes("BEST-EFFORT")) return textResp("This appears to be about office coffee.");
+          return textResp("This appears to be about office coffee.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true); // off-topic + no citations -> honest decline, never an unbacked answer
+    expect(result.data.reason).toBe("no-grounding");
+  });
+
+  it("rescue path: a FABRICATED id still hard-declines (anti-fabrication floor), no caveat shortcut", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-78 is the connector MVP, Phase 1 of the Paperclip work." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "CON-78" } }] };
+    const result = await routeAndAnswer(CTX, "What is CON-78?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          // The rescue cites an id that was NEVER returned: this is fabrication, not a missing bracket.
+          if (input.system.includes("BEST-EFFORT")) return textResp("CON-78 shipped with a $9M budget and 42 staff. [c_FABRICATED]");
+          return textResp("CON-78 is Phase 1 of the Connector MVP.");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.declined).toBe(true); // the fabricated-id answer is rejected
+    expect(result.data.reason).toBe("no-grounding");
+    expect(result.data.answer ?? "").not.toContain("42"); // fabricated content never reaches the owner
+  });
+
+  it("relay path: an on-topic relay that omits [id] brackets is also surfaced (the relay no longer dead-ends on no-citations)", async () => {
+    conn.brain = [{ status: "READY", connectorType: { key: "paperclip" } }];
+    conn.provider = [{ provider: "PAPERCLIP", status: "READY" }];
+    dispatchQueryTool.mockResolvedValue({
+      ok: true,
+      data: { citations: [{ id: "c1", statement: "CON-78 is blocked on CON-90 (live e2e)." }], declined: false },
+    });
+    const searchPlan = { intent: "trivial", steps: [{ tool: "semantic_search", args: { query: "blocked" } }] };
+    let relayCalls = 0;
+    const result = await routeAndAnswer(CTX, "What is blocked in CON-78?", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) return planResp(searchPlan);
+          if (input.system.includes("RELAY MODE")) {
+            relayCalls++;
+            // The relay grounds on-topic but (like the weak primary/rescue) omits the [id] bracket.
+            return textResp("CON-78 is blocked on the live end-to-end verification work.");
+          }
+          // Primary AND best-effort rescue both refuse with the INSUFFICIENT token (over-refusal).
+          return textResp("INSUFFICIENT_EVIDENCE");
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(relayCalls).toBe(1); // the relay ran (primary + rescue both refused, evidence on-topic)
+    expect(result.data.declined).toBe(false); // and its no-[id] grounded answer is surfaced, not re-declined
+    if (result.data.declined) return;
+    expect(result.data.caveat).toBe(CAVEAT_TEXT);
+    expect(result.data.answer).toContain("blocked");
+    expect(result.data.citations.length).toBeGreaterThan(0);
+  });
+});
