@@ -33,10 +33,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # NOTE: deliberately NO registry-url here. setup-node's registry-url writes an
+      # .npmrc with `//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}` plus a
+      # placeholder NODE_AUTH_TOKEN, which makes npm use (invalid) token auth and
+      # never attempt the OIDC exchange -> 404. Publishing to the default registry
+      # with no _authToken lets npm 11.5.1+ engage OIDC trusted publishing.
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'             # OIDC trusted publishing needs Node >= 22.14.0 (npm docs); node 20 silently falls back to token auth -> 404
-          registry-url: 'https://registry.npmjs.org'
+          node-version: '24'             # OIDC trusted publishing needs Node >= 22.14.0 (npm docs)
       - run: npm install -g npm@latest   # trusted publishing needs npm >= 11.5.1
       - working-directory: packages/selfhost-cli
-        run: npm publish --access public  # OIDC token + provenance, automatic
+        run: npm publish --access public  # default registry (npmjs) + OIDC token + provenance, automatic
