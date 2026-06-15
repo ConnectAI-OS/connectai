@@ -1,9 +1,6 @@
 ---
 title: "Connect your agent (MCP)"
-slug: "connect-your-agent-mcp"
-group: "Connect"
-order: 4
-description: "Point Claude, Cursor, or a CLI at your brain over the read-only MCP endpoint. Authentication, the tool catalog, and the OAuth path."
+eyebrow: "Model Context Protocol"
 ---
 
 # Connect your agent (MCP)
