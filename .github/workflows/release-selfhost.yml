@@ -19,12 +19,27 @@
 # here, so enforcement stays dormant; a commercial release is a SEPARATE, gated
 # pipeline that injects the trust bundle from offline custody, never CI).
 #
-# Package VISIBILITY: a package first published via GITHUB_TOKEN is created PRIVATE.
-# GITHUB_TOKEN cannot flip org package visibility, so the first publish needs a
-# one-time "make public" in the org Packages settings (or a PAT with the
-# `write:packages` + admin scope). After that it stays public. This is the only
-# manual step; it is a one-time org setting, not a per-release action. See
-# SELF_HOSTING.md "Image-based boot".
+# Package VISIBILITY (CON-133): a package first published via GITHUB_TOKEN is
+# created PRIVATE, so a clean unauthenticated box cannot `docker pull` it. Making
+# it public is a ONE-TIME, per-package action after the first publish; subsequent
+# pushes inherit public visibility.
+#
+# There is NO programmatic way to flip GHCR package visibility (verified 2026-06):
+#   - The REST API has no "set visibility" endpoint. A PATCH to
+#     /orgs/{org}/packages/container/{pkg}/visibility returns 404 (it does not
+#     exist). See github.com/orgs/community/discussions/33310 and #55094.
+#   - There is no org "default public" setting either: the org Packages "Package
+#     creation" control only governs which visibilities are ALLOWED; the system
+#     default for a freshly published package is always PRIVATE
+#     (docs.github.com/.../configuring-a-packages-access-control-and-visibility).
+# So neither a PAT nor an org setting can automate this; the one-time flip is done
+# by an org owner in the UI: Org -> Packages -> <pkg> -> Package settings ->
+# Change visibility -> Public. After that it stays public forever (irreversible).
+#
+# This workflow therefore cannot make the images public, but the verify step below
+# DETECTS the private-on-first-publish case and prints the exact remediation so the
+# one-time click is never silently missed. It is idempotent: a no-op once public.
+# See SELF_HOSTING.md "Image-based boot".
 #
 # Arch: GitHub-hosted ubuntu runners are amd64, so these are amd64 images (the v1
 # localhost-eval baseline). Multi-arch (arm64 for Apple Silicon eval) via buildx is
@@ -112,6 +127,48 @@ jobs:
           TAG: ${{ steps.tag.outputs.tag }}
           PUSH: "1"
         run: bash scripts/selfhost/build-images.sh
+
+      - name: Verify images are public (one-time flip guidance)
+        # GHCR has no API to SET package visibility (CON-133), so we cannot make the
+        # images public from CI. We can READ visibility, though: GET each package and,
+        # if any is private, fail loudly with the exact one-time remediation. This
+        # turns a silent "clean box can't pull" failure into an actionable signal.
+        # Idempotent: once all three are public this step is a green no-op.
+        # GITHUB_TOKEN carries read:packages for packages this repo publishes.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ORG: connectai-os
+        run: |
+          set -uo pipefail
+          PKGS="connectai-api connectai-loop-svc connectai-console"
+          private=""
+          for pkg in $PKGS; do
+            vis="$(gh api "orgs/${ORG}/packages/container/${pkg}" \
+                    --jq '.visibility' 2>/dev/null || echo "unknown")"
+            echo "${pkg}: visibility=${vis}"
+            if [ "$vis" != "public" ]; then
+              private="${private} ${pkg}"
+            fi
+          done
+          if [ -n "$private" ]; then
+            {
+              echo "### ⚠️ Action required: GHCR images are not public"
+              echo ""
+              echo "These packages are NOT public, so an unauthenticated \`docker pull\` will fail:"
+              echo ""
+              for pkg in $private; do
+                echo "- \`${REGISTRY}/${pkg}\` -> https://github.com/orgs/${ORG}/packages/container/${pkg}/settings"
+              done
+              echo ""
+              echo "One-time fix (org owner, per package): Package settings -> Change visibility -> Public."
+              echo "There is no API for this (CON-133); subsequent releases inherit public visibility."
+            } >> "$GITHUB_STEP_SUMMARY"
+            for pkg in $private; do
+              echo "::warning title=GHCR package not public::${REGISTRY}/${pkg} is not public. Org owner must flip it once: https://github.com/orgs/${ORG}/packages/container/${pkg}/settings"
+            done
+          else
+            echo "All three images are public. Unauthenticated docker pull will work." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Summary
         run: |

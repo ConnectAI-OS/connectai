@@ -939,11 +939,18 @@ PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
 # build only, no push: bash scripts/selfhost/build-images.sh
 ```
 
-> **One-time package visibility.** A package first published via the CI
-> `GITHUB_TOKEN` is created **private**, and that token cannot flip org package
-> visibility. After the first release, set the three packages to **Public** once in
-> the org Packages settings (or publish the first time with a PAT that has the
-> package-admin scope). This is a one-time org setting, not a per-release step.
+> **One-time package visibility (CON-133).** A package first published via the CI
+> `GITHUB_TOKEN` is created **private**, so an unauthenticated `docker pull` fails
+> until it is made public. There is **no programmatic way** to flip GHCR visibility
+> (verified 2026-06): the REST API has no set-visibility endpoint, and the org
+> "Package creation" control only governs which visibilities are *allowed*, not the
+> default (a freshly published package is always private). So neither a PAT nor an
+> org setting can automate this. After the first release, an org owner makes each of
+> the three packages public **once** in the UI: Org → Packages → `<pkg>` → Package
+> settings → **Change visibility** → **Public** (irreversible). Subsequent releases
+> inherit public visibility. The release workflow's "Verify images are public" step
+> detects the private case and prints the exact remediation links, so the one-time
+> click is never silently missed.
 
 ### Source compose, prebuilt images (the in-place swap)
 
