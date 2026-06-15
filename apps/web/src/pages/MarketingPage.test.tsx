@@ -47,6 +47,11 @@ describe("MarketingPage query preview", () => {
     expect(within(nav).getByRole("link", { name: /talk about self hosting/i })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /get started/i })).toBeInTheDocument();
 
+    // CON-141: a Docs pill sits left of Get started and points at the /docs route.
+    const docs = within(nav).getByRole("link", { name: "Docs" });
+    expect(docs).toBeInTheDocument();
+    expect(docs).toHaveAttribute("href", "/docs");
+
     // Removed: the Schedule-a-demo link (nav + footer) and the GitHub button.
     expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
