@@ -2,11 +2,18 @@
 #
 # Publishes @connectai/selfhost (packages/selfhost-cli) to npm on a tagged release
 # via npm OIDC Trusted Publishing (GA 2025-07-31): NO NPM_TOKEN. The runner mints a
-# GitHub id-token, npm exchanges it for a short-lived publish token, provenance is
-# automatic. A Trusted Publisher must be configured once on the npm package page
-# (org=ConnectAI-OS repo, workflow file=release-selfhost-npm.yml).
+# GitHub id-token, npm exchanges it for a short-lived publish token. Proven e2e on
+# v0.1.1 (CON-136). Requirements that bit us, do not regress them:
+#   - Node >= 22.14.0 and npm >= 11.5.1 (older versions never attempt the exchange).
+#   - The Trusted Publisher on the npm package is bound to org=ConnectAI-OS,
+#     repo=connectai, workflow=release-selfhost-npm.yml, environment=Prod. The job
+#     MUST set `environment: Prod` so the OIDC subject carries `:environment:Prod`;
+#     without it the exchange fails with "package not found".
+#   - No provenance attestation is produced while the repo is private (npm provenance
+#     requires a public source repo); the OIDC publish itself still works.
 #
-# Fires on `selfhost-npm-v*` only (distinct from the image pipeline's v*.*.*).
+# Fires on `selfhost-npm-v*` only (distinct from the image pipeline's v*.*.*), so an
+# npm release never cross-fires the GHCR image build.
 #
 # No em dashes (CLAUDE.md).
 
@@ -20,27 +27,16 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
-    environment: Prod           # the npm Trusted Publisher binding is scoped to the "Prod" environment;
-                                # without this the OIDC subject lacks `:environment:Prod` and the token
-                                # exchange fails ("package not found"). GitHub auto-creates the env on use.
-    permissions:                # also at job level (belt and suspenders for OIDC id-token)
+    environment: Prod                # must match the npm Trusted Publisher environment binding
+    permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '24'             # OIDC trusted publishing needs Node >= 22.14.0
+          node-version: '24'         # OIDC trusted publishing needs Node >= 22.14.0
           registry-url: 'https://registry.npmjs.org'
-      - run: npm install -g npm@latest   # trusted publishing needs npm >= 11.5.1
-      - name: OIDC preflight diagnostics
-        run: |
-          echo "node: $(node -v)"
-          echo "npm:  $(npm -v)"
-          echo "ACTIONS_ID_TOKEN_REQUEST_URL present: ${ACTIONS_ID_TOKEN_REQUEST_URL:+YES}"
-          echo "ACTIONS_ID_TOKEN_REQUEST_TOKEN present: ${ACTIONS_ID_TOKEN_REQUEST_TOKEN:+YES}"
-          echo "--- generated userconfig npmrc (auth redacted) ---"
-          sed -E 's/(_authToken=).*/\1<redacted>/' "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}" 2>/dev/null || echo "(no userconfig npmrc)"
-      - name: Publish (OIDC)
-        working-directory: packages/selfhost-cli
-        run: npm publish --access public --loglevel verbose
+      - run: npm install -g npm@latest # trusted publishing needs npm >= 11.5.1
+      - working-directory: packages/selfhost-cli
+        run: npm publish --access public  # OIDC token via trusted publishing, no secret
