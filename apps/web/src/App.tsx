@@ -10,6 +10,7 @@ import ConnectionsPage from "@/features/connections/ConnectionsPage";
 
 const MarketingPage = lazy(() => import("@/pages/MarketingPage"));
 const BlogPage = lazy(() => import("@/pages/BlogPage"));
+const DocsPage = lazy(() => import("@/pages/DocsPage"));
 
 /**
  * App router (M5b: the placeholders are replaced by the real feature pages).
@@ -18,6 +19,8 @@ const BlogPage = lazy(() => import("@/pages/BlogPage"));
  *   - /marketing     public alias for the marketing landing.
  *   - /blog          public blog index.
  *   - /blog/:slug    public blog article.
+ *   - /docs          public developer-docs landing (Introduction).
+ *   - /docs/:slug    public developer-docs page.
  *   - /login         public LoginPage (Firebase emulator sign-in locally).
  *   - /signup        public SignupPage (create account + provision a workspace,
  *                    then land straight on /connections).
@@ -62,6 +65,22 @@ export const router = createBrowserRouter([
     element: (
       <Suspense fallback={<main className="route-loading">Loading ConnectAI blog</main>}>
         <BlogPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/docs",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI docs</main>}>
+        <DocsPage />
+      </Suspense>
+    ),
+  },
+  {
+    path: "/docs/:slug",
+    element: (
+      <Suspense fallback={<main className="route-loading">Loading ConnectAI docs</main>}>
+        <DocsPage />
       </Suspense>
     ),
   },

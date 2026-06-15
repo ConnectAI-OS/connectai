@@ -31,7 +31,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 
 import { useAuth } from "@/context/AuthContext";
 
-type NavItem = { label: string; to: string };
+type NavItem = { label: string; to: string; external?: boolean };
 type NavSection = { heading: string; items: NavItem[] };
 
 // Collapse the rail below this width. Tablet (768) and desktop (1440) keep the
@@ -60,6 +60,15 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { label: "License", to: "/license" },
       { label: "Settings", to: "/settings" },
+    ],
+  },
+  {
+    heading: "Help",
+    items: [
+      // Docs lives in the web app, not the console. In local dev the web app is
+      // on a different port; in production they share an origin. Using external:true
+      // renders an <a> so the browser navigates correctly in both cases.
+      { label: "Docs", to: "/docs", external: true },
     ],
   },
 ];
@@ -151,17 +160,31 @@ export default function AppShell() {
           >
             {section.heading}
           </Typography>
-          {section.items.map((item) => (
-            <Box
-              key={item.to}
-              component={NavLink}
-              to={item.to}
-              sx={navLinkSx}
-              onClick={() => setDrawerOpen(false)}
-            >
-              {item.label}
-            </Box>
-          ))}
+          {section.items.map((item) =>
+            item.external ? (
+              <Box
+                key={item.to}
+                component="a"
+                href={item.to}
+                target="_blank"
+                rel="noreferrer"
+                sx={navLinkSx}
+                onClick={() => setDrawerOpen(false)}
+              >
+                {item.label}
+              </Box>
+            ) : (
+              <Box
+                key={item.to}
+                component={NavLink}
+                to={item.to}
+                sx={navLinkSx}
+                onClick={() => setDrawerOpen(false)}
+              >
+                {item.label}
+              </Box>
+            )
+          )}
         </Box>
       ))}
 

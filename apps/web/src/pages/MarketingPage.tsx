@@ -93,6 +93,9 @@ export default function MarketingPage() {
             Talk about Self Hosting
           </a>
         </div>
+        <Link className="query-docs-button nav-docs" to="/docs">
+          Docs
+        </Link>
         <Link className="query-nav-button" to="/signup">
           Get started
         </Link>
