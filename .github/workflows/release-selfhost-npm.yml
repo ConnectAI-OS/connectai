@@ -20,6 +20,9 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    environment: Prod           # the npm Trusted Publisher binding is scoped to the "Prod" environment;
+                                # without this the OIDC subject lacks `:environment:Prod` and the token
+                                # exchange fails ("package not found"). GitHub auto-creates the env on use.
     permissions:                # also at job level (belt and suspenders for OIDC id-token)
       contents: read
       id-token: write
