@@ -61,6 +61,22 @@ describe("AppShell nav", () => {
     expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
   });
 
+  it("exposes a Docs nav item that links OUT to the web /docs surface (CON-141)", () => {
+    render(
+      <MemoryRouter>
+        <AppShell />
+      </MemoryRouter>,
+    );
+
+    // Docs is an external anchor (not a router NavLink): it points at the web
+    // /docs route and opens in a new tab. Default target is the relative /docs.
+    const docs = screen.getByRole("link", { name: "Docs" });
+    expect(docs).toBeInTheDocument();
+    expect(docs).toHaveAttribute("href", "/docs");
+    expect(docs).toHaveAttribute("target", "_blank");
+    expect(docs).toHaveAttribute("rel", "noreferrer");
+  });
+
   it("has NO marketing / billing nav entries (REQ-U5)", () => {
     const labels = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.label.toLowerCase()));
     const targets = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.to.toLowerCase()));
