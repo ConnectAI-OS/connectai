@@ -1,0 +1,41 @@
+{
+  "name": "@connectai/selfhost",
+  "version": "0.1.0",
+  "description": "One-command self-host installer for ConnectAI. Takes a clean machine (only Docker + Node) to a running, health-checked company-brain in one command, with no source clone and no local image build: `npx @connectai/selfhost run`. Bundles the image-based docker-compose stack + boot scripts, generates a strong .env (CSPRNG ENCRYPTION_SECRET + POSTGRES_PASSWORD), boots the stack, and soft-pulls the local inference models.",
+  "type": "module",
+  "bin": {
+    "connectai": "bin/connectai.js"
+  },
+  "files": [
+    "bin/",
+    "lib/",
+    "assets/",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "typecheck": "node --check bin/connectai.js && node -e \"for (const f of require('node:fs').readdirSync('lib')) require('node:child_process').execSync('node --check lib/'+f)\"",
+    "lint": "node --check bin/connectai.js"
+  },
+  "keywords": [
+    "connectai",
+    "self-host",
+    "selfhost",
+    "installer",
+    "docker-compose",
+    "company-brain",
+    "mcp"
+  ],
+  "license": "BUSL-1.1",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/joi-fairshare/connectai.git",
+    "directory": "packages/selfhost-cli"
+  }
+}
