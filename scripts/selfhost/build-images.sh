@@ -28,6 +28,10 @@
 # checkout. This script + the commented `image:` refs in the compose are the
 # mechanism; the actual publish is a release/CI step. The working DEFAULT in the
 # compose stays `build:`, so a clean checkout never needs these images to exist.
+#
+# CI: .github/workflows/release-selfhost.yml runs this with PUSH=1 on a tagged
+# release to publish to GHCR (CON-130). The no-source boot path that consumes the
+# published images is docker-compose.selfhost.images.yml (it pulls, never builds).
 # No em dashes (CLAUDE.md).
 set -euo pipefail
 

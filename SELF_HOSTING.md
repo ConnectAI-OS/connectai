@@ -868,25 +868,90 @@ You can then drop the `ollama` service for a much lighter stack.
 
 ## Prebuilt images (skip the source build)
 
-The default compose builds the `api`, `loop-svc`, and `console` images from source
-on first `up`. That cold build can take several minutes. To run prebuilt images
-instead:
+The default compose (`docker-compose.selfhost.yml`) builds the `api`, `loop-svc`,
+and `console` images from source on first `up`. That cold build can take several
+minutes and needs the full repo. There are two ways to run prebuilt images instead.
 
-1. Build and publish the versioned images (a release / CI step; needs registry
-   credentials):
+### Image-based boot (no source on the machine)
 
-   ```bash
-   PUSH=1 REGISTRY=ghcr.io/your-org TAG=v0.1.0 \
-     bash scripts/selfhost/build-images.sh
-   # build only, no push: bash scripts/selfhost/build-images.sh
-   ```
+`docker-compose.selfhost.images.yml` is a self-contained compose that references the
+**published** images instead of `build:` blocks, so a box with **zero ConnectAI
+source** can boot the stack with a single `up` that only ever **pulls**:
 
-2. In `docker-compose.selfhost.yml`, uncomment the `image:` line and comment out
-   the matching `build:` block for `api`, `loop-svc`, and `console`, pinning the
-   tag you published.
+```bash
+# The only two files you need on the box: this compose + your filled-in env.
+docker compose -f docker-compose.selfhost.images.yml --env-file ./connectai.env up -d
+```
 
-The working default stays build-from-source so a clean checkout needs no registry
-access; switching to images is an opt-in for operators who want a fast `up`.
+This is what the `npx` installer (CON-127) wraps. What it does differently from the
+source compose:
+
+- **Pull, never build.** The three first-party services pin
+  `ghcr.io/connectai-os/connectai-{api,loop-svc,console}:${CONNECTAI_IMAGE_TAG}`
+  (default `v0.1.0`). Pin a different published tag with `CONNECTAI_IMAGE_TAG=vX.Y.Z`
+  in the env file. The infra images (pgvector, Infisical, Redis, Ollama) are the
+  same published upstream images as the source compose.
+- **First-class model-pull.** A one-shot `model-pull` init service pulls the two
+  required models (`qwen2.5:1.5b` chat + `mxbai-embed-large` 1024-dim embed) against
+  the bundled Ollama, then exits 0. It is **idempotent** (`ollama pull` skips
+  present layers) and **wired into boot ordering**: the `loop-svc` worker gates on
+  it completing, so ingest never starts before the embed model exists.
+  `docker compose ... ps` shows `model-pull   Exited (0)` once both are present.
+- **Env file location.** The app services load their full env from
+  `${CONNECTAI_ENV_FILE:-deploy/selfhost/.env}`. On a no-source box set
+  `CONNECTAI_ENV_FILE` to the absolute path of your env file (the installer does
+  this), or run from a directory laid out like the repo. The same file is passed as
+  `--env-file` so it also drives compose `${VAR}` interpolation.
+
+Acceptance: on a clean box, `docker compose -f docker-compose.selfhost.images.yml
+--env-file <.env> up -d` pulls the images, reaches a healthy API `/health` + console,
+with both models present, and **no local build**.
+
+#### Console API base on a prebuilt image (the runtime seam)
+
+The console bakes its API base URL (`VITE_API_BASE_URL`) at **build** time, so a
+prebuilt image cannot rebuild it per boot. The published console bakes the v1
+**localhost** default (`http://localhost:4000`) and serves it directly, which is
+correct for a same-box eval. To point a prebuilt console at a **remote** API origin
+**without rebuilding**, set `CONSOLE_API_BASE_URL` in the env file: the console
+image's entrypoint writes `/config.js` at container start, and the SPA prefers
+`window.__CONNECTAI_CONFIG__.apiBaseUrl` over the baked value.
+
+```bash
+# Retarget a prebuilt console at a remote API, no rebuild:
+CONSOLE_API_BASE_URL=https://brain.example.com
+```
+
+v1 ships the localhost default plus this seam; full remote-origin serving (CORS,
+cookie domains, the rest of "Deploying beyond localhost") is the CON-130 follow-up.
+
+### Building + publishing the images
+
+The release pipeline `.github/workflows/release-selfhost.yml` builds and pushes the
+three images to GHCR on a tagged release (or `git tag vX.Y.Z && git push --tags`, or
+a manual `workflow_dispatch` with a tag). Images are **public** by default: the
+runtime license guard fails **closed** regardless of who pulls, so a public image
+gives away nothing licensed. To build/publish by hand:
+
+```bash
+PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
+  bash scripts/selfhost/build-images.sh
+# build only, no push: bash scripts/selfhost/build-images.sh
+```
+
+> **One-time package visibility.** A package first published via the CI
+> `GITHUB_TOKEN` is created **private**, and that token cannot flip org package
+> visibility. After the first release, set the three packages to **Public** once in
+> the org Packages settings (or publish the first time with a PAT that has the
+> package-admin scope). This is a one-time org setting, not a per-release step.
+
+### Source compose, prebuilt images (the in-place swap)
+
+If you keep the repo and just want a faster `up` than a cold source build, the
+default `docker-compose.selfhost.yml` carries commented `image:` refs: uncomment the
+`image:` line and comment the matching `build:` block for `api`, `loop-svc`, and
+`console`, pinning the tag you published. The working default stays
+build-from-source so a clean checkout needs no registry access.
 
 ---
 

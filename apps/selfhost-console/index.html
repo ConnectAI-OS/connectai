@@ -20,6 +20,10 @@
   </head>
   <body>
     <div id="root"></div>
+    <!-- Runtime config seam (CON-130 §5): loaded BEFORE the app bundle so a prebuilt
+         image's entrypoint-written /config.js sets window.__CONNECTAI_CONFIG__ in
+         time for the API-base resolver. Empty no-op in dev / build-from-source. -->
+    <script src="/config.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
