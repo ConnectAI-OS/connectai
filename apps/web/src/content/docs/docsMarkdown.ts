@@ -22,7 +22,8 @@ export type DocBlock =
   | { type: "paragraph"; nodes: InlineNode[] }
   | { type: "list"; ordered: boolean; items: InlineNode[][] }
   | { type: "code"; lang: string; code: string }
-  | { type: "callout"; nodes: InlineNode[] };
+  | { type: "callout"; nodes: InlineNode[] }
+  | { type: "table"; headers: InlineNode[][]; rows: InlineNode[][][] };
 
 export type TocEntry = { id: string; text: string };
 
@@ -169,6 +170,36 @@ export function parseDoc(markdown: string, fallbackTitle: string): ParsedDoc {
       }
       index -= 1;
       blocks.push({ type: "callout", nodes: parseInline(quoteLines.join(" ")) });
+      continue;
+    }
+
+    // GFM pipe table: a header row, a `|---|---|` separator, then body rows.
+    // The whole catalog of flag/env/tool/right-sizing tables in the docs is
+    // genuinely tabular (CON-142), so render real <table>s rather than fall back
+    // to raw text. Cells are inline-parsed (links / bold / code).
+    if (
+      line.startsWith("|") &&
+      index + 1 < lines.length &&
+      /^\|?[\s:|-]+\|[\s:|-]*$/.test(lines[index + 1].trim()) &&
+      lines[index + 1].includes("-")
+    ) {
+      flushParagraph();
+      const splitRow = (row: string): string[] =>
+        row
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((cell) => cell.trim());
+      const headers = splitRow(line).map(parseInline);
+      index += 2; // consume the header row and the separator row
+      const rows: InlineNode[][][] = [];
+      while (index < lines.length && lines[index].trim().startsWith("|")) {
+        rows.push(splitRow(lines[index].trim()).map(parseInline));
+        index += 1;
+      }
+      index -= 1;
+      blocks.push({ type: "table", headers, rows });
       continue;
     }
 

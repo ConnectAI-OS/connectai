@@ -4640,6 +4640,44 @@ button:disabled {
   white-space: pre;
 }
 
+/* -- Tables (flag / env / MCP-tool / right-sizing catalogs) ------------- */
+.docs-table-wrap {
+  margin: 22px 0;
+  overflow-x: auto;
+  border: 1px solid var(--con-line, rgba(23, 32, 27, 0.1));
+  border-radius: var(--con-radius-md, 10px);
+}
+
+.docs-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.docs-table th,
+.docs-table td {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--con-line, rgba(23, 32, 27, 0.1));
+  vertical-align: top;
+}
+
+.docs-table thead th {
+  font-weight: 600;
+  color: var(--con-fg-strong);
+  background: color-mix(in srgb, var(--con-accent) 7%, transparent);
+  white-space: nowrap;
+}
+
+.docs-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.docs-table code {
+  font-family: var(--con-mono);
+  font-size: 12.5px;
+}
+
 /* -- Pager -------------------------------------------------------------- */
 .pager {
   display: flex;
