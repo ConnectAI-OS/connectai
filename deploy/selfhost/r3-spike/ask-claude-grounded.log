@@ -1,0 +1,5 @@
+[ask] workspace=wsp_poc_paperclip episodes=1 provider=byo
+[ask] Q: What did the AsterOps Q3 board update say about the Paperclip self-host connector?
+[ask] declined=true citations=0 caveat=no
+[ask] ANSWER: I cannot answer that yet because no source for it is connected to this workspace. Connect Notion or Microsoft 365 to enable it. Set it up at http://localhost:5173/connections.
+[ask] done

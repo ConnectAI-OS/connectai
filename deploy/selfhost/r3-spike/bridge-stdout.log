@@ -1,0 +1,33 @@
+2026-06-14T17:43:01 claude-bridge starting on 127.0.0.1:8788 (claude_bin=claude, cwd=/tmp)
+2026-06-14T17:43:21 backend=claude decision=SERVED http=200 dur=3.3s in_tok=18597 out_tok=11
+2026-06-14T17:45:57 backend=claude decision=SERVED http=200 dur=3.9s in_tok=18605 out_tok=9
+2026-06-14T17:50:55 backend=claude decision=SERVED http=200 dur=3.3s in_tok=18605 out_tok=18
+2026-06-14T17:51:38 backend=claude decision=SERVED http=200 dur=3.2s in_tok=18605 out_tok=11
+2026-06-14T17:51:38 SIM set: forced exhaustion for 45s
+2026-06-14T17:51:38 backend=claude decision=EXHAUSTED-SIM http=429 retry_after=44s
+2026-06-14T17:52:44 SIM cleared
+2026-06-14T17:52:49 backend=claude decision=SERVED http=200 dur=4.3s in_tok=2 out_tok=11
+2026-06-14T17:53:03 backend=claude decision=SERVED http=200 dur=3.3s in_tok=2 out_tok=11
+2026-06-14T17:53:03 SIM set: forced exhaustion for 30s
+2026-06-14T17:53:03 backend=claude decision=EXHAUSTED-SIM http=429 retry_after=29s
+2026-06-14T17:53:11 SIM cleared
+2026-06-14T17:53:42 backend=claude decision=SERVED http=200 dur=3.9s in_tok=2 out_tok=11
+2026-06-14T17:54:37 SIM set: forced exhaustion for 25s
+2026-06-14T17:54:37 backend=claude decision=EXHAUSTED-SIM http=429 retry_after=24s
+2026-06-14T17:56:20 SIM cleared
+2026-06-14T17:57:45 SIM cleared
+2026-06-15T08:49:44 backend=claude decision=SERVED http=200 dur=3.9s in_tok=18605 out_tok=12
+2026-06-15T08:50:20 backend=claude decision=SERVED http=200 dur=4.8s in_tok=18605 out_tok=11
+2026-06-15T08:50:20 SIM set: forced exhaustion for 40s
+2026-06-15T08:50:20 backend=claude decision=EXHAUSTED-SIM http=429 retry_after=39s
+2026-06-15T08:50:42 SIM cleared
+2026-06-15T08:51:31 backend=claude decision=SERVED http=200 dur=3.9s in_tok=2 out_tok=11
+2026-06-15T08:51:35 backend=claude decision=SERVED http=200 dur=3.9s in_tok=2 out_tok=11
+2026-06-15T08:53:26 backend=claude decision=SERVED http=200 dur=3.1s in_tok=18605 out_tok=3
+2026-06-15T08:54:45 backend=claude decision=SERVED http=200 dur=4.4s in_tok=18597 out_tok=18
+2026-06-15T08:57:42 backend=claude decision=SERVED http=200 dur=5.7s in_tok=18456 out_tok=127
+2026-06-15T08:58:07 backend=claude decision=SERVED http=200 dur=5.9s in_tok=18605 out_tok=142
+2026-06-15T08:58:51 backend=claude decision=SERVED http=200 dur=3.7s in_tok=18605 out_tok=38
+2026-06-15T08:59:17 backend=claude decision=SERVED http=200 dur=5.9s in_tok=18605 out_tok=196
+2026-06-15T08:59:55 backend=claude decision=SERVED http=200 dur=5.3s in_tok=18605 out_tok=29
+2026-06-15T09:00:02 backend=claude decision=SERVED http=200 dur=6.1s in_tok=18605 out_tok=176

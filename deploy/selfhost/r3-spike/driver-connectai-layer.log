@@ -1,0 +1,6 @@
+[driver] resolved.chat: BYO / claude-sub
+[driver] resolved.embed: BYO / mxbai-embed-large (dim 1024)
+[driver] CHAT.ok finalText: DISPATCH-CLAUDE-OK
+[driver] EMBED.ok: dim=1024 model=mxbai-embed-large vlen=1024
+[driver] GATEWAY.fail-closed: OK refused with SELF_HOST_GATEWAY_FORBIDDEN (statusHint 403)
+[driver] done

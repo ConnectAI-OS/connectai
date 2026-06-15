@@ -84,6 +84,30 @@ function buildUrl(path: string): string {
   return `${apiBaseUrl}${normalized}`;
 }
 
+/**
+ * Whether a 401 on this path should be treated as operator session-expiry (run the
+ * re-auth hook -> /login) vs a connect/validation error surfaced inline (CON-102,
+ * defense-in-depth for CON-99).
+ *
+ * A 401 from a connect ACTION (`POST /connections/token`, `POST
+ * /connections/sovereign/*`, `DELETE /connections/:provider`, anything under
+ * `/connections/`) is a provider/credential rejection, NOT the operator's __session
+ * cookie expiring. Redirecting there would discard the card's inline error and bounce
+ * the operator to /login. So those routes never trip the re-auth redirect; their 401
+ * falls through to the envelope parse and is thrown as an ApiError for the card to
+ * render. The bare `GET /connections` roster/boot probe is session-scoped and stays
+ * eligible: a genuine expiry there still redirects as before.
+ *
+ * The backend (CON-99, PR #306) already clamps connect auth-rejection to a 4xx/422, so
+ * in practice a 401 should no longer originate from `/connections/token`; this is the
+ * layered console-side guard so a provider error can never again be mistaken for
+ * session-expiry.
+ */
+function isSessionExpiryEligible(path: string): boolean {
+  const pathname = (path.startsWith("/") ? path : `/${path}`).split(/[?#]/, 1)[0];
+  return !pathname.startsWith("/connections/");
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -136,8 +160,11 @@ export async function apiRequest<T>(
 
   let response = await doFetch(path, fetchArgs, signal);
 
-  // On a 401, run the injected re-auth hook ONCE, then retry ONCE (no loop).
-  if (response.status === 401 && onUnauthorized) {
+  // On a 401, run the injected re-auth hook ONCE, then retry ONCE (no loop) ONLY for
+  // session-scoped routes. A 401 from a connect/validation action is a provider
+  // rejection, not session-expiry, so it skips the redirect and surfaces inline
+  // (CON-102, defense-in-depth for CON-99).
+  if (response.status === 401 && onUnauthorized && isSessionExpiryEligible(path)) {
     await onUnauthorized();
     response = await doFetch(path, fetchArgs, signal);
   }
