@@ -10,7 +10,7 @@ export const COMPOSE_FILENAME = 'docker-compose.selfhost.images.yml'
 
 // The pinned GHCR image tag for the first-party services (api, loop-svc, console).
 // The CLI exports this as CONNECTAI_IMAGE_TAG so the bundled compose resolves
-// ghcr.io/connectai-os/connectai-*:${CONNECTAI_IMAGE_TAG}. Matches the canonical
+// ghcr.io/joi-fairshare/connectai-*:${CONNECTAI_IMAGE_TAG}. Matches the canonical
 // compose default (CON-130). The GHCR release workflow publishes this tag on a
 // tagged release; override with --tag / the env var to run a different one.
 export const DEFAULT_IMAGE_TAG = 'v0.1.0'
