@@ -17,7 +17,6 @@ import { runPreflight } from './preflight.js'
 import { materializeAssets } from './assets.js'
 import { ensureEnvFile } from './env.js'
 import { runUpScript, printNextStep } from './boot.js'
-import { pullModels } from './models.js'
 import { down, logs, printSetupToken } from './compose.js'
 
 const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version'])
@@ -132,23 +131,22 @@ async function cmdRun(flags) {
   }
 
   // 4. Boot (delegate to the bundled up.sh: pull images, vault, provision, stack,
-  //    wait health).
-  ui.step('Booting the stack (pulling prebuilt images; this is the long step).')
-  const bootCode = await runUpScript(flags.dir)
+  //    wait health). The compose's first-class model-pull init service downloads the
+  //    models and gates the loop worker; --model selects the chat model, --no-pull
+  //    brings up api + console only (no download).
+  if (flags.pull) {
+    ui.step('Booting the stack (pulling images + models; this is the long step).')
+  } else {
+    ui.step('Booting api + console (--no-pull: skipping the model download + loop worker).')
+  }
+  const bootCode = await runUpScript(flags.dir, { model: flags.model, pull: flags.pull })
   if (bootCode !== 0) {
     ui.error(`boot failed (up.sh exited ${bootCode}). See the logs above, then:`)
     ui.info(`  npx @connectai/selfhost logs --dir ${flags.dir}`)
     return bootCode
   }
 
-  // 5. Model pull (soft-fail).
-  if (flags.pull) {
-    await pullModels(flags.dir, { chatModel: flags.model })
-  } else {
-    ui.step('Skipping model pull (--no-pull). Pull a model later from the wizard.')
-  }
-
-  // 6. Output.
+  // 5. Output.
   printNextStep(flags.dir)
   return 0
 }

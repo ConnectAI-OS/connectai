@@ -1,0 +1,265 @@
+# ConnectAI self-host stack, IMAGE-BASED variant (CON-130). Identical runtime to
+# docker-compose.selfhost.yml, but the three first-party services (api, loop-svc,
+# console) reference PREBUILT, PUBLISHED images instead of `build:` blocks. This is
+# the no-source boot path: on a box with ZERO ConnectAI source, a single
+#
+#   docker compose -f docker-compose.selfhost.images.yml --env-file <.env> up -d
+#
+# PULLS every image (never builds) and reaches a healthy API + console with both
+# Ollama models present. It is what lets the `npx` installer (DXEngineer, CON-127)
+# wrap the stack without a clone or a local build.
+#
+# This file is intentionally SELF-CONTAINED (a full compose, not a `-f base -f
+# overlay` pair) precisely because the overlay form would require the base compose
+# file on disk, which defeats "no source on the machine". The only inputs are this
+# one file plus the --env-file.
+#
+# Image tag: the three first-party images pin ${CONNECTAI_IMAGE_TAG} (default
+# v0.1.0), produced + pushed by .github/workflows/release-selfhost.yml on a tagged
+# release. Pin a different published tag with CONNECTAI_IMAGE_TAG=vX.Y.Z in the
+# --env-file. The infra images (pgvector, infisical, redis, ollama) are already
+# published upstream and unchanged from docker-compose.selfhost.yml.
+#
+# Public images, fail-closed by license: the runtime license guard (CON-34/CON-50)
+# fails CLOSED regardless of who pulls the image, so public images give away nothing
+# licensed. See SELF_HOSTING.md "Image-based boot".
+#
+# Console API base: a prebuilt console image cannot rebuild its baked
+# VITE_API_BASE_URL per boot (that is a Vite BUILD arg). v1 target is the localhost
+# eval, so the published console bakes http://localhost:4000 and serves it directly.
+# A runtime API-base injection seam (entrypoint writes /config.js, the console
+# prefers it over the baked value) ships in the image so a prebuilt console can
+# later target a remote origin without a rebuild: set CONSOLE_API_BASE_URL in the
+# --env-file. Full remote serving is the CON-130 follow-up; localhost is the default.
+#
+# No em dashes (CLAUDE.md).
+
+name: connectai
+
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-connectai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-connectai}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-connectai} -d ${POSTGRES_DB:-connectai}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical-db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: infisical
+      POSTGRES_PASSWORD: infisical
+      POSTGRES_DB: infisical
+    volumes:
+      - infisical-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infisical -d infisical"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical-redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - infisical-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  infisical:
+    # Pinned (see docker-compose.selfhost.yml): `latest` drifts the admin-signup API.
+    image: infisical/infisical:v0.159.28
+    restart: unless-stopped
+    depends_on:
+      infisical-db:
+        condition: service_healthy
+      infisical-redis:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      ENCRYPTION_KEY: ${INFISICAL_ENCRYPTION_KEY}
+      AUTH_SECRET: ${INFISICAL_AUTH_SECRET}
+      DB_CONNECTION_URI: postgres://infisical:infisical@infisical-db:5432/infisical
+      REDIS_URL: redis://infisical-redis:6379
+      SITE_URL: ${INFISICAL_SITE_URL:-http://localhost:8082}
+    ports:
+      - "8082:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:8080/api/status || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+
+  # Local, offline inference (text + 1024-dim embeddings). Declared BEFORE the app
+  # services so the model-pull init step can run as soon as it is up.
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      # `ollama list` exits 0 only once the server is accepting requests. Gives the
+      # model-pull init step a real readiness signal instead of a fixed sleep.
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+    # NOTE: unpublished by default (see docker-compose.selfhost.yml). Reached over the
+    # compose network at http://ollama:11434.
+
+  # First-class model-pull (CON-130, REQ-O3/REQ-S2). A one-shot init container that
+  # pulls the two REQUIRED models (chat + 1024-dim embed) against the bundled Ollama,
+  # then exits 0. Wired into boot ordering so "models ready" is OBSERVABLE: the app
+  # worker (loop-svc) gates on this completing, and `docker compose ps` shows
+  # `model-pull   Exited (0)` once both are present.
+  #
+  # Idempotency lens: `ollama pull` skips already-present layers, so re-running this
+  # (every `up`) converges, never duplicates. It exits non-zero only if a pull truly
+  # fails, which (via service_completed_successfully below) holds the worker back
+  # rather than letting it ingest with no embedder.
+  #
+  # This reuses the SAME Ollama pull API the first-run wizard drives
+  # (apps/api/.../setup/ollama-models.ts POSTs /api/pull); here the bundled `ollama`
+  # CLI issues the same pull against OLLAMA_HOST, so a no-source box needs no wizard
+  # round-trip to reach models-ready.
+  model-pull:
+    image: ollama/ollama:latest
+    depends_on:
+      ollama:
+        condition: service_healthy
+    restart: "no"
+    environment:
+      # Point the CLI at the bundled Ollama service (not this container's own server).
+      OLLAMA_HOST: ${OLLAMA_BASE_URL:-http://ollama:11434}
+      CHAT_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      EMBED_MODEL: ${OLLAMA_EMBED_MODEL:-mxbai-embed-large}
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        # Double-dollar escaping below passes the var refs through compose untouched
+        # so they expand at RUNTIME from the environment: block. A single dollar would
+        # be interpolated by compose at parse time (no value there) and blank them.
+        echo "==> model-pull: ensuring required models on $${OLLAMA_HOST}"
+        echo "    chat:  $${CHAT_MODEL}"
+        echo "    embed: $${EMBED_MODEL}"
+        # ollama pull is idempotent: present layers are skipped, so this converges.
+        ollama pull "$${CHAT_MODEL}"
+        ollama pull "$${EMBED_MODEL}"
+        echo "==> model-pull: both models present. Verifying..."
+        ollama list
+        echo "==> model-pull: done."
+
+  api:
+    image: ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      infisical:
+        condition: service_healthy
+    env_file:
+      # No-source layout: the installer (DXEngineer CLI) sets CONNECTAI_ENV_FILE to
+      # wherever it wrote the env; from a source checkout the default matches the
+      # source compose. Compose resolves this from the --env-file passed on the CLI.
+      - ${CONNECTAI_ENV_FILE:-deploy/selfhost/.env}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
+      INFISICAL_SITE_URL: http://infisical:8080
+      # ARM the fail-closed inference privacy guard (pinned here so editing the .env
+      # cannot silently boot in cloud mode with the guard off). See the source compose.
+      COBRAIN_DEPLOYMENT_MODE: selfhost
+      AUTH_MODE: local
+    ports:
+      - "4000:4000"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:4000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+  loop-svc:
+    image: ghcr.io/connectai-os/connectai-loop-svc:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      infisical:
+        condition: service_healthy
+      # api owns migrate-on-boot; wait for it so the worker never queries a
+      # not-yet-migrated schema.
+      api:
+        condition: service_healthy
+      # Backpressure lens: do not let the ingest worker run before the embed model
+      # exists. Gating on model-pull completing makes "models ready" a hard
+      # precondition for ingest, not a hope.
+      model-pull:
+        condition: service_completed_successfully
+    env_file:
+      # No-source layout: the installer (DXEngineer CLI) sets CONNECTAI_ENV_FILE to
+      # wherever it wrote the env; from a source checkout the default matches the
+      # source compose. Compose resolves this from the --env-file passed on the CLI.
+      - ${CONNECTAI_ENV_FILE:-deploy/selfhost/.env}
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-connectai}:${POSTGRES_PASSWORD:-change-me-postgres}@db:5432/${POSTGRES_DB:-connectai}
+      INFISICAL_SITE_URL: http://infisical:8080
+      COBRAIN_DEPLOYMENT_MODE: selfhost
+      AUTH_MODE: local
+    ports:
+      - "4100:4100"
+
+  console:
+    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      # serve binds $PORT inside the container; map host 5273 to it.
+      PORT: 8080
+      # Runtime API-base injection seam (CON-130 §5). The published console bakes
+      # http://localhost:4000 at build time; the entrypoint writes /config.js from
+      # CONSOLE_API_BASE_URL at container start and the console PREFERS it over the
+      # baked value. Unset (the v1 localhost default) => the entrypoint emits an empty
+      # config and the baked localhost base is used. Set it to retarget a prebuilt
+      # console at a remote API origin with NO rebuild.
+      CONSOLE_API_BASE_URL: ${CONSOLE_API_BASE_URL:-}
+    ports:
+      - "5273:8080"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://localhost:8080/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 15s
+
+volumes:
+  db-data:
+  infisical-db-data:
+  infisical-redis-data:
+  ollama-data:

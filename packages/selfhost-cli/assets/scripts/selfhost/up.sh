@@ -1,34 +1,45 @@
 #!/usr/bin/env bash
 # One-command self-host boot — IMAGE-BASED / NO-SOURCE variant (bundled by the
-# `@connectai/selfhost` npx CLI). This is the boot ENGINE the CLI delegates to.
-# It brings the ConnectAI self-host stack to a healthy, console-served,
-# ready-for-the-wizard state by PULLING prebuilt images (no `build:` context, no
-# source clone) and automating the first-run order:
+# `@connectai/selfhost` npx CLI). This is the boot ENGINE the CLI delegates to. It
+# drives BackendEngineer's canonical docker-compose.selfhost.images.yml (CON-130):
+# prebuilt GHCR images, a first-class one-shot `model-pull` init service, and the
+# console /config.js runtime seam. No `build:` context, no source clone.
 #
-#   1. ensure deploy/selfhost/.env exists (the CLI writes it first; this script's
-#      block is a fallback for a direct invocation outside the CLI)
-#   2. pull images, bring up Infisical, wait for it to be healthy
-#   3. provision an Infisical machine identity (provision-infisical.sh)
-#   4. bring up the full stack and wait for the api /health + the console
+# Ordering it automates:
+#   1. ensure deploy/selfhost/.env exists (the CLI writes it first; this block is a
+#      fallback for a direct invocation outside the CLI)
+#   2. pull images, bring up Infisical, wait healthy
+#   3. provision the Infisical machine identity (provision-infisical.sh)
+#   4. bring up the full stack (compose's model-pull pulls the models + gates the
+#      loop worker; api + console come up independently)
+#   5. wait for the api /health + the console
 #
-# Difference from the repo-root up.sh: there is NO `up -d --build console` rebuild
-# step (a prebuilt image has no build context). The console's VITE_API_BASE_URL is
-# baked at image-publish time to the localhost default, which is correct for the v1
-# localhost eval target. A remote origin needs runtime API-base injection
-# (BackendEngineer follow-up). Idempotent. No em dashes (CLAUDE.md).
+# Honors two env knobs the CLI sets:
+#   CONNECTAI_ENV_FILE   absolute path to the .env (the images compose reads it via
+#                        ${CONNECTAI_ENV_FILE:-deploy/selfhost/.env})
+#   CONNECTAI_IMAGE_TAG  the published GHCR tag (default v0.1.0, CON-130)
+#   SELFHOST_NO_PULL=1   bring up api + console WITHOUT the model-pull/loop-svc init
+#                        (no multi-GB download); ingest starts after a later pull
+# Idempotent. No em dashes (CLAUDE.md).
 set -euo pipefail
 
 # ROOT is the materialized working dir (default ~/.connectai). This script lives at
 # ${ROOT}/scripts/selfhost/up.sh, so ../.. resolves to ${ROOT}; the compose file,
-# the .env, and the sibling scripts all hang off it. The CLI materializes the
-# bundled assets into this exact layout, so the paths below are clone-free.
+# the .env, and the sibling scripts all hang off it.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-COMPOSE_FILE="${ROOT}/docker-compose.selfhost.yml"
-ENV_FILE="${ROOT}/deploy/selfhost/.env"
+COMPOSE_FILE="${ROOT}/docker-compose.selfhost.images.yml"
+ENV_FILE="${CONNECTAI_ENV_FILE:-${ROOT}/deploy/selfhost/.env}"
 ENV_EXAMPLE="${ROOT}/deploy/selfhost/.env.example"
 
-# --env-file points compose at deploy/selfhost/.env for ${...} INTERPOLATION (the
-# infisical service's ENCRYPTION_KEY / AUTH_SECRET). Keep this flag on every call.
+# The images compose reads ${CONNECTAI_ENV_FILE} for its env_file: and ${...}
+# interpolation; export an ABSOLUTE path so it resolves regardless of cwd. Default
+# the image tag for a direct invocation (the CLI normally sets it).
+export CONNECTAI_ENV_FILE="${ENV_FILE}"
+: "${CONNECTAI_IMAGE_TAG:=v0.1.0}"
+export CONNECTAI_IMAGE_TAG
+
+# --env-file feeds compose's own ${VAR} interpolation (the infisical ENCRYPTION_KEY
+# / AUTH_SECRET). Keep it on every call.
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
 
 CONSOLE_URL="http://localhost:5273"
@@ -49,10 +60,9 @@ require openssl
 require python3
 
 # --- 1. .env (fallback) ------------------------------------------------------
-# The CLI writes a complete .env (including ENCRYPTION_SECRET + a strong
-# POSTGRES_PASSWORD) BEFORE calling this script, so the block below is normally a
-# no-op ("Using existing .env"). It is kept so a direct `up.sh` invocation (e.g.
-# QA running the bundled engine by hand) still boots unattended.
+# The CLI writes a complete .env (ENCRYPTION_SECRET + a strong POSTGRES_PASSWORD)
+# BEFORE calling this script, so the block below is normally a no-op. It is kept so
+# a direct `up.sh` invocation (e.g. QA running the engine by hand) still boots.
 _set_env() {
   local k="$1" v="$2"
   if grep -qE "^${k}=" "${ENV_FILE}" 2>/dev/null; then
@@ -68,15 +78,12 @@ _set_env() {
 
 if [[ ! -f "${ENV_FILE}" ]]; then
   log "Creating ${ENV_FILE} from the example and generating random secrets."
+  mkdir -p "$(dirname "${ENV_FILE}")"
   cp "${ENV_EXAMPLE}" "${ENV_FILE}"
   _set_env "INFISICAL_ENCRYPTION_KEY" "$(openssl rand -hex 16)"
   _set_env "INFISICAL_AUTH_SECRET" "$(openssl rand -base64 32 | tr -d '\n')"
   _set_env "OAUTH_STATE_SECRET" "$(openssl rand -hex 32)"
-  # The vault-fallback envelope key (32 bytes / 64 hex). Required by the api when
-  # the Infisical client is not yet provisioned. The CLI generates this too.
   _set_env "ENCRYPTION_SECRET" "$(openssl rand -hex 32)"
-  # A strong Postgres password (replaces the example placeholder) + the matching
-  # DATABASE_URL. The CLI does this with a CSPRNG; this is the by-hand fallback.
   _pg="$(openssl rand -hex 24)"
   _set_env "POSTGRES_PASSWORD" "${_pg}"
   _set_env "DATABASE_URL" "postgresql://connectai:${_pg}@db:5432/connectai"
@@ -96,8 +103,8 @@ VITE_API_BASE_URL="$(_env_val VITE_API_BASE_URL)" \
 
 # --- 2. pull images + Infisical ----------------------------------------------
 # Pull up front so a bad/unreachable image tag fails LOUDLY here (with the tag in
-# the error) instead of mid-boot. Idempotent: already-present layers are skipped.
-log "Pulling images (prebuilt; no local build). First pull downloads several GB."
+# the error) instead of mid-boot. Idempotent: present layers are skipped.
+log "Pulling images (prebuilt tag ${CONNECTAI_IMAGE_TAG}; no local build)."
 "${COMPOSE[@]}" pull
 
 log "Bringing up the Infisical vault and waiting for it to be healthy."
@@ -119,11 +126,18 @@ log "Provisioning the Infisical machine identity (idempotent)."
 bash "${ROOT}/scripts/selfhost/provision-infisical.sh"
 
 # --- 4. full stack -----------------------------------------------------------
-log "Bringing up the full stack (db, api, loop-svc, console, ollama)."
-"${COMPOSE[@]}" up -d
+if [[ "${SELFHOST_NO_PULL:-}" == "1" ]]; then
+  # Skip the model-pull init (no multi-GB download) and the loop worker it gates.
+  # api + console still come up healthy; ingest begins after a later model pull.
+  log "Bringing up api + console only (--no-pull: skipping model-pull + loop worker)."
+  "${COMPOSE[@]}" up -d db api console ollama
+else
+  log "Bringing up the full stack (db, ollama, model-pull, api, loop-svc, console)."
+  log "The one-shot model-pull downloads the chat + embed models; the loop worker waits on it."
+  "${COMPOSE[@]}" up -d
+fi
 
 log "Waiting for the API /health (it runs migrations + catalog seed on boot; first boot can take several minutes)."
-# 120 x 5s = 600s of headroom on slow disks.
 for _ in $(seq 1 120); do
   if curl -fsS "${API_HEALTH_URL}" >/dev/null 2>&1; then
     api_up=1
@@ -163,8 +177,11 @@ NEXT STEP: open the console and run the first-run setup wizard.
 
        ${COMPOSE[*]} logs api | grep -i 'setup token'
 
-  2. Open ${CONSOLE_URL}, paste the token, set the admin password,
-     pick inference (Ollama is bundled; a model is pre-pulled), connect.
+  2. Open ${CONSOLE_URL}, paste the token, set the admin password, confirm
+     inference (the models are pulled by the compose model-pull step), connect.
+
+  Model-pull status (the loop worker waits on it):
+       ${COMPOSE[*]} ps model-pull
 
 Full walkthrough + troubleshooting: SELF_HOSTING.md
 ============================================================================

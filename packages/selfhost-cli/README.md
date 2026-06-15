@@ -13,10 +13,10 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 ## What `run` does
 
 1. **Pre-flight** (Node-native): verifies a running Docker daemon + Compose v2. Warns (does not block) if RAM/disk is below the ~8 GB footprint. Errors are copy-pasteable.
-2. **Materialize** the bundled deploy assets into a working dir (default `~/.connectai`, override `--dir`): the image-based `docker-compose.selfhost.yml`, `.env.example`, and the boot scripts. You never fetch source.
+2. **Materialize** the bundled deploy assets into a working dir (default `~/.connectai`, override `--dir`): BackendEngineer's canonical image-based `docker-compose.selfhost.images.yml`, `.env.example`, and the boot scripts. You never fetch source.
 3. **Generate `.env`**: copies the example, then fills the secrets with a CSPRNG (`crypto.randomBytes`): `INFISICAL_*`, **`ENCRYPTION_SECRET`** (32 bytes / 64 hex), and a strong **`POSTGRES_PASSWORD`** (with `DATABASE_URL` updated to match). Written `chmod 600`. **Idempotent**: it never overwrites a value you already set, and a second run is a no-op. Secrets are local-only: never logged, never transmitted.
-4. **Boot**: delegates to the bundled `up.sh`, which `docker compose pull`s the prebuilt images, brings up Infisical, provisions the vault identity, brings up the full stack, and waits for the API `/health` + the console.
-5. **Pull models** (`qwen2.5:1.5b` chat + `mxbai-embed-large` embed) into the bundled Ollama. **Soft-fail**: a pull error warns and points at the wizard, it never fails the install.
+4. **Boot**: delegates to the bundled `up.sh`, which `docker compose pull`s the prebuilt GHCR images (default tag `v0.1.0`), brings up Infisical, provisions the vault identity, brings up the full stack, and waits for the API `/health` + the console.
+5. **Models**: the compose's first-class `model-pull` init service pulls `qwen2.5:1.5b` (chat) + `mxbai-embed-large` (embed) into the bundled Ollama and gates the loop worker so ingest never runs before the embedder is ready. `--model` selects the chat model; `--no-pull` brings up api + console only (no download), so the brain is still reachable and you can pull a model later from the wizard.
 6. **Print** the console URL, the setup-token command, and the next step.
 
 ## Commands
@@ -47,9 +47,9 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 
 ## Notes
 
-- **localhost is the v1 target.** The prebuilt console image bakes its API base URL at publish time to `http://localhost:4000`, which is correct for the localhost eval. Serving the prebuilt console for a remote origin needs runtime API-base injection (a documented follow-up).
+- **localhost is the v1 target.** The prebuilt console image bakes its API base URL at publish time to `http://localhost:4000`. The canonical compose ships a runtime API-base seam (the console entrypoint writes `/config.js` from `CONSOLE_API_BASE_URL` at container start and prefers it over the baked value), so a remote origin is a config change, not a rebuild; full remote serving is the documented follow-up.
 - The first run downloads several GB (images + models) and can take a few minutes; re-runs are fast and idempotent.
-- This is a thin front door over the same hardened `up.sh` boot engine used by a source checkout; it does not re-implement orchestration.
+- This is a thin front door over the same hardened `up.sh` boot engine and the canonical `docker-compose.selfhost.images.yml`; it does not re-implement orchestration or fork the compose. The bundled compose is BackendEngineer's file verbatim (CON-130), consumed through the `${CONNECTAI_IMAGE_TAG}` / `${CONNECTAI_ENV_FILE}` seams.
 
 ## License
 

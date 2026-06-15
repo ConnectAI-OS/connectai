@@ -1,7 +1,9 @@
 // Boot orchestration for `connectai run`. Delegates the actual stack bring-up to
 // the bundled up.sh (the hardened, idempotent boot ENGINE) rather than
-// re-implementing compose orchestration, then pulls models (soft-fail) and prints
-// the next step. CON-131 scope items 5-7.
+// re-implementing compose orchestration, then prints the next step. CON-131 scope
+// items 5-7. Model pull is owned by the canonical compose's first-class `model-pull`
+// init service (CON-130), driven via env: this CLI only selects the chat model and
+// the no-pull subset, it does not pull separately.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { composeEnv } from './compose.js'
@@ -9,14 +11,19 @@ import { CONSOLE_URL, API_HEALTH_URL } from './constants.js'
 import { ui } from './ui.js'
 
 // Run the bundled up.sh with inherited stdio so the operator sees live boot
-// progress. Resolves to the exit code; never throws.
-export function runUpScript(dir) {
+// progress. opts.model -> OLLAMA_MODEL (the compose model-pull chat model);
+// opts.pull === false -> SELFHOST_NO_PULL=1 (api + console only, skip the model
+// download + loop worker). Resolves to the exit code; never throws.
+export function runUpScript(dir, opts = {}) {
   const script = path.join(dir, 'scripts', 'selfhost', 'up.sh')
+  const env = composeEnv(dir)
+  if (opts.model) env.OLLAMA_MODEL = opts.model
+  if (opts.pull === false) env.SELFHOST_NO_PULL = '1'
   return new Promise((resolve) => {
     const child = spawn('bash', [script], {
       stdio: 'inherit',
       cwd: dir,
-      env: composeEnv(),
+      env,
     })
     child.on('error', () => resolve(127))
     child.on('exit', (code) => resolve(code ?? 0))

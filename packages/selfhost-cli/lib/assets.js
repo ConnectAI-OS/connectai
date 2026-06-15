@@ -1,7 +1,7 @@
 // Materialize the bundled deploy assets into the working dir, preserving the
 // repo-relative layout the boot scripts expect:
 //
-//   <dir>/docker-compose.selfhost.yml
+//   <dir>/docker-compose.selfhost.images.yml
 //   <dir>/deploy/selfhost/.env.example
 //   <dir>/scripts/selfhost/{up,provision-infisical,check-origins}.sh
 //
@@ -18,7 +18,7 @@ export const ASSETS_DIR = path.join(here, '..', 'assets')
 
 // Static files that are safe to (re)write on every run, with their POSIX mode.
 const FILES = [
-  { rel: 'docker-compose.selfhost.yml', mode: 0o644 },
+  { rel: 'docker-compose.selfhost.images.yml', mode: 0o644 },
   { rel: 'deploy/selfhost/.env.example', mode: 0o644 },
   { rel: 'scripts/selfhost/up.sh', mode: 0o755 },
   { rel: 'scripts/selfhost/provision-infisical.sh', mode: 0o755 },
