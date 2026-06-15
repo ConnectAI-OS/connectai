@@ -203,24 +203,46 @@ export function parseDoc(markdown: string, fallbackTitle: string): ParsedDoc {
       continue;
     }
 
-    // Lists: consume consecutive matching items.
+    // Lists: consume consecutive matching items, folding soft-wrapped
+    // (lazy-continuation) lines into the current item (CON-145). Without this a
+    // wrapped continuation line matches no marker, ends the list, orphans into a
+    // stray paragraph, and the next numbered item starts a fresh single-item
+    // <ol> so every step renders as "1.". Accumulate raw item text and
+    // inline-parse once at the end so a continuation can append to its item.
     if (/^-\s+/.test(line) || /^\d+\.\s+/.test(line)) {
       flushParagraph();
       const ordered = /^\d+\.\s+/.test(line);
-      const items: InlineNode[][] = [];
+      const itemTexts: string[] = [];
       while (index < lines.length) {
         const itemLine = lines[index].trim();
-        const unorderedMatch = itemLine.match(/^-\s+(.+)$/);
-        const orderedMatch = itemLine.match(/^\d+\.\s+(.+)$/);
-        const text = ordered ? orderedMatch?.[1] : unorderedMatch?.[1];
-        if (!text) {
-          index -= 1;
-          break;
+        if (!itemLine) break; // a blank line ends the list
+        const marker = ordered
+          ? itemLine.match(/^\d+\.\s+(.+)$/)
+          : itemLine.match(/^-\s+(.+)$/);
+        if (marker) {
+          itemTexts.push(marker[1]);
+          index += 1;
+          continue;
         }
-        items.push(parseInline(text));
-        index += 1;
+        // A non-blank line that is neither a matching marker nor the start of
+        // another block (heading, fence, callout, table, or the other list
+        // kind) is a lazy continuation: append it to the current item.
+        const startsNewBlock =
+          /^-\s+/.test(itemLine) ||
+          /^\d+\.\s+/.test(itemLine) ||
+          itemLine.startsWith("#") ||
+          itemLine.startsWith("```") ||
+          itemLine.startsWith(">") ||
+          itemLine.startsWith("|");
+        if (itemTexts.length > 0 && !startsNewBlock) {
+          itemTexts[itemTexts.length - 1] += ` ${itemLine}`;
+          index += 1;
+          continue;
+        }
+        break; // belongs to a different block; stop the list
       }
-      blocks.push({ type: "list", ordered, items });
+      index -= 1;
+      blocks.push({ type: "list", ordered, items: itemTexts.map(parseInline) });
       continue;
     }
 
