@@ -1,0 +1,42 @@
+# Self-host npm publish pipeline (CON-139, parent CON-136).
+#
+# Publishes the @connectai/selfhost npx CLI (packages/selfhost-cli) to the public
+# npm registry on a tagged release, so `npx @connectai/selfhost run` always resolves
+# the latest CI-published version.
+#
+# NO SECRETS. Authentication is npm OIDC Trusted Publishing (GA 2025-07-31): the
+# id-token the GitHub runner mints is exchanged for a short-lived npm publish token,
+# and provenance attestation is generated automatically. There is no NPM_TOKEN to
+# store, rotate, or leak (that approach is deliberately dropped, CON-136). For this
+# to work, a Trusted Publisher must be configured once on the npm package page
+# (org=ConnectAI-OS repo, workflow file=release-selfhost-npm.yml).
+#
+# Distinct tag prefix: this fires on `selfhost-npm-v*`, which does NOT match the
+# image pipeline's `v*.*.*` (release-selfhost.yml), so cutting an npm release never
+# cross-fires the GHCR image build and vice versa.
+#
+# Inert until BOTH: (a) v0.1.0 is bootstrap-published once (board, interactive), and
+# (b) the Trusted Publisher is configured on the package page. After that, a
+# `git tag selfhost-npm-v0.1.1 && git push --tags` publishes via CI with zero secrets.
+#
+# No em dashes (CLAUDE.md).
+
+name: release-selfhost-npm
+on:
+  push:
+    tags: ['selfhost-npm-v*']
+permissions:
+  contents: read
+  id-token: write               # required for npm OIDC trusted publishing
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          registry-url: 'https://registry.npmjs.org'
+      - run: npm install -g npm@latest   # trusted publishing needs npm >= 11.5.1
+      - working-directory: packages/selfhost-cli
+        run: npm publish --access public  # OIDC token + provenance, automatic
