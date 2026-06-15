@@ -167,7 +167,7 @@ services:
         echo "==> model-pull: done."
 
   api:
-    image: ghcr.io/joi-fairshare/connectai-api:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    image: ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG:-v0.1.0}
     restart: unless-stopped
     depends_on:
       db:
@@ -200,7 +200,7 @@ services:
       start_period: 60s
 
   loop-svc:
-    image: ghcr.io/joi-fairshare/connectai-loop-svc:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    image: ghcr.io/connectai-os/connectai-loop-svc:${CONNECTAI_IMAGE_TAG:-v0.1.0}
     restart: unless-stopped
     depends_on:
       db:
@@ -230,7 +230,7 @@ services:
       - "4100:4100"
 
   console:
-    image: ghcr.io/joi-fairshare/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.0}
     restart: unless-stopped
     depends_on:
       api:

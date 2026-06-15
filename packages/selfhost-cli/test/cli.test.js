@@ -78,7 +78,7 @@ test('bundled compose is the CON-130 canonical images file: image-based, tag-par
   for (const svc of ['api', 'loop-svc', 'console']) {
     assert.match(
       compose,
-      new RegExp(`image: ghcr\\.io/joi-fairshare/connectai-${svc}:\\$\\{CONNECTAI_IMAGE_TAG:-v0\\.1\\.0\\}`),
+      new RegExp(`image: ghcr\\.io/connectai-os/connectai-${svc}:\\$\\{CONNECTAI_IMAGE_TAG:-v0\\.1\\.0\\}`),
     )
   }
   // The no-source env-file seam the CLI drives + the first-class model-pull service.
