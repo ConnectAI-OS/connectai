@@ -153,6 +153,34 @@ function DocBlocks({ blocks }: { blocks: DocBlock[] }) {
             </div>
           );
         }
+        if (block.type === "table") {
+          return (
+            <div className="docs-table-wrap" key={index}>
+              <table className="docs-table">
+                <thead>
+                  <tr>
+                    {block.headers.map((cell, cellIndex) => (
+                      <th key={cellIndex}>
+                        <InlineText nodes={cell} />
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {block.rows.map((row, rowIndex) => (
+                    <tr key={rowIndex}>
+                      {row.map((cell, cellIndex) => (
+                        <td key={cellIndex}>
+                          <InlineText nodes={cell} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
         if (block.type === "list") {
           const List = block.ordered ? "ol" : "ul";
           return (
