@@ -40,6 +40,17 @@ RUN npm install -g serve@14
 
 COPY --from=build /repo/apps/selfhost-console/dist ./dist
 
+# Runtime API-base injection seam (CON-130 §5). A prebuilt console image bakes
+# VITE_API_BASE_URL at BUILD time and cannot rebuild it per boot. The entrypoint
+# rewrites dist/config.js from CONSOLE_API_BASE_URL at CONTAINER START, so ONE
+# published image can target a remote API origin with no rebuild. Unset (the v1
+# localhost-eval default) => an empty config is written and the baked
+# VITE_API_BASE_URL (localhost) is used. The console's api.ts prefers
+# window.__CONNECTAI_CONFIG__.apiBaseUrl over the baked value.
+COPY docker/console-entrypoint.sh /usr/local/bin/console-entrypoint.sh
+RUN chmod +x /usr/local/bin/console-entrypoint.sh
+
 EXPOSE 8080
-# Bind $PORT (the compose sets it); fall back to 8080 for a bare `docker run`.
-CMD ["sh", "-c", "serve -s dist -l ${PORT:-8080}"]
+# The entrypoint writes dist/config.js, then execs `serve` binding $PORT (the
+# compose sets it); fall back to 8080 for a bare `docker run`.
+ENTRYPOINT ["/usr/local/bin/console-entrypoint.sh"]

@@ -1,0 +1,129 @@
+# Self-host image release pipeline (CON-130, parent CON-127).
+#
+# Builds and PUSHES the three first-party self-host images to GHCR on a tagged
+# release, so an operator can boot the stack from prebuilt images with zero source
+# on the machine (docker-compose.selfhost.images.yml pulls these):
+#
+#   ghcr.io/connectai-os/connectai-api:<tag>
+#   ghcr.io/connectai-os/connectai-loop-svc:<tag>
+#   ghcr.io/connectai-os/connectai-console:<tag>
+#
+# The build itself is delegated to scripts/selfhost/build-images.sh (the single
+# source of truth that already templates REGISTRY / TAG / PUSH and bakes the
+# console's VITE_API_BASE_URL). This workflow only supplies CI plumbing: GHCR login,
+# the tag, and PUSH=1.
+#
+# Default posture: PUBLIC images. The runtime license guard (CON-34 / CON-50) fails
+# CLOSED regardless of who pulls the image, so a public image gives away nothing
+# licensed: it is the dormant OSS / eval build (LICENSE_TRUST_BUNDLE is left UNSET
+# here, so enforcement stays dormant; a commercial release is a SEPARATE, gated
+# pipeline that injects the trust bundle from offline custody, never CI).
+#
+# Package VISIBILITY: a package first published via GITHUB_TOKEN is created PRIVATE.
+# GITHUB_TOKEN cannot flip org package visibility, so the first publish needs a
+# one-time "make public" in the org Packages settings (or a PAT with the
+# `write:packages` + admin scope). After that it stays public. This is the only
+# manual step; it is a one-time org setting, not a per-release action. See
+# SELF_HOSTING.md "Image-based boot".
+#
+# Arch: GitHub-hosted ubuntu runners are amd64, so these are amd64 images (the v1
+# localhost-eval baseline). Multi-arch (arm64 for Apple Silicon eval) via buildx is
+# a tracked follow-up on the parent, not a v1 blocker.
+#
+# No em dashes (CLAUDE.md).
+
+name: Release self-host images
+
+on:
+  # Publish on a GitHub Release (the canonical trigger). The release tag (vX.Y.Z)
+  # becomes the image tag.
+  release:
+    types: [published]
+  # Also publish on a bare version tag push, so `git tag vX.Y.Z && git push --tags`
+  # cuts images without first drafting a Release.
+  push:
+    tags:
+      - "v*.*.*"
+  # Manual cut with an explicit tag (e.g. a re-run or a pre-release smoke build).
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag to publish (e.g. v0.1.0)"
+        required: true
+        type: string
+
+concurrency:
+  # One publish per tag; a re-trigger supersedes an in-flight run for the same tag.
+  group: release-selfhost-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish-images:
+    name: build + push self-host images
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      REGISTRY: ghcr.io/connectai-os
+      # Bake the v1 localhost default into the published console. A prebuilt console
+      # cannot rebuild this per boot, so the runtime config.js seam (CONSOLE_API_BASE_URL,
+      # CON-130 §5) retargets a remote origin without a rebuild. localhost is correct
+      # for the v1 localhost-eval target.
+      VITE_API_BASE_URL: http://localhost:4000
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Resolve the image tag
+        id: tag
+        # release -> the release tag; tag push -> the pushed tag; manual -> the input.
+        # Strip a leading refs/tags/ when present.
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.tag }}"
+          elif [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          else
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          if [ -z "$TAG" ]; then
+            echo "::error::could not resolve a tag to publish" >&2
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Publishing tag: $TAG"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push the three images
+        # build-images.sh builds connectai-{api,loop-svc,console} from their
+        # Dockerfiles (context = repo root) and pushes each to REGISTRY at TAG.
+        # LICENSE_TRUST_BUNDLE is intentionally UNSET: this is the public OSS/eval
+        # build with enforcement dormant.
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          PUSH: "1"
+        run: bash scripts/selfhost/build-images.sh
+
+      - name: Summary
+        run: |
+          {
+            echo "### Self-host images published"
+            echo ""
+            echo "Tag: \`${{ steps.tag.outputs.tag }}\`"
+            echo ""
+            echo "- \`${REGISTRY}/connectai-api:${{ steps.tag.outputs.tag }}\`"
+            echo "- \`${REGISTRY}/connectai-loop-svc:${{ steps.tag.outputs.tag }}\`"
+            echo "- \`${REGISTRY}/connectai-console:${{ steps.tag.outputs.tag }}\`"
+            echo ""
+            echo "Boot with: \`docker compose -f docker-compose.selfhost.images.yml --env-file <.env> up -d\`"
+            echo "(set \`CONNECTAI_IMAGE_TAG=${{ steps.tag.outputs.tag }}\` to pin this tag)."
+          } >> "$GITHUB_STEP_SUMMARY"
