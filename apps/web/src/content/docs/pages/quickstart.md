@@ -1,9 +1,6 @@
 ---
 title: "Quickstart"
-slug: "quickstart"
-group: "Get started"
-order: 2
-description: "Run the one-command installer: npx @connectai/selfhost run takes a clean Docker + Node machine to a running, health-checked company brain."
+eyebrow: "Install in one command"
 ---
 
 # Quickstart

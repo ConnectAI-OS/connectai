@@ -19,6 +19,12 @@ pinned config later does involve editing `deploy/selfhost/.env` and restarting. 
 > This guide is the operator runbook; the strategy and data model live in
 > [`planning/`](./planning/).
 
+> **New: the in-app docs front door.** The fastest setup path is the one-command
+> installer (`npx @connectai/selfhost run`), and the in-product `/docs` surface
+> (Introduction, Quickstart, Self-hosting, Connect your agent) is the curated entry
+> point for it. This file remains the **exhaustive operator reference** that the
+> `/docs` Self-hosting page summarizes and links back to.
+
 ---
 
 ## What you get

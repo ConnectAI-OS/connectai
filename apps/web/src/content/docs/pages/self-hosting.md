@@ -1,9 +1,6 @@
 ---
 title: "Self-hosting (advanced)"
-slug: "self-hosting"
-group: "Set up your brain"
-order: 3
-description: "The manual docker-compose path: prerequisites, environment, vault, and model right-sizing. The advanced route below the one-command installer."
+eyebrow: "Advanced setup"
 ---
 
 # Self-hosting (advanced)

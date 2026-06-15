@@ -1,9 +1,6 @@
 ---
 title: "Introduction"
-slug: "introduction"
-group: "Get started"
-order: 1
-description: "What ConnectAI is: a self-hostable, governed-raw company-brain database plus a read-only MCP server that your own agents build on."
+eyebrow: "What ConnectAI is"
 ---
 
 # Introduction
