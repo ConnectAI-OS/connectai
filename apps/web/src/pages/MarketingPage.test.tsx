@@ -55,12 +55,13 @@ describe("MarketingPage query preview", () => {
     renderWithProviders(<MarketingPage />);
 
     const nav = document.querySelector(".query-marketing-nav") as HTMLElement;
+    const links = nav.querySelector(".query-marketing-links") as HTMLElement;
     expect(nav).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Blog" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: "Docs" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /get started/i })).toBeInTheDocument();
+    expect(within(links).getByRole("link", { name: "Blog" })).toBeInTheDocument();
+    expect(within(links).getByRole("link", { name: "Docs" })).toBeInTheDocument();
+    expect(within(links).getByRole("link", { name: /get started/i })).toBeInTheDocument();
 
-    expect(within(nav).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
+    expect(within(links).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
     expect(screen.queryByRole("link", { name: /talk about self hosting/i })).not.toBeInTheDocument();
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
   });
@@ -83,18 +84,22 @@ describe("MarketingPage query preview", () => {
     });
   });
 
-  it("places the supported tools marquee after the reduced hero content, with no footer section", () => {
+  it("places the supported tools list after the reduced hero content, with no footer section", () => {
     const { container } = renderWithProviders(<MarketingPage />);
 
     const hero = container.querySelector(".query-marketing-page > .query-hero");
     const heroContent = container.querySelector(".query-marketing-page > .query-hero .query-marketing-wrap");
     const selfHostCommand = container.querySelector(".query-selfhost-cta");
     const toolStrip = container.querySelector(".query-tool-strip");
+    const toolList = within(toolStrip as HTMLElement).getByRole("list");
 
     expect(hero).toBeInTheDocument();
     expect(heroContent).toBeInTheDocument();
     expect(selfHostCommand).toBeInTheDocument();
     expect(toolStrip).toBeInTheDocument();
+    expect(within(toolList).getAllByRole("listitem")).toHaveLength(20);
+    expect(within(toolList).queryByText("Gmail")).toBeInTheDocument();
+    expect(within(toolList).queryAllByText("Gmail")).toHaveLength(1);
     expect(hero?.contains(toolStrip)).toBe(true);
     expect(hero?.contains(selfHostCommand!)).toBe(true);
     expect(heroContent?.compareDocumentPosition(toolStrip!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
