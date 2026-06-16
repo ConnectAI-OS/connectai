@@ -23,6 +23,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Guard allowed publish branches
+        run: |
+          case "${GITHUB_REF}" in
+            refs/heads/main|refs/heads/release/*)
+              echo "Publishing from allowed ref ${GITHUB_REF}."
+              ;;
+            *)
+              echo "Selfhost publish is restricted to main and release/* branches. Current ref: ${GITHUB_REF}" >&2
+              exit 1
+              ;;
+          esac
+
       - name: Set up Node (pinned by .nvmrc)
         uses: actions/setup-node@v4
         with:
