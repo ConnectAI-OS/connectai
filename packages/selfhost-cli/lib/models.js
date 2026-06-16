@@ -7,13 +7,13 @@ import { composeArgs, composeEnv } from './compose.js'
 import { DEFAULT_CHAT_MODEL, EMBED_MODEL } from './constants.js'
 import { ui } from './ui.js'
 
-function pullOne(dir, model) {
+export function pullOne(dir, model, { spawnImpl = spawn, composeEnvImpl = composeEnv } = {}) {
   return new Promise((resolve) => {
     // `docker compose exec -T ollama ollama pull <model>` streams progress to the
     // inherited stdout. -T disables TTY allocation (safe in non-interactive runs).
-    const child = spawn('docker', [...composeArgs(dir), 'exec', '-T', 'ollama', 'ollama', 'pull', model], {
+    const child = spawnImpl('docker', [...composeArgs(dir), 'exec', '-T', 'ollama', 'ollama', 'pull', model], {
       stdio: 'inherit',
-      env: composeEnv(),
+      env: composeEnvImpl(dir),
     })
     child.on('error', () => resolve(false))
     child.on('exit', (code) => resolve(code === 0))

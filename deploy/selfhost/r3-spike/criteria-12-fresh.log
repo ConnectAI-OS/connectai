@@ -1,0 +1,21 @@
+===== CRITERION 1: chat completion -> claude-sub (via bridge) =====
+{
+  "model": "claude-sub",
+  "served": "claude-sub",
+  "content": "R3-CHAT-OK",
+  "usage": {
+    "completion_tokens": 12,
+    "prompt_tokens": 18605,
+    "total_tokens": 18617
+  }
+}
+===== CRITERION 2: embedding -> mxbai-embed-large (1024-dim) =====
+{
+  "model": "mxbai-embed-large",
+  "dim": 1024,
+  "first3": [
+    0.03420255,
+    0.06526235,
+    0.010648267
+  ]
+}

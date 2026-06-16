@@ -1,0 +1,7 @@
+17:54:37 - LiteLLM Router:DEBUG: cooldown_handlers.py:347 - retrieve cooldown models: [('5807af9579b8ed6cf6bb7044a45fd58749250ff557b14fa04307adb6ba1dec6e', {'exception_received': 'litellm.RateLimitError: RateLimitError: OpenAIExce**********************************************', 'status_code': '429', 'timestamp': 1781484877.7746117, 'cooldown_time': 24}...
+litellm.exceptions.RateLimitError: litellm.RateLimitError: RateLimitError: OpenAIException - Claude usage limit reached (simulated)
+17:54:37 - LiteLLM Router:INFO: router.py:5214 - Trying to fallback b/w models
+17:54:37 - LiteLLM Router:INFO: fallback_event_handlers.py:128 - Falling back to model_group = qwen-fallback
+17:54:37 - LiteLLM Router:DEBUG: cooldown_handlers.py:347 - retrieve cooldown models: [('5807af9579b8ed6cf6bb7044a45fd58749250ff557b14fa04307adb6ba1dec6e', {'exception_received': 'litellm.RateLimitError: RateLimitError: OpenAIExce**********************************************', 'status_code': '429', 'timestamp': 1781484877.7746117, 'cooldown_time': 24}...
+17:56:20 - LiteLLM Router:INFO: fallback_event_handlers.py:142 - Successful fallback b/w models.
+17:56:20 - LiteLLM Proxy:DEBUG: common_request_processing.py:307 - litellm_call_id=091ad80a-9bac-4f64-a2de-1d6f4bc1b19a: fallback detected (attempted_fallbacks=1), preserving actual model used instead of overriding to requested model.

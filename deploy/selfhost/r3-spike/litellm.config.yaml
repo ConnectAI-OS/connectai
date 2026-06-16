@@ -1,0 +1,62 @@
+# LiteLLM router config for the CON-128 R3 inference spike.
+#
+# ConnectAI (COBRAIN_INFERENCE_PROVIDER=byo) points BYO_INFERENCE_BASE_URL at
+# this proxy on the host loopback (http://127.0.0.1:8787/v1). The proxy routes
+# by model name:
+#
+#   chat  (BYO_CHAT_MODEL=claude-sub)        -> claude-sub deployment (the
+#         `claude -p` bridge, order=1). On usage exhaustion the bridge returns
+#         HTTP 429 + Retry-After; the router fails over to the qwen-fallback
+#         deployment (local Ollama qwen3.5:latest, order=2) and cools claude-sub
+#         down for the Retry-After window. After cooldown, claude-sub serves again.
+#
+#   embed (BYO_EMBED_MODEL=mxbai-embed-large) -> local Ollama mxbai-embed-large
+#         (1024-dim, the pinned brain embedding dim). Free, local, bulk.
+#
+# Throwaway-grade (spike): master_key auth only, no virtual-key DB, no TLS
+# (loopback only). Child B hardens this into the durable stack.
+
+model_list:
+  # order=1 chat backend: the claude -p subscription bridge.
+  - model_name: claude-sub
+    litellm_params:
+      model: openai/claude-sub          # OpenAI-compatible -> the bridge
+      api_base: http://127.0.0.1:8788/v1
+      api_key: "sk-bridge-noauth"       # bridge ignores auth (loopback)
+
+  # order=2 chat backend: local Ollama qwen3.5:latest (the failover target).
+  # num_ctx capped so weights (6.6GB) + KV cache + the mxbai embedder (0.7GB)
+  # stay under the 10GB RTX 3080.
+  - model_name: qwen-fallback
+    litellm_params:
+      model: ollama_chat/qwen3.5:latest
+      api_base: http://127.0.0.1:11434
+      num_ctx: 16384
+
+  # embeddings: local Ollama mxbai-embed-large, 1024-dim (the pinned brain dim).
+  - model_name: mxbai-embed-large
+    litellm_params:
+      model: ollama/mxbai-embed-large
+      api_base: http://127.0.0.1:11434
+
+litellm_settings:
+  # Drop provider-unsupported params (e.g. an embeddings `dimensions` request
+  # mxbai does not accept) instead of erroring.
+  drop_params: true
+  # Treat a 429 from a deployment as a reason to fail over + cool down.
+  num_retries: 0
+
+router_settings:
+  # The hot-swap: when claude-sub returns 429 (exhaustion), serve qwen-fallback.
+  fallbacks: [{ "claude-sub": ["qwen-fallback"] }]
+  # No same-deployment retries on the bridge: a 429 means "exhausted", so go
+  # straight to the fallback rather than hammering claude -p.
+  num_retries: 0
+  allowed_fails: 0
+  # Default cooldown if a 429 carries no Retry-After. The bridge DOES send
+  # Retry-After (the parsed reset window), which LiteLLM honors over this.
+  cooldown_time: 60
+  routing_strategy: simple-shuffle
+
+general_settings:
+  master_key: "sk-spike-master"          # == BYO_INFERENCE_API_KEY in the container

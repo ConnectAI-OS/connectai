@@ -1,0 +1,8 @@
+===== PHASE-1 Claude baseline (in-container, faithful loopback path) =====
+[phase1] http=200 served_model=claude-sub backend=CLAUDE (claude -p) content="SWAP-PROBE"
+===== PHASE-2 force exhaustion -> expect Ollama failover =====
+[phase2] http=200 served_model=ollama_chat/qwen3.5:latest backend=OLLAMA/qwen3.5 content="SWAP-PROBE"
+===== PHASE-3 clear sim + wait cooldown -> expect Claude recovery =====
+[phase3-try1] http=200 served_model=ollama_chat/qwen3.5:latest backend=OLLAMA/qwen3.5 content="SWAP-PROBE"
+[phase3-try2] http=200 served_model=ollama_chat/qwen3.5:latest backend=OLLAMA/qwen3.5 content="SWAP-PROBE"
+[phase3-try3] http=200 served_model=claude-sub backend=CLAUDE (claude -p) content="SWAP-PROBE"
