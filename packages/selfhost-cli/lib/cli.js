@@ -17,7 +17,7 @@ import { runPreflight } from './preflight.js'
 import { materializeAssets } from './assets.js'
 import { ensureEnvFile, applyInferenceEnv } from './env.js'
 import { runUpScript, printNextStep } from './boot.js'
-import { down, logs, printSetupToken } from './compose.js'
+import { down, getBootstrapStatus, logs, printSetupToken } from './compose.js'
 
 const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version'])
 
@@ -230,15 +230,27 @@ async function cmdRun(flags) {
   return 0
 }
 
-function cmdToken(flags) {
-  const { found, lines } = printSetupToken(flags.dir)
+export async function cmdToken(
+  flags,
+  deps = { getBootstrapStatus, printSetupToken, ui },
+) {
+  const status = await deps.getBootstrapStatus()
+  if (status.known && status.configured) {
+    deps.ui.info('this self-host instance is already configured; no setup token is available.')
+    deps.ui.info('Open the console login instead.')
+    return 0
+  }
+  const { found, lines } = deps.printSetupToken(flags.dir)
   if (!found) {
-    ui.warn('no setup token found in the api logs yet.')
-    ui.info('The token is logged once at api boot. If the stack just started, wait a few')
-    ui.info(`seconds and retry, or check:  npx @connectai/selfhost logs --dir ${flags.dir} api`)
+    deps.ui.warn('no setup token found in the api logs yet.')
+    if (status.known && !status.configured) {
+      deps.ui.info('Bootstrap is still open, so the api may still be starting up.')
+    }
+    deps.ui.info('The token is logged once at api boot. If the stack just started, wait a few')
+    deps.ui.info(`seconds and retry, or check:  npx @connectai/selfhost logs --dir ${flags.dir} api`)
     return 1
   }
-  for (const l of lines) ui.raw(l.trim())
+  for (const l of lines) deps.ui.raw(l.trim())
   return 0
 }
 
@@ -266,7 +278,8 @@ Commands:
              console URL + next step
   down       stop the stack (add -v to also remove volumes / wipe the brain)
   logs       tail stack logs (e.g. \`logs api\`)
-  token      print the one-time first-run setup token (from the api logs)
+  token      print the one-time first-run setup token, or tell you the instance
+             is already configured
   help       show this help
   version    print the version
 
