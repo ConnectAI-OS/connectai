@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cmdToken, isManagedLegacyInstall, parseArgs, resolveInstallDir } from '../lib/cli.js'
 import { materializeAssets, ASSETS_DIR } from '../lib/assets.js'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_DIR } from '../lib/constants.js'
+import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from '../lib/constants.js'
 import {
   composeEnv,
   extractLatestSetupToken,
@@ -103,7 +103,7 @@ test('resolveInstallDir reuses a managed legacy packaged install when --dir is o
     },
     readFileSync(file) {
       if (file.endsWith('docker-compose.selfhost.yml')) {
-        return 'image: ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG:-latest}'
+        return 'image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.1}'
       }
       if (file.endsWith(path.join('scripts', 'selfhost', 'up.sh'))) {
         return '# IMAGE-BASED / NO-SOURCE variant'
@@ -272,19 +272,15 @@ test('materializeAssets writes the clone-free layout up.sh expects', () => {
   }
 })
 
-test('bundled compose is image-based (no build: context) and tag-parameterized', () => {
+test('bundled compose is image-based (no build: context) and pinned to the merged app tag', () => {
   const compose = fs.readFileSync(path.join(ASSETS_DIR, 'docker-compose.selfhost.yml'), 'utf8')
   // No source build on any ACTIVE (non-comment) line.
   const active = compose.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!active.some((l) => /^\s*build:\s*$/.test(l)), 'no build: block')
   assert.ok(!active.some((l) => /context:\s*\./.test(l)), 'no build context')
-  // The three first-party services run GHCR images at the pinned tag.
-  for (const svc of ['api', 'loop-svc', 'console']) {
-    assert.match(
-      compose,
-      new RegExp(`image: ghcr\\.io/connectai-os/connectai-${svc}:\\$\\{CONNECTAI_IMAGE_TAG`),
-    )
-  }
+  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-app:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
+  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-console:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
+  assert.match(compose, /command: \["\/app\/app-entrypoint\.sh", "worker"\]/)
 })
 
 test('bundled up.sh has no source-rebuild step (image-based boot)', () => {
@@ -343,10 +339,10 @@ test('packed tarball exposes a selfhost bin so version-pinned npx resolves the p
     },
   )
   assert.equal(run.status, 0, run.stderr || run.stdout)
-  assert.match(run.stdout, /@connectai\/selfhost 0\.1\.4/)
+  assert.match(run.stdout, new RegExp(`@connectai/selfhost ${pkg.version.replace(/\./g, '\\.')}`))
 })
 
-test('help text keeps the npm package name canonical and documents the latest tag default', () => {
+test('help text keeps the npm package name canonical and documents the pinned tag default', () => {
   const run = spawnSync('node', ['bin/connectai.js', '--help'], {
     cwd: PACKAGE_ROOT,
     encoding: 'utf8',
@@ -354,5 +350,5 @@ test('help text keeps the npm package name canonical and documents the latest ta
   assert.equal(run.status, 0, run.stderr || run.stdout)
   assert.match(run.stdout, /npx @connectai\/selfhost <command> \[flags\]/)
   assert.match(run.stdout, /do not run `npx connectai`/)
-  assert.match(run.stdout, /--tag <tag>\s+GHCR image tag to run \(default: latest\)/)
+  assert.match(run.stdout, new RegExp(`--tag <tag>\\s+GHCR image tag to run \\(default: ${DEFAULT_IMAGE_TAG.replace('.', '\\.')}\\)`))
 })
