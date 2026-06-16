@@ -1,9 +1,11 @@
 // Unit tests for arg parsing + the bundled-asset materialization layout.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { cmdToken, parseArgs } from '../lib/cli.js'
 import { materializeAssets, ASSETS_DIR } from '../lib/assets.js'
 import { DEFAULT_DIR, DEFAULT_CHAT_MODEL } from '../lib/constants.js'
@@ -12,6 +14,9 @@ import {
   getBootstrapStatus,
   parseBootstrapStatus,
 } from '../lib/compose.js'
+
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url))
+const PACKAGE_ROOT = path.resolve(TEST_DIR, '..')
 
 test('defaults to the run command with default dir/model and pull on', () => {
   const { command, flags } = parseArgs([])
@@ -182,4 +187,22 @@ test('bundled up.sh has no source-rebuild step (image-based boot)', () => {
   const activeLines = up.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!activeLines.some((l) => /up -d --build/.test(l)), 'no active rebuild step')
   assert.ok(activeLines.some((l) => /"\$\{COMPOSE\[@\]\}" pull/.test(l)), 'pulls prebuilt images')
+})
+
+test('packed tarball preserves the bootstrap envelope parser', () => {
+  const packDir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-pack-'))
+  const pack = spawnSync('npm', ['pack', '--pack-destination', packDir], {
+    cwd: PACKAGE_ROOT,
+    encoding: 'utf8',
+  })
+  assert.equal(pack.status, 0, pack.stderr || pack.stdout)
+
+  const tarball = pack.stdout.trim().split('\n').filter(Boolean).at(-1)
+  assert.ok(tarball, 'npm pack returned a tarball name')
+
+  const compose = spawnSync('tar', ['-xOf', path.join(packDir, tarball), 'package/lib/compose.js'], {
+    encoding: 'utf8',
+  })
+  assert.equal(compose.status, 0, compose.stderr || compose.stdout)
+  assert.match(compose.stdout, /parsed\?\.data\?\.configured/)
 })
