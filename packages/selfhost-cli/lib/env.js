@@ -17,7 +17,7 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { planInferenceEnv, missingByoSettings } from './inference.js'
+import { planInferenceEnv, missingHostedSettings, resolveInferenceConfig } from './inference.js'
 
 // Values we treat as "not really set" and therefore safe to fill. An inline
 // `# hint` placeholder after the `=` (older example style) also counts as unset,
@@ -148,27 +148,43 @@ export function ensureEnvFile(dir, gen = defaultGenerators) {
   return { created, changedKeys: changes.map((c) => c.key), envPath }
 }
 
-// Apply the inference-mode settings (CON-195) into dir/deploy/selfhost/.env. The
-// provider line is FORCE-set to match the operator's explicit --inference choice
-// (the flag is the intent, overriding the example default), and the matching
-// OLLAMA_BASE_URL / BYO_* keys are upserted. BYO_* are only touched when a value was
-// supplied, so a re-run never blanks a key the operator already set. Returns
-// { changedKeys, missingByo } with NAMES only — secret VALUES are never returned or
+// Apply the inference settings (CON-195) into dir/deploy/selfhost/.env. The provider
+// line is FORCE-set from the effective endpoint config, and the matching
+// OLLAMA_BASE_URL / BYO_* keys are upserted. Hosted keys are only touched when a
+// value was supplied, so a re-run never blanks a key the operator already set.
+// Returns { changedKeys, kind, missingHosted } with NAMES only — secret VALUES are never returned or
 // logged. Tightens perms (the file holds secrets). Requires the .env to exist
 // already (ensureEnvFile runs first).
-export function applyInferenceEnv(dir, mode, byo = {}) {
+export function applyInferenceEnv(dir, raw = {}) {
   const envPath = path.join(dir, 'deploy', 'selfhost', '.env')
   let text = fs.readFileSync(envPath, 'utf8')
-  const changes = planInferenceEnv(mode, byo)
-  for (const c of changes) text = upsertEnvLine(text, c.key, c.value)
+  const inference = resolveInferenceConfig(raw)
+  const planned = planInferenceEnv(inference)
+  const changes = []
+  for (const c of planned) {
+    // Preserve an operator-supplied external Ollama URL. The installer seeds the
+    // default host.docker.internal value only when OLLAMA_BASE_URL is currently unset.
+    // The one exception is the legacy bundled placeholder (`http://ollama:11434`)
+    // from older .env.example files: rewrite THAT stale default to the new external
+    // default, but still preserve any real operator-supplied URL.
+    if (
+      inference.kind === 'ollama' &&
+      c.key === 'OLLAMA_BASE_URL' &&
+      !shouldRewriteOllamaBaseUrl(getEnvValue(text, c.key))
+    ) {
+      continue
+    }
+    text = upsertEnvLine(text, c.key, c.value)
+    changes.push(c)
+  }
   if (changes.length > 0) fs.writeFileSync(envPath, text, 'utf8')
   try {
     fs.chmodSync(envPath, 0o600)
   } catch {
     /* best-effort on non-POSIX */
   }
-  const missingByo = missingByoSettings(mode, (k) => getEnvValue(text, k))
-  return { changedKeys: changes.map((c) => c.key), missingByo }
+  const missingHosted = missingHostedSettings(inference, (k) => getEnvValue(text, k))
+  return { changedKeys: changes.map((c) => c.key), kind: inference.kind, missingHosted }
 }
 
 function escapeKey(k) {
@@ -177,4 +193,9 @@ function escapeKey(k) {
 function firstNonEmpty(...vals) {
   for (const v of vals) if (v !== undefined && String(v).trim() !== '') return v
   return vals[vals.length - 1]
+}
+
+function shouldRewriteOllamaBaseUrl(value) {
+  if (isUnset(value)) return true
+  return String(value).trim() === 'http://ollama:11434'
 }
