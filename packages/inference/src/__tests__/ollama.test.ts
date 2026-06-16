@@ -154,6 +154,45 @@ describe("ollamaRunner via dispatchLLMCall", () => {
     expect(body.think).toBe(false);
   });
 
+  it("CON-97: omits temperature by default (Ollama keeps its own default)", async () => {
+    noLimitWorkspace();
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ message: { content: "x" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await dispatchLLMCall({ workspaceId: "ws_1", system: "s", messages: [{ role: "user", content: "q" }] });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.options.temperature).toBeUndefined();
+  });
+
+  it("CON-97: passes temperature into options.temperature when set (deterministic compose)", async () => {
+    noLimitWorkspace();
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ message: { content: "x" } }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+    await dispatchLLMCall({
+      workspaceId: "ws_1",
+      system: "s",
+      messages: [{ role: "user", content: "q" }],
+      temperature: 0,
+    });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const body = JSON.parse(init.body as string);
+    expect(body.options.temperature).toBe(0);
+  });
+
   it("honors OLLAMA_THINK=1 by sending think:true", async () => {
     noLimitWorkspace();
     process.env["OLLAMA_THINK"] = "1";

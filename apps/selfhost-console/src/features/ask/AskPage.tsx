@@ -1,9 +1,22 @@
 /**
- * AskPage (S8, TASK-11; REQ-U4/E5, AC-5): the payoff surface (design-brief moment
- * 5). A query bar + a transcript of question -> answer turns. On submit it calls
- * answerQuestion({ question }) (POST /query) and renders the routed answer through
- * @connectai/ui AnswerView (grounded answer + citations + freshness + coverage, OR
- * the typed `declined` / `clarifying` texture, reused honest-decline handling).
+ * AskPage (S8, TASK-11; REQ-U4/E5, AC-5) rebuilt to the REFINED query surface
+ * (CON-104c / CON-104). It renders the same shared `.query-*` design-system layer
+ * apps/web's QueryWorkbench uses (promoted into @connectai/ui by CON-104b): the
+ * frosted-glass composer (backdrop blur + gradient overlay + accent submit), the
+ * suggestion chips, and a conversation thread of user / assistant bubbles. The query
+ * BEHAVIOR is unchanged: a query bar + a transcript of question -> answer turns. On
+ * submit it calls answerQuestion({ question }) (POST /query) and renders the routed
+ * answer through @connectai/ui AnswerView (grounded answer + citations + freshness +
+ * coverage, OR the typed `declined` / `clarifying` texture).
+ *
+ * SHARED LAYER, LOCAL SHELL: apps/web's QueryWorkbench is a full-viewport surface
+ * (sidebar + 100vh stage + a position:fixed composer driven by shell CSS vars). The
+ * console hosts Ask inside its scrolling MUI <main>, so we render the shared LEAF
+ * classes (.query-composer / .query-suggestions / .query-thread / .query-turn) in
+ * normal document flow under a small console-local `.ask-workbench` wrapper, rather
+ * than the full-height .query-workbench grid. We also keep the console's single-shot
+ * query model (no chat persistence / history rail): the self-host API has no chat
+ * store, so the history machinery does not apply here.
  *
  * THE DECLINE / ERROR SPLIT (do NOT conflate): a `declined` answer is a TYPED
  * outcome the router returns in the 200 body; AnswerView renders it as a
@@ -26,16 +39,10 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import Box from "@mui/material/Box";
-import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
-import Button from "@mui/material/Button";
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
+import gsap from "gsap";
 import Snackbar from "@mui/material/Snackbar";
 import Alert from "@mui/material/Alert";
-import Paper from "@mui/material/Paper";
-import Chip from "@mui/material/Chip";
-import Typography from "@mui/material/Typography";
 
 import { AnswerView } from "@connectai/ui";
 
@@ -51,6 +58,12 @@ interface Turn {
   answer: QueryAnswer | null; // null while in flight
 }
 
+const SUGGESTIONS = [
+  "What changed this week?",
+  "What is our refund policy?",
+  "What do we know about the board prep?",
+];
+
 // The provider indicator copy per inference mode. "hosted" should never occur on a
 // self-host console (the S3 guard forbids the ConnectAI gateway); if /config somehow
 // reports it, we name the misconfiguration rather than implying our inference ran.
@@ -60,20 +73,71 @@ const PROVIDER_INDICATOR: Record<InferenceMode, string> = {
   hosted: "inference misconfigured: self-host must use your own provider",
 };
 
-function ProviderIndicator({ mode }: { mode: InferenceMode }) {
+// True when the environment has no usable matchMedia (jsdom / SSR) OR the operator
+// asked to reduce motion. We treat "no matchMedia" as reduce-motion so the GSAP
+// entrance never runs in tests and degrades gracefully where the API is absent.
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return true;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function SearchGlyph() {
   return (
-    <Chip
-      size="small"
-      variant="outlined"
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="1.9" />
+      <path d="m20 20-3.2-3.2" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function ArrowGlyph() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M5 12h13" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="m12 5 7 7-7 7" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+// A small geometric ConnectAI-evoking mark for the assistant avatar (the console has
+// no bundled brand asset; an inline glyph keeps the bubble self-contained).
+function AssistantMark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="9" cy="12" r="5.4" stroke="var(--accent)" strokeWidth="1.8" />
+      <circle cx="15.5" cy="12" r="5.4" stroke="var(--accent)" strokeWidth="1.8" opacity="0.55" />
+    </svg>
+  );
+}
+
+function ProviderIndicator({ mode }: { mode: InferenceMode }) {
+  const isMisconfig = mode === "hosted";
+  return (
+    <span
+      className="ask-provider-chip"
       data-testid="provider-indicator"
-      label={PROVIDER_INDICATOR[mode]}
-      sx={{
-        fontFamily: "var(--con-mono)",
-        fontSize: 11,
-        borderRadius: 1,
-        color: mode === "hosted" ? "warning.main" : "text.secondary",
-      }}
-    />
+      data-variant={isMisconfig ? "warn" : "ok"}
+    >
+      {PROVIDER_INDICATOR[mode]}
+    </span>
+  );
+}
+
+// The pending-answer bubble: the shared `.query-answer-stream` texture with the
+// typing dots, so an in-flight turn reads as the assistant "Searching the brain"
+// rather than an empty card (perceived-performance lens).
+function PendingAnswer() {
+  return (
+    <section className="query-answer-stream" data-testid="ask-pending" aria-live="polite">
+      <span className="query-answer-stream-row">
+        <span className="query-pending-text">Searching the brain</span>
+        <span className="typing" aria-label="generating response">
+          <i />
+          <i />
+          <i />
+        </span>
+      </span>
+    </section>
   );
 }
 
@@ -83,6 +147,9 @@ export default function AskPage() {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
+  const [threadEntrance, setThreadEntrance] = useState(0);
+  const pageRef = useRef<HTMLDivElement | null>(null);
+  const threadRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
 
   const mountedRef = useRef(true);
@@ -97,6 +164,39 @@ export default function AskPage() {
     };
   }, []);
 
+  const hasThread = turns.length > 0;
+
+  // Entrance: stagger the hero headline words in once on mount (the shared
+  // `.query-reveal-word` motion from apps/web), guarded by reduced-motion.
+  useEffect(() => {
+    if (prefersReducedMotion() || !pageRef.current) return;
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        ".query-reveal-word",
+        { opacity: 0.22, y: 8 },
+        { opacity: 1, y: 0, stagger: 0.045, duration: 0.48, ease: "power3.out" },
+      );
+    }, pageRef);
+    return () => ctx.revert();
+  }, []);
+
+  // Entrance: blur-in the thread the first time a turn appears (and on each fresh
+  // submit), mirroring the apps/web thread entrance.
+  useEffect(() => {
+    if (!hasThread || prefersReducedMotion() || !threadRef.current) return;
+    gsap.fromTo(
+      threadRef.current,
+      { opacity: 0, y: 10, filter: "blur(2px)" },
+      { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.22, ease: "power3.out", overwrite: "auto" },
+    );
+  }, [hasThread, threadEntrance]);
+
+  // Keep the latest turn in view as the transcript grows.
+  useLayoutEffect(() => {
+    const thread = threadRef.current;
+    if (thread) thread.scrollTop = thread.scrollHeight;
+  }, [turns.length]);
+
   const submit = async (q: string): Promise<void> => {
     const trimmed = q.trim();
     // Guard concurrent submits: a clarify-chip click while a turn is in flight would
@@ -107,6 +207,7 @@ export default function AskPage() {
     const controller = new AbortController();
     abortRef.current = controller;
     const index = turns.length;
+    if (index === 0) setThreadEntrance((n) => n + 1);
     setTurns((prev) => [...prev, { question: trimmed, answer: null }]);
     setQuestion("");
     try {
@@ -136,81 +237,86 @@ export default function AskPage() {
   };
 
   return (
-    <Box component="section" aria-labelledby="ask-title" sx={{ maxWidth: 880 }}>
-      <Typography
-        component="span"
-        sx={{
-          fontFamily: "var(--con-mono)",
-          fontSize: 11,
-          letterSpacing: "0.1em",
-          textTransform: "uppercase",
-          color: "text.secondary",
-        }}
-      >
-        Operate
-      </Typography>
-      <Typography id="ask-title" variant="h1" sx={{ mt: 0.5, mb: 1 }}>
-        Ask
-      </Typography>
-      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 3 }} flexWrap="wrap" useFlexGap>
-        <Typography variant="body1" color="text.secondary">
-          Ask in plain language. Every answer is grounded in your connected sources and runs on
-          your own inference.
-        </Typography>
-        <ProviderIndicator mode={inferenceMode} />
-      </Stack>
+    <div className={`ask-workbench${hasThread ? " has-thread" : ""}`} ref={pageRef}>
+      <div className="ask-hero">
+        <div className="query-copy">
+          <h2>
+            <span className="query-reveal-word">Ask</span>{" "}
+            <span className="query-reveal-word">your</span>{" "}
+            <span className="query-reveal-word">company</span>{" "}
+            <span className="query-reveal-word query-special-word">anything.</span>
+          </h2>
+          <p>Every answer is grounded in your connected sources and runs on your own inference.</p>
+        </div>
+        <div className="ask-provider-row">
+          <ProviderIndicator mode={inferenceMode} />
+        </div>
+      </div>
 
-      <Stack spacing={2} sx={{ mb: 3 }} data-testid="ask-transcript">
-        {turns.map((turn, i) => (
-          <Box key={i}>
-            <Typography
-              variant="subtitle1"
-              sx={{ fontWeight: 600, mb: 1 }}
-              data-testid={`turn-question-${i}`}
-            >
-              {turn.question}
-            </Typography>
-            {turn.answer ? (
-              // A clarify chip resumes by submitting its label. Only the LAST turn's
-              // clarify is interactive; a past clarify in scrollback is display-only.
-              <AnswerView
-                answer={turn.answer}
-                onClarifyOption={i === turns.length - 1 ? (opt) => void submit(opt.label) : undefined}
-              />
-            ) : (
-              <Paper sx={{ p: 3 }} data-testid={`turn-pending-${i}`}>
-                <Typography variant="body2" color="text.secondary">
-                  Thinking, grounding the answer in your connected sources...
-                </Typography>
-              </Paper>
-            )}
-          </Box>
+      {hasThread ? (
+        <div className="query-thread" ref={threadRef} data-testid="ask-transcript">
+          {turns.map((turn, i) => (
+            <div className={`query-turn${turn.answer ? "" : " is-pending"}`} key={i}>
+              <div className="query-user-turn" data-testid={`turn-question-${i}`}>
+                <p>{turn.question}</p>
+              </div>
+              <div className="query-assistant-turn">
+                <div className="query-assistant-avatar" aria-hidden="true">
+                  <AssistantMark />
+                </div>
+                {turn.answer ? (
+                  // A clarify chip resumes by submitting its label. Only the LAST turn's
+                  // clarify is interactive; a past clarify in scrollback is display-only.
+                  <AnswerView
+                    answer={turn.answer}
+                    onClarifyOption={i === turns.length - 1 ? (opt) => void submit(opt.label) : undefined}
+                  />
+                ) : (
+                  <PendingAnswer />
+                )}
+              </div>
+            </div>
+          ))}
+          <div ref={bottomRef} />
+        </div>
+      ) : null}
+
+      <form className="query-composer" onSubmit={handleSubmit}>
+        <SearchGlyph />
+        <input
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="What changed this week?"
+          aria-label="Ask your company anything"
+          data-testid="ask-input"
+          disabled={busy}
+        />
+        <button
+          className="query-submit"
+          type="submit"
+          disabled={busy || question.trim().length === 0}
+          aria-label="Ask"
+          data-testid="ask-submit"
+        >
+          {busy ? (
+            <span className="typing" aria-label="thinking">
+              <i />
+              <i />
+              <i />
+            </span>
+          ) : (
+            <ArrowGlyph />
+          )}
+        </button>
+      </form>
+
+      <div className="query-suggestions" aria-label="Suggested questions">
+        {SUGGESTIONS.map((suggestion) => (
+          <button key={suggestion} type="button" onClick={() => void submit(suggestion)} disabled={busy}>
+            {suggestion}
+          </button>
         ))}
-        <div ref={bottomRef} />
-      </Stack>
-
-      <Paper component="form" onSubmit={handleSubmit} sx={{ p: 2 }}>
-        <Stack direction="row" spacing={2} alignItems="flex-end">
-          <TextField
-            label="Ask a question"
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            fullWidth
-            multiline
-            maxRows={4}
-            disabled={busy}
-            inputProps={{ "data-testid": "ask-input", "aria-label": "Ask a question" }}
-          />
-          <Button
-            type="submit"
-            variant="contained"
-            disabled={busy || question.trim().length === 0}
-            data-testid="ask-submit"
-          >
-            {busy ? "Asking..." : "Ask"}
-          </Button>
-        </Stack>
-      </Paper>
+      </div>
 
       <Snackbar
         open={toast !== null}
@@ -222,6 +328,6 @@ export default function AskPage() {
           {toast}
         </Alert>
       </Snackbar>
-    </Box>
+    </div>
   );
 }

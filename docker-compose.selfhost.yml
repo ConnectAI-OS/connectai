@@ -111,10 +111,14 @@ services:
       retries: 30
 
   api:
-    # Prebuilt image (publish with scripts/selfhost/build-images.sh, then swap
-    # `build:` below for this line). Default stays build-from-source so a clean
-    # checkout works with no registry access.
-    # image: ghcr.io/connectai-os/connectai-api:latest
+    # CON-194: the merged api+worker image. `api` and `loop-svc` share ONE image
+    # (built once here, two roles via app-entrypoint.sh). The api role owns
+    # migrate-on-boot. Default tag is the local build-from-source one so a clean
+    # checkout works with no registry access. To run the prebuilt image instead,
+    # comment the `build:` block below and set CONNECTAI_APP_IMAGE in
+    # deploy/selfhost/.env (e.g. ghcr.io/connectai-os/connectai-app:v0.1.0). The
+    # loop-svc service references the same ${CONNECTAI_APP_IMAGE} tag.
+    image: ${CONNECTAI_APP_IMAGE:-connectai-app:selfhost}
     build:
       context: .
       dockerfile: Dockerfile
@@ -149,6 +153,10 @@ services:
       # modest ~8 GB box and proves ingest + retrieval but is not demo-grade for agentic `ask`
       # prose; a larger local model (qwen3.5) composes better but needs ~16 GB+ RAM or it
       # OOM-kills the embedder. See DEMO.md and deploy/selfhost/.env.example (HOST-RAM note).
+    # CON-195: lets a host-Ollama deployment reach the operator's existing install at
+    # host.docker.internal:11434 on Linux too. Harmless for the bundled-Ollama default.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4000:4000"
     healthcheck:
@@ -165,11 +173,11 @@ services:
       start_period: 60s
 
   loop-svc:
-    # Prebuilt image (see api). Default stays build-from-source.
-    # image: ghcr.io/connectai-os/connectai-loop-svc:latest
-    build:
-      context: .
-      dockerfile: Dockerfile.loop-svc
+    # CON-194: SAME merged image as the api service (built once there, no separate
+    # build here). The `worker` role boots the pg-boss ingest loop and does NOT
+    # migrate (the api owns migrate-on-boot; running it here too would race).
+    image: ${CONNECTAI_APP_IMAGE:-connectai-app:selfhost}
+    command: ["/app/app-entrypoint.sh", "worker"]
     restart: unless-stopped
     depends_on:
       db:
@@ -193,6 +201,10 @@ services:
       # Self-host local auth (see the api service). Pinned here so the worker
       # resolves the same auth mode as the api.
       AUTH_MODE: local
+    # CON-195: see api. The loop worker routes ingest inference through the same
+    # endpoint, so it needs host.docker.internal for a host-Ollama deployment on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4100:4100"
 
@@ -242,6 +254,11 @@ services:
   # in self-host mode, so there is no ConnectAI-billed hosted option.
   ollama:
     image: ollama/ollama:latest
+    # CON-195: the bundled Ollama lives in the `local` profile, so it is pulled/started
+    # ONLY for local inference. `make selfhost` / up.sh enable the `local` profile by
+    # default (SELFHOST_INFERENCE=local); a host/byo run enables no profile, so this
+    # image is never pulled. Nothing else in this compose depends_on ollama.
+    profiles: ["local"]
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama

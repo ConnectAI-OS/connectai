@@ -35,7 +35,18 @@ selfhost-logs:
 selfhost-ps:
 	$(COMPOSE) ps
 
-# Build the prebuilt self-host images (api, loop-svc, console). Set PUSH=1 and a
-# REGISTRY to publish. See scripts/selfhost/build-images.sh.
+# Build the prebuilt self-host images (the merged api+worker `app` image + the
+# console). Set PUSH=1 and a REGISTRY to publish. See scripts/selfhost/build-images.sh.
 selfhost-images:
 	bash scripts/selfhost/build-images.sh
+
+# Boot from PUBLISHED images (no source build): pulls
+# ghcr.io/connectai-os/connectai-{app,console} (CON-194: api + worker share the
+# merged app image) and the infra images, pulls
+# the two Ollama models, and brings the stack up. This is the no-source path the npx
+# installer wraps (CON-130). Pin a tag with CONNECTAI_IMAGE_TAG=vX.Y.Z. Run from a
+# checkout (uses deploy/selfhost/.env); a no-source box uses the docker compose
+# command directly with --env-file (see SELF_HOSTING.md "Image-based boot").
+.PHONY: selfhost-images-up
+selfhost-images-up:
+	docker compose --env-file deploy/selfhost/.env -f docker-compose.selfhost.images.yml up -d

@@ -24,11 +24,13 @@ export default function PageHeader({ section = "Operate", title, titleId, descri
       <Typography
         component="span"
         sx={{
+          display: "block",
           fontFamily: "var(--con-mono)",
-          fontSize: 11,
-          letterSpacing: "0.1em",
+          fontSize: 10.5,
+          letterSpacing: "0.14em",
           textTransform: "uppercase",
-          color: "text.secondary",
+          // apps/web `.eyebrow` is accent-colored; the serif title sits just below.
+          color: "var(--accent)",
         }}
       >
         {section}

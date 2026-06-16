@@ -44,3 +44,65 @@ body {
   font-size: 13px;
   letter-spacing: 0.02em;
 }
+
+/* ---------------------------------------------------------------------------
+ * Ask page (CON-104c) host wrapper.
+ *
+ * The refined query surface uses the shared @connectai/ui `.query-*` LEAF classes
+ * (composer, suggestions, thread, turns), which center themselves (margin-inline:
+ * auto). apps/web wraps them in a full-height `.query-workbench` grid with a
+ * position:fixed composer driven by shell CSS vars; the console hosts Ask inside
+ * its scrolling MUI <main>, so this wrapper hosts the same leaf classes in NORMAL
+ * document flow instead, and supplies the same ambient radial-gradient wash on a
+ * z-index:-1 ::before so it sits behind the composer/thread without clipping a
+ * growing transcript. No em dashes (CLAUDE.md).
+ * ------------------------------------------------------------------------- */
+.ask-workbench {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  gap: clamp(20px, 3vw, 30px);
+}
+
+.ask-workbench::before {
+  content: "";
+  position: absolute;
+  inset: -32px -40px -24px;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 86% 4%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 22rem),
+    radial-gradient(circle at 10% 16%, color-mix(in srgb, var(--gold) 6%, transparent), transparent 22rem);
+}
+
+.ask-hero {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+}
+
+.ask-provider-row {
+  display: flex;
+  justify-content: center;
+}
+
+/* The provider indicator (AC-5): a quiet monospace chip stating whose inference
+ * answered. Mirrors the previous MUI chip semantics (outlined, mono, small) using
+ * the shared tokens; the `warn` variant names a `hosted` misconfiguration. */
+.ask-provider-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  color: var(--fg-subtle);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.01em;
+}
+
+.ask-provider-chip[data-variant="warn"] {
+  border-color: color-mix(in srgb, var(--alert) 40%, transparent);
+  color: var(--alert);
+}

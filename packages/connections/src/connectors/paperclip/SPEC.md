@@ -29,6 +29,10 @@ The dotted read kind `issue.item` maps to `EpisodeKind.ISSUE_TRACKER_ITEM` at th
 - session kind: `OAUTH_TOKEN` (a durable bearer read token; no OAuth dance, no refresh).
 - auth requirement: `API_KEY_PASTE` (BYO durable read token, CON-76) plus two non-secret fields the
   operator supplies: the base URL (host OR IP) and the companyId whose issues to ingest.
+- CONCRETE ARTIFACT (CON-125): the "durable read token" is an AGENT-SCOPED long-lived Paperclip API
+  key, minted at `POST /api/agents/:agentId/keys` (full value shown once). There is no company /
+  board level token. Mint it from a least-privilege service agent (the dedicated `ConnectAI-Ingest`
+  agent, CON-124), never from a real worker, so a vaulted-key leak cannot carry write powers.
 - capabilities().scopes value: `['issues:read', 'comments:read']` (descriptive; Paperclip has no OAuth
   scope model, the token is read-only by construction per CON-76).
 - New scopes / new secrets / new vault access beyond standard?: `NO`. Standard BYO-token paste, vaulted
@@ -40,17 +44,18 @@ The dotted read kind `issue.item` maps to `EpisodeKind.ISSUE_TRACKER_ITEM` at th
 
 ## 3b. Provider provisioning (HUMAN work, out-of-band, blocks ACTIVATION not merge)
 - One-time platform app registration (OAUTH): `N/A`. There is no ConnectAI-side OAuth app to register;
-  Paperclip uses a board-minted durable read token (CON-76), not an OAuth client.
+  Paperclip uses an agent-scoped durable read key (CON-76 / CON-125), not an OAuth client.
 - Per-user onboarding (what the OPERATOR does): in the self-host console Connect Paperclip card, paste
-  (1) a board-minted Paperclip read token, (2) the Paperclip base URL as a host or IP
-  (e.g. `http://100.116.156.44:3100`), and (3) the companyId whose issues to ingest. The connect route
-  validates the token live (a GET ping of one issue) before vaulting.
-- Preconditions / gating: the board mints the durable read key (governance action, CON-76); the
-  operator must have network reachability to the base URL (Tailnet host or IP). No plan tier, no
-  marketplace listing.
-- Approval / review lead time: instant once the board has minted the read key (no external review).
-- Provisioning status: `LIVE` (no external provider provisioning is required; the only dependency is the
-  board minting the read key, which CON-76 resolved by redesign).
+  (1) a long-lived Paperclip API key minted from an agent page (`POST /api/agents/:agentId/keys`,
+  recommended from the dedicated `ConnectAI-Ingest` service agent, CON-124), (2) the Paperclip base URL
+  as a host or IP (e.g. `http://100.116.156.44:3100`), and (3) the companyId whose issues to ingest.
+  The connect route validates the key live (a GET ping of one issue) before vaulting.
+- Preconditions / gating: a board user mints the long-lived API key from the service agent's page
+  (governance action, CON-76 / CON-124); the operator must have network reachability to the base URL
+  (Tailnet host or IP). No plan tier, no marketplace listing.
+- Approval / review lead time: instant once a board user has minted the API key (no external review).
+- Provisioning status: `LIVE` (no external provider provisioning is required; the only dependency is a
+  board user minting the agent-scoped API key, which CON-76 resolved by redesign).
 
 ## 4. Capabilities
 - reads: `[ 'issue.item', 'agent.run', 'agent.decision' ]` (CON-82 Phase 2 adds the two agent-history

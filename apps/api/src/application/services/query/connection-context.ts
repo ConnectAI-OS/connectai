@@ -138,6 +138,7 @@ export const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readon
   { re: /\bcalendly\b/i, provider: ExternalProvider.CALENDLY },
   { re: /\bdiscord\b/i, provider: ExternalProvider.DISCORD },
   { re: /\bquickbooks\b/i, provider: ExternalProvider.QUICKBOOKS_ONLINE },
+  { re: /\bpaperclip\b/i, provider: ExternalProvider.PAPERCLIP },
 ];
 
 /**
@@ -148,6 +149,8 @@ export const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readon
  *   - MICROSOFT_365: ambiguous brand, and its kinds overlap connected providers (EMAIL_THREAD,
  *     CALENDAR_EVENT, DOCUMENT, CHAT_THREAD), so a kinds[0]=EMAIL_THREAD gap would mis-fire on a
  *     Gmail-connected workspace. Naming it must NOT deterministically gap.
+ * (PAPERCLIP is a brand PATTERN above, consistent with the other issue trackers Linear/GitHub/Jira,
+ * so it is NOT omitted here.)
  */
 export const PROVIDER_NAME_OMISSIONS: ReadonlySet<ExternalProvider> = new Set([
   ExternalProvider.GOOGLE_CALENDAR,

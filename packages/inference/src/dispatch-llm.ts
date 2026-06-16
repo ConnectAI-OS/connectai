@@ -153,6 +153,14 @@ export interface LLMDispatchInput {
   /** Max output tokens. Defaults to DEFAULT_MAX_TOKENS. */
   readonly maxTokens?: number;
   /**
+   * Sampling temperature. When omitted, the provider's own default is used
+   * (Ollama defaults to ~0.8, the gateway/BYO to the model default). The
+   * grounded query path (compose / best-effort / planner) passes 0 so the
+   * decision is DETERMINISTIC: on the weak self-host tier a default-temperature
+   * compose flakily emits INSUFFICIENT_EVIDENCE on grounded passages (CON-97).
+   */
+  readonly temperature?: number;
+  /**
    * Optional output-contract validator. Returns true when the final text
    * validates; false triggers a retry (up to OUTPUT_CONTRACT_MAX_RETRIES).
    */
@@ -193,6 +201,8 @@ interface RunnerParams {
   readonly system: string;
   readonly messages: readonly LLMMessage[];
   readonly maxTokens: number;
+  /** Sampling temperature; undefined leaves the provider default in place. */
+  readonly temperature?: number;
   readonly abortSignal: AbortSignal;
 }
 
@@ -219,6 +229,7 @@ const gatewayRunner: LLMRunner = async (params) => {
       content: m.content,
     })) as ModelMessage[],
     maxOutputTokens: params.maxTokens,
+    ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
     abortSignal: params.abortSignal,
   });
   return {
@@ -244,6 +255,7 @@ const byoRunner: LLMRunner = async (params) => {
       content: m.content,
     })) as ModelMessage[],
     maxOutputTokens: params.maxTokens,
+    ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
     abortSignal: params.abortSignal,
   });
   return {
@@ -288,7 +300,13 @@ const ollamaRunner: LLMRunner = async (params) => {
           { role: "system", content: params.system },
           ...params.messages.map((m) => ({ role: m.role, content: m.content })),
         ],
-        options: { num_predict: params.maxTokens },
+        // temperature is included ONLY when the caller set it (the grounded query
+        // path passes 0 for a deterministic compose/arbiter; CON-97). Omitting it
+        // otherwise leaves Ollama's own default (~0.8) untouched.
+        options: {
+          num_predict: params.maxTokens,
+          ...(params.temperature !== undefined ? { temperature: params.temperature } : {}),
+        },
       }),
     });
   } catch (e) {
@@ -773,6 +791,7 @@ async function runOnce(
     system: input.system,
     messages: input.messages,
     maxTokens: input.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
     abortSignal: timeoutSignal,
   };
 

@@ -39,10 +39,42 @@ export function setOnUnauthorized(handler: () => void | Promise<void>): void {
   onUnauthorized = handler;
 }
 
-/** Base URL for the API. Overridable via the `VITE_API_BASE_URL` env var. */
-export const apiBaseUrl = (
-  import.meta.env.VITE_API_BASE_URL ?? "http://localhost:4000"
-).replace(/\/+$/, "");
+/**
+ * Runtime config the console can read from a `/config.js` shipped NEXT to the
+ * bundle. A prebuilt console image bakes VITE_API_BASE_URL at build time and cannot
+ * rebuild it per boot, so the image's entrypoint writes `/config.js` (setting
+ * `window.__CONNECTAI_CONFIG__.apiBaseUrl` from the CONSOLE_API_BASE_URL env) at
+ * container start. This lets ONE published image target a remote API origin with no
+ * rebuild (CON-130 §5). In dev / build-from-source, `/config.js` is an empty no-op,
+ * so this resolves to the baked VITE_API_BASE_URL exactly as before.
+ */
+declare global {
+  interface Window {
+    __CONNECTAI_CONFIG__?: { apiBaseUrl?: string };
+  }
+}
+
+/**
+ * Resolve the API base URL. Precedence: runtime-injected `window.__CONNECTAI_CONFIG__`
+ * (a prebuilt image retargeted via CONSOLE_API_BASE_URL) > baked VITE_API_BASE_URL >
+ * the localhost default. A blank/whitespace runtime value is ignored so an empty
+ * `/config.js` never clobbers the baked default.
+ */
+export function resolveApiBaseUrl(): string {
+  const runtime =
+    typeof window !== "undefined" ? window.__CONNECTAI_CONFIG__?.apiBaseUrl : undefined;
+  const resolved =
+    (typeof runtime === "string" && runtime.trim().length > 0 ? runtime : undefined) ??
+    import.meta.env.VITE_API_BASE_URL ??
+    "http://localhost:4000";
+  return resolved.replace(/\/+$/, "");
+}
+
+/**
+ * Base URL for the API. Runtime-overridable via `window.__CONNECTAI_CONFIG__`
+ * (prebuilt-image seam), else baked from the `VITE_API_BASE_URL` env var.
+ */
+export const apiBaseUrl = resolveApiBaseUrl();
 
 export type ApiMethod = "GET" | "POST" | "PUT" | "DELETE";
 
