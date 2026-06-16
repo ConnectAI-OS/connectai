@@ -1,9 +1,8 @@
 // Boot orchestration for `connectai run`. Delegates the actual stack bring-up to
 // the bundled up.sh (the hardened, idempotent boot ENGINE) rather than
 // re-implementing compose orchestration, then prints the next step. CON-131 scope
-// items 5-7. Model pull is owned by the canonical compose's first-class `model-pull`
-// init service (CON-130), driven via env: this CLI only selects the chat model and
-// the no-pull subset, it does not pull separately.
+// items 5-7. The installer no longer owns inference downloads (CON-195); it just
+// sets the inference env and starts the stack.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { composeEnv } from './compose.js'
@@ -11,11 +10,10 @@ import { CONSOLE_URL, API_HEALTH_URL } from './constants.js'
 import { ui } from './ui.js'
 
 // Run the bundled up.sh with inherited stdio so the operator sees live boot
-// progress. opts.model -> OLLAMA_MODEL (the compose model-pull chat model);
-// opts.pull === false -> SELFHOST_NO_PULL=1 (db + api + console only, skip the model
-// download + loop worker); opts.inference -> SELFHOST_INFERENCE (local|byo|host),
-// which selects the compose `local` profile (only `local` pulls/starts the bundled
-// Ollama + model-pull). Resolves to the exit code; never throws.
+// progress. opts.model -> OLLAMA_MODEL (useful when the operator points the ollama
+// provider at a custom model slug); opts.pull === false -> SELFHOST_NO_PULL=1
+// (db + api + console only, skip the loop worker); opts.inference -> SELFHOST_INFERENCE
+// (ollama|byo). Resolves to the exit code; never throws.
 export function runUpScript(dir, opts = {}) {
   const script = path.join(dir, 'scripts', 'selfhost', 'up.sh')
   const env = composeEnv(dir)
@@ -34,21 +32,19 @@ export function runUpScript(dir, opts = {}) {
 }
 
 // Final operator-facing summary: a clean, aligned, captured-safe block with the
-// console URL, the setup-token command, and the next step. `mode` (local|byo|host)
-// tailors the inference line (only `local` pre-pulls a model). No secret values.
-export function printNextStep(dir, mode = 'local') {
+// console URL, the setup-token command, and the next step. `mode` (ollama|byo)
+// tailors the inference line. No secret values.
+export function printNextStep(dir, mode = 'ollama') {
   const tokenCmd = `npx @connectai/selfhost token --dir ${dir}`
   const rule = '─'.repeat(64)
   const inferenceNote =
-    mode === 'local'
-      ? 'confirm inference (a local model is pre-pulled)'
-      : mode === 'host'
-        ? 'confirm inference (using your host Ollama)'
-        : 'confirm inference (using your hosted endpoint)'
+    mode === 'ollama'
+      ? 'confirm inference (the endpoint is pointed at your Ollama URL)'
+      : 'confirm inference (the endpoint is pointed at your hosted URL)'
 
   ui.raw('')
   ui.raw(ui.green(rule))
-  ui.raw(ui.bold('  ConnectAI self-host is up.') + ui.dim(`   inference: ${mode}`))
+  ui.raw(ui.bold('  ConnectAI self-host is up.') + ui.dim(`   inference endpoint wired`))
   ui.raw('')
   ui.raw(`  Console   ${ui.cyan(CONSOLE_URL)}`)
   ui.raw(`  API       ${ui.cyan(API_HEALTH_URL)}`)

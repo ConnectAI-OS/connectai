@@ -13,18 +13,17 @@ export const COMPOSE_FILENAME = 'docker-compose.selfhost.images.yml'
 // ghcr.io/connectai-os/connectai-*:${CONNECTAI_IMAGE_TAG}. Matches the canonical
 // compose default (CON-130). The GHCR release workflow publishes this tag on a
 // tagged release; override with --tag / the env var to run a different one.
-export const DEFAULT_IMAGE_TAG = 'v0.1.0'
+export const DEFAULT_IMAGE_TAG = 'v0.1.1'
 
-// CON-94 right-sized local default chat model. The compose's model-pull init step
-// reads it via OLLAMA_MODEL; the embed model (mxbai-embed-large) is fixed there.
+// Default chat model surface for an operator-supplied Ollama endpoint. The installer
+// no longer pulls models itself (CON-195), but we still accept --model / OLLAMA_MODEL
+// so the operator can set the slug their remote Ollama serves.
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:1.5b'
 
-// Ollama base URLs the api/loop-svc reach inference at. `--inference local` uses the
-// in-compose service; `--inference host` reuses the operator's existing host install
-// (api+loop-svc carry extra_hosts: host.docker.internal:host-gateway so this resolves
-// on Linux too). CON-195.
-export const OLLAMA_COMPOSE_URL = 'http://ollama:11434'
-export const OLLAMA_HOST_URL = 'http://host.docker.internal:11434'
+// Default external Ollama URL. The installer ships NO bundled Ollama; when the
+// operator chooses the ollama provider this is the default target, and they can
+// still override OLLAMA_BASE_URL in deploy/selfhost/.env.
+export const DEFAULT_OLLAMA_URL = 'http://host.docker.internal:11434'
 
 // Default working directory: where the bundled assets + generated .env live.
 export const DEFAULT_DIR = path.join(os.homedir(), '.connectai')

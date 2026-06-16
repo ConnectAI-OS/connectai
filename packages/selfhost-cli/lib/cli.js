@@ -18,11 +18,6 @@ import { materializeAssets } from './assets.js'
 import { ensureEnvFile, applyInferenceEnv } from './env.js'
 import { runUpScript, printNextStep } from './boot.js'
 import { down, logs, printSetupToken } from './compose.js'
-import {
-  DEFAULT_INFERENCE_MODE,
-  parseInferenceMode,
-  usesBundledOllama,
-} from './inference.js'
 
 const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version'])
 
@@ -36,8 +31,7 @@ export function parseArgs(argv) {
     pull: true,
     yes: false,
     tag: undefined,
-    inference: DEFAULT_INFERENCE_MODE,
-    byo: {},
+    inference: {},
   }
   const rest = []
   let command
@@ -57,20 +51,34 @@ export function parseArgs(argv) {
       case '--tag':
         flags.tag = argv[++i]
         break
+      case '--inference-url':
+        flags.inference.endpoint = argv[++i]
+        break
+      case '--inference-api-key':
+        flags.inference.apiKey = argv[++i]
+        break
+      case '--inference-chat-model':
+        flags.inference.chatModel = argv[++i]
+        break
+      case '--inference-embed-model':
+        flags.inference.embedModel = argv[++i]
+        break
       case '--inference':
-        flags.inference = argv[++i]
+        // Backwards-compatible no-op shim: the installer surface is endpoint-first
+        // now, so `--inference ollama|byo|host|local` is accepted but ignored.
+        i += 1
         break
       case '--byo-base-url':
-        flags.byo.baseUrl = argv[++i]
+        flags.inference.endpoint = argv[++i]
         break
       case '--byo-api-key':
-        flags.byo.apiKey = argv[++i]
+        flags.inference.apiKey = argv[++i]
         break
       case '--byo-chat-model':
-        flags.byo.chatModel = argv[++i]
+        flags.inference.chatModel = argv[++i]
         break
       case '--byo-embed-model':
-        flags.byo.embedModel = argv[++i]
+        flags.inference.embedModel = argv[++i]
         break
       case '--no-pull':
         flags.pull = false
@@ -128,23 +136,27 @@ export async function main(argv) {
 
 async function cmdRun(flags) {
   ui.banner()
-
-  // 0. Resolve the inference mode (local|byo|host). Invalid values fail loud and
-  //    early, before we touch Docker or the disk.
-  let mode
-  try {
-    mode = parseInferenceMode(flags.inference)
-  } catch (e) {
-    ui.error(e.message)
-    return 1
-  }
-  // BYO settings come from the flags or, as a pass-through, the process env. Secret
-  // values are never echoed.
-  const byo = {
-    baseUrl: flags.byo.baseUrl ?? process.env.BYO_INFERENCE_BASE_URL,
-    apiKey: flags.byo.apiKey ?? process.env.BYO_INFERENCE_API_KEY,
-    chatModel: flags.byo.chatModel ?? process.env.BYO_CHAT_MODEL,
-    embedModel: flags.byo.embedModel ?? process.env.BYO_EMBED_MODEL,
+  // Endpoint-first inference config. A key means hosted OpenAI-compatible; no key
+  // means Ollama. Generic INFERENCE_* env vars win, with BYO_* accepted as legacy
+  // aliases for hosted installs.
+  const inference = {
+    endpoint:
+      flags.inference.endpoint ??
+      process.env.INFERENCE_URL ??
+      process.env.BYO_INFERENCE_BASE_URL,
+    apiKey:
+      flags.inference.apiKey ??
+      process.env.INFERENCE_API_KEY ??
+      process.env.BYO_INFERENCE_API_KEY,
+    chatModel:
+      flags.inference.chatModel ??
+      flags.model ??
+      process.env.INFERENCE_CHAT_MODEL ??
+      process.env.BYO_CHAT_MODEL,
+    embedModel:
+      flags.inference.embedModel ??
+      process.env.INFERENCE_EMBED_MODEL ??
+      process.env.BYO_EMBED_MODEL,
   }
 
   // 1. Pre-flight.
@@ -176,44 +188,36 @@ async function cmdRun(flags) {
     ui.ok('.env already complete; left every value as-is.')
   }
 
-  // 3b. Inference mode (CON-195). Write the provider settings into .env; for byo/host
-  //     this is what makes the bundled Ollama optional. Secret VALUES are never
-  //     printed (names only).
-  ui.step(`Configuring inference: ${ui.bold(mode)}.`)
-  const inf = applyInferenceEnv(flags.dir, mode, byo)
+  // 3b. Inference config (CON-195). Write the provider settings into .env from the
+  //     operator's endpoint settings. Secret VALUES are never printed (names only).
+  ui.step('Configuring inference endpoint.')
+  const inf = applyInferenceEnv(flags.dir, inference)
   if (inf.changedKeys.length > 0) {
     ui.ok(`set: ${inf.changedKeys.join(', ')}.`)
   } else {
     ui.ok('inference settings already in place; left them as-is.')
   }
-  if (mode === 'local') {
-    ui.detail('Bundled Ollama + a local model are used (offline, no key).')
-  } else if (mode === 'host') {
-    ui.detail('Reusing your host Ollama at host.docker.internal:11434 (no bundled Ollama pulled).')
-  } else if (mode === 'byo') {
-    ui.detail('Using your own hosted endpoint (no bundled Ollama pulled).')
-    for (const k of inf.missingByo) {
+  if (inf.kind === 'ollama') {
+    ui.detail('Using an operator-managed inference endpoint (Ollama semantics, no bundled Ollama pulled).')
+  } else if (inf.kind === 'byo') {
+    ui.detail('Using your hosted OpenAI-compatible endpoint (no bundled Ollama pulled).')
+    for (const k of inf.missingHosted) {
       ui.warn(`${k} is not set; the brain cannot answer until you add it to deploy/selfhost/.env.`)
     }
   }
 
   // 4. Boot (delegate to the bundled up.sh: pull images, vault, provision, stack,
-  //    wait health). Under --inference local the compose `local` profile pulls the
-  //    bundled Ollama image + runs the one-shot model-pull init (which gates the loop
-  //    worker); --model selects the chat model. byo/host enable no profile, so NEITHER
-  //    Ollama image is pulled. --no-pull brings up db + api + console only.
-  const local = usesBundledOllama(mode)
+  //    wait health). The installer never pulls or starts Ollama itself; --no-pull
+  //    still brings up db + api + console only.
   if (!flags.pull) {
-    ui.step('Booting db + api + console (--no-pull: skipping the model download + loop worker).')
-  } else if (local) {
-    ui.step('Booting the stack (pulling images + a local model; this is the long step).')
+    ui.step('Booting db + api + console (--no-pull: skipping the loop worker).')
   } else {
-    ui.step('Booting the stack (pulling images; no bundled Ollama for this inference mode).')
+    ui.step('Booting the stack (pulling images; inference stays external).')
   }
   const bootCode = await runUpScript(flags.dir, {
     model: flags.model,
     pull: flags.pull,
-    inference: mode,
+    inference: inf.kind,
   })
   if (bootCode !== 0) {
     ui.error(`boot failed (up.sh exited ${bootCode}). See the logs above, then:`)
@@ -222,7 +226,7 @@ async function cmdRun(flags) {
   }
 
   // 5. Output.
-  printNextStep(flags.dir, mode)
+  printNextStep(flags.dir, inf.kind)
   return 0
 }
 
@@ -258,7 +262,7 @@ Usage:
 
 Commands:
   run        (default) pre-flight, materialize assets, write .env, boot the
-             stack (pulls a local model under --inference local), print the
+             stack, print the
              console URL + next step
   down       stop the stack (add -v to also remove volumes / wipe the brain)
   logs       tail stack logs (e.g. \`logs api\`)
@@ -268,29 +272,24 @@ Commands:
 
 Flags:
   --dir <path>          working directory (default: ~/.connectai)
-  --inference <mode>    inference backend: local | host | byo (default: local)
-                          local: bundled Ollama + a local model (offline, no key)
-                          host:  reuse your existing host Ollama install + models
-                          byo:   your own hosted OpenAI-compatible endpoint
-                        host/byo pull NEITHER Ollama image (the big footprint win).
-  --model <name>        local chat model to pull (default: ${DEFAULT_CHAT_MODEL}; --inference local)
-  --byo-base-url <url>  BYO endpoint base URL    (--inference byo)
-  --byo-api-key <key>   BYO endpoint API key     (--inference byo)
-  --byo-chat-model <m>  BYO chat model slug      (--inference byo)
-  --byo-embed-model <m> BYO 1024-dim embed model (--inference byo)
-  --no-pull             skip the model pull (brings up db + api + console only)
+  --inference-url <url>        inference endpoint URL
+  --inference-api-key <key>    hosted endpoint API key (if set, installer uses BYO mode)
+  --inference-chat-model <m>   chat model slug for your inference endpoint
+  --inference-embed-model <m>  1024-dim embed model slug for your endpoint
+  --model <name>               legacy alias for --inference-chat-model (default: ${DEFAULT_CHAT_MODEL})
+  --no-pull             skip the loop worker (brings up db + api + console only)
   --tag <tag>           GHCR image tag to run (default: the pinned bundled tag)
   --yes, -y             non-interactive (already the default; accepted for CI)
   -h, --help            this help
   -v, --version         version
 
-  (BYO settings also read from the matching BYO_* environment variables.)
+  (Also reads INFERENCE_* env vars; BYO_* and --inference are accepted as legacy aliases.)
 
 Examples:
   npx @connectai/selfhost run
-  npx @connectai/selfhost run --inference host
-  npx @connectai/selfhost run --inference byo \\
-    --byo-base-url https://your-endpoint.example/v1 --byo-api-key sk-...
+  npx @connectai/selfhost run --inference-url http://host.docker.internal:11434
+  npx @connectai/selfhost run \\
+    --inference-url https://your-endpoint.example/v1 --inference-api-key sk-...
   npx @connectai/selfhost run --dir /opt/connectai --no-pull
   npx @connectai/selfhost token
   npx @connectai/selfhost down -v
