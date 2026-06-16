@@ -293,7 +293,7 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
   });
 
   it("CON-58: the terminal recall is SUPPRESSED when the decider DID search in-loop (a fresh search that grounds nothing keeps its decline)", async () => {
-    // Pins the dispatchedNonStructuredQueryTool leg for semantic_search: a fresh question whose in-loop
+    // Pins the dispatchedAuthoritativeEmptyTool leg for semantic_search: a fresh question whose in-loop
     // semantic_search legitimately grounds nothing must NOT trigger a second redundant recall (that would
     // re-run the search the decider already ran). Exactly one dispatch, and the turn keeps its decline.
     dispatchQueryTool.mockResolvedValue({ ok: true, data: { citations: [], declined: false } });
@@ -315,17 +315,17 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
     expect(result.data.declined).toBe(true);
   });
 
-  it("CON-58: the terminal recall does NOT override a DELIBERATE structured-tool decline (golden decline-flavor rows)", async () => {
-    // Regression guard for the eval-gate: a policy / entity / temporal / change / staleness question routes
-    // to a TARGETED structured tool (here lookup_policy) whose empty result is an HONEST no-grounding decline.
-    // Even though a topical semantic_search WOULD surface a loosely-related passage, the terminal recall must
-    // stay out of the way (dispatchedNonAggregateTool is set by the non-structured_query dispatch). Pins that
-    // the rescue is reserved for the structured_query-aggregate-empty / answered-straight paths, so it never
-    // papers over a deliberate decline with off-topic content. A regression here re-breaks 12 golden rows.
+  it("CON-189: an empty lookup_policy / get_entity (a temperature-unpinnable claude -p misroute) falls through to the terminal recall", async () => {
+    // CON-189: on the self-host R3 posture `claude -p` cannot be pinned to temperature=0, so the CON-97
+    // deterministic-planning guarantee breaks and the planner routes the SAME content-recall question to
+    // lookup_policy / get_entity ~2/3 of runs. Their empty result is then a ROUTING ARTIFACT, not a
+    // deliberate decline, so it must fall through to ONE deterministic semantic_search recall before
+    // declining (CON-100 soft-redirect / CON-103 best-effort posture). lookup_policy + get_entity are in
+    // RESCUE_ELIGIBLE_EMPTY_TOOLS, so dispatchedAuthoritativeEmptyTool stays false and the recall fires.
     dispatchQueryTool.mockImplementation(async (...a: unknown[]) => {
       const tool = a[1] as string;
-      if (tool === "semantic_search") return { ok: true, data: { citations: [{ id: "c1", statement: "A Jira issue mentions beta release work" }], declined: false } };
-      return { ok: true, data: { citations: [], declined: false } }; // lookup_policy: no confirmed policy -> no grounding
+      if (tool === "semantic_search") return { ok: true, data: { citations: [{ id: "c1", statement: "The Connect-Paperclip card walks through a cold-start ingest" }], declined: false } };
+      return { ok: true, data: { citations: [], declined: false } }; // lookup_policy: no confirmed policy -> empty
     });
     let m = 0;
     const result = await routeAndAnswer(CTX, "What is our policy on cryptocurrency payments?", {
@@ -336,15 +336,50 @@ describe("S5 cost ceiling: bounded termination + graceful degradation", () => {
             const decision = m === 1 ? { intent: "trivial", steps: [{ tool: "lookup_policy", args: { topic: "cryptocurrency" } }] } : { intent: "answer" };
             return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
           }
+          // Compose grounds in the recalled candidate (cites [c1] so the faithfulness gate passes).
+          return { ok: true, data: { finalText: "Connecting Paperclip runs a cold-start ingest via the console card [c1]", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+        },
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    // Two dispatches: the mis-routed lookup_policy, then the terminal CON-189 recall keyed on the question.
+    expect(dispatchQueryTool.mock.calls.length).toBe(2);
+    expect(dispatchQueryTool.mock.calls[0]![1]).toBe("lookup_policy");
+    expect(dispatchQueryTool.mock.calls[1]![1]).toBe("semantic_search");
+    // The recall grounded, so the turn is a real answer, NOT a hard structured decline.
+    expect(result.data.declined).toBe(false);
+  });
+
+  it("CON-58/CON-189: the terminal recall STILL does NOT override an authoritative temporal-tool decline (whats_changed)", async () => {
+    // Regression guard: the rescue is reserved for the rescue-eligible empties (structured_query / query_facts
+    // / get_entity / lookup_policy). A temporal tool (whats_changed / as_of / find_stale) whose empty result is
+    // a LEGITIMATE answer ("nothing changed") is NOT rescue-eligible, so dispatchedAuthoritativeEmptyTool is
+    // set and the recall stays out of the way -- even though a topical semantic_search WOULD surface a
+    // loosely-related passage. This keeps the honest "nothing changed" decline for genuine temporal questions.
+    dispatchQueryTool.mockImplementation(async (...a: unknown[]) => {
+      const tool = a[1] as string;
+      if (tool === "semantic_search") return { ok: true, data: { citations: [{ id: "c1", statement: "A Jira issue mentions beta release work" }], declined: false } };
+      return { ok: true, data: { citations: [], declined: false } }; // whats_changed: nothing changed -> empty
+    });
+    let m = 0;
+    const result = await routeAndAnswer(CTX, "what changed in the last week", {
+      deps: {
+        dispatchLLM: async (input) => {
+          if (input.system.includes("LOOP MODE")) {
+            m += 1;
+            const decision = m === 1 ? { intent: "trivial", steps: [{ tool: "whats_changed", args: {} }] } : { intent: "answer" };
+            return { ok: true, data: { finalText: JSON.stringify(decision), finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
+          }
           return { ok: true, data: { finalText: "n/a", finishReason: "end_turn", contractOk: true, contractRetries: 0 } };
         },
       },
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    // Only the lookup_policy dispatch ran; NO terminal recall despite candidates being available.
+    // Only the whats_changed dispatch ran; NO terminal recall despite candidates being available.
     expect(dispatchQueryTool.mock.calls.length).toBe(1);
-    expect(dispatchQueryTool.mock.calls[0]![1]).toBe("lookup_policy");
+    expect(dispatchQueryTool.mock.calls[0]![1]).toBe("whats_changed");
     expect(result.data.declined).toBe(true);
   });
 

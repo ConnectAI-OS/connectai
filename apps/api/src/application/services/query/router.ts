@@ -245,15 +245,31 @@ export function isClarify(r: RoutedResult): r is RoutedClarify {
 // The hard composite-step budget (a hard bound, not advisory).
 const MAX_STEPS = 6;
 
-// CON-58: the STRUCTURED VALUE/FACT-query tools. structured_query (counts / aggregates / rankings) and
-// query_facts (precise current-fact lookup) query STRUCTURED facets; when they return nothing the answer
-// may still live in UNSTRUCTURED content (passages), so a content recall is a legitimate rescue (the
-// Finance "current MRR / deals closing" path routes to query_facts, finds no structured fact, but the
-// answer IS in Slack/HubSpot passages). Every OTHER retrieval tool makes an empty result an HONEST decline
-// the terminal recall must NOT override: semantic_search is already a content recall (if it found nothing,
-// re-running it will not help), and lookup_policy / get_entity / as_of / whats_changed / find_stale are
-// pointed or temporal lookups whose emptiness is authoritative ("no such policy / entity / change").
-const STRUCTURED_VALUE_QUERY_TOOLS: ReadonlySet<string> = new Set(["structured_query", "query_facts"]);
+// CON-58 + CON-189: tools whose EMPTY result must NOT suppress the terminal semantic_search rescue,
+// because their emptiness is a ROUTING ARTIFACT rather than an authoritative decline.
+//   - structured_query (counts / aggregates / rankings) and query_facts (precise current-fact lookup)
+//     query STRUCTURED facets; when they return nothing the answer may still live in UNSTRUCTURED
+//     content (passages) -- the Finance "current MRR / deals closing" path routes to query_facts, finds
+//     no structured fact, but the answer IS in Slack/HubSpot passages (CON-58).
+//   - get_entity (pointed entity lookup) and lookup_policy (pointed policy lookup) are the misroute
+//     targets CON-189 observed on the self-host R3 posture: `claude -p` (the subscription CLI) cannot be
+//     pinned to temperature=0, so the CON-97 deterministic-planning guarantee does not hold and the
+//     planner routes the SAME content-recall question to get_entity / lookup_policy ~2/3 of runs. Their
+//     "No matching entity / No confirmed policy is on record" empty is then a planner artifact, not a
+//     deliberate decline, so it must fall through to ONE deterministic recall before declining (the
+//     CON-100 soft-redirect / CON-103 best-effort-with-caveat posture). The rescue compose's own
+//     INSUFFICIENT_EVIDENCE arbiter + the deterministic faithfulness gate still own relevance, so a
+//     genuinely-absent entity/policy still declines -- the rescue can only HELP, never fabricate.
+// EXCLUDED (their empty result stays an HONEST, authoritative decline the terminal recall must NOT
+// override): semantic_search is itself the rescue recall (if it found nothing, re-running it cannot
+// help); and as_of / whats_changed / find_stale are temporal lookups whose emptiness is a legitimate
+// answer ("no state at that date / nothing changed / nothing stale"), not a misrouted content recall.
+const RESCUE_ELIGIBLE_EMPTY_TOOLS: ReadonlySet<string> = new Set([
+  "structured_query",
+  "query_facts",
+  "get_entity",
+  "lookup_policy",
+]);
 
 // M8-1: a generic, no-PII clean-decline answer used whenever a dispatched tool
 // returns an AppError (validation or otherwise). NEVER surface the raw error
@@ -1415,13 +1431,14 @@ async function runLoopExecution(
   const acc: StepAcc = { citations: [], evidenceBlocks: [], lastDecline: null, retryFeedback: null };
   let resolvedEntityId: string | undefined;
   let dispatchError = false;
-  // CON-58: did the decider dispatch any retrieval tool OUTSIDE the structured value/fact-query set
-  // (STRUCTURED_VALUE_QUERY_TOOLS)? Such a tool (semantic_search, or a pointed/temporal lookup like
-  // lookup_policy / get_entity / as_of / whats_changed / find_stale) is a DELIBERATE retrieval whose empty
-  // result is an HONEST decline, so the terminal recall below must NOT override it. The recall fires ONLY
-  // when the decider never retrieved at all, or retrieved SOLELY via the structured value-query tools
-  // (structured_query / query_facts) that found no structured value -- the Finance failure mode.
-  let dispatchedNonStructuredQueryTool = false;
+  // CON-58 + CON-189: did the decider dispatch a retrieval tool whose empty result is an AUTHORITATIVE
+  // decline (NOT in RESCUE_ELIGIBLE_EMPTY_TOOLS)? semantic_search (the content recall the rescue would
+  // re-run) and the temporal lookups (as_of / whats_changed / find_stale) are such tools -- their empty
+  // result is honest, so the terminal recall below must NOT override it. The recall fires ONLY when the
+  // decider never retrieved at all, or retrieved SOLELY via the rescue-eligible tools (structured_query /
+  // query_facts -- the Finance failure mode; get_entity / lookup_policy -- the CON-189 misroute targets
+  // a temperature-unpinnable `claude -p` planner picks for content-recall questions).
+  let dispatchedAuthoritativeEmptyTool = false;
   let dispatchErrorFeedback: string | null = null;
   let pendingFeedback: string | undefined;
   const seenIds = new Set<string>();
@@ -1522,9 +1539,11 @@ async function runLoopExecution(
       dispatchErrorFeedback = r.dispatchErrorFeedback;
       break;
     }
-    // CON-58: any dispatched tool outside the structured value-query set is a deliberate retrieval whose
-    // empty result is an honest decline; record it so the terminal recall stays out of its way.
-    if (!STRUCTURED_VALUE_QUERY_TOOLS.has(stepTool)) dispatchedNonStructuredQueryTool = true;
+    // CON-58 + CON-189: a dispatched tool whose empty result is AUTHORITATIVE (not rescue-eligible) is a
+    // deliberate retrieval; record it so the terminal recall stays out of its way. Note this is keyed on
+    // the EXECUTED stepTool (post CON-100 kind-gap soft-redirect to semantic_search), so a wrong-kind
+    // structured_query that was rewritten to semantic_search is correctly counted as an authoritative recall.
+    if (!RESCUE_ELIGIBLE_EMPTY_TOOLS.has(stepTool)) dispatchedAuthoritativeEmptyTool = true;
     // Net-new is keyed on CONTENT (citationKey), not bare id, so a tool that reuses a positional id
     // (structured_query's sq_agg / sq_row_N) for different content is correctly seen as new.
     const newCitations = r.inspected.citations.filter((c) => !seenIds.has(citationKey(c)));
@@ -1577,19 +1596,22 @@ async function runLoopExecution(
     }
   }
 
-  // CON-58: the AGGREGATE / VALUE-question terminal fallback. On an aggregate phrasing ("what is our
-  // current MRR", "which deals are closing this quarter") the decider can route to a structured_query that
-  // produces NO rows, or answer straight without retrieving, so the loop ends with zero grounding even
-  // though the answer IS retrievable by recall (semantic_search returns candidates for the same question).
-  // In that case do ONE deterministic recall on the CURRENT question before the terminal compose decides.
-  // Narrowly gated so it does NOT override any deliberate decline:
-  //   - dispatchedNonStructuredQueryTool: the decider must have retrieved SOLELY via the structured
-  //     value-query tools (structured_query / query_facts) or not retrieved at all. Any other tool
-  //     (semantic_search, or a pointed/temporal lookup_policy / get_entity / as_of / whats_changed /
-  //     find_stale) is a deliberate retrieval whose empty result is an HONEST decline, so a topical recall
-  //     must not paper over it. The rescue is reserved for the structured-value-empty and answered-straight
-  //     paths -- the Finance failure (the gateway decider routes "current MRR" to query_facts, finds no
-  //     structured fact, and the answer lives in unstructured Slack/HubSpot passages a recall surfaces).
+  // CON-58 + CON-189: the STRUCTURED/POINTED-EMPTY terminal fallback. On an aggregate phrasing ("what is
+  // our current MRR", "which deals are closing this quarter") the decider can route to a structured_query
+  // that produces NO rows, or answer straight without retrieving; on the self-host R3 posture (CON-189) a
+  // temperature-unpinnable `claude -p` planner routes a content-recall question ("describe the work to
+  // connect Paperclip and run a cold-start ingest") to get_entity / lookup_policy ~2/3 of runs, which
+  // return empty. Either way the loop ends with zero grounding even though the answer IS retrievable by
+  // recall (semantic_search returns candidates for the same question). In that case do ONE deterministic
+  // recall on the CURRENT question before the terminal compose decides.
+  // Narrowly gated so it does NOT override any deliberate, authoritative decline:
+  //   - dispatchedAuthoritativeEmptyTool: the decider must have retrieved SOLELY via the rescue-eligible
+  //     tools (structured_query / query_facts / get_entity / lookup_policy -- see RESCUE_ELIGIBLE_EMPTY_TOOLS)
+  //     or not retrieved at all. A semantic_search (the recall this rescue re-runs) or a temporal lookup
+  //     (as_of / whats_changed / find_stale) whose empty result is authoritative is a deliberate retrieval,
+  //     so a topical recall must not paper over it. This is the routing-stabilisation fix: regardless of
+  //     WHICH structured/pointed tool the nondeterministic planner picks, an empty result falls through to
+  //     one recall rather than a hard structured decline.
   //   - deciderEverHealthy: a budget-denied / malformed / injection-rejected decider does not spend a recall.
   //   - referentialResume: the prior-question branch above owns that.
   //   - connected sources only (an unconnected workspace keeps the setup decline), and never when the
@@ -1601,7 +1623,7 @@ async function runLoopExecution(
     acc.citations.length === 0 &&
     !dispatchError &&
     deciderEverHealthy &&
-    !dispatchedNonStructuredQueryTool &&
+    !dispatchedAuthoritativeEmptyTool &&
     !referentialResume &&
     connCtx.connected.length > 0 &&
     !namedProviderGapKind(question, connCtx)
