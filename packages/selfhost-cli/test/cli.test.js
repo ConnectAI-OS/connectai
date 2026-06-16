@@ -47,31 +47,35 @@ test('--tag is captured for the image tag override', () => {
   assert.equal(flags.tag, '0.2.0')
 })
 
-test('inference defaults to local; --inference + --byo-* are captured (CON-195)', () => {
+test('inference config defaults empty; generic endpoint flags are captured (CON-195)', () => {
   const def = parseArgs(['run'])
-  assert.equal(def.flags.inference, 'local')
-  assert.deepEqual(def.flags.byo, {})
+  assert.deepEqual(def.flags.inference, {})
 
   const { flags } = parseArgs([
     'run',
-    '--inference', 'byo',
-    '--byo-base-url', 'https://ep.example/v1',
-    '--byo-api-key', 'sk-secret',
-    '--byo-chat-model', 'gpt-4o-mini',
-    '--byo-embed-model', 'text-embedding-3-small',
+    '--inference-url', 'https://ep.example/v1',
+    '--inference-api-key', 'sk-secret',
+    '--inference-chat-model', 'gpt-4o-mini',
+    '--inference-embed-model', 'text-embedding-3-small',
   ])
-  assert.equal(flags.inference, 'byo')
-  assert.deepEqual(flags.byo, {
-    baseUrl: 'https://ep.example/v1',
+  assert.deepEqual(flags.inference, {
+    endpoint: 'https://ep.example/v1',
     apiKey: 'sk-secret',
     chatModel: 'gpt-4o-mini',
     embedModel: 'text-embedding-3-small',
   })
 })
 
-test('--inference host is captured verbatim (validated later in cmdRun)', () => {
-  const { flags } = parseArgs(['run', '--inference', 'host'])
-  assert.equal(flags.inference, 'host')
+test('legacy inference flags map into the generic endpoint config', () => {
+  assert.equal(parseArgs(['run', '--inference', 'host']).flags.inference.endpoint, undefined)
+  assert.equal(
+    parseArgs(['run', '--byo-base-url', 'https://ep.example/v1']).flags.inference.endpoint,
+    'https://ep.example/v1',
+  )
+  assert.equal(
+    parseArgs(['run', '--byo-api-key', 'sk-secret']).flags.inference.apiKey,
+    'sk-secret',
+  )
 })
 
 test('materializeAssets writes the clone-free layout up.sh expects', () => {
@@ -95,22 +99,26 @@ test('materializeAssets writes the clone-free layout up.sh expects', () => {
   }
 })
 
-test('bundled compose is the CON-130 canonical images file: image-based, tag-parameterized, env-file seam', () => {
+test('bundled compose is the canonical images file: merged backend image, tag-parameterized, env-file seam', () => {
   const compose = fs.readFileSync(path.join(ASSETS_DIR, 'docker-compose.selfhost.images.yml'), 'utf8')
   // No source build on any ACTIVE (non-comment) line.
   const active = compose.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!active.some((l) => /^\s*build:\s*$/.test(l)), 'no build: block')
   assert.ok(!active.some((l) => /context:\s*\./.test(l)), 'no build context')
-  // The three first-party services run GHCR images at the pinned tag, default v0.1.0.
-  for (const svc of ['api', 'loop-svc', 'console']) {
-    assert.match(
-      compose,
-      new RegExp(`image: ghcr\\.io/connectai-os/connectai-${svc}:\\$\\{CONNECTAI_IMAGE_TAG:-v0\\.1\\.0\\}`),
-    )
-  }
-  // The no-source env-file seam the CLI drives + the first-class model-pull service.
+  // The two backend services share one merged app image; the console keeps its own.
+  assert.match(
+    compose,
+    /image: ghcr\.io\/connectai-os\/connectai-app:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/,
+  )
+  assert.match(
+    compose,
+    /image: ghcr\.io\/connectai-os\/connectai-console:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/,
+  )
+  assert.match(compose, /command: \["\/app\/app-entrypoint\.sh", "worker"\]/)
+  // The no-source env-file seam the CLI drives, with no bundled Ollama service.
   assert.match(compose, /\$\{CONNECTAI_ENV_FILE:-deploy\/selfhost\/\.env\}/)
-  assert.match(compose, /^\s*model-pull:/m)
+  assert.doesNotMatch(compose, /^\s*model-pull:/m)
+  assert.doesNotMatch(compose, /^\s*ollama:/m)
 })
 
 test('bundled up.sh drives the images compose: no rebuild, pulls, sets the env-file/tag seam', () => {
