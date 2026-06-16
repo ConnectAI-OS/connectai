@@ -10,9 +10,11 @@ import { cmdToken, parseArgs } from '../lib/cli.js'
 import { materializeAssets, ASSETS_DIR } from '../lib/assets.js'
 import { DEFAULT_DIR, DEFAULT_CHAT_MODEL } from '../lib/constants.js'
 import {
+  composeEnv,
   extractSetupTokenLines,
   getBootstrapStatus,
   parseBootstrapStatus,
+  projectNameForDir,
 } from '../lib/compose.js'
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -55,6 +57,30 @@ test('-v alone (no command) is the version command', () => {
 test('--tag is captured for the image tag override', () => {
   const { flags } = parseArgs(['run', '--tag', '0.2.0'])
   assert.equal(flags.tag, '0.2.0')
+})
+
+test('projectNameForDir keeps the default stack stable and isolates non-default dirs', () => {
+  assert.equal(projectNameForDir(DEFAULT_DIR), 'connectai')
+  const one = projectNameForDir('/tmp/connectai-selfhost-a')
+  const two = projectNameForDir('/tmp/connectai-selfhost-b')
+  assert.match(one, /^connectai-connectai-selfhost-a-[0-9a-f]{8}$/)
+  assert.match(two, /^connectai-connectai-selfhost-b-[0-9a-f]{8}$/)
+  assert.notEqual(one, two)
+})
+
+test('composeEnv exports a deterministic COMPOSE_PROJECT_NAME per dir', () => {
+  const original = process.env.COMPOSE_PROJECT_NAME
+  delete process.env.COMPOSE_PROJECT_NAME
+  try {
+    assert.equal(composeEnv(DEFAULT_DIR).COMPOSE_PROJECT_NAME, 'connectai')
+    assert.equal(
+      composeEnv('/tmp/connectai-selfhost-a').COMPOSE_PROJECT_NAME,
+      projectNameForDir('/tmp/connectai-selfhost-a'),
+    )
+  } finally {
+    if (original === undefined) delete process.env.COMPOSE_PROJECT_NAME
+    else process.env.COMPOSE_PROJECT_NAME = original
+  }
 })
 
 test('extractSetupTokenLines returns only setup-token log lines', () => {
@@ -205,4 +231,37 @@ test('packed tarball preserves the bootstrap envelope parser', () => {
   })
   assert.equal(compose.status, 0, compose.stderr || compose.stdout)
   assert.match(compose.stdout, /parsed\?\.data\?\.configured/)
+})
+
+test('packed tarball exposes a selfhost bin so version-pinned npx resolves the package bin', () => {
+  const packDir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-pack-bin-'))
+  const pack = spawnSync('npm', ['pack', '--pack-destination', packDir], {
+    cwd: PACKAGE_ROOT,
+    encoding: 'utf8',
+  })
+  assert.equal(pack.status, 0, pack.stderr || pack.stdout)
+
+  const tarball = pack.stdout.trim().split('\n').filter(Boolean).at(-1)
+  assert.ok(tarball, 'npm pack returned a tarball name')
+
+  const pkgJson = spawnSync('tar', ['-xOf', path.join(packDir, tarball), 'package/package.json'], {
+    encoding: 'utf8',
+  })
+  assert.equal(pkgJson.status, 0, pkgJson.stderr || pkgJson.stdout)
+  const pkg = JSON.parse(pkgJson.stdout)
+  assert.equal(pkg.bin.connectai, 'bin/connectai.js')
+  assert.equal(pkg.bin.selfhost, 'bin/connectai.js')
+
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-npx-cache-'))
+  const run = spawnSync(
+    'npx',
+    ['-y', `@connectai/selfhost@file:${path.join(packDir, tarball)}`, 'version'],
+    {
+      cwd: PACKAGE_ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, NPM_CONFIG_CACHE: cacheDir },
+    },
+  )
+  assert.equal(run.status, 0, run.stderr || run.stdout)
+  assert.match(run.stdout, /@connectai\/selfhost 0\.1\.4/)
 })

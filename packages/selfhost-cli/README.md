@@ -47,6 +47,8 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 
 ## Notes
 
+- `--dir` is also the compose-project boundary. The default dir keeps the stable `connectai` project name; any other dir gets its own derived project name so `down --dir <that-dir>` only tears down that install.
+- Only one localhost stack can be up at a time because the services still bind fixed host ports (`4000`, `5273`, `8082`, `5432`). For a clean rerun on a shared box, stop the currently running stack without `-v`, run the temp-dir install, then tear down the temp-dir stack with `down -v`.
 - **localhost is the v1 target.** The prebuilt console image bakes its API base URL at publish time to `http://localhost:4000`, which is correct for the localhost eval. Serving the prebuilt console for a remote origin needs runtime API-base injection (a documented follow-up).
 - The first run downloads several GB (images + models) and can take a few minutes; re-runs are fast and idempotent.
 - This is a thin front door over the same hardened `up.sh` boot engine used by a source checkout; it does not re-implement orchestration.

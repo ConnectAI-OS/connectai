@@ -29,6 +29,8 @@ ENV_EXAMPLE="${ROOT}/deploy/selfhost/.env.example"
 
 # --env-file points compose at deploy/selfhost/.env for ${...} INTERPOLATION (the
 # infisical service's ENCRYPTION_KEY / AUTH_SECRET). Keep this flag on every call.
+# COMPOSE_PROJECT_NAME may be injected by the CLI so `--dir /tmp/...` gets an
+# isolated compose project instead of reusing the default `connectai` stack.
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
 
 CONSOLE_URL="http://localhost:5273"
@@ -159,9 +161,9 @@ ConnectAI self-host stack is up.
 
 NEXT STEP: open the console and run the first-run setup wizard.
 
-  1. Get the one-time setup token (printed by the api at boot):
+  1. Get the one-time setup token:
 
-       ${COMPOSE[*]} logs api | grep -i 'setup token'
+       npx @connectai/selfhost token --dir ${ROOT}
 
   2. Open ${CONSOLE_URL}, paste the token, set the admin password,
      pick inference (Ollama is bundled; a model is pre-pulled), connect.

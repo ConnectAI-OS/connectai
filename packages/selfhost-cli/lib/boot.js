@@ -16,7 +16,7 @@ export function runUpScript(dir) {
     const child = spawn('bash', [script], {
       stdio: 'inherit',
       cwd: dir,
-      env: composeEnv(),
+      env: composeEnv(dir),
     })
     child.on('error', () => resolve(127))
     child.on('exit', (code) => resolve(code ?? 0))
