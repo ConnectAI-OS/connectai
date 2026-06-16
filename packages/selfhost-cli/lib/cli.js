@@ -1,7 +1,7 @@
 // `@connectai/selfhost` CLI entry. Dependency-free arg parsing + command dispatch.
 //
 // Commands:  run (default), down, logs, token, help, version
-// Flags:     --dir <path>   working dir (default ~/.connectai)
+// Flags:     --dir <path>   working dir (default ~/.connectai-selfhost)
 //            --model <name> override the chat model to pull (run only)
 //            --no-pull      skip model pull (run only)
 //            --yes / -y     non-interactive (already the default; accepted for CI)
@@ -11,12 +11,13 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL } from './constants.js'
+import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from './constants.js'
 import { ui } from './ui.js'
 import { runPreflight } from './preflight.js'
 import { materializeAssets } from './assets.js'
-import { ensureEnvFile, applyInferenceEnv } from './env.js'
+import { ensureEnvFile } from './env.js'
 import { runUpScript, printNextStep } from './boot.js'
+import { pullModels } from './models.js'
 import { down, getBootstrapStatus, logs, printSetupToken } from './compose.js'
 
 const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version'])
@@ -25,16 +26,10 @@ const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version
 // args (e.g. `logs api`). Unknown leading token => treated as the command so we can
 // reject it with a helpful message.
 export function parseArgs(argv) {
-  const flags = {
-    dir: DEFAULT_DIR,
-    model: DEFAULT_CHAT_MODEL,
-    pull: true,
-    yes: false,
-    tag: undefined,
-    inference: {},
-  }
+  const flags = { dir: DEFAULT_DIR, model: DEFAULT_CHAT_MODEL, pull: true, yes: false, tag: undefined }
   const rest = []
   let command
+  let dirExplicit = false
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (command === undefined && !a.startsWith('-')) {
@@ -44,41 +39,13 @@ export function parseArgs(argv) {
     switch (a) {
       case '--dir':
         flags.dir = path.resolve(argv[++i] ?? DEFAULT_DIR)
+        dirExplicit = true
         break
       case '--model':
         flags.model = argv[++i] ?? DEFAULT_CHAT_MODEL
         break
       case '--tag':
         flags.tag = argv[++i]
-        break
-      case '--inference-url':
-        flags.inference.endpoint = argv[++i]
-        break
-      case '--inference-api-key':
-        flags.inference.apiKey = argv[++i]
-        break
-      case '--inference-chat-model':
-        flags.inference.chatModel = argv[++i]
-        break
-      case '--inference-embed-model':
-        flags.inference.embedModel = argv[++i]
-        break
-      case '--inference':
-        // Backwards-compatible no-op shim: the installer surface is endpoint-first
-        // now, so `--inference ollama|byo|host|local` is accepted but ignored.
-        i += 1
-        break
-      case '--byo-base-url':
-        flags.inference.endpoint = argv[++i]
-        break
-      case '--byo-api-key':
-        flags.inference.apiKey = argv[++i]
-        break
-      case '--byo-chat-model':
-        flags.inference.chatModel = argv[++i]
-        break
-      case '--byo-embed-model':
-        flags.inference.embedModel = argv[++i]
         break
       case '--no-pull':
         flags.pull = false
@@ -104,14 +71,15 @@ export function parseArgs(argv) {
         rest.push(a)
     }
   }
-  return { command: command ?? 'run', flags, rest }
+  return { command: command ?? 'run', flags, rest, dirExplicit }
 }
 
 export async function main(argv) {
-  const { command, flags, rest } = parseArgs(argv)
+  const { command, flags, rest, dirExplicit } = parseArgs(argv)
 
   if (flags.help && command !== 'help') return printHelp()
-  if (flags.tag) process.env.CONNECTAI_IMAGE_TAG = flags.tag
+  process.env.CONNECTAI_IMAGE_TAG = flags.tag || process.env.CONNECTAI_IMAGE_TAG || DEFAULT_IMAGE_TAG
+  flags.dir = resolveInstallDir(flags.dir, { dirExplicit })
 
   switch (command) {
     case 'help':
@@ -134,30 +102,37 @@ export async function main(argv) {
   }
 }
 
+export function resolveInstallDir(
+  requestedDir,
+  { dirExplicit = false, fsImpl = fs, uiImpl = ui } = {},
+) {
+  if (dirExplicit) return requestedDir
+  if (isManagedLegacyInstall(LEGACY_DEFAULT_DIR, fsImpl)) {
+    uiImpl.info(`reusing legacy packaged install at ${LEGACY_DEFAULT_DIR}.`)
+    return LEGACY_DEFAULT_DIR
+  }
+  return requestedDir
+}
+
+export function isManagedLegacyInstall(dir, fsImpl = fs) {
+  const composePath = path.join(dir, 'docker-compose.selfhost.yml')
+  const scriptPath = path.join(dir, 'scripts', 'selfhost', 'up.sh')
+  if (!fsImpl.existsSync(composePath) || !fsImpl.existsSync(scriptPath)) return false
+  try {
+    const compose = fsImpl.readFileSync(composePath, 'utf8')
+    const script = fsImpl.readFileSync(scriptPath, 'utf8')
+    return (
+      (compose.includes('ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG') ||
+        compose.includes('ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG')) &&
+      script.includes('IMAGE-BASED / NO-SOURCE variant')
+    )
+  } catch {
+    return false
+  }
+}
+
 async function cmdRun(flags) {
   ui.banner()
-  // Endpoint-first inference config. A key means hosted OpenAI-compatible; no key
-  // means Ollama. Generic INFERENCE_* env vars win, with BYO_* accepted as legacy
-  // aliases for hosted installs.
-  const inference = {
-    endpoint:
-      flags.inference.endpoint ??
-      process.env.INFERENCE_URL ??
-      process.env.BYO_INFERENCE_BASE_URL,
-    apiKey:
-      flags.inference.apiKey ??
-      process.env.INFERENCE_API_KEY ??
-      process.env.BYO_INFERENCE_API_KEY,
-    chatModel:
-      flags.inference.chatModel ??
-      flags.model ??
-      process.env.INFERENCE_CHAT_MODEL ??
-      process.env.BYO_CHAT_MODEL,
-    embedModel:
-      flags.inference.embedModel ??
-      process.env.INFERENCE_EMBED_MODEL ??
-      process.env.BYO_EMBED_MODEL,
-  }
 
   // 1. Pre-flight.
   ui.step('Pre-flight: checking Docker + Compose.')
@@ -188,45 +163,25 @@ async function cmdRun(flags) {
     ui.ok('.env already complete; left every value as-is.')
   }
 
-  // 3b. Inference config (CON-195). Write the provider settings into .env from the
-  //     operator's endpoint settings. Secret VALUES are never printed (names only).
-  ui.step('Configuring inference endpoint.')
-  const inf = applyInferenceEnv(flags.dir, inference)
-  if (inf.changedKeys.length > 0) {
-    ui.ok(`set: ${inf.changedKeys.join(', ')}.`)
-  } else {
-    ui.ok('inference settings already in place; left them as-is.')
-  }
-  if (inf.kind === 'ollama') {
-    ui.detail('Using an operator-managed inference endpoint (Ollama semantics, no bundled Ollama pulled).')
-  } else if (inf.kind === 'byo') {
-    ui.detail('Using your hosted OpenAI-compatible endpoint (no bundled Ollama pulled).')
-    for (const k of inf.missingHosted) {
-      ui.warn(`${k} is not set; the brain cannot answer until you add it to deploy/selfhost/.env.`)
-    }
-  }
-
   // 4. Boot (delegate to the bundled up.sh: pull images, vault, provision, stack,
-  //    wait health). The installer never pulls or starts Ollama itself; --no-pull
-  //    still brings up db + api + console only.
-  if (!flags.pull) {
-    ui.step('Booting db + api + console (--no-pull: skipping the loop worker).')
-  } else {
-    ui.step('Booting the stack (pulling images; inference stays external).')
-  }
-  const bootCode = await runUpScript(flags.dir, {
-    model: flags.model,
-    pull: flags.pull,
-    inference: inf.kind,
-  })
+  //    wait health).
+  ui.step('Booting the stack (pulling prebuilt images; this is the long step).')
+  const bootCode = await runUpScript(flags.dir)
   if (bootCode !== 0) {
     ui.error(`boot failed (up.sh exited ${bootCode}). See the logs above, then:`)
     ui.info(`  npx @connectai/selfhost logs --dir ${flags.dir}`)
     return bootCode
   }
 
-  // 5. Output.
-  printNextStep(flags.dir, inf.kind)
+  // 5. Model pull (soft-fail).
+  if (flags.pull) {
+    await pullModels(flags.dir, { chatModel: flags.model })
+  } else {
+    ui.step('Skipping model pull (--no-pull). Pull a model later from the wizard.')
+  }
+
+  // 6. Output.
+  printNextStep(flags.dir)
   return 0
 }
 
@@ -240,7 +195,7 @@ export async function cmdToken(
     deps.ui.info('Open the console login instead.')
     return 0
   }
-  const { found, lines } = deps.printSetupToken(flags.dir)
+  const { found, token } = deps.printSetupToken(flags.dir)
   if (!found) {
     deps.ui.warn('no setup token found in the api logs yet.')
     if (status.known && !status.configured) {
@@ -250,7 +205,7 @@ export async function cmdToken(
     deps.ui.info(`seconds and retry, or check:  npx @connectai/selfhost logs --dir ${flags.dir} api`)
     return 1
   }
-  for (const l of lines) deps.ui.raw(l.trim())
+  deps.ui.raw(token)
   return 0
 }
 
@@ -272,10 +227,13 @@ Usage:
   npx @connectai/selfhost <command> [flags]
   connectai <command> [flags]              (after: npm i -g @connectai/selfhost)
 
+Canonical package:
+  @connectai/selfhost is the npm package name.
+  \`connectai\` is only the installed binary alias; do not run \`npx connectai\`.
+
 Commands:
   run        (default) pre-flight, materialize assets, write .env, boot the
-             stack, print the
-             console URL + next step
+             stack, pull local models, print the console URL + next step
   down       stop the stack (add -v to also remove volumes / wipe the brain)
   logs       tail stack logs (e.g. \`logs api\`)
   token      print the one-time first-run setup token, or tell you the instance
@@ -284,25 +242,16 @@ Commands:
   version    print the version
 
 Flags:
-  --dir <path>          working directory (default: ~/.connectai)
-  --inference-url <url>        inference endpoint URL
-  --inference-api-key <key>    hosted endpoint API key (if set, installer uses BYO mode)
-  --inference-chat-model <m>   chat model slug for your inference endpoint
-  --inference-embed-model <m>  1024-dim embed model slug for your endpoint
-  --model <name>               legacy alias for --inference-chat-model (default: ${DEFAULT_CHAT_MODEL})
-  --no-pull             skip the loop worker (brings up db + api + console only)
-  --tag <tag>           GHCR image tag to run (default: the pinned bundled tag)
-  --yes, -y             non-interactive (already the default; accepted for CI)
-  -h, --help            this help
-  -v, --version         version
-
-  (Also reads INFERENCE_* env vars; BYO_* and --inference are accepted as legacy aliases.)
+  --dir <path>    working directory (default: ~/.connectai-selfhost)
+  --model <name>  chat model to pull (default: ${DEFAULT_CHAT_MODEL})
+  --no-pull       skip the model pull
+  --tag <tag>     GHCR image tag to run (default: ${DEFAULT_IMAGE_TAG})
+  --yes, -y       non-interactive (already the default; accepted for CI)
+  -h, --help      this help
+  -v, --version   version
 
 Examples:
   npx @connectai/selfhost run
-  npx @connectai/selfhost run --inference-url http://host.docker.internal:11434
-  npx @connectai/selfhost run \\
-    --inference-url https://your-endpoint.example/v1 --inference-api-key sk-...
   npx @connectai/selfhost run --dir /opt/connectai --no-pull
   npx @connectai/selfhost token
   npx @connectai/selfhost down -v

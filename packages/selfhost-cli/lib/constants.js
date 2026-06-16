@@ -2,34 +2,32 @@
 import os from 'node:os'
 import path from 'node:path'
 
-// The bundled deploy assets. We bundle BackendEngineer's CANONICAL image-based
-// compose (CON-130, merged as docker-compose.selfhost.images.yml) verbatim, so the
-// CLI never ships a divergent fork. Re-sync this file from repo root on a CON-130
-// change (see assets/README sync note).
-export const COMPOSE_FILENAME = 'docker-compose.selfhost.images.yml'
-
-// The pinned GHCR image tag for the first-party services (api, loop-svc, console).
-// The CLI exports this as CONNECTAI_IMAGE_TAG so the bundled compose resolves
-// ghcr.io/connectai-os/connectai-*:${CONNECTAI_IMAGE_TAG}. Matches the canonical
-// compose default (CON-130). The GHCR release workflow publishes this tag on a
-// tagged release; override with --tag / the env var to run a different one.
+// The pinned GHCR image tag for the packaged installer's first-party services.
+// The bundle uses one merged backend image (connectai-app) for both api + worker,
+// plus the console image. The CLI exports this as CONNECTAI_IMAGE_TAG so the
+// bundled image-based compose resolves ghcr.io/connectai-os/connectai-*:<tag>.
+//
+// CON-258: the packaged installer must default to a PULLABLE release tag. `latest`
+// was not guaranteed to exist in GHCR, which broke `npx @connectai/selfhost run`
+// before first boot. Keep this pinned to a verified published tag; operators may
+// still override it with --tag / CONNECTAI_IMAGE_TAG.
 export const DEFAULT_IMAGE_TAG = 'v0.1.1'
 
-// Default chat model surface for an operator-supplied Ollama endpoint. The installer
-// no longer pulls models itself (CON-195), but we still accept --model / OLLAMA_MODEL
-// so the operator can set the slug their remote Ollama serves.
+// CON-94 right-sized local defaults: a small chat model + the 1024-dim embedder.
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:1.5b'
+export const EMBED_MODEL = 'mxbai-embed-large'
 
-// Default external Ollama URL. The installer ships NO bundled Ollama; when the
-// operator chooses the ollama provider this is the default target, and they can
-// still override OLLAMA_BASE_URL in deploy/selfhost/.env.
-export const DEFAULT_OLLAMA_URL = 'http://host.docker.internal:11434'
-
-// Default working directory: where the bundled assets + generated .env live.
-export const DEFAULT_DIR = path.join(os.homedir(), '.connectai')
+// Default working directory for NEW packaged installs. Keep the npx installer out
+// of the long-lived ~/.connectai namespace used by existing source-based/self-host
+// state on dev machines; packaged installs get their own isolated boundary.
+export const DEFAULT_DIR = path.join(os.homedir(), '.connectai-selfhost')
+// Legacy packaged installs (0.1.4 and earlier) used ~/.connectai. Reuse that path
+// only when it already looks like a packaged install we own.
+export const LEGACY_DEFAULT_DIR = path.join(os.homedir(), '.connectai')
 
 // Stable surfaces the boot brings up.
 export const CONSOLE_URL = 'http://localhost:5273'
+export const SETUP_URL = `${CONSOLE_URL}/setup`
 export const API_HEALTH_URL = 'http://localhost:4000/health'
 export const BOOTSTRAP_STATUS_URL = 'http://localhost:4000/bootstrap/status'
 
