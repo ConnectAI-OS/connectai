@@ -2,16 +2,16 @@
 import os from 'node:os'
 import path from 'node:path'
 
-// The pinned GHCR image tag for the first-party services (api, loop-svc, console).
-// The CLI exports this as CONNECTAI_IMAGE_TAG so the bundled image-based compose
-// resolves ghcr.io/connectai-os/connectai-*:${CONNECTAI_IMAGE_TAG}.
+// The pinned GHCR image tag for the packaged installer's first-party services.
+// The bundle uses one merged backend image (connectai-app) for both api + worker,
+// plus the console image. The CLI exports this as CONNECTAI_IMAGE_TAG so the
+// bundled image-based compose resolves ghcr.io/connectai-os/connectai-*:<tag>.
 //
-// COORDINATION (CON-130): BackendEngineer owns the GHCR release pipeline and the
-// canonical pinned tag. Until a stable tag is published, this defaults to `latest`.
-// When CON-130 publishes a pinned tag (e.g. `0.1.0` or a git-sha), change ONLY this
-// constant; the compose and boot path do not change. Override at runtime with the
-// CONNECTAI_IMAGE_TAG env var.
-export const DEFAULT_IMAGE_TAG = 'latest'
+// CON-258: the packaged installer must default to a PULLABLE release tag. `latest`
+// was not guaranteed to exist in GHCR, which broke `npx @connectai/selfhost run`
+// before first boot. Keep this pinned to a verified published tag; operators may
+// still override it with --tag / CONNECTAI_IMAGE_TAG.
+export const DEFAULT_IMAGE_TAG = 'v0.1.1'
 
 // CON-94 right-sized local defaults: a small chat model + the 1024-dim embedder.
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:1.5b'
