@@ -1,0 +1,11 @@
+===== FRESH SWAP DEMO 2026-06-15T15:50:15Z (in-container loopback path = ConnectAI BYO path) =====
+--- PHASE 1: baseline (expect CLAUDE) @ 08:50:15 ---
+[phase1] http=200 served_model=claude-sub backend=CLAUDE (claude -p) content="SWAP-PROBE"
+--- PHASE 2: force exhaustion 40s -> expect OLLAMA failover @ 08:50:20 ---
+[phase2-a] http=200 served_model=ollama_chat/qwen3.5:latest backend=OLLAMA/qwen3.5 content="SWAP-PROBE"
+[phase2-b] http=200 served_model=ollama_chat/qwen3.5:latest backend=OLLAMA/qwen3.5 content="SWAP-PROBE"
+--- PHASE 3: clear sim, wait out LiteLLM cooldown, expect CLAUDE recovery @ 08:50:42 ---
+    (sim cleared @ 08:50:42; waiting 45s for claude-sub cooldown to expire)
+[phase3-recovery] http=200 served_model=claude-sub backend=CLAUDE (claude -p) content="SWAP-PROBE"
+[phase3-confirm] http=200 served_model=claude-sub backend=CLAUDE (claude -p) content="SWAP-PROBE"
+===== END 2026-06-15T15:51:35Z =====
