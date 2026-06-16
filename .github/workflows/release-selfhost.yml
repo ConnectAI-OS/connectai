@@ -1,11 +1,11 @@
 # Self-host image release pipeline (CON-130, parent CON-127).
 #
-# Builds and PUSHES the three first-party self-host images to GHCR on a tagged
-# release, so an operator can boot the stack from prebuilt images with zero source
-# on the machine (docker-compose.selfhost.images.yml pulls these):
+# Builds and PUSHES the first-party self-host images to GHCR on a tagged release,
+# so an operator can boot the stack from prebuilt images with zero source on the
+# machine (docker-compose.selfhost.images.yml pulls these). CON-194: the api and
+# loop-svc now share ONE merged image (connectai-app), so there are two:
 #
-#   ghcr.io/connectai-os/connectai-api:<tag>
-#   ghcr.io/connectai-os/connectai-loop-svc:<tag>
+#   ghcr.io/connectai-os/connectai-app:<tag>      (api + worker roles)
 #   ghcr.io/connectai-os/connectai-console:<tag>
 #
 # The build itself is delegated to scripts/selfhost/build-images.sh (the single
@@ -118,9 +118,9 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push the three images
-        # build-images.sh builds connectai-{api,loop-svc,console} from their
-        # Dockerfiles (context = repo root) and pushes each to REGISTRY at TAG.
+      - name: Build and push the images
+        # build-images.sh builds connectai-{app,console} from their Dockerfiles
+        # (context = repo root) and pushes each to REGISTRY at TAG.
         # LICENSE_TRUST_BUNDLE is intentionally UNSET: this is the public OSS/eval
         # build with enforcement dormant.
         env:
@@ -140,7 +140,7 @@ jobs:
           ORG: connectai-os
         run: |
           set -uo pipefail
-          PKGS="connectai-api connectai-loop-svc connectai-console"
+          PKGS="connectai-app connectai-console"
           private=""
           for pkg in $PKGS; do
             vis="$(gh api "orgs/${ORG}/packages/container/${pkg}" \
@@ -177,8 +177,7 @@ jobs:
             echo ""
             echo "Tag: \`${{ steps.tag.outputs.tag }}\`"
             echo ""
-            echo "- \`${REGISTRY}/connectai-api:${{ steps.tag.outputs.tag }}\`"
-            echo "- \`${REGISTRY}/connectai-loop-svc:${{ steps.tag.outputs.tag }}\`"
+            echo "- \`${REGISTRY}/connectai-app:${{ steps.tag.outputs.tag }}\` (api + worker roles)"
             echo "- \`${REGISTRY}/connectai-console:${{ steps.tag.outputs.tag }}\`"
             echo ""
             echo "Boot with: \`docker compose -f docker-compose.selfhost.images.yml --env-file <.env> up -d\`"

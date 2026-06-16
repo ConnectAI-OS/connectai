@@ -874,9 +874,10 @@ You can then drop the `ollama` service for a much lighter stack.
 
 ## Prebuilt images (skip the source build)
 
-The default compose (`docker-compose.selfhost.yml`) builds the `api`, `loop-svc`,
-and `console` images from source on first `up`. That cold build can take several
-minutes and needs the full repo. There are two ways to run prebuilt images instead.
+The default compose (`docker-compose.selfhost.yml`) builds the merged `app` image
+(used by both the `api` and `loop-svc` services) and the `console` image from
+source on first `up`. That cold build can take several minutes and needs the full
+repo. There are two ways to run prebuilt images instead.
 
 ### Image-based boot (no source on the machine)
 
@@ -892,11 +893,13 @@ docker compose -f docker-compose.selfhost.images.yml --env-file ./connectai.env 
 This is what the `npx` installer (CON-127) wraps. What it does differently from the
 source compose:
 
-- **Pull, never build.** The three first-party services pin
-  `ghcr.io/connectai-os/connectai-{api,loop-svc,console}:${CONNECTAI_IMAGE_TAG}`
-  (default `v0.1.0`). Pin a different published tag with `CONNECTAI_IMAGE_TAG=vX.Y.Z`
-  in the env file. The infra images (pgvector, Infisical, Redis, Ollama) are the
-  same published upstream images as the source compose.
+- **Pull, never build.** The first-party services pin
+  `ghcr.io/connectai-os/connectai-{app,console}:${CONNECTAI_IMAGE_TAG}` (default
+  `v0.1.0`). CON-194: the `api` and `loop-svc` services share ONE merged `app`
+  image (two roles via `app-entrypoint.sh`), so there are two first-party images,
+  not three. Pin a different published tag with `CONNECTAI_IMAGE_TAG=vX.Y.Z` in the
+  env file. The infra images (pgvector, Infisical, Redis, Ollama) are the same
+  published upstream images as the source compose.
 - **First-class model-pull.** A one-shot `model-pull` init service pulls the two
   required models (`qwen2.5:1.5b` chat + `mxbai-embed-large` 1024-dim embed) against
   the bundled Ollama, then exits 0. It is **idempotent** (`ollama pull` skips
@@ -934,8 +937,9 @@ cookie domains, the rest of "Deploying beyond localhost") is the CON-130 follow-
 ### Building + publishing the images
 
 The release pipeline `.github/workflows/release-selfhost.yml` builds and pushes the
-three images to GHCR on a tagged release (or `git tag vX.Y.Z && git push --tags`, or
-a manual `workflow_dispatch` with a tag). Images are **public** by default: the
+images (the merged `app` and the `console`) to GHCR on a tagged release (or
+`git tag vX.Y.Z && git push --tags`, or a manual `workflow_dispatch` with a tag).
+Images are **public** by default: the
 runtime license guard fails **closed** regardless of who pulls, so a public image
 gives away nothing licensed. To build/publish by hand:
 
@@ -952,7 +956,8 @@ PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
 > "Package creation" control only governs which visibilities are *allowed*, not the
 > default (a freshly published package is always private). So neither a PAT nor an
 > org setting can automate this. After the first release, an org owner makes each of
-> the three packages public **once** in the UI: Org → Packages → `<pkg>` → Package
+> the two packages (`connectai-app`, `connectai-console`) public **once** in the UI:
+> Org → Packages → `<pkg>` → Package
 > settings → **Change visibility** → **Public** (irreversible). Subsequent releases
 > inherit public visibility. The release workflow's "Verify images are public" step
 > detects the private case and prints the exact remediation links, so the one-time
@@ -960,11 +965,13 @@ PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
 
 ### Source compose, prebuilt images (the in-place swap)
 
-If you keep the repo and just want a faster `up` than a cold source build, the
-default `docker-compose.selfhost.yml` carries commented `image:` refs: uncomment the
-`image:` line and comment the matching `build:` block for `api`, `loop-svc`, and
-`console`, pinning the tag you published. The working default stays
-build-from-source so a clean checkout needs no registry access.
+If you keep the repo and just want a faster `up` than a cold source build, point
+`docker-compose.selfhost.yml` at the published images: set
+`CONNECTAI_APP_IMAGE=ghcr.io/connectai-os/connectai-app:<tag>` in
+`deploy/selfhost/.env` (both the `api` and `loop-svc` services read it, CON-194)
+and comment the api `build:` block; for the `console`, uncomment its `image:` line
+and comment its `build:` block, pinning the tag you published. The working default
+stays build-from-source so a clean checkout needs no registry access.
 
 ---
 
@@ -1011,7 +1018,7 @@ build-from-source so a clean checkout needs no registry access.
 | Postgres / vector errors on boot | Wrong Postgres image. | The brain needs `pgvector/pgvector:pg16` (a `vector(1024)` column + HNSW index); the compose pins it. |
 | `make selfhost` aborts with `ports are not available: ... 11434 ... address already in use` (or another port) | Something on the host already uses that port (most often a native `ollama serve` on `11434`; Postgres on `5432`, etc.). A failed port bind aborts the whole `up`, so the API/console never start. | The bundled Ollama no longer publishes `11434` to the host (the API reaches it over the compose network at `http://ollama:11434`), so a host Ollama no longer conflicts. If you re-enabled a host port, or another service collides, stop the host process (`pkill ollama`) or remap the host side in `docker-compose.selfhost.yml` (e.g. `5433:5432`). |
 | First `make selfhost` is very slow / a build step (`chown -R ... /repo`) takes minutes | First run builds three images from source (`npm ci` + `tsc`/`vite` x3) and pulls Ollama (multi-GB). One image step recursively `chown`s the repo, which is slow on a large tree. | Expected on the first build only (later runs hit the layer cache). For repeat boots use the prebuilt-image path (`make selfhost-images` then the commented `image:` refs), which skips the source build entirely. |
-| `loop-svc` crash-loops with `Cannot find module '/repo/node_modules/.bin/tsx'` | The worker boots through `tsx` (it imports `@connectai/database` TypeScript source, which plain `node` cannot resolve). `tsx` is a devDependency, and the image sets `NODE_ENV=production`, which makes `npm ci` omit devDependencies. | Fixed in `Dockerfile.loop-svc` (the install is `npm ci --include=dev`). If you maintain a fork, keep `--include=dev` in any image that boots via `tsx`, or move `tsx` to `dependencies`. Rebuild: `docker compose ... up -d --build loop-svc`. |
+| `loop-svc` crash-loops with `Cannot find module '/repo/node_modules/.bin/tsx'` | The worker boots through `tsx` (it imports `@connectai/database` TypeScript source, which plain `node` cannot resolve). `tsx` is a devDependency. | CON-194: the worker now runs from the merged `app` image (shared with the api), whose 3-stage build keeps `tsx`/`typescript` in the runtime tree on purpose, so a clean build has it. If you maintain a fork that boots via `tsx`, keep its devDependencies in the runtime image (or move `tsx` to `dependencies`). Rebuild: `docker compose ... up -d --build api` (the worker shares that image). |
 | The API health wait times out before the API is ready on a slow/cold machine | First boot does the image build + migrations + connector-catalog seed serially; on a cold disk this has been measured at ~240s. | The `up.sh` wait is bounded at 600s. If you still time out, the build (not the API) is usually the slow part: watch `docker compose ... logs -f api`, and consider the prebuilt-image path so boot skips the source build. |
 
 ---
