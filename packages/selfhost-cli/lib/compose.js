@@ -69,6 +69,9 @@ export function parseBootstrapStatus(body) {
     if (typeof parsed?.configured === 'boolean') {
       return { known: true, configured: parsed.configured }
     }
+    if (typeof parsed?.data?.configured === 'boolean') {
+      return { known: true, configured: parsed.data.configured }
+    }
   } catch {}
   return { known: false, configured: false }
 }
