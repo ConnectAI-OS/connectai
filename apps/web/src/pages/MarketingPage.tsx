@@ -34,8 +34,6 @@ const connectionTools = [
   "Microsoft Teams",
 ];
 
-const toolMarqueeItems = Array.from({ length: 5 }, () => connectionTools).flat();
-
 function QueryPreview() {
   return (
     <section className="query-preview" aria-label="ConnectAI query">
@@ -101,10 +99,10 @@ export default function MarketingPage() {
         <div className="query-marketing-links" aria-label="Page sections">
           <Link to="/blog">Blog</Link>
           <Link to="/docs">Docs</Link>
+          <Link className="query-nav-button" to="/signup">
+            Get started
+          </Link>
         </div>
-        <Link className="query-nav-button" to="/signup">
-          Get started
-        </Link>
       </nav>
 
       <section className="query-hero" id="top">
@@ -146,13 +144,13 @@ export default function MarketingPage() {
 
         <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
           <div className="query-tool-carousel">
-            <div className="query-tool-track">
-              {toolMarqueeItems.map((tool, index) => (
-                <strong aria-hidden={index >= connectionTools.length} key={`${tool}-${index}`}>
-                  {tool}
-                </strong>
+            <ul className="query-tool-track" role="list">
+              {connectionTools.map((tool) => (
+                <li key={tool}>
+                  <strong>{tool}</strong>
+                </li>
               ))}
-            </div>
+            </ul>
           </div>
         </section>
       </section>
