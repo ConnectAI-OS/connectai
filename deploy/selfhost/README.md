@@ -6,9 +6,10 @@ served by the API, plus the loop worker, the SPA, a bundled Infisical vault, and
 optional local Ollama inference.
 
 > Production use requires a commercial license (see the root [README](../../README.md#licensing)).
-> This stack is identical to the managed cloud core: the API and loop images are
-> built from the **same `Dockerfile` / `Dockerfile.loop-svc`** the cloud uses, so
-> the Prisma schema (`prisma migrate deploy` + manual indexes/views/RLS, run on
+> This stack is identical to the managed cloud core: the API and loop worker run
+> from one merged image built from the **same root `Dockerfile`** (CON-194: the
+> `api` and `worker` roles share a single image, selected by `app-entrypoint.sh`),
+> so the Prisma schema (`prisma migrate deploy` + manual indexes/views/RLS, run on
 > api boot) and the MCP layer are the same code, not a fork.
 
 ## What comes up

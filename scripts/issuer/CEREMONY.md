@@ -134,10 +134,12 @@ it is safe in CI, in the image, and in the repo's release config.
 The commercial image is armed by baking the bundle in at build time. The OSS / eval
 image omits it and stays dormant. Mechanism (already wired):
 
-- `Dockerfile` (api) and `Dockerfile.loop-svc` declare
-  `ARG COBRAIN_LICENSE_TRUST_BUNDLE=""` -> `ENV COBRAIN_LICENSE_TRUST_BUNDLE=$...`.
-  Default empty keeps a misbuilt or OSS image **fail-closed** (trusts no key ->
-  behaves UNLICENSED, never silently ACTIVE).
+- The merged app `Dockerfile` (CON-194: the single image for both the api and
+  worker roles) declares `ARG COBRAIN_LICENSE_TRUST_BUNDLE=""` ->
+  `ENV COBRAIN_LICENSE_TRUST_BUNDLE=$...`. One baked bundle arms BOTH enforcement
+  points (the api request path and the worker brain-mutating jobs). Default empty
+  keeps a misbuilt or OSS image **fail-closed** (trusts no key -> behaves
+  UNLICENSED, never silently ACTIVE).
 - `scripts/selfhost/build-images.sh` passes the bundle through **only** when
   `LICENSE_TRUST_BUNDLE` is set in the build environment:
 

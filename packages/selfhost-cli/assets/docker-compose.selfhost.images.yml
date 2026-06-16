@@ -1,6 +1,9 @@
 # ConnectAI self-host stack, IMAGE-BASED variant (CON-130). Identical runtime to
-# docker-compose.selfhost.yml, but the three first-party services (api, loop-svc,
-# console) reference PREBUILT, PUBLISHED images instead of `build:` blocks. This is
+# docker-compose.selfhost.yml, but the first-party services reference PREBUILT,
+# PUBLISHED images instead of `build:` blocks. CON-194: the api and loop-svc
+# services now share ONE merged image (connectai-app, two roles selected by
+# app-entrypoint.sh); with the console that is two published first-party images.
+# This is
 # the no-source boot path: on a box with ZERO ConnectAI source, a single
 #
 #   docker compose -f docker-compose.selfhost.images.yml --env-file <.env> up -d
@@ -14,9 +17,10 @@
 # file on disk, which defeats "no source on the machine". The only inputs are this
 # one file plus the --env-file.
 #
-# Image tag: the three first-party images pin ${CONNECTAI_IMAGE_TAG} (default
-# v0.1.0), produced + pushed by .github/workflows/release-selfhost.yml on a tagged
-# release. Pin a different published tag with CONNECTAI_IMAGE_TAG=vX.Y.Z in the
+# Image tag: the first-party images (connectai-app, connectai-console) pin
+# ${CONNECTAI_IMAGE_TAG} (default v0.1.0), produced + pushed by
+# .github/workflows/release-selfhost.yml on a tagged release. Pin a different
+# published tag with CONNECTAI_IMAGE_TAG=vX.Y.Z in the
 # --env-file. The infra images (pgvector, infisical, redis, ollama) are already
 # published upstream and unchanged from docker-compose.selfhost.yml.
 #
@@ -167,7 +171,9 @@ services:
         echo "==> model-pull: done."
 
   api:
-    image: ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    # CON-194: the merged api+worker image. The `api` role (default entrypoint)
+    # owns migrate-on-boot. Shared with loop-svc below.
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.0}
     restart: unless-stopped
     depends_on:
       db:
@@ -200,7 +206,10 @@ services:
       start_period: 60s
 
   loop-svc:
-    image: ghcr.io/connectai-os/connectai-loop-svc:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    # CON-194: SAME merged image as api. The `worker` role boots the pg-boss ingest
+    # loop and does NOT migrate (api owns migrate-on-boot; running it here too races).
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.0}
+    command: ["/app/app-entrypoint.sh", "worker"]
     restart: unless-stopped
     depends_on:
       db:
