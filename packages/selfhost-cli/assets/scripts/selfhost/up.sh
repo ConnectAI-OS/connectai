@@ -14,12 +14,16 @@
 #      loop worker; api + console come up independently)
 #   5. wait for the api /health + the console
 #
-# Honors two env knobs the CLI sets:
+# Honors these env knobs the CLI sets:
 #   CONNECTAI_ENV_FILE   absolute path to the .env (the images compose reads it via
 #                        ${CONNECTAI_ENV_FILE:-deploy/selfhost/.env})
 #   CONNECTAI_IMAGE_TAG  the published GHCR tag (default v0.1.0, CON-130)
-#   SELFHOST_NO_PULL=1   bring up api + console WITHOUT the model-pull/loop-svc init
-#                        (no multi-GB download); ingest starts after a later pull
+#   SELFHOST_NO_PULL=1   bring up db + api + console WITHOUT the model-pull/loop-svc
+#                        init (no multi-GB download); ingest starts after a later pull
+#   SELFHOST_INFERENCE   local | byo | host (default local, CON-195). Only `local`
+#                        enables the compose `local` profile, so only `local` pulls
+#                        and starts the bundled Ollama + the one-shot model-pull. In
+#                        byo/host NEITHER Ollama image is pulled.
 # Idempotent. No em dashes (CLAUDE.md).
 set -euo pipefail
 
@@ -41,6 +45,20 @@ export CONNECTAI_IMAGE_TAG
 # --env-file feeds compose's own ${VAR} interpolation (the infisical ENCRYPTION_KEY
 # / AUTH_SECRET). Keep it on every call.
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
+
+# Inference mode (CON-195). Only `local` enables the compose `local` profile, which
+# is what gates the bundled Ollama + the one-shot model-pull. byo/host enable no
+# profile, so neither Ollama image is ever pulled.
+SELFHOST_INFERENCE="${SELFHOST_INFERENCE:-local}"
+PROFILE_ARGS=()
+if [[ "${SELFHOST_INFERENCE}" == "local" ]]; then
+  PROFILE_ARGS=(--profile local)
+fi
+
+# Force clean, line-based progress output so captured/piped streams do not get the
+# TTY spinner's garbled "80.7ss" frames (CON-195 part 2). Applied to the noisy pull
+# + up calls; kept OFF the COMPOSE base so the printed hint commands stay clean.
+PROGRESS_ARGS=(--progress plain)
 
 CONSOLE_URL="http://localhost:5273"
 API_HEALTH_URL="http://localhost:4000/health"
@@ -76,6 +94,20 @@ _set_env() {
   fi
 }
 
+# Force KEY=VALUE (replace any existing line, else append). Used for the inference
+# provider/url, which the operator selects via SELFHOST_INFERENCE: the flag is the
+# explicit intent, so it overrides the .env.example default (unlike _set_env, which
+# only fills blanks). Never used for BYO_* secrets (those are left to the CLI/.env).
+_force_env() {
+  local k="$1" v="$2" esc_v
+  if grep -qE "^${k}=" "${ENV_FILE}" 2>/dev/null; then
+    esc_v=$(printf '%s' "${v}" | sed 's/[&#\\]/\\&/g')
+    sed -i -E "s#^${k}=.*#${k}=${esc_v}#" "${ENV_FILE}"
+  else
+    printf '%s=%s\n' "${k}" "${v}" >>"${ENV_FILE}"
+  fi
+}
+
 if [[ ! -f "${ENV_FILE}" ]]; then
   log "Creating ${ENV_FILE} from the example and generating random secrets."
   mkdir -p "$(dirname "${ENV_FILE}")"
@@ -93,6 +125,25 @@ else
   log "Using existing ${ENV_FILE} (leaving it as-is)."
 fi
 
+# --- 1a. inference provider (fallback for a direct up.sh invocation) ----------
+# The CLI writes these BEFORE calling this script (env.js applyInferenceEnv), so this
+# is normally a no-op rewrite of identical values. Kept so a hand-run
+# `SELFHOST_INFERENCE=host bash up.sh` still configures the provider. BYO_* secrets
+# are NOT written here; set them via the CLI flags or directly in the .env.
+case "${SELFHOST_INFERENCE}" in
+  host)
+    _force_env COBRAIN_INFERENCE_PROVIDER ollama
+    _force_env OLLAMA_BASE_URL "http://host.docker.internal:11434"
+    ;;
+  byo)
+    _force_env COBRAIN_INFERENCE_PROVIDER byo
+    ;;
+  local | *)
+    _force_env COBRAIN_INFERENCE_PROVIDER ollama
+    _force_env OLLAMA_BASE_URL "http://ollama:11434"
+    ;;
+esac
+
 # --- 1b. origins posture (advisory) ------------------------------------------
 _env_val() { grep -E "^$1=" "${ENV_FILE}" 2>/dev/null | tail -1 | cut -d= -f2-; }
 log "Checking the origin configuration."
@@ -104,8 +155,11 @@ VITE_API_BASE_URL="$(_env_val VITE_API_BASE_URL)" \
 # --- 2. pull images + Infisical ----------------------------------------------
 # Pull up front so a bad/unreachable image tag fails LOUDLY here (with the tag in
 # the error) instead of mid-boot. Idempotent: present layers are skipped.
-log "Pulling images (prebuilt tag ${CONNECTAI_IMAGE_TAG}; no local build)."
-"${COMPOSE[@]}" pull
+log "Pulling images (prebuilt tag ${CONNECTAI_IMAGE_TAG}, inference=${SELFHOST_INFERENCE}; no local build)."
+# PROFILE_ARGS scopes the pull to the active services: only `local` pulls the bundled
+# Ollama (+ model-pull) image; byo/host pull NEITHER. --progress plain keeps captured
+# output clean.
+"${COMPOSE[@]}" "${PROGRESS_ARGS[@]}" "${PROFILE_ARGS[@]}" pull
 
 log "Bringing up the Infisical vault and waiting for it to be healthy."
 "${COMPOSE[@]}" up -d infisical
@@ -128,13 +182,21 @@ bash "${ROOT}/scripts/selfhost/provision-infisical.sh"
 # --- 4. full stack -----------------------------------------------------------
 if [[ "${SELFHOST_NO_PULL:-}" == "1" ]]; then
   # Skip the model-pull init (no multi-GB download) and the loop worker it gates.
-  # api + console still come up healthy; ingest begins after a later model pull.
-  log "Bringing up api + console only (--no-pull: skipping model-pull + loop worker)."
-  "${COMPOSE[@]}" up -d db api console ollama
-else
+  # db + api + console still come up healthy; ingest begins after a later model pull.
+  # NOTE: ollama is intentionally NOT started here (CON-195) so --no-pull pulls and
+  # starts nothing inference-related.
+  log "Bringing up db + api + console only (--no-pull: skipping ollama + model-pull + loop worker)."
+  "${COMPOSE[@]}" "${PROGRESS_ARGS[@]}" up -d db api console
+elif [[ "${SELFHOST_INFERENCE}" == "local" ]]; then
   log "Bringing up the full stack (db, ollama, model-pull, api, loop-svc, console)."
   log "The one-shot model-pull downloads the chat + embed models; the loop worker waits on it."
-  "${COMPOSE[@]}" up -d
+  "${COMPOSE[@]}" "${PROGRESS_ARGS[@]}" "${PROFILE_ARGS[@]}" up -d
+else
+  # byo/host: no `local` profile, so the bundled ollama + model-pull are excluded.
+  # The loop worker's model-pull gate is required:false in the compose, so it starts
+  # immediately against the external (host/byo) inference endpoint.
+  log "Bringing up the stack for inference=${SELFHOST_INFERENCE} (db, api, loop-svc, console; no bundled Ollama)."
+  "${COMPOSE[@]}" "${PROGRESS_ARGS[@]}" up -d
 fi
 
 log "Waiting for the API /health (it runs migrations + catalog seed on boot; first boot can take several minutes)."
@@ -166,7 +228,7 @@ fi
 cat <<EOF
 
 ============================================================================
-ConnectAI self-host stack is up.
+ConnectAI self-host stack is up.  (inference: ${SELFHOST_INFERENCE})
 
   Console:  ${CONSOLE_URL}
   API:      ${API_HEALTH_URL}
@@ -178,10 +240,18 @@ NEXT STEP: open the console and run the first-run setup wizard.
        ${COMPOSE[*]} logs api | grep -i 'setup token'
 
   2. Open ${CONSOLE_URL}, paste the token, set the admin password, confirm
-     inference (the models are pulled by the compose model-pull step), connect.
+     inference, connect a source.
+EOF
+
+if [[ "${SELFHOST_INFERENCE}" == "local" ]]; then
+  cat <<EOF
 
   Model-pull status (the loop worker waits on it):
-       ${COMPOSE[*]} ps model-pull
+       ${COMPOSE[*]} --profile local ps model-pull
+EOF
+fi
+
+cat <<EOF
 
 Full walkthrough + troubleshooting: SELF_HOSTING.md
 ============================================================================

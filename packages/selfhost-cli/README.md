@@ -16,7 +16,7 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 2. **Materialize** the bundled deploy assets into a working dir (default `~/.connectai`, override `--dir`): BackendEngineer's canonical image-based `docker-compose.selfhost.images.yml`, `.env.example`, and the boot scripts. You never fetch source.
 3. **Generate `.env`**: copies the example, then fills the secrets with a CSPRNG (`crypto.randomBytes`): `INFISICAL_*`, **`ENCRYPTION_SECRET`** (32 bytes / 64 hex), and a strong **`POSTGRES_PASSWORD`** (with `DATABASE_URL` updated to match). Written `chmod 600`. **Idempotent**: it never overwrites a value you already set, and a second run is a no-op. Secrets are local-only: never logged, never transmitted.
 4. **Boot**: delegates to the bundled `up.sh`, which `docker compose pull`s the prebuilt GHCR images (default tag `v0.1.0`), brings up Infisical, provisions the vault identity, brings up the full stack, and waits for the API `/health` + the console.
-5. **Models**: the compose's first-class `model-pull` init service pulls `qwen2.5:1.5b` (chat) + `mxbai-embed-large` (embed) into the bundled Ollama and gates the loop worker so ingest never runs before the embedder is ready. `--model` selects the chat model; `--no-pull` brings up api + console only (no download), so the brain is still reachable and you can pull a model later from the wizard.
+5. **Models**: the compose's first-class `model-pull` init service pulls `qwen2.5:1.5b` (chat) + `mxbai-embed-large` (embed) into the bundled Ollama and gates the loop worker so ingest never runs before the embedder is ready. `--model` selects the chat model; `--no-pull` brings up db + api + console only (no Ollama, no download), so the brain is still reachable and you can pull a model later from the wizard. Skip the bundled Ollama entirely with `--inference host` or `--inference byo` (see [Inference modes](#inference-modes)).
 6. **Print** the console URL, the setup-token command, and the next step.
 
 ## Commands
@@ -34,10 +34,22 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 | Flag | Meaning |
 | --- | --- |
 | `--dir <path>` | working directory (default `~/.connectai`) |
-| `--model <name>` | chat model to pull (default `qwen2.5:1.5b`) |
-| `--no-pull` | skip the model pull |
+| `--inference <mode>` | `local` (default) \| `host` \| `byo`. `host`/`byo` pull **no** Ollama image (see below) |
+| `--model <name>` | local chat model to pull (default `qwen2.5:1.5b`; `--inference local` only) |
+| `--byo-base-url`, `--byo-api-key`, `--byo-chat-model`, `--byo-embed-model` | BYO endpoint settings (`--inference byo`; also read from the matching `BYO_*` env vars) |
+| `--no-pull` | skip the model pull (brings up db + api + console only) |
 | `--tag <tag>` | GHCR image tag to run (default: the pinned bundled tag; also `CONNECTAI_IMAGE_TAG`) |
 | `--yes`, `-y` | non-interactive (already the default; accepted for CI) |
+
+## Inference modes
+
+Local inference is optional. The bundled Ollama is an 8+ GB image plus ~1.7 GB of models, wasteful when you already run Ollama or want a hosted endpoint.
+
+- **`--inference local`** (default): the bundled Ollama + the one-shot `model-pull` run (compose profile `local`). Fully offline, no key.
+- **`--inference host`**: reuse your **existing host Ollama** install + models. Points the stack at `http://host.docker.internal:11434`; the bundled Ollama is never pulled.
+- **`--inference byo`**: your own hosted, OpenAI-compatible endpoint. No bundled Ollama, no model download. Pass `--byo-base-url` / `--byo-api-key` (and optionally the model slugs), or set the `BYO_*` env vars.
+
+Under `host`/`byo`, `docker images` shows **no** `ollama/ollama`. The Ollama service and `model-pull` live behind the `local` compose profile, and the loop worker's model-pull gate is `required: false` so it starts immediately against the external endpoint.
 
 ## Requirements
 

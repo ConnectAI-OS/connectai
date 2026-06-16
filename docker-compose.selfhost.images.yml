@@ -108,6 +108,10 @@ services:
   # services so the model-pull init step can run as soon as it is up.
   ollama:
     image: ollama/ollama:latest
+    # CON-195: the bundled Ollama (+ model-pull below) live in the `local` profile, so
+    # they are pulled/started ONLY for `--inference local`. byo/host enable no profile,
+    # so NEITHER Ollama image is ever pulled (the big footprint win).
+    profiles: ["local"]
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama
@@ -139,6 +143,9 @@ services:
   # round-trip to reach models-ready.
   model-pull:
     image: ollama/ollama:latest
+    # CON-195: only runs under `--inference local` (same profile as ollama). In
+    # byo/host it is excluded, so there is no model download.
+    profiles: ["local"]
     depends_on:
       ollama:
         condition: service_healthy
@@ -186,6 +193,11 @@ services:
       # cannot silently boot in cloud mode with the guard off). See the source compose.
       COBRAIN_DEPLOYMENT_MODE: selfhost
       AUTH_MODE: local
+    # CON-195: lets `--inference host` reach the operator's host Ollama at
+    # host.docker.internal:11434 on Linux too (Docker Desktop resolves it natively;
+    # host-gateway adds it for Linux engines). Harmless in local/byo.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4000:4000"
     healthcheck:
@@ -214,8 +226,14 @@ services:
       # Backpressure lens: do not let the ingest worker run before the embed model
       # exists. Gating on model-pull completing makes "models ready" a hard
       # precondition for ingest, not a hope.
+      #
+      # CON-195: required:false so this gate applies ONLY under the `local` profile.
+      # When model-pull is profiled out (byo/host), compose simply skips the gate and
+      # loop-svc starts immediately against the external endpoint. Under `local` the
+      # model-pull service IS present, so the gate is enforced exactly as before.
       model-pull:
         condition: service_completed_successfully
+        required: false
     env_file:
       # No-source layout: the installer (DXEngineer CLI) sets CONNECTAI_ENV_FILE to
       # wherever it wrote the env; from a source checkout the default matches the
@@ -226,6 +244,10 @@ services:
       INFISICAL_SITE_URL: http://infisical:8080
       COBRAIN_DEPLOYMENT_MODE: selfhost
       AUTH_MODE: local
+    # CON-195: see api. The loop worker routes ingest inference through the same
+    # endpoint, so it needs host.docker.internal for `--inference host` on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4100:4100"
 

@@ -19,6 +19,13 @@ export const DEFAULT_IMAGE_TAG = 'v0.1.0'
 // reads it via OLLAMA_MODEL; the embed model (mxbai-embed-large) is fixed there.
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:1.5b'
 
+// Ollama base URLs the api/loop-svc reach inference at. `--inference local` uses the
+// in-compose service; `--inference host` reuses the operator's existing host install
+// (api+loop-svc carry extra_hosts: host.docker.internal:host-gateway so this resolves
+// on Linux too). CON-195.
+export const OLLAMA_COMPOSE_URL = 'http://ollama:11434'
+export const OLLAMA_HOST_URL = 'http://host.docker.internal:11434'
+
 // Default working directory: where the bundled assets + generated .env live.
 export const DEFAULT_DIR = path.join(os.homedir(), '.connectai')
 
