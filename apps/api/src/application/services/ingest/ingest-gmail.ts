@@ -609,110 +609,30 @@ export async function ingestGmailBrain(args: {
           }
         }
 
-        // --- Entity resolution (from the opaque participantsHash) ---
-        const entity = await resolveEntities({
+        // --- Per-episode synthesis (ASYNC-ENRICHMENT SEAM, CON-188) ---
+        // The blocking per-episode LLM synthesis (entity resolution, bi-temporal
+        // facts, summary, procedural draft, preference mining) is factored into
+        // enrichEpisodeFromRecord so it can be lifted OFF the ingest hot path into
+        // the async `sync.enrich` queue (CON-197): the sync core above persists the
+        // episode + raw chunks + embeddings (the raw-groundable substrate) with no
+        // text-synthesis LLM call, and enrichment fills the derived tables behind
+        // it. Here it STILL runs inline, so behavior is unchanged for the existing
+        // synchronous callers + tests; the async queue calls the same seam.
+        const enriched = await enrichEpisodeFromRecord({
           workspaceId: args.workspaceId,
           record,
+          episodeId,
+          validFrom,
           dispatch: args.dispatch,
+          sinks: args.sinks,
           onWarn,
         });
-        if (entity) {
-          await args.sinks.persistEntity({ ...entity, episodeId });
-          entitiesWritten++;
-        }
-
-        // --- Bi-temporal facts (interval-splitting supersession) ---
-        const llm = await args.dispatch({
-          workspaceId: args.workspaceId,
-          system: INGEST_SYSTEM_PROMPT,
-          messages: [{ role: "user", content: buildUserMessage(record.derived) }],
-          kind: "synthesis",
-          maxTokens: 768,
-        });
-        if (llm.ok) {
-          const facts = parseExtractedFacts(llm.data.finalText);
-          factsExtracted += facts.length;
-          for (const fact of facts) {
-            const result = await args.sinks.persistFact({
-              ...fact,
-              factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement, record.connectorId),
-              breadcrumb: record.breadcrumb,
-              occurredAt: record.occurredAt,
-              // valid-time = the episode's event time when known (so out-of-order
-              // backfill orders by event time, not ingest time), else the run floor.
-              validFrom: record.occurredAt ?? validFrom,
-              episodeId,
-              // ED-10/SR-5: an inferred PREFERENCE/POLICY is born PROPOSED, never
-              // auto-trusted. Other kinds keep the APPROVED default (status undefined).
-              status: statusForExtractedFact(fact.kind),
-            });
-            if (result.written) factsWritten++;
-          }
-        } else {
-          onWarn(
-            `fact extraction failed for thread ${record.breadcrumb.externalId}: ${llm.error.code}: ${llm.error.message}`,
-          );
-        }
-
-        // --- Summary (granularity EPISODE) ---
-        const summary = await synthesizeSummary({
-          workspaceId: args.workspaceId,
-          record,
-          dispatch: args.dispatch,
-          onWarn,
-        });
-        await args.sinks.persistSummary({ ...summary, episodeId });
-        summariesWritten++;
-
-        // --- Procedural extraction (M10, AC-5): derive 0/1 PROPOSED policy
-        // draft from the derived summary, conservatively (the two-gate
-        // classifier). The sink applies the AC-7 deference rule (a derived draft
-        // never clobbers an owner-confirmed APPROVED version). Skipped when no
-        // persistProcedural sink is wired (older callers).
-        if (args.sinks.persistProcedural) {
-          const procedures = await extractProcedures({
-            workspaceId: args.workspaceId,
-            record,
-            dispatch: args.dispatch,
-            validFrom: record.occurredAt ?? validFrom,
-            onWarn,
-          });
-          for (const procedure of procedures) {
-            const result = await args.sinks.persistProcedural(procedure);
-            if (result.written) proceduresWritten++;
-          }
-        }
-
-        // --- Preference mining (T6, ED-10): mine 0..2 PROPOSED owner-preference
-        // facts (kind PREFERENCE) from the derived summary, conservatively (the
-        // two-gate classifier). Written through the SAME bi-temporal persistFact
-        // sink as every other fact (so they are versioned + reversible), but with
-        // status PROPOSED: query_facts reads only APPROVED, so a mined preference
-        // is surfaced for approval and never auto-trusted, and persistFact defers a
-        // re-mine against an owner-APPROVED version (never demotes a confirmed one).
-        // Feeds T4 (voice-conditioned reply drafting). The two-gate miner spends no
-        // LLM on a non-preference passage, so the common email stays quiet.
-        const preferences = await extractPreferences({
-          workspaceId: args.workspaceId,
-          record,
-          dispatch: args.dispatch,
-          validFrom: record.occurredAt ?? validFrom,
-          onWarn,
-        });
-        for (const preference of preferences) {
-          const result = await args.sinks.persistFact({
-            statement: preference.statement,
-            kind: "PREFERENCE",
-            confidence: preference.confidence,
-            factKey: preference.preferenceKey,
-            breadcrumb: preference.breadcrumb,
-            occurredAt: preference.occurredAt,
-            status: "PROPOSED",
-            validFrom: preference.occurredAt ?? validFrom,
-            episodeId,
-          });
-          if (result.written) proposedPreferencesWritten++;
-        }
+        entitiesWritten += enriched.entitiesWritten;
+        factsExtracted += enriched.factsExtracted;
+        factsWritten += enriched.factsWritten;
+        summariesWritten += enriched.summariesWritten;
+        proceduresWritten += enriched.proceduresWritten;
+        proposedPreferencesWritten += enriched.proposedPreferencesWritten;
       });
     } catch (e) {
       // NO-PII: only the breadcrumb provider/externalId + the error message reach
@@ -740,4 +660,172 @@ export async function ingestGmailBrain(args: {
     chunksTruncated,
     embedFailures,
   });
+}
+
+// ===========================================================================
+// CON-188: the async-enrichment SEAM. enrichEpisodeFromRecord runs the per-episode
+// LLM synthesis (entity resolution, bi-temporal facts, episode summary, procedural
+// draft, preference mining) for a SINGLE episode. It is the block that used to live
+// inline in ingestGmailBrain's per-record loop, extracted verbatim so it can be
+// invoked from the async `sync.enrich` queue (CON-197) instead of on the ingest hot
+// path. ingestGmailBrain still calls it inline (behavior unchanged); the queue calls
+// it with a record reconstructed from the persisted Episode + its raw chunks.
+//
+// PRIVACY: identical to the inline path. The ONLY inputs are the record's DERIVED
+// summary + breadcrumb + opaque participantsHash; no raw body reaches the extractors,
+// and every persisted statement stays derived-only (the system prompts forbid echoes).
+//
+// IDEMPOTENCY: every write goes through the SAME sinks as the inline path, so a
+// re-enrich is a clean replace: facts supersede by factKey (bi-temporal), the summary
+// is a per-episode upsert, the entity is append-and-supersede. A pg-boss retry of an
+// enrich job therefore never duplicates derived rows.
+// ===========================================================================
+
+/** Per-episode synthesis counts returned by enrichEpisodeFromRecord (folded into BrainIngestSummary). */
+export interface EnrichEpisodeCounts {
+  readonly entitiesWritten: number;
+  readonly factsExtracted: number;
+  readonly factsWritten: number;
+  readonly summariesWritten: number;
+  readonly proceduresWritten: number;
+  readonly proposedPreferencesWritten: number;
+}
+
+/** The sink subset enrichment needs (no episode/chunk writers: those already ran on the sync core). */
+export type EnrichSinks = Pick<
+  BrainPersistSinks,
+  "persistEntity" | "persistFact" | "persistSummary" | "persistProcedural"
+>;
+
+export async function enrichEpisodeFromRecord(args: {
+  workspaceId: string;
+  record: LakeRecord;
+  episodeId: string;
+  /** The run floor used for valid-time when a record / fact carries no occurredAt. */
+  validFrom: Date;
+  dispatch: IngestDispatch;
+  sinks: EnrichSinks;
+  onWarn?: (message: string) => void;
+}): Promise<EnrichEpisodeCounts> {
+  const onWarn = args.onWarn ?? (() => {});
+  const { workspaceId, record, episodeId, validFrom } = args;
+
+  let entitiesWritten = 0;
+  let factsExtracted = 0;
+  let factsWritten = 0;
+  let summariesWritten = 0;
+  let proceduresWritten = 0;
+  let proposedPreferencesWritten = 0;
+
+  // --- Entity resolution (from the opaque participantsHash) ---
+  const entity = await resolveEntities({
+    workspaceId,
+    record,
+    dispatch: args.dispatch,
+    onWarn,
+  });
+  if (entity) {
+    await args.sinks.persistEntity({ ...entity, episodeId });
+    entitiesWritten++;
+  }
+
+  // --- Bi-temporal facts (interval-splitting supersession) ---
+  const llm = await args.dispatch({
+    workspaceId,
+    system: INGEST_SYSTEM_PROMPT,
+    messages: [{ role: "user", content: buildUserMessage(record.derived) }],
+    kind: "synthesis",
+    maxTokens: 768,
+  });
+  if (llm.ok) {
+    const facts = parseExtractedFacts(llm.data.finalText);
+    factsExtracted += facts.length;
+    for (const fact of facts) {
+      const result = await args.sinks.persistFact({
+        ...fact,
+        factKey: deriveFactKey(record.breadcrumb.externalId, fact.statement, record.connectorId),
+        breadcrumb: record.breadcrumb,
+        occurredAt: record.occurredAt,
+        // valid-time = the episode's event time when known (so out-of-order
+        // backfill orders by event time, not ingest time), else the run floor.
+        validFrom: record.occurredAt ?? validFrom,
+        episodeId,
+        // ED-10/SR-5: an inferred PREFERENCE/POLICY is born PROPOSED, never
+        // auto-trusted. Other kinds keep the APPROVED default (status undefined).
+        status: statusForExtractedFact(fact.kind),
+      });
+      if (result.written) factsWritten++;
+    }
+  } else {
+    onWarn(
+      `fact extraction failed for thread ${record.breadcrumb.externalId}: ${llm.error.code}: ${llm.error.message}`,
+    );
+  }
+
+  // --- Summary (granularity EPISODE) ---
+  const summary = await synthesizeSummary({
+    workspaceId,
+    record,
+    dispatch: args.dispatch,
+    onWarn,
+  });
+  await args.sinks.persistSummary({ ...summary, episodeId });
+  summariesWritten++;
+
+  // --- Procedural extraction (M10, AC-5): derive 0/1 PROPOSED policy draft from the
+  // derived summary, conservatively (the two-gate classifier). The sink applies the
+  // AC-7 deference rule (a derived draft never clobbers an owner-confirmed APPROVED
+  // version). Skipped when no persistProcedural sink is wired (older callers).
+  if (args.sinks.persistProcedural) {
+    const procedures = await extractProcedures({
+      workspaceId,
+      record,
+      dispatch: args.dispatch,
+      validFrom: record.occurredAt ?? validFrom,
+      onWarn,
+    });
+    for (const procedure of procedures) {
+      const result = await args.sinks.persistProcedural(procedure);
+      if (result.written) proceduresWritten++;
+    }
+  }
+
+  // --- Preference mining (T6, ED-10): mine 0..2 PROPOSED owner-preference facts (kind
+  // PREFERENCE) from the derived summary, conservatively (the two-gate classifier).
+  // Written through the SAME bi-temporal persistFact sink as every other fact (so they
+  // are versioned + reversible), but with status PROPOSED: query_facts reads only
+  // APPROVED, so a mined preference is surfaced for approval and never auto-trusted, and
+  // persistFact defers a re-mine against an owner-APPROVED version (never demotes a
+  // confirmed one). Feeds T4 (voice-conditioned reply drafting). The two-gate miner
+  // spends no LLM on a non-preference passage, so the common email stays quiet.
+  const preferences = await extractPreferences({
+    workspaceId,
+    record,
+    dispatch: args.dispatch,
+    validFrom: record.occurredAt ?? validFrom,
+    onWarn,
+  });
+  for (const preference of preferences) {
+    const result = await args.sinks.persistFact({
+      statement: preference.statement,
+      kind: "PREFERENCE",
+      confidence: preference.confidence,
+      factKey: preference.preferenceKey,
+      breadcrumb: preference.breadcrumb,
+      occurredAt: preference.occurredAt,
+      status: "PROPOSED",
+      validFrom: preference.occurredAt ?? validFrom,
+      episodeId,
+    });
+    if (result.written) proposedPreferencesWritten++;
+  }
+
+  return {
+    entitiesWritten,
+    factsExtracted,
+    factsWritten,
+    summariesWritten,
+    proceduresWritten,
+    proposedPreferencesWritten,
+  };
 }
