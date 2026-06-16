@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_DIR } from './constants.js'
+import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from './constants.js'
 import { ui } from './ui.js'
 import { runPreflight } from './preflight.js'
 import { materializeAssets } from './assets.js'
@@ -78,7 +78,7 @@ export async function main(argv) {
   const { command, flags, rest, dirExplicit } = parseArgs(argv)
 
   if (flags.help && command !== 'help') return printHelp()
-  if (flags.tag) process.env.CONNECTAI_IMAGE_TAG = flags.tag
+  process.env.CONNECTAI_IMAGE_TAG = flags.tag || process.env.CONNECTAI_IMAGE_TAG || DEFAULT_IMAGE_TAG
   flags.dir = resolveInstallDir(flags.dir, { dirExplicit })
 
   switch (command) {
@@ -122,7 +122,8 @@ export function isManagedLegacyInstall(dir, fsImpl = fs) {
     const compose = fsImpl.readFileSync(composePath, 'utf8')
     const script = fsImpl.readFileSync(scriptPath, 'utf8')
     return (
-      compose.includes('ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG') &&
+      (compose.includes('ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG') ||
+        compose.includes('ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG')) &&
       script.includes('IMAGE-BASED / NO-SOURCE variant')
     )
   } catch {
@@ -244,7 +245,7 @@ Flags:
   --dir <path>    working directory (default: ~/.connectai-selfhost)
   --model <name>  chat model to pull (default: ${DEFAULT_CHAT_MODEL})
   --no-pull       skip the model pull
-  --tag <tag>     GHCR image tag to run (default: latest)
+  --tag <tag>     GHCR image tag to run (default: ${DEFAULT_IMAGE_TAG})
   --yes, -y       non-interactive (already the default; accepted for CI)
   -h, --help      this help
   -v, --version   version

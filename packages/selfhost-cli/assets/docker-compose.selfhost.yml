@@ -1,15 +1,14 @@
 # ConnectAI self-host stack — IMAGE-BASED variant (no source clone).
 #
 # This is the variant bundled by the `@connectai/selfhost` npx CLI. It is
-# identical to the repo-root docker-compose.selfhost.yml EXCEPT that the three
-# first-party services (api, loop-svc, console) run PREBUILT images pulled from
-# GHCR instead of building from a source `context: .`. A clean machine with only
-# Docker + Node never fetches source: `docker compose ... up -d` PULLS the images.
+# identical to the repo-root docker-compose.selfhost.yml EXCEPT that the first-
+# party services run PREBUILT images pulled from GHCR instead of building from a
+# source `context: .`. A clean machine with only Docker + Node never fetches
+# source: `docker compose ... up -d` PULLS the images.
 #
-# The image tag is pinned via ${CONNECTAI_IMAGE_TAG} (the CLI exports it; default
-# below is a safety net). The canonical pinned tag + the GHCR release pipeline are
-# BackendEngineer's deliverable (CON-130); this file consumes whatever tag the CLI
-# sets so the two stay in lockstep through one variable, not a forked YAML.
+# CON-258: the bundled installer must default to a KNOWN-PULLABLE tag. The CLI
+# exports ${CONNECTAI_IMAGE_TAG}; the YAML fallback below is pinned to the same
+# verified release tag so a direct `docker compose` invocation stays consistent.
 #
 # Production-faithful: the app talks to a bundled Infisical vault exactly as the
 # managed cloud does (cred_<id> plaintext lives only in Infisical, never in the
@@ -94,10 +93,10 @@ services:
       retries: 30
 
   api:
-    # PREBUILT image (no build context, no source clone). Tag is pinned by the CLI
-    # via ${CONNECTAI_IMAGE_TAG}; `latest` is only a safety net for a direct
-    # `docker compose` invocation outside the CLI.
-    image: ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG:-latest}
+    # PREBUILT image (no build context, no source clone). api + loop-svc share one
+    # merged backend image; the role is selected at runtime (api default, worker
+    # via the loop-svc command override below).
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.1}
     restart: unless-stopped
     depends_on:
       db:
@@ -121,6 +120,8 @@ services:
       AUTH_MODE: local
     ports:
       - "4000:4000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       # GET /health is the cheap DB-free liveness probe. node is present in the
       # runtime image; use it so we do not depend on curl/wget being installed.
@@ -135,7 +136,8 @@ services:
       start_period: 60s
 
   loop-svc:
-    image: ghcr.io/connectai-os/connectai-loop-svc:${CONNECTAI_IMAGE_TAG:-latest}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.1}
+    command: ["/app/app-entrypoint.sh", "worker"]
     restart: unless-stopped
     depends_on:
       db:
@@ -155,6 +157,8 @@ services:
       AUTH_MODE: local
     ports:
       - "4100:4100"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
 
   # The standalone operator CONSOLE is the default self-host frontend (ADR-1). The
   # cloud product SPA (apps/web) is deliberately NOT in this stack.
@@ -167,7 +171,7 @@ services:
   # rewrites the origin at container start), which is BackendEngineer's follow-up
   # (CON-130 section 5). v1 = localhost default.
   console:
-    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-latest}
+    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.1}
     restart: unless-stopped
     depends_on:
       # Wait for the api to be healthy so the console's first GET /config and the
