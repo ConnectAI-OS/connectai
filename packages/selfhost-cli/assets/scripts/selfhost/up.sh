@@ -18,10 +18,12 @@
 # (BackendEngineer follow-up). Idempotent. No em dashes (CLAUDE.md).
 set -euo pipefail
 
-# ROOT is the materialized working dir (default ~/.connectai). This script lives at
-# ${ROOT}/scripts/selfhost/up.sh, so ../.. resolves to ${ROOT}; the compose file,
-# the .env, and the sibling scripts all hang off it. The CLI materializes the
-# bundled assets into this exact layout, so the paths below are clone-free.
+# ROOT is the materialized working dir (default ~/.connectai-selfhost for new
+# packaged installs; older packaged installs may still live at ~/.connectai). This
+# script lives at ${ROOT}/scripts/selfhost/up.sh, so ../.. resolves to ${ROOT}; the
+# compose file, the .env, and the sibling scripts all hang off it. The CLI
+# materializes the bundled assets into this exact layout, so the paths below are
+# clone-free.
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 COMPOSE_FILE="${ROOT}/docker-compose.selfhost.yml"
 ENV_FILE="${ROOT}/deploy/selfhost/.env"
@@ -34,6 +36,7 @@ ENV_EXAMPLE="${ROOT}/deploy/selfhost/.env.example"
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
 
 CONSOLE_URL="http://localhost:5273"
+SETUP_URL="${CONSOLE_URL}/setup"
 API_HEALTH_URL="http://localhost:4000/health"
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -157,16 +160,17 @@ cat <<EOF
 ConnectAI self-host stack is up.
 
   Console:  ${CONSOLE_URL}
+  Setup:    ${SETUP_URL}
   API:      ${API_HEALTH_URL}
 
-NEXT STEP: open the console and run the first-run setup wizard.
+NEXT STEP: copy the one-time setup token, then open the setup URL.
 
   1. Get the one-time setup token:
 
        npx @connectai/selfhost token --dir ${ROOT}
 
-  2. Open ${CONSOLE_URL}, paste the token, set the admin password,
-     pick inference (Ollama is bundled; a model is pre-pulled), connect.
+  2. Open ${SETUP_URL} and paste the token.
+  3. Create the first administrator, confirm inference, and connect a source.
 
 Full walkthrough + troubleshooting: SELF_HOSTING.md
 ============================================================================

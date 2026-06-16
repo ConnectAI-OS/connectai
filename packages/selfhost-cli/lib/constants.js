@@ -17,11 +17,17 @@ export const DEFAULT_IMAGE_TAG = 'latest'
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:1.5b'
 export const EMBED_MODEL = 'mxbai-embed-large'
 
-// Default working directory: where the bundled assets + generated .env live.
-export const DEFAULT_DIR = path.join(os.homedir(), '.connectai')
+// Default working directory for NEW packaged installs. Keep the npx installer out
+// of the long-lived ~/.connectai namespace used by existing source-based/self-host
+// state on dev machines; packaged installs get their own isolated boundary.
+export const DEFAULT_DIR = path.join(os.homedir(), '.connectai-selfhost')
+// Legacy packaged installs (0.1.4 and earlier) used ~/.connectai. Reuse that path
+// only when it already looks like a packaged install we own.
+export const LEGACY_DEFAULT_DIR = path.join(os.homedir(), '.connectai')
 
 // Stable surfaces the boot brings up.
 export const CONSOLE_URL = 'http://localhost:5273'
+export const SETUP_URL = `${CONSOLE_URL}/setup`
 export const API_HEALTH_URL = 'http://localhost:4000/health'
 export const BOOTSTRAP_STATUS_URL = 'http://localhost:4000/bootstrap/status'
 

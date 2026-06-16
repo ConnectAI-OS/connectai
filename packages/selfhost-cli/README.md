@@ -4,18 +4,20 @@ One-command self-host installer for [ConnectAI](https://github.com/joi-fairshare
 
 ```bash
 npx @connectai/selfhost run
-# or:
+# optional global alias:
 npm i -g @connectai/selfhost && connectai run
 ```
 
-That is the entire happy path. The CLI pulls prebuilt images, writes a hardened `.env`, boots the stack, pulls the local inference models, and prints the console URL + your single next step.
+That is the entire happy path. The canonical npm surface is **`@connectai/selfhost`**. The bare word `connectai` is only the installed binary alias after `npm i -g @connectai/selfhost`; do **not** use `npx connectai`.
+
+The CLI pulls prebuilt images, writes a hardened `.env`, boots the stack, pulls the local inference models, and prints the console URL + your single next step.
 
 ## What `run` does
 
 1. **Pre-flight** (Node-native): verifies a running Docker daemon + Compose v2. Warns (does not block) if RAM/disk is below the ~8 GB footprint. Errors are copy-pasteable.
-2. **Materialize** the bundled deploy assets into a working dir (default `~/.connectai`, override `--dir`): the image-based `docker-compose.selfhost.yml`, `.env.example`, and the boot scripts. You never fetch source.
+2. **Materialize** the bundled deploy assets into a working dir (default `~/.connectai-selfhost`, override `--dir`): the image-based `docker-compose.selfhost.yml`, `.env.example`, and the boot scripts. You never fetch source.
 3. **Generate `.env`**: copies the example, then fills the secrets with a CSPRNG (`crypto.randomBytes`): `INFISICAL_*`, **`ENCRYPTION_SECRET`** (32 bytes / 64 hex), and a strong **`POSTGRES_PASSWORD`** (with `DATABASE_URL` updated to match). Written `chmod 600`. **Idempotent**: it never overwrites a value you already set, and a second run is a no-op. Secrets are local-only: never logged, never transmitted.
-4. **Boot**: delegates to the bundled `up.sh`, which `docker compose pull`s the prebuilt images, brings up Infisical, provisions the vault identity, brings up the full stack, and waits for the API `/health` + the console.
+4. **Boot**: delegates to the bundled `up.sh`, which `docker compose pull`s the prebuilt images, brings up Infisical, provisions the vault identity, brings up the full stack, and waits for the API `/health` + the console. By default the installer runs the first-party GHCR images at tag **`latest`** (`ghcr.io/connectai-os/connectai-{api,loop-svc,console}:latest`) unless you override with `--tag` / `CONNECTAI_IMAGE_TAG`. It also pulls the pinned support images from the compose bundle: `infisical/infisical:v0.159.28`, `pgvector/pgvector:pg16`, `postgres:16-alpine`, `redis:7-alpine`, and `ollama/ollama:latest`.
 5. **Pull models** (`qwen2.5:1.5b` chat + `mxbai-embed-large` embed) into the bundled Ollama. **Soft-fail**: a pull error warns and points at the wizard, it never fails the install.
 6. **Print** the console URL, the setup-token command, and the next step.
 
@@ -33,10 +35,10 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 
 | Flag | Meaning |
 | --- | --- |
-| `--dir <path>` | working directory (default `~/.connectai`) |
+| `--dir <path>` | working directory (default `~/.connectai-selfhost`) |
 | `--model <name>` | chat model to pull (default `qwen2.5:1.5b`) |
 | `--no-pull` | skip the model pull |
-| `--tag <tag>` | GHCR image tag to run (default: the pinned bundled tag; also `CONNECTAI_IMAGE_TAG`) |
+| `--tag <tag>` | GHCR image tag to run (default: `latest`; also `CONNECTAI_IMAGE_TAG`) |
 | `--yes`, `-y` | non-interactive (already the default; accepted for CI) |
 
 ## Requirements
@@ -47,9 +49,11 @@ That is the entire happy path. The CLI pulls prebuilt images, writes a hardened 
 
 ## Notes
 
-- `--dir` is also the compose-project boundary. The default dir keeps the stable `connectai` project name; any other dir gets its own derived project name so `down --dir <that-dir>` only tears down that install.
+- `--dir` is also the compose-project boundary. The default dir keeps the stable `connectai-selfhost` project name; any other dir gets its own derived project name so `down --dir <that-dir>` only tears down that install.
+- New packaged installs default to `~/.connectai-selfhost` so they do not attach to an existing `~/.connectai` checkout or self-host state. If you already installed an older packaged release into `~/.connectai`, the CLI detects that layout and reuses it on upgrade.
 - Only one localhost stack can be up at a time because the services still bind fixed host ports (`4000`, `5273`, `8082`, `5432`). For a clean rerun on a shared box, stop the currently running stack without `-v`, run the temp-dir install, then tear down the temp-dir stack with `down -v`.
 - **localhost is the v1 target.** The prebuilt console image bakes its API base URL at publish time to `http://localhost:4000`, which is correct for the localhost eval. Serving the prebuilt console for a remote origin needs runtime API-base injection (a documented follow-up).
+- The packaged installer currently defaults the first-party image tag to `latest`, not a pinned release tag. If you need reproducibility, pass `--tag <tag>` explicitly and keep that same tag in your operator docs.
 - The first run downloads several GB (images + models) and can take a few minutes; re-runs are fast and idempotent.
 - This is a thin front door over the same hardened `up.sh` boot engine used by a source checkout; it does not re-implement orchestration.
 

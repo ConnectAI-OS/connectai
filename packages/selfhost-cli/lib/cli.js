@@ -1,7 +1,7 @@
 // `@connectai/selfhost` CLI entry. Dependency-free arg parsing + command dispatch.
 //
 // Commands:  run (default), down, logs, token, help, version
-// Flags:     --dir <path>   working dir (default ~/.connectai)
+// Flags:     --dir <path>   working dir (default ~/.connectai-selfhost)
 //            --model <name> override the chat model to pull (run only)
 //            --no-pull      skip model pull (run only)
 //            --yes / -y     non-interactive (already the default; accepted for CI)
@@ -11,7 +11,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL } from './constants.js'
+import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, LEGACY_DEFAULT_DIR } from './constants.js'
 import { ui } from './ui.js'
 import { runPreflight } from './preflight.js'
 import { materializeAssets } from './assets.js'
@@ -29,6 +29,7 @@ export function parseArgs(argv) {
   const flags = { dir: DEFAULT_DIR, model: DEFAULT_CHAT_MODEL, pull: true, yes: false, tag: undefined }
   const rest = []
   let command
+  let dirExplicit = false
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (command === undefined && !a.startsWith('-')) {
@@ -38,6 +39,7 @@ export function parseArgs(argv) {
     switch (a) {
       case '--dir':
         flags.dir = path.resolve(argv[++i] ?? DEFAULT_DIR)
+        dirExplicit = true
         break
       case '--model':
         flags.model = argv[++i] ?? DEFAULT_CHAT_MODEL
@@ -69,14 +71,15 @@ export function parseArgs(argv) {
         rest.push(a)
     }
   }
-  return { command: command ?? 'run', flags, rest }
+  return { command: command ?? 'run', flags, rest, dirExplicit }
 }
 
 export async function main(argv) {
-  const { command, flags, rest } = parseArgs(argv)
+  const { command, flags, rest, dirExplicit } = parseArgs(argv)
 
   if (flags.help && command !== 'help') return printHelp()
   if (flags.tag) process.env.CONNECTAI_IMAGE_TAG = flags.tag
+  flags.dir = resolveInstallDir(flags.dir, { dirExplicit })
 
   switch (command) {
     case 'help':
@@ -96,6 +99,34 @@ export async function main(argv) {
       ui.error(`unknown command: ${command}`)
       printHelp()
       return 1
+  }
+}
+
+export function resolveInstallDir(
+  requestedDir,
+  { dirExplicit = false, fsImpl = fs, uiImpl = ui } = {},
+) {
+  if (dirExplicit) return requestedDir
+  if (isManagedLegacyInstall(LEGACY_DEFAULT_DIR, fsImpl)) {
+    uiImpl.info(`reusing legacy packaged install at ${LEGACY_DEFAULT_DIR}.`)
+    return LEGACY_DEFAULT_DIR
+  }
+  return requestedDir
+}
+
+export function isManagedLegacyInstall(dir, fsImpl = fs) {
+  const composePath = path.join(dir, 'docker-compose.selfhost.yml')
+  const scriptPath = path.join(dir, 'scripts', 'selfhost', 'up.sh')
+  if (!fsImpl.existsSync(composePath) || !fsImpl.existsSync(scriptPath)) return false
+  try {
+    const compose = fsImpl.readFileSync(composePath, 'utf8')
+    const script = fsImpl.readFileSync(scriptPath, 'utf8')
+    return (
+      compose.includes('ghcr.io/connectai-os/connectai-api:${CONNECTAI_IMAGE_TAG') &&
+      script.includes('IMAGE-BASED / NO-SOURCE variant')
+    )
+  } catch {
+    return false
   }
 }
 
@@ -163,7 +194,7 @@ export async function cmdToken(
     deps.ui.info('Open the console login instead.')
     return 0
   }
-  const { found, lines } = deps.printSetupToken(flags.dir)
+  const { found, token } = deps.printSetupToken(flags.dir)
   if (!found) {
     deps.ui.warn('no setup token found in the api logs yet.')
     if (status.known && !status.configured) {
@@ -173,7 +204,7 @@ export async function cmdToken(
     deps.ui.info(`seconds and retry, or check:  npx @connectai/selfhost logs --dir ${flags.dir} api`)
     return 1
   }
-  for (const l of lines) deps.ui.raw(l.trim())
+  deps.ui.raw(token)
   return 0
 }
 
@@ -195,6 +226,10 @@ Usage:
   npx @connectai/selfhost <command> [flags]
   connectai <command> [flags]              (after: npm i -g @connectai/selfhost)
 
+Canonical package:
+  @connectai/selfhost is the npm package name.
+  \`connectai\` is only the installed binary alias; do not run \`npx connectai\`.
+
 Commands:
   run        (default) pre-flight, materialize assets, write .env, boot the
              stack, pull local models, print the console URL + next step
@@ -206,10 +241,10 @@ Commands:
   version    print the version
 
 Flags:
-  --dir <path>    working directory (default: ~/.connectai)
+  --dir <path>    working directory (default: ~/.connectai-selfhost)
   --model <name>  chat model to pull (default: ${DEFAULT_CHAT_MODEL})
   --no-pull       skip the model pull
-  --tag <tag>     GHCR image tag to run (default: the pinned bundled tag)
+  --tag <tag>     GHCR image tag to run (default: latest)
   --yes, -y       non-interactive (already the default; accepted for CI)
   -h, --help      this help
   -v, --version   version

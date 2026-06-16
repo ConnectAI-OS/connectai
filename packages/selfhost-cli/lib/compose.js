@@ -28,7 +28,7 @@ function sanitizeProjectSegment(value) {
 
 export function projectNameForDir(dir) {
   const resolved = path.resolve(dir)
-  if (resolved === path.resolve(DEFAULT_DIR)) return 'connectai'
+  if (resolved === path.resolve(DEFAULT_DIR)) return 'connectai-selfhost'
 
   const suffix = crypto.createHash('sha256').update(resolved).digest('hex').slice(0, 8)
   const label = sanitizeProjectSegment(path.basename(resolved)) || 'stack'
@@ -79,6 +79,13 @@ export function extractSetupTokenLines(logOutput) {
     .filter((l) => /setup token/i.test(l))
 }
 
+export function extractLatestSetupToken(logOutput) {
+  const tokens = extractSetupTokenLines(logOutput)
+    .map((line) => line.match(/setup token:\s*([A-Za-z0-9_-]+)/i)?.[1] ?? null)
+    .filter(Boolean)
+  return tokens.at(-1) ?? null
+}
+
 export function parseBootstrapStatus(body) {
   try {
     const parsed = JSON.parse(String(body ?? ''))
@@ -118,8 +125,9 @@ export function printSetupToken(dir) {
     maxBuffer: 64 * 1024 * 1024,
   })
   if (res.status !== 0 || !res.stdout) {
-    return { found: false, lines: [] }
+    return { found: false, token: null, lines: [] }
   }
   const lines = extractSetupTokenLines(res.stdout)
-  return { found: lines.length > 0, lines }
+  const token = extractLatestSetupToken(res.stdout)
+  return { found: Boolean(token), token, lines }
 }
