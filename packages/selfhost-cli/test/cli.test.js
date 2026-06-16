@@ -47,6 +47,33 @@ test('--tag is captured for the image tag override', () => {
   assert.equal(flags.tag, '0.2.0')
 })
 
+test('inference defaults to local; --inference + --byo-* are captured (CON-195)', () => {
+  const def = parseArgs(['run'])
+  assert.equal(def.flags.inference, 'local')
+  assert.deepEqual(def.flags.byo, {})
+
+  const { flags } = parseArgs([
+    'run',
+    '--inference', 'byo',
+    '--byo-base-url', 'https://ep.example/v1',
+    '--byo-api-key', 'sk-secret',
+    '--byo-chat-model', 'gpt-4o-mini',
+    '--byo-embed-model', 'text-embedding-3-small',
+  ])
+  assert.equal(flags.inference, 'byo')
+  assert.deepEqual(flags.byo, {
+    baseUrl: 'https://ep.example/v1',
+    apiKey: 'sk-secret',
+    chatModel: 'gpt-4o-mini',
+    embedModel: 'text-embedding-3-small',
+  })
+})
+
+test('--inference host is captured verbatim (validated later in cmdRun)', () => {
+  const { flags } = parseArgs(['run', '--inference', 'host'])
+  assert.equal(flags.inference, 'host')
+})
+
 test('materializeAssets writes the clone-free layout up.sh expects', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-assets-'))
   const written = materializeAssets(dir)
@@ -90,7 +117,11 @@ test('bundled up.sh drives the images compose: no rebuild, pulls, sets the env-f
   const up = fs.readFileSync(path.join(ASSETS_DIR, 'scripts/selfhost/up.sh'), 'utf8')
   const activeLines = up.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!activeLines.some((l) => /up -d --build/.test(l)), 'no active rebuild step')
-  assert.ok(activeLines.some((l) => /"\$\{COMPOSE\[@\]\}" pull/.test(l)), 'pulls prebuilt images')
+  // The pull is scoped by progress + profile args (CON-195) but still drives COMPOSE.
+  assert.ok(
+    activeLines.some((l) => /"\$\{COMPOSE\[@\]\}".*\bpull\b/.test(l)),
+    'pulls prebuilt images',
+  )
   assert.ok(activeLines.some((l) => /docker-compose\.selfhost\.images\.yml/.test(l)), 'targets the images compose')
   assert.ok(activeLines.some((l) => /export CONNECTAI_ENV_FILE/.test(l)), 'exports the env-file seam')
   // --no-pull subset path exists.

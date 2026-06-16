@@ -17,6 +17,7 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
+import { planInferenceEnv, missingByoSettings } from './inference.js'
 
 // Values we treat as "not really set" and therefore safe to fill. An inline
 // `# hint` placeholder after the `=` (older example style) also counts as unset,
@@ -145,6 +146,29 @@ export function ensureEnvFile(dir, gen = defaultGenerators) {
     /* best-effort on platforms without POSIX modes */
   }
   return { created, changedKeys: changes.map((c) => c.key), envPath }
+}
+
+// Apply the inference-mode settings (CON-195) into dir/deploy/selfhost/.env. The
+// provider line is FORCE-set to match the operator's explicit --inference choice
+// (the flag is the intent, overriding the example default), and the matching
+// OLLAMA_BASE_URL / BYO_* keys are upserted. BYO_* are only touched when a value was
+// supplied, so a re-run never blanks a key the operator already set. Returns
+// { changedKeys, missingByo } with NAMES only — secret VALUES are never returned or
+// logged. Tightens perms (the file holds secrets). Requires the .env to exist
+// already (ensureEnvFile runs first).
+export function applyInferenceEnv(dir, mode, byo = {}) {
+  const envPath = path.join(dir, 'deploy', 'selfhost', '.env')
+  let text = fs.readFileSync(envPath, 'utf8')
+  const changes = planInferenceEnv(mode, byo)
+  for (const c of changes) text = upsertEnvLine(text, c.key, c.value)
+  if (changes.length > 0) fs.writeFileSync(envPath, text, 'utf8')
+  try {
+    fs.chmodSync(envPath, 0o600)
+  } catch {
+    /* best-effort on non-POSIX */
+  }
+  const missingByo = missingByoSettings(mode, (k) => getEnvValue(text, k))
+  return { changedKeys: changes.map((c) => c.key), missingByo }
 }
 
 function escapeKey(k) {

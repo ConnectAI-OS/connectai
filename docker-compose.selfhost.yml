@@ -149,6 +149,10 @@ services:
       # modest ~8 GB box and proves ingest + retrieval but is not demo-grade for agentic `ask`
       # prose; a larger local model (qwen3.5) composes better but needs ~16 GB+ RAM or it
       # OOM-kills the embedder. See DEMO.md and deploy/selfhost/.env.example (HOST-RAM note).
+    # CON-195: lets a host-Ollama deployment reach the operator's existing install at
+    # host.docker.internal:11434 on Linux too. Harmless for the bundled-Ollama default.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4000:4000"
     healthcheck:
@@ -193,6 +197,10 @@ services:
       # Self-host local auth (see the api service). Pinned here so the worker
       # resolves the same auth mode as the api.
       AUTH_MODE: local
+    # CON-195: see api. The loop worker routes ingest inference through the same
+    # endpoint, so it needs host.docker.internal for a host-Ollama deployment on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     ports:
       - "4100:4100"
 
@@ -242,6 +250,11 @@ services:
   # in self-host mode, so there is no ConnectAI-billed hosted option.
   ollama:
     image: ollama/ollama:latest
+    # CON-195: the bundled Ollama lives in the `local` profile, so it is pulled/started
+    # ONLY for local inference. `make selfhost` / up.sh enable the `local` profile by
+    # default (SELFHOST_INFERENCE=local); a host/byo run enables no profile, so this
+    # image is never pulled. Nothing else in this compose depends_on ollama.
+    profiles: ["local"]
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama
