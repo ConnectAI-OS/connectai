@@ -9,7 +9,8 @@
  */
 
 import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
+
+import PageHeader from "@/components/PageHeader";
 
 export default function PlaceholderPage({
   title,
@@ -22,31 +23,15 @@ export default function PlaceholderPage({
 }) {
   return (
     <Box component="section" aria-labelledby="page-title" sx={{ maxWidth: 760 }}>
-      <Typography
-        component="span"
-        sx={{
-          fontFamily: "var(--con-mono)",
-          fontSize: 11,
-          letterSpacing: "0.1em",
-          textTransform: "uppercase",
-          color: "text.secondary",
-        }}
-      >
-        {section}
-      </Typography>
-      <Typography id="page-title" variant="h1" sx={{ mt: 0.5, mb: 1.5 }}>
-        {title}
-      </Typography>
-      <Typography variant="body1" color="text.secondary">
-        {description}
-      </Typography>
+      <PageHeader section={section} title={title} titleId="page-title" description={description} />
       <Box
         sx={{
-          mt: 3,
+          mt: 2,
           p: 2,
           border: "1px solid",
           borderColor: "divider",
-          borderRadius: 1,
+          borderRadius: "var(--radius-lg)",
+          bgcolor: "var(--panel-sunken)",
           fontFamily: "var(--con-mono)",
           fontSize: 12,
           color: "text.secondary",

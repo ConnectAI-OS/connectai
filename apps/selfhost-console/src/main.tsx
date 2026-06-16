@@ -16,7 +16,19 @@
  * No em dashes (CLAUDE.md).
  */
 
+// Shared design tokens + web-font loading (CON-105): the CSS-var token set and
+// the Google Fonts @import (Geist, Geist Mono, Newsreader) come from
+// @connectai/ui, the same layer apps/web uses. Loaded FIRST so the :root vars
+// and fonts exist before the console's own resets and the MUI theme read them.
+// No Tailwind is pulled in: tokens.css is plain CSS variables + font @import.
+import "@connectai/ui/styles/tokens.css";
 import "./index.css";
+// Shared app design-system layer (CON-104b/CON-105): the .query-* refined query
+// surface classes (composer, suggestions, thread, turns) the Ask page (CON-104c)
+// renders against. Loaded AFTER index.css so it reads the :root tokens, the same
+// order apps/web uses. app-kit.css drops global resets and namespaces its classes
+// (.query-*, .app .sidebar), so it does not fight the MUI baseline.
+import "@connectai/ui/styles/app-kit.css";
 
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";

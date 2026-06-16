@@ -62,7 +62,9 @@ describe("MarketingPage query preview", () => {
     expect(within(links).getByRole("link", { name: /get started/i })).toBeInTheDocument();
 
     expect(within(links).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
+    expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /talk about self hosting/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
   });
 

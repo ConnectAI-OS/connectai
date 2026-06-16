@@ -80,6 +80,41 @@ else
   red "demo workspace $WORKSPACE_ID not seeded (npm run demo:seed)"
 fi
 
+# 4. MCP-critical self-host env drift (CON-114). PUBLIC_BASE_URL + WEB_ORIGIN MUST be set in the
+# self-host env_file, or publicBase() fail-closes under NODE_ENV=production and EVERY POST /mcp
+# returns 500 at the finale (the worst possible time). A drifted deploy/selfhost/.env passes /health
+# but blows up the hero shot. We hit this in CON-69 and again in CON-112. See request-origin.ts
+# (os-1 guard). Read the values straight from the env_file (compose reads them there, not the shell).
+ENV_FILE="$REPO_ROOT/deploy/selfhost/.env"
+envval() { grep -m1 "^$1=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"'"'"'[:space:]'; }
+if [ -f "$ENV_FILE" ]; then
+  if [ "$(envval COBRAIN_DEPLOYMENT_MODE)" = "selfhost" ] || [ "$(envval NODE_ENV)" = "production" ]; then
+    PBU="$(envval PUBLIC_BASE_URL)"
+    WO="$(envval WEB_ORIGIN)"
+    [ -n "$PBU" ] && green "PUBLIC_BASE_URL set in deploy/selfhost/.env ($PBU)" \
+      || red "PUBLIC_BASE_URL empty/unset in deploy/selfhost/.env (set PUBLIC_BASE_URL=http://localhost:4000; POST /mcp 500s without it)"
+    [ -n "$WO" ] && green "WEB_ORIGIN set in deploy/selfhost/.env ($WO)" \
+      || red "WEB_ORIGIN empty/unset in deploy/selfhost/.env (set WEB_ORIGIN=http://localhost:5273)"
+  fi
+else
+  echo "  (no deploy/selfhost/.env: skipping self-host env-drift check; cloud/dev stack)"
+fi
+
+# 5. Live MCP guard (CON-114). The definitive check: probe the RUNNING api. publicBase() is called at
+# the top of handleMcpPost (to bind the JWT issuer) BEFORE auth, so a missing PUBLIC_BASE_URL surfaces
+# as HTTP 500 here even when /health is green. A correctly configured stack returns 401 (a NON-500).
+# Send NO Origin header (the native-client path) so the DNS-rebind guard admits the request and we
+# reach publicBase. Any non-500 (401 expected) proves publicBase resolved; no finale 500.
+MCP_CODE="$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 -X POST "$API_URL/mcp" \
+  -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' 2>/dev/null)"
+if [ "$MCP_CODE" = "500" ]; then
+  red "POST /mcp returned 500 (publicBase fail-closed: set PUBLIC_BASE_URL in deploy/selfhost/.env, then restart api)"
+elif [ -n "$MCP_CODE" ] && [ "$MCP_CODE" != "000" ]; then
+  green "POST /mcp non-500 ($MCP_CODE); publicBase resolves (no finale 500)"
+else
+  red "POST /mcp unreachable at $API_URL (is the api up?)"
+fi
+
 echo "================================="
 if [ "$fail" -eq 0 ]; then
   echo "PREFLIGHT GREEN: stack ready. Next: npm run demo:prove"

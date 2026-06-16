@@ -29,6 +29,16 @@ ENV_EXAMPLE="${ROOT}/deploy/selfhost/.env.example"
 # blank ENCRYPTION_KEY and crash-loops. Keep this flag on every compose call.
 COMPOSE=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
 
+# Inference mode (CON-195). The bundled Ollama is now in the compose `local` profile,
+# so it is pulled/started ONLY when that profile is enabled. Default is local (the
+# `make selfhost` dev default is unchanged); a host/byo run enables no profile, so the
+# bundled Ollama image is never pulled. Set SELFHOST_INFERENCE=host|byo to opt out.
+SELFHOST_INFERENCE="${SELFHOST_INFERENCE:-local}"
+PROFILE_ARGS=()
+if [[ "${SELFHOST_INFERENCE}" == "local" ]]; then
+  PROFILE_ARGS=(--profile local)
+fi
+
 CONSOLE_URL="http://localhost:5273"
 API_HEALTH_URL="http://localhost:4000/health"
 
@@ -112,8 +122,10 @@ log "Provisioning the Infisical machine identity (idempotent)."
 bash "${ROOT}/scripts/selfhost/provision-infisical.sh"
 
 # --- 4. full stack -----------------------------------------------------------
-log "Bringing up the full stack (db, api, loop-svc, console, ollama)."
-"${COMPOSE[@]}" up -d
+# PROFILE_ARGS adds the bundled Ollama only for local inference (the default); a
+# host/byo run brings up db, api, loop-svc, console with no bundled Ollama.
+log "Bringing up the full stack (db, api, loop-svc, console; ollama for inference=${SELFHOST_INFERENCE})."
+"${COMPOSE[@]}" "${PROFILE_ARGS[@]}" up -d
 
 # The console bakes VITE_API_BASE_URL at BUILD time (it is a Vite build arg, see
 # docker-compose.selfhost.yml). A plain `up -d` reuses the existing console image,

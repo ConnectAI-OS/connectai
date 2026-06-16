@@ -10,8 +10,14 @@ set -euo pipefail
 #   2. Redis                (cobrain-redis    :6379)
 #   3. Infisical            (cobrain-infisical:8082)  + machine-identity provisioning
 #   4. Prisma generate + migrate deploy + seed  (@connectai/database)
-#   5. apps/api  (Fastify  :4000)
-#   6. apps/web  (Vite     :5173)
+#   5. apps/api              (Fastify :4000)
+#   6. apps/web              (Vite    :5173)  the cloud SPA
+#   7. apps/selfhost-console (Vite    :5273)  the self-host console, side by side
+#
+# Steps 6 and 7 run the two front ends against the SAME local api (:4000) so the
+# cloud SPA and the self-host console can be compared visually from one command
+# (CON-104 visual parity). The console SOFT-FAILS: if it does not come up it warns
+# and the rest of the stack keeps running (the api/web are the hard dependency).
 #
 # IMPORTANT: the Postgres image MUST be `pgvector/pgvector:pg16`. The brain
 # schema (@connectai/database) declares `Embedding.vector vector(1024)` and an
@@ -57,6 +63,10 @@ REDIS_PORT=6379
 INFISICAL_PORT=8082
 API_PORT="${API_PORT:-4000}"
 WEB_PORT="${WEB_PORT:-5173}"
+# The self-host console (apps/selfhost-console) runs side by side with apps/web
+# on its own port. CORS on the api already allows :5273 (see .env.local / the api
+# CORS allowlist), so keep this in sync if you override it.
+CONSOLE_PORT="${CONSOLE_PORT:-5273}"
 
 # Local inference (F3 chokepoint). Defaults mirror .env.local.example so the
 # brain runs against a local Ollama instance with no Anthropic key. The
@@ -111,6 +121,7 @@ INFISICAL_DB_NAME=infisical
 # Child dev-server PIDs (filled in as we start them, cleaned up by the trap).
 API_PID=""
 WEB_PID=""
+CONSOLE_PID=""
 
 # Local Stripe billing mock (scripts/test/stripe-mock-server.js). Defaults are
 # safe dummies: any secret key works against the mock, and the webhook secret is
@@ -159,7 +170,7 @@ load_env_if_present() {
 kill_stale_stack() {
   echo "==> Clearing stale processes + containers"
   if command -v lsof >/dev/null 2>&1; then
-    for port in "${API_PORT}" "${WEB_PORT}" "${PG_PORT}" "${REDIS_PORT}" "${INFISICAL_PORT}"; do
+    for port in "${API_PORT}" "${WEB_PORT}" "${CONSOLE_PORT}" "${PG_PORT}" "${REDIS_PORT}" "${INFISICAL_PORT}"; do
       lsof -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
     done
   fi
@@ -580,6 +591,38 @@ start_web() {
 }
 
 # ---------------------------------------------------------------------------
+# start_console: launch the self-host console (apps/selfhost-console) Vite dev
+# server alongside apps/web, pointed at the same local api. SOFT-FAIL by design:
+# the console is a secondary front end for visual parity (CON-104), not a hard
+# dependency, so if it fails to come up we WARN and RETURN (we do NOT exit and
+# kill the rest of the stack), matching the soft-fail style of Infisical / the
+# Firebase emulator / Ollama. VITE_API_BASE_URL is exported so the console talks
+# to THIS stack's api even when API_PORT is overridden (it defaults to :4000).
+# ---------------------------------------------------------------------------
+start_console() {
+  echo "==> Starting apps/selfhost-console (Vite :${CONSOLE_PORT})"
+  VITE_API_BASE_URL="http://localhost:${API_PORT}" \
+    npm run dev -w @connectai/selfhost-console -- --port "${CONSOLE_PORT}" &
+  CONSOLE_PID="$!"
+  local attempt=0
+  until curl -sf "http://localhost:${CONSOLE_PORT}" >/dev/null 2>&1; do
+    if ! kill -0 "${CONSOLE_PID}" >/dev/null 2>&1; then
+      echo "    WARNING: the self-host console exited before serving; continuing without it."
+      echo "             (the rest of the stack is unaffected; run \`npm run dev -w @connectai/selfhost-console\` to debug)"
+      CONSOLE_PID=""
+      return 0
+    fi
+    attempt=$((attempt + 1))
+    if [[ ${attempt} -ge 60 ]]; then
+      echo "    WARNING: the self-host console did not serve in time; continuing without it."
+      return 0
+    fi
+    sleep 1
+  done
+  echo "    console: http://localhost:${CONSOLE_PORT} ok"
+}
+
+# ---------------------------------------------------------------------------
 # cleanup: trapped on EXIT/INT/TERM. Kills the dev servers and removes the
 # three containers so the next run starts clean.
 # ---------------------------------------------------------------------------
@@ -605,6 +648,7 @@ cleanup() {
   echo "==> Cleaning up dev stack"
   _kill_tree "${API_PID}"
   _kill_tree "${WEB_PID}"
+  _kill_tree "${CONSOLE_PID}"
   _kill_tree "${FIREBASE_EMULATOR_PID}"
   _kill_tree "${STRIPE_MOCK_PID}"
   # Belt-and-suspenders: free the emulator port too (firebase-tools spawns a
@@ -612,7 +656,7 @@ cleanup() {
   lsof -tiTCP:"${FIREBASE_AUTH_EMULATOR_PORT}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
   # Belt-and-suspenders: free the dev-server ports directly in case anything
   # was reparented away from the captured PIDs (same sweep as kill_stale_stack).
-  for port in "${API_PORT}" "${WEB_PORT:-5173}"; do
+  for port in "${API_PORT}" "${WEB_PORT:-5173}" "${CONSOLE_PORT:-5273}"; do
     lsof -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null | xargs -r kill -9 >/dev/null 2>&1 || true
   done
   docker rm -f "${PG_CONTAINER}" "${REDIS_CONTAINER}" "${INFISICAL_CONTAINER}" >/dev/null 2>&1 || true
@@ -648,7 +692,12 @@ print_summary() {
   echo "  |  ConnectAI local dev stack is up                                |"
   echo "  +---------------------------------------------------------------+"
   echo "    api (Fastify):   http://localhost:${API_PORT}      (/health)"
-  echo "    web (Vite):      http://localhost:${WEB_PORT}"
+  echo "    web (Vite):      http://localhost:${WEB_PORT}        (cloud SPA)"
+  if [[ -n "${CONSOLE_PID:-}" ]]; then
+    echo "    console (Vite):  http://localhost:${CONSOLE_PORT}        (self-host console)"
+  else
+    echo "    console (Vite):  (soft-failed; \`npm run dev -w @connectai/selfhost-console\` to debug)"
+  fi
   echo "    postgres:        postgresql://postgres:****@127.0.0.1:${PG_PORT}/${DB_NAME}"
   echo "    redis:           redis://127.0.0.1:${REDIS_PORT}"
   echo "    stripe mock:     ${STRIPE_API_BASE:-(not started)}"
@@ -701,6 +750,9 @@ main() {
 
   start_api
   start_web
+  # Step 7: the self-host console, side by side with apps/web on :5273. Soft-fail
+  # (warns + continues), so it never blocks the rest of the stack.
+  start_console
 
   print_summary
   wait

@@ -269,7 +269,24 @@ async function validatePaperclip(args: {
     companyId,
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
   }).ping();
-  if (!ping.ok) return ping;
+  if (!ping.ok) {
+    // CON-99 BUG-2: distinguish "could not reach the base URL" from "the token was rejected". A network
+    // refusal / timeout / 5xx from the control-plane ping (statusHint 0 / 408 / 429 / >=500) means the
+    // base URL is wrong or the host is unreachable, NOT that the token is bad. Surface a clear,
+    // operator-facing reachability error (a 4xx that renders inline, never a generic 500) instead of the
+    // generic "credential could not be validated" guidance. A genuine auth rejection (401/403) falls
+    // through to the wrapper's TOKEN_INVALID path.
+    const s = ping.error.statusHint;
+    const unreachable = s === undefined || s === 0 || s === 408 || s === 429 || s >= 500;
+    if (unreachable) {
+      return err({
+        code: "PAPERCLIP_BASE_URL_UNREACHABLE",
+        message: `Could not reach the Paperclip base URL ${normalizedBaseUrl}. Check the base URL is correct and the Paperclip control plane is reachable from this host (${ping.error.message}).`,
+        statusHint: 422,
+      });
+    }
+    return ping;
+  }
   return ok({ provider: "paperclip", token, baseUrl: normalizedBaseUrl, companyId });
 }
 
@@ -408,6 +425,37 @@ export const BYO_TOKEN_PROVIDERS = {
   },
 } satisfies Record<string, ByoTokenDescriptor>;
 
+// Validate() failures that describe the CONNECTION (a bad / unreachable base URL), not the credential.
+// These are already operator-actionable, so the connect wrapper surfaces them verbatim instead of the
+// generic "<provider> credential could not be validated" guidance (CON-99 BUG-2). Add a provider's
+// connection-level error codes here as new multi-field (base-URL-carrying) connectors land.
+const PASSTHROUGH_CONNECT_ERROR_CODES = new Set<string>([
+  "PAPERCLIP_BASE_URL_INVALID",
+  "PAPERCLIP_BASE_URL_UNREACHABLE",
+  "JIRA_SITE_URL_INVALID",
+]);
+
+// Clamp a validate()/transport statusHint into the 4xx client-error band for a BYO connect failure
+// (CON-99 BUG-1). A credential or base URL the operator pasted that fails validation is a CLIENT problem,
+// so this route must never emit:
+//   - HTTP 401: reserved for the operator's OWN session auth on ConnectAI's API. The console's global
+//     re-auth hook turns ANY 401 into a /login redirect, which hides the card's inline error.
+//   - a 5xx: reads as a server bug, and the API adapter strips the message body on 5xx.
+// An upstream auth rejection (401/403) and any non-4xx (5xx, 0/timeout, or undefined) become 422; an
+// existing 4xx that is not an auth rejection (400/404/409/422/429) is kept as-is.
+function clampToClientError(statusHint: number | undefined): number {
+  if (
+    typeof statusHint === "number" &&
+    statusHint >= 400 &&
+    statusHint <= 499 &&
+    statusHint !== 401 &&
+    statusHint !== 403
+  ) {
+    return statusHint;
+  }
+  return 422;
+}
+
 export type ByoTokenProviderKey = keyof typeof BYO_TOKEN_PROVIDERS;
 
 export const BYO_TOKEN_PROVIDER_KEYS = Object.keys(
@@ -518,10 +566,18 @@ export async function connectProviderWithCredentials(
     ...(args.fetcher ? { fetcher: args.fetcher } : {}),
   });
   if (!validated.ok) {
+    // CON-99: shape the validate() failure into a SAFE, operator-facing connect error. statusHint is
+    // always clamped into the 4xx band and never 401 (see clampToClientError). A connection-level error
+    // (bad / unreachable base URL) is surfaced verbatim so the card shows the specific reason (BUG-2);
+    // everything else (an auth rejection, a transport fault) becomes the generic token guidance (BUG-1).
+    const statusHint = clampToClientError(validated.error.statusHint);
+    if (PASSTHROUGH_CONNECT_ERROR_CODES.has(validated.error.code)) {
+      return err({ code: validated.error.code, message: validated.error.message, statusHint });
+    }
     return err({
       code: `${descriptor.connectorKey.toUpperCase()}_TOKEN_INVALID`,
       message: `The ${descriptor.displayName} credential could not be validated. ${descriptor.tokenGuidance}`,
-      statusHint: validated.error.statusHint ?? 400,
+      statusHint,
     });
   }
   const payload = validated.data;

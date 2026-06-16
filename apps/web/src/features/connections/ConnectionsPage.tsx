@@ -39,10 +39,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Icon, type IconName } from "@/components/icons";
 import { useAsync } from "@/hooks/useAsync";
-import { apiBaseUrl } from "@/services/api";
+import { ApiError, apiBaseUrl } from "@/services/api";
 import {
   listConnections,
   connectGranola,
+  connectWithToken,
   disconnectConnection,
 } from "@/services/generated/api-client";
 import type { Connections } from "@/services/generated/api-types";
@@ -56,17 +57,46 @@ type Provider = Connections["connections"][number]["provider"];
 type Status = Connections["connections"][number]["status"];
 type ConnectionRow = Connections["connections"][number];
 
+// The lowercase BYO-token discriminator POST /connections/token keys off (CON-31).
+// Only Paperclip uses the multi-field token mechanism in the SaaS web UI today
+// (the other token-capable providers stay OAuth here); keep this a closed set so
+// new token cards must add an explicit field spec below.
+type ByoProvider = "paperclip";
+
+type TokenField = { name: string; label: string; placeholder: string; secret: boolean };
+
+// Per-provider BYO-token field specs + guidance (mirrors the self-host console's
+// TOKEN_SPECS, CON-79). The guidance spells out the 3-modality base-URL hint.
+const TOKEN_SPECS: Record<ByoProvider, { guidance: string; fields: readonly TokenField[] }> = {
+  // Paperclip (CON-115 / CON-79 / CON-78): one card serves all three modalities. The
+  // operator pastes a long-lived Paperclip API key (minted from an agent page; see
+  // CON-125) plus the base URL (host or IP, TLS-aware) and the companyId whose issues
+  // to ingest. The base-URL helper spells out the local / team-tailnet / remote forms.
+  paperclip: {
+    guidance:
+      "Paste a long-lived Paperclip API key, your Paperclip base URL, and the companyId whose issues to ingest. Mint the key from a Paperclip agent page (Create API key); use the dedicated read-only ConnectAI-Ingest service agent. Base URL: Local -> localhost:<port>; Team/Tailscale -> your tailnet address; Remote -> your public HTTPS URL.",
+    fields: [
+      { name: "baseUrl", label: "Paperclip API base URL", placeholder: "http://localhost:3100 or http://100.116.156.44:3100", secret: false },
+      { name: "token", label: "Paperclip API key", placeholder: "long-lived API key from an agent page", secret: true },
+      { name: "companyId", label: "Company ID", placeholder: "companyId whose issues to ingest", secret: false },
+    ],
+  },
+};
+
 // The provider catalog. The slug is the F4 :provider path segment; provider is
 // the ExternalProvider enum GET /connections returns. mechanism distinguishes the
 // connect affordance: "oauth" providers redirect to the F4 authorize route;
 // "key" providers (Granola) take a pasted API key submitted to a POST route;
-// "installation" providers (GitHub) take a provider App installation id.
+// "token" providers (Paperclip) take a multi-field BYO token submitted to
+// POST /connections/token; "installation" providers (GitHub) take a provider App
+// installation id.
 const PROVIDERS: ReadonlyArray<{
   slug: string;
   provider: Provider;
   label: string;
   icon: IconName;
-  mechanism: "oauth" | "key";
+  mechanism: "oauth" | "key" | "token";
+  byo?: ByoProvider;
   description: string;
 }> = [
   { slug: "gmail", provider: "GMAIL", label: "Gmail", icon: "mail", mechanism: "oauth", description: "Finds customer email context and follow-ups." },
@@ -85,6 +115,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth", description: "Reads CRM records, contacts, and deal context." },
   { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
   { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", icon: "file", mechanism: "oauth", description: "Reads Microsoft mail, calendar, documents, and Teams context." },
+  { slug: "paperclip", provider: "PAPERCLIP", label: "Paperclip", icon: "plug", mechanism: "token", byo: "paperclip", description: "Issues, comments, and team identities." },
 ];
 
 const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
@@ -306,6 +337,149 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   );
 }
 
+// BYO multi-field token connect (Paperclip, CON-115). Modeled on GranolaConnect's
+// modal, but renders the per-field TOKEN_SPEC and submits to POST /connections/token
+// as { provider, credentials } (CON-31). The inline error reuses the CON-99
+// clamp/classify contract: a bad base URL returns 422 PAPERCLIP_BASE_URL_UNREACHABLE
+// and a bad token returns 422 PAPERCLIP_TOKEN_INVALID (both non-401), so the API's
+// classified ApiError.message surfaces here verbatim and neither bounces to /login
+// nor reads a URL problem as "token invalid".
+function TokenConnect({
+  slug,
+  byo,
+  label,
+  icon,
+  onConnected,
+}: {
+  slug: string;
+  byo: ByoProvider;
+  label: string;
+  icon: IconName;
+  onConnected: () => void;
+}) {
+  const spec = TOKEN_SPECS[byo];
+  const [open, setOpen] = useState(false);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const titleId = `token-connect-title-${slug}`;
+
+  const close = () => {
+    setOpen(false);
+    setError(null);
+  };
+
+  const submit = async () => {
+    const trimmed: Record<string, string> = {};
+    for (const f of spec.fields) trimmed[f.name] = (values[f.name] ?? "").trim();
+    const missing = spec.fields.find((f) => !trimmed[f.name]);
+    if (missing) {
+      setError(`Enter ${missing.label} first.`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await connectWithToken({ provider: byo, credentials: trimmed });
+      setValues({});
+      setOpen(false);
+      onConnected();
+    } catch (e) {
+      // ApiError carries the API's classified message (CON-99); fall back to a
+      // generic line for unexpected/network failures.
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : `Could not connect ${label}. Check the credentials and try again.`,
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button
+        className="btn btn-secondary"
+        data-testid={`connect-${slug}`}
+        onClick={() => setOpen(true)}
+        type="button"
+      >
+        Connect
+      </button>
+      {open ? (
+        <div className="conn-modal-backdrop" role="presentation">
+          <form
+            aria-labelledby={titleId}
+            className="conn-modal"
+            role="dialog"
+            aria-modal="true"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <div className="conn-modal-head">
+              <div>
+                <div className="eyebrow">Token setup</div>
+                <h3 id={titleId}>Connect {label}</h3>
+              </div>
+              <button
+                aria-label={`Close ${label} dialog`}
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={close}
+                type="button"
+              >
+                Close
+              </button>
+            </div>
+
+            <p className="conn-modal-note">{spec.guidance}</p>
+
+            {spec.fields.map((f) => (
+              <label className="conn-modal-field" key={f.name}>
+                <span>{f.label}</span>
+                <input
+                  type={f.secret ? "password" : "text"}
+                  placeholder={f.placeholder}
+                  value={values[f.name] ?? ""}
+                  onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                  disabled={busy}
+                  data-testid={`token-field-${slug}-${f.name}`}
+                  aria-label={f.label}
+                  aria-invalid={Boolean(error)}
+                />
+              </label>
+            ))}
+
+            {error ? (
+              <div className="conn-modal-error" role="alert" data-testid={`token-error-${slug}`}>
+                {error}
+              </div>
+            ) : null}
+
+            <div className="conn-modal-actions">
+              <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                <Icon name={icon} size={14} stroke={1.8} />
+                Read-only, validated before it is stored.
+              </span>
+              <button
+                className="btn btn-primary"
+                disabled={busy}
+                data-testid={`token-submit-${slug}`}
+                type="submit"
+              >
+                {busy ? "Validating..." : "Validate & connect"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 export default function ConnectionsPage() {
   const { data, loading, reload } = useAsync((signal) => listConnections({ signal }), []);
   const [notice, setNotice] = useState<OauthCallbackNotice | null>(null);
@@ -478,6 +652,8 @@ export default function ConnectionsPage() {
                 ) : status === "NOT_CONNECTED" ? (
                   p.mechanism === "key" ? (
                     <GranolaConnect onConnected={reload} />
+                  ) : p.mechanism === "token" && p.byo ? (
+                    <TokenConnect slug={p.slug} byo={p.byo} label={p.label} icon={p.icon} onConnected={reload} />
                   ) : (
                     <a
                       className="btn btn-secondary"

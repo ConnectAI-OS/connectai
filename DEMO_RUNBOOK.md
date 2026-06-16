@@ -79,6 +79,7 @@ this segment is live-ready. To drive it by hand, mirror the steps in
 | Symptom | Cause | Recovery |
 |---------|-------|----------|
 | `demo:check` API red | api container down/unhealthy | `docker compose -f docker-compose.selfhost.yml up -d api`; wait for `/health`; re-check |
+| `demo:check` PUBLIC_BASE_URL / `POST /mcp` 500 red | `deploy/selfhost/.env` drifted (PUBLIC_BASE_URL / WEB_ORIGIN unset); `publicBase()` fail-closes so every MCP call 500s (CON-114) | set `PUBLIC_BASE_URL=http://localhost:4000` + `WEB_ORIGIN=http://localhost:5273` in `deploy/selfhost/.env` (see `.env.example`), `docker compose -f docker-compose.selfhost.yml up -d api`, re-run the gate |
 | First `ask` is very slow | Ollama model cold | warm it before the call: ask one blessed question during setup so the model is resident |
 | `ask` declines on a scripted question | weak compose model | confirm the blessed gateway path is active (`AI_GATEWAY_API_KEY` set, `COBRAIN_INFERENCE_PROVIDER` unset); re-ask once (the loop self-corrects across attempts); if on the offline model, that is expected |
 | `ask` declines on a broad/temporal question | known limitation (CON-26) | expected; reframe to an anchored question (section 2). Not a bug to debug live |

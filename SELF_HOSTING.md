@@ -19,6 +19,12 @@ pinned config later does involve editing `deploy/selfhost/.env` and restarting. 
 > This guide is the operator runbook; the strategy and data model live in
 > [`planning/`](./planning/).
 
+> **New: the in-app docs front door.** The fastest setup path is the one-command
+> installer (`npx @connectai/selfhost run`), and the in-product `/docs` surface
+> (Introduction, Quickstart, Self-hosting, Connect your agent) is the curated entry
+> point for it. This file remains the **exhaustive operator reference** that the
+> `/docs` Self-hosting page summarizes and links back to.
+
 ---
 
 ## What you get
@@ -416,8 +422,11 @@ company's **issues + comments** into the brain, read-only. Paperclip stays the s
 of record: the connector only ever issues GETs and never writes back. You supply three
 fields:
 
-- `token` -- a board-minted Paperclip **read** token (the board mints it; no agent
-  holds it). Paste-only, vaulted, never logged.
+- `token` -- a long-lived, agent-scoped Paperclip API key. A board user mints it from a
+  Paperclip agent page (`POST /api/agents/:agentId/keys`, full value shown once);
+  Paperclip has no company / board level token. Mint it from a least-privilege
+  **ConnectAI-Ingest** service agent (see **Minting the API key** below). Paste-only,
+  vaulted, never logged.
 - `baseUrl` -- the Paperclip base URL as a **host or IP** (the scheme decides TLS).
 - `companyId` -- the company whose issues to ingest.
 
@@ -425,7 +434,7 @@ fields:
 curl -s -X POST "$API/connections/token" \
   -H "Origin: $ORIGIN" -H "Content-Type: application/json" --cookie "__session=$SESSION" \
   -d '{ "provider": "paperclip",
-        "credentials": { "token": "<board-minted-read-token>",
+        "credentials": { "token": "<paperclip-api-key>",
                          "baseUrl": "https://paperclip.example.com",
                          "companyId": "<companyId>" } }'
 # -> { "ok": true, "data": { "provider": "PAPERCLIP", "status": "READY", ... } }
@@ -530,9 +539,28 @@ Paperclip instance** to read from. That is just three values, no OAuth app:
 
 | Field | What it is | Where it comes from |
 |-------|-----------|---------------------|
-| **Read token** | A board-minted, read-only Paperclip API token. The token is read-only by construction; no scope dance. | Your Paperclip board mints a durable read key (the governance action tracked in [CON-76](/CON/issues/CON-76)). Paste that value; no agent ever holds it. |
+| **API key** | A long-lived, agent-scoped Paperclip API key. The connector is read-only by construction (GET-only); no scope dance. | A board user mints it from a Paperclip **agent** page (Create API key, full value shown once). Paperclip has no company / board level token. See **Minting the API key** below. |
 | **Base URL** | The origin of the Paperclip control plane to read, as a full URL with a host **or** an IP. | Your deployment. This single field is what selects the modality (below). |
 | **Company ID** | The Paperclip company whose issues to ingest. | The id in your Paperclip workspace URL / API. One connection ingests one company. |
+
+#### Minting the API key
+
+Paperclip mints API keys at the **agent** level only (`POST /api/agents/:agentId/keys`, board access
+required, full value shown once). There is **no** company or board level token, so mint the key from a
+dedicated, least-privilege **ConnectAI-Ingest** service agent rather than a real worker (CEO / an
+engineer): the connector is read-only, but a purpose-built agent bounds the blast radius if the vaulted
+key ever leaks. Steps:
+
+1. Create (or choose) the **ConnectAI-Ingest** service agent. Make it a paused, minimal-permission
+   identity whose only job is to own this key (the governance setup is tracked in
+   [CON-124](/CON/issues/CON-124)).
+2. As a board user, open that agent's page and use **Create API key** to mint a long-lived key.
+3. Copy the full value **once** (it is shown only at creation) and paste it into the Connect Paperclip
+   card's **API key** field, alongside the Base URL and Company ID.
+
+A key minted from a *paused* agent still authenticates read API calls: pausing stops the agent's own
+heartbeats, not its key. Read access is **company-wide** (the key reads the whole Paperclip company),
+and the ConnectAI connector only ever issues GETs, so it can never write back.
 
 #### The three modalities are just the base URL
 
@@ -579,6 +607,44 @@ gets extra hardening over the loopback / tailnet cases:
   (and `pageLimit`) under a `paperclip` key in the connection metadata. The defaults are
   hardened; most operators never touch them.
 
+#### Connecting the hosted (cloud) ConnectAI to a Tailscale Paperclip
+
+A tailscale **IP** (the `100.x.y.z` range) or a `*.ts.net` MagicDNS name is private to your
+tailnet: it only routes from a device that is **joined to the same tailnet**. The
+**Team / Tailscale** modality therefore only works when the ConnectAI side is *also* on the
+tailnet, which is the case when you **self-host** ConnectAI on a tailnet node.
+
+The hosted ConnectAI (the cloud SaaS at the public ConnectAI URL) is **not** a node on your
+tailnet, so it can never reach a `http://100.x.y.z:3100` base URL. This is inherent to how
+Tailscale works, not a missing piece in the connector: the request leaves the public
+internet and there is no route into your private mesh. The connect call fails closed with
+`PAPERCLIP_BASE_URL_UNREACHABLE` ("Could not reach the Paperclip base URL ... Paperclip ping
+failed: fetch failed"), which is the correct, honest signal.
+
+To connect the **hosted** ConnectAI to a Tailscale-run Paperclip, give Paperclip a publicly
+reachable URL and use the **Remote (public HTTPS)** modality below. Two ways:
+
+- **Tailscale Funnel (recommended).** Funnel exposes one tailnet service to the public
+  internet over HTTPS at a stable, TLS-terminated `*.ts.net` hostname, without opening a
+  port on your router. On the Paperclip host:
+
+  ```bash
+  tailscale funnel 3100        # serves https://<machine>.<tailnet>.ts.net -> localhost:3100
+  ```
+
+  Then set the **Base URL** to that funnel origin, with **no port** (Funnel terminates TLS on
+  443): `https://<machine>.<tailnet>.ts.net`. Because it is `https://` with a real
+  Tailscale-issued cert, the connector's certificate verification passes and the read token
+  travels encrypted. (Funnel must be enabled for your tailnet in the admin console ACLs.)
+
+- **Your own reverse proxy.** Put Paperclip behind any public HTTPS endpoint with a valid
+  cert (Caddy, nginx + Let's Encrypt, a cloud load balancer) and use that origin as the Base
+  URL. Same `https://` requirement applies.
+
+If you would rather keep Paperclip private, the alternative is to **self-host ConnectAI on a
+tailnet node** instead of using the hosted SaaS; then the `http://100.x.y.z:3100` IP form
+works directly because both ends share the mesh.
+
 #### Connect over the API
 
 > **Console card.** The interactive **Connect Paperclip** card on the console Connections
@@ -599,7 +665,7 @@ curl -s -X POST "$API/connections/token" \
   -d '{
     "provider": "paperclip",
     "credentials": {
-      "token": "<board-minted-read-token>",
+      "token": "<paperclip-api-key>",
       "baseUrl": "http://100.116.156.44:3100",
       "companyId": "<your-company-id>"
     }
@@ -632,6 +698,7 @@ the live issue (`<base-url-origin>/<PREFIX>/issues/<identifier>`, e.g.
 |---------|-------|-----|
 | Connect fails with `PAPERCLIP_BASE_URL_INVALID` (400) | The Base URL is not a full URL with a host or IP (e.g. a bare host with no scheme, or empty). | Supply a full origin including the scheme, e.g. `http://localhost:3100` or `https://paperclip.example.com`. |
 | Connect fails, the Base URL looks right but nothing responds | The control plane is unreachable from the API container (wrong port, not on the tailnet, or a MagicDNS name that does not resolve). | Confirm the URL responds from the **API host** (`curl <baseUrl>/api/...`). On a tailnet, if the MagicDNS name `NXDOMAIN`s, use the tailscale **IP** instead (escape hatch above). |
+| Connect fails with `PAPERCLIP_BASE_URL_UNREACHABLE` from the **hosted (cloud) ConnectAI** when the Base URL is a `100.x.y.z` IP or a `*.ts.net` name | A tailscale IP / MagicDNS name is private to your tailnet; the hosted ConnectAI is not a node on it, so there is no route. Not a connector bug. | Give Paperclip a public HTTPS URL (Tailscale **Funnel** or a reverse proxy) and use the **Remote** modality, or self-host ConnectAI on the same tailnet. See [Connecting the hosted (cloud) ConnectAI to a Tailscale Paperclip](#connecting-the-hosted-cloud-connectai-to-a-tailscale-paperclip). |
 | Connect fails with `PAPERCLIP_UNAUTHORIZED` (401) or `PAPERCLIP_FORBIDDEN` (403); the connection shows **ACTION_REQUIRED** | The read token is wrong, revoked, or not authorized for that `companyId`. | Re-mint the board read token and re-connect with the correct `companyId`. The connect call re-validates live, so a good token connects on the next try. |
 | Connect fails with `PAPERCLIP_RATE_LIMITED` (429) or `PAPERCLIP_PROVIDER_ERROR` | A transient control-plane error (rate limit or a 5xx). | These are transient: the sync loop retries automatically. Re-run the connect after a moment if it was the initial connect ping. |
 | Connection is `READY` but no Paperclip episodes appear | Cold-start ingest is still running, or the company genuinely has no issues yet. | Watch ingest in the health dashboard; on a slow CPU-only box a large backfill can outrun the sync lease (widen it with `COBRAIN_SYNC_LEASE_MS`, see [Inference](#inference)). |
@@ -807,25 +874,104 @@ You can then drop the `ollama` service for a much lighter stack.
 
 ## Prebuilt images (skip the source build)
 
-The default compose builds the `api`, `loop-svc`, and `console` images from source
-on first `up`. That cold build can take several minutes. To run prebuilt images
-instead:
+The default compose (`docker-compose.selfhost.yml`) builds the merged `app` image
+(used by both the `api` and `loop-svc` services) and the `console` image from
+source on first `up`. That cold build can take several minutes and needs the full
+repo. There are two ways to run prebuilt images instead.
 
-1. Build and publish the versioned images (a release / CI step; needs registry
-   credentials):
+### Image-based boot (no source on the machine)
 
-   ```bash
-   PUSH=1 REGISTRY=ghcr.io/your-org TAG=v0.1.0 \
-     bash scripts/selfhost/build-images.sh
-   # build only, no push: bash scripts/selfhost/build-images.sh
-   ```
+`docker-compose.selfhost.images.yml` is a self-contained compose that references the
+**published** images instead of `build:` blocks, so a box with **zero ConnectAI
+source** can boot the stack with a single `up` that only ever **pulls**:
 
-2. In `docker-compose.selfhost.yml`, uncomment the `image:` line and comment out
-   the matching `build:` block for `api`, `loop-svc`, and `console`, pinning the
-   tag you published.
+```bash
+# The only two files you need on the box: this compose + your filled-in env.
+docker compose -f docker-compose.selfhost.images.yml --env-file ./connectai.env up -d
+```
 
-The working default stays build-from-source so a clean checkout needs no registry
-access; switching to images is an opt-in for operators who want a fast `up`.
+This is what the `npx` installer (CON-127) wraps. What it does differently from the
+source compose:
+
+- **Pull, never build.** The first-party services pin
+  `ghcr.io/connectai-os/connectai-{app,console}:${CONNECTAI_IMAGE_TAG}` (default
+  `v0.1.0`). CON-194: the `api` and `loop-svc` services share ONE merged `app`
+  image (two roles via `app-entrypoint.sh`), so there are two first-party images,
+  not three. Pin a different published tag with `CONNECTAI_IMAGE_TAG=vX.Y.Z` in the
+  env file. The infra images (pgvector, Infisical, Redis, Ollama) are the same
+  published upstream images as the source compose.
+- **First-class model-pull.** A one-shot `model-pull` init service pulls the two
+  required models (`qwen2.5:1.5b` chat + `mxbai-embed-large` 1024-dim embed) against
+  the bundled Ollama, then exits 0. It is **idempotent** (`ollama pull` skips
+  present layers) and **wired into boot ordering**: the `loop-svc` worker gates on
+  it completing, so ingest never starts before the embed model exists.
+  `docker compose ... ps` shows `model-pull   Exited (0)` once both are present.
+- **Env file location.** The app services load their full env from
+  `${CONNECTAI_ENV_FILE:-deploy/selfhost/.env}`. On a no-source box set
+  `CONNECTAI_ENV_FILE` to the absolute path of your env file (the installer does
+  this), or run from a directory laid out like the repo. The same file is passed as
+  `--env-file` so it also drives compose `${VAR}` interpolation.
+
+Acceptance: on a clean box, `docker compose -f docker-compose.selfhost.images.yml
+--env-file <.env> up -d` pulls the images, reaches a healthy API `/health` + console,
+with both models present, and **no local build**.
+
+#### Console API base on a prebuilt image (the runtime seam)
+
+The console bakes its API base URL (`VITE_API_BASE_URL`) at **build** time, so a
+prebuilt image cannot rebuild it per boot. The published console bakes the v1
+**localhost** default (`http://localhost:4000`) and serves it directly, which is
+correct for a same-box eval. To point a prebuilt console at a **remote** API origin
+**without rebuilding**, set `CONSOLE_API_BASE_URL` in the env file: the console
+image's entrypoint writes `/config.js` at container start, and the SPA prefers
+`window.__CONNECTAI_CONFIG__.apiBaseUrl` over the baked value.
+
+```bash
+# Retarget a prebuilt console at a remote API, no rebuild:
+CONSOLE_API_BASE_URL=https://brain.example.com
+```
+
+v1 ships the localhost default plus this seam; full remote-origin serving (CORS,
+cookie domains, the rest of "Deploying beyond localhost") is the CON-130 follow-up.
+
+### Building + publishing the images
+
+The release pipeline `.github/workflows/release-selfhost.yml` builds and pushes the
+images (the merged `app` and the `console`) to GHCR on a tagged release (or
+`git tag vX.Y.Z && git push --tags`, or a manual `workflow_dispatch` with a tag).
+Images are **public** by default: the
+runtime license guard fails **closed** regardless of who pulls, so a public image
+gives away nothing licensed. To build/publish by hand:
+
+```bash
+PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
+  bash scripts/selfhost/build-images.sh
+# build only, no push: bash scripts/selfhost/build-images.sh
+```
+
+> **One-time package visibility (CON-133).** A package first published via the CI
+> `GITHUB_TOKEN` is created **private**, so an unauthenticated `docker pull` fails
+> until it is made public. There is **no programmatic way** to flip GHCR visibility
+> (verified 2026-06): the REST API has no set-visibility endpoint, and the org
+> "Package creation" control only governs which visibilities are *allowed*, not the
+> default (a freshly published package is always private). So neither a PAT nor an
+> org setting can automate this. After the first release, an org owner makes each of
+> the two packages (`connectai-app`, `connectai-console`) public **once** in the UI:
+> Org → Packages → `<pkg>` → Package
+> settings → **Change visibility** → **Public** (irreversible). Subsequent releases
+> inherit public visibility. The release workflow's "Verify images are public" step
+> detects the private case and prints the exact remediation links, so the one-time
+> click is never silently missed.
+
+### Source compose, prebuilt images (the in-place swap)
+
+If you keep the repo and just want a faster `up` than a cold source build, point
+`docker-compose.selfhost.yml` at the published images: set
+`CONNECTAI_APP_IMAGE=ghcr.io/connectai-os/connectai-app:<tag>` in
+`deploy/selfhost/.env` (both the `api` and `loop-svc` services read it, CON-194)
+and comment the api `build:` block; for the `console`, uncomment its `image:` line
+and comment its `build:` block, pinning the tag you published. The working default
+stays build-from-source so a clean checkout needs no registry access.
 
 ---
 
@@ -872,7 +1018,7 @@ access; switching to images is an opt-in for operators who want a fast `up`.
 | Postgres / vector errors on boot | Wrong Postgres image. | The brain needs `pgvector/pgvector:pg16` (a `vector(1024)` column + HNSW index); the compose pins it. |
 | `make selfhost` aborts with `ports are not available: ... 11434 ... address already in use` (or another port) | Something on the host already uses that port (most often a native `ollama serve` on `11434`; Postgres on `5432`, etc.). A failed port bind aborts the whole `up`, so the API/console never start. | The bundled Ollama no longer publishes `11434` to the host (the API reaches it over the compose network at `http://ollama:11434`), so a host Ollama no longer conflicts. If you re-enabled a host port, or another service collides, stop the host process (`pkill ollama`) or remap the host side in `docker-compose.selfhost.yml` (e.g. `5433:5432`). |
 | First `make selfhost` is very slow / a build step (`chown -R ... /repo`) takes minutes | First run builds three images from source (`npm ci` + `tsc`/`vite` x3) and pulls Ollama (multi-GB). One image step recursively `chown`s the repo, which is slow on a large tree. | Expected on the first build only (later runs hit the layer cache). For repeat boots use the prebuilt-image path (`make selfhost-images` then the commented `image:` refs), which skips the source build entirely. |
-| `loop-svc` crash-loops with `Cannot find module '/repo/node_modules/.bin/tsx'` | The worker boots through `tsx` (it imports `@connectai/database` TypeScript source, which plain `node` cannot resolve). `tsx` is a devDependency, and the image sets `NODE_ENV=production`, which makes `npm ci` omit devDependencies. | Fixed in `Dockerfile.loop-svc` (the install is `npm ci --include=dev`). If you maintain a fork, keep `--include=dev` in any image that boots via `tsx`, or move `tsx` to `dependencies`. Rebuild: `docker compose ... up -d --build loop-svc`. |
+| `loop-svc` crash-loops with `Cannot find module '/repo/node_modules/.bin/tsx'` | The worker boots through `tsx` (it imports `@connectai/database` TypeScript source, which plain `node` cannot resolve). `tsx` is a devDependency. | CON-194: the worker now runs from the merged `app` image (shared with the api), whose 3-stage build keeps `tsx`/`typescript` in the runtime tree on purpose, so a clean build has it. If you maintain a fork that boots via `tsx`, keep its devDependencies in the runtime image (or move `tsx` to `dependencies`). Rebuild: `docker compose ... up -d --build api` (the worker shares that image). |
 | The API health wait times out before the API is ready on a slow/cold machine | First boot does the image build + migrations + connector-catalog seed serially; on a cold disk this has been measured at ~240s. | The `up.sh` wait is bounded at 600s. If you still time out, the build (not the API) is usually the slow part: watch `docker compose ... logs -f api`, and consider the prebuilt-image path so boot skips the source build. |
 
 ---
