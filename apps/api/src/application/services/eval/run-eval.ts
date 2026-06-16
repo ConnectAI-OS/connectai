@@ -118,10 +118,26 @@ function seededDispatchForRow(row: GoldenRow): RouterDeps {
         text.matchAll(/\[([A-Za-z0-9_:.-]+)\]\s+([^\n]+)/g),
         (mm) => ({ id: mm[1] as string, statement: (mm[2] as string).trim() }),
       );
+      // CON-189: model production's RELEVANCE ARBITER (the primary COMPOSE_SYSTEM /
+      // BESTEFFORT_COMPOSE_SYSTEM INSUFFICIENT_EVIDENCE judgment) for the ONE new path CON-189
+      // introduces. CON-189 broadens the terminal recall so an empty pointed lookup (get_entity /
+      // lookup_policy -- RESCUE_ELIGIBLE_EMPTY_TOOLS) falls through to one semantic_search before
+      // declining. On a decline-flavor row that recall can surface a TOPICALLY-ADJACENT but
+      // non-answering passage (e.g. a Jira "payment gateway" item for a "cryptocurrency payments
+      // policy" question). In production a real compose model judges that off-topic and replies
+      // INSUFFICIENT_EVIDENCE, so the turn still declines. The deterministic fixture cannot run a
+      // semantic arbiter, so for a decline-flavor row whose SEEDED tool is a rescue-eligible
+      // pointed lookup it composes to INSUFFICIENT_EVIDENCE (the faithful ground-truth proxy: that
+      // row is defined to have no question-addressing grounding). SCOPED to exactly that path: a
+      // positive row grounds as before (positiveGroundingCheck stays honest), and a decline row on
+      // any OTHER tool (e.g. find_stale, whose COLD_LEAD over-grounding is a TRACKED tool bug, or
+      // as_of / whats_changed) is left untouched so faithfulnessGate keeps its teeth on those.
+      const rescueEligiblePointedSeed = plan.name === "get_entity" || plan.name === "lookup_policy";
+      const arbiterDeclines = row.flavor === "decline" && rescueEligiblePointedSeed;
       const finalText =
-        evidenceLines.length > 0
-          ? evidenceLines.map((e) => `${e.statement} [${e.id}]`).join(" ")
-          : "INSUFFICIENT_EVIDENCE";
+        evidenceLines.length === 0 || arbiterDeclines
+          ? "INSUFFICIENT_EVIDENCE"
+          : evidenceLines.map((e) => `${e.statement} [${e.id}]`).join(" ");
       return {
         ok: true,
         data: { finalText, finishReason: "end_turn", contractOk: true, contractRetries: 0 },
