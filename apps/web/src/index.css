@@ -4009,12 +4009,11 @@ button:disabled {
 }
 
 .query-marketing-page > .query-hero {
-  height: calc(100svh - 68px);
-  min-height: 620px;
-  padding: clamp(16px, 2.4vw, 28px) 0 0;
+  min-height: calc(100svh - 68px);
+  padding: clamp(20px, 2.2vw, 28px) 0 0;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
-  align-items: center;
+  align-items: start;
   max-width: none;
   /* The shared `.query-hero` base (app-kit.css) sets `overflow: hidden`, which
      clips the full-bleed `.query-tool-strip` (width: 100vw) back to the hero's
@@ -4024,11 +4023,13 @@ button:disabled {
 }
 
 .query-marketing-page > .query-hero .query-marketing-wrap {
-  align-self: center;
+  align-self: start;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   justify-items: center;
-  gap: clamp(28px, 3.7vw, 46px);
+  gap: clamp(18px, 2.4vw, 24px);
+  padding-top: clamp(18px, 3vw, 40px);
+  padding-bottom: clamp(28px, 4vw, 42px);
 }
 
 .query-hero-copy {
@@ -4039,14 +4040,14 @@ button:disabled {
 }
 
 .query-hero-copy h1 {
-  max-width: 1160px;
+  max-width: 980px;
   margin: 0;
   color: #17201b;
   font-family: var(--font-serif);
-  font-size: clamp(4rem, 7vw, 7.2rem);
+  font-size: clamp(3.45rem, 6vw, 5.75rem);
   font-weight: 500;
   letter-spacing: 0;
-  line-height: 0.9;
+  line-height: 0.94;
   text-wrap: balance;
 }
 
@@ -4060,7 +4061,7 @@ button:disabled {
   position: relative;
   display: grid;
   place-items: center;
-  width: min(900px, 100%);
+  width: min(760px, 100%);
   min-height: 0;
   margin: 0;
   padding: 0;
@@ -4118,10 +4119,10 @@ button:disabled {
 }
 
 .query-preview .query-composer {
-  width: min(860px, 100%);
-  min-height: 68px;
-  padding-left: 22px;
-  border-radius: 22px;
+  width: min(760px, 100%);
+  min-height: 62px;
+  padding-left: 20px;
+  border-radius: 24px;
   box-shadow: none;
 }
 
@@ -4132,7 +4133,126 @@ button:disabled {
 }
 
 .query-preview .query-suggestions {
-  margin-top: 8px;
+  margin-top: 4px;
+}
+
+.query-selfhost-cta {
+  width: min(760px, 100%);
+  margin: 0;
+}
+
+.query-selfhost-cta p {
+  margin: 0 0 12px;
+  color: #17201b;
+  font-size: clamp(1.2rem, 2vw, 1.5rem);
+  font-weight: 500;
+  letter-spacing: -0.03em;
+  line-height: 1.28;
+}
+
+.query-command-shell {
+  overflow: hidden;
+  border-radius: 20px;
+  background: #18201d;
+  color: #f6faf7;
+  box-shadow: 0 18px 30px rgba(24, 32, 29, 0.16);
+}
+
+.query-command-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.query-command-dots {
+  display: inline-flex;
+  gap: 8px;
+}
+
+.query-command-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.query-command-tag {
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #d7e3db;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.query-command-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 18px 20px;
+}
+
+.query-command-line code {
+  min-width: 0;
+  color: #f6faf7;
+  font-family: var(--font-mono);
+  font-size: 18px;
+  line-height: 1.4;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.query-copy-button {
+  position: relative;
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.06);
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out);
+}
+
+.query-copy-button:hover {
+  transform: translateY(-1px);
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.query-copy-button:active {
+  transform: scale(0.98);
+}
+
+.query-copy-button span::before,
+.query-copy-button span::after {
+  content: "";
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(255, 255, 255, 0.86);
+  border-radius: 4px;
+}
+
+.query-copy-button span::before {
+  top: 12px;
+  left: 15px;
+  opacity: 0.7;
+}
+
+.query-copy-button span::after {
+  top: 16px;
+  left: 11px;
 }
 
 .query-preview-legacy .query-preview-title span {
@@ -4809,6 +4929,8 @@ button:disabled {
 @media (max-width: 900px) {
   .query-marketing-nav {
     flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 10px;
     padding-block: 12px;
   }
 
@@ -4818,30 +4940,34 @@ button:disabled {
   }
 
   .query-marketing-links {
-    order: 3;
-    width: 100%;
+    order: 2;
+    width: auto;
     margin-left: 0;
-    overflow-x: auto;
+    overflow: visible;
   }
 
   .query-marketing-page > .query-hero .query-marketing-wrap {
     grid-template-columns: 1fr;
     justify-items: center;
     text-align: center;
-    gap: 28px;
+    gap: 20px;
   }
 
   .query-preview {
     max-width: 760px;
   }
 
-  .query-marketing-footer .query-marketing-wrap {
-    align-items: start;
-    flex-direction: column;
-  }
-
   .blog-grid {
     grid-template-columns: 1fr;
+  }
+
+  .query-selfhost-cta,
+  .query-preview {
+    width: 100%;
+  }
+
+  .query-command-line {
+    align-items: start;
   }
 
 }
@@ -4864,10 +4990,10 @@ button:disabled {
   }
 
   .query-marketing-links {
-    order: initial;
-    width: auto;
-    margin-left: auto;
-    overflow: visible;
+    width: 100%;
+    margin-left: 0;
+    justify-content: center;
+    flex-wrap: wrap;
   }
 
   .query-nav-button {
@@ -4875,13 +5001,12 @@ button:disabled {
   }
 
   .query-marketing-page > .query-hero {
-    height: calc(100svh - 92px);
-    min-height: 640px;
+    min-height: calc(100svh - 92px);
     padding-top: 24px;
   }
 
   .query-hero-copy h1 {
-    font-size: clamp(3.15rem, 14vw, 4.2rem);
+    font-size: clamp(2.85rem, 13vw, 4rem);
   }
 
   .query-preview {
@@ -4890,8 +5015,22 @@ button:disabled {
   }
 
   .query-preview .query-composer {
-    min-height: 66px;
-    padding-left: 16px;
+    min-height: 58px;
+    padding-left: 18px;
+  }
+
+  .query-selfhost-cta p {
+    margin-bottom: 10px;
+    font-size: 1.1rem;
+  }
+
+  .query-command-line {
+    padding: 16px;
+    gap: 12px;
+  }
+
+  .query-command-line code {
+    font-size: 16px;
   }
 
   .query-preview-legacy .query-preview-main {

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
@@ -9,7 +9,7 @@ import MarketingQueryPreview from "./MarketingQueryPreview";
 
 gsap.registerPlugin(useGSAP);
 
-const CALENDLY_URL = "https://calendly.com/joi-stafr/new-meeting";
+const SELF_HOST_COMMAND = "npx @connectai/selfhost";
 
 const connectionTools = [
   "Gmail",
@@ -46,6 +46,7 @@ function QueryPreview() {
 
 export default function MarketingPage() {
   const pageRef = useRef<HTMLElement | null>(null);
+  const [copyStatus, setCopyStatus] = useState<"idle" | "copied">("idle");
 
   useEffect(() => {
     document.documentElement.dataset.page = "marketing";
@@ -56,6 +57,16 @@ export default function MarketingPage() {
       document.documentElement.dataset.theme = readStoredMode();
     };
   }, []);
+
+  async function copyCommand(): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(SELF_HOST_COMMAND);
+      setCopyStatus("copied");
+      window.setTimeout(() => setCopyStatus("idle"), 1800);
+    } catch {
+      setCopyStatus("idle");
+    }
+  }
 
   useGSAP(
     () => {
@@ -89,25 +100,8 @@ export default function MarketingPage() {
         </a>
         <div className="query-marketing-links" aria-label="Page sections">
           <Link to="/blog">Blog</Link>
-          <a href={CALENDLY_URL} target="_blank" rel="noreferrer">
-            Talk about Self Hosting
-          </a>
+          <Link to="/docs">Docs</Link>
         </div>
-        <Link className="query-docs-button nav-docs" to="/docs">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={2}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-            <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-          </svg>
-          Docs
-        </Link>
         <Link className="query-nav-button" to="/signup">
           Get started
         </Link>
@@ -122,6 +116,32 @@ export default function MarketingPage() {
           </div>
 
           <QueryPreview />
+
+          <section className="query-selfhost-cta" aria-label="Self-host command">
+            <p>Self host by running:</p>
+            <div className="query-command-shell">
+              <div className="query-command-head">
+                <div className="query-command-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span className="query-command-tag">Terminal</span>
+              </div>
+              <div className="query-command-line">
+                <code>{SELF_HOST_COMMAND}</code>
+                <button
+                  type="button"
+                  className="query-copy-button"
+                  onClick={() => void copyCommand()}
+                  aria-label={copyStatus === "copied" ? "Command copied" : "Copy self-host command"}
+                  data-testid="selfhost-copy-button"
+                >
+                  <span aria-hidden="true" />
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
 
         <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
@@ -136,34 +156,6 @@ export default function MarketingPage() {
           </div>
         </section>
       </section>
-
-      <footer className="query-marketing-footer">
-        <div className="query-marketing-wrap">
-          <div>
-            <h2>Ask from real business context.</h2>
-            <p>Connect sources, ask questions, and approve the next action from one focused surface.</p>
-          </div>
-          <div className="query-marketing-footer-actions">
-            <a
-              className="query-secondary-button"
-              href={CALENDLY_URL}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Talk about Self Hosting
-            </a>
-            <Link className="query-primary-button" to="/signup">
-              Get started
-            </Link>
-          </div>
-        </div>
-        <p className="query-marketing-selfhost" style={{ marginTop: 28, textAlign: "center", fontSize: 14, opacity: 0.85 }}>
-          Want to run ConnectAI on your own infrastructure?{" "}
-          <a href={CALENDLY_URL} target="_blank" rel="noreferrer">
-            Let&apos;s talk about self hosting
-          </a>
-        </p>
-      </footer>
     </main>
   );
 }

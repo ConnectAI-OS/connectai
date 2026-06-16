@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { screen, fireEvent, within } from "@testing-library/react";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { act, screen, fireEvent, within } from "@testing-library/react";
 
 import { renderWithProviders } from "@/test/render";
 
@@ -14,10 +14,23 @@ import MarketingPage from "@/pages/MarketingPage";
 describe("MarketingPage query preview", () => {
   beforeEach(() => {
     answerQuestionMock.mockReset();
+    vi.useFakeTimers();
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: vi.fn().mockResolvedValue(undefined),
+      },
+    });
     Object.defineProperty(window, "location", {
       configurable: true,
       value: { ...window.location, assign: vi.fn() },
     });
+  });
+
+  afterEach(() => {
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
+    vi.useRealTimers();
   });
 
   it("uses a marketing-only query UI without past chats and sends ask clicks to sign in", () => {
@@ -38,43 +51,54 @@ describe("MarketingPage query preview", () => {
     expect(window.location.assign).toHaveBeenCalledWith("/login");
   });
 
-  it("nav shows Blog, Talk about Self Hosting, and Get started, with no demo or GitHub buttons", () => {
+  it("nav shows Blog, Docs, and Get started, with no talk-to-us or GitHub buttons", () => {
     renderWithProviders(<MarketingPage />);
 
     const nav = document.querySelector(".query-marketing-nav") as HTMLElement;
     expect(nav).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: "Blog" })).toBeInTheDocument();
-    expect(within(nav).getByRole("link", { name: /talk about self hosting/i })).toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Docs" })).toBeInTheDocument();
     expect(within(nav).getByRole("link", { name: /get started/i })).toBeInTheDocument();
 
-    // Removed: the Schedule-a-demo link (nav + footer) and the GitHub button.
-    expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
+    expect(within(nav).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
+    expect(screen.queryByRole("link", { name: /talk about self hosting/i })).not.toBeInTheDocument();
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
   });
 
-  it("offers a 'Let's talk about self hosting' link in the footer, reusing the Calendly URL", () => {
+  it("renders the self-host command block and copies the npx command", async () => {
     renderWithProviders(<MarketingPage />);
-    // The "Schedule a demo" CTA was renamed to "Talk about Self Hosting" (Calendly); the footer also
-    // carries a dedicated "Let's talk about self hosting" link to the same Calendly URL.
-    const link = screen.getByRole("link", { name: /let.?s talk about self hosting/i });
-    expect(link).toBeInTheDocument();
-    expect(link).toHaveAttribute("href", "https://calendly.com/joi-stafr/new-meeting");
+
+    expect(screen.getByText("Self host by running:")).toBeInTheDocument();
+    expect(screen.getByText("npx @connectai/selfhost")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("selfhost-copy-button"));
+      await Promise.resolve();
+    });
+
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("npx @connectai/selfhost");
+
+    act(() => {
+      vi.runOnlyPendingTimers();
+    });
   });
 
-  it("places the supported tools marquee at the bottom of the visible hero", () => {
+  it("places the supported tools marquee after the reduced hero content, with no footer section", () => {
     const { container } = renderWithProviders(<MarketingPage />);
 
     const hero = container.querySelector(".query-marketing-page > .query-hero");
     const heroContent = container.querySelector(".query-marketing-page > .query-hero .query-marketing-wrap");
-    const footer = container.querySelector(".query-marketing-footer");
+    const selfHostCommand = container.querySelector(".query-selfhost-cta");
     const toolStrip = container.querySelector(".query-tool-strip");
 
     expect(hero).toBeInTheDocument();
     expect(heroContent).toBeInTheDocument();
-    expect(footer).toBeInTheDocument();
+    expect(selfHostCommand).toBeInTheDocument();
     expect(toolStrip).toBeInTheDocument();
     expect(hero?.contains(toolStrip)).toBe(true);
+    expect(hero?.contains(selfHostCommand!)).toBe(true);
     expect(heroContent?.compareDocumentPosition(toolStrip!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(toolStrip?.compareDocumentPosition(footer!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(heroContent?.contains(selfHostCommand!)).toBe(true);
+    expect(container.querySelector(".query-marketing-footer")).not.toBeInTheDocument();
   });
 });
