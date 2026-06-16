@@ -4,9 +4,14 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { parseArgs } from '../lib/cli.js'
+import { cmdToken, parseArgs } from '../lib/cli.js'
 import { materializeAssets, ASSETS_DIR } from '../lib/assets.js'
 import { DEFAULT_DIR, DEFAULT_CHAT_MODEL } from '../lib/constants.js'
+import {
+  extractSetupTokenLines,
+  getBootstrapStatus,
+  parseBootstrapStatus,
+} from '../lib/compose.js'
 
 test('defaults to the run command with default dir/model and pull on', () => {
   const { command, flags } = parseArgs([])
@@ -76,6 +81,86 @@ test('legacy inference flags map into the generic endpoint config', () => {
     parseArgs(['run', '--byo-api-key', 'sk-secret']).flags.inference.apiKey,
     'sk-secret',
   )
+})
+
+test('extractSetupTokenLines returns only setup-token log lines', () => {
+  const lines = extractSetupTokenLines([
+    'api-1  | booting',
+    'api-1  | Self-host setup token: tok_live_123',
+    'api-1  | ready',
+  ].join('\n'))
+  assert.deepEqual(lines, ['api-1  | Self-host setup token: tok_live_123'])
+})
+
+test('parseBootstrapStatus recognizes configured true/false and ignores garbage', () => {
+  assert.deepEqual(parseBootstrapStatus('{"configured":true,"authMode":"local"}'), {
+    known: true,
+    configured: true,
+  })
+  assert.deepEqual(parseBootstrapStatus('{"configured":false}'), {
+    known: true,
+    configured: false,
+  })
+  assert.deepEqual(parseBootstrapStatus('not-json'), {
+    known: false,
+    configured: false,
+  })
+})
+
+test('getBootstrapStatus reads the live bootstrap latch from the api', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () => ({
+    ok: true,
+    text: async () => '{"configured":true,"authMode":"local"}',
+  })
+  try {
+    assert.deepEqual(await getBootstrapStatus('http://example.test/bootstrap/status'), {
+      reachable: true,
+      known: true,
+      configured: true,
+    })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('cmdToken suppresses stale log tokens after bootstrap completes', async () => {
+  const output = []
+  const code = await cmdToken(
+    { dir: '/tmp/connectai' },
+    {
+      getBootstrapStatus: async () => ({ reachable: true, known: true, configured: true }),
+      printSetupToken: () => ({ found: true, lines: ['api-1  | Self-host setup token: stale_tok'] }),
+      ui: {
+        info: (msg) => output.push(['info', msg]),
+        warn: (msg) => output.push(['warn', msg]),
+        raw: (msg) => output.push(['raw', msg]),
+      },
+    },
+  )
+  assert.equal(code, 0)
+  assert.deepEqual(output, [
+    ['info', 'this self-host instance is already configured; no setup token is available.'],
+    ['info', 'Open the console login instead.'],
+  ])
+})
+
+test('cmdToken still prints the setup token while bootstrap is open', async () => {
+  const output = []
+  const code = await cmdToken(
+    { dir: '/tmp/connectai' },
+    {
+      getBootstrapStatus: async () => ({ reachable: true, known: true, configured: false }),
+      printSetupToken: () => ({ found: true, lines: ['api-1  | Self-host setup token: live_tok'] }),
+      ui: {
+        info: (msg) => output.push(['info', msg]),
+        warn: (msg) => output.push(['warn', msg]),
+        raw: (msg) => output.push(['raw', msg]),
+      },
+    },
+  )
+  assert.equal(code, 0)
+  assert.deepEqual(output, [['raw', 'api-1  | Self-host setup token: live_tok']])
 })
 
 test('materializeAssets writes the clone-free layout up.sh expects', () => {

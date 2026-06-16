@@ -31,6 +31,7 @@ export const DEFAULT_DIR = path.join(os.homedir(), '.connectai')
 // Stable surfaces the boot brings up.
 export const CONSOLE_URL = 'http://localhost:5273'
 export const API_HEALTH_URL = 'http://localhost:4000/health'
+export const BOOTSTRAP_STATUS_URL = 'http://localhost:4000/bootstrap/status'
 
 // Resource advisories (warn, never block) — the CON-94 footprint.
 export const MIN_RAM_GB = 8

@@ -4,7 +4,7 @@
 // argv so an operator never types raw compose.
 import { spawn, spawnSync } from 'node:child_process'
 import path from 'node:path'
-import { DEFAULT_IMAGE_TAG, COMPOSE_FILENAME } from './constants.js'
+import { BOOTSTRAP_STATUS_URL, DEFAULT_IMAGE_TAG, COMPOSE_FILENAME } from './constants.js'
 
 export function composeFile(dir) {
   return path.join(dir, COMPOSE_FILENAME)
@@ -57,6 +57,39 @@ export async function logs(dir, extra = []) {
   return runCompose(dir, args)
 }
 
+export function extractSetupTokenLines(logOutput) {
+  return String(logOutput ?? '')
+    .split('\n')
+    .filter((l) => /setup token/i.test(l))
+}
+
+export function parseBootstrapStatus(body) {
+  try {
+    const parsed = JSON.parse(String(body ?? ''))
+    if (typeof parsed?.configured === 'boolean') {
+      return { known: true, configured: parsed.configured }
+    }
+  } catch {}
+  return { known: false, configured: false }
+}
+
+export async function getBootstrapStatus(url = BOOTSTRAP_STATUS_URL) {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), 2000)
+  try {
+    const res = await fetch(url, {
+      headers: { accept: 'application/json' },
+      signal: controller.signal,
+    })
+    if (!res.ok) return { reachable: true, known: false, configured: false }
+    return { reachable: true, ...parseBootstrapStatus(await res.text()) }
+  } catch {
+    return { reachable: false, known: false, configured: false }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
 // `connectai token` — print the one-time setup token the api logs at boot. The
 // token is emitted to the api logs only (never over the network), so we grep them.
 export function printSetupToken(dir) {
@@ -68,8 +101,6 @@ export function printSetupToken(dir) {
   if (res.status !== 0 || !res.stdout) {
     return { found: false, lines: [] }
   }
-  const lines = res.stdout
-    .split('\n')
-    .filter((l) => /setup token/i.test(l))
+  const lines = extractSetupTokenLines(res.stdout)
   return { found: lines.length > 0, lines }
 }
