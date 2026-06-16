@@ -1,13 +1,14 @@
 // Helpers for invoking `docker compose` against the materialized stack, and the
 // thin pass-through sub-commands (down, logs, token). Centralizes the mandatory
-// `--env-file <dir>/deploy/selfhost/.env -f <dir>/docker-compose.selfhost.images.yml`
+// `--env-file <dir>/deploy/selfhost/.env -f <dir>/docker-compose.selfhost.yml`
 // argv so an operator never types raw compose.
 import { spawn, spawnSync } from 'node:child_process'
+import crypto from 'node:crypto'
 import path from 'node:path'
-import { BOOTSTRAP_STATUS_URL, DEFAULT_IMAGE_TAG, COMPOSE_FILENAME } from './constants.js'
+import { BOOTSTRAP_STATUS_URL, DEFAULT_DIR, DEFAULT_IMAGE_TAG } from './constants.js'
 
 export function composeFile(dir) {
-  return path.join(dir, COMPOSE_FILENAME)
+  return path.join(dir, 'docker-compose.selfhost.yml')
 }
 export function envFile(dir) {
   return path.join(dir, 'deploy', 'selfhost', '.env')
@@ -18,15 +19,30 @@ export function composeArgs(dir) {
   return ['compose', '--env-file', envFile(dir), '-f', composeFile(dir)]
 }
 
-// The env passed to every compose call. Sets the two seams the canonical CON-130
-// compose reads: CONNECTAI_IMAGE_TAG (pins ghcr.io/...:${tag}) and CONNECTAI_ENV_FILE
-// (the absolute .env path, so env_file: resolves regardless of cwd). Both respect an
-// operator-set override.
+function sanitizeProjectSegment(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+}
+
+export function projectNameForDir(dir) {
+  const resolved = path.resolve(dir)
+  if (resolved === path.resolve(DEFAULT_DIR)) return 'connectai-selfhost'
+
+  const suffix = crypto.createHash('sha256').update(resolved).digest('hex').slice(0, 8)
+  const label = sanitizeProjectSegment(path.basename(resolved)) || 'stack'
+  return `connectai-${label}-${suffix}`.slice(0, 63)
+}
+
+// The env passed to every compose call: the parent env plus the pinned image tag
+// (so the bundled compose resolves ghcr.io/...:${CONNECTAI_IMAGE_TAG}). Respects an
+// operator-set CONNECTAI_IMAGE_TAG override.
 export function composeEnv(dir) {
   return {
     ...process.env,
     CONNECTAI_IMAGE_TAG: process.env.CONNECTAI_IMAGE_TAG || DEFAULT_IMAGE_TAG,
-    CONNECTAI_ENV_FILE: process.env.CONNECTAI_ENV_FILE || (dir ? envFile(dir) : undefined),
+    COMPOSE_PROJECT_NAME: process.env.COMPOSE_PROJECT_NAME || projectNameForDir(dir),
   }
 }
 
@@ -63,11 +79,21 @@ export function extractSetupTokenLines(logOutput) {
     .filter((l) => /setup token/i.test(l))
 }
 
+export function extractLatestSetupToken(logOutput) {
+  const tokens = extractSetupTokenLines(logOutput)
+    .map((line) => line.match(/setup token:\s*([A-Za-z0-9_-]+)/i)?.[1] ?? null)
+    .filter(Boolean)
+  return tokens.at(-1) ?? null
+}
+
 export function parseBootstrapStatus(body) {
   try {
     const parsed = JSON.parse(String(body ?? ''))
     if (typeof parsed?.configured === 'boolean') {
       return { known: true, configured: parsed.configured }
+    }
+    if (typeof parsed?.data?.configured === 'boolean') {
+      return { known: true, configured: parsed.data.configured }
     }
   } catch {}
   return { known: false, configured: false }
@@ -99,8 +125,9 @@ export function printSetupToken(dir) {
     maxBuffer: 64 * 1024 * 1024,
   })
   if (res.status !== 0 || !res.stdout) {
-    return { found: false, lines: [] }
+    return { found: false, token: null, lines: [] }
   }
   const lines = extractSetupTokenLines(res.stdout)
-  return { found: lines.length > 0, lines }
+  const token = extractLatestSetupToken(res.stdout)
+  return { found: Boolean(token), token, lines }
 }

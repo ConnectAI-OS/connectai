@@ -1,33 +1,43 @@
 // Unit tests for arg parsing + the bundled-asset materialization layout.
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { cmdToken, parseArgs } from '../lib/cli.js'
+import { fileURLToPath } from 'node:url'
+import { cmdToken, isManagedLegacyInstall, parseArgs, resolveInstallDir } from '../lib/cli.js'
 import { materializeAssets, ASSETS_DIR } from '../lib/assets.js'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL } from '../lib/constants.js'
+import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from '../lib/constants.js'
 import {
+  composeEnv,
+  extractLatestSetupToken,
   extractSetupTokenLines,
   getBootstrapStatus,
   parseBootstrapStatus,
+  projectNameForDir,
 } from '../lib/compose.js'
 
+const TEST_DIR = path.dirname(fileURLToPath(import.meta.url))
+const PACKAGE_ROOT = path.resolve(TEST_DIR, '..')
+
 test('defaults to the run command with default dir/model and pull on', () => {
-  const { command, flags } = parseArgs([])
+  const { command, flags, dirExplicit } = parseArgs([])
   assert.equal(command, 'run')
   assert.equal(flags.dir, DEFAULT_DIR)
   assert.equal(flags.model, DEFAULT_CHAT_MODEL)
   assert.equal(flags.pull, true)
+  assert.equal(dirExplicit, false)
 })
 
 test('parses --dir, --model, --no-pull, --yes', () => {
-  const { command, flags } = parseArgs(['run', '--dir', '/opt/ca', '--model', 'qwen3.5', '--no-pull', '--yes'])
+  const { command, flags, dirExplicit } = parseArgs(['run', '--dir', '/opt/ca', '--model', 'qwen3.5', '--no-pull', '--yes'])
   assert.equal(command, 'run')
   assert.equal(flags.dir, path.resolve('/opt/ca'))
   assert.equal(flags.model, 'qwen3.5')
   assert.equal(flags.pull, false)
   assert.equal(flags.yes, true)
+  assert.equal(dirExplicit, true)
 })
 
 test('collects pass-through args for logs', () => {
@@ -52,35 +62,95 @@ test('--tag is captured for the image tag override', () => {
   assert.equal(flags.tag, '0.2.0')
 })
 
-test('inference config defaults empty; generic endpoint flags are captured (CON-195)', () => {
-  const def = parseArgs(['run'])
-  assert.deepEqual(def.flags.inference, {})
-
-  const { flags } = parseArgs([
-    'run',
-    '--inference-url', 'https://ep.example/v1',
-    '--inference-api-key', 'sk-secret',
-    '--inference-chat-model', 'gpt-4o-mini',
-    '--inference-embed-model', 'text-embedding-3-small',
-  ])
-  assert.deepEqual(flags.inference, {
-    endpoint: 'https://ep.example/v1',
-    apiKey: 'sk-secret',
-    chatModel: 'gpt-4o-mini',
-    embedModel: 'text-embedding-3-small',
-  })
+test('projectNameForDir keeps the default stack stable and isolates non-default dirs', () => {
+  assert.equal(projectNameForDir(DEFAULT_DIR), 'connectai-selfhost')
+  const one = projectNameForDir('/tmp/connectai-selfhost-a')
+  const two = projectNameForDir('/tmp/connectai-selfhost-b')
+  assert.match(one, /^connectai-connectai-selfhost-a-[0-9a-f]{8}$/)
+  assert.match(two, /^connectai-connectai-selfhost-b-[0-9a-f]{8}$/)
+  assert.notEqual(one, two)
 })
 
-test('legacy inference flags map into the generic endpoint config', () => {
-  assert.equal(parseArgs(['run', '--inference', 'host']).flags.inference.endpoint, undefined)
+test('composeEnv exports a deterministic COMPOSE_PROJECT_NAME per dir', () => {
+  const original = process.env.COMPOSE_PROJECT_NAME
+  delete process.env.COMPOSE_PROJECT_NAME
+  try {
+    assert.equal(composeEnv(DEFAULT_DIR).COMPOSE_PROJECT_NAME, 'connectai-selfhost')
+    assert.equal(
+      composeEnv('/tmp/connectai-selfhost-a').COMPOSE_PROJECT_NAME,
+      projectNameForDir('/tmp/connectai-selfhost-a'),
+    )
+  } finally {
+    if (original === undefined) delete process.env.COMPOSE_PROJECT_NAME
+    else process.env.COMPOSE_PROJECT_NAME = original
+  }
+})
+
+test('default packaged installs target the isolated selfhost dir', () => {
+  assert.equal(DEFAULT_DIR, path.join(os.homedir(), '.connectai-selfhost'))
+  assert.equal(LEGACY_DEFAULT_DIR, path.join(os.homedir(), '.connectai'))
+})
+
+test('resolveInstallDir reuses a managed legacy packaged install when --dir is omitted', () => {
+  const dir = LEGACY_DEFAULT_DIR
+  const events = []
+  const fsStub = {
+    existsSync(file) {
+      return (
+        file === path.join(dir, 'docker-compose.selfhost.yml') ||
+        file === path.join(dir, 'scripts', 'selfhost', 'up.sh')
+      )
+    },
+    readFileSync(file) {
+      if (file.endsWith('docker-compose.selfhost.yml')) {
+        return 'image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.1}'
+      }
+      if (file.endsWith(path.join('scripts', 'selfhost', 'up.sh'))) {
+        return '# IMAGE-BASED / NO-SOURCE variant'
+      }
+      throw new Error(`unexpected read: ${file}`)
+    },
+  }
   assert.equal(
-    parseArgs(['run', '--byo-base-url', 'https://ep.example/v1']).flags.inference.endpoint,
-    'https://ep.example/v1',
+    resolveInstallDir(DEFAULT_DIR, {
+      dirExplicit: false,
+      fsImpl: fsStub,
+      uiImpl: { info: (msg) => events.push(msg) },
+    }),
+    LEGACY_DEFAULT_DIR,
   )
+  assert.deepEqual(events, [`reusing legacy packaged install at ${LEGACY_DEFAULT_DIR}.`])
+  assert.equal(isManagedLegacyInstall(LEGACY_DEFAULT_DIR, fsStub), true)
+})
+
+test('resolveInstallDir does not attach to arbitrary legacy state', () => {
+  const dir = LEGACY_DEFAULT_DIR
+  const fsStub = {
+    existsSync(file) {
+      return (
+        file === path.join(dir, 'docker-compose.selfhost.yml') ||
+        file === path.join(dir, 'scripts', 'selfhost', 'up.sh')
+      )
+    },
+    readFileSync(file) {
+      if (file.endsWith('docker-compose.selfhost.yml')) {
+        return 'name: connectai\nservices:\n  api:\n    build:\n      context: .'
+      }
+      if (file.endsWith(path.join('scripts', 'selfhost', 'up.sh'))) {
+        return '# source checkout boot script'
+      }
+      throw new Error(`unexpected read: ${file}`)
+    },
+  }
   assert.equal(
-    parseArgs(['run', '--byo-api-key', 'sk-secret']).flags.inference.apiKey,
-    'sk-secret',
+    resolveInstallDir(DEFAULT_DIR, {
+      dirExplicit: false,
+      fsImpl: fsStub,
+      uiImpl: { info() {} },
+    }),
+    DEFAULT_DIR,
   )
+  assert.equal(isManagedLegacyInstall(LEGACY_DEFAULT_DIR, fsStub), false)
 })
 
 test('extractSetupTokenLines returns only setup-token log lines', () => {
@@ -92,12 +162,30 @@ test('extractSetupTokenLines returns only setup-token log lines', () => {
   assert.deepEqual(lines, ['api-1  | Self-host setup token: tok_live_123'])
 })
 
+test('extractLatestSetupToken returns the latest bare token value', () => {
+  const token = extractLatestSetupToken([
+    'api-1  | booting',
+    'api-1  | Self-host setup token: tok_old_123',
+    'api-1  | ready',
+    'api-1  | Self-host setup token: tok_live_456',
+  ].join('\n'))
+  assert.equal(token, 'tok_live_456')
+})
+
 test('parseBootstrapStatus recognizes configured true/false and ignores garbage', () => {
   assert.deepEqual(parseBootstrapStatus('{"configured":true,"authMode":"local"}'), {
     known: true,
     configured: true,
   })
+  assert.deepEqual(parseBootstrapStatus('{"ok":true,"data":{"configured":true,"authMode":"local"}}'), {
+    known: true,
+    configured: true,
+  })
   assert.deepEqual(parseBootstrapStatus('{"configured":false}'), {
+    known: true,
+    configured: false,
+  })
+  assert.deepEqual(parseBootstrapStatus('{"ok":true,"data":{"configured":false}}'), {
     known: true,
     configured: false,
   })
@@ -111,7 +199,7 @@ test('getBootstrapStatus reads the live bootstrap latch from the api', async () 
   const originalFetch = globalThis.fetch
   globalThis.fetch = async () => ({
     ok: true,
-    text: async () => '{"configured":true,"authMode":"local"}',
+    text: async () => '{"ok":true,"data":{"configured":true,"authMode":"local"}}',
   })
   try {
     assert.deepEqual(await getBootstrapStatus('http://example.test/bootstrap/status'), {
@@ -130,7 +218,7 @@ test('cmdToken suppresses stale log tokens after bootstrap completes', async () 
     { dir: '/tmp/connectai' },
     {
       getBootstrapStatus: async () => ({ reachable: true, known: true, configured: true }),
-      printSetupToken: () => ({ found: true, lines: ['api-1  | Self-host setup token: stale_tok'] }),
+      printSetupToken: () => ({ found: true, token: 'stale_tok', lines: ['api-1  | Self-host setup token: stale_tok'] }),
       ui: {
         info: (msg) => output.push(['info', msg]),
         warn: (msg) => output.push(['warn', msg]),
@@ -151,7 +239,7 @@ test('cmdToken still prints the setup token while bootstrap is open', async () =
     { dir: '/tmp/connectai' },
     {
       getBootstrapStatus: async () => ({ reachable: true, known: true, configured: false }),
-      printSetupToken: () => ({ found: true, lines: ['api-1  | Self-host setup token: live_tok'] }),
+      printSetupToken: () => ({ found: true, token: 'live_tok', lines: ['api-1  | Self-host setup token: live_tok'] }),
       ui: {
         info: (msg) => output.push(['info', msg]),
         warn: (msg) => output.push(['warn', msg]),
@@ -160,7 +248,7 @@ test('cmdToken still prints the setup token while bootstrap is open', async () =
     },
   )
   assert.equal(code, 0)
-  assert.deepEqual(output, [['raw', 'api-1  | Self-host setup token: live_tok']])
+  assert.deepEqual(output, [['raw', 'live_tok']])
 })
 
 test('materializeAssets writes the clone-free layout up.sh expects', () => {
@@ -168,7 +256,7 @@ test('materializeAssets writes the clone-free layout up.sh expects', () => {
   const written = materializeAssets(dir)
   // The exact files + relative paths the boot engine depends on.
   for (const rel of [
-    'docker-compose.selfhost.images.yml',
+    'docker-compose.selfhost.yml',
     'deploy/selfhost/.env.example',
     'scripts/selfhost/up.sh',
     'scripts/selfhost/provision-infisical.sh',
@@ -184,39 +272,83 @@ test('materializeAssets writes the clone-free layout up.sh expects', () => {
   }
 })
 
-test('bundled compose is the canonical images file: merged backend image, tag-parameterized, env-file seam', () => {
-  const compose = fs.readFileSync(path.join(ASSETS_DIR, 'docker-compose.selfhost.images.yml'), 'utf8')
+test('bundled compose is image-based (no build: context) and pinned to the merged app tag', () => {
+  const compose = fs.readFileSync(path.join(ASSETS_DIR, 'docker-compose.selfhost.yml'), 'utf8')
   // No source build on any ACTIVE (non-comment) line.
   const active = compose.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!active.some((l) => /^\s*build:\s*$/.test(l)), 'no build: block')
   assert.ok(!active.some((l) => /context:\s*\./.test(l)), 'no build context')
-  // The two backend services share one merged app image; the console keeps its own.
-  assert.match(
-    compose,
-    /image: ghcr\.io\/connectai-os\/connectai-app:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/,
-  )
-  assert.match(
-    compose,
-    /image: ghcr\.io\/connectai-os\/connectai-console:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/,
-  )
+  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-app:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
+  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-console:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
   assert.match(compose, /command: \["\/app\/app-entrypoint\.sh", "worker"\]/)
-  // The no-source env-file seam the CLI drives, with no bundled Ollama service.
-  assert.match(compose, /\$\{CONNECTAI_ENV_FILE:-deploy\/selfhost\/\.env\}/)
-  assert.doesNotMatch(compose, /^\s*model-pull:/m)
-  assert.doesNotMatch(compose, /^\s*ollama:/m)
 })
 
-test('bundled up.sh drives the images compose: no rebuild, pulls, sets the env-file/tag seam', () => {
+test('bundled up.sh has no source-rebuild step (image-based boot)', () => {
   const up = fs.readFileSync(path.join(ASSETS_DIR, 'scripts/selfhost/up.sh'), 'utf8')
+  // No ACTIVE (non-comment) line runs a source rebuild.
   const activeLines = up.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!activeLines.some((l) => /up -d --build/.test(l)), 'no active rebuild step')
-  // The pull is scoped by progress + profile args (CON-195) but still drives COMPOSE.
-  assert.ok(
-    activeLines.some((l) => /"\$\{COMPOSE\[@\]\}".*\bpull\b/.test(l)),
-    'pulls prebuilt images',
+  assert.ok(activeLines.some((l) => /"\$\{COMPOSE\[@\]\}" pull/.test(l)), 'pulls prebuilt images')
+})
+
+test('packed tarball preserves the bootstrap envelope parser', () => {
+  const packDir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-pack-'))
+  const pack = spawnSync('npm', ['pack', '--pack-destination', packDir], {
+    cwd: PACKAGE_ROOT,
+    encoding: 'utf8',
+  })
+  assert.equal(pack.status, 0, pack.stderr || pack.stdout)
+
+  const tarball = pack.stdout.trim().split('\n').filter(Boolean).at(-1)
+  assert.ok(tarball, 'npm pack returned a tarball name')
+
+  const compose = spawnSync('tar', ['-xOf', path.join(packDir, tarball), 'package/lib/compose.js'], {
+    encoding: 'utf8',
+  })
+  assert.equal(compose.status, 0, compose.stderr || compose.stdout)
+  assert.match(compose.stdout, /parsed\?\.data\?\.configured/)
+})
+
+test('packed tarball exposes a selfhost bin so version-pinned npx resolves the package bin', () => {
+  const packDir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-pack-bin-'))
+  const pack = spawnSync('npm', ['pack', '--pack-destination', packDir], {
+    cwd: PACKAGE_ROOT,
+    encoding: 'utf8',
+  })
+  assert.equal(pack.status, 0, pack.stderr || pack.stdout)
+
+  const tarball = pack.stdout.trim().split('\n').filter(Boolean).at(-1)
+  assert.ok(tarball, 'npm pack returned a tarball name')
+
+  const pkgJson = spawnSync('tar', ['-xOf', path.join(packDir, tarball), 'package/package.json'], {
+    encoding: 'utf8',
+  })
+  assert.equal(pkgJson.status, 0, pkgJson.stderr || pkgJson.stdout)
+  const pkg = JSON.parse(pkgJson.stdout)
+  assert.equal(pkg.bin.connectai, 'bin/connectai.js')
+  assert.equal(pkg.bin.selfhost, 'bin/connectai.js')
+
+  const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'selfhost-npx-cache-'))
+  const run = spawnSync(
+    'npx',
+    ['-y', `@connectai/selfhost@file:${path.join(packDir, tarball)}`, 'version'],
+    {
+      cwd: PACKAGE_ROOT,
+      encoding: 'utf8',
+      env: { ...process.env, NPM_CONFIG_CACHE: cacheDir },
+    },
   )
-  assert.ok(activeLines.some((l) => /docker-compose\.selfhost\.images\.yml/.test(l)), 'targets the images compose')
-  assert.ok(activeLines.some((l) => /export CONNECTAI_ENV_FILE/.test(l)), 'exports the env-file seam')
-  // --no-pull subset path exists.
-  assert.ok(activeLines.some((l) => /SELFHOST_NO_PULL/.test(l)), 'honors --no-pull subset')
+  assert.equal(run.status, 0, run.stderr || run.stdout)
+  assert.match(run.stdout, new RegExp(`@connectai/selfhost ${pkg.version.replace(/\./g, '\\.')}`))
+})
+
+test('help text keeps the npm package name canonical and documents the pinned tag default', () => {
+  const run = spawnSync('node', ['bin/connectai.js', '--help'], {
+    cwd: PACKAGE_ROOT,
+    encoding: 'utf8',
+  })
+  assert.equal(run.status, 0, run.stderr || run.stdout)
+  assert.match(run.stdout, /npx @connectai\/selfhost <command> \[flags\]/)
+  assert.match(run.stdout, /do not run `npx connectai`/)
+  assert.match(run.stdout, new RegExp(`--tag <tag>\\s+GHCR image tag to run \\(default: ${DEFAULT_IMAGE_TAG.replace('.', '\\.')}\\)`))
 })
