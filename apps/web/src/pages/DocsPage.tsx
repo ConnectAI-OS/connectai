@@ -27,6 +27,7 @@ import {
 import { getDocPage } from "@/content/docs";
 import type { DocBlock, InlineNode, ParsedDoc } from "@/content/docs/docsMarkdown";
 import { readStoredMode } from "@/context/ThemeModeContext";
+import { usePublicGetStartedPath } from "@/features/auth/getStartedPath";
 
 const GITHUB_URL = "https://github.com/connectai/connectai";
 const MOBILE_QUERY = "(max-width: 860px)";
@@ -204,6 +205,8 @@ function DocBlocks({ blocks }: { blocks: DocBlock[] }) {
 }
 
 function DocsTopbar() {
+  const getStartedPath = usePublicGetStartedPath();
+
   return (
     <header className="docs-topbar">
       <Link className="query-marketing-brand" to="/">
@@ -233,7 +236,7 @@ function DocsTopbar() {
           </svg>
           GitHub
         </a>
-        <Link className="query-nav-button" to="/signup">
+        <Link className="query-nav-button" to={getStartedPath}>
           Get started
         </Link>
       </div>

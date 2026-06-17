@@ -13,8 +13,12 @@
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
+import { ThemeProvider } from "@mui/material/styles";
 
 import DocsPage from "@/pages/DocsPage";
+import { RuntimeConfigValueProvider } from "@/context/RuntimeConfigContext";
+import theme from "@/theme";
+import type { RuntimeConfig } from "@/services/generated/api-types";
 
 function mockMatchMedia(matches: boolean) {
   window.matchMedia = vi.fn().mockImplementation((query: string) => ({
@@ -29,14 +33,24 @@ function mockMatchMedia(matches: boolean) {
   }));
 }
 
-function renderAt(path: string) {
+const FIREBASE_CONFIG: RuntimeConfig = {
+  authMode: "firebase",
+  publicBaseUrl: "",
+  inferenceMode: "hosted",
+};
+
+function renderAt(path: string, config: Partial<RuntimeConfig> = {}) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route path="/docs" element={<DocsPage />} />
-        <Route path="/docs/:slug" element={<DocsPage />} />
-      </Routes>
-    </MemoryRouter>,
+    <ThemeProvider theme={theme}>
+      <RuntimeConfigValueProvider config={{ ...FIREBASE_CONFIG, ...config }}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/docs" element={<DocsPage />} />
+            <Route path="/docs/:slug" element={<DocsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </RuntimeConfigValueProvider>
+    </ThemeProvider>,
   );
 }
 
@@ -44,6 +58,7 @@ describe("DocsPage", () => {
   afterEach(() => {
     // @ts-expect-error reset per-test matchMedia override
     delete window.matchMedia;
+    window.localStorage.clear();
   });
 
   it("renders the docs chrome and the default landing page at /docs", () => {
@@ -121,6 +136,11 @@ describe("DocsPage", () => {
   it("shows a 'coming soon' state for a known-but-unauthored (P2) slug", () => {
     renderAt("/docs/mcp-tools");
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(/coming soon/i);
+  });
+
+  it("routes Get started to login in local mode", () => {
+    renderAt("/docs", { authMode: "local" });
+    expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/login");
   });
 
   it("collapses the nav behind a Menu bar at mobile widths and toggles it open (CON-117)", () => {
