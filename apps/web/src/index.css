@@ -4576,10 +4576,10 @@ button:disabled {
 
 .query-tool-strip {
   width: 100vw;
-  border-block: 1px solid rgba(23, 32, 27, 0.1);
-  background: rgba(255, 255, 255, 0.42);
   margin-left: calc(50% - 50vw);
   margin-right: calc(50% - 50vw);
+  border-block: 1px solid rgba(23, 32, 27, 0.1);
+  background: rgba(255, 255, 255, 0.42);
 }
 
 .query-marketing-page > .query-hero > .query-tool-strip {
