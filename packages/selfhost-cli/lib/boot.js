@@ -1,7 +1,6 @@
 // Boot orchestration for `connectai run`. Delegates the actual stack bring-up to
 // the bundled up.sh (the hardened, idempotent boot ENGINE) rather than
-// re-implementing compose orchestration, then pulls models (soft-fail) and prints
-// the next step. CON-131 scope items 5-7.
+// re-implementing compose orchestration, then prints the next step.
 import { spawn } from 'node:child_process'
 import path from 'node:path'
 import { composeEnv } from './compose.js'
@@ -44,7 +43,7 @@ export function printNextStep(dir) {
   ui.raw(`  Setup:    ${ui.cyan(SETUP_URL)}`)
   ui.raw(`  API:      ${ui.cyan(API_HEALTH_URL)}`)
   ui.raw(`  Images:   ghcr.io/connectai-os/connectai-{app,console}:${imageTag}`)
-  ui.raw(`  Models:   ${DEFAULT_CHAT_MODEL} + ${EMBED_MODEL}`)
+  ui.raw(`  Default endpoint models: ${DEFAULT_CHAT_MODEL} + ${EMBED_MODEL}`)
   ui.raw('')
   ui.raw('  NEXT STEP: copy the one-time setup token, then open the setup URL.')
   ui.raw(`    1. Get the one-time setup token:  ${ui.bold(tokenCmd)}`)

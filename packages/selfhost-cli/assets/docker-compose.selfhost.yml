@@ -96,7 +96,7 @@ services:
     # PREBUILT image (no build context, no source clone). api + loop-svc share one
     # merged backend image; the role is selected at runtime (api default, worker
     # via the loop-svc command override below).
-    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.1}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.7}
     restart: unless-stopped
     depends_on:
       db:
@@ -136,7 +136,7 @@ services:
       start_period: 60s
 
   loop-svc:
-    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.1}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.7}
     command: ["/app/app-entrypoint.sh", "worker"]
     restart: unless-stopped
     depends_on:
@@ -171,7 +171,7 @@ services:
   # rewrites the origin at container start), which is BackendEngineer's follow-up
   # (CON-130 section 5). v1 = localhost default.
   console:
-    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.1}
+    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.7}
     restart: unless-stopped
     depends_on:
       # Wait for the api to be healthy so the console's first GET /config and the
@@ -195,23 +195,7 @@ services:
       retries: 10
       start_period: 15s
 
-  # Local, offline inference (text + 1024-dim embeddings). To use a hosted model
-  # instead, remove this service and set the BYO path in deploy/selfhost/.env.
-  # ConnectAI's billed gateway is forbidden in self-host mode.
-  ollama:
-    image: ollama/ollama:latest
-    restart: unless-stopped
-    volumes:
-      - ollama-data:/root/.ollama
-    # The bundled Ollama is reached by the api/loop-svc over the compose network at
-    # http://ollama:11434, so it needs no host port. Publishing 11434 to the host
-    # collides with a native `ollama serve` (common on a dev box). Uncomment +
-    # remap to a free host port only if you want to reach this Ollama from the host.
-    # ports:
-    #   - "11435:11434"
-
 volumes:
   db-data:
   infisical-db-data:
   infisical-redis-data:
-  ollama-data:

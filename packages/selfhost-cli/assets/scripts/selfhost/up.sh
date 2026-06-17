@@ -124,7 +124,7 @@ log "Provisioning the Infisical machine identity (idempotent)."
 bash "${ROOT}/scripts/selfhost/provision-infisical.sh"
 
 # --- 4. full stack -----------------------------------------------------------
-log "Bringing up the full stack (db, api, loop-svc, console, ollama)."
+log "Bringing up the full stack (db, api, loop-svc, console)."
 "${COMPOSE[@]}" up -d
 
 log "Waiting for the API /health (it runs migrations + catalog seed on boot; first boot can take several minutes)."
@@ -170,7 +170,7 @@ NEXT STEP: copy the one-time setup token, then open the setup URL.
        npx @connectai/selfhost token --dir ${ROOT}
 
   2. Open ${SETUP_URL} and paste the token.
-  3. Create the first administrator, confirm inference, and connect a source.
+  3. Create the first administrator, confirm the configured inference endpoint, and connect a source.
 
 Full walkthrough + troubleshooting: SELF_HOSTING.md
 ============================================================================

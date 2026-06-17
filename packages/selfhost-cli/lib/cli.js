@@ -2,8 +2,6 @@
 //
 // Commands:  run (default), down, logs, token, help, version
 // Flags:     --dir <path>   working dir (default ~/.connectai-selfhost)
-//            --model <name> override the chat model to pull (run only)
-//            --no-pull      skip model pull (run only)
 //            --yes / -y     non-interactive (already the default; accepted for CI)
 //            --tag <tag>    override the GHCR image tag (sets CONNECTAI_IMAGE_TAG)
 //            -h / --help    usage
@@ -11,13 +9,12 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from './constants.js'
+import { DEFAULT_DIR, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from './constants.js'
 import { ui } from './ui.js'
 import { runPreflight } from './preflight.js'
 import { materializeAssets } from './assets.js'
 import { ensureEnvFile } from './env.js'
 import { runUpScript, printNextStep } from './boot.js'
-import { pullModels } from './models.js'
 import { down, getBootstrapStatus, logs, printSetupToken } from './compose.js'
 
 const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version'])
@@ -26,7 +23,7 @@ const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version
 // args (e.g. `logs api`). Unknown leading token => treated as the command so we can
 // reject it with a helpful message.
 export function parseArgs(argv) {
-  const flags = { dir: DEFAULT_DIR, model: DEFAULT_CHAT_MODEL, pull: true, yes: false, tag: undefined }
+  const flags = { dir: DEFAULT_DIR, yes: false, tag: undefined }
   const rest = []
   let command
   let dirExplicit = false
@@ -41,14 +38,8 @@ export function parseArgs(argv) {
         flags.dir = path.resolve(argv[++i] ?? DEFAULT_DIR)
         dirExplicit = true
         break
-      case '--model':
-        flags.model = argv[++i] ?? DEFAULT_CHAT_MODEL
-        break
       case '--tag':
         flags.tag = argv[++i]
-        break
-      case '--no-pull':
-        flags.pull = false
         break
       case '--yes':
       case '-y':
@@ -173,14 +164,7 @@ async function cmdRun(flags) {
     return bootCode
   }
 
-  // 5. Model pull (soft-fail).
-  if (flags.pull) {
-    await pullModels(flags.dir, { chatModel: flags.model })
-  } else {
-    ui.step('Skipping model pull (--no-pull). Pull a model later from the wizard.')
-  }
-
-  // 6. Output.
+  // 5. Output.
   printNextStep(flags.dir)
   return 0
 }
@@ -233,7 +217,7 @@ Canonical package:
 
 Commands:
   run        (default) pre-flight, materialize assets, write .env, boot the
-             stack, pull local models, print the console URL + next step
+             stack and print the console URL + next step
   down       stop the stack (add -v to also remove volumes / wipe the brain)
   logs       tail stack logs (e.g. \`logs api\`)
   token      print the one-time first-run setup token, or tell you the instance
@@ -243,8 +227,6 @@ Commands:
 
 Flags:
   --dir <path>    working directory (default: ~/.connectai-selfhost)
-  --model <name>  chat model to pull (default: ${DEFAULT_CHAT_MODEL})
-  --no-pull       skip the model pull
   --tag <tag>     GHCR image tag to run (default: ${DEFAULT_IMAGE_TAG})
   --yes, -y       non-interactive (already the default; accepted for CI)
   -h, --help      this help
@@ -252,7 +234,7 @@ Flags:
 
 Examples:
   npx @connectai/selfhost run
-  npx @connectai/selfhost run --dir /opt/connectai --no-pull
+  npx @connectai/selfhost run --dir /opt/connectai
   npx @connectai/selfhost token
   npx @connectai/selfhost down -v
 `)

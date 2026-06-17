@@ -8,7 +8,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { cmdToken, isManagedLegacyInstall, parseArgs, resolveInstallDir } from '../lib/cli.js'
 import { materializeAssets, ASSETS_DIR } from '../lib/assets.js'
-import { DEFAULT_DIR, DEFAULT_CHAT_MODEL, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from '../lib/constants.js'
+import { DEFAULT_DIR, DEFAULT_IMAGE_TAG, LEGACY_DEFAULT_DIR } from '../lib/constants.js'
 import {
   composeEnv,
   extractLatestSetupToken,
@@ -21,21 +21,17 @@ import {
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url))
 const PACKAGE_ROOT = path.resolve(TEST_DIR, '..')
 
-test('defaults to the run command with default dir/model and pull on', () => {
+test('defaults to the run command with default dir', () => {
   const { command, flags, dirExplicit } = parseArgs([])
   assert.equal(command, 'run')
   assert.equal(flags.dir, DEFAULT_DIR)
-  assert.equal(flags.model, DEFAULT_CHAT_MODEL)
-  assert.equal(flags.pull, true)
   assert.equal(dirExplicit, false)
 })
 
-test('parses --dir, --model, --no-pull, --yes', () => {
-  const { command, flags, dirExplicit } = parseArgs(['run', '--dir', '/opt/ca', '--model', 'qwen3.5', '--no-pull', '--yes'])
+test('parses --dir and --yes', () => {
+  const { command, flags, dirExplicit } = parseArgs(['run', '--dir', '/opt/ca', '--yes'])
   assert.equal(command, 'run')
   assert.equal(flags.dir, path.resolve('/opt/ca'))
-  assert.equal(flags.model, 'qwen3.5')
-  assert.equal(flags.pull, false)
   assert.equal(flags.yes, true)
   assert.equal(dirExplicit, true)
 })
@@ -274,12 +270,13 @@ test('materializeAssets writes the clone-free layout up.sh expects', () => {
 
 test('bundled compose is image-based (no build: context) and pinned to the merged app tag', () => {
   const compose = fs.readFileSync(path.join(ASSETS_DIR, 'docker-compose.selfhost.yml'), 'utf8')
+  const escapedTag = DEFAULT_IMAGE_TAG.replaceAll('.', '\\.')
   // No source build on any ACTIVE (non-comment) line.
   const active = compose.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!active.some((l) => /^\s*build:\s*$/.test(l)), 'no build: block')
   assert.ok(!active.some((l) => /context:\s*\./.test(l)), 'no build context')
-  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-app:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
-  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-console:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
+  assert.match(compose, new RegExp(`image: ghcr\\.io/connectai-os/connectai-app:\\$\\{CONNECTAI_IMAGE_TAG:-${escapedTag}\\}`))
+  assert.match(compose, new RegExp(`image: ghcr\\.io/connectai-os/connectai-console:\\$\\{CONNECTAI_IMAGE_TAG:-${escapedTag}\\}`))
   assert.match(compose, /command: \["\/app\/app-entrypoint\.sh", "worker"\]/)
 })
 
