@@ -4,6 +4,7 @@ import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
+import { usePublicGetStartedPath } from "@/features/auth/getStartedPath";
 import { readStoredMode } from "@/context/ThemeModeContext";
 import MarketingQueryPreview from "./MarketingQueryPreview";
 
@@ -35,9 +36,11 @@ const connectionTools = [
 ];
 
 function QueryPreview() {
+  const getStartedPath = usePublicGetStartedPath();
+
   return (
     <section className="query-preview" aria-label="ConnectAI query">
-      <MarketingQueryPreview submitTo="/login" />
+      <MarketingQueryPreview submitTo={getStartedPath} />
     </section>
   );
 }
@@ -45,6 +48,7 @@ function QueryPreview() {
 export default function MarketingPage() {
   const pageRef = useRef<HTMLElement | null>(null);
   const [copyStatus, setCopyStatus] = useState<"idle" | "copied">("idle");
+  const getStartedPath = usePublicGetStartedPath();
 
   useEffect(() => {
     document.documentElement.dataset.page = "marketing";
@@ -99,7 +103,7 @@ export default function MarketingPage() {
         <div className="query-marketing-links" aria-label="Page sections">
           <Link to="/blog">Blog</Link>
           <Link to="/docs">Docs</Link>
-          <Link className="query-nav-button" to="/signup">
+          <Link className="query-nav-button" to={getStartedPath}>
             Get started
           </Link>
         </div>

@@ -33,7 +33,7 @@ describe("MarketingPage query preview", () => {
     vi.useRealTimers();
   });
 
-  it("uses a marketing-only query UI without past chats and sends ask clicks to sign in", () => {
+  it("uses a marketing-only query UI without past chats and sends ask clicks to sign up in cloud mode", () => {
     renderWithProviders(<MarketingPage />);
 
     expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
@@ -50,7 +50,7 @@ describe("MarketingPage query preview", () => {
     fireEvent.click(screen.getByTestId("marketing-ask-submit"));
 
     expect(answerQuestionMock).not.toHaveBeenCalled();
-    expect(window.location.assign).toHaveBeenCalledWith("/login");
+    expect(window.location.assign).toHaveBeenCalledWith("/signup");
   });
 
   it("nav shows Blog, Docs, and Get started, with no talk-to-us or GitHub buttons", () => {
@@ -66,6 +66,21 @@ describe("MarketingPage query preview", () => {
     expect(within(links).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
     expect(screen.queryByRole("link", { name: /talk about self hosting/i })).not.toBeInTheDocument();
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
+  });
+
+  it("routes Get started to login in local mode", () => {
+    renderWithProviders(<MarketingPage />, { config: { authMode: "local" } });
+
+    expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/login");
+  });
+
+  it("routes the hero ask submit to login in local mode", () => {
+    renderWithProviders(<MarketingPage />, { config: { authMode: "local" } });
+
+    fireEvent.change(screen.getByTestId("marketing-ask-input"), { target: { value: "what changed this week" } });
+    fireEvent.click(screen.getByTestId("marketing-ask-submit"));
+
+    expect(window.location.assign).toHaveBeenCalledWith("/login");
   });
 
   it("renders the self-host command block and copies the npx command", async () => {
