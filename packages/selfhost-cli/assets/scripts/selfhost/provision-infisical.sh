@@ -67,13 +67,27 @@ except Exception:
 # Upsert KEY=VALUE into the .env file.
 _persist_env() {
   local k="$1" v="$2"
-  if grep -q "^${k}=" "${ENV_FILE}" 2>/dev/null; then
-    local esc_v
-    esc_v=$(printf '%s' "${v}" | sed 's/[&#\\]/\\&/g')
-    sed -i "s#^${k}=.*#${k}=${esc_v}#" "${ENV_FILE}"
-  else
-    printf '%s=%s\n' "${k}" "${v}" >>"${ENV_FILE}"
-  fi
+  python3 - "${ENV_FILE}" "${k}" "${v}" <<'PY'
+from pathlib import Path
+import sys
+
+path = Path(sys.argv[1])
+key = sys.argv[2]
+value = sys.argv[3]
+needle = f"{key}="
+
+lines = path.read_text().splitlines()
+replaced = False
+for index, line in enumerate(lines):
+    if line.startswith(needle):
+        lines[index] = f"{needle}{value}"
+        replaced = True
+        break
+if not replaced:
+    lines.append(f"{needle}{value}")
+
+path.write_text("\n".join(lines) + "\n")
+PY
 }
 
 echo "==> Provisioning Infisical machine identity at ${BASE_URL}"
