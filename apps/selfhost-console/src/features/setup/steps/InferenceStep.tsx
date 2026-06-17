@@ -16,24 +16,92 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Box from "@mui/material/Box";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import LinearProgress from "@mui/material/LinearProgress";
 import Alert from "@mui/material/Alert";
+import Radio from "@mui/material/Radio";
+import RadioGroup from "@mui/material/RadioGroup";
+import FormControlLabel from "@mui/material/FormControlLabel";
+import TextField from "@mui/material/TextField";
 
 import { ApiError } from "@/services/api";
 import {
+  getSetupInferenceConfig,
   getSetupInferenceModels,
   pullSetupInferenceModel,
+  updateSetupInferenceConfig,
 } from "@/services/generated/api-client";
-import type { SetupInferenceModels } from "@/services/generated/api-types";
+import type { SetupInferenceConfig, SetupInferenceModels } from "@/services/generated/api-types";
 import WizardNote from "@/features/setup/WizardNote";
 
 const POLL_MS = 1500;
+const LOCAL_DEFAULT_ENDPOINT = "http://127.0.0.1:11434/v1";
+const LOCAL_DEFAULT_CHAT_MODEL = "qwen3.5:latest";
+const LOCAL_DEFAULT_EMBED_MODEL = "mxbai-embed-large";
 
 type ModelItem = SetupInferenceModels["models"][number];
+type InferenceProvider = SetupInferenceConfig["provider"];
+
+interface ConfigDraft {
+  provider: InferenceProvider;
+  endpointUrl: string;
+  chatModel: string;
+  embedModel: string;
+  apiKey: string;
+  apiKeyConfigured: boolean;
+  isDefaultStarterEndpoint: boolean;
+}
+
+interface ConfigFieldErrors {
+  endpointUrl?: string;
+  chatModel?: string;
+  embedModel?: string;
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.trim().toLowerCase();
+  return normalized === "localhost" || normalized === "::1" || normalized === "[::1]" || normalized.startsWith("127.");
+}
+
+function validateEndpointUrl(provider: InferenceProvider, endpointUrl: string): string | undefined {
+  const value = endpointUrl.trim();
+  if (!value) return "The endpoint URL is required.";
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return "Enter a valid URL.";
+  }
+  if (!/^https?:$/.test(parsed.protocol)) return "Use an http:// or https:// endpoint.";
+  if (provider === "byo" && parsed.protocol !== "https:" && !isLoopbackHostname(parsed.hostname)) {
+    return "Use HTTPS for non-loopback BYO endpoints.";
+  }
+  return undefined;
+}
+
+function configToDraft(config: SetupInferenceConfig): ConfigDraft {
+  return {
+    provider: config.provider,
+    endpointUrl: config.endpointUrl,
+    chatModel: config.chatModel,
+    embedModel: config.embedModel,
+    apiKey: "",
+    apiKeyConfigured: config.apiKeyConfigured,
+    isDefaultStarterEndpoint: config.isDefaultStarterEndpoint,
+  };
+}
+
+function normalizeDraft(draft: ConfigDraft) {
+  return {
+    provider: draft.provider,
+    endpointUrl: draft.endpointUrl.trim(),
+    chatModel: draft.chatModel.trim(),
+    embedModel: draft.embedModel.trim(),
+  };
+}
 
 function StatusPill({ status }: { status: ModelItem["status"] }) {
   const label = status === "present" ? "Ready" : status === "pulling" ? "Downloading" : "Not downloaded";
@@ -62,6 +130,12 @@ export default function InferenceStep({
 }: {
   onReadyChange: (ready: boolean) => void;
 }) {
+  const [draft, setDraft] = useState<ConfigDraft | null>(null);
+  const [savedConfig, setSavedConfig] = useState<SetupInferenceConfig | null>(null);
+  const [configError, setConfigError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [configFieldErrors, setConfigFieldErrors] = useState<ConfigFieldErrors>({});
+  const [configBusy, setConfigBusy] = useState(false);
   const [state, setState] = useState<SetupInferenceModels | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pullError, setPullError] = useState<string | null>(null);
@@ -83,6 +157,23 @@ export default function InferenceStep({
       mountedRef.current = false;
     };
   }, []);
+
+  const statusReady = Boolean(savedConfig) && state?.ready === true;
+  const isDirty = useMemo(() => {
+    if (!draft || !savedConfig) return false;
+    const normalizedDraft = normalizeDraft(draft);
+    return (
+      draft.apiKey.trim().length > 0 ||
+      normalizedDraft.provider !== savedConfig.provider ||
+      normalizedDraft.endpointUrl !== savedConfig.endpointUrl ||
+      normalizedDraft.chatModel !== savedConfig.chatModel ||
+      normalizedDraft.embedModel !== savedConfig.embedModel
+    );
+  }, [draft, savedConfig]);
+
+  useEffect(() => {
+    onReadyChange(statusReady && !isDirty && !configBusy);
+  }, [configBusy, isDirty, onReadyChange, statusReady]);
 
   const refresh = useCallback(async () => {
     try {
@@ -107,7 +198,6 @@ export default function InferenceStep({
           ),
         ),
       );
-      onReadyChange(data.ready);
       return data;
     } catch (err) {
       if (!mountedRef.current) return null;
@@ -117,16 +207,34 @@ export default function InferenceStep({
     }
   }, [onReadyChange]);
 
+  const loadConfig = useCallback(async () => {
+    try {
+      const config = await getSetupInferenceConfig();
+      if (!mountedRef.current) return;
+      setDraft(configToDraft(config));
+      setSavedConfig(config);
+      setConfigError(null);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setConfigError(err instanceof ApiError ? err.message : "Could not read the inference configuration.");
+    }
+  }, []);
+
   // Initial load.
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void (async () => {
+      await loadConfig();
+      await refresh();
+    })();
+  }, [loadConfig, refresh]);
 
   // race-6: drive the poll lifecycle off a stable boolean so the effect does not tear down and
   // recreate the interval every refresh tick. The interval callback re-reads `refresh` (stable via
   // useCallback), so a stable interval is correct.
   const shouldPoll =
-    (state?.models.some((m) => m.status === "pulling") ?? false) || pullingNames.size > 0;
+    savedConfig?.provider === "local" &&
+    !isDirty &&
+    ((state?.models.some((m) => m.status === "pulling") ?? false) || pullingNames.size > 0);
 
   // Poll while any model is pulling (locally) or while we have an outstanding pull request.
   useEffect(() => {
@@ -186,11 +294,49 @@ export default function InferenceStep({
     if (mountedRef.current) inFlightPullsRef.current.delete(model.name);
   }
 
-  if (!state && !loadError) {
+  function validateConfig(nextDraft: ConfigDraft): ConfigFieldErrors {
+    const errs: ConfigFieldErrors = {};
+    errs.endpointUrl = validateEndpointUrl(nextDraft.provider, nextDraft.endpointUrl);
+    if (!nextDraft.chatModel.trim()) errs.chatModel = "The chat model is required.";
+    if (!nextDraft.embedModel.trim()) errs.embedModel = "The embedding model is required.";
+    return errs;
+  }
+
+  async function handleSaveConfig() {
+    if (!draft) return;
+    setSaveError(null);
+    const errs = validateConfig(draft);
+    setConfigFieldErrors(errs);
+    if (Object.values(errs).some(Boolean)) return;
+
+    setConfigBusy(true);
+    try {
+      const body = {
+        provider: draft.provider,
+        endpointUrl: draft.endpointUrl.trim(),
+        chatModel: draft.chatModel.trim(),
+        embedModel: draft.embedModel.trim(),
+        ...(draft.provider === "byo" && draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
+      } as const;
+      const config = await updateSetupInferenceConfig(body);
+      if (!mountedRef.current) return;
+      setSavedConfig(config);
+      setDraft(configToDraft(config));
+      setConfigFieldErrors({});
+      await refresh();
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setSaveError(err instanceof ApiError ? err.message : "Could not save the inference configuration.");
+    } finally {
+      if (mountedRef.current) setConfigBusy(false);
+    }
+  }
+
+  if (!draft && !configError) {
     return (
       <Box sx={{ display: "grid", gap: 2 }}>
         <Typography variant="h2">Confirm inference</Typography>
-        <Typography color="text.secondary">Checking your inference configuration...</Typography>
+        <Typography color="text.secondary">Loading your inference configuration...</Typography>
         <LinearProgress aria-label="Loading inference status" />
       </Box>
     );
@@ -203,11 +349,8 @@ export default function InferenceStep({
           Confirm inference
         </Typography>
         <Typography color="text.secondary">
-          {state?.mode === "local"
-            ? "Your instance uses the configured inference endpoint. The default starter endpoint is a local Ollama /v1 on this host. Download the required models to enable querying."
-            : state?.mode === "byo"
-              ? "Your instance uses the configured OpenAI-compatible inference endpoint."
-              : "Inference is misconfigured. Self-host must use your own endpoint, not ConnectAI's hosted gateway."}
+          Choose the inference endpoint this self-host install should use, then confirm it is ready
+          before you continue.
         </Typography>
       </Box>
 
@@ -216,6 +359,24 @@ export default function InferenceStep({
         content leaves this instance for ConnectAI&apos;s hosted inference.
       </WizardNote>
 
+      {configError ? (
+        <Alert
+          severity="error"
+          role="alert"
+          action={
+            <Button color="inherit" size="small" onClick={() => void loadConfig()} data-testid="config-retry">
+              Retry
+            </Button>
+          }
+        >
+          {configError}
+        </Alert>
+      ) : null}
+      {saveError ? (
+        <Alert severity="error" role="alert">
+          {saveError}
+        </Alert>
+      ) : null}
       {loadError ? (
         // race-3: a failed load (especially the INITIAL load, which strands the step with no rows
         // and Continue disabled) must offer a way out. The Retry re-runs refresh(); a success clears
@@ -238,7 +399,102 @@ export default function InferenceStep({
         </Alert>
       ) : null}
 
-      {state ? (
+      {draft ? (
+        <Box
+          sx={{
+            border: "1px solid",
+            borderColor: "divider",
+            borderRadius: 1,
+            p: 2,
+            display: "grid",
+            gap: 2,
+          }}
+        >
+          <RadioGroup
+            aria-label="Inference provider"
+            value={draft.provider}
+            onChange={(event) => {
+              const provider = event.target.value as InferenceProvider;
+              setDraft((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      provider,
+                      endpointUrl: provider === "local" && !prev.endpointUrl.trim() ? LOCAL_DEFAULT_ENDPOINT : prev.endpointUrl,
+                      chatModel: provider === "local" && !prev.chatModel.trim() ? LOCAL_DEFAULT_CHAT_MODEL : prev.chatModel,
+                      embedModel: provider === "local" && !prev.embedModel.trim() ? LOCAL_DEFAULT_EMBED_MODEL : prev.embedModel,
+                      apiKey: provider === "local" ? "" : prev.apiKey,
+                    }
+                  : prev,
+              );
+            }}
+          >
+            <FormControlLabel value="local" control={<Radio />} label="Starter local Ollama" />
+            <FormControlLabel value="byo" control={<Radio />} label="OpenAI-compatible endpoint" />
+          </RadioGroup>
+
+          <Box sx={{ display: "grid", gap: 2, gridTemplateColumns: { md: "1fr 1fr" } }}>
+            <TextField
+              label="Endpoint URL"
+              value={draft.endpointUrl}
+              onChange={(event) => setDraft((prev) => (prev ? { ...prev, endpointUrl: event.target.value } : prev))}
+              error={Boolean(configFieldErrors.endpointUrl)}
+              helperText={configFieldErrors.endpointUrl ?? (draft.provider === "local" ? "Default starter endpoint: local Ollama /v1 on this host." : "Use your OpenAI-compatible HTTPS endpoint.")}
+              fullWidth
+              size="small"
+              inputProps={{ "aria-label": "Endpoint URL", className: "con-mono" }}
+            />
+            <TextField
+              label="API key"
+              type="password"
+              value={draft.apiKey}
+              onChange={(event) => setDraft((prev) => (prev ? { ...prev, apiKey: event.target.value } : prev))}
+              helperText={
+                draft.provider === "local"
+                  ? "Not used for the local Ollama starter path."
+                  : draft.apiKeyConfigured
+                    ? "Stored in the vault already. Enter a new key only if you want to replace it."
+                    : "Optional if your endpoint accepts anonymous calls; otherwise paste the key now."
+              }
+              fullWidth
+              size="small"
+              disabled={draft.provider === "local"}
+              inputProps={{ "aria-label": "API key" }}
+            />
+            <TextField
+              label="Chat model"
+              value={draft.chatModel}
+              onChange={(event) => setDraft((prev) => (prev ? { ...prev, chatModel: event.target.value } : prev))}
+              error={Boolean(configFieldErrors.chatModel)}
+              helperText={configFieldErrors.chatModel}
+              fullWidth
+              size="small"
+              inputProps={{ "aria-label": "Chat model", className: "con-mono" }}
+            />
+            <TextField
+              label="Embedding model"
+              value={draft.embedModel}
+              onChange={(event) => setDraft((prev) => (prev ? { ...prev, embedModel: event.target.value } : prev))}
+              error={Boolean(configFieldErrors.embedModel)}
+              helperText={configFieldErrors.embedModel}
+              fullWidth
+              size="small"
+              inputProps={{ "aria-label": "Embedding model", className: "con-mono" }}
+            />
+          </Box>
+
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, flexWrap: "wrap" }}>
+            <Typography color="text.secondary" sx={{ fontSize: 13 }}>
+              {isDirty ? "Save these settings to re-check readiness." : "The saved settings below are the values this console will use."}
+            </Typography>
+            <Button variant="outlined" onClick={() => void handleSaveConfig()} disabled={configBusy || !isDirty} data-testid="save-inference-config">
+              {configBusy ? "Saving..." : "Save and check"}
+            </Button>
+          </Box>
+        </Box>
+      ) : null}
+
+      {state && savedConfig && !isDirty ? (
         <Box
           sx={{
             border: "1px solid",
@@ -273,7 +529,7 @@ export default function InferenceStep({
         </Box>
       ) : null}
 
-      {state?.mode === "local" ? (
+      {state?.mode === "local" && savedConfig && !isDirty ? (
         <Box sx={{ display: "grid", gap: 1.5 }}>
           {state.models.map((m) => (
             <Box
@@ -347,10 +603,16 @@ export default function InferenceStep({
         }}
       >
         <Box aria-hidden sx={{ fontFamily: "var(--con-mono)", fontWeight: 700 }}>
-          {state?.ready ? "✓" : "•"}
+          {statusReady && !isDirty ? "✓" : "•"}
         </Box>
         <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
-          {state?.ready ? "Ready to query" : "Not ready: required models are still downloading"}
+          {isDirty
+            ? "Save the inference settings to continue"
+            : statusReady
+              ? "Ready to query"
+              : state?.mode === "local"
+                ? "Not ready: required models are still downloading"
+                : "Not ready: check the configured endpoint details above"}
         </Typography>
       </Box>
     </Box>

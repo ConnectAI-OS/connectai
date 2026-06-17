@@ -45,13 +45,16 @@ vi.mock("@/context/RuntimeConfigContext", () => ({
 // -- generated client ----------------------------------------------------------
 const bootstrapStatus = vi.fn();
 const bootstrapSetup = vi.fn();
+const getSetupInferenceConfig = vi.fn();
 const getSetupInferenceModels = vi.fn();
 const pullSetupInferenceModel = vi.fn();
 vi.mock("@/services/generated/api-client", () => ({
   bootstrapStatus: (...a: unknown[]) => bootstrapStatus(...a),
   bootstrapSetup: (...a: unknown[]) => bootstrapSetup(...a),
+  getSetupInferenceConfig: (...a: unknown[]) => getSetupInferenceConfig(...a),
   getSetupInferenceModels: (...a: unknown[]) => getSetupInferenceModels(...a),
   pullSetupInferenceModel: (...a: unknown[]) => pullSetupInferenceModel(...a),
+  updateSetupInferenceConfig: vi.fn(),
 }));
 
 function renderWizard() {
@@ -67,6 +70,7 @@ beforeEach(() => {
   signIn.mockReset().mockResolvedValue(undefined);
   bootstrapStatus.mockReset();
   bootstrapSetup.mockReset();
+  getSetupInferenceConfig.mockReset();
   getSetupInferenceModels.mockReset();
   pullSetupInferenceModel.mockReset();
   authState.status = "authenticated";
@@ -87,13 +91,22 @@ describe("SetupWizard gating", () => {
   it("renders the Welcome step on an unconfigured instance", async () => {
     bootstrapStatus.mockResolvedValue({ configured: false, authMode: "local" });
     renderWizard();
-    await waitFor(() => expect(screen.getByText(/let.?s stand up your instance/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/open your operator console/i)).toBeInTheDocument());
+    expect(screen.getByText(/connections, agents, and ask/i)).toBeInTheDocument();
   });
 });
 
 describe("SetupWizard auth step", () => {
   beforeEach(() => {
     bootstrapStatus.mockResolvedValue({ configured: false, authMode: "local" });
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "local",
+      endpointUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "qwen3.5:latest",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
     getSetupInferenceModels.mockResolvedValue({
       mode: "local",
       reachable: true,
@@ -108,7 +121,7 @@ describe("SetupWizard auth step", () => {
 
   async function advanceToAuth() {
     renderWizard();
-    await waitFor(() => screen.getByText(/let.?s stand up your instance/i));
+    await waitFor(() => screen.getByText(/open your operator console/i));
     await userEvent.click(screen.getByTestId("wizard-continue")); // Welcome -> Auth
     await waitFor(() => screen.getByTestId("setup-auth-form"));
   }
@@ -162,6 +175,34 @@ describe("SetupWizard auth step", () => {
     expect(signIn).toHaveBeenCalledWith("admin@example.com", "hunter2hunter2");
     // Advanced to the inference step (the model rows render).
     await waitFor(() => expect(screen.getByText(/confirm inference/i)).toBeInTheDocument());
+  });
+
+  it("promotes the agent path in the final handoff after setup completes", async () => {
+    bootstrapSetup.mockResolvedValue({ ok: true });
+    getSetupInferenceModels.mockResolvedValue({
+      mode: "local",
+      reachable: true,
+      ready: true,
+      pullable: true,
+      models: [
+        { name: "qwen3.5:latest", role: "chat", status: "present" },
+        { name: "mxbai-embed-large", role: "embed", status: "present" },
+      ],
+    });
+
+    await advanceToAuth();
+    await userEvent.type(screen.getByLabelText("One-time setup token"), "tok_abc");
+    await userEvent.type(screen.getByLabelText("Administrator email"), "admin@example.com");
+    await userEvent.type(screen.getByLabelText("Password"), "hunter2hunter2");
+    await userEvent.type(screen.getByLabelText("Confirm password"), "hunter2hunter2");
+    await userEvent.click(screen.getByTestId("wizard-continue"));
+
+    await waitFor(() => expect(screen.getByText(/confirm inference/i)).toBeInTheDocument());
+    await userEvent.click(screen.getByTestId("wizard-continue"));
+
+    await waitFor(() => expect(screen.getByText(/next in the console/i)).toBeInTheDocument());
+    expect(screen.getByText(/mint a read-only token for your own agent clients/i)).toBeInTheDocument();
+    expect(screen.getByText(/connect tools, mint an agent token, and query the brain/i)).toBeInTheDocument();
   });
 
   it("a 410 (already configured) forwards to the console", async () => {

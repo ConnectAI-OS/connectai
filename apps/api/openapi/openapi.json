@@ -226,6 +226,41 @@
           "authMode"
         ]
       },
+      "SetupInferenceConfig": {
+        "type": "object",
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "local",
+              "byo"
+            ]
+          },
+          "endpointUrl": {
+            "type": "string"
+          },
+          "chatModel": {
+            "type": "string"
+          },
+          "embedModel": {
+            "type": "string"
+          },
+          "apiKeyConfigured": {
+            "type": "boolean"
+          },
+          "isDefaultStarterEndpoint": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "provider",
+          "endpointUrl",
+          "chatModel",
+          "embedModel",
+          "apiKeyConfigured",
+          "isDefaultStarterEndpoint"
+        ]
+      },
       "SetupInferenceModels": {
         "type": "object",
         "properties": {
@@ -233,8 +268,7 @@
             "type": "string",
             "enum": [
               "local",
-              "byo",
-              "hosted"
+              "byo"
             ]
           },
           "reachable": {
@@ -454,6 +488,7 @@
               "stale",
               "ambiguous",
               "capability-gap",
+              "not-indexed-yet",
               "service-unavailable"
             ]
           },
@@ -1458,6 +1493,189 @@
           "statement"
         ]
       },
+      "CompanySkill": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "sourceKind": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "activeRevisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "displayName",
+          "sourceKind",
+          "sourceUrl",
+          "workspaceId",
+          "activeRevisionId"
+        ]
+      },
+      "CompanySkillRevision": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "revisionNumber": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "validation_failed",
+              "validated",
+              "approved",
+              "active",
+              "superseded"
+            ]
+          },
+          "manifest": {
+            "type": "object",
+            "additionalProperties": {}
+          },
+          "validationError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "workspaceId": {
+            "type": "string"
+          },
+          "sourceKind": {
+            "type": "string"
+          },
+          "sourceUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri"
+          }
+        },
+        "required": [
+          "id",
+          "revisionNumber",
+          "status",
+          "manifest",
+          "validationError",
+          "workspaceId",
+          "sourceKind",
+          "sourceUrl"
+        ]
+      },
+      "CompanySkillImportData": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "$ref": "#/components/schemas/CompanySkill"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/CompanySkillRevision"
+          }
+        },
+        "required": [
+          "skill",
+          "revision"
+        ]
+      },
+      "CompanySkillActivation": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "activeRevisionId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "slug",
+              "activeRevisionId"
+            ]
+          },
+          "revision": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "validation_failed",
+                  "validated",
+                  "approved",
+                  "active",
+                  "superseded"
+                ]
+              },
+              "workspaceId": {
+                "type": "string"
+              },
+              "revisionNumber": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id",
+              "status",
+              "workspaceId",
+              "revisionNumber"
+            ]
+          },
+          "previousRevisionId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "skill",
+          "revision",
+          "previousRevisionId"
+        ]
+      },
       "CheckoutUrl": {
         "type": "object",
         "properties": {
@@ -2386,6 +2604,149 @@
           },
           "404": {
             "description": "Bootstrap is disabled (the instance is not in AUTH_MODE=local)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/setup/inference/config": {
+      "get": {
+        "operationId": "getSetupInferenceConfig",
+        "tags": [
+          "setup"
+        ],
+        "summary": "Read the operator-facing self-host inference config (operator-only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current inference setup facts with no secret leakage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SetupInferenceConfig"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveSetupInferenceConfig",
+        "tags": [
+          "setup"
+        ],
+        "summary": "Persist the operator-facing self-host inference config (operator-only)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string",
+                    "enum": [
+                      "local",
+                      "byo"
+                    ]
+                  },
+                  "endpointUrl": {
+                    "type": "string"
+                  },
+                  "chatModel": {
+                    "type": "string"
+                  },
+                  "embedModel": {
+                    "type": "string"
+                  },
+                  "apiKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "provider"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Inference config saved; response never includes the API key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/SetupInferenceConfig"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid provider, URL, or model input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {
@@ -4705,6 +5066,262 @@
           },
           "409": {
             "description": "The policy is not a current PROPOSED draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/company-skills/import": {
+      "post": {
+        "operationId": "importCompanySkill",
+        "tags": [
+          "company-skills"
+        ],
+        "summary": "Create a staged company-skill revision payload in the workspace",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "slug": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 80
+                  },
+                  "displayName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "sourceKind": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64
+                  },
+                  "sourceUrl": {
+                    "type": "string",
+                    "format": "uri"
+                  },
+                  "manifest": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": [
+                  "slug",
+                  "displayName",
+                  "sourceKind"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Company skill revision persisted (validated or validation_failed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompanySkillImportData"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing slug/displayName/sourceKind or both manifest/sourceUrl were omitted/invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/company-skills/{skillId}/revisions/{revisionId}/approve": {
+      "post": {
+        "operationId": "approveCompanySkillRevision",
+        "tags": [
+          "company-skills"
+        ],
+        "summary": "Approve a validated company-skill revision",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$/u"
+            },
+            "required": true,
+            "name": "skillId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$/u"
+            },
+            "required": true,
+            "name": "revisionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Company skill revision approved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompanySkillRevision"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No matching company-skill revision in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision cannot be approved unless it is currently validated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/company-skills/{skillId}/revisions/{revisionId}/activate": {
+      "post": {
+        "operationId": "activateCompanySkillRevision",
+        "tags": [
+          "company-skills"
+        ],
+        "summary": "Activate an approved company-skill revision",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$/u"
+            },
+            "required": true,
+            "name": "skillId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^\\S+$/u"
+            },
+            "required": true,
+            "name": "revisionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Approved revision activated and previous active revision superseded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/CompanySkillActivation"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No matching company-skill or revision in this workspace",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Revision cannot be activated until approved",
             "content": {
               "application/json": {
                 "schema": {

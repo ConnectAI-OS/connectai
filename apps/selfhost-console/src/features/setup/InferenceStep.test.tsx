@@ -19,16 +19,22 @@ import { ApiError } from "@/services/api";
 // Mirrors the component's POLL_MS (the ~1.5s GET poll cadence while anything is pulling).
 const POLL_MS = 1500;
 
+const getSetupInferenceConfig = vi.fn();
 const getSetupInferenceModels = vi.fn();
 const pullSetupInferenceModel = vi.fn();
+const updateSetupInferenceConfig = vi.fn();
 vi.mock("@/services/generated/api-client", () => ({
+  getSetupInferenceConfig: (...a: unknown[]) => getSetupInferenceConfig(...a),
   getSetupInferenceModels: (...a: unknown[]) => getSetupInferenceModels(...a),
   pullSetupInferenceModel: (...a: unknown[]) => pullSetupInferenceModel(...a),
+  updateSetupInferenceConfig: (...a: unknown[]) => updateSetupInferenceConfig(...a),
 }));
 
 beforeEach(() => {
+  getSetupInferenceConfig.mockReset();
   getSetupInferenceModels.mockReset();
   pullSetupInferenceModel.mockReset();
+  updateSetupInferenceConfig.mockReset();
 });
 
 afterEach(() => {
@@ -39,6 +45,14 @@ afterEach(() => {
 describe("InferenceStep (local Ollama)", () => {
   it("shows model status, gates ready, drives a pull with progress to present", async () => {
     const onReadyChange = vi.fn();
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "local",
+      endpointUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "qwen3.5:latest",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
     // Sequence of GET results the component sees: missing -> pulling 40% -> present (+ready).
     getSetupInferenceModels
       .mockResolvedValueOnce({
@@ -94,6 +108,14 @@ describe("InferenceStep (local Ollama)", () => {
 describe("InferenceStep (pull-error branch, test-1)", () => {
   it("a rejected pull renders the unreachable alert, keeps the Download (rollback), and clears pulling", async () => {
     const onReadyChange = vi.fn();
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "local",
+      endpointUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "qwen3.5:latest",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
     // The GET always reports the chat model missing (the pull POST is the thing that fails, so the
     // server never advances it to pulling/present).
     getSetupInferenceModels.mockResolvedValue({
@@ -134,6 +156,14 @@ describe("InferenceStep (in-flight-pull poll race, race-7)", () => {
   it("a poll tick while the pull POST is still in flight does NOT prune the optimistic pulling state", async () => {
     vi.useFakeTimers();
     const onReadyChange = vi.fn();
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "local",
+      endpointUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "qwen3.5:latest",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
 
     // The GET ALWAYS reports the chat model 'missing' during this window: it models the server
     // pre-handshake state (the registry slot is not yet observable while the POST handshake is in
@@ -201,6 +231,14 @@ describe("InferenceStep (in-flight-pull poll race, race-7)", () => {
 describe("InferenceStep (loadError branch, test-2)", () => {
   it("an initial-load failure shows the error alert (no persistent spinner) and Retry recovers", async () => {
     const onReadyChange = vi.fn();
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "local",
+      endpointUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "qwen3.5:latest",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
     // First GET (initial load) rejects; the second (the Retry) succeeds and renders the models.
     getSetupInferenceModels
       .mockRejectedValueOnce(new ApiError("Could not read inference status.", 500, "internal_error"))
@@ -234,6 +272,14 @@ describe("InferenceStep (loadError branch, test-2)", () => {
 describe("InferenceStep (byo / hosted)", () => {
   it("byo mode shows the endpoint and is ready with no model rows", async () => {
     const onReadyChange = vi.fn();
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "byo",
+      endpointUrl: "https://llm.example.com/v1",
+      chatModel: "gpt-4.1-mini",
+      embedModel: "text-embedding-3-large",
+      apiKeyConfigured: true,
+      isDefaultStarterEndpoint: false,
+    });
     getSetupInferenceModels.mockResolvedValue({
       mode: "byo",
       reachable: true,
@@ -244,7 +290,78 @@ describe("InferenceStep (byo / hosted)", () => {
     });
     render(<InferenceStep onReadyChange={onReadyChange} />);
     await waitFor(() => expect(onReadyChange).toHaveBeenCalledWith(true));
-    expect(screen.getByText(/configured OpenAI-compatible inference endpoint/i)).toBeInTheDocument();
+    expect(screen.getByText(/Configured endpoint: OpenAI-compatible BYO/i)).toBeInTheDocument();
     expect(screen.queryByTestId("download-chat")).not.toBeInTheDocument();
+  });
+
+  it("blocks an invalid byo endpoint inline and saves a valid endpoint/key payload", async () => {
+    const onReadyChange = vi.fn();
+    getSetupInferenceConfig.mockResolvedValue({
+      provider: "local",
+      endpointUrl: "http://127.0.0.1:11434/v1",
+      chatModel: "qwen3.5:latest",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
+    getSetupInferenceModels
+      .mockResolvedValueOnce({
+        mode: "local",
+        reachable: true,
+        ready: true,
+        pullable: true,
+        models: [
+          { name: "qwen3.5:latest", role: "chat", status: "present" },
+          { name: "mxbai-embed-large", role: "embed", status: "present" },
+        ],
+      })
+      .mockResolvedValueOnce({
+        mode: "byo",
+        reachable: true,
+        detail: "bring-your-own hosted endpoint configured (llm.example.com)",
+        ready: true,
+        pullable: false,
+        models: [],
+      });
+    updateSetupInferenceConfig.mockResolvedValue({
+      provider: "byo",
+      endpointUrl: "https://llm.example.com/v1",
+      chatModel: "gpt-4.1-mini",
+      embedModel: "text-embedding-3-large",
+      apiKeyConfigured: true,
+      isDefaultStarterEndpoint: false,
+    });
+
+    render(<InferenceStep onReadyChange={onReadyChange} />);
+    await waitFor(() => expect(screen.getByLabelText("Endpoint URL")).toBeInTheDocument());
+
+    await userEvent.click(screen.getByLabelText(/OpenAI-compatible endpoint/i));
+    await userEvent.clear(screen.getByLabelText("Endpoint URL"));
+    await userEvent.type(screen.getByLabelText("Endpoint URL"), "http://llm.example.com/v1");
+    await userEvent.click(screen.getByTestId("save-inference-config"));
+
+    expect(await screen.findByText(/Use HTTPS for non-loopback BYO endpoints/i)).toBeInTheDocument();
+    expect(updateSetupInferenceConfig).not.toHaveBeenCalled();
+
+    await userEvent.clear(screen.getByLabelText("Endpoint URL"));
+    await userEvent.type(screen.getByLabelText("Endpoint URL"), "https://llm.example.com/v1");
+    await userEvent.clear(screen.getByLabelText("Chat model"));
+    await userEvent.type(screen.getByLabelText("Chat model"), "gpt-4.1-mini");
+    await userEvent.clear(screen.getByLabelText("Embedding model"));
+    await userEvent.type(screen.getByLabelText("Embedding model"), "text-embedding-3-large");
+    await userEvent.type(screen.getByLabelText("API key"), "sk-test");
+    await userEvent.click(screen.getByTestId("save-inference-config"));
+
+    await waitFor(() =>
+      expect(updateSetupInferenceConfig).toHaveBeenCalledWith({
+        provider: "byo",
+        endpointUrl: "https://llm.example.com/v1",
+        chatModel: "gpt-4.1-mini",
+        embedModel: "text-embedding-3-large",
+        apiKey: "sk-test",
+      }),
+    );
+    await waitFor(() => expect(onReadyChange).toHaveBeenCalledWith(true));
+    expect(screen.getByTestId("ready-indicator")).toHaveTextContent(/ready to query/i);
   });
 });
