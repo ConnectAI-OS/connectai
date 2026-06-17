@@ -46,7 +46,7 @@ describe("SettingsPage", () => {
     expect(screen.getByText("Instance configuration")).toBeInTheDocument();
     // The three runtime facts.
     expect(screen.getByTestId("config-auth-mode")).toHaveTextContent(/local password/i);
-    expect(screen.getByTestId("config-inference")).toHaveTextContent(/on-box ollama/i);
+    expect(screen.getByTestId("config-inference")).toHaveTextContent(/configured endpoint \(local ollama \/v1\)/i);
     expect(screen.getByTestId("config-public-base-url")).toHaveTextContent("https://ops.example.com");
     // The honest note: env-pinned, change via compose/.env + redeploy.
     expect(screen.getByText(/pinned by this instance's environment/i)).toBeInTheDocument();

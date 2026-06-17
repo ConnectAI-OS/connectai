@@ -83,7 +83,7 @@ describe("AskPage", () => {
     answerQuestion.mockResolvedValue(grounded());
     renderAsk();
 
-    expect(screen.getByTestId("provider-indicator")).toHaveTextContent(/local Ollama/i);
+    expect(screen.getByTestId("provider-indicator")).toHaveTextContent(/configured endpoint/i);
 
     await userEvent.type(screen.getByTestId("ask-input"), "Did Acme pay?");
     await userEvent.click(screen.getByTestId("ask-submit"));
@@ -99,7 +99,13 @@ describe("AskPage", () => {
   it("shows the BYO provider indicator when inferenceMode is byo", () => {
     runtimeConfig.value = { authMode: "local", publicBaseUrl: "", inferenceMode: "byo" };
     renderAsk();
-    expect(screen.getByTestId("provider-indicator")).toHaveTextContent(/BYO/i);
+    expect(screen.getByTestId("provider-indicator")).toHaveTextContent(/configured endpoint \(BYO\)/i);
+  });
+
+  it("shows an unknown indicator when runtime config could not resolve inference mode", () => {
+    runtimeConfig.value = { authMode: "local", publicBaseUrl: "", inferenceMode: "unknown" as const };
+    renderAsk();
+    expect(screen.getByTestId("provider-indicator")).toHaveTextContent(/configured endpoint unknown/i);
   });
 
   it("renders a declined answer as a texture, not a toast", async () => {

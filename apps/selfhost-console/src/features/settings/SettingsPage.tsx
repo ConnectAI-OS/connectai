@@ -49,11 +49,14 @@ interface FieldErrors {
   confirm?: string;
 }
 
-// The human-readable label for each runtime inference mode (the read-only config row).
+// The human-readable label for each runtime inference mode (the read-only config
+// row). The self-host install contract is endpoint-first even when the endpoint
+// happens to be a host-local Ollama /v1.
 const INFERENCE_LABEL: Record<string, string> = {
-  local: "Local (on-box Ollama)",
-  byo: "Bring-your-own hosted provider",
-  hosted: "ConnectAI managed provider",
+  local: "Configured endpoint (local Ollama /v1)",
+  byo: "Configured endpoint (OpenAI-compatible BYO)",
+  hosted: "ConnectAI managed gateway (misconfigured for self-host)",
+  unknown: "Configured endpoint unknown (/config unavailable)",
 };
 
 const AUTH_LABEL: Record<string, string> = {

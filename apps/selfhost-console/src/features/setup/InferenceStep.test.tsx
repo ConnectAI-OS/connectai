@@ -4,7 +4,7 @@
  *   - local mode with a MISSING model renders a Download action; clicking it posts the pull and the
  *     subsequent poll shows "pulling" with progress, then "present" + ready.
  *   - the "ready to query" indicator is gated until every required model is present.
- *   - byo / hosted modes show the endpoint and need no pull (ready immediately).
+ *   - byo / hosted modes show the configured endpoint and need no pull (ready immediately).
  *
  * No em dashes (CLAUDE.md).
  */
@@ -244,7 +244,7 @@ describe("InferenceStep (byo / hosted)", () => {
     });
     render(<InferenceStep onReadyChange={onReadyChange} />);
     await waitFor(() => expect(onReadyChange).toHaveBeenCalledWith(true));
-    expect(screen.getByText(/your own hosted inference endpoint/i)).toBeInTheDocument();
+    expect(screen.getByText(/configured OpenAI-compatible inference endpoint/i)).toBeInTheDocument();
     expect(screen.queryByTestId("download-chat")).not.toBeInTheDocument();
   });
 });

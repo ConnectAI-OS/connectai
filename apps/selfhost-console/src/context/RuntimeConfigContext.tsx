@@ -5,9 +5,9 @@
  * changes (S7) take effect without a console rebuild.
  *
  * /config is authRequired:false. While it is in flight we render a neutral loading
- * shell. On failure we fall back to "local": unlike the cloud SPA (which defaults
- * to firebase), this console is a SELF-HOST artifact, so the right default when
- * /config hiccups is the local-auth path, never Firebase.
+ * shell. On failure we still fall back to local AUTH so the console can render its
+ * self-host login path, but we keep inferenceMode EXPLICITLY unknown so no surface
+ * falsely claims Ollama or BYO when the runtime config is unreachable.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -24,25 +24,29 @@ import { getConfig } from "@/services/generated/api-client";
 import type { RuntimeConfig } from "@/services/generated/api-types";
 
 type AuthMode = RuntimeConfig["authMode"];
+export type ConsoleInferenceMode = RuntimeConfig["inferenceMode"] | "unknown";
+export type ConsoleRuntimeConfig = Omit<RuntimeConfig, "inferenceMode"> & {
+  inferenceMode: ConsoleInferenceMode;
+};
 
-const RuntimeConfigContext = createContext<RuntimeConfig | null>(null);
+const RuntimeConfigContext = createContext<ConsoleRuntimeConfig | null>(null);
 
 // The self-host default. Used as the fallback if /config cannot be reached so the
 // local-auth login still renders (the console is never a cloud deployment).
-const FALLBACK: RuntimeConfig = {
+const FALLBACK: ConsoleRuntimeConfig = {
   authMode: "local",
   publicBaseUrl: "",
-  inferenceMode: "local",
+  inferenceMode: "unknown",
 };
 
 export function RuntimeConfigProvider({
   children,
   loading,
 }: {
-  children: (config: RuntimeConfig) => ReactNode;
+  children: (config: ConsoleRuntimeConfig) => ReactNode;
   loading?: ReactNode;
 }) {
-  const [config, setConfig] = useState<RuntimeConfig | null>(null);
+  const [config, setConfig] = useState<ConsoleRuntimeConfig | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -79,7 +83,7 @@ export function RuntimeConfigValueProvider({
   config,
   children,
 }: {
-  config: RuntimeConfig;
+  config: ConsoleRuntimeConfig;
   children: ReactNode;
 }) {
   return (
@@ -89,7 +93,7 @@ export function RuntimeConfigValueProvider({
   );
 }
 
-export function useRuntimeConfig(): RuntimeConfig {
+export function useRuntimeConfig(): ConsoleRuntimeConfig {
   const ctx = useContext(RuntimeConfigContext);
   if (!ctx) {
     throw new Error("useRuntimeConfig must be used within a <RuntimeConfigProvider>.");

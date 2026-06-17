@@ -48,10 +48,10 @@ import { AnswerView } from "@connectai/ui";
 
 import { ApiError } from "@/services/api";
 import { answerQuestion } from "@/services/generated/api-client";
-import type { QueryAnswer, RuntimeConfig } from "@/services/generated/api-types";
-import { useRuntimeConfig } from "@/context/RuntimeConfigContext";
+import type { QueryAnswer } from "@/services/generated/api-types";
+import { useRuntimeConfig, type ConsoleInferenceMode } from "@/context/RuntimeConfigContext";
 
-type InferenceMode = RuntimeConfig["inferenceMode"];
+type InferenceMode = ConsoleInferenceMode;
 
 interface Turn {
   question: string;
@@ -64,13 +64,17 @@ const SUGGESTIONS = [
   "What do we know about the board prep?",
 ];
 
-// The provider indicator copy per inference mode. "hosted" should never occur on a
-// self-host console (the S3 guard forbids the ConnectAI gateway); if /config somehow
-// reports it, we name the misconfiguration rather than implying our inference ran.
+// The provider indicator copy per inference mode. The self-host contract is
+// endpoint-first: local = the configured endpoint is a host-local Ollama /v1,
+// byo = the configured endpoint is the operator's own OpenAI-compatible service.
+// "hosted" should never occur on a self-host console (the S3 guard forbids the
+// ConnectAI gateway); if /config somehow reports it, we name the misconfiguration
+// rather than implying our inference ran.
 const PROVIDER_INDICATOR: Record<InferenceMode, string> = {
-  local: "answered by: your local Ollama",
-  byo: "answered by: your own hosted endpoint (BYO)",
+  local: "answered by: your configured endpoint (local Ollama /v1)",
+  byo: "answered by: your configured endpoint (BYO)",
   hosted: "inference misconfigured: self-host must use your own provider",
+  unknown: "configured endpoint unknown: runtime config unavailable",
 };
 
 // True when the environment has no usable matchMedia (jsdom / SSR) OR the operator
@@ -111,7 +115,7 @@ function AssistantMark() {
 }
 
 function ProviderIndicator({ mode }: { mode: InferenceMode }) {
-  const isMisconfig = mode === "hosted";
+  const isMisconfig = mode === "hosted" || mode === "unknown";
   return (
     <span
       className="ask-provider-chip"
