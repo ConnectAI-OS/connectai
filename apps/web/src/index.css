@@ -3368,6 +3368,41 @@ button:disabled {
   background: rgba(37, 109, 90, 0.08);
 }
 
+/* Marketing nav CTA must beat the generic nav-link selector above, or the top-right
+   Get started button collapses back to a plain text link treatment. */
+.query-marketing-links .query-nav-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 0 15px;
+  border: 1px solid #256d5a;
+  border-radius: var(--radius-full);
+  color: #ffffff;
+  background: #256d5a;
+  box-shadow: 0 18px 42px rgba(37, 109, 90, 0.18);
+  font-size: 14px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-decoration: none;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-base) var(--ease-out),
+    border-color var(--dur-base) var(--ease-out),
+    color var(--dur-base) var(--ease-out),
+    box-shadow var(--dur-base) var(--ease-out);
+}
+
+.query-marketing-links .query-nav-button:hover {
+  color: #ffffff;
+  background: #256d5a;
+  transform: translateY(-1px);
+}
+
+.query-marketing-links .query-nav-button:active {
+  transform: scale(0.98);
+}
+
 .query-nav-button,
 .query-primary-button,
 .query-secondary-button {
