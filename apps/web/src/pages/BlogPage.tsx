@@ -5,6 +5,7 @@ import connectaiMark from "@/assets/connectai-mark.svg";
 import { blogPosts, getBlogPost } from "@/content/blogPosts";
 import type { BlogPost } from "@/content/blogPosts";
 import { readStoredMode } from "@/context/ThemeModeContext";
+import { usePublicGetStartedPath } from "@/features/auth/getStartedPath";
 
 type MarkdownBlock =
   | { type: "heading"; level: 2 | 3; text: string }
@@ -84,6 +85,8 @@ function parseMarkdown(markdown: string): MarkdownBlock[] {
 }
 
 function BlogNav() {
+  const getStartedPath = usePublicGetStartedPath();
+
   return (
     <nav className="blog-nav" aria-label="Blog navigation">
       <Link className="query-marketing-brand" to="/">
@@ -96,7 +99,7 @@ function BlogNav() {
         <Link to="/blog">Blog</Link>
         <Link to="/#access">Access</Link>
       </div>
-      <Link className="query-nav-button" to="/signup">
+      <Link className="query-nav-button" to={getStartedPath}>
         Get started
       </Link>
     </nav>
@@ -157,6 +160,7 @@ function BlogIndex() {
 
 function BlogArticle({ post }: { post: BlogPost }) {
   const blocks = parseMarkdown(post.content);
+  const getStartedPath = usePublicGetStartedPath();
 
   useEffect(() => {
     document.title = `${post.seoTitle} | ConnectAI`;
@@ -212,7 +216,7 @@ function BlogArticle({ post }: { post: BlogPost }) {
 
         <footer className="blog-article-cta">
           <p>{post.cta}</p>
-          <Link className="query-primary-button" to="/signup">
+          <Link className="query-primary-button" to={getStartedPath}>
             Get started
           </Link>
         </footer>
