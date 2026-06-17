@@ -38,7 +38,9 @@ describe("MarketingPage query preview", () => {
 
     expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
     expect(screen.queryByTestId("brain-ask-input")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("query-empty-brand")).not.toBeInTheDocument();
     expect(document.querySelector(".query-preview .query-compact-brand")).not.toBeInTheDocument();
+    expect(document.querySelector(".query-preview .query-suggestions")).not.toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /ask your company anything/i })).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText("Ask your company anything")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /make your company queryable in minutes/i })).toBeInTheDocument();
@@ -92,12 +94,14 @@ describe("MarketingPage query preview", () => {
     const heroContent = container.querySelector(".query-marketing-page > .query-hero .query-marketing-wrap");
     const selfHostCommand = container.querySelector(".query-selfhost-cta");
     const toolStrip = container.querySelector(".query-tool-strip");
+    const toolCarousel = container.querySelector(".query-tool-carousel");
     const toolList = within(toolStrip as HTMLElement).getByRole("list");
 
     expect(hero).toBeInTheDocument();
     expect(heroContent).toBeInTheDocument();
     expect(selfHostCommand).toBeInTheDocument();
     expect(toolStrip).toBeInTheDocument();
+    expect(toolCarousel).toBeInTheDocument();
     expect(within(toolList).getAllByRole("listitem")).toHaveLength(20);
     expect(within(toolList).queryByText("Gmail")).toBeInTheDocument();
     expect(within(toolList).queryAllByText("Gmail")).toHaveLength(1);

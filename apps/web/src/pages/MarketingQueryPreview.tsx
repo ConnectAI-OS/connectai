@@ -1,13 +1,6 @@
 import { useState } from "react";
 
-import connectaiMark from "@/assets/connectai-mark.svg";
 import { Icon } from "@/components/icons";
-
-const SUGGESTIONS = [
-  "What changed this week?",
-  "What is our refund policy?",
-  "What do we know about the board prep?",
-];
 
 type MarketingQueryPreviewProps = {
   submitTo?: string;
@@ -24,15 +17,6 @@ export default function MarketingQueryPreview({ submitTo = "/login" }: Marketing
     <div className="query-workbench query-marketing-workbench">
       <main className="query-stage" aria-label="Query">
         <section className="query-hero">
-          <div className="query-empty-brand" data-testid="query-empty-brand">
-            <div className="query-logo-lockup" aria-label="ConnectAI">
-              <img src={connectaiMark} alt="" />
-              <span>
-                Connect<b>AI</b>
-              </span>
-            </div>
-          </div>
-
           <form
             className="query-composer"
             onSubmit={(event) => {
@@ -59,14 +43,6 @@ export default function MarketingQueryPreview({ submitTo = "/login" }: Marketing
               <Icon name="arrow" size={18} stroke={2.2} />
             </button>
           </form>
-
-          <div className="query-suggestions" aria-label="Suggested questions">
-            {SUGGESTIONS.map((suggestion) => (
-              <button key={suggestion} type="button" onClick={submit}>
-                {suggestion}
-              </button>
-            ))}
-          </div>
         </section>
       </main>
     </div>
