@@ -1,6 +1,7 @@
 // Proves the golden harness runs green against a conformant connector. This FakeConnector is also the
 // reference shape the codegen template emits: a DI-injected class implementing the four Connector
-// methods, returning AppResult, rejecting unsupported kinds, and emitting derived-only LakeRecords.
+// methods, returning AppResult, rejecting unsupported kinds, and emitting contract-conformant
+// LakeRecords with the required rawChunks carrier.
 
 import { err, ok, type AppResult } from "@connectai/result";
 import type {
@@ -41,6 +42,7 @@ class FakeConnector implements Connector {
       },
       occurredAt: new Date("2026-01-01T00:00:00.000Z"),
       participantsHash: "b".repeat(64),
+      rawChunks: [],
     };
     return ok({ records: [record], nextCursor: "wm-1" });
   }
@@ -91,6 +93,7 @@ runConnectorContractTests({
           derived: "Reply from jane@example.com about the invoice.",
           breadcrumb: { provider: "FAKE", externalId: "thread-9", permalink: "https://example.com/thread-9" },
           occurredAt: null,
+          rawChunks: [],
         },
       ],
       expectRule: "CONTAINS_EMAIL",
