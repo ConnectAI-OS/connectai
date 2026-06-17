@@ -55,7 +55,9 @@ export default function SetupWizard() {
   const [gate, setGate] = useState<Gate>("loading");
   const [stepIndex, setStepIndex] = useState(0);
   const [adminEmail, setAdminEmail] = useState("");
-  const [inferenceReady, setInferenceReady] = useState(config.inferenceMode !== "local");
+  const [inferenceReady, setInferenceReady] = useState(
+    config.inferenceMode !== "local" && config.inferenceMode !== "unknown",
+  );
 
   // The AuthStep registers a submit handle (only when its busy flips) so the footer can drive it.
   const authHandle = useRef<AuthStepHandle | null>(null);

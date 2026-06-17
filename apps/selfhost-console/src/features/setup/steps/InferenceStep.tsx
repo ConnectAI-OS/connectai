@@ -3,10 +3,10 @@
  * Shows the configured inference provider and gates "ready to query" until the required models
  * are present.
  *
- *   - mode "local" (Ollama): list the required chat + embed models with a present / missing /
- *     pulling status. For each MISSING model a Download action (POST pull) with a live progress
- *     bar driven by polling GET /setup/inference/models (~1.5s) while anything is pulling. The
- *     "ready to query" indicator stays off until every required model is present.
+ *   - mode "local" (host-local Ollama /v1 endpoint): list the required chat + embed models with a
+ *     present / missing / pulling status. For each MISSING model a Download action (POST pull) with
+ *     a live progress bar driven by polling GET /setup/inference/models (~1.5s) while anything is
+ *     pulling. The "ready to query" indicator stays off until every required model is present.
  *   - mode "byo" / "hosted": show the configured endpoint / mode + a reachability line; ready
  *     immediately (no on-box model to pull).
  *
@@ -204,10 +204,10 @@ export default function InferenceStep({
         </Typography>
         <Typography color="text.secondary">
           {state?.mode === "local"
-            ? "Your instance runs inference on a local Ollama. Download the required models to enable querying."
+            ? "Your instance uses the configured inference endpoint. The default starter endpoint is a local Ollama /v1 on this host. Download the required models to enable querying."
             : state?.mode === "byo"
-              ? "Your instance uses your own hosted inference endpoint."
-              : "Inference mode."}
+              ? "Your instance uses the configured OpenAI-compatible inference endpoint."
+              : "Inference is misconfigured. Self-host must use your own endpoint, not ConnectAI's hosted gateway."}
         </Typography>
       </Box>
 
@@ -252,10 +252,10 @@ export default function InferenceStep({
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
             <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
               {state.mode === "local"
-                ? "Local Ollama"
+                ? "Configured endpoint: local Ollama /v1"
                 : state.mode === "byo"
-                  ? "Bring-your-own hosted endpoint"
-                  : "Hosted inference"}
+                  ? "Configured endpoint: OpenAI-compatible BYO"
+                  : "Hosted inference (misconfigured)"}
             </Typography>
             <Box
               component="span"
