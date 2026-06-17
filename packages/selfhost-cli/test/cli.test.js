@@ -274,12 +274,13 @@ test('materializeAssets writes the clone-free layout up.sh expects', () => {
 
 test('bundled compose is image-based (no build: context) and pinned to the merged app tag', () => {
   const compose = fs.readFileSync(path.join(ASSETS_DIR, 'docker-compose.selfhost.yml'), 'utf8')
+  const escapedTag = DEFAULT_IMAGE_TAG.replaceAll('.', '\\.')
   // No source build on any ACTIVE (non-comment) line.
   const active = compose.split('\n').filter((l) => !l.trimStart().startsWith('#'))
   assert.ok(!active.some((l) => /^\s*build:\s*$/.test(l)), 'no build: block')
   assert.ok(!active.some((l) => /context:\s*\./.test(l)), 'no build context')
-  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-app:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
-  assert.match(compose, /image: ghcr\.io\/connectai-os\/connectai-console:\$\{CONNECTAI_IMAGE_TAG:-v0\.1\.1\}/)
+  assert.match(compose, new RegExp(`image: ghcr\\.io/connectai-os/connectai-app:\\$\\{CONNECTAI_IMAGE_TAG:-${escapedTag}\\}`))
+  assert.match(compose, new RegExp(`image: ghcr\\.io/connectai-os/connectai-console:\\$\\{CONNECTAI_IMAGE_TAG:-${escapedTag}\\}`))
   assert.match(compose, /command: \["\/app\/app-entrypoint\.sh", "worker"\]/)
 })
 
