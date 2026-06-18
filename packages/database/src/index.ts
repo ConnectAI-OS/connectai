@@ -81,6 +81,7 @@ const NON_TENANT_MODELS = new Set<Prisma.ModelName>([
   "ConnectorType", // global connector catalog
   "ConnectionSession", // scoped via parent connectionId, no workspaceId column
   "ToolRequest", // public marketing lead-capture; no workspaceId (not tenant-owned)
+  "ConnectorRequest", // connector-factory intake; control-plane request metadata, no workspaceId
   "McpOAuthClient", // M2 OAuth client registry; global (registered pre-login, no workspaceId)
   "LocalCredential", // S1 self-host: account-identity keyed to User (itself workspace-scoped),
   // looked up pre-auth by login email exactly like the User lookup; no workspaceId column

@@ -57,6 +57,52 @@ enum ConnectionSessionKind {
   BROWSER_STORAGE_STATE
 }
 
+enum ConnectorRequestSource {
+  MARKETING
+  SAAS_CONNECTIONS
+  SELFHOST_CONNECTIONS
+}
+
+enum ConnectorRequestDeploymentMode {
+  UNKNOWN
+  SAAS
+  SELFHOST
+}
+
+enum ConnectorRequestAccessMode {
+  READ_ONLY
+  READ_WRITE
+}
+
+enum ConnectorRequestStatus {
+  ACCEPTED
+  DEDUPED
+  TRIAGING
+  REJECTED
+  PAPERCLIP_CREATED
+  RESEARCHING
+  BUILDING
+  AWAITING_REVIEW
+  WAITING_ON_PROVIDER
+  RELEASED_SAAS
+  RELEASED_SELFHOST
+  BLOCKED
+  FAILED
+}
+
+enum ConnectorRequestReleaseState {
+  NOT_STARTED
+  CODE_IN_PROGRESS
+  PROOF_RUNNING
+  WAITING_ON_REVIEW
+  WAITING_ON_PROVIDER
+  READY_FOR_SAAS_RELEASE
+  RELEASED_TO_SAAS
+  READY_FOR_SELFHOST_RELEASE
+  RELEASED_TO_SELFHOST
+  BLOCKED
+}
+
 // Episode kind (ERD 4.6).
 enum EpisodeKind {
   EMAIL_THREAD
@@ -1174,6 +1220,36 @@ model ToolRequest {
   url       String?
   email     String
   createdAt DateTime @default(now())
+}
+
+// Connector-factory intake record (CON-425 PR 1). This is a CONTROL-PLANE request for
+// a missing connector, not provider-derived brain data, so it sits outside the governed-raw
+// zone and carries no workspaceId. The record stores the normalized provider identity,
+// requester-supplied context, and internal workflow defaults needed for later triage.
+model ConnectorRequest {
+  id                   String                         @id @default(cuid())
+  providerSlug         String
+  displayName          String
+  providerUrl          String
+  source               ConnectorRequestSource
+  deploymentMode       ConnectorRequestDeploymentMode @default(UNKNOWN)
+  requestedAccessMode  ConnectorRequestAccessMode
+  workEmail            String
+  useCaseSummary       String
+  exampleTaskOrQuestion String?
+  documentationUrl     String?
+  urgency              String?
+  existingWorkaround   String?
+  selfHostReplyContext String?
+  dedupeKey            String                         @unique
+  status               ConnectorRequestStatus        @default(ACCEPTED)
+  releaseState         ConnectorRequestReleaseState  @default(NOT_STARTED)
+  createdAt            DateTime                      @default(now())
+  updatedAt            DateTime                      @updatedAt
+
+  @@index([providerSlug])
+  @@index([status])
+  @@index([releaseState])
 }
 
 // CON-34 self-host license/entitlement layer (PR2, CON-51). The persisted, verified

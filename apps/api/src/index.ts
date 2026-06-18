@@ -51,6 +51,7 @@ import { registerConnectedAgentsRoutes } from "./routes/mcp/oauth/consents.js";
 import { registerAccessTokenRoutes } from "./routes/mcp/oauth/pat.js";
 import { webOrigins, webOriginHasWildcard } from "./routes/oauth/request-origin.js";
 import { registerToolRequestRoutes } from "./routes/tool-requests/index.js";
+import { registerConnectorRequestRoutes } from "./routes/connector-requests.js";
 import { createBillingRoutes } from "./routes/billing/index.js";
 import { registerBillingWebhook } from "./routes/billing/webhook.js";
 
@@ -247,6 +248,7 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
 
   // Public lead-capture route. authRequired:false; no workspace context needed.
   registerToolRequestRoutes(app, prisma);
+  registerConnectorRequestRoutes(app, prisma);
 
   // F4: OAuth authorize + callback routes (authRequired:true). Registered directly (they need raw
   // reply access for the oauth_state cookie + redirects), not via the typed defineRoute adapter.
