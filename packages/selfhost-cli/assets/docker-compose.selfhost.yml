@@ -96,7 +96,7 @@ services:
     # PREBUILT image (no build context, no source clone). api + loop-svc share one
     # merged backend image; the role is selected at runtime (api default, worker
     # via the loop-svc command override below).
-    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.7}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.11}
     restart: unless-stopped
     depends_on:
       db:
@@ -136,7 +136,7 @@ services:
       start_period: 60s
 
   loop-svc:
-    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.7}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.11}
     command: ["/app/app-entrypoint.sh", "worker"]
     restart: unless-stopped
     depends_on:
@@ -171,7 +171,7 @@ services:
   # rewrites the origin at container start), which is BackendEngineer's follow-up
   # (CON-130 section 5). v1 = localhost default.
   console:
-    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.7}
+    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.11}
     restart: unless-stopped
     depends_on:
       # Wait for the api to be healthy so the console's first GET /config and the
