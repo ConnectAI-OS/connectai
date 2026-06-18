@@ -4668,16 +4668,10 @@ button:disabled {
   padding: clamp(28px, 5vw, 56px) 0 clamp(48px, 8vw, 88px);
 }
 
-.query-request-card {
+.query-request-shell {
   width: min(760px, 100%);
   margin: 0 auto;
-  padding: clamp(20px, 3vw, 32px);
-  border: 1px solid rgba(23, 32, 27, 0.12);
-  border-radius: var(--radius-xl);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.78), rgba(255, 255, 255, 0.94)),
-    var(--surface);
-  box-shadow: var(--shadow-panel);
+  padding: 0;
 }
 
 .query-request-eyebrow {
@@ -4690,7 +4684,7 @@ button:disabled {
   text-transform: uppercase;
 }
 
-.query-request-card h2 {
+.query-request-shell h2 {
   max-width: 14ch;
   margin: 0 0 12px;
   color: #17201b;
@@ -4764,7 +4758,7 @@ button:disabled {
   border: 1px solid rgba(23, 32, 27, 0.14);
   border-radius: 14px;
   color: #17201b;
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.62);
   transition:
     border-color var(--dur-base) var(--ease-out),
     box-shadow var(--dur-base) var(--ease-out),
@@ -4783,7 +4777,7 @@ button:disabled {
   border-color: rgba(37, 109, 90, 0.55);
   outline: none;
   box-shadow: 0 0 0 4px rgba(37, 109, 90, 0.1);
-  background: #ffffff;
+  background: rgba(255, 255, 255, 0.9);
 }
 
 .query-request-input[aria-invalid="true"] {
@@ -5253,10 +5247,6 @@ button:disabled {
 
   .query-command-line code {
     font-size: 16px;
-  }
-
-  .query-request-card {
-    padding: 20px;
   }
 
   .query-preview-legacy .query-preview-main {

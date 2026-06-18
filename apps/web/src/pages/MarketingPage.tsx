@@ -11,30 +11,7 @@ import MarketingQueryPreview from "./MarketingQueryPreview";
 
 gsap.registerPlugin(useGSAP);
 
-const SELF_HOST_COMMAND = "npx @connectai/selfhost";
-
-const connectionTools = [
-  "Gmail",
-  "Calendar",
-  "Slack",
-  "Granola",
-  "Notion",
-  "HubSpot",
-  "Salesforce",
-  "Google Drive",
-  "SharePoint",
-  "Outlook",
-  "Calendly",
-  "Zoom",
-  "GitHub",
-  "Linear",
-  "Jira",
-  "Stripe",
-  "QuickBooks",
-  "Intercom",
-  "Attio",
-  "Microsoft Teams",
-];
+const SELF_HOST_COMMAND = "npx @connectai/selfhost run";
 
 function QueryPreview() {
   const getStartedPath = usePublicGetStartedPath();
@@ -147,22 +124,11 @@ export default function MarketingPage() {
           </section>
         </div>
 
-        <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
-          <div className="query-tool-carousel">
-            <ul className="query-tool-track" role="list">
-              {connectionTools.map((tool) => (
-                <li key={tool}>
-                  <strong>{tool}</strong>
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
       </section>
 
       <section className="query-request-section" aria-labelledby="request-tool-heading">
         <div className="query-marketing-wrap">
-          <div className="query-request-card">
+          <div className="query-request-shell">
             <p className="query-request-eyebrow">MISSING A TOOL?</p>
             <h2 id="request-tool-heading">Tell us what your team uses next.</h2>
             <p className="query-request-body">
