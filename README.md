@@ -178,6 +178,22 @@ Local dev defaults to Ollama for inference (`COBRAIN_INFERENCE_PROVIDER=ollama`)
 
 > The Postgres image **must** be `pgvector/pgvector:pg16`: the brain schema declares a `vector(1024)` column plus an HNSW index, which vanilla `postgres` lacks.
 
+### Paperclip heartbeats
+
+Local Paperclip runs can inject a `PAPERCLIP_API_URL` hostname that does not resolve from the current runner even though the same heartbeat exposes a reachable listen host/port. Use the repo helpers instead of hard-coding rewrites:
+
+```bash
+scripts/paperclip/paperclip-resolve-api-url.sh
+scripts/paperclip/paperclip-issue-update.sh --status in_progress <<'MD'
+Heartbeat update
+
+- What changed
+- Next action / owner
+MD
+```
+
+The resolver probes `PAPERCLIP_API_URL`, `PAPERCLIP_RUNTIME_API_URL`, any runtime candidate list, and the injected listen host/port, then prints the first reachable origin. This keeps the feedback loop short for local heartbeats and avoids one-off curl edits.
+
 ### Demo
 
 Want to see the brain answer cross-functional questions without wiring your own accounts? Seed a fictional company (**AsterOps**) across 10 connectors (Gmail, Calendar, Slack, Granola, Notion, Linear, GitHub, HubSpot, Stripe, Intercom) through the real ingest pipeline, prove the brain answers grounded questions over it, then point your own agent at it. This is the same arc the self-host demo video walks through. See [`DEMO.md`](./DEMO.md) for the full runbook (prerequisites, inference config, connecting your own agents) and [`DEMO_RUNBOOK.md`](./DEMO_RUNBOOK.md) for the live-demo readiness gate.
