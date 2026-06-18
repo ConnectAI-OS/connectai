@@ -6,6 +6,8 @@
 //   - 401 unauthenticated (operator-only surface).
 //   - GET /setup/inference/models (local): reports mode "local", the required models with status,
 //     and ready, from the mocked probe; pullable:true.
+//   - POST /setup/inference/config validates URL shape and protocol constraints:
+//     malformed URL / cleartext non-loopback BYO are rejected.
 //   - GET (hosted): mode "hosted", no models, pullable:false, and NEVER pings (the mocked probe is
 //     not even called for hosted).
 //   - POST pull (local, missing model): starts the pull -> "pulling".
@@ -17,6 +19,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { execSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import type { PrismaClient } from "@connectai/database";
 
@@ -39,7 +42,7 @@ const probeResult = vi.hoisted(() => ({
     detail: "local inference responding",
     ready: false,
     models: [
-      { name: "qwen3.5:latest", role: "chat" as const, status: "missing" as const },
+      { name: "qwen2.5:1.5b", role: "chat" as const, status: "missing" as const },
       { name: "mxbai-embed-large", role: "embed" as const, status: "present" as const },
     ],
   },
@@ -59,6 +62,7 @@ const CONTAINER_NAME = `connectai-s7setup-pg-${randomUUID().slice(0, 8)}`;
 const PG_PORT = 55497;
 const DB_URL = `postgresql://postgres:postgres@127.0.0.1:${PG_PORT}/connectai_s7setup?schema=public`;
 const SUBJECT = "s7-owner-subject";
+const VAULT_STORE = `/tmp/connectai-s7setup-vault-${randomUUID().slice(0, 8)}.json`;
 
 let prisma: PrismaClient;
 let app: FastifyInstance;
@@ -100,6 +104,8 @@ beforeAll(async () => {
   process.env["DATABASE_URL"] = DB_URL;
   process.env["NODE_ENV"] = "test";
   process.env["FIREBASE_AUTH_EMULATOR_HOST"] = "127.0.0.1:9099";
+  process.env["LOCAL_SECRET_STORE_PATH"] = VAULT_STORE;
+  process.env["ENCRYPTION_SECRET"] = "33".repeat(32);
 
   sh(
     `DATABASE_URL='${DB_URL}' npx prisma migrate deploy --schema ../../packages/database/prisma/schema.prisma`,
@@ -131,22 +137,113 @@ afterAll(async () => {
 beforeEach(() => {
   // Default: self-host local Ollama.
   process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhost";
-  process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+  process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+  delete process.env["INFERENCE_URL"];
+  delete process.env["INFERENCE_MODEL"];
+  delete process.env["INFERENCE_EMBED_MODEL"];
+  delete process.env["INFERENCE_API_KEY"];
+  delete process.env["BYO_INFERENCE_BASE_URL"];
+  delete process.env["BYO_CHAT_MODEL"];
+  delete process.env["BYO_EMBED_MODEL"];
+  delete process.env["BYO_INFERENCE_API_KEY"];
+  rmSync(VAULT_STORE, { force: true });
   startPull.impl = async (model: string) => ({ model, status: "pulling" as const });
 });
 
 afterEach(() => {
   delete process.env["COBRAIN_DEPLOYMENT_MODE"];
   delete process.env["COBRAIN_INFERENCE_PROVIDER"];
+  delete process.env["INFERENCE_URL"];
+  delete process.env["INFERENCE_MODEL"];
+  delete process.env["INFERENCE_EMBED_MODEL"];
+  delete process.env["INFERENCE_API_KEY"];
+  delete process.env["BYO_INFERENCE_BASE_URL"];
+  delete process.env["BYO_CHAT_MODEL"];
+  delete process.env["BYO_EMBED_MODEL"];
+  delete process.env["BYO_INFERENCE_API_KEY"];
+  rmSync(VAULT_STORE, { force: true });
 });
 
-describe("GET /setup/inference/models", () => {
+describe("GET/POST /setup/inference/config", () => {
   it("401s when unauthenticated (operator-only surface)", async () => {
-    const res = await app.inject({ method: "GET", url: "/setup/inference/models" });
+    const res = await app.inject({ method: "GET", url: "/setup/inference/config" });
     expect(res.statusCode).toBe(401);
     expect(res.json().error.code).toBe("unauthorized");
   });
 
+  it("defaults to the local starter config facts", async () => {
+    const res = await authed("GET", "/setup/inference/config");
+    expect(res.statusCode).toBe(200);
+    expect(res.json().data).toMatchObject({
+      provider: "local",
+      endpointUrl: "http://host.docker.internal:11434/v1",
+      chatModel: "qwen2.5:1.5b",
+      embedModel: "mxbai-embed-large",
+      apiKeyConfigured: false,
+      isDefaultStarterEndpoint: true,
+    });
+  });
+
+  it("persists a BYO config and never echoes the API key", async () => {
+    const saved = await authed("POST", "/setup/inference/config", {
+      provider: "byo",
+      endpointUrl: "https://litellm.example.com/v1",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+      apiKey: "secret-key",
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().data).toMatchObject({
+      provider: "byo",
+      endpointUrl: "https://litellm.example.com/v1",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+      apiKeyConfigured: true,
+      isDefaultStarterEndpoint: false,
+    });
+    expect(JSON.stringify(saved.json())).not.toContain("secret-key");
+
+    const reread = await authed("GET", "/setup/inference/config");
+    expect(reread.statusCode).toBe(200);
+    expect(reread.json().data.provider).toBe("byo");
+    expect(JSON.stringify(reread.json())).not.toContain("secret-key");
+  });
+
+  it("rejects malformed endpoint URLs", async () => {
+    const res = await authed("POST", "/setup/inference/config", {
+      provider: "byo",
+      endpointUrl: "://bad-url",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toContain("valid URL");
+  });
+
+  it("rejects non-loopback cleartext BYO endpoints", async () => {
+    const res = await authed("POST", "/setup/inference/config", {
+      provider: "byo",
+      endpointUrl: "http://remote.example.com/v1",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.message).toContain("https");
+  });
+
+  it("rejects hosted inference as a selectable write target", async () => {
+    const res = await authed("POST", "/setup/inference/config", {
+      provider: "hosted",
+      endpointUrl: "https://litellm.example.com/v1",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+    });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error.code).toBe("validation_failed");
+  });
+});
+
+describe("GET /setup/inference/models", () => {
   it("local mode: reports the required models with status + pullable", async () => {
     const res = await authed("GET", "/setup/inference/models");
     expect(res.statusCode).toBe(200);
@@ -159,13 +256,19 @@ describe("GET /setup/inference/models", () => {
     expect(byRole.embed.status).toBe("present");
   });
 
-  it("hosted mode: reports mode only, no models, pullable:false (never pings the gateway)", async () => {
-    delete process.env["COBRAIN_INFERENCE_PROVIDER"];
-    delete process.env["COBRAIN_DEPLOYMENT_MODE"];
+  it("byo mode: reports mode only, no models, pullable:false", async () => {
+    const saved = await authed("POST", "/setup/inference/config", {
+      provider: "byo",
+      endpointUrl: "https://litellm.example.com/v1",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+      apiKey: "secret-key",
+    });
+    expect(saved.statusCode).toBe(200);
     const res = await authed("GET", "/setup/inference/models");
     expect(res.statusCode).toBe(200);
     const data = res.json().data;
-    expect(data.mode).toBe("hosted");
+    expect(data.mode).toBe("byo");
     expect(data.pullable).toBe(false);
     expect(data.models).toEqual([]);
   });
@@ -173,10 +276,10 @@ describe("GET /setup/inference/models", () => {
 
 describe("POST /setup/inference/models/pull", () => {
   it("starts a pull for a missing required model -> pulling", async () => {
-    const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen3.5:latest" });
+    const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen2.5:1.5b" });
     expect(res.statusCode).toBe(200);
     expect(res.json().data.status).toBe("pulling");
-    expect(res.json().data.model).toBe("qwen3.5:latest");
+    expect(res.json().data.model).toBe("qwen2.5:1.5b");
   });
 
   it("is a no-op (present) for an already-present required model", async () => {
@@ -200,15 +303,15 @@ describe("POST /setup/inference/models/pull", () => {
       detail: "local inference responding",
       ready: false,
       models: [
-        { name: "qwen3.5:latest", role: "chat" as const, status: "pulling" as const, progressPct: 55 },
+        { name: "qwen2.5:1.5b", role: "chat" as const, status: "pulling" as const, progressPct: 55 },
         { name: "mxbai-embed-large", role: "embed" as const, status: "present" as const },
       ],
     };
     try {
-      const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen3.5:latest" });
+      const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen2.5:1.5b" });
       expect(res.statusCode).toBe(200);
       expect(res.json().data.status).toBe("pulling");
-      expect(res.json().data.model).toBe("qwen3.5:latest");
+      expect(res.json().data.model).toBe("qwen2.5:1.5b");
       // progressPct comes from the in-memory pull registry (getPull), which is empty here, so the
       // route falls back to 0. The load-bearing assertion is that the route reported 'pulling' WITHOUT
       // starting a second pull.
@@ -226,9 +329,15 @@ describe("POST /setup/inference/models/pull", () => {
   });
 
   it("rejects a pull in a non-local mode with 400", async () => {
-    delete process.env["COBRAIN_INFERENCE_PROVIDER"];
-    delete process.env["COBRAIN_DEPLOYMENT_MODE"];
-    const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen3.5:latest" });
+    const saved = await authed("POST", "/setup/inference/config", {
+      provider: "byo",
+      endpointUrl: "https://litellm.example.com/v1",
+      chatModel: "gpt-4o-mini",
+      embedModel: "text-embedding-3-small",
+      apiKey: "secret-key",
+    });
+    expect(saved.statusCode).toBe(200);
+    const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen2.5:1.5b" });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe("bad_request");
   });
@@ -240,7 +349,7 @@ describe("POST /setup/inference/models/pull", () => {
     startPull.impl = async () => {
       throw new OllamaUnreachableError("http://127.0.0.1:59999", "ECONNREFUSED");
     };
-    const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen3.5:latest" });
+    const res = await authed("POST", "/setup/inference/models/pull", { model: "qwen2.5:1.5b" });
     expect(res.statusCode).toBe(400);
     expect(res.json().error.code).toBe("inference_unreachable");
   });

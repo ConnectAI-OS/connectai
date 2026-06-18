@@ -17,13 +17,15 @@ export type BootstrapSetup = { "ok": true; };
 
 export type BootstrapStatus = { "configured": boolean; "authMode": "firebase" | "local" | "oidc"; };
 
-export type SetupInferenceModels = { "mode": "local" | "byo" | "hosted"; "reachable": boolean; "detail"?: string; "ready": boolean; "pullable": boolean; "models": { "name": string; "role": "chat" | "embed"; "status": "present" | "missing" | "pulling"; "progressPct"?: number; }[]; };
+export type SetupInferenceConfig = { "provider": "local" | "byo"; "endpointUrl": string; "chatModel": string; "embedModel": string; "apiKeyConfigured": boolean; "isDefaultStarterEndpoint": boolean; };
+
+export type SetupInferenceModels = { "mode": "local" | "byo"; "reachable": boolean; "detail"?: string; "ready": boolean; "pullable": boolean; "models": { "name": string; "role": "chat" | "embed"; "status": "present" | "missing" | "pulling"; "progressPct"?: number; }[]; };
 
 export type SetupInferencePull = { "model": string; "status": "present" | "missing" | "pulling"; "progressPct"?: number; };
 
 export type ProposalDecision = { "proposedActionId": string; "state": "PENDING" | "APPROVED" | "EDITED" | "REJECTED" | "EXECUTED"; "ledgerEntryId": string | null; "noop": boolean; };
 
-export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap" | "service-unavailable"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; "caveat"?: string; "drillDown"?: { "provider": string; "displayName": string; }[]; };
+export type QueryAnswer = { "answer": string; "citations": { "statement": string; "breadcrumb"?: unknown; }[]; "freshness": { "label": string; "pending": boolean; "asOfClock": string; "perSource": { "provider": string; "status": string; "lastSyncedAt": string | null; "actionRequired": boolean; "stale": boolean; "reconnectPrompt"?: string; }[]; }; "coverage": { "earliestCovered": string | null; "backfilling": boolean; }; "declined": boolean; "reason"?: "no-grounding" | "coverage-limit" | "stale" | "ambiguous" | "capability-gap" | "not-indexed-yet" | "service-unavailable"; "clarifying"?: boolean; "options"?: { "label": string; "ref": string; }[]; "caveat"?: string; "drillDown"?: { "provider": string; "displayName": string; }[]; };
 
 export type ChatMessage = { "id": string; "turnId": string | null; "turnOrdinal": number | null; "role": "USER" | "ASSISTANT"; "content": string; "answerSnapshot": QueryAnswer & { } | null; "createdAt": string; };
 
@@ -72,6 +74,14 @@ export type BrainSummaries = { "summaries": { "id": string; "granularity": strin
 export type Policies = { "policies": { "id": string; "procedureKey": string; "title": string; "statement": string; "status": "PROPOSED" | "APPROVED" | "REJECTED"; "isCurrent": boolean; "validFrom": string | null; "breadcrumb"?: unknown; "createdAt": string; }[]; };
 
 export type PolicyDecision = { "procedureId": string; "currentId": string; "status": "APPROVED" | "REJECTED"; "procedureKey": string; "title": string; "statement": string; };
+
+export type CompanySkill = { "id": string; "slug": string; "displayName": string; "sourceKind": string; "sourceUrl": string | null; "workspaceId": string; "activeRevisionId": string | null; };
+
+export type CompanySkillRevision = { "id": string; "revisionNumber": number; "status": "draft" | "validation_failed" | "validated" | "approved" | "active" | "superseded"; "manifest": {  [key: string]: unknown; }; "validationError": string | null; "workspaceId": string; "sourceKind": string; "sourceUrl": string | null; };
+
+export type CompanySkillImportData = { "skill": CompanySkill; "revision": CompanySkillRevision; };
+
+export type CompanySkillActivation = { "skill": { "id": string; "slug": string; "activeRevisionId": string | null; }; "revision": { "id": string; "status": "draft" | "validation_failed" | "validated" | "approved" | "active" | "superseded"; "workspaceId": string; "revisionNumber": number; }; "previousRevisionId": string | null; };
 
 export type CheckoutUrl = { "url": string; };
 

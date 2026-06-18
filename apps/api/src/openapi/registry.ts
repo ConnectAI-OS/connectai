@@ -491,9 +491,10 @@ export const ConfigDataSchema = registry.register(
     authMode: z.enum(['firebase', 'local', 'oidc']),
     // The production-correct public base URL (PUBLIC_BASE_URL) else WEB_ORIGIN.
     publicBaseUrl: z.string(),
-    // "local" when on-box (ollama) inference, "byo" for the operator's own
-    // OpenAI-compatible hosted endpoint (S3/TASK-23), else "hosted" (ConnectAI's
-    // managed provider). A display fact, never a secret.
+    // The OPERATOR-FACING inference mode the console should render: "local" for
+    // the starter local Ollama endpoint, "byo" for an operator-supplied
+    // OpenAI-compatible endpoint, else "hosted" for ConnectAI's managed provider.
+    // A display fact, never a secret.
     inferenceMode: z.enum(['local', 'byo', 'hosted']),
   }),
 );
@@ -636,14 +637,45 @@ registry.registerPath({
 });
 
 // ---------------------------------------------------------------------------
-// Setup inference (S7 / TASK-20, REQ-O3 / REQ-S2; AC-1): the operator-only endpoints the first-run
-// wizard's inference step consumes. GET /setup/inference/models reports the configured inference
-// mode and, for local Ollama, the REQUIRED chat + embed model status (present/missing/pulling +
-// progressPct) and a `ready` flag (all present). POST /setup/inference/models/pull triggers an
-// `ollama pull` for a missing required model and tracks NDJSON progress in memory. Both
-// authRequired:true; the hosted path never pings the ConnectAI gateway (S3 guard). For byo/hosted
-// the GET reports mode only (no models, pullable:false).
+// Setup inference (CON-366 / CON-368): the operator-only endpoints the first-run wizard consumes.
+// GET/POST /setup/inference/config exposes and persists the operator-facing `local` starter Ollama
+// choice vs the `byo` OpenAI-compatible endpoint choice, without ever echoing the API key back.
+// GET /setup/inference/models reports the configured mode and, for local Ollama, the required chat
+// + embed model status (present/missing/pulling + progressPct) and `ready`. POST
+// /setup/inference/models/pull triggers an `ollama pull` for a missing required model and tracks
+// NDJSON progress in memory. authRequired:true throughout.
 // ---------------------------------------------------------------------------
+
+export const SetupInferenceConfigSchema = registry.register(
+  'SetupInferenceConfig',
+  z.object({
+    provider: z.enum(['local', 'byo']),
+    endpointUrl: z.string(),
+    chatModel: z.string(),
+    embedModel: z.string(),
+    apiKeyConfigured: z.boolean(),
+    isDefaultStarterEndpoint: z.boolean(),
+  }),
+);
+
+export const SetupInferenceConfigBodySchema = z.object({
+  provider: z.enum(['local', 'byo']),
+  endpointUrl: z.string().optional(),
+  chatModel: z.string().optional(),
+  embedModel: z.string().optional(),
+  apiKey: z.string().optional(),
+});
+
+export const GetSetupInferenceConfigSchema = {
+  response: SetupInferenceConfigSchema,
+} satisfies RouteSchema;
+export type GetSetupInferenceConfigSchema = typeof GetSetupInferenceConfigSchema;
+
+export const PostSetupInferenceConfigSchema = {
+  body: SetupInferenceConfigBodySchema,
+  response: SetupInferenceConfigSchema,
+} satisfies RouteSchema;
+export type PostSetupInferenceConfigSchema = typeof PostSetupInferenceConfigSchema;
 
 export const SetupInferenceModelItemSchema = z.object({
   name: z.string(),
@@ -656,10 +688,10 @@ export const SetupInferenceModelItemSchema = z.object({
 export const SetupInferenceModelsDataSchema = registry.register(
   'SetupInferenceModels',
   z.object({
-    // The configured inference mode (the same strict resolveInferenceMode the dispatchers use).
-    mode: z.enum(['local', 'byo', 'hosted']),
-    // Best-effort reachability of the configured provider (Ollama /api/tags for local; the BYO
-    // endpoint for byo; always true for hosted, which is never pinged).
+    // The operator-facing configured inference mode.
+    mode: z.enum(['local', 'byo']),
+    // Best-effort reachability of the configured provider (Ollama /api/tags for local; endpoint
+    // fact only for byo).
     reachable: z.boolean(),
     // A plain-language note / named cause (never a stack trace).
     detail: z.string().optional(),
@@ -667,7 +699,7 @@ export const SetupInferenceModelsDataSchema = registry.register(
     ready: z.boolean(),
     // True only for local Ollama: the wizard may offer a Download (pull) per missing model.
     pullable: z.boolean(),
-    // The required models (chat + embed) for local Ollama; empty for byo / hosted.
+    // The required models (chat + embed) for local Ollama; empty for byo.
     models: z.array(SetupInferenceModelItemSchema),
   }),
 );
@@ -697,6 +729,50 @@ export const PostSetupInferencePullSchema = {
   response: SetupInferencePullDataSchema,
 } satisfies RouteSchema;
 export type PostSetupInferencePullSchema = typeof PostSetupInferencePullSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/setup/inference/config',
+  operationId: 'getSetupInferenceConfig',
+  tags: ['setup'],
+  summary: 'Read the operator-facing self-host inference config (operator-only)',
+  security: bearerSecurity,
+  responses: {
+    200: {
+      description: 'Current inference setup facts with no secret leakage',
+      content: {
+        'application/json': { schema: okEnvelope(SetupInferenceConfigSchema) },
+      },
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/setup/inference/config',
+  operationId: 'saveSetupInferenceConfig',
+  tags: ['setup'],
+  summary: 'Persist the operator-facing self-host inference config (operator-only)',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: SetupInferenceConfigBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Inference config saved; response never includes the API key',
+      content: {
+        'application/json': { schema: okEnvelope(SetupInferenceConfigSchema) },
+      },
+    },
+    400: { description: 'Invalid provider, URL, or model input', ...apiError },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
 
 registry.registerPath({
   method: 'get',
@@ -904,10 +980,11 @@ export const QueryDataSchema = registry.register(
     declined: z.boolean(),
     // Present only on a decline; names the decline texture. Must stay in lockstep with the
     // router's RoutedDecline["reason"] union (includes 'capability-gap', emitted when a question
-    // targets a kind/attribute no connected source can answer; and 'service-unavailable', emitted when
+    // targets a kind/attribute no connected source can answer; 'not-indexed-yet', emitted when a
+    // derived-table read is still waiting on async enrichment; and 'service-unavailable', emitted when
     // the inference layer is temporarily down, e.g. the overload/credit circuit is open).
     reason: z
-      .enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap', 'service-unavailable'])
+      .enum(['no-grounding', 'coverage-limit', 'stale', 'ambiguous', 'capability-gap', 'not-indexed-yet', 'service-unavailable'])
       .optional(),
     // S4: present only on a CLARIFY (the loop asked one bounded question instead of guessing). `answer`
     // carries the question; `options` are display-only chips. The PRODUCER emits exactly one variant
@@ -2433,6 +2510,200 @@ registry.registerPath({
     400: { description: 'EDIT requires a non-empty editedStatement', ...apiError },
     404: { description: 'No such policy in this workspace', ...apiError },
     409: { description: 'The policy is not a current PROPOSED draft', ...apiError },
+  },
+});
+
+// ---------------------------------------------------------------------------
+// Company-skill registry: import -> approve -> activate workflow.
+// These paths are workspace-scoped mutations that never touch process-global
+// tool registry state. They persist state in CompanySkill / CompanySkillRevision
+// rows and only mark one revision ACTIVE at a time.
+// ---------------------------------------------------------------------------
+
+export const CompanySkillSchema = registry.register(
+  'CompanySkill',
+  z.object({
+    id: z.string(),
+    slug: z.string(),
+    displayName: z.string(),
+    sourceKind: z.string(),
+    sourceUrl: z.string().url().nullable(),
+    workspaceId: z.string(),
+    activeRevisionId: z.string().nullable(),
+  }),
+);
+
+export const CompanySkillRevisionStatusSchema = z.enum([
+  'draft',
+  'validation_failed',
+  'validated',
+  'approved',
+  'active',
+  'superseded',
+]);
+
+export const CompanySkillRevisionSchema = registry.register(
+  'CompanySkillRevision',
+  z.object({
+    id: z.string(),
+    revisionNumber: z.number().int().nonnegative(),
+    status: CompanySkillRevisionStatusSchema,
+    manifest: z.record(z.string(), z.unknown()),
+    validationError: z.string().nullable(),
+    workspaceId: z.string(),
+    sourceKind: z.string(),
+    sourceUrl: z.string().url().nullable(),
+  }),
+);
+
+export const CompanySkillImportBodySchema = z
+  .object({
+    slug: z.string().trim().min(1).max(80),
+    displayName: z.string().trim().min(1).max(200),
+    sourceKind: z.string().trim().min(1).max(64),
+    sourceUrl: z.string().url().optional(),
+    manifest: z.record(z.string(), z.unknown()).optional(),
+  })
+  .refine((body) => body.manifest !== undefined || body.sourceUrl !== undefined, {
+    message: 'Provide either a manifest payload or sourceUrl.',
+    path: ['manifest'],
+  });
+
+export const CompanySkillImportDataSchema = registry.register(
+  'CompanySkillImportData',
+  z.object({
+    skill: CompanySkillSchema,
+    revision: CompanySkillRevisionSchema,
+  }),
+);
+
+export const PostCompanySkillImportSchema = {
+  body: CompanySkillImportBodySchema,
+  response: CompanySkillImportDataSchema,
+} satisfies RouteSchema;
+export type PostCompanySkillImportSchema = typeof PostCompanySkillImportSchema;
+
+export const CompanySkillRevisionParamsSchema = z.object({
+  skillId: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/u, 'skillId must not contain whitespace')
+    .openapi({ param: { name: 'skillId', in: 'path' } }),
+  revisionId: z
+    .string()
+    .min(1)
+    .regex(/^\S+$/u, 'revisionId must not contain whitespace')
+    .openapi({ param: { name: 'revisionId', in: 'path' } }),
+});
+
+export const CompanySkillActivationDataSchema = registry.register(
+  'CompanySkillActivation',
+  z.object({
+    skill: z.object({
+      id: z.string(),
+      slug: z.string(),
+      activeRevisionId: z.string().nullable(),
+    }),
+    revision: z.object({
+      id: z.string(),
+      status: CompanySkillRevisionStatusSchema,
+      workspaceId: z.string(),
+      revisionNumber: z.number().int().nonnegative(),
+    }),
+    previousRevisionId: z.string().nullable(),
+  }),
+);
+
+export const PostCompanySkillApproveSchema = {
+  params: CompanySkillRevisionParamsSchema,
+  response: CompanySkillRevisionSchema,
+} satisfies RouteSchema;
+export type PostCompanySkillApproveSchema = typeof PostCompanySkillApproveSchema;
+
+export const PostCompanySkillActivateSchema = {
+  params: CompanySkillRevisionParamsSchema,
+  response: CompanySkillActivationDataSchema,
+} satisfies RouteSchema;
+export type PostCompanySkillActivateSchema = typeof PostCompanySkillActivateSchema;
+
+registry.registerPath({
+  method: 'post',
+  path: '/company-skills/import',
+  operationId: 'importCompanySkill',
+  tags: ['company-skills'],
+  summary: 'Create a staged company-skill revision payload in the workspace',
+  security: bearerSecurity,
+  request: {
+    body: {
+      content: {
+        'application/json': { schema: CompanySkillImportBodySchema },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Company skill revision persisted (validated or validation_failed)',
+      content: {
+        'application/json': { schema: okEnvelope(CompanySkillImportDataSchema) },
+      },
+    },
+    400: {
+      description: 'Missing slug/displayName/sourceKind or both manifest/sourceUrl were omitted/invalid',
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/company-skills/{skillId}/revisions/{revisionId}/approve',
+  operationId: 'approveCompanySkillRevision',
+  tags: ['company-skills'],
+  summary: 'Approve a validated company-skill revision',
+  security: bearerSecurity,
+  request: {
+    params: CompanySkillRevisionParamsSchema,
+  },
+  responses: {
+    200: {
+      description: 'Company skill revision approved',
+      content: {
+        'application/json': { schema: okEnvelope(CompanySkillRevisionSchema) },
+      },
+    },
+    404: { description: 'No matching company-skill revision in this workspace', ...apiError },
+    409: {
+      description: 'Revision cannot be approved unless it is currently validated',
+      ...apiError,
+    },
+  },
+});
+
+registry.registerPath({
+  method: 'post',
+  path: '/company-skills/{skillId}/revisions/{revisionId}/activate',
+  operationId: 'activateCompanySkillRevision',
+  tags: ['company-skills'],
+  summary: 'Activate an approved company-skill revision',
+  security: bearerSecurity,
+  request: {
+    params: CompanySkillRevisionParamsSchema,
+  },
+  responses: {
+    200: {
+      description: 'Approved revision activated and previous active revision superseded',
+      content: {
+        'application/json': { schema: okEnvelope(CompanySkillActivationDataSchema) },
+      },
+    },
+    404: {
+      description: 'No matching company-skill or revision in this workspace',
+      ...apiError,
+    },
+    409: {
+      description: 'Revision cannot be activated until approved',
+      ...apiError,
+    },
   },
 });
 
