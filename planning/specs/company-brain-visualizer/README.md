@@ -17,6 +17,11 @@ Planning packet for the internal `Company Brain Visualizer` and user-facing `Bra
 | `PR_BREAKDOWN.md` | Bounded PR slices with proof requirements. |
 | `TESTING_AND_VERIFICATION_PLAN.md` | Fixture matrix, browser proof, privacy gates, and signoff matrix. |
 
+## Issue Inputs
+
+- Supersedes: [CON-449](/CON/issues/CON-449), [CON-451](/CON/issues/CON-451), and `planning/specs/company-brain-value-map/`.
+- Engineering child issues folded in: [CON-455](/CON/issues/CON-455), [CON-457](/CON/issues/CON-457), [CON-459](/CON/issues/CON-459).
+
 ## Decisions Of Record
 
 - In-product label stays `Value Map` inside `Brain`; `Company Brain Visualizer` is the internal planning name.
