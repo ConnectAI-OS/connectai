@@ -9,15 +9,17 @@
 //   - authMode:       resolveAuthMode() ("firebase" | "local" | "oidc"), so the SPA renders the
 //                     right sign-in flow.
 //   - publicBaseUrl:  PUBLIC_BASE_URL (the production-correct value) else WEB_ORIGIN (dev / fallback).
-//   - inferenceMode:  "local" when COBRAIN_INFERENCE_PROVIDER=ollama (self-host on-box inference),
-//                     "byo" when =byo (the operator's own OpenAI-compatible hosted endpoint,
-//                     S3/TASK-23), else "hosted" (ConnectAI's managed provider). A display fact,
-//                     never a provider secret. Backward compatible: local/hosted are unchanged,
-//                     byo is additive.
+//   - inferenceMode:  the operator-facing setup mode:
+//                       - "local" for the starter local Ollama endpoint
+//                       - "byo" for an operator-supplied OpenAI-compatible endpoint
+//                       - "hosted" for ConnectAI's managed provider
+//                     In self-host the runtime stays endpoint-first internally, but this route
+//                     exposes the operator-facing mode the console should render. Never a secret.
 
 import type { FastifyInstance } from "fastify";
 import { resolveAuthMode } from "../auth/auth-mode.js";
 import { STATUS } from "../constants.js";
+import { deriveSetupInferenceProviderFromEnv } from "../application/services/setup/inference-shape.js";
 
 export function registerConfigRoute(app: FastifyInstance): void {
   app.route({
@@ -26,17 +28,17 @@ export function registerConfigRoute(app: FastifyInstance): void {
     config: { authRequired: false },
     handler: async (_request, reply) => {
       const publicBaseUrl = process.env["PUBLIC_BASE_URL"] ?? process.env["WEB_ORIGIN"] ?? "";
+      const authMode = resolveAuthMode();
       const inferenceProvider = process.env["COBRAIN_INFERENCE_PROVIDER"];
+      const deploymentMode = process.env["COBRAIN_DEPLOYMENT_MODE"];
       const inferenceMode =
-        inferenceProvider === "ollama"
-          ? "local"
-          : inferenceProvider === "byo"
-            ? "byo"
-            : "hosted";
+        deploymentMode === "selfhost" || inferenceProvider === "byo" || inferenceProvider === "ollama"
+          ? deriveSetupInferenceProviderFromEnv()
+          : "hosted";
       return reply.code(STATUS.ok).send({
         ok: true,
         data: {
-          authMode: resolveAuthMode(),
+          authMode,
           publicBaseUrl,
           inferenceMode,
         },
