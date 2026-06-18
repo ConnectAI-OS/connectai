@@ -84,18 +84,18 @@ describe("MarketingPage query preview", () => {
     expect(window.location.assign).toHaveBeenCalledWith("/login");
   });
 
-  it("renders the self-host command block and copies the npx command", async () => {
+  it("renders the self-host command block and copies the runnable npx command", async () => {
     renderWithProviders(<MarketingPage />);
 
     expect(screen.getByText("Self host by running:")).toBeInTheDocument();
-    expect(screen.getByText("npx @connectai/selfhost")).toBeInTheDocument();
+    expect(screen.getByText("npx @connectai/selfhost run")).toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByTestId("selfhost-copy-button"));
       await Promise.resolve();
     });
 
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("npx @connectai/selfhost");
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("npx @connectai/selfhost run");
 
     act(() => {
       vi.runOnlyPendingTimers();

@@ -10,7 +10,7 @@ import MarketingQueryPreview from "./MarketingQueryPreview";
 
 gsap.registerPlugin(useGSAP);
 
-const SELF_HOST_COMMAND = "npx @connectai/selfhost";
+const SELF_HOST_COMMAND = "npx @connectai/selfhost run";
 
 const connectionTools = [
   "Gmail",
