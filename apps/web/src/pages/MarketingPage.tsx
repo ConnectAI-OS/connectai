@@ -5,6 +5,7 @@ import { useGSAP } from "@gsap/react";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { usePublicGetStartedPath } from "@/features/auth/getStartedPath";
+import RequestToolForm from "@/features/marketing/RequestToolForm";
 import { readStoredMode } from "@/context/ThemeModeContext";
 import MarketingQueryPreview from "./MarketingQueryPreview";
 
@@ -157,6 +158,20 @@ export default function MarketingPage() {
             </ul>
           </div>
         </section>
+      </section>
+
+      <section className="query-request-section" aria-labelledby="request-tool-heading">
+        <div className="query-marketing-wrap">
+          <div className="query-request-card">
+            <p className="query-request-eyebrow">MISSING A TOOL?</p>
+            <h2 id="request-tool-heading">Tell us what your team uses next.</h2>
+            <p className="query-request-body">
+              If your stack is not listed yet, send us the tool name and a link. We use requests like these to
+              prioritize new connectors.
+            </p>
+            <RequestToolForm />
+          </div>
+        </div>
       </section>
     </main>
   );

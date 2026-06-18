@@ -126,4 +126,25 @@ describe("MarketingPage query preview", () => {
     expect(heroContent?.contains(selfHostCommand!)).toBe(true);
     expect(container.querySelector(".query-marketing-footer")).not.toBeInTheDocument();
   });
+
+  it("renders the request-tool section directly after the supported-tools strip with the spec copy", () => {
+    const { container } = renderWithProviders(<MarketingPage />);
+
+    const toolStrip = container.querySelector(".query-tool-strip");
+    const requestSection = container.querySelector(".query-request-section");
+
+    expect(requestSection).toBeInTheDocument();
+    expect(toolStrip?.compareDocumentPosition(requestSection!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(screen.getByText("MISSING A TOOL?")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tell us what your team uses next." })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "If your stack is not listed yet, send us the tool name and a link. We use requests like these to prioritize new connectors.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool URL (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Work email")).toBeInTheDocument();
+    expect(screen.getByText("We only use this to follow up on connector availability.")).toBeInTheDocument();
+  });
 });
