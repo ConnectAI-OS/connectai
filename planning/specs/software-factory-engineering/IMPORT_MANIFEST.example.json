@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "kind": "engineering-workflow",
+  "name": "Software Factory Engineering",
+  "roles": [
+    {
+      "id": "ticket-triager",
+      "displayName": "TicketTriager",
+      "responsibilities": [
+        "Normalize every engineering ticket",
+        "Decide whether /withInterview is required",
+        "Create child issues only for durable parallel ownership"
+      ]
+    },
+    {
+      "id": "cto",
+      "displayName": "CTO",
+      "responsibilities": [
+        "Own architecture and stage planning",
+        "Define verification before implementation",
+        "Block execution when migrations, auth, infra, or first-of-kind runtime changes are present"
+      ]
+    },
+    {
+      "id": "ui-designer",
+      "displayName": "UIDesigner",
+      "responsibilities": [
+        "Own UX and visual direction when UI behavior is in scope"
+      ]
+    },
+    {
+      "id": "frontend-engineer",
+      "displayName": "FrontendEngineer",
+      "responsibilities": [
+        "Implement approved frontend stages through /specToProvenPR"
+      ]
+    },
+    {
+      "id": "backend-engineer",
+      "displayName": "BackendEngineer",
+      "responsibilities": [
+        "Implement approved backend stages through /specToProvenPR"
+      ]
+    },
+    {
+      "id": "qa-engineer",
+      "displayName": "QAEngineer",
+      "responsibilities": [
+        "Validate proof quality, regressions, and acceptance evidence"
+      ]
+    },
+    {
+      "id": "release-operator",
+      "displayName": "ReleaseOperator",
+      "responsibilities": [
+        "Own deploy and smoke verification after merge"
+      ]
+    }
+  ],
+  "triageRules": {
+    "requireWithInterviewWhen": [
+      "Success signal is missing",
+      "Multiple product interpretations remain plausible",
+      "Environment or deployment target is missing",
+      "The request combines product, design, and engineering decisions without clear boundaries"
+    ],
+    "requireDesignLaneWhen": [
+      "UI or UX behavior is material",
+      "Visual hierarchy or flow is unsettled"
+    ],
+    "requireArchitectureLaneWhen": [
+      "Schema changes are implied",
+      "Auth changes are implied",
+      "Background workers or external dependencies are introduced",
+      "The work is first-of-kind or cross-cutting"
+    ]
+  },
+  "executionPolicy": {
+    "requiredImplementationSkill": "/specToProvenPR",
+    "proofMustBePlannedBeforeCoding": true,
+    "reviewMustReachZeroFindings": true,
+    "testsAndCiMustBeGreen": true,
+    "humanMergeRequired": true
+  },
+  "issueContract": {
+    "referenceDoc": "planning/specs/software-factory-engineering/GITHUB_ISSUE_CONTRACT.md",
+    "requiredIdentityFields": [
+      "parentIssue",
+      "stageId",
+      "stageOwner",
+      "repo",
+      "baseBranch",
+      "headBranch"
+    ],
+    "requiredScopeFields": [
+      "approvedSpec",
+      "problemStatement",
+      "expectedOutcome",
+      "inScopeChanges",
+      "outOfScopeChanges"
+    ],
+    "requiredStatusFields": [
+      "factoryStage",
+      "proofStatus",
+      "reviewStatus",
+      "ciStatus",
+      "currentBlocker",
+      "nextAction"
+    ]
+  },
+  "executionContract": {
+    "requiredImplementationSkill": "/specToProvenPR",
+    "requireApprovedSpecReference": true,
+    "requireProofPlanBeforeCoding": true,
+    "requireReviewerPath": true,
+    "requireQaRequirement": true,
+    "requireGreenCiBeforeDone": true,
+    "requireZeroFindingsReview": true,
+    "requireHumanMergeHandoff": true
+  },
+  "queryRouter": {
+    "classifierInstructions": [
+      "For engineering issues, classify explicitly into clarification, design-first, architecture-first, direct implementation, or waiting_on_external.",
+      "If the brief is underspecified, route to clarification first and do not pretend it is implementation-ready."
+    ],
+    "composeInstructions": [
+      "When summarizing engineering work, report the current factory state, owner, blocker, next action, and required proof.",
+      "Do not declare an implementation stage done unless proof, review-to-zero, and tests/CI are all explicitly satisfied."
+    ]
+  }
+}
