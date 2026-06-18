@@ -8,7 +8,21 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import { registerConfigRoute } from "../../src/routes/config.js";
 
-const KEYS = ["AUTH_MODE", "PUBLIC_BASE_URL", "WEB_ORIGIN", "COBRAIN_INFERENCE_PROVIDER"] as const;
+const KEYS = [
+  "AUTH_MODE",
+  "PUBLIC_BASE_URL",
+  "WEB_ORIGIN",
+  "COBRAIN_DEPLOYMENT_MODE",
+  "COBRAIN_INFERENCE_PROVIDER",
+  "INFERENCE_URL",
+  "INFERENCE_MODEL",
+  "INFERENCE_EMBED_MODEL",
+  "INFERENCE_API_KEY",
+  "BYO_INFERENCE_BASE_URL",
+  "BYO_CHAT_MODEL",
+  "BYO_EMBED_MODEL",
+  "BYO_INFERENCE_API_KEY",
+] as const;
 const prev: Record<string, string | undefined> = Object.fromEntries(
   KEYS.map((k) => [k, process.env[k]]),
 );
@@ -69,16 +83,18 @@ describe("GET /config", () => {
     expect((await getConfig()).json().data.publicBaseUrl).toBe("https://app.example.com");
   });
 
-  it("reports inferenceMode=local when the provider is ollama, byo when byo, else hosted", async () => {
+  it("reports inferenceMode=local for the self-host starter tuple, byo for a custom self-host endpoint, else hosted", async () => {
     process.env["WEB_ORIGIN"] = "https://app.example.com";
-    process.env["COBRAIN_INFERENCE_PROVIDER"] = "ollama";
+    process.env["COBRAIN_DEPLOYMENT_MODE"] = "selfhost";
+    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
     expect((await getConfig()).json().data.inferenceMode).toBe("local");
 
-    // S3 / TASK-23: a bring-your-own hosted provider reports a distinct mode so
-    // the console can show "BYO (operator endpoint)" vs ConnectAI-hosted.
-    process.env["COBRAIN_INFERENCE_PROVIDER"] = "byo";
+    process.env["INFERENCE_URL"] = "https://litellm.example.com/v1";
+    process.env["INFERENCE_MODEL"] = "gpt-4o-mini";
+    process.env["INFERENCE_EMBED_MODEL"] = "text-embedding-3-small";
     expect((await getConfig()).json().data.inferenceMode).toBe("byo");
 
+    delete process.env["COBRAIN_DEPLOYMENT_MODE"];
     process.env["COBRAIN_INFERENCE_PROVIDER"] = "anthropic";
     expect((await getConfig()).json().data.inferenceMode).toBe("hosted");
   });
