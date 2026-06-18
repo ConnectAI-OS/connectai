@@ -58,6 +58,9 @@ const SECRET_LIKE_PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]+ PRIVATE KEY-----/,
 ];
 
+const URL_SECRET_MESSAGE =
+  "Remove query strings, fragments, embedded credentials, or secret material from URLs before submitting.";
+
 function collapseWhitespace(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
@@ -137,6 +140,30 @@ export function validateConnectorRequestSecrets(input: CreateConnectorRequestInp
         path,
         message: "Remove tokens, passwords, secrets, or private credential material before submitting.",
       });
+    }
+  }
+
+  const urlFields: Array<[path: string, value: string | undefined]> = [
+    ["officialUrl", input.officialUrl],
+    ["documentationUrl", input.documentationUrl],
+  ];
+
+  for (const [path, value] of urlFields) {
+    if (!value) continue;
+    const normalized = value.trim();
+    if (!normalized) continue;
+    if (SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(normalized))) {
+      issues.push({ path, message: URL_SECRET_MESSAGE });
+      continue;
+    }
+
+    try {
+      const url = new URL(normalized);
+      if (url.username || url.password || url.search || url.hash) {
+        issues.push({ path, message: URL_SECRET_MESSAGE });
+      }
+    } catch {
+      // Route schema owns URL syntax validation.
     }
   }
 

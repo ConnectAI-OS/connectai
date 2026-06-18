@@ -166,6 +166,69 @@ describe("POST /connector-requests", () => {
     });
   });
 
+  it("rejects tokenized documentation URLs and does not persist the request", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/connector-requests",
+      payload: {
+        toolName: "Linear Secret Probe",
+        officialUrl: "https://linear.app",
+        workEmail: "owner@example.com",
+        primaryJobToBeDone: "Pull engineering issues into ConnectAI so we can ask what is blocked this week.",
+        requestedAccessMode: "read_only",
+        source: "saas_connections",
+        documentationUrl: "https://docs.example.com/private?token=shhh-dont-store-this",
+      },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      ok: false,
+      error: {
+        code: "validation_failed",
+        details: [
+          expect.objectContaining({
+            path: "documentationUrl",
+          }),
+        ],
+      },
+    });
+
+    const rows = await prisma.connectorRequest.findMany({ where: { providerSlug: "linear-secret-probe" } });
+    expect(rows).toHaveLength(0);
+  });
+
+  it("rejects query-bearing provider URLs so persisted providerUrl stays canonical", async () => {
+    const res = await app.inject({
+      method: "POST",
+      url: "/connector-requests",
+      payload: {
+        toolName: "GitHub",
+        officialUrl: "https://github.com/?token=shhh-dont-store-this",
+        workEmail: "owner@example.com",
+        primaryJobToBeDone: "Pull pull requests into ConnectAI so release blockers are grounded.",
+        requestedAccessMode: "read_only",
+        source: "marketing",
+      },
+    });
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({
+      ok: false,
+      error: {
+        code: "validation_failed",
+        details: [
+          expect.objectContaining({
+            path: "officialUrl",
+          }),
+        ],
+      },
+    });
+
+    const rows = await prisma.connectorRequest.findMany({ where: { providerSlug: "github" } });
+    expect(rows).toHaveLength(0);
+  });
+
   it("does not expose a requester-facing read route in PR 1", async () => {
     const res = await app.inject({
       method: "GET",
