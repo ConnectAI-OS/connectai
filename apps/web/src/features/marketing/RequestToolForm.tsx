@@ -1,20 +1,13 @@
-// Public "request the tools you use" form for the marketing page. Plain MUI
-// controlled inputs (no react-hook-form/zod dep, matching LoginPage). Captures
-// tool (required), url (optional), email (required), posts to POST /tool-requests,
-// and shows a success state. No em dashes (CLAUDE.md).
-import { useState, type FormEvent } from "react";
-import Box from "@mui/material/Box";
-import Stack from "@mui/material/Stack";
-import TextField from "@mui/material/TextField";
-import Button from "@mui/material/Button";
-import Alert from "@mui/material/Alert";
-import Typography from "@mui/material/Typography";
+import { useId, useRef, useState, type FormEvent } from "react";
 
 import { createToolRequest } from "@/services/toolRequestApi";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function RequestToolForm() {
+  const toolInputRef = useRef<HTMLInputElement | null>(null);
+  const emailInputRef = useRef<HTMLInputElement | null>(null);
+  const errorId = useId();
   const [tool, setTool] = useState("");
   const [url, setUrl] = useState("");
   const [email, setEmail] = useState("");
@@ -26,10 +19,12 @@ export default function RequestToolForm() {
     setError(null);
     if (!tool.trim()) {
       setError("Please enter the tool name.");
+      toolInputRef.current?.focus();
       return;
     }
     if (!EMAIL_RE.test(email.trim())) {
-      setError("Please enter a valid email.");
+      setError("Please enter a valid work email.");
+      emailInputRef.current?.focus();
       return;
     }
     setBusy(true);
@@ -54,51 +49,76 @@ export default function RequestToolForm() {
 
   if (done) {
     return (
-      <Alert severity="success" role="status">
-        Thanks. We will let you know when {tool.trim()} is supported.
-      </Alert>
+      <div className="query-request-success" role="status" aria-live="polite">
+        <strong>Thanks. We will email you when {tool.trim()} is ready or in progress.</strong>
+      </div>
     );
   }
 
   return (
-    <Box component="form" onSubmit={handleSubmit}>
+    <form className="query-request-form" onSubmit={handleSubmit} noValidate>
       {error ? (
-        <Alert severity="error" sx={{ mb: 2 }}>
-          {error}
-        </Alert>
+        <div className="query-request-alert" role="alert" id={errorId}>
+          <span className="query-request-alert-icon" aria-hidden="true">
+            !
+          </span>
+          <span>{error}</span>
+        </div>
       ) : null}
-      <Typography variant="body2" sx={{ mb: 2 }}>
-        Using a tool we do not support yet? Tell us and we will prioritize it.
-      </Typography>
-      <Stack spacing={2}>
-        <TextField
-          label="Tool name"
-          value={tool}
-          onChange={(e) => setTool(e.target.value)}
-          required
-          fullWidth
-          inputProps={{ maxLength: 200, "aria-label": "Tool name" }}
-        />
-        <TextField
-          label="Tool URL (optional)"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          fullWidth
-          inputProps={{ maxLength: 2048, "aria-label": "Tool URL" }}
-        />
-        <TextField
-          label="Email"
-          type="email"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          required
-          fullWidth
-          inputProps={{ maxLength: 320, "aria-label": "Email" }}
-        />
-        <Button type="submit" variant="contained" size="large" disabled={busy} fullWidth>
-          {busy ? "Sending..." : "Request this tool"}
-        </Button>
-      </Stack>
-    </Box>
+      <div className="query-request-field-stack">
+        <label className="query-request-field">
+          <span>Tool name</span>
+          <input
+            ref={toolInputRef}
+            className="query-request-input"
+            type="text"
+            name="tool"
+            placeholder="Asana"
+            autoComplete="organization-title"
+            aria-invalid={error === "Please enter the tool name." ? "true" : "false"}
+            aria-describedby={error ? errorId : undefined}
+            maxLength={200}
+            value={tool}
+            onChange={(e) => setTool(e.target.value)}
+            required
+          />
+        </label>
+        <label className="query-request-field">
+          <span>Tool URL (optional)</span>
+          <input
+            className="query-request-input"
+            type="url"
+            name="url"
+            placeholder="https://asana.com"
+            inputMode="url"
+            autoComplete="url"
+            maxLength={2048}
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+        </label>
+        <label className="query-request-field">
+          <span>Work email</span>
+          <input
+            ref={emailInputRef}
+            className="query-request-input"
+            type="email"
+            name="email"
+            placeholder="you@company.com"
+            autoComplete="email"
+            aria-invalid={error === "Please enter a valid work email." ? "true" : "false"}
+            aria-describedby={error ? errorId : undefined}
+            maxLength={320}
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
+        </label>
+      </div>
+      <button className="query-request-submit" type="submit" disabled={busy}>
+        {busy ? "Sending..." : "Request this tool"}
+      </button>
+      <p className="query-request-reassurance">We only use this to follow up on connector availability.</p>
+    </form>
   );
 }

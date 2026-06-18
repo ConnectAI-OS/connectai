@@ -35,11 +35,11 @@ golden harness before it can merge.
    `sessionKind = BROWSER_STORAGE_STATE`). Record the decision and why it is compliant.
 
 3b. **Contract-kind check (STOP EARLY).** Open `packages/connectors-core/src/types.ts`. Is your read
-   kind already in the `ReadQuery` union (today only `email.thread`, `calendar.event`)? If NOT, the
-   connector needs a new union arm, which is a contract change you must NOT self-merge. STOP HERE for
-   human review, proposing the literal union arm, before generating code. Discovering this now saves a
-   wasted codegen that cannot typecheck. (The matching `EpisodeKind` enum member may already exist, in
-   which case no migration is needed; the `ReadQuery` arm is still required.)
+   kind already in the live `ReadQuery` union? If NOT, the connector needs a new union arm, which is a
+   contract change you must NOT self-merge. STOP HERE for human review, proposing the literal union
+   arm, before generating code. Discovering this now saves a wasted codegen that cannot typecheck. (The
+   matching `EpisodeKind` enum member may already exist, in which case no migration is needed; the
+   `ReadQuery` arm is still required.)
 
 4. **Fill the spec.** Copy `templates/SPEC_TEMPLATE.md` to
    `packages/connections/src/connectors/<id>/SPEC.md` and fill every section from research. Put

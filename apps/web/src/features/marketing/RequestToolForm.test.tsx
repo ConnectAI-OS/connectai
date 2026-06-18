@@ -38,7 +38,7 @@ describe("RequestToolForm", () => {
 
     await userEvent.type(screen.getByLabelText(/tool name/i), "Linear");
     await userEvent.type(screen.getByLabelText(/tool url/i), "https://linear.app");
-    await userEvent.type(screen.getByLabelText(/email/i), "owner@example.com");
+    await userEvent.type(screen.getByLabelText(/work email/i), "owner@example.com");
     await userEvent.click(screen.getByRole("button", { name: /request/i }));
 
     await waitFor(() =>
@@ -48,15 +48,28 @@ describe("RequestToolForm", () => {
         email: "owner@example.com",
       }),
     );
-    expect(await screen.findByText(/thanks/i)).toBeInTheDocument();
+    expect(await screen.findByText("Thanks. We will email you when Linear is ready or in progress.")).toBeInTheDocument();
   });
 
   it("shows an error Alert when submission fails", async () => {
     createToolRequest.mockRejectedValue(new Error("boom"));
     renderWithProviders(<RequestToolForm />);
     await userEvent.type(screen.getByLabelText(/tool name/i), "Asana");
-    await userEvent.type(screen.getByLabelText(/email/i), "a@b.com");
+    await userEvent.type(screen.getByLabelText(/work email/i), "a@b.com");
     await userEvent.click(screen.getByRole("button", { name: /request/i }));
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument());
+  });
+
+  it("blocks submit with the spec validation copy and focuses the first invalid field", async () => {
+    renderWithProviders(<RequestToolForm />);
+
+    await userEvent.click(screen.getByRole("button", { name: /request this tool/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please enter the tool name.");
+    expect(screen.getByLabelText(/tool name/i)).toHaveFocus();
+
+    await userEvent.type(screen.getByLabelText(/tool name/i), "Asana");
+    await userEvent.click(screen.getByRole("button", { name: /request this tool/i }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please enter a valid work email.");
+    expect(screen.getByLabelText(/work email/i)).toHaveFocus();
   });
 });

@@ -65,7 +65,6 @@ describe("MarketingPage query preview", () => {
 
     expect(within(links).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
     expect(screen.queryByRole("link", { name: /talk about self hosting/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
     expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
   });
 
@@ -102,28 +101,44 @@ describe("MarketingPage query preview", () => {
     });
   });
 
-  it("places the supported tools list after the reduced hero content, with no footer section", () => {
+  it("keeps the reduced hero content with no tool scroller or footer section", () => {
     const { container } = renderWithProviders(<MarketingPage />);
 
     const hero = container.querySelector(".query-marketing-page > .query-hero");
     const heroContent = container.querySelector(".query-marketing-page > .query-hero .query-marketing-wrap");
     const selfHostCommand = container.querySelector(".query-selfhost-cta");
-    const toolStrip = container.querySelector(".query-tool-strip");
-    const toolCarousel = container.querySelector(".query-tool-carousel");
-    const toolList = within(toolStrip as HTMLElement).getByRole("list");
 
     expect(hero).toBeInTheDocument();
     expect(heroContent).toBeInTheDocument();
     expect(selfHostCommand).toBeInTheDocument();
-    expect(toolStrip).toBeInTheDocument();
-    expect(toolCarousel).toBeInTheDocument();
-    expect(within(toolList).getAllByRole("listitem")).toHaveLength(20);
-    expect(within(toolList).queryByText("Gmail")).toBeInTheDocument();
-    expect(within(toolList).queryAllByText("Gmail")).toHaveLength(1);
-    expect(hero?.contains(toolStrip)).toBe(true);
     expect(hero?.contains(selfHostCommand!)).toBe(true);
-    expect(heroContent?.compareDocumentPosition(toolStrip!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(container.querySelector(".query-tool-strip")).not.toBeInTheDocument();
+    expect(container.querySelector(".query-tool-carousel")).not.toBeInTheDocument();
     expect(heroContent?.contains(selfHostCommand!)).toBe(true);
     expect(container.querySelector(".query-marketing-footer")).not.toBeInTheDocument();
+  });
+
+  it("renders the inline request-tool section after the hero content with the spec copy", () => {
+    const { container } = renderWithProviders(<MarketingPage />);
+
+    const hero = container.querySelector(".query-hero");
+    const requestSection = container.querySelector(".query-request-section");
+    const requestShell = container.querySelector(".query-request-shell");
+
+    expect(requestSection).toBeInTheDocument();
+    expect(hero?.compareDocumentPosition(requestSection!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(requestShell).toBeInTheDocument();
+    expect(container.querySelector(".query-request-card")).not.toBeInTheDocument();
+    expect(screen.getByText("MISSING A TOOL?")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Tell us what your team uses next." })).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "If your stack is not listed yet, send us the tool name and a link. We use requests like these to prioritize new connectors.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool name")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tool URL (optional)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Work email")).toBeInTheDocument();
+    expect(screen.getByText("We only use this to follow up on connector availability.")).toBeInTheDocument();
   });
 });

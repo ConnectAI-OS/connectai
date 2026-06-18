@@ -14,6 +14,7 @@ const clean: LakeRecord = {
   },
   occurredAt: new Date("2026-01-01T00:00:00.000Z"),
   participantsHash: "a".repeat(64),
+  rawChunks: [],
 };
 
 describe("privacy lint", () => {

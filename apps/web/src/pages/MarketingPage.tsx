@@ -5,35 +5,13 @@ import { useGSAP } from "@gsap/react";
 
 import connectaiMark from "@/assets/connectai-mark.svg";
 import { usePublicGetStartedPath } from "@/features/auth/getStartedPath";
+import RequestToolForm from "@/features/marketing/RequestToolForm";
 import { readStoredMode } from "@/context/ThemeModeContext";
 import MarketingQueryPreview from "./MarketingQueryPreview";
 
 gsap.registerPlugin(useGSAP);
 
 const SELF_HOST_COMMAND = "npx @connectai/selfhost run";
-
-const connectionTools = [
-  "Gmail",
-  "Calendar",
-  "Slack",
-  "Granola",
-  "Notion",
-  "HubSpot",
-  "Salesforce",
-  "Google Drive",
-  "SharePoint",
-  "Outlook",
-  "Calendly",
-  "Zoom",
-  "GitHub",
-  "Linear",
-  "Jira",
-  "Stripe",
-  "QuickBooks",
-  "Intercom",
-  "Attio",
-  "Microsoft Teams",
-];
 
 function QueryPreview() {
   const getStartedPath = usePublicGetStartedPath();
@@ -146,17 +124,20 @@ export default function MarketingPage() {
           </section>
         </div>
 
-        <section className="query-tool-strip" id="access" aria-label="Connected and upcoming tools">
-          <div className="query-tool-carousel">
-            <ul className="query-tool-track" role="list">
-              {connectionTools.map((tool) => (
-                <li key={tool}>
-                  <strong>{tool}</strong>
-                </li>
-              ))}
-            </ul>
+      </section>
+
+      <section className="query-request-section" aria-labelledby="request-tool-heading">
+        <div className="query-marketing-wrap">
+          <div className="query-request-shell">
+            <p className="query-request-eyebrow">MISSING A TOOL?</p>
+            <h2 id="request-tool-heading">Tell us what your team uses next.</h2>
+            <p className="query-request-body">
+              If your stack is not listed yet, send us the tool name and a link. We use requests like these to
+              prioritize new connectors.
+            </p>
+            <RequestToolForm />
           </div>
-        </section>
+        </div>
       </section>
     </main>
   );
