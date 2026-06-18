@@ -6,12 +6,12 @@
 #    zero cross-contamination."
 #
 # This simulates two engineering heartbeats running at the same time against the
-# SAME repo. Each gets its own worktree via scripts/agent-worktree.sh (keyed by a
-# distinct PAPERCLIP_RUN_ID), writes a run-unique scratch file, and commits to its
-# own branch. We then assert that neither commit leaked onto the other's branch and
-# that the primary checkout (its branch, HEAD, and any in-progress dirty state) was
-# never touched. Throwaway branches and worktrees are cleaned up at the end, so the
-# repo is left exactly as found.
+# SAME repo. Each gets its own worktree via scripts/agent-worktree.sh, writes a
+# run-unique scratch file, and commits to its own branch. We then assert that
+# neither commit leaked onto the other's branch, that the primary checkout (its
+# branch, HEAD, and any in-progress dirty state) was never touched, and that the
+# default key is stable per issue across heartbeats. Throwaway branches and
+# worktrees are cleaned up at the end, so the repo is left exactly as found.
 #
 # Run from anywhere: scripts/test/agent-worktree-isolation.test.sh
 
@@ -23,8 +23,10 @@ HELPER="$REPO_ROOT/scripts/agent-worktree.sh"
 TAG="con23-isotest-$$"
 BR_A="$TAG-a"
 BR_B="$TAG-b"
+BR_ISSUE="$TAG-issue"
 KEY_A="$TAG-runA"
 KEY_B="$TAG-runB"
+ISSUE_KEY="$TAG-issue"
 FAIL=0
 
 pass() { printf 'PASS  %s\n' "$1"; }
@@ -41,9 +43,11 @@ BASE="$(git -C "$REPO_ROOT" rev-parse HEAD)"
 cleanup() {
   bash "$HELPER" remove "$BR_A" --key "$KEY_A" >/dev/null 2>&1 || true
   bash "$HELPER" remove "$BR_B" --key "$KEY_B" >/dev/null 2>&1 || true
+  bash "$HELPER" remove "$BR_ISSUE" --key "$ISSUE_KEY" >/dev/null 2>&1 || true
   git -C "$REPO_ROOT" worktree prune >/dev/null 2>&1 || true
   git -C "$REPO_ROOT" branch -D "$BR_A" >/dev/null 2>&1 || true
   git -C "$REPO_ROOT" branch -D "$BR_B" >/dev/null 2>&1 || true
+  git -C "$REPO_ROOT" branch -D "$BR_ISSUE" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -102,6 +106,17 @@ TIP_B="$(git -C "$REPO_ROOT" rev-parse "$BR_B")"
 MB="$(git -C "$REPO_ROOT" merge-base "$BR_A" "$BR_B")"
 [ "$TIP_A" != "$TIP_B" ] && pass "branch tips diverged" || fail "branch tips identical"
 [ "$MB" = "$BASE" ] && pass "shared merge-base is the original base" || fail "merge-base $MB != base $BASE"
+
+# Default-key behavior: same issue, different heartbeats, same directory.
+WT_ISSUE_1="$(
+  PAPERCLIP_TASK_ID="$ISSUE_KEY" PAPERCLIP_RUN_ID="run-1-$TAG" bash "$HELPER" ensure "$BR_ISSUE" --base "$BASE"
+)"
+WT_ISSUE_2="$(
+  PAPERCLIP_TASK_ID="$ISSUE_KEY" PAPERCLIP_RUN_ID="run-2-$TAG" bash "$HELPER" ensure "$BR_ISSUE" --base "$BASE"
+)"
+[ "$WT_ISSUE_1" = "$WT_ISSUE_2" ] \
+  && pass "same issue id reuses one worktree across heartbeats" \
+  || fail "same issue id mapped to different worktrees ($WT_ISSUE_1 vs $WT_ISSUE_2)"
 
 # --- primary checkout untouched ----------------------------------------------
 NOW_BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD)"

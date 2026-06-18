@@ -20,6 +20,7 @@ Thanks for your interest. ConnectAI is source-available under the [Business Sour
 cp .env.local.example .env.local   # optional; dev:stack also fills in Infisical creds
 npm install                        # installs + links the @connectai/* workspaces
 npm run dev:stack                  # boots the full local stack; Ctrl+C tears it down
+npm run test:agent-worktree        # optional, proves concurrent issue isolation
 ```
 
 `npm run dev:stack` is the one-command loop. It starts Postgres (`pgvector/pgvector:pg16`), Redis, Infisical (and provisions a machine identity), the Firebase Auth emulator, runs `prisma migrate deploy` + seed, then starts the API (Fastify, :4000) and web (Vite, :5173). It is always-on; there are no opt-out flags. Press Ctrl+C and the trap removes the containers and stops the dev servers.
@@ -51,14 +52,15 @@ npm run openapi:check  # verify the committed artifacts are up to date (CI runs 
 Engineering agents must **never share a single checkout's HEAD**. Two runs working in the same working directory race on `HEAD`, and one run's commit can silently land on the other's branch (this happened once: [CON-10] -> fixed in [CON-23]). The guard is git-native, cheap, and required whenever more than one engineering run can be live at once:
 
 ```bash
-# Create-or-reuse an isolated worktree for THIS run and check out your branch in it.
-# Keyed by $PAPERCLIP_RUN_ID, so concurrent runs get different directories.
+# Create-or-reuse the isolated worktree for THIS issue and check out your branch in it.
+# Keyed by $PAPERCLIP_TASK_ID when present, so later heartbeats for the same issue
+# reuse the same checkout while sibling issues still get different directories.
 cd "$(scripts/agent-worktree.sh ensure my-feature-branch)"
 # ...do all your edits / commits here, never in the primary checkout...
 scripts/agent-worktree.sh remove my-feature-branch   # when the run's work is merged/abandoned
 ```
 
-Worktrees live under the gitignored `.worktrees/<key>` and share the repo object store (no re-clone). `git` itself refuses to check the same branch out in two worktrees, so cross-contamination fails loudly instead of corrupting silently. Reusable across heartbeats: the same run id always resolves to the same worktree. Prove the guarantee anytime with `scripts/test/agent-worktree-isolation.test.sh` (it spins up two concurrent runs and asserts zero cross-contamination).
+Worktrees live under the gitignored `.worktrees/<key>` and share the repo object store (no re-clone). `git` itself refuses to check the same branch out in two worktrees, so cross-contamination fails loudly instead of corrupting silently. Reusable across heartbeats: the same issue id always resolves to the same worktree, and sibling issues resolve to different directories. Prove the guarantee anytime with `scripts/test/agent-worktree-isolation.test.sh` (it spins up two concurrent runs and asserts zero cross-contamination).
 
 [CON-10]: ../../CON/issues/CON-10
 [CON-23]: ../../CON/issues/CON-23
@@ -66,7 +68,7 @@ Worktrees live under the gitignored `.worktrees/<key>` and share the repo object
 ## Conventions
 
 - **No em dashes in prose** (including comments and docs). Use commas, colons, periods, or parentheses. See `CLAUDE.md`.
-- **One run, one worktree.** When more than one engineering run can be live at once, work in an isolated worktree via `scripts/agent-worktree.sh ensure <branch>` (see "Concurrent agents" above). Never commit from the shared primary checkout while another run may be active.
+- **One issue, one worktree.** Every code-writing issue owns its own isolated worktree via `scripts/agent-worktree.sh ensure <branch>` (see "Concurrent agents" above). Later heartbeats for that issue reuse the same checkout. Never commit from the shared primary checkout while another issue may be active.
 - **Governed-raw data rules are binding.** Any durable table or column that touches provider content must comply with [`.claude/rules/database.md`](./.claude/rules/database.md): no secrets in the DB (they live in the vault), raw lives only in the key-separated `Chunk.rawText` zone, every durable row carries a breadcrumb, and everything is RLS-scoped to its workspace. Read it before touching the schema.
 - **Follow existing patterns.** Connectors conform to the `@connectai/connectors-core` contract; the inference chokepoint (`@connectai/inference`) is the only legal entry point for model and embedding calls.
 - Keep units small and well-bounded. A file that has grown large is usually doing too much.

@@ -14,6 +14,7 @@
     "typecheck": "turbo run typecheck",
     "lint": "turbo run lint",
     "format": "prettier --write .",
+    "test:agent-worktree": "bash scripts/test/agent-worktree-isolation.test.sh",
     "dev:stack": "bash scripts/dev/start-local-stack.sh",
     "dev:inference-smoke": "tsx scripts/dev/inference-smoke.ts",
     "prove:query": "tsx scripts/dev/prove-cohesive-query.ts",

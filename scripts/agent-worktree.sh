@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# agent-worktree.sh: per-run isolated git worktrees for concurrent engineering agents.
+# agent-worktree.sh: issue-scoped isolated git worktrees for concurrent engineering agents.
 #
 # Why this exists (CON-23): two engineering runs used to share the single
 # ~/repos/connectai checkout. When both ran concurrently they raced on HEAD, and
@@ -12,8 +12,9 @@
 # .worktrees/<key> (already the blessed, gitignored location for the epic-branch
 # workflow). A worktree has its own HEAD, index, and working tree but shares the
 # repo's object store, so it is cheap (no re-clone, no re-fetch) and two runs can
-# never share HEAD. The isolation key defaults to the Paperclip run id, so two
-# concurrent heartbeats deterministically get two different directories.
+# never share HEAD. The isolation key defaults to the Paperclip issue/task id, so
+# every heartbeat for the same issue reuses the same mutable checkout while sibling
+# issues still land in different directories.
 #
 # Usage:
 #   scripts/agent-worktree.sh ensure <branch> [--base <ref>] [--key <key>]
@@ -29,7 +30,7 @@
 #   scripts/agent-worktree.sh current                    Print this run's worktree path if it exists.
 #
 # Environment:
-#   PAPERCLIP_RUN_ID / PAPERCLIP_TASK_ID  Default isolation key source (run-scoped).
+#   PAPERCLIP_TASK_ID / PAPERCLIP_RUN_ID  Default isolation key source (issue-scoped).
 #   CONNECTAI_WORKTREE_ROOT               Override the worktree root (default: <repo>/.worktrees).
 #
 # Portability: bash + git only. No flock (macOS has none); the rare same-key
@@ -52,13 +53,14 @@ slugify() {
     | cut -c1-100
 }
 
-# Resolve the isolation key: explicit --key wins, else the run/task id, else the
-# branch name, else a pid-scoped fallback so manual invocations stay unique.
+# Resolve the isolation key: explicit --key wins, else the issue/task id, else the
+# run id, else the branch name, else a pid-scoped fallback so manual invocations
+# stay unique.
 resolve_key() {
   local explicit_key="$1" branch="${2:-}"
   if [ -n "$explicit_key" ]; then printf '%s' "$(slugify "$explicit_key")"; return; fi
-  if [ -n "${PAPERCLIP_RUN_ID:-}" ]; then printf 'run-%s' "$(slugify "$PAPERCLIP_RUN_ID")"; return; fi
   if [ -n "${PAPERCLIP_TASK_ID:-}" ]; then printf 'task-%s' "$(slugify "$PAPERCLIP_TASK_ID")"; return; fi
+  if [ -n "${PAPERCLIP_RUN_ID:-}" ]; then printf 'run-%s' "$(slugify "$PAPERCLIP_RUN_ID")"; return; fi
   if [ -n "$branch" ]; then printf 'branch-%s' "$(slugify "$branch")"; return; fi
   printf 'manual-%s' "$$"
 }
