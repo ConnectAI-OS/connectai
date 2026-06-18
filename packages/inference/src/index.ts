@@ -37,6 +37,9 @@ export {
 export {
   BYO_INFERENCE_BASE_URL_ENV,
   BYO_INFERENCE_API_KEY_ENV,
+  readByoProviderOptionsFromEnv,
+  isLocalOnlyHost,
+  resetByoProviderCacheForConfigChange,
   ByoInferenceMisconfiguredError,
 } from "./byo.js";
 

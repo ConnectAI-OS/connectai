@@ -53,19 +53,27 @@ export interface ModelsProbeResult {
   ready: boolean;
 }
 
+export interface RequiredModelNames {
+  chat: string;
+  embed: string;
+}
+
 /** The Ollama base URL the operator's instance uses (env-overridable). */
-export function ollamaBaseUrl(): string {
-  return (process.env["OLLAMA_BASE_URL"] ?? OLLAMA_BASE_URL_DEFAULT).trim().replace(/\/$/, "");
+export function ollamaBaseUrl(override?: string): string {
+  return (override ?? process.env["OLLAMA_BASE_URL"] ?? OLLAMA_BASE_URL_DEFAULT).trim().replace(/\/$/, "");
 }
 
 /** The two REQUIRED model names, resolved from the inference catalog (OLLAMA_MODEL / OLLAMA_EMBED_MODEL). */
-export function requiredModelNames(): { chat: string; embed: string } {
-  return { chat: OLLAMA_LOCAL_MODEL.modelId, embed: OLLAMA_EMBED_MODEL.modelId };
+export function requiredModelNames(override?: Partial<RequiredModelNames>): RequiredModelNames {
+  return {
+    chat: override?.chat?.trim() || OLLAMA_LOCAL_MODEL.modelId,
+    embed: override?.embed?.trim() || OLLAMA_EMBED_MODEL.modelId,
+  };
 }
 
 /** True when `name` is one of the two required model names (the only pullable models). */
-export function isRequiredModel(name: string): boolean {
-  const { chat, embed } = requiredModelNames();
+export function isRequiredModel(name: string, override?: Partial<RequiredModelNames>): boolean {
+  const { chat, embed } = requiredModelNames(override);
   return name === chat || name === embed;
 }
 
@@ -93,10 +101,12 @@ interface OllamaTagsResponse {
 export async function probeRequiredModels(deps: {
   fetchFn?: typeof fetch;
   timeoutMs?: number;
+  baseUrl?: string;
+  modelNames?: Partial<RequiredModelNames>;
 } = {}): Promise<ModelsProbeResult> {
   const fetchFn = deps.fetchFn ?? fetch;
-  const base = ollamaBaseUrl();
-  const { chat, embed } = requiredModelNames();
+  const base = ollamaBaseUrl(deps.baseUrl);
+  const { chat, embed } = requiredModelNames(deps.modelNames);
   const roles: Array<{ name: string; role: ModelRole }> = [
     { name: chat, role: "chat" },
     { name: embed, role: "embed" },
@@ -167,10 +177,10 @@ export class OllamaUnreachableError extends Error {
  */
 export async function startModelPull(
   model: string,
-  deps: { fetchFn?: typeof fetch } = {},
+  deps: { fetchFn?: typeof fetch; baseUrl?: string } = {},
 ): Promise<PullStartResult> {
   const fetchFn = deps.fetchFn ?? fetch;
-  const base = ollamaBaseUrl();
+  const base = ollamaBaseUrl(deps.baseUrl);
 
   // race-7: claim the slot first. beginPull returns false if a pull is already in flight, which
   // both enforces "one pull per model" and short-circuits a duplicate without a second upstream POST.

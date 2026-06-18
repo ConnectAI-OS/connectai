@@ -32,7 +32,7 @@ import {
   getSetupInferenceConfig,
   getSetupInferenceModels,
   pullSetupInferenceModel,
-  updateSetupInferenceConfig,
+  saveSetupInferenceConfig,
 } from "@/services/generated/api-client";
 import type { SetupInferenceConfig, SetupInferenceModels } from "@/services/generated/api-types";
 import WizardNote from "@/features/setup/WizardNote";
@@ -318,7 +318,7 @@ export default function InferenceStep({
         embedModel: draft.embedModel.trim(),
         ...(draft.provider === "byo" && draft.apiKey.trim() ? { apiKey: draft.apiKey.trim() } : {}),
       } as const;
-      const config = await updateSetupInferenceConfig(body);
+      const config = await saveSetupInferenceConfig(body);
       if (!mountedRef.current) return;
       setSavedConfig(config);
       setDraft(configToDraft(config));

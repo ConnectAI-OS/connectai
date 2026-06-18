@@ -49,6 +49,11 @@ export class ByoInferenceMisconfiguredError extends Error {
 
 type RawByoProvider = ReturnType<typeof createOpenAICompatible>;
 
+export interface ByoProviderOptions {
+  baseURL: string;
+  apiKey?: string;
+}
+
 /**
  * Build the operator's OpenAI-compatible provider from env. baseURL is
  * required (no default: there is no sensible default for "the operator's own
@@ -64,18 +69,19 @@ type RawByoProvider = ReturnType<typeof createOpenAICompatible>;
  * cleartext URL can never send prompts (which may carry governed raw content)
  * over the wire unencrypted.
  */
-function isLoopbackHost(host: string): boolean {
+export function isLocalOnlyHost(host: string): boolean {
   const h = host.toLowerCase();
   return (
     h === "localhost" ||
     h === "127.0.0.1" ||
     h === "[::1]" ||
     h === "::1" ||
+    h === "host.docker.internal" ||
     h.endsWith(".localhost")
   );
 }
 
-const defaultRawByoFactory = (): RawByoProvider => {
+export function readByoProviderOptionsFromEnv(): ByoProviderOptions {
   const baseURL = (process.env[BYO_INFERENCE_BASE_URL_ENV] ?? "").trim();
   if (baseURL === "") {
     throw new ByoInferenceMisconfiguredError(`${BYO_INFERENCE_BASE_URL_ENV} is empty`);
@@ -92,23 +98,28 @@ const defaultRawByoFactory = (): RawByoProvider => {
       `${BYO_INFERENCE_BASE_URL_ENV} is not a valid URL (got ${JSON.stringify(baseURL)})`,
     );
   }
-  if (parsed.protocol !== "https:" && !isLoopbackHost(parsed.hostname)) {
+  if (parsed.protocol !== "https:" && !isLocalOnlyHost(parsed.hostname)) {
     throw new ByoInferenceMisconfiguredError(
       `${BYO_INFERENCE_BASE_URL_ENV} must use https (got ${JSON.stringify(parsed.protocol)}); ` +
         `prompts may carry governed raw content and must not be sent cleartext. ` +
-        `Plaintext http is allowed only for a localhost / 127.0.0.1 endpoint.`,
+        `Plaintext http is allowed only for localhost / 127.0.0.1 / host.docker.internal.`,
     );
   }
-  // REQUIRE a non-empty API key (mirrors the baseURL check). An empty / unset key
-  // is a loud config error, never a silent unauthenticated call.
+  // The operator key is optional. Many OpenAI-compatible endpoints (local Ollama,
+  // a gateway behind network ACLs, etc.) do not require auth. When unset, omit it
+  // entirely so the SDK does not force an Authorization header.
   const apiKey = (process.env[BYO_INFERENCE_API_KEY_ENV] ?? "").trim();
-  if (apiKey === "") {
-    throw new ByoInferenceMisconfiguredError(`${BYO_INFERENCE_API_KEY_ENV} is empty`);
-  }
+  return {
+    baseURL,
+    ...(apiKey ? { apiKey } : {}),
+  };
+}
+
+const defaultRawByoFactory = (): RawByoProvider => {
+  const options = readByoProviderOptionsFromEnv();
   return createOpenAICompatible({
     name: "byo",
-    baseURL,
-    apiKey,
+    ...options,
   });
 };
 
@@ -140,6 +151,10 @@ export function __setRawByoFactoryForTests(
     throw new Error("__setRawByoFactoryForTests must not be called in production");
   }
   _rawByoFactory = factory ?? defaultRawByoFactory;
+  _rawByoProvider = null;
+}
+
+export function resetByoProviderCacheForConfigChange(): void {
   _rawByoProvider = null;
 }
 

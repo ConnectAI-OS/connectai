@@ -72,6 +72,7 @@ export type UiDeclineReason =
   | 'stale'
   | 'ambiguous'
   | 'capability-gap'
+  | 'not-indexed-yet'
   | 'service-unavailable';
 
 /** One per-provider connection row from GET /connections. */
