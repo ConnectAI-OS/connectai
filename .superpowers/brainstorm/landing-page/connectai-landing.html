@@ -1,0 +1,1360 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ConnectAI Landing Mockup</title>
+    <style>
+      @import url("https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,500;6..72,600&display=swap");
+
+      :root {
+        color-scheme: light;
+        --bg: #f6f4ed;
+        --surface: #ffffff;
+        --panel: #ffffff;
+        --panel-raised: #f6f4ed;
+        --panel-sunken: #efece3;
+        --fg: #17201b;
+        --fg-strong: #11150f;
+        --fg-muted: #3a463f;
+        --fg-subtle: #5d6a63;
+        --accent: #256d5a;
+        --accent-hover: #2f8a72;
+        --accent-ink: #1c5446;
+        --accent-wash: rgba(37, 109, 90, 0.08);
+        --gold: #d7a842;
+        --gold-wash: rgba(215, 168, 66, 0.14);
+        --clay: #b75b38;
+        --clay-wash: rgba(183, 91, 56, 0.1);
+        --slate: #314d86;
+        --slate-wash: rgba(49, 77, 134, 0.1);
+        --ok: #2f8a5e;
+        --warn: #c08a1e;
+        --line: rgba(23, 32, 27, 0.12);
+        --line-strong: rgba(23, 32, 27, 0.24);
+        --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 8px 28px rgba(23, 32, 27, 0.08);
+        --shadow-pop: 0 18px 50px rgba(23, 32, 27, 0.16);
+        --font-serif: "Newsreader", Georgia, serif;
+        --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+        --radius-sm: 6px;
+        --radius-md: 8px;
+        --radius-lg: 12px;
+        --radius-xl: 18px;
+        --radius-full: 999px;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.58), rgba(255, 255, 255, 0) 360px),
+          var(--bg);
+        color: var(--fg);
+        font-family: var(--font-sans);
+        font-size: 15px;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: inherit;
+        text-decoration: none;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      .page {
+        min-height: 100vh;
+        overflow: hidden;
+      }
+
+      .wrap {
+        width: min(1180px, calc(100% - 40px));
+        margin: 0 auto;
+      }
+
+      .nav {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+        width: min(1180px, calc(100% - 28px));
+        margin: 12px auto 0;
+        padding: 10px 10px 10px 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: color-mix(in srgb, var(--surface) 86%, transparent);
+        box-shadow: var(--shadow-panel);
+        backdrop-filter: blur(18px);
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        min-width: max-content;
+        font-weight: 800;
+      }
+
+      .brand-logo {
+        width: 106px;
+        height: auto;
+        display: block;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        color: var(--fg-muted);
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .nav-links a {
+        padding: 9px 10px;
+        border-radius: var(--radius-md);
+      }
+
+      .nav-links a:hover {
+        background: var(--accent-wash);
+        color: var(--fg);
+      }
+
+      .nav-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: max-content;
+      }
+
+      .button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 38px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-md);
+        color: var(--fg);
+        font-size: 13px;
+        font-weight: 750;
+        transition: transform 160ms ease, background 160ms ease, border-color 160ms ease;
+      }
+
+      .button:hover {
+        transform: translateY(-1px);
+        border-color: var(--line-strong);
+      }
+
+      .button.primary {
+        border-color: var(--accent);
+        background: var(--accent);
+        color: #fbfaf4;
+      }
+
+      .button.primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .button.ghost {
+        background: color-mix(in srgb, var(--panel) 78%, transparent);
+      }
+
+      .hero {
+        position: relative;
+        min-height: 760px;
+        padding: 72px 0 58px;
+      }
+
+      .hero::before {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        content: "";
+        background-image:
+          linear-gradient(rgba(23, 32, 27, 0.045) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(23, 32, 27, 0.045) 1px, transparent 1px);
+        background-size: 56px 56px;
+        mask-image: linear-gradient(to bottom, black 0%, black 74%, transparent 100%);
+        pointer-events: none;
+      }
+
+      .hero-layout {
+        position: relative;
+        z-index: 2;
+        display: grid;
+        gap: 24px;
+        text-align: center;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        width: fit-content;
+        margin: 0 auto;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-full);
+        background: color-mix(in srgb, var(--surface) 80%, transparent);
+        color: var(--fg-muted);
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0;
+        text-transform: uppercase;
+      }
+
+      .eyebrow i {
+        width: 7px;
+        height: 7px;
+        border-radius: var(--radius-full);
+        background: var(--ok);
+        box-shadow: 0 0 0 4px rgba(47, 138, 94, 0.12);
+      }
+
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      h1 {
+        width: min(920px, 100%);
+        margin: 0 auto;
+        color: var(--fg-strong);
+        font-family: var(--font-serif);
+        font-size: clamp(3.5rem, 6.4vw, 5.8rem);
+        font-weight: 500;
+        line-height: 0.91;
+      }
+
+      .hero-copy p {
+        width: min(720px, 100%);
+        margin: 14px auto 0;
+        color: var(--fg-muted);
+        font-size: clamp(16px, 1.4vw, 19px);
+        line-height: 1.55;
+      }
+
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 18px;
+      }
+
+      .hero-actions .button {
+        min-height: 46px;
+        padding: 0 18px;
+        font-size: 14px;
+      }
+
+      .badge-field {
+        position: absolute;
+        inset: 70px max(20px, calc((100vw - 1180px) / 2)) auto;
+        z-index: 1;
+        height: 650px;
+        pointer-events: none;
+      }
+
+      .tool-badge {
+        position: absolute;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 112px;
+        padding: 9px 11px 9px 9px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: color-mix(in srgb, var(--surface) 84%, transparent);
+        box-shadow: var(--shadow-panel);
+        color: var(--fg);
+        font-size: 12px;
+        font-weight: 750;
+        backdrop-filter: blur(18px);
+        animation: float 7s ease-in-out infinite;
+      }
+
+      .tool-badge:nth-child(2n) {
+        animation-duration: 8.8s;
+      }
+
+      .tool-badge:nth-child(3n) {
+        animation-duration: 9.6s;
+      }
+
+      .tool-icon {
+        display: grid;
+        width: 28px;
+        height: 28px;
+        flex: 0 0 auto;
+        place-items: center;
+        border-radius: var(--radius-md);
+        color: #ffffff;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 800;
+      }
+
+      .slack { left: 2%; top: 11%; }
+      .github { right: 4%; top: 9%; }
+      .teams { left: 6%; top: 36%; }
+      .hubspot { right: 1%; top: 34%; }
+      .stripe { left: 10%; top: 61%; }
+      .drive { right: 9%; top: 62%; }
+      .notion { left: 23%; top: 70%; }
+      .jira { right: 23%; top: 70%; }
+      .salesforce { left: 0; top: 67%; }
+      .intercom { right: 0; top: 68%; }
+
+      .slack .tool-icon { background: #4a154b; }
+      .github .tool-icon { background: #17201b; }
+      .teams .tool-icon { background: #6264a7; }
+      .hubspot .tool-icon { background: #ff7a59; }
+      .stripe .tool-icon { background: #635bff; }
+      .drive .tool-icon { background: #256d5a; }
+      .notion .tool-icon { background: #11150f; }
+      .jira .tool-icon { background: #314d86; }
+      .salesforce .tool-icon { background: #00a1e0; }
+      .intercom .tool-icon { background: #b75b38; }
+
+      @keyframes float {
+        0%, 100% { transform: translate3d(0, 0, 0); }
+        50% { transform: translate3d(0, -13px, 0); }
+      }
+
+      .agent-shell {
+        position: relative;
+        width: min(980px, 100%);
+        margin: 0 auto;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius-xl);
+        background: color-mix(in srgb, #11150f 96%, var(--accent));
+        box-shadow:
+          0 34px 90px rgba(23, 32, 27, 0.25),
+          0 1px 0 rgba(255, 255, 255, 0.1) inset;
+        overflow: hidden;
+        text-align: left;
+      }
+
+      .agent-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 12px 14px;
+        border-bottom: 1px solid rgba(243, 241, 232, 0.1);
+        color: #f3f1e8;
+      }
+
+      .traffic {
+        display: flex;
+        gap: 7px;
+      }
+
+      .traffic span {
+        width: 11px;
+        height: 11px;
+        border-radius: var(--radius-full);
+      }
+
+      .traffic span:nth-child(1) { background: #e08363; }
+      .traffic span:nth-child(2) { background: #e0b860; }
+      .traffic span:nth-child(3) { background: #56c98c; }
+
+      .agent-tabs {
+        display: inline-flex;
+        gap: 4px;
+        padding: 4px;
+        border: 1px solid rgba(243, 241, 232, 0.12);
+        border-radius: var(--radius-md);
+        background: rgba(255, 255, 255, 0.04);
+      }
+
+      .agent-tab {
+        min-height: 32px;
+        padding: 0 12px;
+        border: 0;
+        border-radius: var(--radius-sm);
+        background: transparent;
+        color: rgba(243, 241, 232, 0.68);
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .agent-tab[aria-selected="true"] {
+        background: rgba(243, 241, 232, 0.12);
+        color: #fbfaf4;
+      }
+
+      .agent-mode {
+        color: rgba(243, 241, 232, 0.62);
+        font-family: var(--font-mono);
+        font-size: 11px;
+      }
+
+      .agent-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 300px;
+        min-height: 492px;
+      }
+
+      .conversation {
+        padding: 24px;
+        color: #f3f1e8;
+      }
+
+      .prompt-line {
+        display: grid;
+        grid-template-columns: 34px minmax(0, 1fr);
+        gap: 12px;
+        align-items: flex-start;
+        margin-bottom: 18px;
+      }
+
+      .avatar {
+        display: grid;
+        width: 34px;
+        height: 34px;
+        place-items: center;
+        border-radius: var(--radius-md);
+        background: rgba(243, 241, 232, 0.1);
+        color: #bfe6d9;
+        font-family: var(--font-mono);
+        font-size: 12px;
+        font-weight: 800;
+      }
+
+      .bubble {
+        border: 1px solid rgba(243, 241, 232, 0.1);
+        border-radius: var(--radius-lg);
+        background: rgba(243, 241, 232, 0.05);
+        padding: 14px;
+        line-height: 1.48;
+      }
+
+      .bubble.user {
+        background: rgba(63, 155, 130, 0.16);
+      }
+
+      .typing {
+        display: inline-block;
+        width: 9px;
+        height: 1.1em;
+        margin-left: 3px;
+        border-right: 2px solid #bfe6d9;
+        vertical-align: -2px;
+        animation: blink 1s steps(2, start) infinite;
+      }
+
+      @keyframes blink {
+        50% { opacity: 0; }
+      }
+
+      .tool-call {
+        margin: 14px 0 18px 46px;
+        border: 1px solid rgba(191, 230, 217, 0.24);
+        border-radius: var(--radius-lg);
+        background: rgba(17, 80, 64, 0.34);
+        overflow: hidden;
+      }
+
+      .tool-call-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 12px 14px;
+        border-bottom: 1px solid rgba(191, 230, 217, 0.14);
+        color: #bfe6d9;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 700;
+      }
+
+      .tool-call-body {
+        display: grid;
+        gap: 10px;
+        padding: 14px;
+      }
+
+      .result-row {
+        display: grid;
+        grid-template-columns: 88px minmax(0, 1fr);
+        gap: 12px;
+        color: rgba(243, 241, 232, 0.72);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      .result-row strong {
+        color: #f3f1e8;
+        font-family: var(--font-mono);
+        font-size: 11px;
+        text-transform: uppercase;
+      }
+
+      .citation {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        width: fit-content;
+        margin-top: 10px;
+        padding: 7px 9px;
+        border: 1px solid rgba(243, 241, 232, 0.12);
+        border-radius: var(--radius-full);
+        background: rgba(243, 241, 232, 0.06);
+        color: #f3f1e8;
+        font-family: var(--font-mono);
+        font-size: 11px;
+      }
+
+      .next-actions {
+        display: grid;
+        gap: 8px;
+        margin-top: 10px;
+      }
+
+      .action-chip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 10px 12px;
+        border: 1px solid rgba(243, 241, 232, 0.1);
+        border-radius: var(--radius-md);
+        background: rgba(243, 241, 232, 0.05);
+        color: rgba(243, 241, 232, 0.84);
+        font-size: 13px;
+      }
+
+      .action-chip span {
+        color: #e0b860;
+        font-family: var(--font-mono);
+        font-size: 10px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .source-panel {
+        border-left: 1px solid rgba(243, 241, 232, 0.1);
+        background: rgba(255, 255, 255, 0.035);
+        padding: 20px;
+        color: #f3f1e8;
+      }
+
+      .source-panel h3 {
+        font-size: 13px;
+        font-weight: 800;
+      }
+
+      .source-panel p {
+        margin-top: 6px;
+        color: rgba(243, 241, 232, 0.62);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+
+      .source-stack {
+        display: grid;
+        gap: 9px;
+        margin-top: 18px;
+      }
+
+      .source-card {
+        display: grid;
+        gap: 7px;
+        padding: 11px;
+        border: 1px solid rgba(243, 241, 232, 0.1);
+        border-radius: var(--radius-md);
+        background: rgba(255, 255, 255, 0.045);
+      }
+
+      .source-card strong {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        color: #fbfaf4;
+        font-size: 12px;
+      }
+
+      .source-card strong span {
+        color: #56c98c;
+        font-family: var(--font-mono);
+        font-size: 10px;
+      }
+
+      .source-card small {
+        color: rgba(243, 241, 232, 0.58);
+        font-size: 11px;
+        line-height: 1.45;
+      }
+
+      .proof-strip {
+        position: relative;
+        z-index: 3;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 1px;
+        width: min(980px, 100%);
+        margin: -22px auto 0;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--line);
+        box-shadow: var(--shadow-panel);
+        overflow: hidden;
+      }
+
+      .proof-item {
+        padding: 16px;
+        background: color-mix(in srgb, var(--surface) 94%, var(--bg));
+        text-align: left;
+      }
+
+      .proof-item strong {
+        display: block;
+        color: var(--fg-strong);
+        font-size: 18px;
+      }
+
+      .proof-item span {
+        display: block;
+        margin-top: 3px;
+        color: var(--fg-subtle);
+        font-size: 12px;
+        line-height: 1.4;
+      }
+
+      .section {
+        padding: 84px 0;
+      }
+
+      .section-head {
+        display: grid;
+        gap: 12px;
+        width: min(740px, 100%);
+        margin-bottom: 30px;
+      }
+
+      .section-kicker {
+        color: var(--accent);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      h2 {
+        color: var(--fg-strong);
+        font-family: var(--font-serif);
+        font-size: clamp(2.2rem, 4.4vw, 4.2rem);
+        font-weight: 500;
+        line-height: 0.98;
+      }
+
+      .section-head p {
+        color: var(--fg-muted);
+        font-size: 17px;
+        line-height: 1.55;
+      }
+
+      .feature-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+
+      .feature-card,
+      .pricing-card {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        box-shadow: var(--shadow-panel);
+      }
+
+      .feature-card {
+        min-height: 238px;
+        padding: 22px;
+      }
+
+      .feature-icon {
+        display: grid;
+        width: 40px;
+        height: 40px;
+        margin-bottom: 18px;
+        place-items: center;
+        border-radius: var(--radius-md);
+        background: var(--accent-wash);
+        color: var(--accent);
+        font-family: var(--font-mono);
+        font-weight: 800;
+      }
+
+      .feature-card h3,
+      .pricing-card h3 {
+        color: var(--fg-strong);
+        font-size: 18px;
+        line-height: 1.2;
+      }
+
+      .feature-card p {
+        margin-top: 10px;
+        color: var(--fg-muted);
+        line-height: 1.55;
+      }
+
+      .comparison {
+        border: 1px solid var(--line);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        box-shadow: var(--shadow-panel);
+        overflow: hidden;
+      }
+
+      .comparison-row {
+        display: grid;
+        grid-template-columns: 1.1fr repeat(4, 1fr);
+        min-height: 70px;
+        border-top: 1px solid var(--line);
+      }
+
+      .comparison-row:first-child {
+        border-top: 0;
+        background: color-mix(in srgb, var(--panel-raised) 72%, var(--surface));
+      }
+
+      .comparison-cell {
+        display: flex;
+        align-items: center;
+        padding: 16px;
+        border-left: 1px solid var(--line);
+        color: var(--fg-muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      .comparison-cell:first-child {
+        border-left: 0;
+        color: var(--fg);
+        font-weight: 800;
+      }
+
+      .comparison-row:first-child .comparison-cell {
+        color: var(--fg-strong);
+        font-family: var(--font-mono);
+        font-size: 11px;
+        font-weight: 800;
+        text-transform: uppercase;
+      }
+
+      .comparison-cell.highlight {
+        background: color-mix(in srgb, var(--accent-wash) 65%, transparent);
+        color: var(--accent-ink);
+        font-weight: 700;
+      }
+
+      .pricing-grid {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 14px;
+      }
+
+      .pricing-card {
+        display: grid;
+        gap: 18px;
+        align-content: start;
+        padding: 22px;
+      }
+
+      .pricing-card.featured {
+        border-color: color-mix(in srgb, var(--accent) 44%, var(--line));
+        background:
+          linear-gradient(180deg, color-mix(in srgb, var(--accent-wash) 78%, transparent), transparent 48%),
+          var(--surface);
+      }
+
+      .price {
+        display: flex;
+        align-items: end;
+        gap: 6px;
+        color: var(--fg-strong);
+      }
+
+      .price strong {
+        font-family: var(--font-serif);
+        font-size: 42px;
+        font-weight: 600;
+        line-height: 0.95;
+      }
+
+      .price span {
+        color: var(--fg-subtle);
+        font-size: 13px;
+        padding-bottom: 3px;
+      }
+
+      .pricing-card p {
+        color: var(--fg-muted);
+        line-height: 1.5;
+      }
+
+      .pricing-card ul {
+        display: grid;
+        gap: 10px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .pricing-card li {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr);
+        gap: 8px;
+        color: var(--fg-muted);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .pricing-card li::before {
+        content: "✓";
+        color: var(--accent);
+        font-weight: 800;
+      }
+
+      .pricing-note {
+        padding: 12px;
+        border-radius: var(--radius-md);
+        background: var(--gold-wash);
+        color: color-mix(in srgb, var(--fg) 82%, var(--gold));
+        font-family: var(--font-mono);
+        font-size: 11px;
+        line-height: 1.45;
+      }
+
+      .cta-band {
+        margin: 24px 0 70px;
+        padding: 36px;
+        border: 1px solid var(--line);
+        border-radius: var(--radius-xl);
+        background:
+          linear-gradient(135deg, rgba(37, 109, 90, 0.13), rgba(215, 168, 66, 0.08)),
+          var(--surface);
+        box-shadow: var(--shadow-pop);
+        text-align: center;
+      }
+
+      .cta-band h2 {
+        width: min(760px, 100%);
+        margin: 0 auto;
+      }
+
+      .cta-band p {
+        width: min(640px, 100%);
+        margin: 14px auto 22px;
+        color: var(--fg-muted);
+        font-size: 17px;
+        line-height: 1.55;
+      }
+
+      footer {
+        padding: 30px 0 50px;
+        border-top: 1px solid var(--line);
+        color: var(--fg-subtle);
+      }
+
+      .footer-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        font-size: 13px;
+      }
+
+      .footer-links {
+        display: flex;
+        gap: 16px;
+      }
+
+      @media (max-width: 980px) {
+        .nav-links {
+          display: none;
+        }
+
+        .hero {
+          min-height: auto;
+          padding-top: 78px;
+        }
+
+        .badge-field {
+          opacity: 0.62;
+        }
+
+        .tool-badge {
+          min-width: 92px;
+          padding-right: 9px;
+        }
+
+        .tool-badge span:last-child {
+          display: none;
+        }
+
+        .agent-body,
+        .feature-grid,
+        .pricing-grid {
+          grid-template-columns: 1fr;
+        }
+
+        .source-panel {
+          border-top: 1px solid rgba(243, 241, 232, 0.1);
+          border-left: 0;
+        }
+
+        .proof-strip {
+          grid-template-columns: repeat(2, 1fr);
+          margin-top: 12px;
+        }
+
+        .comparison {
+          display: grid;
+          gap: 12px;
+          border: 0;
+          background: transparent;
+          box-shadow: none;
+        }
+
+        .comparison-row {
+          grid-template-columns: 1fr;
+          border: 1px solid var(--line);
+          border-radius: var(--radius-lg);
+          background: var(--surface);
+          overflow: hidden;
+        }
+
+        .comparison-row:first-child {
+          display: none;
+        }
+
+        .comparison-cell {
+          min-height: 52px;
+          border-left: 0;
+          border-top: 1px solid var(--line);
+        }
+
+        .comparison-cell:first-child {
+          border-top: 0;
+          background: var(--panel-raised);
+        }
+      }
+
+      @media (max-width: 640px) {
+        .wrap {
+          width: min(100% - 28px, 1180px);
+        }
+
+        .nav {
+          width: min(100% - 20px, 1180px);
+        }
+
+        .nav-actions .ghost {
+          display: none;
+        }
+
+        .brand-logo {
+          width: 28px;
+          height: 28px;
+          object-fit: cover;
+          object-position: left center;
+        }
+
+        h1 {
+          font-size: clamp(3.2rem, 16vw, 4.3rem);
+        }
+
+        .hero-copy p {
+          font-size: 15px;
+        }
+
+        .badge-field {
+          display: none;
+        }
+
+        .agent-shell {
+          border-radius: var(--radius-lg);
+        }
+
+        .agent-topbar {
+          align-items: stretch;
+          flex-direction: column;
+        }
+
+        .agent-tabs {
+          width: 100%;
+          justify-content: space-between;
+        }
+
+        .agent-tab {
+          flex: 1;
+          padding: 0 8px;
+        }
+
+        .conversation,
+        .source-panel {
+          padding: 16px;
+        }
+
+        .tool-call {
+          margin-left: 0;
+        }
+
+        .result-row {
+          grid-template-columns: 1fr;
+          gap: 4px;
+        }
+
+        .proof-strip {
+          grid-template-columns: 1fr;
+        }
+
+        .section {
+          padding: 62px 0;
+        }
+
+        .cta-band {
+          padding: 26px 18px;
+        }
+
+        .footer-row {
+          align-items: flex-start;
+          flex-direction: column;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <nav class="nav" aria-label="Marketing navigation">
+        <a class="brand" href="#top" aria-label="ConnectAI home">
+          <img class="brand-logo" src="../../../logos/connectai/connectai-d4c-company-c-tile-light.svg" alt="ConnectAI" />
+        </a>
+        <div class="nav-links" aria-label="Page links">
+          <a href="#product">Product</a>
+          <a href="#comparison">Compare</a>
+          <a href="#pricing">Pricing</a>
+          <a href="#docs">Docs</a>
+          <a href="#blog">Blog</a>
+        </div>
+        <div class="nav-actions">
+          <a class="button ghost" href="#pricing">Pricing</a>
+          <a class="button primary" href="#start">Get Started</a>
+        </div>
+      </nav>
+
+      <section class="hero" id="top">
+        <div class="badge-field" aria-hidden="true">
+          <div class="tool-badge slack"><span class="tool-icon">S</span><span>Slack</span></div>
+          <div class="tool-badge github"><span class="tool-icon">GH</span><span>GitHub</span></div>
+          <div class="tool-badge teams"><span class="tool-icon">T</span><span>Teams</span></div>
+          <div class="tool-badge hubspot"><span class="tool-icon">H</span><span>HubSpot</span></div>
+          <div class="tool-badge stripe"><span class="tool-icon">St</span><span>Stripe</span></div>
+          <div class="tool-badge drive"><span class="tool-icon">D</span><span>Drive</span></div>
+          <div class="tool-badge notion"><span class="tool-icon">N</span><span>Notion</span></div>
+          <div class="tool-badge jira"><span class="tool-icon">J</span><span>Jira</span></div>
+          <div class="tool-badge salesforce"><span class="tool-icon">SF</span><span>Salesforce</span></div>
+          <div class="tool-badge intercom"><span class="tool-icon">I</span><span>Intercom</span></div>
+        </div>
+
+        <div class="wrap hero-layout">
+          <div class="hero-copy">
+            <div class="eyebrow"><i></i> MCP-ready company context</div>
+            <h1>Make your company queryable in minutes</h1>
+            <p>
+              ConnectAI ingests the tools your team already runs on, synthesizes the work,
+              and gives agents cited answers inside Cursor, Claude Code, Codex, and any MCP client.
+            </p>
+            <div class="hero-actions">
+              <a class="button primary" href="#start">Get Started</a>
+              <a class="button ghost" href="#product">See the agent surface</a>
+            </div>
+          </div>
+
+          <section class="agent-shell" id="product" aria-label="Agent query surface mockup">
+            <div class="agent-topbar">
+              <div class="traffic" aria-hidden="true"><span></span><span></span><span></span></div>
+              <div class="agent-tabs" role="tablist" aria-label="Agent surface">
+                <button class="agent-tab" type="button" role="tab" aria-selected="true" data-agent="Cursor">Cursor</button>
+                <button class="agent-tab" type="button" role="tab" aria-selected="false" data-agent="Claude Code">Claude Code</button>
+                <button class="agent-tab" type="button" role="tab" aria-selected="false" data-agent="Codex">Codex</button>
+              </div>
+              <div class="agent-mode" id="agent-mode">Cursor workspace</div>
+            </div>
+
+            <div class="agent-body">
+              <div class="conversation">
+                <div class="prompt-line">
+                  <div class="avatar">ME</div>
+                  <div class="bubble user">
+                    What happened with the Acme Corp deal, and what do I need to do today?
+                    <span class="typing" aria-hidden="true"></span>
+                  </div>
+                </div>
+
+                <div class="tool-call">
+                  <div class="tool-call-head">
+                    <span>connectai.query_company_context</span>
+                    <span>fresh citations returned</span>
+                  </div>
+                  <div class="tool-call-body">
+                    <div class="result-row">
+                      <strong>Query</strong>
+                      <span>Acme Corp deal blockers, latest sales context, next step</span>
+                    </div>
+                    <div class="result-row">
+                      <strong>Sources</strong>
+                      <span>Slack, HubSpot, Gmail, Stripe, Calendar</span>
+                    </div>
+                    <div class="result-row">
+                      <strong>Freshness</strong>
+                      <span>Most recent source is yesterday at 4:18 PM</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="prompt-line">
+                  <div class="avatar">AI</div>
+                  <div class="bubble">
+                    Dan said Acme is ready to sign. The only blocker is an invoice from us, mentioned
+                    after his buyer call yesterday. You should send the invoice today and follow with
+                    the draft email below.
+                    <a class="citation" href="#docs">Slack citation · #sales · Dan · yesterday 4:18 PM</a>
+                    <div class="next-actions">
+                      <div class="action-chip">Create draft invoice in Stripe <span>ready</span></div>
+                      <div class="action-chip">Draft follow-up email to Priya at Acme <span>ready</span></div>
+                      <div class="action-chip">Update HubSpot close plan <span>queued</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <aside class="source-panel" aria-label="Source context">
+                <h3>Information layer</h3>
+                <p>ConnectAI answers from the source record, then lets the agent take action in the tools built for action.</p>
+                <div class="source-stack">
+                  <div class="source-card">
+                    <strong>Slack <span>fresh</span></strong>
+                    <small>Dan: "Acme is ready to sign. Waiting on an invoice from us."</small>
+                  </div>
+                  <div class="source-card">
+                    <strong>HubSpot <span>matched</span></strong>
+                    <small>Deal stage: Legal approved. Close date unchanged.</small>
+                  </div>
+                  <div class="source-card">
+                    <strong>Stripe <span>missing</span></strong>
+                    <small>No invoice found for Acme Corp in the active workspace.</small>
+                  </div>
+                  <div class="source-card">
+                    <strong>Calendar <span>linked</span></strong>
+                    <small>Buyer call completed yesterday with Dan and Priya.</small>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </section>
+
+          <div class="proof-strip" aria-label="Product proof points">
+            <div class="proof-item"><strong>10 min</strong><span>from connection to first cited answer</span></div>
+            <div class="proof-item"><strong>20+ tools</strong><span>sales, support, docs, code, finance</span></div>
+            <div class="proof-item"><strong>MCP native</strong><span>works where your agents already live</span></div>
+            <div class="proof-item"><strong>Source links</strong><span>answers come with direct citations</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="docs">
+        <div class="wrap">
+          <div class="section-head">
+            <div class="section-kicker">Not an action platform</div>
+            <h2>The durable layer is company context.</h2>
+            <p>
+              Agents are getting better at taking action. ConnectAI gives them the missing business memory:
+              what happened, where it happened, why it matters, and the citation to prove it.
+            </p>
+          </div>
+          <div class="feature-grid">
+            <article class="feature-card">
+              <div class="feature-icon">01</div>
+              <h3>Ingest the work trail</h3>
+              <p>Pull from Slack, Teams, GitHub, HubSpot, docs, tickets, calendars, billing systems, and the rest of the suite.</p>
+            </article>
+            <article class="feature-card">
+              <div class="feature-icon">02</div>
+              <h3>Synthesize into answers</h3>
+              <p>Resolve duplicate facts, stale context, and source conflicts so the answer is useful instead of just searchable.</p>
+            </article>
+            <article class="feature-card">
+              <div class="feature-icon">03</div>
+              <h3>Return cited context to agents</h3>
+              <p>Cursor, Claude Code, Codex, or any MCP client can ask and receive the answer with direct source links.</p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="comparison">
+        <div class="wrap">
+          <div class="section-head">
+            <div class="section-kicker">Comparison</div>
+            <h2>Built for agents that already know how to act.</h2>
+            <p>
+              ConnectAI wins by making company knowledge queryable, not by trying to own every workflow surface.
+            </p>
+          </div>
+          <div class="comparison" aria-label="Comparison table">
+            <div class="comparison-row">
+              <div class="comparison-cell">Capability</div>
+              <div class="comparison-cell highlight">ConnectAI</div>
+              <div class="comparison-cell">Enterprise search</div>
+              <div class="comparison-cell">Automation tools</div>
+              <div class="comparison-cell">Generic chatbots</div>
+            </div>
+            <div class="comparison-row">
+              <div class="comparison-cell">Works inside agent tools</div>
+              <div class="comparison-cell highlight">MCP-first context endpoint</div>
+              <div class="comparison-cell">Usually separate search UI</div>
+              <div class="comparison-cell">Action-first, context-light</div>
+              <div class="comparison-cell">Prompt-based copy/paste</div>
+            </div>
+            <div class="comparison-row">
+              <div class="comparison-cell">Source-grounded answers</div>
+              <div class="comparison-cell highlight">Direct citations and freshness</div>
+              <div class="comparison-cell">Document links</div>
+              <div class="comparison-cell">Run logs</div>
+              <div class="comparison-cell">Often unsourced</div>
+            </div>
+            <div class="comparison-row">
+              <div class="comparison-cell">Cross-tool synthesis</div>
+              <div class="comparison-cell highlight">Sales, support, docs, code, finance</div>
+              <div class="comparison-cell">Search ranking</div>
+              <div class="comparison-cell">Connector-by-connector</div>
+              <div class="comparison-cell">Depends on uploaded context</div>
+            </div>
+            <div class="comparison-row">
+              <div class="comparison-cell">Strategic bet</div>
+              <div class="comparison-cell highlight">Information layer for every agent</div>
+              <div class="comparison-cell">Knowledge portal</div>
+              <div class="comparison-cell">Workflow ownership</div>
+              <div class="comparison-cell">General assistant</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="pricing">
+        <div class="wrap">
+          <div class="section-head">
+            <div class="section-kicker">Pricing</div>
+            <h2>Start with recent context. Expand when the whole company depends on it.</h2>
+            <p>
+              Pricing can scale by seats, sources, and how far back ConnectAI ingests historical company memory.
+            </p>
+          </div>
+          <div class="pricing-grid">
+            <article class="pricing-card">
+              <h3>Free</h3>
+              <div class="price"><strong>$0</strong><span>/mo</span></div>
+              <p>For a founder or operator proving that the company should be queryable.</p>
+              <div class="pricing-note">History window: last 14 days</div>
+              <ul>
+                <li>Connect Slack, GitHub, Google Drive, and Calendar</li>
+                <li>100 cited questions per month</li>
+                <li>Use from Claude Code, Cursor, Codex, or MCP clients</li>
+              </ul>
+              <a class="button ghost" href="#start">Start free</a>
+            </article>
+            <article class="pricing-card featured">
+              <h3>Team</h3>
+              <div class="price"><strong>$249</strong><span>/mo</span></div>
+              <p>For teams that want their active pipeline, roadmap, and support history available to agents.</p>
+              <div class="pricing-note">History window: last 12 months</div>
+              <ul>
+                <li>All supported business and engineering tools</li>
+                <li>Unlimited cited queries for 25 users</li>
+                <li>Freshness checks, source conflict handling, and audit logs</li>
+              </ul>
+              <a class="button primary" href="#start">Get Started</a>
+            </article>
+            <article class="pricing-card">
+              <h3>Enterprise</h3>
+              <div class="price"><strong>Email us</strong><span></span></div>
+              <p>For self-hosting, longer retention, sensitive connectors, custom governance, and private deployment.</p>
+              <div class="pricing-note">History window: custom retention</div>
+              <ul>
+                <li>Dedicated deployment and security review</li>
+                <li>Custom connectors and MCP policies</li>
+                <li>Procurement, SSO, data residency, and support SLAs</li>
+              </ul>
+              <a class="button ghost" href="mailto:hello@connectai.example">Talk pricing</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="wrap cta-band" id="start">
+        <h2>Give your agents the context they keep asking you for.</h2>
+        <p>
+          Connect the tools, ask the Acme question, and see the cited answer come back where your agent is already working.
+        </p>
+        <div class="hero-actions">
+          <a class="button primary" href="mailto:hello@connectai.example">Get Started</a>
+          <a class="button ghost" href="#comparison">Compare options</a>
+        </div>
+      </section>
+
+      <footer id="blog">
+        <div class="wrap footer-row">
+          <a class="brand" href="#top">
+            <img class="brand-logo" src="../../../logos/connectai/connectai-d4c-company-c-tile-light.svg" alt="ConnectAI" />
+          </a>
+          <div class="footer-links">
+            <a href="#docs">Docs</a>
+            <a href="#blog">Blog</a>
+            <a href="#pricing">Pricing</a>
+            <a href="#start">Get Started</a>
+          </div>
+        </div>
+      </footer>
+    </main>
+
+    <script>
+      const tabs = Array.from(document.querySelectorAll(".agent-tab"));
+      const mode = document.querySelector("#agent-mode");
+
+      tabs.forEach((tab) => {
+        tab.addEventListener("click", () => {
+          tabs.forEach((item) => item.setAttribute("aria-selected", "false"));
+          tab.setAttribute("aria-selected", "true");
+          mode.textContent = `${tab.dataset.agent} workspace`;
+        });
+      });
+    </script>
+  </body>
+</html>
