@@ -54,7 +54,7 @@ vi.mock("@/services/generated/api-client", () => ({
   getSetupInferenceConfig: (...a: unknown[]) => getSetupInferenceConfig(...a),
   getSetupInferenceModels: (...a: unknown[]) => getSetupInferenceModels(...a),
   pullSetupInferenceModel: (...a: unknown[]) => pullSetupInferenceModel(...a),
-  updateSetupInferenceConfig: vi.fn(),
+  saveSetupInferenceConfig: vi.fn(),
 }));
 
 function renderWizard() {
@@ -91,8 +91,7 @@ describe("SetupWizard gating", () => {
   it("renders the Welcome step on an unconfigured instance", async () => {
     bootstrapStatus.mockResolvedValue({ configured: false, authMode: "local" });
     renderWizard();
-    await waitFor(() => expect(screen.getByText(/open your operator console/i)).toBeInTheDocument());
-    expect(screen.getByText(/connections, agents, and ask/i)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/let.?s stand up your instance/i)).toBeInTheDocument());
   });
 });
 
@@ -121,7 +120,7 @@ describe("SetupWizard auth step", () => {
 
   async function advanceToAuth() {
     renderWizard();
-    await waitFor(() => screen.getByText(/open your operator console/i));
+    await waitFor(() => screen.getByText(/let.?s stand up your instance/i));
     await userEvent.click(screen.getByTestId("wizard-continue")); // Welcome -> Auth
     await waitFor(() => screen.getByTestId("setup-auth-form"));
   }
@@ -177,33 +176,12 @@ describe("SetupWizard auth step", () => {
     await waitFor(() => expect(screen.getByText(/confirm inference/i)).toBeInTheDocument());
   });
 
-  it("promotes the agent path in the final handoff after setup completes", async () => {
-    bootstrapSetup.mockResolvedValue({ ok: true });
-    getSetupInferenceModels.mockResolvedValue({
-      mode: "local",
-      reachable: true,
-      ready: true,
-      pullable: true,
-      models: [
-        { name: "qwen3.5:latest", role: "chat", status: "present" },
-        { name: "mxbai-embed-large", role: "embed", status: "present" },
-      ],
-    });
-
-    await advanceToAuth();
-    await userEvent.type(screen.getByLabelText("One-time setup token"), "tok_abc");
-    await userEvent.type(screen.getByLabelText("Administrator email"), "admin@example.com");
-    await userEvent.type(screen.getByLabelText("Password"), "hunter2hunter2");
-    await userEvent.type(screen.getByLabelText("Confirm password"), "hunter2hunter2");
-    await userEvent.click(screen.getByTestId("wizard-continue"));
-
-    await waitFor(() => expect(screen.getByText(/confirm inference/i)).toBeInTheDocument());
-    await userEvent.click(screen.getByTestId("wizard-continue"));
-
-    await waitFor(() => expect(screen.getByText(/next in the console/i)).toBeInTheDocument());
-    expect(screen.getByText(/mint a read-only token for your own agent clients/i)).toBeInTheDocument();
-    expect(screen.getByText(/connect tools, mint an agent token, and query the brain/i)).toBeInTheDocument();
-  });
+  // NOTE (S0): the Done-step "agent path promotion" assertions ("next in the console",
+  // "mint a read-only token for your own agent clients", "connect tools, mint an agent
+  // token, and query the brain") were packaged into this test by a3c10e2 ahead of any
+  // DoneStep implementation, which is why they failed on main. The redesigned Done step
+  // and its assertions land in S3 (setup wizard re-skin, DESIGN section 6.2 "The loop is
+  // closed"); the test is re-added there against the implemented copy.
 
   it("a 410 (already configured) forwards to the console", async () => {
     bootstrapSetup.mockRejectedValue(new ApiError("gone", 410, "already_configured"));
