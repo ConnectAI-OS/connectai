@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="_ds/connectai-design-system-aba4a866-1777-4a33-b282-dd5a526466e0/colors_and_type.css">
+<style>
+  html, body { margin: 0; padding: 0; }
+  * { box-sizing: border-box; }
+  ::selection { background: var(--accent-wash); }
+  @keyframes blink { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+  @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @keyframes pulseRing { 0% { transform: scale(0.7); opacity: 0.5; } 70% { transform: scale(1.5); opacity: 0; } 100% { opacity: 0; } }
+  @keyframes dot { 0%, 60%, 100% { opacity: 0.25; } 30% { opacity: 1; } }
+  @keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+  .sh-fade { animation: fadeUp var(--dur-slow) var(--ease) both; }
+</style>
+</helmet>
+
+<div data-theme="{{ theme }}" style="{{ rootStyle }}">
+
+  <!-- ===== top chrome ===== -->
+  <header style="{{ chromeStyle }}">
+    <div style="display:flex; align-items:center; gap:12px;">
+      <div style="width:26px; height:26px; flex:none;">{{ markSmall }}</div>
+      <span style="font-family:var(--font-mono); font-size:13px; letter-spacing:0.04em; font-weight:600; color:var(--fg);">Connect<span style="color:var(--accent);">AI</span> <span style="color:var(--fg-subtle); font-weight:500;">· self&#8209;host console</span></span>
+    </div>
+    <div style="display:flex; align-items:center; gap:10px;">
+      <select value="{{ currentStage }}" onChange="{{ onJump }}" title="Jump to any screen" style="{{ jumpSelectStyle }}">
+        <optgroup label="Setup">
+          <option value="boot">Terminal &amp; boot</option>
+          <option value="welcome">Wizard &middot; Welcome</option>
+          <option value="admin">Wizard &middot; Administrator</option>
+          <option value="inference">Wizard &middot; Inference</option>
+          <option value="done">Wizard &middot; Done</option>
+        </optgroup>
+        <optgroup label="Console">
+          <option value="health">Health</option>
+          <option value="connections">Connections</option>
+          <option value="ask">Ask</option>
+          <option value="agents">Agents</option>
+          <option value="license">License</option>
+          <option value="settings">Settings</option>
+        </optgroup>
+        <optgroup label="Auth">
+          <option value="login">Sign in</option>
+        </optgroup>
+      </select>
+      <div style="display:flex; padding:3px; gap:2px; background:var(--panel-sunken); border:1px solid var(--line); border-radius:var(--radius-full);">
+        <button onClick="{{ onDirConsole }}" style="{{ dirConsoleStyle }}">Instrument</button>
+        <button onClick="{{ onDirAtelier }}" style="{{ dirAtelierStyle }}">Atelier</button>
+      </div>
+      <button onClick="{{ onToggleTheme }}" title="Toggle theme" style="display:flex; align-items:center; gap:7px; height:32px; padding:0 12px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-full); color:var(--fg-muted); font-family:var(--font-mono); font-size:11px; letter-spacing:0.04em; cursor:pointer;">{{ themeLabel }}</button>
+      <button onClick="{{ onRestart }}" title="Restart demo" style="display:flex; align-items:center; justify-content:center; width:32px; height:32px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-full); color:var(--fg-muted); cursor:pointer; font-size:14px;">&#8635;</button>
+    </div>
+  </header>
+
+  <!-- ===== BOOT / TERMINAL ===== -->
+  <sc-if value="{{ isBoot }}" hint-placeholder-val="{{ true }}">
+  <main style="max-width:1080px; margin:0 auto; padding:56px 24px 80px;">
+    <div style="display:grid; grid-template-columns:1fr; gap:8px; margin-bottom:28px; max-width:680px;">
+      <span class="t-eyebrow">Step 0 &middot; your machine</span>
+      <h1 style="font-family:var(--font-serif); font-weight:500; font-size:42px; line-height:1.05; letter-spacing:-0.02em; color:var(--fg-strong); margin:0;">One command stands up your whole instance.</h1>
+      <p style="font-family:var(--font-sans); font-size:17px; line-height:1.5; color:var(--fg-muted); margin:6px 0 0;">Postgres, the Infisical vault, the API, the loop worker, Ollama and the console &mdash; all local, nothing phones home. When it settles, it prints one thing you carry into the browser: a setup token.</p>
+    </div>
+
+    <div style="border-radius:var(--radius-lg); overflow:hidden; border:1px solid var(--line); box-shadow:var(--shadow-pop); background:#10140f;">
+      <div style="display:flex; align-items:center; gap:8px; padding:11px 14px; background:#181d16; border-bottom:1px solid rgba(255,255,255,0.06);">
+        <span style="width:11px; height:11px; border-radius:50%; background:#e0625e;"></span>
+        <span style="width:11px; height:11px; border-radius:50%; background:#e0b658;"></span>
+        <span style="width:11px; height:11px; border-radius:50%; background:#5bbf7a;"></span>
+        <span style="margin-left:8px; font-family:var(--font-mono); font-size:11px; color:rgba(243,241,232,0.4);">~/connectai &mdash; make selfhost</span>
+      </div>
+      <div style="padding:20px 22px; font-family:var(--font-mono); font-size:13px; line-height:1.85; color:#cdd6cd; min-height:300px;">
+        <sc-for list="{{ bootLines }}" as="line" hint-placeholder-count="6">
+          <div style="{{ line.style }}">{{ line.text }}</div>
+        </sc-for>
+        <sc-if value="{{ bootComplete }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-top:18px; padding:16px 18px; border-radius:var(--radius-md); background:rgba(37,109,90,0.12); border:1px solid rgba(63,155,130,0.35); animation:fadeUp 320ms var(--ease) both;">
+            <div style="color:rgba(243,241,232,0.55); font-size:11px; letter-spacing:0.1em; text-transform:uppercase; margin-bottom:10px;">Instance ready</div>
+            <div style="color:#cdd6cd;">Console&nbsp;&nbsp;<span style="color:#7fd1b3;">http://localhost:5273</span></div>
+            <div style="color:#cdd6cd;">API&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span style="color:#7fd1b3;">http://localhost:4000/health</span></div>
+            <div style="margin-top:14px; display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <span style="color:rgba(243,241,232,0.55);">setup token</span>
+              <code style="{{ tokenChipStyle }}">{{ token }}</code>
+              <button onClick="{{ onCopyToken }}" style="{{ copyBtnStyle }}">{{ copyLabel }}</button>
+            </div>
+          </div>
+        </sc-if>
+      </div>
+    </div>
+
+    <sc-if value="{{ bootComplete }}" hint-placeholder-val="{{ false }}">
+    <div style="margin-top:22px; display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap; animation:fadeUp 320ms var(--ease) 120ms both;">
+      <p style="font-family:var(--font-sans); font-size:14px; color:var(--fg-muted); margin:0; max-width:520px;">The token never crosses the network &mdash; copying it from your own logs is what proves you control this host. Carry it into the wizard.</p>
+      <button onClick="{{ onOpenConsole }}" style="{{ primaryBtnLg }}">Open the console &rarr;</button>
+    </div>
+    </sc-if>
+  </main>
+  </sc-if>
+
+  <!-- ===== WIZARD ===== -->
+  <sc-if value="{{ isWizard }}" hint-placeholder-val="{{ false }}">
+  <main style="{{ wizardWrapStyle }}">
+
+    <!-- atelier narrative pane -->
+    <sc-if value="{{ isAtelier }}" hint-placeholder-val="{{ false }}">
+    <aside style="{{ atelierAsideStyle }}">
+      <div style="position:relative; width:240px; height:240px;">{{ markHero }}</div>
+      <div style="margin-top:36px;">
+        <span class="t-eyebrow" style="color:var(--fg-on-ink); opacity:0.6;">{{ heroEyebrow }}</span>
+        <h2 style="font-family:var(--font-serif); font-weight:500; font-size:34px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-on-ink); margin:10px 0 0;">{{ heroTitle }}</h2>
+        <p style="font-family:var(--font-sans); font-size:15px; line-height:1.6; color:var(--fg-on-ink); opacity:0.62; margin:14px 0 0; max-width:300px;">{{ heroSub }}</p>
+      </div>
+      <div style="margin-top:auto; display:grid; gap:10px; padding-top:40px;">
+        <sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+          <div style="{{ s.atelierRowStyle }}"><span style="{{ s.dotStyle }}">{{ s.glyph }}</span><span>{{ s.label }}</span></div>
+        </sc-for>
+      </div>
+    </aside>
+    </sc-if>
+
+    <section style="{{ wizardCardWrapStyle }}">
+      <!-- instrument stepper -->
+      <sc-if value="{{ isInstrument }}" hint-placeholder-val="{{ true }}">
+      <div style="display:flex; align-items:center; gap:14px; margin-bottom:24px;">
+        <div style="width:42px; height:42px; flex:none;">{{ markStepper }}</div>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <sc-for list="{{ steps }}" as="s" hint-placeholder-count="4">
+            <span style="{{ s.chipStyle }}">{{ s.n }} {{ s.label }}</span>
+          </sc-for>
+        </div>
+      </div>
+      </sc-if>
+
+      <div style="{{ cardStyle }}">
+        <!-- WELCOME -->
+        <sc-if value="{{ isWelcome }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid; gap:22px;">
+          <div>
+            <h2 style="{{ stepTitleStyle }}">Let's stand up your instance</h2>
+            <p style="{{ stepLeadStyle }}">A short, guided setup. You'll create your first administrator and choose how inference runs. No config files to hand&#8209;edit, no external accounts.</p>
+          </div>
+          <div style="display:grid; gap:1px; background:var(--line); border:1px solid var(--line); border-radius:var(--radius-md); overflow:hidden;">
+            <sc-for list="{{ welcomeRows }}" as="r" hint-placeholder-count="3">
+              <div style="display:flex; gap:14px; padding:16px 18px; background:var(--panel); align-items:flex-start;">
+                <span style="font-family:var(--font-mono); font-size:12px; color:var(--accent); width:18px; flex:none; padding-top:1px;">{{ r.n }}</span>
+                <div style="display:grid; gap:3px;">
+                  <span style="font-family:var(--font-sans); font-size:14px; font-weight:600; color:var(--fg);">{{ r.title }}</span>
+                  <span style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); line-height:1.5;">{{ r.body }}</span>
+                </div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        </sc-if>
+
+        <!-- ADMIN -->
+        <sc-if value="{{ isAdmin }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid; gap:20px;">
+          <div>
+            <h2 style="{{ stepTitleStyle }}">Create your administrator</h2>
+            <p style="{{ stepLeadStyle }}">Self&#8209;host uses a local password login. No Google, no external identity provider.</p>
+          </div>
+
+          <div style="{{ tokenFieldWrapStyle }}">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px;">
+              <label style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:var(--fg-muted);">One&#8209;time setup token</label>
+              <sc-if value="{{ tokenFromTerminal }}" hint-placeholder-val="{{ false }}">
+                <span style="display:inline-flex; align-items:center; gap:5px; font-family:var(--font-mono); font-size:10px; color:var(--accent); background:var(--accent-wash); padding:3px 8px; border-radius:var(--radius-full);">&#10003; carried from your terminal</span>
+              </sc-if>
+            </div>
+            <input value="{{ token }}" readonly style="{{ tokenInputStyle }}" />
+            <p style="font-family:var(--font-sans); font-size:12px; color:var(--fg-subtle); margin:8px 0 0;">It's invalidated the instant this administrator is created.</p>
+          </div>
+
+          <div style="display:grid; gap:14px;">
+            <div style="display:grid; gap:6px;">
+              <label style="{{ labelStyle }}">Administrator email</label>
+              <input value="{{ email }}" onChange="{{ onEmail }}" type="email" placeholder="you@your-company.com" style="{{ inputStyle }}" />
+            </div>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px;">
+              <div style="display:grid; gap:6px;">
+                <label style="{{ labelStyle }}">Password</label>
+                <input value="{{ password }}" onChange="{{ onPassword }}" type="password" placeholder="At least 8 characters" style="{{ inputStyle }}" />
+              </div>
+              <div style="display:grid; gap:6px;">
+                <label style="{{ labelStyle }}">Confirm password</label>
+                <input value="{{ confirm }}" onChange="{{ onConfirm }}" type="password" placeholder="Repeat password" style="{{ inputStyle }}" />
+              </div>
+            </div>
+            <div style="display:grid; gap:6px;">
+              <label style="{{ labelStyle }}">Workspace name <span style="color:var(--fg-subtle); text-transform:none; letter-spacing:0;">(optional)</span></label>
+              <input value="{{ workspace }}" onChange="{{ onWorkspace }}" placeholder="My Workspace" style="{{ inputStyle }}" />
+            </div>
+          </div>
+        </div>
+        </sc-if>
+
+        <!-- INFERENCE -->
+        <sc-if value="{{ isInference }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid; gap:20px;">
+          <div>
+            <h2 style="{{ stepTitleStyle }}">Confirm inference</h2>
+            <p style="{{ stepLeadStyle }}">Generation and embeddings run on the model you configure here. No prompt or document content leaves this box for ConnectAI's hosted inference.</p>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+            <button onClick="{{ onProviderOllama }}" style="{{ ollamaCardStyle }}">
+              <span style="{{ ollamaRadioStyle }}"></span>
+              <span style="font-family:var(--font-sans); font-size:14px; font-weight:600; color:var(--fg);">Bundled Ollama</span>
+              <span style="font-family:var(--font-sans); font-size:12.5px; color:var(--fg-muted); line-height:1.5; text-align:left;">Offline, on this box. No key. A multi&#8209;GB model pull, once.</span>
+              <span style="margin-top:auto; font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--accent);">Recommended</span>
+            </button>
+            <button onClick="{{ onProviderByo }}" style="{{ byoCardStyle }}">
+              <span style="{{ byoRadioStyle }}"></span>
+              <span style="font-family:var(--font-sans); font-size:14px; font-weight:600; color:var(--fg);">Your own endpoint</span>
+              <span style="font-family:var(--font-sans); font-size:12.5px; color:var(--fg-muted); line-height:1.5; text-align:left;">An OpenAI&#8209;compatible URL you host. Lighter box, no pull.</span>
+              <span style="margin-top:auto; font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">BYO</span>
+            </button>
+          </div>
+
+          <sc-if value="{{ isOllama }}" hint-placeholder-val="{{ true }}">
+          <div style="display:grid; gap:12px;">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:var(--fg-muted);">Required models</span>
+              <button onClick="{{ onDownloadAll }}" style="{{ downloadAllStyle }}">{{ downloadAllLabel }}</button>
+            </div>
+            <sc-for list="{{ models }}" as="m" hint-placeholder-count="2">
+              <div style="border:1px solid var(--line); border-radius:var(--radius-md); padding:15px 16px; background:var(--panel); display:grid; gap:12px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:12px;">
+                  <div style="display:grid; gap:3px;">
+                    <span style="font-family:var(--font-mono); font-size:13px; font-weight:600; color:var(--fg);">{{ m.name }}</span>
+                    <span style="font-family:var(--font-sans); font-size:10.5px; letter-spacing:0.06em; text-transform:uppercase; color:var(--fg-subtle);">{{ m.role }} &middot; {{ m.size }}</span>
+                  </div>
+                  <div style="display:flex; align-items:center; gap:14px;">
+                    <span style="{{ m.pillStyle }}"><span style="{{ m.pillDotStyle }}"></span>{{ m.statusLabel }}</span>
+                    <sc-if value="{{ m.showDownload }}" hint-placeholder-val="{{ false }}">
+                      <button onClick="{{ m.onDownload }}" style="{{ rowBtnStyle }}">Download</button>
+                    </sc-if>
+                  </div>
+                </div>
+                <sc-if value="{{ m.pulling }}" hint-placeholder-val="{{ false }}">
+                  <div style="display:grid; gap:6px;">
+                    <div style="height:6px; border-radius:var(--radius-full); background:var(--panel-sunken); overflow:hidden;">
+                      <div style="{{ m.barStyle }}"></div>
+                    </div>
+                    <span style="font-family:var(--font-mono); font-size:11px; color:var(--fg-muted);">{{ m.pctLabel }}</span>
+                  </div>
+                </sc-if>
+              </div>
+            </sc-for>
+          </div>
+          </sc-if>
+
+          <sc-if value="{{ isByo }}" hint-placeholder-val="{{ false }}">
+          <div style="border:1px solid var(--line); border-radius:var(--radius-md); padding:16px; background:var(--panel); display:grid; gap:8px;">
+            <span style="font-family:var(--font-sans); font-size:13px; font-weight:600; color:var(--fg);">Bring&#8209;your&#8209;own endpoint</span>
+            <span style="font-family:var(--font-mono); font-size:12px; color:var(--fg-muted);">BYO_INFERENCE_BASE_URL &middot; env&#8209;pinned</span>
+            <span style="font-family:var(--font-sans); font-size:12.5px; color:var(--fg-subtle); line-height:1.5;">Configured in deploy/selfhost/.env and shown read&#8209;only here. The embed model must emit 1024&#8209;dim vectors.</span>
+          </div>
+          </sc-if>
+
+          <div style="{{ readyBannerStyle }}">
+            <span style="font-family:var(--font-mono); font-weight:700;">{{ readyGlyph }}</span>
+            <span style="font-family:var(--font-sans); font-size:13px; font-weight:600;">{{ readyLabel }}</span>
+          </div>
+        </div>
+        </sc-if>
+
+        <!-- DONE -->
+        <sc-if value="{{ isDone }}" hint-placeholder-val="{{ false }}">
+        <div style="display:grid; gap:22px;">
+          <div style="display:flex; gap:16px; align-items:center;">
+            <div style="width:54px; height:54px; flex:none;">{{ markDone }}</div>
+            <div>
+              <h2 style="{{ stepTitleStyle }}">The loop is closed</h2>
+              <p style="{{ stepLeadStyle }}">Your instance is configured and queryable. You created zero external accounts.</p>
+            </div>
+          </div>
+          <div style="border:1px solid var(--line); border-radius:var(--radius-md); overflow:hidden;">
+            <sc-for list="{{ summaryRows }}" as="r" hint-placeholder-count="4">
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; padding:13px 18px; border-bottom:1px solid var(--line-subtle); background:var(--panel);">
+                <span style="font-family:var(--font-sans); font-size:10.5px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">{{ r.k }}</span>
+                <span style="font-family:var(--font-mono); font-size:13px; color:var(--fg);">{{ r.v }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        </sc-if>
+
+        <!-- footer -->
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:16px; margin-top:28px; padding-top:20px; border-top:1px solid var(--line);">
+          <span style="font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle);">{{ footerNote }}</span>
+          <div style="display:flex; gap:10px;">
+            <sc-if value="{{ showBack }}" hint-placeholder-val="{{ false }}">
+              <button onClick="{{ onBack }}" style="{{ secondaryBtn }}">Back</button>
+            </sc-if>
+            <button onClick="{{ onContinue }}" style="{{ continueBtnStyle }}">{{ continueLabel }}</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  </sc-if>
+
+  <!-- ===== CONSOLE ===== -->
+  <sc-if value="{{ isConsole }}" hint-placeholder-val="{{ false }}">
+  <main style="display:flex; min-height:calc(100vh - 53px);">
+    <nav style="width:228px; flex:none; border-right:1px solid var(--line); background:var(--surface); padding:22px 16px; display:flex; flex-direction:column; gap:4px;">
+      <span style="font-family:var(--font-mono); font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-subtle); padding:0 10px 8px;">Operate</span>
+      <sc-for list="{{ operateItems }}" as="it" hint-placeholder-count="5">
+        <button onClick="{{ it.onClick }}" style="{{ it.style }}"><span>{{ it.label }}</span><sc-if value="{{ it.badge }}" hint-placeholder-val="{{ false }}"><span style="{{ it.badgeStyle }}">{{ it.badge }}</span></sc-if><sc-if value="{{ it.meta }}" hint-placeholder-val="{{ false }}"><span style="{{ it.metaStyle }}">{{ it.meta }}</span></sc-if></button>
+      </sc-for>
+      <span style="font-family:var(--font-mono); font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-subtle); padding:18px 10px 8px;">Admin</span>
+      <sc-for list="{{ adminItems }}" as="it" hint-placeholder-count="2">
+        <button onClick="{{ it.onClick }}" style="{{ it.style }}"><span>{{ it.label }}</span></button>
+      </sc-for>
+      <span style="font-family:var(--font-mono); font-size:9px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-subtle); padding:18px 10px 8px;">Help</span>
+      <div style="display:flex; align-items:center; justify-content:space-between; padding:8px 10px; font-family:var(--font-sans); font-size:13px; font-weight:500; color:var(--fg-muted); cursor:pointer;"><span>Docs</span><span style="font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle);">&#8599;</span></div>
+      <div style="margin-top:auto; padding-top:16px; border-top:1px solid var(--line); display:grid; gap:10px;">
+        <div style="font-family:var(--font-mono); font-size:11px; color:var(--fg-muted); padding:0 10px; overflow:hidden; text-overflow:ellipsis;">{{ accountEmail }}</div>
+        <button onClick="{{ onSignOut }}" style="width:100%; height:34px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); color:var(--fg); font-family:var(--font-sans); font-size:13px; font-weight:500; cursor:pointer;">Sign out</button>
+      </div>
+    </nav>
+
+    <div style="flex:1; min-width:0; padding:40px 44px; overflow:auto;">
+
+      <!-- HEALTH -->
+      <sc-if value="{{ isHealth }}" hint-placeholder-val="{{ false }}">
+      <div style="max-width:860px; display:grid; gap:22px;">
+        <div style="display:flex; align-items:center; gap:14px;">
+          <div style="width:40px; height:40px; flex:none;">{{ markStepper }}</div>
+          <div>
+            <span class="t-eyebrow">It's alive</span>
+            <h1 style="font-family:var(--font-serif); font-weight:500; font-size:32px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:2px 0 0;">Health</h1>
+          </div>
+          <button onClick="{{ onHealthRefresh }}" style="margin-left:auto; height:34px; padding:0 14px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-sm); color:var(--fg); font-family:var(--font-sans); font-size:13px; font-weight:500; cursor:pointer;">{{ healthRefreshLabel }}</button>
+        </div>
+
+        <div style="{{ overallBannerStyle }}">
+          <span style="{{ overallTextStyle }}"><span style="font-size:12px;">{{ overallGlyph }}</span>{{ overallLabel }}</span>
+          <span style="margin-left:auto; font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle);">checked {{ checkedAt }}</span>
+        </div>
+
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); overflow:hidden; box-shadow:var(--shadow-card); background:var(--panel);">
+          <div style="display:grid; grid-template-columns:1.1fr 0.9fr 1.4fr auto; gap:16px; padding:11px 20px; background:var(--panel-sunken); border-bottom:1px solid var(--line);">
+            <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">Component</span>
+            <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">Status</span>
+            <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">Cause</span>
+            <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle); text-align:right;">Latency</span>
+          </div>
+          <sc-for list="{{ healthRows }}" as="h" hint-placeholder-count="5">
+            <div style="display:grid; grid-template-columns:1.1fr 0.9fr 1.4fr auto; gap:16px; align-items:center; padding:14px 20px; border-bottom:1px solid var(--line-subtle);">
+              <span style="font-family:var(--font-sans); font-size:14px; font-weight:600; color:var(--fg);">{{ h.label }}</span>
+              <span style="{{ h.badgeStyle }}"><span style="font-size:10px;">{{ h.glyph }}</span>{{ h.statusLabel }}</span>
+              <span style="font-family:var(--font-mono); font-size:12px; color:var(--fg-muted);">{{ h.detail }}</span>
+              <span style="font-family:var(--font-mono); font-size:12px; color:var(--fg-subtle); text-align:right;">{{ h.latency }}</span>
+            </div>
+          </sc-for>
+        </div>
+
+        <div style="border:1px dashed var(--line-strong); border-radius:var(--radius-lg); padding:22px 24px; background:var(--accent-faint); display:flex; align-items:center; justify-content:space-between; gap:20px;">
+          <div>
+            <span style="font-family:var(--font-sans); font-size:15px; font-weight:600; color:var(--fg);">Your brain is empty &mdash; give it something to know.</span>
+            <p style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin:5px 0 0;">Connect a tool you already use. Connecting is how the brain gets seeded.</p>
+          </div>
+          <button onClick="{{ onGoConnections }}" style="{{ primaryBtn }}">Connect a source &rarr;</button>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- CONNECTIONS -->
+      <sc-if value="{{ isConnections }}" hint-placeholder-val="{{ false }}">
+      <div style="max-width:880px; display:grid; gap:22px;">
+        <div>
+          <span class="t-eyebrow">Connections</span>
+          <h1 style="font-family:var(--font-serif); font-weight:500; font-size:32px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:2px 0 6px;">Connect your first source</h1>
+          <p style="font-family:var(--font-sans); font-size:15px; color:var(--fg-muted); margin:0; max-width:560px; line-height:1.55;">Sovereign by default. Credentials live in your own vault &mdash; ConnectAI ships no shared OAuth app and keeps no copy.</p>
+        </div>
+
+        <sc-if value="{{ noProviderSelected }}" hint-placeholder-val="{{ true }}">
+        <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:12px;">
+          <sc-for list="{{ providers }}" as="p" hint-placeholder-count="6">
+            <button onClick="{{ p.onSelect }}" style="{{ p.cardStyle }}">
+              <div style="display:flex; align-items:center; justify-content:space-between; width:100%;">
+                <div style="width:30px; height:30px; border-radius:var(--radius-sm); background:{{ p.tint }}; display:flex; align-items:center; justify-content:center; font-family:var(--font-serif); font-weight:600; font-size:15px; color:{{ p.ink }};">{{ p.glyph }}</div>
+                <sc-if value="{{ p.connected }}" hint-placeholder-val="{{ false }}"><span style="font-family:var(--font-mono); font-size:10px; color:var(--ok); display:inline-flex; align-items:center; gap:4px;">&#10003; ready</span></sc-if>
+              </div>
+              <span style="font-family:var(--font-sans); font-size:14px; font-weight:600; color:var(--fg); text-align:left;">{{ p.name }}</span>
+              <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.05em; text-transform:uppercase; color:var(--fg-subtle); text-align:left;">{{ p.method }}</span>
+            </button>
+          </sc-for>
+        </div>
+        </sc-if>
+
+        <sc-if value="{{ providerSelected }}" hint-placeholder-val="{{ false }}">
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); overflow:hidden;">
+          <div style="display:flex; align-items:center; gap:14px; padding:18px 22px; border-bottom:1px solid var(--line);">
+            <div style="width:36px; height:36px; border-radius:var(--radius-sm); background:{{ sel.tint }}; display:flex; align-items:center; justify-content:center; font-family:var(--font-serif); font-weight:600; font-size:17px; color:{{ sel.ink }};">{{ sel.glyph }}</div>
+            <div style="display:grid; gap:2px;">
+              <span style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg);">{{ sel.name }}</span>
+              <span style="font-family:var(--font-mono); font-size:11px; color:var(--fg-muted);">{{ sel.methodLong }}</span>
+            </div>
+            <button onClick="{{ onClearProvider }}" style="margin-left:auto; background:none; border:none; color:var(--fg-subtle); font-family:var(--font-mono); font-size:12px; cursor:pointer;">&larr; all sources</button>
+          </div>
+          <div style="padding:22px;">
+            <sc-if value="{{ connectDone }}" hint-placeholder-val="{{ false }}">
+              <div style="display:grid; gap:14px; justify-items:center; text-align:center; padding:18px 0;">
+                <div style="width:46px; height:46px; border-radius:50%; background:var(--ok-wash); display:flex; align-items:center; justify-content:center; color:var(--ok); font-size:22px;">&#10003;</div>
+                <div>
+                  <div style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg);">{{ sel.name }} is connected</div>
+                  <div style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin-top:4px;">Token validated live, vaulted, and a first ingest is queued. Status: READY.</div>
+                </div>
+                <button onClick="{{ onGoAsk }}" style="{{ primaryBtn }}">Ask your brain &rarr;</button>
+              </div>
+            </sc-if>
+            <sc-if value="{{ connectForm }}" hint-placeholder-val="{{ true }}">
+              <div style="display:grid; gap:16px;">
+                <div style="display:flex; gap:8px; padding:3px; background:var(--panel-sunken); border:1px solid var(--line); border-radius:var(--radius-md); width:fit-content;">
+                  <sc-for list="{{ sel.methods }}" as="mm" hint-placeholder-count="2">
+                    <button onClick="{{ mm.onClick }}" style="{{ mm.style }}">{{ mm.label }}</button>
+                  </sc-for>
+                </div>
+                <div style="display:grid; gap:6px;">
+                  <label style="{{ labelStyle }}">{{ sel.fieldLabel }}</label>
+                  <input value="{{ credValue }}" onChange="{{ onCred }}" placeholder="{{ sel.fieldPlaceholder }}" style="{{ inputStyle }}" />
+                  <span style="font-family:var(--font-sans); font-size:12px; color:var(--fg-subtle); line-height:1.5;">{{ sel.fieldHint }}</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:10px; padding:11px 14px; background:var(--accent-faint); border-radius:var(--radius-md);">
+                  <span style="color:var(--accent); font-size:14px;">&#9737;</span>
+                  <span style="font-family:var(--font-sans); font-size:12.5px; color:var(--fg-muted); line-height:1.4;">Read&#8209;only scopes. The server does one live read before storing anything, so a bad credential fails now &mdash; not at first sync.</span>
+                </div>
+                <button onClick="{{ onConnect }}" style="{{ connectBtnStyle }}">{{ connectLabel }}</button>
+              </div>
+            </sc-if>
+          </div>
+        </div>
+        </sc-if>
+      </div>
+      </sc-if>
+
+      <!-- ASK -->
+      <sc-if value="{{ isAsk }}" hint-placeholder-val="{{ false }}">
+      <div style="max-width:760px; margin:0 auto; display:grid; gap:22px;">
+        <div style="text-align:center;">
+          <span class="t-eyebrow">Ask &middot; answered on your own inference</span>
+          <h1 style="font-family:var(--font-serif); font-weight:500; font-size:34px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:6px 0 0;">Ask your company anything.</h1>
+        </div>
+        <div style="{{ askBarStyle }}">
+          <input value="{{ query }}" onChange="{{ onQuery }}" placeholder="What did we ship last week, and who's blocked?" style="flex:1; background:none; border:none; outline:none; font-family:var(--font-sans); font-size:15px; color:var(--fg);" />
+          <button onClick="{{ onAsk }}" style="{{ askBtnStyle }}">{{ askBtnLabel }}</button>
+        </div>
+        <sc-if value="{{ noAnswer }}" hint-placeholder-val="{{ true }}">
+        <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+          <sc-for list="{{ suggestions }}" as="sg" hint-placeholder-count="3">
+            <button onClick="{{ sg.onClick }}" style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-full); padding:7px 14px; cursor:pointer;">{{ sg.text }}</button>
+          </sc-for>
+        </div>
+        </sc-if>
+        <sc-if value="{{ thinking }}" hint-placeholder-val="{{ false }}">
+        <div style="display:flex; align-items:center; gap:10px; padding:18px 22px; border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel);">
+          <span style="display:inline-flex; gap:4px;"><span style="width:7px; height:7px; border-radius:50%; background:var(--accent); animation:dot 1.2s infinite;"></span><span style="width:7px; height:7px; border-radius:50%; background:var(--accent); animation:dot 1.2s infinite 0.2s;"></span><span style="width:7px; height:7px; border-radius:50%; background:var(--accent); animation:dot 1.2s infinite 0.4s;"></span></span>
+          <span style="font-family:var(--font-mono); font-size:12px; color:var(--fg-muted);">searching your brain &middot; 4 sources matched</span>
+        </div>
+        </sc-if>
+        <sc-if value="{{ hasAnswer }}" hint-placeholder-val="{{ false }}">
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); overflow:hidden; animation:fadeUp 320ms var(--ease) both;">
+          <div style="padding:22px 24px; display:grid; gap:14px;">
+            <span style="font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle);">{{ answerAsOf }}</span>
+            <p style="font-family:var(--font-sans); font-size:15.5px; line-height:1.62; color:var(--fg); margin:0;">{{ answerBody }}</p>
+          </div>
+          <div style="padding:16px 24px; border-top:1px solid var(--line-subtle); background:var(--panel-sunken); display:grid; gap:10px;">
+            <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.1em; text-transform:uppercase; color:var(--fg-subtle);">Grounded in</span>
+            <sc-for list="{{ citations }}" as="c" hint-placeholder-count="3">
+              <div style="display:flex; align-items:center; gap:10px;">
+                <span style="font-family:var(--font-mono); font-size:11px; color:var(--accent); background:var(--accent-wash); width:22px; height:22px; border-radius:var(--radius-sm); display:flex; align-items:center; justify-content:center; flex:none;">{{ c.n }}</span>
+                <span style="font-family:var(--font-sans); font-size:13px; color:var(--fg);">{{ c.label }}</span>
+                <span style="font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle); margin-left:auto;">{{ c.crumb }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+        </sc-if>
+      </div>
+      </sc-if>
+
+      <!-- AGENTS -->
+      <sc-if value="{{ isAgents }}" hint-placeholder-val="{{ false }}">
+      <div style="max-width:780px; display:grid; gap:22px;">
+        <div>
+          <span class="t-eyebrow">Agents &middot; read&#8209;only MCP</span>
+          <h1 style="font-family:var(--font-serif); font-weight:500; font-size:32px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:2px 0 6px;">Connect an agent</h1>
+          <p style="font-family:var(--font-sans); font-size:15px; color:var(--fg-muted); margin:0; max-width:580px; line-height:1.55;">Point any MCP client at this instance. One token, then install in a click or paste the config yourself. Read&#8209;only &mdash; an agent can search and ask, never mutate.</p>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:11px 16px; border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-sunken);">
+          <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">Endpoint</span>
+          <code style="font-family:var(--font-mono); font-size:13px; color:var(--fg);">http://localhost:4000/mcp</code>
+          <span style="margin-left:auto; display:inline-flex; align-items:center; gap:6px; font-family:var(--font-mono); font-size:11px; color:var(--accent);"><span style="width:6px; height:6px; border-radius:50%; background:var(--accent);"></span>Bearer token auth</span>
+        </div>
+
+        <!-- STEP 1 — token -->
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); padding:22px; display:grid; gap:14px;">
+          <div style="display:flex; align-items:baseline; gap:10px;">
+            <span style="font-family:var(--font-mono); font-size:11px; font-weight:600; color:var(--accent); background:var(--accent-wash); width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none;">1</span>
+            <div>
+              <h2 style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg-strong); margin:0;">Create an access token</h2>
+              <p style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin:3px 0 0; line-height:1.5;">{{ agentTokenHint }}</p>
+            </div>
+          </div>
+          <sc-if value="{{ noPat }}" hint-placeholder-val="{{ true }}">
+            <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap;">
+              <div style="display:grid; gap:6px; flex:1; min-width:220px;">
+                <label style="{{ labelStyle }}">Token name</label>
+                <input value="{{ patName }}" onChange="{{ onPatName }}" placeholder="e.g. claude-code-laptop" style="{{ inputStyle }}" />
+              </div>
+              <button onClick="{{ onCreatePat }}" style="{{ primaryBtn }}">Generate token</button>
+            </div>
+          </sc-if>
+          <sc-if value="{{ hasPat }}" hint-placeholder-val="{{ false }}">
+            <div style="display:grid; gap:10px; animation:fadeUp 280ms var(--ease) both;">
+              <div style="display:flex; align-items:center; gap:10px; background:var(--panel-sunken); border:1px solid var(--line); border-radius:var(--radius-sm); padding:11px 14px;">
+                <code style="font-family:var(--font-mono); font-size:13px; color:var(--accent); flex:1; overflow:hidden; text-overflow:ellipsis;">{{ patValue }}</code>
+                <button onClick="{{ onCopyPat }}" style="{{ rowBtnStyle }}">{{ patCopyLabel }}</button>
+              </div>
+              <div style="display:flex; align-items:center; gap:8px; font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle);"><span style="color:var(--warn);">&#9888;</span>{{ patName }} &middot; read&#8209;only &middot; shown once &middot; never expires</div>
+            </div>
+          </sc-if>
+        </div>
+
+        <!-- STEP 2 — client picker -->
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); padding:22px; display:grid; gap:16px;">
+          <div style="display:flex; align-items:baseline; gap:10px;">
+            <span style="font-family:var(--font-mono); font-size:11px; font-weight:600; color:var(--accent); background:var(--accent-wash); width:22px; height:22px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; flex:none;">2</span>
+            <div>
+              <h2 style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg-strong); margin:0;">Choose your client</h2>
+              <p style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin:3px 0 0; line-height:1.5;">Install in one click, or copy the config into your client's MCP file.</p>
+            </div>
+          </div>
+
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <sc-for list="{{ agentTabs }}" as="t" hint-placeholder-count="6">
+              <button onClick="{{ t.onClick }}" style="{{ t.style }}"><span style="{{ t.glyphStyle }}">{{ t.glyph }}</span>{{ t.name }}</button>
+            </sc-for>
+          </div>
+
+          <sc-if value="{{ agentSelOneClick }}" hint-placeholder-val="{{ true }}">
+          <div style="display:flex; align-items:center; gap:14px; flex-wrap:wrap; padding:16px; border:1px solid var(--accent-ring); border-radius:var(--radius-md); background:var(--accent-faint);">
+            <button onClick="{{ onOneClick }}" style="{{ agentOneClickStyle }}">{{ agentOneClickLabel }}</button>
+            <span style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); line-height:1.5;">Opens {{ agentSelName }} and adds ConnectAI with your token. Nothing leaves this box.</span>
+          </div>
+          </sc-if>
+
+          <div style="display:flex; align-items:center; gap:12px;">
+            <span style="height:1px; flex:1; background:var(--line);"></span>
+            <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.08em; text-transform:uppercase; color:var(--fg-subtle);">or add it yourself</span>
+            <span style="height:1px; flex:1; background:var(--line);"></span>
+          </div>
+
+          <div style="border:1px solid var(--line); border-radius:var(--radius-md); background:#10140f; overflow:hidden;">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:10px 14px; border-bottom:1px solid rgba(255,255,255,0.06);">
+              <span style="font-family:var(--font-mono); font-size:11px; color:rgba(243,241,232,0.5);">{{ agentSelFile }}</span>
+              <button onClick="{{ onCopyAgentCode }}" style="height:26px; padding:0 11px; background:rgba(243,241,232,0.08); color:#cdd6cd; border:1px solid rgba(243,241,232,0.16); border-radius:6px; font-family:var(--font-mono); font-size:11px; cursor:pointer;">{{ agentCodeCopyLabel }}</button>
+            </div>
+            <pre style="margin:0; padding:16px 18px; font-family:var(--font-mono); font-size:12px; line-height:1.65; color:#cdd6cd; overflow:auto; white-space:pre;">{{ agentSelCode }}</pre>
+          </div>
+          <p style="font-family:var(--font-sans); font-size:12.5px; color:var(--fg-subtle); margin:0; line-height:1.55;">The agent gets two tools &mdash; <code style="font-family:var(--font-mono); font-size:11.5px; color:var(--fg-muted);">search_brain</code> and <code style="font-family:var(--font-mono); font-size:11.5px; color:var(--fg-muted);">ask</code>. Revoke this token any time from the access&#8209;tokens list.</p>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- LICENSE -->
+      <sc-if value="{{ isLicense }}" hint-placeholder-val="{{ false }}">
+      <div style="max-width:760px; display:grid; gap:22px;">
+        <div>
+          <span class="t-eyebrow">Admin &middot; license</span>
+          <h1 style="font-family:var(--font-serif); font-weight:500; font-size:32px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:2px 0 6px;">License</h1>
+          <p style="font-family:var(--font-sans); font-size:15px; color:var(--fg-muted); margin:0; max-width:580px; line-height:1.55;">Import a signed offline license and review this instance's entitlement. No phone&#8209;home &mdash; licenses are verified on&#8209;box against the bundled trust bundle.</p>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:12px; padding:14px 18px; border-radius:var(--radius-lg); border:1px solid var(--line); background:var(--ok-wash);">
+          <span style="display:inline-flex; align-items:center; gap:8px; font-family:var(--font-mono); font-size:12px; font-weight:600; color:var(--ok); white-space:nowrap;"><span style="font-size:11px;">&#9679;</span>Active</span>
+          <span style="font-family:var(--font-mono); font-size:12px; color:var(--fg-muted); white-space:nowrap;">Team (self-host)</span>
+          <span style="margin-left:auto; font-family:var(--font-sans); font-size:13px; color:var(--fg); font-weight:500;">Licensed through Mar 14, 2027. Writes enabled.</span>
+        </div>
+
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); padding:24px;">
+          <h2 style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg-strong); margin:0 0 18px;">Entitlement</h2>
+          <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:18px; padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--line);">
+            <sc-for list="{{ licenseDetails }}" as="d" hint-placeholder-count="3">
+              <div style="display:grid; gap:5px;">
+                <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--fg-subtle);">{{ d.k }}</span>
+                <span style="font-family:var(--font-mono); font-size:14px; color:var(--fg);">{{ d.v }}</span>
+              </div>
+            </sc-for>
+          </div>
+          <div style="display:grid; gap:18px;">
+            <sc-for list="{{ licenseMeters }}" as="m" hint-placeholder-count="3">
+              <div style="display:grid; gap:8px;">
+                <div style="display:flex; align-items:baseline; justify-content:space-between;">
+                  <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--fg-subtle);">{{ m.label }}</span>
+                  <span style="{{ m.countStyle }}">{{ m.count }}</span>
+                </div>
+                <div style="{{ m.barOuter }}"><div style="{{ m.barInner }}"></div></div>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); padding:24px; display:grid; gap:14px;">
+          <div>
+            <h2 style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg-strong); margin:0 0 4px;">Import a license</h2>
+            <p style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin:0; line-height:1.55;">Paste your signed token or upload the file your ConnectAI contact sent. Verified on&#8209;box; an unverifiable token is rejected and never stored.</p>
+          </div>
+          <sc-if value="{{ licenseSuccess }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex; align-items:center; gap:8px; padding:11px 14px; border-radius:var(--radius-md); background:var(--ok-wash); font-family:var(--font-sans); font-size:13px; color:var(--ok); font-weight:500;"><span>&#10003;</span> License imported. The entitlement above reflects your new license.</div>
+          </sc-if>
+          <textarea value="{{ licenseToken }}" onChange="{{ onLicenseToken }}" placeholder="v4.public.eyJ0aWVyIjoidGVhbSI..." style="{{ licenseTextareaStyle }}"></textarea>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <button onClick="{{ onImportLicense }}" style="{{ licenseImportBtnStyle }}">{{ licenseImportLabel }}</button>
+            <button style="{{ secondaryBtn }}">Upload file</button>
+          </div>
+        </div>
+      </div>
+      </sc-if>
+
+      <!-- SETTINGS -->
+      <sc-if value="{{ isSettings }}" hint-placeholder-val="{{ false }}">
+      <div style="max-width:720px; display:grid; gap:22px;">
+        <div>
+          <span class="t-eyebrow">Admin &middot; settings</span>
+          <h1 style="font-family:var(--font-serif); font-weight:500; font-size:32px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:2px 0 6px;">Settings</h1>
+          <p style="font-family:var(--font-sans); font-size:15px; color:var(--fg-muted); margin:0; max-width:580px; line-height:1.55;">Change values that take effect at runtime, and review the env&#8209;pinned configuration of this instance.</p>
+        </div>
+
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); padding:24px; display:grid; gap:18px;">
+          <div>
+            <h2 style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg-strong); margin:0 0 4px;">Change administrator password</h2>
+            <p style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin:0; line-height:1.55;">Takes effect immediately. The next sign&#8209;in uses your new password &mdash; no restart, no redeploy.</p>
+          </div>
+          <sc-if value="{{ pwSuccess }}" hint-placeholder-val="{{ false }}">
+            <div style="display:flex; align-items:center; gap:8px; padding:11px 14px; border-radius:var(--radius-md); background:var(--ok-wash); font-family:var(--font-sans); font-size:13px; color:var(--ok); font-weight:500;"><span>&#10003;</span> Password changed. Use it the next time you sign in.</div>
+          </sc-if>
+          <div style="display:grid; gap:14px; max-width:420px;">
+            <div style="display:grid; gap:6px;">
+              <label style="{{ labelStyle }}">Current password</label>
+              <input value="{{ pwCurrent }}" onChange="{{ onPwCurrent }}" type="password" placeholder="Current password" style="{{ inputStyle }}" />
+              <sc-if value="{{ pwErrCurrent }}" hint-placeholder-val="{{ false }}"><span style="font-family:var(--font-sans); font-size:12px; color:var(--alert);">{{ pwErrCurrent }}</span></sc-if>
+            </div>
+            <div style="display:grid; gap:6px;">
+              <label style="{{ labelStyle }}">New password</label>
+              <input value="{{ pwNew }}" onChange="{{ onPwNew }}" type="password" placeholder="At least 8 characters" style="{{ inputStyle }}" />
+              <span style="font-family:var(--font-sans); font-size:12px; color:var(--fg-subtle);">{{ pwErrNew }}</span>
+            </div>
+            <div style="display:grid; gap:6px;">
+              <label style="{{ labelStyle }}">Confirm new password</label>
+              <input value="{{ pwConfirm }}" onChange="{{ onPwConfirm }}" type="password" placeholder="Repeat new password" style="{{ inputStyle }}" />
+              <sc-if value="{{ pwErrConfirm }}" hint-placeholder-val="{{ false }}"><span style="font-family:var(--font-sans); font-size:12px; color:var(--alert);">{{ pwErrConfirm }}</span></sc-if>
+            </div>
+            <div><button onClick="{{ onChangePassword }}" style="{{ pwBtnStyle }}">{{ pwBtnLabel }}</button></div>
+          </div>
+        </div>
+
+        <div style="border:1px solid var(--line); border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-card); padding:24px; display:grid; gap:12px;">
+          <div>
+            <h2 style="font-family:var(--font-sans); font-size:16px; font-weight:600; color:var(--fg-strong); margin:0 0 4px;">Instance configuration</h2>
+            <p style="font-family:var(--font-sans); font-size:13px; color:var(--fg-muted); margin:0; line-height:1.55;">Pinned by this instance's environment. To change them, edit your <code style="font-family:var(--font-mono); font-size:12px; color:var(--fg);">compose</code> / <code style="font-family:var(--font-mono); font-size:12px; color:var(--fg);">.env</code> and redeploy. Not editable at runtime.</p>
+          </div>
+          <div style="display:grid;">
+            <sc-for list="{{ configRows }}" as="r" hint-placeholder-count="4">
+              <div style="display:grid; grid-template-columns:190px 1fr; gap:16px; padding:11px 0; border-bottom:1px solid var(--line-subtle);">
+                <span style="font-family:var(--font-mono); font-size:10px; letter-spacing:0.06em; text-transform:uppercase; color:var(--fg-subtle); padding-top:2px;">{{ r.k }}</span>
+                <span style="font-family:var(--font-mono); font-size:13px; color:var(--fg);">{{ r.v }}</span>
+              </div>
+            </sc-for>
+          </div>
+        </div>
+      </div>
+      </sc-if>
+
+    </div>
+  </main>
+  </sc-if>
+
+  <!-- ===== LOGIN (returning operator) ===== -->
+  <sc-if value="{{ isLogin }}" hint-placeholder-val="{{ false }}">
+  <main style="min-height:calc(100vh - 53px); display:flex; align-items:center; justify-content:center; padding:40px 24px;">
+    <div style="width:100%; max-width:400px; display:grid; gap:0;">
+      <div style="display:flex; justify-content:center; margin-bottom:22px;"><div style="width:46px; height:46px;">{{ markLogin }}</div></div>
+      <div style="background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-xl); box-shadow:var(--shadow-card); padding:32px;">
+        <span style="font-family:var(--font-mono); font-size:11px; letter-spacing:0.12em; text-transform:uppercase; color:var(--fg-muted);">ConnectAI Console</span>
+        <h1 style="font-family:var(--font-serif); font-weight:500; font-size:28px; line-height:1.1; letter-spacing:-0.02em; color:var(--fg-strong); margin:8px 0 6px;">Sign in</h1>
+        <p style="font-family:var(--font-sans); font-size:14px; color:var(--fg-muted); margin:0 0 22px; line-height:1.5;">Self&#8209;hosted ConnectAI. Sign in with your administrator credentials.</p>
+        <sc-if value="{{ loginError }}" hint-placeholder-val="{{ false }}">
+          <div style="margin-bottom:16px; padding:11px 14px; border-radius:var(--radius-md); background:var(--alert-wash); font-family:var(--font-sans); font-size:13px; color:var(--alert);">{{ loginError }}</div>
+        </sc-if>
+        <div style="display:grid; gap:14px;">
+          <div style="display:grid; gap:6px;">
+            <label style="{{ labelStyle }}">Email</label>
+            <input value="{{ loginEmail }}" onChange="{{ onLoginEmail }}" type="email" placeholder="you@your-company.com" style="{{ inputStyle }}" />
+          </div>
+          <div style="display:grid; gap:6px;">
+            <label style="{{ labelStyle }}">Password</label>
+            <input value="{{ loginPassword }}" onChange="{{ onLoginPassword }}" type="password" placeholder="Your password" style="{{ inputStyle }}" />
+          </div>
+          <button onClick="{{ onLogin }}" style="{{ loginBtnStyle }}">{{ loginBtnLabel }}</button>
+        </div>
+      </div>
+      <p style="text-align:center; font-family:var(--font-mono); font-size:11px; color:var(--fg-subtle); margin:18px 0 0;">No external identity provider &middot; local password only</p>
+    </div>
+  </main>
+  </sc-if>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script>
+class Component extends DCLogic {
+  state = {
+    theme: 'light',
+    direction: 'console', // 'console' (Instrument) | 'atelier'
+    stage: 'boot',
+    bootRevealed: false,
+    tokenCopied: false,
+    tokenFromTerminal: false,
+    email: '', password: '', confirm: '', workspace: '',
+    provider: 'ollama',
+    modelStatus: { 'qwen2.5:1.5b': 'missing', 'mxbai-embed-large': 'missing' },
+    modelPct: { 'qwen2.5:1.5b': 0, 'mxbai-embed-large': 0 },
+    // console
+    consoleTab: 'health',
+    connected: {},            // provider id -> true
+    selProvider: null,
+    connMethod: null,
+    cred: '',
+    connecting: false,
+    connectDone: false,
+    query: '', thinking: false, answered: false,
+    patName: '', patValue: null, patCopied: false,
+    agentClient: 'claude-code', agentInstalled: null, agentCodeCopied: false,
+    // health
+    healthRefreshing: false, healthTick: 0,
+    // license
+    licenseToken: '', licenseImported: false, licenseBusy: false,
+    // settings
+    pwCurrent: '', pwNew: '', pwConfirm: '', pwBusy: false, pwSuccess: false, pwError: null, pwFieldErr: {},
+    // login (returning operator)
+    loginEmail: '', loginPassword: '', loginBusy: false, loginError: null,
+  };
+
+  TOKEN = 'st_' + Math.random().toString(16).slice(2, 10) + Math.random().toString(16).slice(2, 6);
+
+  STAGES = ['boot', 'welcome', 'admin', 'inference', 'done'];
+
+  BOOT = [
+    { text: '$ make selfhost', accent: true },
+    { text: '  creating deploy/selfhost/.env from example' },
+    { text: '  generating secrets (encryption key, auth secret, oauth state)' },
+    { text: '  starting infisical vault ............. healthy' },
+    { text: '  provisioning machine identity ........ done' },
+    { text: '  starting postgres .................... healthy' },
+    { text: '  starting api ......................... healthy  :4000' },
+    { text: '  starting loop-svc .................... healthy' },
+    { text: '  starting ollama ...................... healthy  :11434' },
+    { text: '  starting console ..................... healthy  :5273' },
+    { text: '  stack up in 38s', ok: true },
+  ];
+
+  MODELS = [
+    { name: 'qwen2.5:1.5b', role: 'chat / generation', size: '1.0 GB' },
+    { name: 'mxbai-embed-large', role: 'embeddings · 1024-dim', size: '670 MB' },
+  ];
+
+  PROVIDERS = [
+    { id: 'google', name: 'Google Workspace', method: 'service account', methodLong: 'Sovereign tenant credential · no OAuth app', glyph: 'G', tint: 'rgba(49,77,134,0.14)', ink: 'var(--slate)',
+      methods: ['Service account', 'OAuth app'], fieldLabel: 'Service account JSON key', fieldPlaceholder: '{ "type": "service_account", "client_email": "svc@…", … }', fieldHint: 'Domain-wide delegated, read-only Gmail + Calendar scopes. One credential connects the whole org.' },
+    { id: 'slack', name: 'Slack', method: 'paste a token', methodLong: 'Paste a read-scoped token · no OAuth app', glyph: 'S', tint: 'rgba(183,91,56,0.14)', ink: 'var(--clay)',
+      methods: ['Paste a token', 'OAuth app'], fieldLabel: 'Bot or user OAuth token', fieldPlaceholder: 'xoxb-…', fieldHint: 'Create a Slack app, install it to your workspace, paste the token here. Read scopes only.' },
+    { id: 'notion', name: 'Notion', method: 'paste a token', methodLong: 'Internal integration token', glyph: 'N', tint: 'rgba(37,109,90,0.12)', ink: 'var(--accent)',
+      methods: ['Paste a token'], fieldLabel: 'Internal integration token', fieldPlaceholder: 'secret_…', fieldHint: 'Mint at notion.so/my-integrations, then share the pages it should read.' },
+    { id: 'linear', name: 'Linear', method: 'paste a token', methodLong: 'Personal API key', glyph: 'L', tint: 'rgba(49,77,134,0.14)', ink: 'var(--slate)',
+      methods: ['Paste a token', 'OAuth app'], fieldLabel: 'Personal API key', fieldPlaceholder: 'lin_api_…', fieldHint: 'Settings → Security & access → Personal API keys.' },
+    { id: 'github', name: 'GitHub', method: 'paste a key', methodLong: 'App installation id', glyph: '⌥', tint: 'rgba(23,32,27,0.10)', ink: 'var(--fg)',
+      methods: ['Installation id'], fieldLabel: 'GitHub App installation id', fieldPlaceholder: '12345678', fieldHint: 'A GitHub App installed on your org or repos, not a personal access token.' },
+    { id: 'stripe', name: 'Stripe', method: 'paste a token', methodLong: 'Restricted read key', glyph: '$', tint: 'rgba(99,91,255,0.14)', ink: 'var(--slate)',
+      methods: ['Paste a token', 'OAuth app'], fieldLabel: 'Restricted key (read)', fieldPlaceholder: 'rk_live_…', fieldHint: 'Developers → API keys → create a restricted key with read access.' },
+  ];
+
+  // ---------- lifecycle ----------
+  componentDidMount() {
+    try { if (super.componentDidMount) super.componentDidMount(); } catch (e) {}
+    this._armBoot();
+  }
+  componentWillUnmount() {
+    if (this._bootTimer) clearTimeout(this._bootTimer);
+    if (this._pullTimer) clearInterval(this._pullTimer);
+  }
+  _armBoot() {
+    if (this._bootTimer) clearTimeout(this._bootTimer);
+    this.setState({ bootRevealed: false });
+    this._bootTimer = setTimeout(() => this.setState({ bootRevealed: true }), 2300);
+  }
+
+  // ---------- model pull ----------
+  _startPull(names) {
+    const toPull = names.filter(n => this.state.modelStatus[n] !== 'present');
+    if (toPull.length === 0) return;
+    this.setState(s => {
+      const ms = { ...s.modelStatus }, mp = { ...s.modelPct };
+      toPull.forEach(n => { ms[n] = 'pulling'; mp[n] = 0; });
+      return { modelStatus: ms, modelPct: mp };
+    });
+    if (this._pullTimer) return;
+    this._pullTimer = setInterval(() => {
+      this.setState(s => {
+        const ms = { ...s.modelStatus }, mp = { ...s.modelPct };
+        let anyPulling = false;
+        Object.keys(ms).forEach(n => {
+          if (ms[n] === 'pulling') {
+            mp[n] = Math.min(100, mp[n] + (6 + Math.random() * 11));
+            if (mp[n] >= 100) { mp[n] = 100; ms[n] = 'present'; }
+            else anyPulling = true;
+          }
+        });
+        if (!anyPulling) { clearInterval(this._pullTimer); this._pullTimer = null; }
+        return { modelStatus: ms, modelPct: mp };
+      });
+    }, 320);
+  }
+
+  _modelsReady() {
+    return this.MODELS.every(m => this.state.modelStatus[m.name] === 'present');
+  }
+  _inferenceReady() {
+    return this.state.provider === 'byo' || this._modelsReady();
+  }
+
+  // ---------- nav ----------
+  _go(stage) {
+    if (stage === 'boot') this._armBoot();
+    this.setState({ stage });
+    if (typeof window !== 'undefined') window.scrollTo(0, 0);
+  }
+
+  // ---------- preview jump: seed sensible demo state so any screen previews fully ----------
+  _jump(stage) {
+    if (!stage) return;
+    const seed = {
+      tokenFromTerminal: true,
+      email: this.state.email || 'founder@acme.co',
+      password: 'supersecret1', confirm: 'supersecret1',
+      modelStatus: { 'qwen2.5:1.5b': 'present', 'mxbai-embed-large': 'present' },
+      modelPct: { 'qwen2.5:1.5b': 100, 'mxbai-embed-large': 100 },
+    };
+    const consoleish = ['health', 'connections', 'ask', 'agents', 'license', 'settings', 'done'].includes(stage);
+    if (consoleish) {
+      seed.connected = Object.keys(this.state.connected).length ? this.state.connected : { slack: true, linear: true };
+    }
+    if (stage === 'ask') { seed.query = "What did we ship last week, and who's blocked?"; seed.answered = true; seed.thinking = false; }
+    if (stage === 'agents' && !this.state.patValue) { seed.patValue = 'cmcp_' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10); seed.patName = 'claude-code-laptop'; }
+    this.setState(seed);
+    this._go(stage);
+  }
+
+  renderVals() {
+    const s = this.state;
+    const dir = s.direction;
+    const isAtelier = dir === 'atelier';
+    const isInstrument = dir === 'console';
+    const stage = s.stage;
+    const isBoot = stage === 'boot';
+    const isWizard = ['welcome', 'admin', 'inference', 'done'].includes(stage);
+    const isLogin = stage === 'login';
+    const isConsole = ['health', 'connections', 'ask', 'agents', 'license', 'settings'].includes(stage);
+    const consoleTab = stage;
+
+    // ----- shared style atoms -----
+    const card = { background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 'var(--radius-xl)', boxShadow: 'var(--shadow-card)', padding: '32px' };
+    const inputStyle = { fontFamily: 'var(--font-sans)', fontSize: '14px', color: 'var(--fg)', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', padding: '11px 13px', outline: 'none', width: '100%' };
+    const labelStyle = { fontFamily: 'var(--font-mono)', fontSize: '10px', letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--fg-muted)' };
+    const primaryBtn = { display: 'inline-flex', alignItems: 'center', gap: '8px', height: '40px', padding: '0 18px', background: 'var(--accent)', color: '#fff', border: 'none', borderRadius: 'var(--radius-md)', fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' };
+    const primaryBtnLg = { ...primaryBtn, height: '46px', padding: '0 22px', fontSize: '15px' };
+    const secondaryBtn = { display: 'inline-flex', alignItems: 'center', height: '40px', padding: '0 16px', background: 'var(--panel)', color: 'var(--fg)', border: '1px solid var(--line)', borderRadius: 'var(--radius-md)', fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 500, cursor: 'pointer' };
+    const rowBtnStyle = { height: '32px', padding: '0 13px', background: 'var(--panel)', color: 'var(--fg)', border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-sm)', fontFamily: 'var(--font-sans)', fontSize: '12.5px', fontWeight: 500, cursor: 'pointer' };
+
+    // ----- loop mark builder -----
+    const loopAngles = { boot: 0, welcome: 12, admin: 110, inference: 232, done: 360, health: 360, connections: 360, ask: 360, agents: 360 };
+    const orbitAngle = loopAngles[stage] != null ? loopAngles[stage] : 360;
+    const closed = orbitAngle >= 360;
+    const mk = (size, opts) => {
+      opts = opts || {};
+      const ringStroke = opts.onInk ? 'rgba(243,241,232,0.30)' : 'var(--line-strong)';
+      const brainFill = opts.onInk ? '#f3f1e8' : 'var(--accent)';
+      const edgeFill = 'var(--accent)';
+      const gStyle = { transform: `rotate(${orbitAngle}deg)`, transformOrigin: '32px 33px', transition: 'transform 900ms cubic-bezier(0.22,1,0.36,1)' };
+      return React.createElement('svg', { width: size, height: size, viewBox: '0 0 64 64', fill: 'none', style: { display: 'block', overflow: 'visible' } },
+        closed ? React.createElement('circle', { cx: 32, cy: 33, r: 16.5, stroke: edgeFill, strokeWidth: 2.4, style: { transition: 'stroke 600ms ease' } })
+               : React.createElement('circle', { cx: 32, cy: 33, r: 16.5, stroke: ringStroke, strokeWidth: 2.4 }),
+        closed ? React.createElement('circle', { cx: 32, cy: 33, r: 22, fill: 'none', stroke: edgeFill, strokeWidth: 2, style: { transformOrigin: '32px 33px', animation: 'pulseRing 2.4s ease-out infinite' } }) : null,
+        React.createElement('circle', { cx: 32, cy: 33, r: 5.0, fill: brainFill }),
+        React.createElement('g', { style: gStyle },
+          React.createElement('circle', { cx: 32, cy: 16.5, r: 5.6, fill: edgeFill }),
+          React.createElement('circle', { cx: 32, cy: 16.5, r: 2.2, fill: opts.onInk ? '#17201b' : 'var(--panel)' })
+        )
+      );
+    };
+
+    // ----- steps for stepper / atelier rail -----
+    const stepDefs = [ { key: 'welcome', label: 'Welcome' }, { key: 'admin', label: 'Administrator' }, { key: 'inference', label: 'Inference' }, { key: 'done', label: 'Done' } ];
+    const curIdx = stepDefs.findIndex(d => d.key === stage);
+    const steps = stepDefs.map((d, i) => {
+      const st = i < curIdx ? 'done' : i === curIdx ? 'active' : 'upcoming';
+      const chipStyle = {
+        fontFamily: 'var(--font-mono)', fontSize: '11px', padding: '5px 11px', borderRadius: 'var(--radius-full)',
+        background: st === 'active' ? 'var(--accent)' : st === 'done' ? 'var(--accent-wash)' : 'transparent',
+        color: st === 'active' ? '#fff' : st === 'done' ? 'var(--accent)' : 'var(--fg-subtle)',
+        border: st === 'upcoming' ? '1px solid var(--line)' : '1px solid transparent', whiteSpace: 'nowrap',
+      };
+      const atelierRowStyle = { display: 'flex', alignItems: 'center', gap: '10px', fontFamily: 'var(--font-sans)', fontSize: '13px', color: st === 'upcoming' ? 'rgba(243,241,232,0.4)' : 'var(--fg-on-ink)', opacity: st === 'upcoming' ? 0.55 : 1, fontWeight: st === 'active' ? 600 : 400 };
+      const dotStyle = { width: '20px', height: '20px', flex: 'none', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'var(--font-mono)', fontSize: '10px', fontWeight: 600,
+        background: st === 'active' ? 'var(--accent)' : st === 'done' ? 'rgba(243,241,232,0.18)' : 'transparent',
+        border: st === 'upcoming' ? '1px solid rgba(243,241,232,0.25)' : 'none', color: '#f3f1e8' };
+      return { n: i + 1, label: d.label, chipStyle, atelierRowStyle, dotStyle, glyph: st === 'done' ? '✓' : String(i + 1) };
+    });
+
+    // ----- hero copy (atelier) -----
+    const heroMap = {
+      welcome: { eyebrow: 'First-run setup', title: 'A brain that lives where you do.', sub: 'Everything you set up here runs on infrastructure you control. The loop starts the moment you connect a tool.' },
+      admin: { eyebrow: 'Step 2 · the edge', title: 'You are the human at the edge.', sub: 'A first-party local login. The token you carried from your terminal is the proof you hold the host.' },
+      inference: { eyebrow: 'Step 3 · the engine', title: 'Inference stays on your box.', sub: 'A multi-GB pull, once. After that, every generation and embedding runs offline, here.' },
+      done: { eyebrow: 'Ready', title: 'The loop is closed.', sub: 'Your instance is queryable. Step into the console to watch it come alive and connect your first source.' },
+    };
+    const hero = heroMap[stage] || heroMap.welcome;
+
+    // ----- models -----
+    const models = this.MODELS.map(m => {
+      const status = s.modelStatus[m.name];
+      const pct = Math.round(s.modelPct[m.name]);
+      const pulling = status === 'pulling';
+      const statusLabel = status === 'present' ? 'Ready' : pulling ? 'Downloading' : 'Not downloaded';
+      const col = status === 'present' ? 'var(--ok)' : pulling ? 'var(--slate)' : 'var(--fg-subtle)';
+      return {
+        name: m.name, role: m.role, size: m.size, pulling,
+        showDownload: status === 'missing',
+        statusLabel,
+        pillStyle: { display: 'inline-flex', alignItems: 'center', gap: '7px', fontFamily: 'var(--font-mono)', fontSize: '11px', color: col },
+        pillDotStyle: { width: '8px', height: '8px', borderRadius: '50%', background: col },
+        barStyle: { height: '100%', width: pct + '%', background: 'var(--accent)', borderRadius: 'var(--radius-full)', transition: 'width 320ms linear' },
+        pctLabel: pct + '%',
+        onDownload: () => this._startPull([m.name]),
+      };
+    });
+    const allPresent = this._modelsReady();
+    const anyPulling = this.MODELS.some(m => s.modelStatus[m.name] === 'pulling');
+    const inferenceReady = this._inferenceReady();
+
+    // ----- wizard footer -----
+    const adminValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email) && s.password.length >= 8 && s.password === s.confirm;
+    let continueLabel = 'Continue', continueEnabled = true, footerNote = '';
+    if (stage === 'welcome') { continueLabel = 'Begin'; footerNote = 'Step 1 / 4'; }
+    if (stage === 'admin') { continueLabel = 'Create administrator'; continueEnabled = adminValid; footerNote = adminValid ? 'Step 2 / 4' : 'Fill the fields above'; }
+    if (stage === 'inference') { continueLabel = 'Continue'; continueEnabled = inferenceReady; footerNote = inferenceReady ? 'Step 3 / 4' : 'Waiting for models'; }
+    if (stage === 'done') { continueLabel = 'Enter console →'; footerNote = 'Step 4 / 4'; }
+    const continueBtnStyle = { ...primaryBtn, opacity: continueEnabled ? 1 : 0.45, pointerEvents: continueEnabled ? 'auto' : 'none' };
+
+    const onContinue = () => {
+      if (stage === 'welcome') this._go('admin');
+      else if (stage === 'admin') { if (adminValid) this._go('inference'); }
+      else if (stage === 'inference') { if (inferenceReady) this._go('done'); }
+      else if (stage === 'done') this._go('health');
+    };
+    const onBack = () => {
+      const order = ['welcome', 'admin', 'inference', 'done'];
+      const i = order.indexOf(stage);
+      if (i > 0) this._go(order[i - 1]);
+    };
+
+    // ----- console nav -----
+    const connCount = Object.keys(s.connected).length;
+    const navLink = (key, label, opts) => {
+      opts = opts || {};
+      const active = stage === key;
+      return {
+        key, label,
+        onClick: opts.onClick || (() => this._go(key)),
+        style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', textAlign: 'left', padding: '8px 10px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: '13px', fontWeight: active ? 600 : 500, background: active ? 'var(--accent-wash)' : 'transparent', color: active ? 'var(--accent)' : 'var(--fg-muted)' },
+        badge: opts.badge || null,
+        badgeStyle: { fontFamily: 'var(--font-mono)', fontSize: '10px', background: 'var(--ok-wash)', color: 'var(--ok)', padding: '1px 7px', borderRadius: 'var(--radius-full)' },
+        metaStyle: { fontFamily: 'var(--font-mono)', fontSize: '10px', color: 'var(--fg-subtle)' },
+        meta: opts.meta || null,
+      };
+    };
+    const operateItems = [
+      navLink('health', 'Health'),
+      navLink('connections', 'Connections', { badge: connCount ? String(connCount) : null }),
+      navLink('ask', 'Ask'),
+      navLink('agents', 'Agents'),
+    ];
+    const adminItems = [
+      navLink('license', 'License'),
+      navLink('settings', 'Settings'),
+    ];
+    const navItems = operateItems;
+    const onSignOut = () => { this.setState({ loginEmail: s.email || '', loginPassword: '', loginError: null }); this._go('login'); };
+
+    // ----- health (faithful component report) -----
+    const inferenceDetail = s.provider === 'byo' ? 'byo endpoint /v1 · reachable' : 'ollama · qwen2.5:1.5b, mxbai-embed-large';
+    const healthComponents = [
+      { component: 'database', label: 'Database', status: 'ok', detail: 'pgvector · pool 4/10', latency: 12 },
+      { component: 'migrations', label: 'Migrations', status: 'ok', detail: 'schema up to date · 0 pending', latency: 3 },
+      { component: 'vault', label: 'Vault', status: 'ok', detail: 'infisical · unsealed', latency: 21 },
+      { component: 'inference', label: 'Inference', status: (s.provider === 'byo' || allPresent) ? 'ok' : 'degraded', detail: (s.provider === 'byo' || allPresent) ? inferenceDetail : 'ollama · models still downloading', latency: 34 },
+      { component: 'connectors', label: 'Connectors', status: connCount ? 'ok' : 'degraded', detail: connCount ? connCount + ' connected · 0 failing' : 'none connected yet', latency: 8 },
+    ];
+    const HEALTH_SPEC = { ok: { label: 'Operational', glyph: '●', color: 'var(--ok)', wash: 'var(--ok-wash)' }, degraded: { label: 'Degraded', glyph: '▲', color: 'var(--warn)', wash: 'var(--warn-wash)' }, down: { label: 'Down', glyph: '✕', color: 'var(--alert)', wash: 'var(--alert-wash)' } };
+    const worst = healthComponents.some(c => c.status === 'down') ? 'down' : healthComponents.some(c => c.status === 'degraded') ? 'degraded' : 'ok';
+    const overallSpec = HEALTH_SPEC[worst];
+    const overallLabel = worst === 'ok' ? 'All systems operational' : worst === 'degraded' ? 'Degraded — one or more components need attention' : 'Down — a core dependency is unavailable';
+    const healthRows = healthComponents.map(c => {
+      const sp = HEALTH_SPEC[c.status];
+      return { label: c.label, detail: c.detail, latency: c.latency + ' ms', statusLabel: sp.label,
+        badgeStyle: { display: 'inline-flex', alignItems: 'center', gap: '6px', fontFamily: 'var(--font-mono)', fontSize: '11.5px', fontWeight: 600, color: sp.color, whiteSpace: 'nowrap' },
+        glyph: sp.glyph };
+    });
+    const checkedAt = (() => { const d = new Date(Date.now() - (s.healthTick % 5) * 1000); return d.toLocaleTimeString(); })();
+    const onHealthRefresh = () => { if (s.healthRefreshing) return; this.setState({ healthRefreshing: true }); setTimeout(() => this.setState(st => ({ healthRefreshing: false, healthTick: st.healthTick + 1 })), 700); };
+
+    // ----- connections -----
+    const sel = s.selProvider ? this.PROVIDERS.find(p => p.id === s.selProvider) : null;
+    const providers = this.PROVIDERS.map(p => ({
+      ...p,
+      connected: !!s.connected[p.id],
+      onSelect: () => this.setState({ selProvider: p.id, connMethod: p.methods[0], cred: '', connectDone: !!s.connected[p.id], connecting: false }),
+      cardStyle: { display: 'flex', flexDirection: 'column', gap: '12px', padding: '16px', minHeight: '108px', background: 'var(--panel)', border: '1px solid ' + (s.connected[p.id] ? 'var(--accent-ring)' : 'var(--line)'), borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-card)', cursor: 'pointer', alignItems: 'flex-start' },
+    }));
+    let selMethods = [];
+    if (sel) {
+      selMethods = sel.methods.map(label => ({
+        label,
+        onClick: () => this.setState({ connMethod: label }),
+        style: { height: '30px', padding: '0 13px', borderRadius: 'var(--radius-sm)', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-sans)', fontSize: '12.5px', fontWeight: 500, background: s.connMethod === label ? 'var(--panel)' : 'transparent', color: s.connMethod === label ? 'var(--fg)' : 'var(--fg-muted)', boxShadow: s.connMethod === label ? 'var(--shadow-xs)' : 'none' },
+      }));
+    }
+    const selObj = sel ? { ...sel, methods: selMethods } : {};
+    const connectLabel = s.connecting ? 'Validating…' : 'Validate & connect';
+    const connectBtnStyle = { ...primaryBtn, justifyContent: 'center', width: '100%', opacity: (s.cred.trim() && !s.connecting) ? 1 : 0.5, pointerEvents: (s.cred.trim() && !s.connecting) ? 'auto' : 'none' };
+    const onConnect = () => {
+      if (!s.cred.trim() || s.connecting) return;
+      this.setState({ connecting: true });
+      setTimeout(() => {
+        this.setState(st => ({ connecting: false, connectDone: true, connected: { ...st.connected, [st.selProvider]: true } }));
+      }, 1400);
+    };
+
+    // ----- ask -----
+    const suggestions = [
+      { text: 'Who are our top 3 customers by spend?' },
+      { text: "What did we ship last week?" },
+      { text: 'Any threads waiting on me?' },
+    ].map(x => ({ text: x.text, onClick: () => this.setState({ query: x.text }) }));
+    const onAsk = () => {
+      if (!s.query.trim() || s.thinking) return;
+      this.setState({ thinking: true, answered: false });
+      setTimeout(() => this.setState({ thinking: false, answered: true }), 1900);
+    };
+    const citations = [
+      { n: '1', label: 'Slack · #shipping — "v2.4 is live in prod"', crumb: 'slack/C04…/p17' },
+      { n: '2', label: 'Linear · ENG-218 marked Done', crumb: 'linear/ENG-218' },
+      { n: '3', label: 'Linear · ENG-225 blocked on review', crumb: 'linear/ENG-225' },
+    ];
+
+    // ----- agents (Stripe-style per-client connect) -----
+    const agentTok = s.patValue || '<YOUR_TOKEN>';
+    const AGENT_CLIENTS = [
+      { id: 'claude-code', name: 'Claude Code', glyph: '✻', oneClick: true, file: 'terminal', kind: 'bash',
+        code: 'claude mcp add --transport http connectai \\\n  http://localhost:4000/mcp \\\n  --header "Authorization: Bearer ' + agentTok + '"' },
+      { id: 'cursor', name: 'Cursor', glyph: '▢', oneClick: true, file: '~/.cursor/mcp.json', kind: 'json',
+        code: '{\n  "mcpServers": {\n    "connectai": {\n      "url": "http://localhost:4000/mcp",\n      "headers": { "Authorization": "Bearer ' + agentTok + '" }\n    }\n  }\n}' },
+      { id: 'vscode', name: 'VS Code', glyph: '❮❯', oneClick: true, file: '.vscode/mcp.json', kind: 'json',
+        code: '{\n  "servers": {\n    "connectai": {\n      "type": "http",\n      "url": "http://localhost:4000/mcp",\n      "headers": { "Authorization": "Bearer ' + agentTok + '" }\n    }\n  }\n}' },
+      { id: 'windsurf', name: 'Windsurf', glyph: '〜', oneClick: false, file: '~/.codeium/windsurf/mcp_config.json', kind: 'json',
+        code: '{\n  "mcpServers": {\n    "connectai": {\n      "serverUrl": "http://localhost:4000/mcp",\n      "headers": { "Authorization": "Bearer ' + agentTok + '" }\n    }\n  }\n}' },
+      { id: 'claude-desktop', name: 'Claude Desktop', glyph: '◈', oneClick: false, file: 'claude_desktop_config.json', kind: 'json',
+        code: '{\n  "mcpServers": {\n    "connectai": {\n      "command": "npx",\n      "args": ["-y", "mcp-remote", "http://localhost:4000/mcp",\n        "--header", "Authorization: Bearer ' + agentTok + '"]\n    }\n  }\n}' },
+      { id: 'other', name: 'Other', glyph: '⋯', oneClick: false, file: 'any MCP client', kind: 'json',
+        code: '{\n  "connectai": {\n    "url": "http://localhost:4000/mcp",\n    "headers": { "Authorization": "Bearer ' + agentTok + '" }\n  }\n}' },
+    ];
+    const agSel = AGENT_CLIENTS.find(c => c.id === s.agentClient) || AGENT_CLIENTS[0];
+    const agentTabs = AGENT_CLIENTS.map(c => ({
+      id: c.id, name: c.name, glyph: c.glyph,
+      onClick: () => this.setState({ agentClient: c.id }),
+      style: { display: 'inline-flex', alignItems: 'center', gap: '7px', height: '34px', padding: '0 13px', borderRadius: 'var(--radius-full)', cursor: 'pointer', whiteSpace: 'nowrap',
+        fontFamily: 'var(--font-sans)', fontSize: '13px', fontWeight: c.id === s.agentClient ? 600 : 500,
+        background: c.id === s.agentClient ? 'var(--accent)' : 'var(--panel)', color: c.id === s.agentClient ? '#fff' : 'var(--fg-muted)',
+        border: '1px solid ' + (c.id === s.agentClient ? 'var(--accent)' : 'var(--line)') },
+      glyphStyle: { fontFamily: 'var(--font-mono)', fontSize: '12px', opacity: 0.9 },
+    }));
+    const agInstalled = s.agentInstalled === s.agentClient;
+    const onOneClick = () => { this.setState({ agentInstalled: s.agentClient }); setTimeout(() => { if (this.state.agentInstalled === agSel.id) this.setState({ agentInstalled: null }); }, 2600); };
+    const onCopyAgentCode = () => { this.setState({ agentCodeCopied: true }); try { navigator.clipboard && navigator.clipboard.writeText(agSel.code); } catch (e) {} setTimeout(() => this.setState({ agentCodeCopied: false }), 1600); };
+
+    // ----- chrome styles -----
+    const rootStyle = { minHeight: '100vh', background: 'var(--bg)', color: 'var(--fg)', fontFamily: 'var(--font-sans)' };
+    const chromeStyle = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 24px', borderBottom: '1px solid var(--line)', background: 'var(--surface)', position: 'sticky', top: 0, zIndex: 5 };
+    const segBtn = (active) => ({ height: '26px', padding: '0 14px', borderRadius: 'var(--radius-full)', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-mono)', fontSize: '11px', letterSpacing: '0.03em', fontWeight: 500, background: active ? 'var(--panel)' : 'transparent', color: active ? 'var(--fg)' : 'var(--fg-subtle)', boxShadow: active ? 'var(--shadow-xs)' : 'none' });
+
+    // wizard layout
+    const wizardWrapStyle = isAtelier
+      ? { display: 'grid', gridTemplateColumns: '380px 1fr', minHeight: 'calc(100vh - 53px)' }
+      : { display: 'block', maxWidth: '720px', margin: '0 auto', padding: '48px 24px 80px' };
+    const atelierAsideStyle = { background: 'var(--inverse-bg)', padding: '48px 40px', display: 'flex', flexDirection: 'column', position: 'relative' };
+    const wizardCardWrapStyle = isAtelier ? { padding: '48px 56px', display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '620px', width: '100%' } : {};
+
+    // token chip / copy in terminal
+    const tokenChipStyle = { fontFamily: 'var(--font-mono)', fontSize: '13px', color: '#f3f1e8', background: 'rgba(63,155,130,0.18)', border: '1px solid rgba(63,155,130,0.5)', borderRadius: '6px', padding: '4px 10px' };
+    const copyBtnStyle = { height: '28px', padding: '0 12px', background: 'rgba(243,241,232,0.08)', color: '#cdd6cd', border: '1px solid rgba(243,241,232,0.16)', borderRadius: '6px', fontFamily: 'var(--font-mono)', fontSize: '11px', cursor: 'pointer' };
+
+    // admin token field highlight
+    const tokenFieldWrapStyle = { padding: '16px', borderRadius: 'var(--radius-md)', border: '1px solid ' + (s.tokenFromTerminal ? 'var(--accent-ring)' : 'var(--line)'), background: s.tokenFromTerminal ? 'var(--accent-faint)' : 'var(--panel)', transition: 'all 400ms var(--ease)' };
+    const tokenInputStyle = { ...inputStyle, fontFamily: 'var(--font-mono)', fontSize: '13px', color: 'var(--accent)' };
+
+    // inference cards
+    const provCard = (active) => ({ position: 'relative', display: 'flex', flexDirection: 'column', gap: '8px', padding: '16px', paddingRight: '40px', textAlign: 'left', background: active ? 'var(--accent-faint)' : 'var(--panel)', border: '1px solid ' + (active ? 'var(--accent-ring)' : 'var(--line)'), borderRadius: 'var(--radius-md)', cursor: 'pointer' });
+    const radio = (active) => ({ position: 'absolute', top: '16px', right: '16px', width: '16px', height: '16px', flex: 'none', borderRadius: '50%', border: '1.5px solid ' + (active ? 'var(--accent)' : 'var(--line-strong)'), background: active ? 'radial-gradient(circle, var(--accent) 0 4px, transparent 5px)' : 'transparent' });
+
+    const readyBannerStyle = { display: 'flex', alignItems: 'center', gap: '10px', padding: '13px 16px', borderRadius: 'var(--radius-md)', background: inferenceReady ? 'var(--ok-wash)' : 'var(--panel-sunken)', color: inferenceReady ? 'var(--ok)' : 'var(--fg-muted)' };
+
+    const askBarStyle = { display: 'flex', alignItems: 'center', gap: '10px', padding: '8px 8px 8px 18px', background: 'var(--panel)', border: '1px solid var(--line-strong)', borderRadius: 'var(--radius-full)', boxShadow: 'var(--shadow-card)' };
+    const askBtnStyle = { ...primaryBtn, borderRadius: 'var(--radius-full)', height: '38px', justifyContent: 'center' };
+
+    // ----- license -----
+    const LIC_USAGE = [
+      { label: 'Workspaces', used: 1, limit: 1 },
+      { label: 'Seats', used: 1, limit: 5 },
+      { label: 'Connectors', used: connCount, limit: 10 },
+    ];
+    const licenseMeters = LIC_USAGE.map(u => {
+      const pct = u.limit ? Math.min(100, Math.round((u.used / u.limit) * 100)) : 0;
+      const atLimit = u.limit != null && u.used >= u.limit;
+      return { label: u.label, count: u.limit != null ? (u.used + ' / ' + u.limit) : (u.used + ' used'),
+        countStyle: { fontFamily: 'var(--font-mono)', fontSize: '13px', whiteSpace: 'nowrap', color: atLimit ? 'var(--warn)' : 'var(--fg)' },
+        barOuter: { height: '6px', borderRadius: 'var(--radius-full)', background: 'var(--panel-sunken)', overflow: 'hidden' },
+        barInner: { height: '100%', width: pct + '%', borderRadius: 'var(--radius-full)', background: atLimit ? 'var(--warn)' : 'var(--accent)', transition: 'width 320ms var(--ease)' } };
+    });
+    const licenseDetails = [
+      { k: 'Tier', v: 'Team (self-host)' },
+      { k: 'Expires', v: 'Mar 14, 2027' },
+      { k: 'Grace remaining', v: '—' },
+    ];
+    const onLicenseToken = e => this.setState({ licenseToken: e.target.value });
+    const onImportLicense = () => { if (s.licenseBusy || !s.licenseToken.trim()) return; this.setState({ licenseBusy: true }); setTimeout(() => this.setState({ licenseBusy: false, licenseImported: true, licenseToken: '' }), 1100); };
+
+    // ----- settings -----
+    const pwValid = s.pwCurrent.length > 0 && s.pwNew.length >= 8 && s.pwNew === s.pwConfirm;
+    const onChangePassword = () => {
+      const errs = {};
+      if (!s.pwCurrent) errs.current = 'Enter your current password.';
+      if (s.pwNew.length < 8) errs.next = 'Use at least 8 characters.';
+      if (s.pwConfirm !== s.pwNew) errs.confirm = 'Passwords do not match.';
+      if (Object.keys(errs).length) { this.setState({ pwFieldErr: errs, pwSuccess: false }); return; }
+      this.setState({ pwBusy: true, pwFieldErr: {}, pwError: null });
+      setTimeout(() => this.setState({ pwBusy: false, pwSuccess: true, pwCurrent: '', pwNew: '', pwConfirm: '' }), 900);
+    };
+    const configRows = [
+      { k: 'Auth mode', v: 'Local password (first-party)' },
+      { k: 'Inference', v: s.provider === 'byo' ? 'Configured endpoint (OpenAI-compatible BYO)' : 'Configured endpoint (local Ollama /v1)' },
+      { k: 'Public base URL', v: 'http://localhost:5273' },
+      { k: 'Deployment mode', v: 'selfhost · privacy guard armed' },
+    ];
+
+    // ----- login -----
+    const loginValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.loginEmail) && s.loginPassword.length > 0;
+    const onLogin = () => { if (s.loginBusy || !loginValid) return; this.setState({ loginBusy: true, loginError: null }); setTimeout(() => { this.setState({ loginBusy: false }); this._go('health'); }, 900); };
+
+    return {
+      theme: s.theme, rootStyle, chromeStyle,
+      themeLabel: s.theme === 'light' ? 'Light' : 'Dark',
+      markSmall: mk(26), markStepper: mk(42), markHero: mk(240, { onInk: true }), markDone: mk(54),
+      onToggleTheme: () => this.setState(st => ({ theme: st.theme === 'light' ? 'dark' : 'light' })),
+      onRestart: () => { this.setState({ stage: 'boot', email: '', password: '', confirm: '', workspace: '', provider: 'ollama', modelStatus: { 'qwen2.5:1.5b': 'missing', 'mxbai-embed-large': 'missing' }, modelPct: { 'qwen2.5:1.5b': 0, 'mxbai-embed-large': 0 }, connected: {}, selProvider: null, connectDone: false, query: '', answered: false, thinking: false, patValue: null, patName: '', tokenFromTerminal: false, tokenCopied: false }); this._armBoot(); },
+      onDirConsole: () => this.setState({ direction: 'console' }),
+      onDirAtelier: () => this.setState({ direction: 'atelier' }),
+      dirConsoleStyle: segBtn(isInstrument), dirAtelierStyle: segBtn(isAtelier),
+
+      isBoot, isWizard, isConsole, isLogin, isAtelier, isInstrument,
+      currentStage: stage,
+      onJump: (e) => this._jump(e.target.value),
+      jumpSelectStyle: { height: '32px', padding: '0 28px 0 12px', background: 'var(--panel)', border: '1px solid var(--line)', borderRadius: 'var(--radius-full)', color: 'var(--fg-muted)', fontFamily: 'var(--font-mono)', fontSize: '11px', letterSpacing: '0.02em', cursor: 'pointer', appearance: 'none', WebkitAppearance: 'none', backgroundImage: 'url("data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'10\' viewBox=\'0 0 10 10\'><path d=\'M2 4l3 3 3-3\' fill=\'none\' stroke=\'%238a978f\' stroke-width=\'1.4\'/></svg>")', backgroundRepeat: 'no-repeat', backgroundPosition: 'right 11px center' },
+
+      // boot
+      bootLines: this.BOOT.map((l, i) => ({ text: l.text, style: { color: (l.accent || l.ok) ? '#7fd1b3' : '#cdd6cd', whiteSpace: 'pre', fontWeight: l.accent ? 600 : 400, animation: 'fadeIn 400ms ease both', animationDelay: (i * 0.15) + 's' } })),
+      bootComplete: s.bootRevealed,
+      token: this.TOKEN, tokenChipStyle, copyBtnStyle,
+      copyLabel: s.tokenCopied ? '✓ copied' : 'copy',
+      onCopyToken: () => { this.setState({ tokenCopied: true }); try { navigator.clipboard && navigator.clipboard.writeText(this.TOKEN); } catch (e) {} },
+      onOpenConsole: () => { this.setState({ tokenFromTerminal: true }); this._go('welcome'); },
+      primaryBtnLg, primaryBtn, secondaryBtn, rowBtnStyle,
+
+      // wizard shell
+      wizardWrapStyle, atelierAsideStyle, wizardCardWrapStyle, cardStyle: card,
+      heroEyebrow: hero.eyebrow, heroTitle: hero.title, heroSub: hero.sub,
+      steps,
+      stepTitleStyle: { fontFamily: 'var(--font-serif)', fontWeight: 500, fontSize: '28px', lineHeight: 1.12, letterSpacing: '-0.02em', color: 'var(--fg-strong)', margin: '0 0 6px' },
+      stepLeadStyle: { fontFamily: 'var(--font-sans)', fontSize: '15px', lineHeight: 1.55, color: 'var(--fg-muted)', margin: 0 },
+      labelStyle, inputStyle,
+
+      // welcome
+      isWelcome: stage === 'welcome',
+      welcomeRows: [
+        { n: '1', title: 'Create the first administrator', body: 'A local password login. No Google, no external IdP.' },
+        { n: '2', title: 'Confirm inference', body: 'Bundled Ollama or your own endpoint. Download any local models.' },
+        { n: '3', title: 'Enter a healthy console', body: 'Health, connections and Ask, all on infrastructure you control.' },
+      ],
+
+      // admin
+      isAdmin: stage === 'admin',
+      tokenFromTerminal: s.tokenFromTerminal, tokenFieldWrapStyle, tokenInputStyle,
+      email: s.email, password: s.password, confirm: s.confirm, workspace: s.workspace,
+      onEmail: e => this.setState({ email: e.target.value }),
+      onPassword: e => this.setState({ password: e.target.value }),
+      onConfirm: e => this.setState({ confirm: e.target.value }),
+      onWorkspace: e => this.setState({ workspace: e.target.value }),
+
+      // inference
+      isInference: stage === 'inference',
+      isOllama: s.provider === 'ollama', isByo: s.provider === 'byo',
+      onProviderOllama: () => this.setState({ provider: 'ollama' }),
+      onProviderByo: () => this.setState({ provider: 'byo' }),
+      ollamaCardStyle: provCard(s.provider === 'ollama'), byoCardStyle: provCard(s.provider === 'byo'),
+      ollamaRadioStyle: radio(s.provider === 'ollama'), byoRadioStyle: radio(s.provider === 'byo'),
+      models,
+      onDownloadAll: () => this._startPull(this.MODELS.map(m => m.name)),
+      downloadAllLabel: allPresent ? 'All downloaded' : anyPulling ? 'Downloading…' : 'Download both',
+      downloadAllStyle: { height: '28px', padding: '0 12px', background: 'transparent', color: allPresent ? 'var(--fg-subtle)' : 'var(--accent)', border: 'none', fontFamily: 'var(--font-sans)', fontSize: '12.5px', fontWeight: 600, cursor: allPresent ? 'default' : 'pointer' },
+      readyBannerStyle, readyGlyph: inferenceReady ? '✓' : '•',
+      readyLabel: inferenceReady ? 'Ready to query' : 'Required models are still downloading',
+
+      // done
+      isDone: stage === 'done',
+      summaryRows: [
+        { k: 'Administrator', v: s.email || 'created' },
+        { k: 'Auth', v: 'local password' },
+        { k: 'Inference', v: s.provider === 'byo' ? 'byo endpoint' : 'ollama (local)' },
+        { k: 'Models', v: s.provider === 'byo' ? 'n/a' : (allPresent ? 'ready' : 'downloading') },
+      ],
+
+      // footer
+      footerNote, continueLabel, continueBtnStyle, onContinue, onBack, showBack: stage !== 'welcome',
+
+      // console
+      navItems, operateItems, adminItems, onSignOut,
+      accountEmail: s.email || 'admin@localhost',
+      onDocs: () => {},
+      isHealth: stage === 'health', isConnections: stage === 'connections', isAsk: stage === 'ask', isAgents: stage === 'agents',
+      isLicense: stage === 'license', isSettings: stage === 'settings',
+      // health
+      healthRows, overallLabel, overallGlyph: overallSpec.glyph,
+      overallBannerStyle: { display: 'flex', alignItems: 'center', gap: '11px', padding: '13px 18px', borderRadius: 'var(--radius-lg)', border: '1px solid var(--line)', background: overallSpec.wash },
+      overallTextStyle: { display: 'inline-flex', alignItems: 'center', gap: '8px', fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 600, color: overallSpec.color },
+      checkedAt, healthRefreshing: s.healthRefreshing,
+      healthRefreshLabel: s.healthRefreshing ? 'Refreshing…' : 'Refresh',
+      onHealthRefresh,
+      onGoConnections: () => this._go('connections'),
+
+      // connections
+      providers, noProviderSelected: !sel, providerSelected: !!sel, sel: selObj,
+      onClearProvider: () => this.setState({ selProvider: null, connectDone: false }),
+      connectDone: s.connectDone, connectForm: !s.connectDone,
+      credValue: s.cred, onCred: e => this.setState({ cred: e.target.value }),
+      connectLabel, connectBtnStyle, onConnect,
+      onGoAsk: () => this._go('ask'),
+
+      // ask
+      query: s.query, onQuery: e => this.setState({ query: e.target.value }),
+      onAsk, askBarStyle, askBtnStyle, askBtnLabel: s.thinking ? '…' : 'Ask',
+      suggestions, noAnswer: !s.answered && !s.thinking, thinking: s.thinking, hasAnswer: s.answered,
+      answerAsOf: 'Answered on your own inference · as of just now',
+      answerBody: 'Last week you shipped v2.4 to production — confirmed in #shipping and matched to ENG-218, which is marked Done. One thing needs you: ENG-225 is blocked awaiting your review, and has been for two days. Nothing else is waiting on you.',
+      citations,
+
+      // agents
+      patName: s.patName, onPatName: e => this.setState({ patName: e.target.value }),
+      noPat: !s.patValue, hasPat: !!s.patValue,
+      onCreatePat: () => this.setState(st => ({ patValue: 'cmcp_' + Math.random().toString(36).slice(2, 12) + Math.random().toString(36).slice(2, 10), patName: st.patName || 'agent-token' })),
+      patValue: s.patValue, patCopyLabel: s.patCopied ? '✓ copied' : 'copy',
+      onCopyPat: () => { this.setState({ patCopied: true }); try { navigator.clipboard && navigator.clipboard.writeText(this.state.patValue); } catch (e) {} },
+      agentTabs,
+      agentHasToken: !!s.patValue,
+      agentSelName: agSel.name, agentSelFile: agSel.file, agentSelCode: agSel.code, agentSelOneClick: agSel.oneClick,
+      agentOneClickLabel: agInstalled ? ('✓ Added to ' + agSel.name) : ('Add to ' + agSel.name),
+      agentInstalledNow: agInstalled,
+      onOneClick,
+      agentOneClickStyle: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '8px', height: '42px', padding: '0 20px', background: agInstalled ? 'var(--ok)' : 'var(--accent)', color: '#fff', border: 'none', borderRadius: 'var(--radius-md)', fontFamily: 'var(--font-sans)', fontSize: '14px', fontWeight: 600, cursor: 'pointer', whiteSpace: 'nowrap' },
+      agentCodeCopyLabel: s.agentCodeCopied ? '✓ copied' : 'copy',
+      onCopyAgentCode,
+      agentTokenHint: s.patValue ? 'Your token is filled in below. It is shown once — copy the config now.' : 'Generate a token first to fill it into the snippet below.',
+
+      // license
+      licenseImported: s.licenseImported,
+      licenseTier: s.licenseImported ? 'Team (self-host)' : 'Team (self-host)',
+      licenseDetails, licenseMeters,
+      licenseToken: s.licenseToken, onLicenseToken,
+      onImportLicense, licenseImportLabel: s.licenseBusy ? 'Verifying…' : 'Import license',
+      licenseImportBtnStyle: { ...primaryBtn, opacity: (s.licenseToken.trim() && !s.licenseBusy) ? 1 : 0.5, pointerEvents: (s.licenseToken.trim() && !s.licenseBusy) ? 'auto' : 'none' },
+      licenseTextareaStyle: { ...inputStyle, fontFamily: 'var(--font-mono)', fontSize: '12px', minHeight: '78px', resize: 'vertical', lineHeight: 1.5 },
+      licenseSuccess: s.licenseImported,
+
+      // settings
+      pwCurrent: s.pwCurrent, pwNew: s.pwNew, pwConfirm: s.pwConfirm,
+      onPwCurrent: e => this.setState({ pwCurrent: e.target.value }),
+      onPwNew: e => this.setState({ pwNew: e.target.value }),
+      onPwConfirm: e => this.setState({ pwConfirm: e.target.value }),
+      pwErrCurrent: s.pwFieldErr.current || null, pwErrNew: s.pwFieldErr.next || 'At least 8 characters.', pwErrConfirm: s.pwFieldErr.confirm || null,
+      onChangePassword, pwBusy: s.pwBusy, pwSuccess: s.pwSuccess,
+      pwBtnLabel: s.pwBusy ? 'Changing…' : 'Change password',
+      pwBtnStyle: { ...primaryBtn, opacity: pwValid && !s.pwBusy ? 1 : 0.5, pointerEvents: pwValid && !s.pwBusy ? 'auto' : 'none' },
+      configRows,
+
+      // login
+      loginEmail: s.loginEmail, loginPassword: s.loginPassword,
+      onLoginEmail: e => this.setState({ loginEmail: e.target.value }),
+      onLoginPassword: e => this.setState({ loginPassword: e.target.value }),
+      onLogin, loginBusy: s.loginBusy, loginError: s.loginError,
+      loginBtnLabel: s.loginBusy ? 'Signing in…' : 'Sign in',
+      loginBtnStyle: { ...primaryBtn, justifyContent: 'center', width: '100%', height: '44px', opacity: loginValid && !s.loginBusy ? 1 : 0.5, pointerEvents: loginValid && !s.loginBusy ? 'auto' : 'none' },
+      markLogin: mk(46),
+    };
+  }
+}
+</script>
+</body>
+</html>

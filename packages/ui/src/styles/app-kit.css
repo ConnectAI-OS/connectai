@@ -33,6 +33,23 @@
   --text-base: 15px;
 }
 
+/* ---- Semantic type roles (selfhost-console-redesign S1) ----------------- */
+/* Editorial type-role classes from the mockup's colors_and_type.css section 6,
+   resolving against the shared token scale (theme-aware via the base color
+   tokens). Additive: apps/web does not use these, so they are inert there; the
+   console redesign screens (S3 onward) render against them. Single-line rules to
+   match this file's existing style. */
+.t-eyebrow { font-family: var(--font-mono); font-size: var(--text-xs); font-weight: var(--weight-medium); letter-spacing: var(--tracking-eyebrow); text-transform: uppercase; color: var(--accent); }
+.t-display { font-family: var(--font-serif); font-weight: 500; font-size: var(--text-6xl); line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); color: var(--fg-strong); }
+.t-h1 { font-family: var(--font-serif); font-weight: 500; font-size: var(--text-4xl); line-height: var(--leading-tight); letter-spacing: var(--tracking-tight); color: var(--fg-strong); }
+.t-h2 { font-family: var(--font-sans); font-weight: var(--weight-semibold); font-size: var(--text-2xl); line-height: var(--leading-snug); letter-spacing: var(--tracking-tight); color: var(--fg-strong); }
+.t-h3 { font-family: var(--font-sans); font-weight: var(--weight-semibold); font-size: var(--text-lg); line-height: var(--leading-snug); color: var(--fg); }
+.t-lead { font-family: var(--font-sans); font-weight: var(--weight-regular); font-size: var(--text-md); line-height: var(--leading-normal); color: var(--fg-muted); }
+.t-body { font-family: var(--font-sans); font-weight: var(--weight-regular); font-size: var(--text-base); line-height: var(--leading-relaxed); color: var(--fg); }
+.t-small { font-family: var(--font-sans); font-size: var(--text-sm); line-height: var(--leading-normal); color: var(--fg-muted); }
+.t-mono { font-family: var(--font-mono); font-size: var(--text-sm); letter-spacing: var(--tracking-wide); color: var(--fg-muted); }
+.t-serif-italic { font-family: var(--font-serif); font-style: italic; font-weight: 500; }
+
 ::selection {
   background: var(--accent-wash);
 }

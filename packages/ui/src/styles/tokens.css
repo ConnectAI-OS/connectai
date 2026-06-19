@@ -65,6 +65,63 @@
   --dur-fast: 120ms;
   --dur-base: 200ms;
   --dur-slow: 320ms;
+
+  /* ------------------------------------------------------------------------
+     Self-host console redesign (selfhost-console-redesign S1): additive token
+     superset sourced from the mockup's colors_and_type.css. Strictly additive;
+     no existing value above is changed and the :root polarity is not flipped.
+     Tokens already resolved by the app-kit.css bridge (--accent-faint,
+     --accent-ring, --ease, --line-subtle, --ok-wash, --radius-2xl,
+     --shadow-card/xs/sm, --text-base) are intentionally NOT re-declared here.
+     ------------------------------------------------------------------------ */
+
+  /* Theme-independent scales (inherited by both themes from :root). --text-base
+     is intentionally omitted here: the app-kit.css bridge already defines it. */
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --text-xl: 25px;
+  --text-2xl: 32px;
+  --text-3xl: 42px;
+  --text-4xl: 56px;
+  --text-5xl: 76px;
+  --text-6xl: 104px;
+  --leading-tight: 1.04;
+  --leading-snug: 1.18;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.62;
+  --tracking-tight: -0.02em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.02em;
+  --tracking-eyebrow: 0.16em;
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-20: 80px;
+  --space-24: 96px;
+  --radius-xs: 4px;
+
+  /* Dark values of the new theme-varying tokens (light overrides below). */
+  --warn-wash: rgba(224, 184, 96, 0.16);
+  --alert-wash: rgba(224, 131, 99, 0.16);
+  --idle-wash: rgba(138, 152, 143, 0.16);
+  --inverse-bg: #f3f1e8;
+  --inverse-fg: #17201b;
+  --shadow-deck: 0 24px 80px rgba(0, 0, 0, 0.55);
+  /* Text on ink/forest fills, same in both themes. */
+  --fg-on-ink: #f3f1e8;
 }
 
 :root[data-theme='light'] {
@@ -99,4 +156,12 @@
   --line-strong: rgba(23, 32, 27, 0.24);
   --shadow-panel: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 8px 28px rgba(23, 32, 27, 0.08);
   --shadow-pop: 0 18px 50px rgba(23, 32, 27, 0.16);
+
+  /* Light overrides of the new theme-varying tokens (S1, from colors_and_type.css). */
+  --warn-wash: rgba(192, 138, 30, 0.14);
+  --alert-wash: rgba(176, 74, 47, 0.12);
+  --idle-wash: rgba(107, 122, 114, 0.12);
+  --inverse-bg: #17201b;
+  --inverse-fg: #f3f1e8;
+  --shadow-deck: 0 24px 80px rgba(23, 32, 27, 0.12);
 }
