@@ -30,7 +30,6 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
 import TextField from "@mui/material/TextField";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
@@ -42,6 +41,25 @@ import { ApiError } from "@/services/api";
 import { changeLocalPassword } from "@/services/generated/api-client";
 
 const PASSWORD_MIN = 8;
+
+// The token card the mockup uses for both sections (DESIGN 6.9): hairline border,
+// panel fill, soft card shadow, large radius. Light + dark both resolve from tokens.
+const cardSx = {
+  border: "1px solid var(--line)",
+  borderRadius: "var(--radius-lg)",
+  background: "var(--panel)",
+  boxShadow: "var(--shadow-card)",
+  p: 3,
+} as const;
+
+// A card section title: sans, 16px, weight 600, strong-fg (the mockup's <h2>).
+const cardTitleSx = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 16,
+  fontWeight: 600,
+  color: "var(--fg-strong)",
+  m: 0,
+} as const;
 
 interface FieldErrors {
   current?: string;
@@ -81,11 +99,34 @@ function changeErrorMessage(err: unknown): { top?: string; fields?: FieldErrors 
 
 function ConfigRow({ label, value }: { label: string; value: string }) {
   return (
-    <Box sx={{ display: "grid", gridTemplateColumns: { sm: "200px 1fr" }, gap: { xs: 0.25, sm: 2 }, py: 1, borderBottom: "1px solid", borderColor: "divider" }}>
-      <Typography sx={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.disabled", pt: 0.25 }}>
+    <Box
+      sx={{
+        display: "grid",
+        gridTemplateColumns: { sm: "190px 1fr" },
+        gap: { xs: 0.25, sm: 2 },
+        py: 1.375,
+        borderBottom: "1px solid var(--line-subtle)",
+        "&:last-of-type": { borderBottom: "none" },
+      }}
+    >
+      <Typography
+        component="span"
+        sx={{
+          fontFamily: "var(--con-mono)",
+          fontSize: 10,
+          letterSpacing: "0.06em",
+          textTransform: "uppercase",
+          color: "var(--fg-subtle)",
+          pt: 0.25,
+        }}
+      >
         {label}
       </Typography>
-      <Typography sx={{ fontFamily: "var(--con-mono)", fontSize: 13, wordBreak: "break-all" }} data-testid={`config-${label.toLowerCase().replace(/\s+/g, "-")}`}>
+      <Typography
+        component="span"
+        sx={{ fontFamily: "var(--con-mono)", fontSize: 13, color: "var(--fg)", wordBreak: "break-all" }}
+        data-testid={`config-${label.toLowerCase().replace(/\s+/g, "-")}`}
+      >
         {value || "(not set)"}
       </Typography>
     </Box>
@@ -158,23 +199,24 @@ export default function SettingsPage() {
   };
 
   return (
-    <Box component="section" aria-labelledby="settings-title" sx={{ maxWidth: 720 }}>
+    <Box component="section" aria-labelledby="settings-title" sx={{ maxWidth: 720, display: "grid", gap: 2.75 }}>
       <PageHeader
-        section="Admin"
+        section="Admin / settings"
         title="Settings"
         titleId="settings-title"
         description="Change values that take effect at runtime, and review the env-pinned configuration of this instance."
       />
-      <Box sx={{ mb: 1 }} />
 
       {/* a. Change password: the runtime-editable surface (config is not write-once). */}
-      <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
-        <Typography variant="h2" sx={{ mb: 0.5 }}>
-          Change administrator password
-        </Typography>
-        <Typography color="text.secondary" sx={{ mb: 2 }}>
-          Takes effect immediately. The next sign-in uses your new password, with no restart or redeploy.
-        </Typography>
+      <Box sx={{ ...cardSx, display: "grid", gap: 2 }}>
+        <Box>
+          <Typography component="h2" sx={{ ...cardTitleSx, mb: 0.5 }}>
+            Change administrator password
+          </Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.55 }}>
+            Takes effect immediately. The next sign-in uses your new password, with no restart or redeploy.
+          </Typography>
+        </Box>
 
         {!isLocal ? (
           <Alert severity="info" role="status">
@@ -185,12 +227,12 @@ export default function SettingsPage() {
         ) : (
           <>
             {success ? (
-              <Alert severity="success" role="status" sx={{ mb: 2 }} onClose={() => setSuccess(false)} data-testid="password-success">
+              <Alert severity="success" role="status" onClose={() => setSuccess(false)} data-testid="password-success">
                 Your password has been changed. Use the new password the next time you sign in.
               </Alert>
             ) : null}
             {topError ? (
-              <Alert severity="error" role="alert" sx={{ mb: 2 }}>
+              <Alert severity="error" role="alert">
                 {topError}
               </Alert>
             ) : null}
@@ -199,7 +241,7 @@ export default function SettingsPage() {
               component="form"
               onSubmit={handleSubmit}
               data-testid="change-password-form"
-              sx={{ display: "grid", gap: 2, maxWidth: 420 }}
+              sx={{ display: "grid", gap: 1.75, maxWidth: 420 }}
             >
               <TextField
                 label="Current password"
@@ -241,32 +283,41 @@ export default function SettingsPage() {
                 inputProps={{ "aria-label": "Confirm new password" }}
               />
               <Box>
-                <Button type="submit" variant="contained" disabled={busy} data-testid="change-password-submit">
+                <Button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  data-testid="change-password-submit"
+                  disableRipple
+                  sx={{ textTransform: "none" }}
+                >
                   {busy ? "Changing..." : "Change password"}
                 </Button>
               </Box>
             </Box>
           </>
         )}
-      </Paper>
+      </Box>
 
       {/* b. Instance configuration: read-only, env-pinned. The honest day-2 framing. */}
-      <Paper variant="outlined" sx={{ p: 3 }}>
-        <Typography variant="h2" sx={{ mb: 0.5 }}>
-          Instance configuration
-        </Typography>
-        <Typography color="text.secondary" sx={{ mb: 2 }}>
-          These values are pinned by this instance's environment. To change them, edit your{" "}
-          <code className="con-mono">compose</code> / <code className="con-mono">.env</code> and redeploy. They are
-          not editable at runtime.
-        </Typography>
-
+      <Box sx={{ ...cardSx, display: "grid", gap: 1.5 }}>
         <Box>
+          <Typography component="h2" sx={{ ...cardTitleSx, mb: 0.5 }}>
+            Instance configuration
+          </Typography>
+          <Typography sx={{ fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.55 }}>
+            These values are pinned by this instance's environment. To change them, edit your{" "}
+            <code className="con-mono">compose</code> / <code className="con-mono">.env</code> and redeploy. They are
+            not editable at runtime.
+          </Typography>
+        </Box>
+
+        <Box sx={{ display: "grid" }}>
           <ConfigRow label="Auth mode" value={AUTH_LABEL[config.authMode] ?? config.authMode} />
           <ConfigRow label="Inference" value={INFERENCE_LABEL[config.inferenceMode] ?? config.inferenceMode} />
           <ConfigRow label="Public base URL" value={config.publicBaseUrl} />
         </Box>
-      </Paper>
+      </Box>
     </Box>
   );
 }
