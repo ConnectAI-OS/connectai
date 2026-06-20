@@ -12,9 +12,8 @@ environment, or build from source. If you only want a running brain on localhost
 use the Quickstart and skip this page.
 
 For the exhaustive operator reference (every connector model, the first-run wizard,
-day-2 operations, and the full troubleshooting matrix), see
-[`SELF_HOSTING.md`](https://github.com/joi-fairshare/connectai/blob/main/SELF_HOSTING.md)
-in the repository. This page covers the v1 setup funnel: the compose path,
+day-2 operations, and the full troubleshooting matrix), see the `SELF_HOSTING.md`
+guide that ships in your checkout. This page covers the v1 setup funnel: the compose path,
 environment, vault, and models.
 
 ## Prerequisites
@@ -87,8 +86,8 @@ docker compose -f docker-compose.selfhost.images.yml --env-file ./connectai.env 
 ```
 
 This is exactly what the `npx @connectai/selfhost` installer wraps. The three
-first-party services pin `ghcr.io/connectai-os/connectai-{api,loop-svc,console}` at
-`${CONNECTAI_IMAGE_TAG}` (default `v0.1.0`).
+first-party services pin the published prebuilt `connectai-app` and
+`connectai-console` images at `${CONNECTAI_IMAGE_TAG}`.
 
 ## Deploying beyond localhost
 
@@ -206,8 +205,8 @@ run them by hand. To upgrade, `git pull` (or pull a new image tag) and re-run
 `make selfhost`; the next API boot brings the schema forward.
 
 For the full troubleshooting matrix (Infisical key errors, OAuth redirect
-mismatches, port conflicts, cold-start timeouts), see
-[`SELF_HOSTING.md`](https://github.com/joi-fairshare/connectai/blob/main/SELF_HOSTING.md).
+mismatches, port conflicts, cold-start timeouts), see the `SELF_HOSTING.md` guide
+that ships in your checkout.
 
 ## Where to go next
 

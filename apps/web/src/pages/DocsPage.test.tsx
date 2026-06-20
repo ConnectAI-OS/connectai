@@ -65,12 +65,10 @@ describe("DocsPage", () => {
     renderAt("/docs");
 
     expect(screen.getByTestId("docs-shell")).toBeInTheDocument();
-    // Topbar: brand tag + GitHub + Get started + the Cmd-K search affordance.
+    // Topbar: brand tag + Get started + the Cmd-K search affordance. The GitHub
+    // link is intentionally absent (the repo is private; no GitHub anywhere).
     expect(screen.getByText("Docs")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /github/i })).toHaveAttribute(
-      "href",
-      expect.stringContaining("github.com"),
-    );
+    expect(screen.queryByRole("link", { name: /github/i })).toBeNull();
     expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/signup");
     // The Cmd-K search affordance is present but non-functional (disabled).
     const search = screen.getByRole("button", { name: /search the docs/i });
