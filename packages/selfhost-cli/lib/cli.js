@@ -3,7 +3,7 @@
 // Commands:  run (default), down, logs, token, help, version
 // Flags:     --dir <path>   working dir (default ~/.connectai-selfhost)
 //            --yes / -y     non-interactive (already the default; accepted for CI)
-//            --tag <tag>    override the GHCR image tag (sets CONNECTAI_IMAGE_TAG)
+//            --tag <tag>    run a specific release image tag (sets CONNECTAI_IMAGE_TAG)
 //            --verbose      stream full docker boot output (or CONNECTAI_VERBOSE=1)
 //            -h / --help    usage
 //            -v / --version package version
@@ -235,7 +235,7 @@ Commands:
 
 Flags:
   --dir <path>    working directory (default: ~/.connectai-selfhost)
-  --tag <tag>     GHCR image tag to run (default: ${DEFAULT_IMAGE_TAG})
+  --tag <tag>     run a specific release image tag (default: ${DEFAULT_IMAGE_TAG})
   --verbose       stream full docker output during boot (default: quiet spinner;
                   also enabled by CONNECTAI_VERBOSE=1)
   --yes, -y       non-interactive (already the default; accepted for CI)
