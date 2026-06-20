@@ -42,7 +42,9 @@ export const ui = {
   // pass phase labels only, never secret material.
   spinner(label) {
     const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
-    const animate = useColor && process.stdout.isTTY
+    // Animate only on a TTY (frames degrade to plain glyphs when NO_COLOR is set,
+    // which is fine); off a TTY, fall through to discrete lines via update().
+    const animate = process.stdout.isTTY
     let current = label
     let frame = 0
     let timer = null

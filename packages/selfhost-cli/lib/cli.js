@@ -4,6 +4,7 @@
 // Flags:     --dir <path>   working dir (default ~/.connectai-selfhost)
 //            --yes / -y     non-interactive (already the default; accepted for CI)
 //            --tag <tag>    override the GHCR image tag (sets CONNECTAI_IMAGE_TAG)
+//            --verbose      stream full docker boot output (or CONNECTAI_VERBOSE=1)
 //            -h / --help    usage
 //            -v / --version package version
 import fs from 'node:fs'
@@ -160,8 +161,10 @@ async function cmdRun(flags) {
   // 4. Boot (delegate to the bundled up.sh: pull images, vault, provision, stack,
   //    wait health).
   const verbose = flags.verbose || process.env.CONNECTAI_VERBOSE === '1'
-  ui.step('Booting the stack (pulling prebuilt images; this is the long step).')
-  if (!verbose) ui.detail('Tip: re-run with --verbose to stream the full docker output.')
+  ui.step('Booting the stack.')
+  if (!verbose) {
+    ui.detail('Pulling prebuilt images and starting services. Add --verbose for full docker output.')
+  }
   const bootCode = await runUpScript(flags.dir, { verbose })
   if (bootCode !== 0) {
     ui.error(`boot failed (up.sh exited ${bootCode}). See the logs above, then:`)
@@ -233,7 +236,8 @@ Commands:
 Flags:
   --dir <path>    working directory (default: ~/.connectai-selfhost)
   --tag <tag>     GHCR image tag to run (default: ${DEFAULT_IMAGE_TAG})
-  --verbose       stream full docker output during boot (default: quiet spinner)
+  --verbose       stream full docker output during boot (default: quiet spinner;
+                  also enabled by CONNECTAI_VERBOSE=1)
   --yes, -y       non-interactive (already the default; accepted for CI)
   -h, --help      this help
   -v, --version   version
