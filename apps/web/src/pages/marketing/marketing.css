@@ -1,0 +1,130 @@
+/* Marketing page styles. Scoped to .mkt-page where possible. */
+
+/* Keyframes used by the agent demo animation */
+@keyframes blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes floatBadge {
+  0% { opacity: 0; transform: translateY(16px) scale(0.95); }
+  16% { opacity: 0.5; }
+  50% { transform: translateY(-12px) scale(1); }
+  84% { opacity: 0.5; }
+  100% { opacity: 0; transform: translateY(16px) scale(0.95); }
+}
+@keyframes dotpulse {
+  0%, 60%, 100% { opacity: 0.25; }
+  30% { opacity: 1; }
+}
+
+/* Page-level background (scoped to marketing) */
+.mkt-page {
+  background: #edeae0;
+  min-height: 100vh;
+  color: var(--fg);
+  font-family: var(--font-sans);
+}
+
+/* Selection color matching the accent */
+.mkt-page ::selection {
+  background: rgba(63, 155, 130, 0.30);
+}
+
+/* Comparison table accent column tokens (not in global CSS) */
+.mkt-page {
+  --accent-faint: rgba(37, 109, 90, 0.05);
+  --accent-ring: rgba(37, 109, 90, 0.2);
+  /* The mockup uses --ease and --shadow-card, which the app's global tokens
+     name differently (--ease-out, --shadow-pop) or omit. Define them here so
+     the page's transitions and the floating connector badges match the handoff. */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.6) inset, 0 8px 28px rgba(23, 32, 27, 0.08);
+}
+
+/* Responsive: stack 3-col grids on narrow screens */
+@media (max-width: 768px) {
+  .mkt-ann-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .mkt-pricing-grid {
+    grid-template-columns: 1fr !important;
+  }
+  .mkt-footer-grid {
+    grid-template-columns: 1fr 1fr !important;
+    gap: 32px !important;
+  }
+  .mkt-hero h1 {
+    font-size: 38px !important;
+  }
+  .mkt-built-dashboard {
+    overflow-x: auto;
+  }
+  .mkt-built-dashboard > div {
+    min-width: 700px;
+  }
+  .mkt-agent-window {
+    overflow-x: auto;
+  }
+  .mkt-agent-window > div {
+    min-width: 640px;
+  }
+  .mkt-compare-wrap {
+    overflow-x: auto;
+  }
+  .mkt-compare-wrap table {
+    min-width: 600px;
+  }
+  .mkt-nav {
+    gap: 12px !important;
+    padding: 12px 16px !important;
+  }
+  .mkt-nav-links {
+    display: none !important;
+  }
+  .mkt-footer-bottom {
+    flex-direction: column !important;
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .mkt-hero h1 {
+    font-size: 30px !important;
+  }
+  .mkt-stat-cards {
+    grid-template-columns: 1fr 1fr !important;
+  }
+}
+
+/* Reduced motion: disable float and loop animations */
+@media (prefers-reduced-motion: reduce) {
+  .mkt-badge {
+    animation: none !important;
+    opacity: 0.4 !important;
+    transform: none !important;
+  }
+  .mkt-caret,
+  .mkt-spinner {
+    animation: none !important;
+  }
+  .mkt-rise {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+  .mkt-fade {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+}

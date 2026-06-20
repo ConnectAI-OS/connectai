@@ -1,29 +1,30 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { act, screen, fireEvent, within } from "@testing-library/react";
+/**
+ * MarketingPage (redesign) tests.
+ *
+ * The marketing page was rebuilt from the Marketing.dc.html design handoff: a
+ * full landing page (hero with a tab-switching agent demo, "Built for", pricing,
+ * comparison, FAQ, footer) replacing the prior query-preview hero. These tests
+ * lock the new structure, the editor tab switcher, the FAQ accordion, and the
+ * auth-mode-aware Get started routing, and assert the old query-preview surface
+ * is gone.
+ *
+ * The agent demo runs on timers; we use fake timers so the animation never
+ * advances during assertions (static content and tool state are phase
+ * independent), mirroring the prior test's timer discipline.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { act, screen, fireEvent } from "@testing-library/react";
 
 import { renderWithProviders } from "@/test/render";
 
-const { answerQuestionMock } = vi.hoisted(() => ({ answerQuestionMock: vi.fn() }));
-
-vi.mock("@/services/generated/api-client", () => ({
-  answerQuestion: answerQuestionMock,
-}));
-
 import MarketingPage from "@/pages/MarketingPage";
 
-describe("MarketingPage query preview", () => {
+describe("MarketingPage (redesign)", () => {
   beforeEach(() => {
-    answerQuestionMock.mockReset();
     vi.useFakeTimers();
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: vi.fn().mockResolvedValue(undefined),
-      },
-    });
-    Object.defineProperty(window, "location", {
-      configurable: true,
-      value: { ...window.location, assign: vi.fn() },
-    });
   });
 
   afterEach(() => {
@@ -33,97 +34,70 @@ describe("MarketingPage query preview", () => {
     vi.useRealTimers();
   });
 
-  it("uses a marketing-only query UI without past chats and sends ask clicks to sign up in cloud mode", () => {
+  it("renders the redesigned hero headline and drops the old query-preview surface", () => {
     renderWithProviders(<MarketingPage />);
 
-    expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.textContent).toContain("Make your company queryable in");
+    expect(h1.textContent).toContain("minutes.");
+
+    // The old marketing query UI and self-host copy shell are gone.
     expect(screen.queryByTestId("brain-ask-input")).not.toBeInTheDocument();
-    expect(screen.queryByTestId("query-empty-brand")).not.toBeInTheDocument();
-    expect(document.querySelector(".query-preview .query-compact-brand")).not.toBeInTheDocument();
-    expect(document.querySelector(".query-preview .query-suggestions")).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: /ask your company anything/i })).not.toBeInTheDocument();
-    expect(screen.getByPlaceholderText("Ask your company anything")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /make your company queryable in minutes/i })).toBeInTheDocument();
-    expect(screen.getByText("minutes.")).toHaveClass("query-hero-green");
-
-    fireEvent.change(screen.getByTestId("marketing-ask-input"), { target: { value: "what changed this week" } });
-    fireEvent.click(screen.getByTestId("marketing-ask-submit"));
-
-    expect(answerQuestionMock).not.toHaveBeenCalled();
-    expect(window.location.assign).toHaveBeenCalledWith("/signup");
+    expect(screen.queryByTestId("marketing-ask-input")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("past-chat-rail-toggle")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("selfhost-copy-button")).not.toBeInTheDocument();
+    expect(screen.queryByText("Self host by running:")).not.toBeInTheDocument();
   });
 
-  it("nav shows Blog, Docs, and Get started, with no talk-to-us or GitHub buttons", () => {
+  it("renders every section of the landing page", () => {
     renderWithProviders(<MarketingPage />);
 
-    const nav = document.querySelector(".query-marketing-nav") as HTMLElement;
-    const links = nav.querySelector(".query-marketing-links") as HTMLElement;
-    expect(nav).toBeInTheDocument();
-    expect(within(links).getByRole("link", { name: "Blog" })).toBeInTheDocument();
-    expect(within(links).getByRole("link", { name: "Docs" })).toBeInTheDocument();
-    expect(within(links).getByRole("link", { name: /get started/i })).toBeInTheDocument();
-
-    expect(within(links).getByRole("link", { name: "Docs" })).toHaveAttribute("href", "/docs");
-    expect(screen.queryByRole("link", { name: /talk about self hosting/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /schedule a demo/i })).not.toBeInTheDocument();
-    expect(document.querySelector(".query-github-button")).not.toBeInTheDocument();
+    expect(screen.getByText("Built for the AI-native startup.")).toBeInTheDocument();
+    expect(screen.getByText("Start free. Grow into a brain.")).toBeInTheDocument();
+    expect(screen.getByText(/One knowledge layer your whole company/)).toBeInTheDocument();
+    expect(screen.getByText("Questions, answered.")).toBeInTheDocument();
+    expect(screen.getByText(/© 2026 ConnectAI/)).toBeInTheDocument();
   });
 
-  it("routes Get started to login in local mode", () => {
-    renderWithProviders(<MarketingPage />, { config: { authMode: "local" } });
-
-    expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/login");
-  });
-
-  it("routes the hero ask submit to login in local mode", () => {
-    renderWithProviders(<MarketingPage />, { config: { authMode: "local" } });
-
-    fireEvent.change(screen.getByTestId("marketing-ask-input"), { target: { value: "what changed this week" } });
-    fireEvent.click(screen.getByTestId("marketing-ask-submit"));
-
-    expect(window.location.assign).toHaveBeenCalledWith("/login");
-  });
-
-  it("renders the self-host command block and copies the runnable npx command", async () => {
+  it("switches the agent window between Cursor, Claude and Codex", () => {
     renderWithProviders(<MarketingPage />);
 
-    expect(screen.getByText("Self host by running:")).toBeInTheDocument();
-    expect(screen.getByText("npx @connectai/selfhost run")).toBeInTheDocument();
-
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("selfhost-copy-button"));
-      await Promise.resolve();
-    });
-
-    expect(navigator.clipboard.writeText).toHaveBeenCalledWith("npx @connectai/selfhost run");
+    // Cursor is the default editor.
+    expect(screen.getByText("EXPLORER")).toBeInTheDocument();
+    expect(screen.queryByText("Claude Sonnet 4.5")).not.toBeInTheDocument();
 
     act(() => {
-      vi.runOnlyPendingTimers();
+      fireEvent.click(screen.getByRole("button", { name: "Claude" }));
     });
+    expect(screen.getByText("Claude Sonnet 4.5")).toBeInTheDocument();
+    expect(screen.queryByText("EXPLORER")).not.toBeInTheDocument();
+
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Codex" }));
+    });
+    expect(screen.getByText(/OpenAI Codex/)).toBeInTheDocument();
+    expect(screen.queryByText("Claude Sonnet 4.5")).not.toBeInTheDocument();
   });
 
-  it("places the supported tools list after the reduced hero content, with no footer section", () => {
-    const { container } = renderWithProviders(<MarketingPage />);
+  it("expands a FAQ answer when its question is clicked", () => {
+    renderWithProviders(<MarketingPage />);
 
-    const hero = container.querySelector(".query-marketing-page > .query-hero");
-    const heroContent = container.querySelector(".query-marketing-page > .query-hero .query-marketing-wrap");
-    const selfHostCommand = container.querySelector(".query-selfhost-cta");
-    const toolStrip = container.querySelector(".query-tool-strip");
-    const toolCarousel = container.querySelector(".query-tool-carousel");
-    const toolList = within(toolStrip as HTMLElement).getByRole("list");
+    // Substring unique to the FAQ answer (the footer reuses the opening line).
+    expect(screen.queryByText(/governed by your approval/)).not.toBeInTheDocument();
 
-    expect(hero).toBeInTheDocument();
-    expect(heroContent).toBeInTheDocument();
-    expect(selfHostCommand).toBeInTheDocument();
-    expect(toolStrip).toBeInTheDocument();
-    expect(toolCarousel).toBeInTheDocument();
-    expect(within(toolList).getAllByRole("listitem")).toHaveLength(20);
-    expect(within(toolList).queryByText("Gmail")).toBeInTheDocument();
-    expect(within(toolList).queryAllByText("Gmail")).toHaveLength(1);
-    expect(hero?.contains(toolStrip)).toBe(true);
-    expect(hero?.contains(selfHostCommand!)).toBe(true);
-    expect(heroContent?.compareDocumentPosition(toolStrip!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(heroContent?.contains(selfHostCommand!)).toBe(true);
-    expect(container.querySelector(".query-marketing-footer")).not.toBeInTheDocument();
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: /What is ConnectAI\?/ }));
+    });
+
+    expect(screen.getByText(/governed by your approval/)).toBeInTheDocument();
+  });
+
+  it("routes Get started to signup in cloud mode and login in local mode", () => {
+    const cloud = renderWithProviders(<MarketingPage />);
+    expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/signup");
+    cloud.unmount();
+
+    renderWithProviders(<MarketingPage />, { config: { authMode: "local" } });
+    expect(screen.getByRole("link", { name: /get started/i })).toHaveAttribute("href", "/login");
   });
 });
