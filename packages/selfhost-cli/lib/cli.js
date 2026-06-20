@@ -3,7 +3,8 @@
 // Commands:  run (default), down, logs, token, help, version
 // Flags:     --dir <path>   working dir (default ~/.connectai-selfhost)
 //            --yes / -y     non-interactive (already the default; accepted for CI)
-//            --tag <tag>    override the GHCR image tag (sets CONNECTAI_IMAGE_TAG)
+//            --tag <tag>    run a specific release image tag (sets CONNECTAI_IMAGE_TAG)
+//            --verbose      stream full docker boot output (or CONNECTAI_VERBOSE=1)
 //            -h / --help    usage
 //            -v / --version package version
 import fs from 'node:fs'
@@ -23,7 +24,7 @@ const KNOWN_COMMANDS = new Set(['run', 'down', 'logs', 'token', 'help', 'version
 // args (e.g. `logs api`). Unknown leading token => treated as the command so we can
 // reject it with a helpful message.
 export function parseArgs(argv) {
-  const flags = { dir: DEFAULT_DIR, yes: false, tag: undefined }
+  const flags = { dir: DEFAULT_DIR, yes: false, tag: undefined, verbose: false }
   const rest = []
   let command
   let dirExplicit = false
@@ -40,6 +41,9 @@ export function parseArgs(argv) {
         break
       case '--tag':
         flags.tag = argv[++i]
+        break
+      case '--verbose':
+        flags.verbose = true
         break
       case '--yes':
       case '-y':
@@ -156,8 +160,12 @@ async function cmdRun(flags) {
 
   // 4. Boot (delegate to the bundled up.sh: pull images, vault, provision, stack,
   //    wait health).
-  ui.step('Booting the stack (pulling prebuilt images; this is the long step).')
-  const bootCode = await runUpScript(flags.dir)
+  const verbose = flags.verbose || process.env.CONNECTAI_VERBOSE === '1'
+  ui.step('Booting the stack.')
+  if (!verbose) {
+    ui.detail('Quiet boot; add --verbose for the full docker output.')
+  }
+  const bootCode = await runUpScript(flags.dir, { verbose })
   if (bootCode !== 0) {
     ui.error(`boot failed (up.sh exited ${bootCode}). See the logs above, then:`)
     ui.info(`  npx @connectai/selfhost logs --dir ${flags.dir}`)
@@ -227,7 +235,9 @@ Commands:
 
 Flags:
   --dir <path>    working directory (default: ~/.connectai-selfhost)
-  --tag <tag>     GHCR image tag to run (default: ${DEFAULT_IMAGE_TAG})
+  --tag <tag>     run a specific release image tag (default: ${DEFAULT_IMAGE_TAG})
+  --verbose       stream full docker output during boot (default: quiet spinner;
+                  also enabled by CONNECTAI_VERBOSE=1)
   --yes, -y       non-interactive (already the default; accepted for CI)
   -h, --help      this help
   -v, --version   version

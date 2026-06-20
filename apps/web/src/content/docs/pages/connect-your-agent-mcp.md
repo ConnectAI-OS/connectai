@@ -17,6 +17,15 @@ controls, through the same recall layer the console Ask bar uses. It is read-onl
 an agent can search and ask, never mutate, and never touches your provider APIs
 directly.
 
+```mermaid
+flowchart LR
+  accTitle: How an agent reaches the brain
+  accDescr: Your agent authenticates with a PAT or OAuth and calls the read-only MCP endpoint, which runs through the recall layer with row-level security and governed-raw egress over the company brain.
+  AG["Your agent<br/>PAT or OAuth"] --> EP["POST /mcp<br/>read-only, JSON-RPC"]
+  EP --> RL["Recall layer<br/>RLS + governed-raw egress"]
+  RL --> B["Company brain"]
+```
+
 ## The read-only tool catalog
 
 The MCP server exposes seven read-only tools:
