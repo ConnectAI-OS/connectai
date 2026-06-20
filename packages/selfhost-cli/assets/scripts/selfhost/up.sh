@@ -41,6 +41,20 @@ API_HEALTH_URL="http://localhost:4000/health"
 
 log() { printf '\n==> %s\n' "$*"; }
 
+# Quiet boot console (CONNECTAI_QUIET=1, set by the CLI unless --verbose). In quiet
+# mode the operator-facing step banners are emitted as machine-readable
+# `PHASE::<label>` markers that the CLI turns into a single spinner; the raw docker
+# pull/up output still flows to stdout/stderr (the CLI captures it and reveals it
+# only on failure). Outside quiet mode `phase` is just a louder `log`.
+QUIET="${CONNECTAI_QUIET:-}"
+phase() {
+  if [[ -n "${QUIET}" ]]; then
+    printf 'PHASE::%s\n' "$*"
+  else
+    printf '\n==> %s\n' "$*"
+  fi
+}
+
 require() {
   command -v "$1" >/dev/null 2>&1 || {
     echo "ERROR: '$1' is required on PATH." >&2
@@ -102,10 +116,10 @@ VITE_API_BASE_URL="$(_env_val VITE_API_BASE_URL)" \
 # --- 2. pull images + Infisical ----------------------------------------------
 # Pull up front so a bad/unreachable image tag fails LOUDLY here (with the tag in
 # the error) instead of mid-boot. Idempotent: already-present layers are skipped.
-log "Pulling images (prebuilt; no local build). First pull downloads several GB."
+phase "Pulling prebuilt images (first run downloads several GB)"
 "${COMPOSE[@]}" pull
 
-log "Bringing up the Infisical vault and waiting for it to be healthy."
+phase "Starting the secure vault"
 "${COMPOSE[@]}" up -d infisical
 
 log "Waiting for Infisical to become healthy (up to ~5 min)."
@@ -120,14 +134,14 @@ if [[ "${state:-}" != "healthy" ]]; then
 fi
 
 # --- 3. provision the machine identity ---------------------------------------
-log "Provisioning the Infisical machine identity (idempotent)."
+phase "Provisioning the vault identity"
 bash "${ROOT}/scripts/selfhost/provision-infisical.sh"
 
 # --- 4. full stack -----------------------------------------------------------
-log "Bringing up the full stack (db, api, loop-svc, console)."
+phase "Starting services (database, API, worker, console)"
 "${COMPOSE[@]}" up -d
 
-log "Waiting for the API /health (it runs migrations + catalog seed on boot; first boot can take several minutes)."
+phase "Waiting for the API to pass health checks (migrations + catalog seed; first boot can take several minutes)"
 # 120 x 5s = 600s of headroom on slow disks.
 for _ in $(seq 1 120); do
   if curl -fsS "${API_HEALTH_URL}" >/dev/null 2>&1; then
@@ -141,7 +155,7 @@ if [[ -z "${api_up:-}" ]]; then
   exit 1
 fi
 
-log "Waiting for the console to serve."
+phase "Waiting for the console to serve"
 for _ in $(seq 1 24); do
   if curl -fsS "${CONSOLE_URL}" >/dev/null 2>&1; then
     console_up=1
@@ -154,6 +168,10 @@ if [[ -z "${console_up:-}" ]]; then
 fi
 
 # --- next step ---------------------------------------------------------------
+# In quiet mode (CLI-driven) the CLI prints the operator summary itself, so this
+# block is suppressed to avoid a duplicate. A direct/by-hand invocation still gets
+# the full next-step block.
+if [[ -z "${QUIET}" ]]; then
 cat <<EOF
 
 ============================================================================
@@ -175,3 +193,4 @@ NEXT STEP: copy the one-time setup token, then open the setup URL.
 Full walkthrough + troubleshooting: SELF_HOSTING.md
 ============================================================================
 EOF
+fi
