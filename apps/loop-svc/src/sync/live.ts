@@ -217,6 +217,7 @@ export async function buildLiveSyncEffects(args: {
   prisma: PrismaClient;
   workspaceId: string;
   connectionId: string;
+  onWarn?: (message: string) => void;
 }): Promise<
   AppResult<{
     read: WindowedRead;
@@ -224,6 +225,7 @@ export async function buildLiveSyncEffects(args: {
   }>
 > {
   const { prisma, workspaceId, connectionId } = args;
+  const onWarn = args.onWarn ?? (() => {});
   const sinks = buildBrainSinks({ prisma, workspaceId, connectionId });
 
   // Resolve the connection's connector type to decide which provider + factory to wire.
@@ -331,6 +333,8 @@ export async function buildLiveSyncEffects(args: {
         const nextByKind: Record<string, string> = { ...priorByKind };
         const records: LakeRecord[] = [];
         let cursorReset = false;
+        let successes = 0;
+        let firstError: AppResult<never> | undefined;
         for (const kind of reads) {
           // Each kind gets its OWN sub-cursor as its window.sinceCursor; the date bounds / limit are
           // shared from the orchestrator window. A kind with no prior sub-cursor omits sinceCursor.
@@ -346,13 +350,21 @@ export async function buildLiveSyncEffects(args: {
             providerAccountId: accountId.data,
             window: kindWindow,
           } as ReadQuery);
-          if (!result.ok) return result;
+          if (!result.ok) {
+            firstError ??= result;
+            onWarn(
+              `sync skipped ${resolved.data.connectorId} ${kind}: ${result.error.code}`,
+            );
+            continue;
+          }
+          successes += 1;
           records.push(...result.data.records);
           // A kind returning a fresh watermark advances ONLY its own slot; a kind returning none
           // keeps its prior watermark (already copied into nextByKind), so no surface is skipped.
           if (result.data.nextCursor !== undefined) nextByKind[kind] = result.data.nextCursor;
           if (result.data.cursorReset === true) cursorReset = true;
         }
+        if (successes === 0 && firstError) return firstError;
         return ok({
           records,
           nextCursor: encodeCompositeCursor(nextByKind),

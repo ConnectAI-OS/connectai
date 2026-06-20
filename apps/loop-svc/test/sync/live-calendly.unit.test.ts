@@ -49,7 +49,7 @@ function fakeConnector(): Connector {
 function prismaWithConnectorKey(key: string) {
   return {
     connection: {
-      findFirst: vi.fn(async () => ({ connectorType: { key } })),
+      findFirst: vi.fn(async () => ({ status: "READY", connectorType: { key } })),
     },
     providerAccount: {
       findFirst: vi.fn(async () => ({ id: `pa-${key}` })),
