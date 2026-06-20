@@ -894,8 +894,9 @@ This is what the `npx` installer (CON-127) wraps. What it does differently from 
 source compose:
 
 - **Pull, never build.** The first-party services pin the prebuilt
-  `connectai-app` and `connectai-console` images at `${CONNECTAI_IMAGE_TAG}` (default
-  `v0.1.0`). CON-194: the `api` and `loop-svc` services share ONE merged `app`
+  `connectai-app` and `connectai-console` images at `${CONNECTAI_IMAGE_TAG}` (this
+  raw compose defaults to `v0.1.0`; the `npx` installer pins a newer tag, see its
+  `--tag` default). CON-194: the `api` and `loop-svc` services share ONE merged `app`
   image (two roles via `app-entrypoint.sh`), so there are two first-party images,
   not three. Pin a different published tag with `CONNECTAI_IMAGE_TAG=vX.Y.Z` in the
   env file. The infra images (pgvector, Infisical, Redis, Ollama) are the same
@@ -949,9 +950,12 @@ PUSH=1 REGISTRY=<your-registry> TAG=v0.1.0 \
 # build only, no push: bash scripts/selfhost/build-images.sh
 ```
 
-> **One-time package visibility (CON-133).** A package first published via the CI
-> `GITHUB_TOKEN` is created **private**, so an unauthenticated `docker pull` fails
-> until it is made public. There is **no programmatic way** to flip GHCR visibility
+> **One-time package visibility (CON-133, first-party GHCR path).** This note
+> applies only when you publish to GHCR via the release CI (the first-party setup);
+> a different `<your-registry>` has its own visibility model. A package first
+> published via the CI `GITHUB_TOKEN` is created **private**, so an unauthenticated
+> `docker pull` fails until it is made public. There is **no programmatic way** to
+> flip GHCR visibility
 > (verified 2026-06): the REST API has no set-visibility endpoint, and the org
 > "Package creation" control only governs which visibilities are *allowed*, not the
 > default (a freshly published package is always private). So neither a PAT nor an
