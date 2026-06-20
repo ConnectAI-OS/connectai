@@ -163,7 +163,7 @@ async function cmdRun(flags) {
   const verbose = flags.verbose || process.env.CONNECTAI_VERBOSE === '1'
   ui.step('Booting the stack.')
   if (!verbose) {
-    ui.detail('Pulling prebuilt images and starting services. Add --verbose for full docker output.')
+    ui.detail('Quiet boot; add --verbose for the full docker output.')
   }
   const bootCode = await runUpScript(flags.dir, { verbose })
   if (bootCode !== 0) {
