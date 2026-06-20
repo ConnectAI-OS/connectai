@@ -22,7 +22,26 @@ import { getQueryPrisma } from '../query/tools/runtime-deps.js';
 import { disconnectProvider } from './disconnect.js';
 
 export const disconnectSourceSchema = {
-  provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT"]),
+  provider: z.enum([
+    "GMAIL",
+    "GOOGLE_CALENDAR",
+    "GRANOLA",
+    "SLACK",
+    "NOTION",
+    "CALENDLY",
+    "LINEAR",
+    "GITHUB",
+    "INTERCOM",
+    "QUICKBOOKS_ONLINE",
+    "JIRA",
+    "ZOOM",
+    "STRIPE",
+    "ATTIO",
+    "HUBSPOT",
+    "DISCORD",
+    "MICROSOFT_365",
+    "PAPERCLIP",
+  ]),
 } as const;
 
 export const disconnectSourceToolBody: ToolMetadata = defineTool({

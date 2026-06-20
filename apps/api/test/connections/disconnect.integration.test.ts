@@ -212,9 +212,11 @@ describe("disconnect a source (M8-3)", () => {
     // The vault secret is GONE.
     await expect(readSecret(`cred_${credAId}`)).rejects.toThrow();
 
-    // The derived brain is KEPT (default): the brain Connection + the fact stay.
-    const conn = await prisma.connection.findUnique({ where: { id: connAId }, select: { id: true } });
+    // The derived brain is KEPT (default): the brain Connection + the fact stay, but the brain
+    // Connection is no longer READY so sync.tick stops scheduling ingestion for this source.
+    const conn = await prisma.connection.findUnique({ where: { id: connAId }, select: { id: true, status: true } });
     expect(conn).not.toBeNull();
+    expect(conn?.status).toBe("NOT_CONNECTED");
     const factCount = await prisma.brainFact.count({ where: { workspaceId: wsA } });
     expect(factCount).toBeGreaterThan(0);
   });

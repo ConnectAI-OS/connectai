@@ -3,12 +3,14 @@ import { screen, fireEvent, waitFor, within } from "@testing-library/react";
 
 const listConnections = vi.fn();
 const connectGranola = vi.fn();
+const connectDiscord = vi.fn();
 const connectWithToken = vi.fn();
 const disconnectConnection = vi.fn();
 
 vi.mock("@/services/generated/api-client", () => ({
   listConnections: (...a: unknown[]) => listConnections(...a),
   connectGranola: (...a: unknown[]) => connectGranola(...a),
+  connectDiscord: (...a: unknown[]) => connectDiscord(...a),
   connectWithToken: (...a: unknown[]) => connectWithToken(...a),
   disconnectConnection: (...a: unknown[]) => disconnectConnection(...a),
 }));
@@ -21,6 +23,7 @@ describe("ConnectionsPage", () => {
   beforeEach(() => {
     listConnections.mockReset();
     connectGranola.mockReset();
+    connectDiscord.mockReset();
     connectWithToken.mockReset();
     disconnectConnection.mockReset();
     disconnectConnection.mockResolvedValue({
@@ -133,6 +136,50 @@ describe("ConnectionsPage", () => {
       expect(await screen.findByTestId(`connection-${slug}`)).toBeInTheDocument();
       expect(screen.getByTestId(`disconnect-${slug}`)).toBeInTheDocument();
     }
+  });
+
+  it("keeps a disconnected held-out provider visible when a row exists so it can reconnect", async () => {
+    connectDiscord.mockResolvedValue({
+      provider: "DISCORD",
+      status: "READY",
+      providerConnectionId: "pc-discord",
+      brainConnectionId: "brain-discord",
+    });
+    listConnections.mockResolvedValue({
+      connections: [
+        {
+          provider: "DISCORD",
+          status: "NOT_CONNECTED",
+          lastSyncedAt: null,
+          freshness: "pending",
+        },
+      ],
+    });
+
+    renderWithProviders(<ConnectionsPage />);
+
+    const discord = await screen.findByTestId("connection-discord");
+    expect(within(discord).getByText("Discord")).toBeInTheDocument();
+    expect(within(discord).getByTestId("connect-discord")).toBeInTheDocument();
+    expect(within(discord).queryByTestId("disconnect-discord")).not.toBeInTheDocument();
+
+    fireEvent.click(within(discord).getByTestId("connect-discord"));
+    expect(screen.getByRole("dialog", { name: "Connect Discord" })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Connect Granola" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId("discord-bot-token-input"), { target: { value: "  bot-token  " } });
+    fireEvent.change(screen.getByTestId("discord-guild-ids-input"), { target: { value: " guild-1, guild-2 " } });
+    fireEvent.change(screen.getByTestId("discord-channel-ids-input"), { target: { value: " channel-1 " } });
+    fireEvent.click(screen.getByTestId("discord-submit"));
+
+    await waitFor(() =>
+      expect(connectDiscord).toHaveBeenCalledWith({
+        botToken: "bot-token",
+        guildIds: ["guild-1", "guild-2"],
+        channelIds: ["channel-1"],
+      }),
+    );
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
   });
 
   it("opens a Granola API key modal with setup instructions and submits the pasted key", async () => {

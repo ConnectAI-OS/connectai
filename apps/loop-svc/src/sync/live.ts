@@ -230,9 +230,23 @@ export async function buildLiveSyncEffects(args: {
   const connection = await runWithWorkspace(workspaceId, () =>
     prisma.connection.findFirst({
       where: { id: connectionId, workspaceId },
-      select: { connectorType: { select: { key: true } } },
+      select: { status: true, connectorType: { select: { key: true } } },
     }),
   );
+  if (!connection) {
+    return err({
+      code: "SYNC_CONNECTION_NOT_FOUND",
+      message: `connection ${connectionId} not found for workspace ${workspaceId}`,
+      statusHint: 404,
+    });
+  }
+  if (connection.status !== "READY") {
+    return err({
+      code: "SYNC_CONNECTION_NOT_READY",
+      message: `connection ${connectionId} is ${connection.status}; sync skipped`,
+      statusHint: 412,
+    });
+  }
   const connectorKey = connection?.connectorType.key;
 
   // THE single connector-activation path for EVERY connector (gmail / google_calendar included). The

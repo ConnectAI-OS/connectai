@@ -19,7 +19,8 @@
  *     SPA relies on the httpOnly `__session` cookie. It is a GET (not
  *     state-changing in the CSRF sense), and the F4 callback re-verifies a
  *     signed state token, so this is safe. The cookie MUST exist first:
- *     `createSession({ idToken })` runs once at sign-in to set it.
+ *     `createSession({ idToken })` runs after sign-in and after SDK session
+ *     restore so a refreshed browser session can still start OAuth.
  *
  * The id token is exposed via a getter (`getIdToken`) that `services/api.ts`
  * reads through an injected hook (NOT a module global), so a refreshed token is
@@ -129,28 +130,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [idToken, setIdToken] = useState<string | null>(null);
   const [status, setStatus] = useState<AuthStatus>("loading");
 
-  // onIdTokenChanged fires on sign-in, sign-out, AND token refresh, so the
-  // stored token always tracks the SDK's current credential.
+  // onIdTokenChanged fires on sign-in, sign-out, SDK session restore, AND token
+  // refresh, so the stored token always tracks the SDK's current credential.
+  // The OAuth authorize route is a top-level navigation and cannot carry the
+  // Bearer header, so refresh the API session cookie before marking the SPA
+  // authenticated. Without this, a browser-restored Firebase session can fetch
+  // app data but every /oauth/:provider/authorize link 401s.
   useEffect(() => {
+    let cancelled = false;
     const unsub = onIdTokenChanged(auth, (nextUser) => {
-      setUser(nextUser);
       if (nextUser) {
         nextUser
           .getIdToken()
-          .then((token) => {
+          .then(async (token) => {
+            await createSession({ idToken: token });
+            if (cancelled) return;
+            setUser(nextUser);
             setIdToken(token);
             setStatus("authenticated");
           })
           .catch(() => {
+            if (cancelled) return;
+            setUser(null);
             setIdToken(null);
             setStatus("unauthenticated");
           });
       } else {
+        setUser(null);
         setIdToken(null);
         setStatus("unauthenticated");
       }
     });
-    return unsub;
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, [auth]);
 
   // Always-current token getter. Reads from the live SDK user (not stale state)
