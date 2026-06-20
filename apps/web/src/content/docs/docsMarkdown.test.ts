@@ -68,6 +68,36 @@ describe("parseDoc", () => {
     expect(doc.blocks.some((b) => b.type === "table")).toBe(false);
   });
 
+  // Visual constructs (CON docs streamline): a standalone image line and a
+  // ```mermaid fenced diagram. Images carry the screenshots; mermaid carries the
+  // architecture / setup-flow diagrams. Both are block-level (own line / own fence).
+  it("parses a standalone image line into an image block", () => {
+    const doc = parseDoc("![Setup console](/docs/setup-token.png)", "fallback");
+    const image = blockOfType(doc.blocks, "image");
+    expect(image.src).toBe("/docs/setup-token.png");
+    expect(image.alt).toBe("Setup console");
+  });
+
+  it("does not treat an image inside prose as a block (only standalone lines)", () => {
+    const doc = parseDoc("see the ![x](/y.png) inline", "fallback");
+    expect(doc.blocks.some((b) => b.type === "image")).toBe(false);
+    expect(doc.blocks.some((b) => b.type === "paragraph")).toBe(true);
+  });
+
+  it("parses a ```mermaid fence into a mermaid block, not a code block", () => {
+    const md = ["```mermaid", "graph TD; A-->B;", "B-->C;", "```"].join("\n");
+    const doc = parseDoc(md, "fallback");
+    expect(doc.blocks.some((b) => b.type === "code")).toBe(false);
+    const mermaid = blockOfType(doc.blocks, "mermaid");
+    expect(mermaid.code).toBe("graph TD; A-->B;\nB-->C;");
+  });
+
+  it("still parses a normal fenced code block as code (not mermaid)", () => {
+    const md = ["```bash", "npx @connectai/selfhost run", "```"].join("\n");
+    const code = blockOfType(parseDoc(md, "fallback").blocks, "code");
+    expect(code.lang).toBe("bash");
+  });
+
   // CON-145: lazy-continuation (soft-wrapped) list items + consecutive ordered
   // items. Content authors wrote valid standard markdown; the renderer must not
   // orphan wrapped lines or restart `<ol>` numbering.

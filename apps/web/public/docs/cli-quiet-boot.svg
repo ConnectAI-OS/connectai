@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="232" viewBox="0 0 760 232" role="img" aria-label="Terminal showing the quiet boot output of npx @connectai/selfhost run">
+  <rect width="760" height="232" rx="10" fill="#10140f"/>
+  <path d="M0 10a10 10 0 0 1 10-10h740a10 10 0 0 1 10 10v22H0z" fill="#1c2119"/>
+  <circle cx="22" cy="16" r="5" fill="#ff5f56"/>
+  <circle cx="42" cy="16" r="5" fill="#ffbd2e"/>
+  <circle cx="62" cy="16" r="5" fill="#27c93f"/>
+  <text x="380" y="20" fill="#9ca89f" font-family="ui-monospace, monospace" font-size="11" text-anchor="middle">npx @connectai/selfhost run</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5">
+    <text x="22" y="66" fill="#7fd1b9">==&gt; Booting the stack.</text>
+    <text x="42" y="90" fill="#9ca89f">Quiet boot; add --verbose for the full docker output.</text>
+    <text x="42" y="120" fill="#cfe8df">⠹ Pulling prebuilt images (first run downloads several GB)</text>
+    <text x="42" y="146" fill="#cfe8df">⠼ Starting services (database, API, worker, console)</text>
+    <text x="42" y="172" fill="#cfe8df">⠧ Waiting for the API to pass health checks</text>
+    <text x="42" y="202" fill="#7fe08a">✓ Stack is up.</text>
+  </g>
+</svg>
