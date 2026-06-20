@@ -55,6 +55,9 @@ export function redactMcpArgs(busTool: string | null, args: unknown): unknown {
     }
   }
   const a = (args ?? {}) as Record<string, unknown>;
+  // INTENTIONAL defense-in-depth (not dead code): no non-bus MCP tool sends a free-text
+  // `question` today (list_sources sends no args; `ask` was removed), but this guard
+  // ensures any future non-bus tool with such a field never lands raw in the audit log.
   if (typeof a["question"] === "string") return { ...a, question: "[REDACTED:question]" };
   return a;
 }

@@ -18,7 +18,11 @@ import {
 } from "./breadcrumb.js";
 import { localDate, localizeIso } from "./time-context.js";
 
-/** Human-readable provider names. Unknown providers fall back to title-case. */
+// Human-readable provider names. This is a display-only map: unknown providers fall
+// back to titleCase (so a new connector renders acceptably without a code change), and
+// the authoritative provider set lives in the tool-bus SOURCE_TYPE enum
+// (packages/tool-bus/src/tools/queries.ts) / the MCP search sourceTypes. When adding a
+// connector, add a nicer label here if titleCase is not ideal.
 const PROVIDER_DISPLAY: Record<string, string> = {
   GMAIL: "Gmail",
   CALENDAR: "Google Calendar",
