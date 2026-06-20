@@ -23,6 +23,13 @@ describe("ConnectionsPage", () => {
     connectGranola.mockReset();
     connectWithToken.mockReset();
     disconnectConnection.mockReset();
+    disconnectConnection.mockResolvedValue({
+      provider: "GMAIL",
+      status: "NOT_CONNECTED",
+      credentialDropped: true,
+      tokenRevoked: true,
+      brainKept: true,
+    });
     window.history.replaceState({}, "", "/connections");
     listConnections.mockResolvedValue({
       connections: [
@@ -82,6 +89,50 @@ describe("ConnectionsPage", () => {
     expect(screen.getByTestId("connection-granola")).toBeInTheDocument();
     expect(screen.queryByTestId("connection-zoom")).not.toBeInTheDocument();
     expect(screen.queryByTestId("connection-quickbooks-online")).not.toBeInTheDocument();
+  });
+
+  it("shows connected held-out providers with disconnect controls", async () => {
+    listConnections.mockResolvedValue({
+      connections: [
+        {
+          provider: "DISCORD",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+        {
+          provider: "HUBSPOT",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+        {
+          provider: "QUICKBOOKS_ONLINE",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+        {
+          provider: "STRIPE",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+        {
+          provider: "ZOOM",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+      ],
+    });
+
+    renderWithProviders(<ConnectionsPage />);
+
+    for (const slug of ["discord", "hubspot", "quickbooks-online", "stripe", "zoom"]) {
+      expect(await screen.findByTestId(`connection-${slug}`)).toBeInTheDocument();
+      expect(screen.getByTestId(`disconnect-${slug}`)).toBeInTheDocument();
+    }
   });
 
   it("opens a Granola API key modal with setup instructions and submits the pasted key", async () => {
@@ -146,6 +197,53 @@ describe("ConnectionsPage", () => {
       "href",
       "http://localhost:4000/oauth/github/authorize?returnTo=%2Fconnections",
     );
+  });
+
+  it("uses the reusable disconnect flow for every connected tool", async () => {
+    listConnections.mockResolvedValue({
+      connections: [
+        {
+          provider: "GITHUB",
+          status: "READY",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "fresh",
+        },
+      ],
+    });
+
+    renderWithProviders(<ConnectionsPage />);
+
+    const disconnect = await screen.findByTestId("disconnect-github");
+    fireEvent.click(disconnect);
+
+    await waitFor(() => {
+      expect(disconnectConnection).toHaveBeenCalledWith({ provider: "GITHUB" });
+    });
+    await waitFor(() => expect(listConnections).toHaveBeenCalledTimes(2));
+  });
+
+  it("allows action-required OAuth sources to be disconnected", async () => {
+    listConnections.mockResolvedValue({
+      connections: [
+        {
+          provider: "SLACK",
+          status: "ACTION_REQUIRED",
+          lastSyncedAt: "2026-06-01T12:00:00.000Z",
+          freshness: "stale",
+        },
+      ],
+    });
+
+    renderWithProviders(<ConnectionsPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("connect-slack")).toHaveTextContent("Reconnect");
+    });
+    fireEvent.click(screen.getByTestId("disconnect-slack"));
+
+    await waitFor(() => {
+      expect(disconnectConnection).toHaveBeenCalledWith({ provider: "SLACK" });
+    });
   });
 
   it("shows Microsoft 365 as a connectable OAuth source", async () => {
