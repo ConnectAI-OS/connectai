@@ -30,4 +30,19 @@
   <url>
     <loc>https://connai.dev/blog/why-owner-hours-are-the-real-metric</loc>
   </url>
+  <url>
+    <loc>https://connai.dev/docs</loc>
+  </url>
+  <url>
+    <loc>https://connai.dev/docs/introduction</loc>
+  </url>
+  <url>
+    <loc>https://connai.dev/docs/quickstart</loc>
+  </url>
+  <url>
+    <loc>https://connai.dev/docs/self-hosting</loc>
+  </url>
+  <url>
+    <loc>https://connai.dev/docs/connect-your-agent-mcp</loc>
+  </url>
 </urlset>

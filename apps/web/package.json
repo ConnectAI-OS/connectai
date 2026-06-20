@@ -6,7 +6,8 @@
   "description": "ConnectAI web SPA. Vite + React + React Router substrate; MUI + Tailwind v4 + lifted @/theme palette; consumes the generated OpenAPI client.",
   "scripts": {
     "dev": "vite --port 5173",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && node scripts/prerender.mjs",
+    "build:client": "tsc -b && vite build",
     "preview": "vite preview --port 5173",
     "typecheck": "tsc -b tsconfig.all.json",
     "lint": "eslint src",

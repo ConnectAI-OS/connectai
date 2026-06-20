@@ -28,12 +28,31 @@ type AuthMode = RuntimeConfig["authMode"];
 const RuntimeConfigContext = createContext<RuntimeConfig | null>(null);
 
 // The cloud default. Used as the fallback if /config cannot be reached so the
-// Firebase path (the production default) still boots.
-const FALLBACK: RuntimeConfig = {
+// Firebase path (the production default) still boots, AND as the build-time
+// default for the SSG prerender pass (src/ssg) so the prerendered public pages
+// render the cloud Firebase path (the production default). Exported so main.tsx
+// can seed the client's first render with the SAME value the prerender used,
+// keeping hydration clean.
+export const RUNTIME_CONFIG_FALLBACK: RuntimeConfig = {
   authMode: "firebase",
   publicBaseUrl: "",
   inferenceMode: "hosted",
 };
+
+/**
+ * Fetch GET /config once, falling back to RUNTIME_CONFIG_FALLBACK on any error.
+ * Shared by main.tsx (the live boot) and RuntimeConfigProvider so the
+ * fetch-and-fallback policy lives in one place. Never rejects.
+ */
+export async function fetchRuntimeConfig(): Promise<RuntimeConfig> {
+  try {
+    return await getConfig();
+  } catch {
+    // Transient /config failure: default to the cloud Firebase path so the
+    // production default still boots rather than hanging on the splash.
+    return RUNTIME_CONFIG_FALLBACK;
+  }
+}
 
 export function RuntimeConfigProvider({
   children,
@@ -46,15 +65,9 @@ export function RuntimeConfigProvider({
 
   useEffect(() => {
     let cancelled = false;
-    getConfig()
-      .then((cfg) => {
-        if (!cancelled) setConfig(cfg);
-      })
-      .catch(() => {
-        // Transient /config failure: default to the cloud Firebase path so the
-        // production default still boots rather than hanging on the splash.
-        if (!cancelled) setConfig(FALLBACK);
-      });
+    fetchRuntimeConfig().then((cfg) => {
+      if (!cancelled) setConfig(cfg);
+    });
     return () => {
       cancelled = true;
     };
