@@ -254,9 +254,11 @@ export function parseDoc(markdown: string, fallbackTitle: string): ParsedDoc {
       continue;
     }
 
-    // Standalone image line: `![alt](src)` alone on a line is a block-level figure
-    // (the docs screenshots). An image embedded in prose stays inline text.
-    const imageMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    // Standalone image line: `![alt](src)` (with an optional `"title"`) alone on a
+    // line is a block-level figure (the docs screenshots). An image embedded in
+    // prose stays inline text. The src stops at whitespace so a trailing title is
+    // never captured into the URL.
+    const imageMatch = line.match(/^!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)$/);
     if (imageMatch) {
       flushParagraph();
       blocks.push({ type: "image", alt: imageMatch[1].trim(), src: imageMatch[2].trim() });

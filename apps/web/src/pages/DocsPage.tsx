@@ -158,9 +158,12 @@ function DocBlocks({ blocks }: { blocks: DocBlock[] }) {
           return <Mermaid key={index} code={block.code} />;
         }
         if (block.type === "image") {
+          // When a caption is shown it carries the accessible name, so the img is
+          // marked decorative (alt="") to avoid a screen-reader double-read. With
+          // no caption the alt is the accessible name.
           return (
             <figure className="docs-figure" key={index}>
-              <img src={block.src} alt={block.alt} loading="lazy" />
+              <img src={block.src} alt={block.alt ? "" : block.alt} loading="lazy" />
               {block.alt ? <figcaption>{block.alt}</figcaption> : null}
             </figure>
           );
