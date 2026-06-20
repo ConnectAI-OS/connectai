@@ -1,22 +1,19 @@
 # @connectai/selfhost
 
-One command takes a clean machine (only **Docker + Node**) to a running,
-health-checked ConnectAI company-brain. No source clone, no local image build.
+One command takes a clean machine (only **Docker + Node**) to a health-checked
+ConnectAI company-brain. No source clone, no local image build.
 
 ```bash
 npx @connectai/selfhost run
 ```
 
 ```text
-        Docker + Node
-             │   npx @connectai/selfhost run
-             ▼
-   ┌──────────────────────────────────────────┐
-   │  ConnectAI stack (local)                  │
-   │  api · worker · console · database · vault│
-   └──────────────────────────────────────────┘
-             │   open /setup, paste your token
-             ▼
+   Docker + Node
+        │   npx @connectai/selfhost run
+        ▼
+   ConnectAI stack (local): api · worker · console · database · vault
+        │   open /setup, paste your token
+        ▼
    Your company brain, served to any agent over MCP
 ```
 
@@ -28,8 +25,7 @@ npx @connectai/selfhost run
    npx @connectai/selfhost run
    ```
 
-   The boot is quiet by default (a spinner plus a summary). Add `--verbose` for the
-   full docker output.
+   Quiet by default; add `--verbose` for the full docker output.
 
 2. **Copy the one-time setup token:**
 
@@ -88,4 +84,4 @@ operations, model right-sizing): **https://connai.dev/docs/self-hosting**.
 
 BUSL-1.1. Development, testing, and evaluation use need no license; production use
 requires a commercial license. The self-host runtime guard fail-closes at run time,
-so a published image gives nothing away.
+so a published image gives away nothing licensed.
