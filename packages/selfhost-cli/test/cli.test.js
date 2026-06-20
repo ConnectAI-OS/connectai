@@ -293,6 +293,13 @@ test('bundled up.sh has no source-rebuild step (image-based boot)', () => {
   assert.ok(activeLines.some((l) => /"\$\{COMPOSE\[@\]\}" pull/.test(l)), 'pulls prebuilt images')
 })
 
+test('the npm README has no GitHub links or ghcr image paths (private repo)', () => {
+  const readme = fs.readFileSync(path.join(PACKAGE_ROOT, 'README.md'), 'utf8')
+  assert.ok(!/github\.com/.test(readme), 'no github.com links in the npm README')
+  assert.ok(!/ghcr\.io/.test(readme), 'no ghcr.io image paths in the npm README')
+  assert.ok(!/GHCR/.test(readme), 'no GHCR branding in the npm README')
+})
+
 test('bundled up.sh supports the quiet boot console contract', () => {
   const up = fs.readFileSync(path.join(ASSETS_DIR, 'scripts/selfhost/up.sh'), 'utf8')
   assert.match(up, /CONNECTAI_QUIET/, 'reads the quiet-mode env')
@@ -360,6 +367,6 @@ test('help text keeps the npm package name canonical and documents the pinned ta
   assert.equal(run.status, 0, run.stderr || run.stdout)
   assert.match(run.stdout, /npx @connectai\/selfhost <command> \[flags\]/)
   assert.match(run.stdout, /do not run `npx connectai`/)
-  assert.match(run.stdout, new RegExp(`--tag <tag>\\s+GHCR image tag to run \\(default: ${DEFAULT_IMAGE_TAG.replace('.', '\\.')}\\)`))
+  assert.match(run.stdout, new RegExp(`--tag <tag>\\s+run a specific release image tag \\(default: ${DEFAULT_IMAGE_TAG.replace('.', '\\.')}\\)`))
   assert.match(run.stdout, /--verbose\s+stream full docker output/)
 })
