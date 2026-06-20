@@ -26,8 +26,28 @@ import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { useAuth } from "@/context/AuthContext";
 import { useAuthMode } from "@/context/RuntimeConfigContext";
 import { useThemeMode } from "@/context/ThemeModeContext";
-import { ApiError } from "@/services/api";
+import { ApiError, apiBaseUrl } from "@/services/api";
 import { bootstrapStatus } from "@/services/generated/api-client";
+
+/**
+ * A post-login destination passed as ?returnTo=. The MCP OAuth authorize flow
+ * (GET /mcp/oauth/authorize) bounces an unauthenticated operator here, and after
+ * sign-in we send the browser back to complete the grant. SECURITY: only an
+ * absolute URL on the API origin (where /mcp/oauth/authorize lives) is honored, so
+ * this can never be an open redirect to an attacker site. Anything else is ignored
+ * and the operator lands on the console home.
+ */
+function getValidReturnTo(): string | null {
+  const raw = new URLSearchParams(window.location.search).get("returnTo");
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    if (url.origin === new URL(apiBaseUrl).origin) return url.toString();
+  } catch {
+    // not an absolute URL; ignore
+  }
+  return null;
+}
 
 function loginErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
@@ -102,7 +122,15 @@ export default function LoginPage() {
     );
   }
 
+  const returnTo = getValidReturnTo();
+
   if (status === "authenticated") {
+    // Already signed in: complete an in-flight OAuth authorize bounce-back if present
+    // (full navigation, it is on the API origin), else land on the console home.
+    if (returnTo) {
+      window.location.assign(returnTo);
+      return null;
+    }
     return <Navigate to="/" replace />;
   }
 
@@ -112,7 +140,13 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signIn(email, password);
-      navigate("/", { replace: true });
+      // After sign-in, return to the OAuth authorize flow if we were bounced here,
+      // otherwise the console home.
+      if (returnTo) {
+        window.location.assign(returnTo);
+      } else {
+        navigate("/", { replace: true });
+      }
     } catch (err) {
       setError(loginErrorMessage(err));
     } finally {

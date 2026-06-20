@@ -49,6 +49,14 @@ export {
 } from './lib/declineText';
 export { providerLabel, freshnessLabel } from './lib/freshness';
 export { when, expiryNote } from './lib/format';
+export {
+  buildClientConfigs,
+  CLIENT_REGISTRY,
+  type ClientConfig,
+  type ClientTemplate,
+  type ClientTransport,
+  type ClientInstallMethod,
+} from './lib/clientRegistry';
 
 // Presentational primitives
 export { default as ViewSourceLink } from './primitives/ViewSourceLink';
