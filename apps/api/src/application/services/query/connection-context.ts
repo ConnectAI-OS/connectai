@@ -14,6 +14,8 @@
 // No em dashes (CLAUDE.md).
 import { EpisodeKind, ExternalProvider, type PrismaClient } from "@connectai/database";
 
+const PAPERCLIP_PROVIDER = "PAPERCLIP" as ExternalProvider;
+
 export interface CatalogEntry {
   readonly displayName: string;
   readonly kinds: readonly EpisodeKind[];
@@ -83,7 +85,7 @@ export const CONNECTOR_ID_TO_PROVIDER: Record<string, ExternalProvider> = {
   hubspot: ExternalProvider.HUBSPOT,
   discord: ExternalProvider.DISCORD,
   granola: ExternalProvider.GRANOLA,
-  paperclip: ExternalProvider.PAPERCLIP,
+  paperclip: PAPERCLIP_PROVIDER,
 };
 
 /**
@@ -138,7 +140,7 @@ export const PROVIDER_NAME_PATTERNS: ReadonlyArray<{ readonly re: RegExp; readon
   { re: /\bcalendly\b/i, provider: ExternalProvider.CALENDLY },
   { re: /\bdiscord\b/i, provider: ExternalProvider.DISCORD },
   { re: /\bquickbooks\b/i, provider: ExternalProvider.QUICKBOOKS_ONLINE },
-  { re: /\bpaperclip\b/i, provider: ExternalProvider.PAPERCLIP },
+  { re: /\bpaperclip\b/i, provider: PAPERCLIP_PROVIDER },
 ];
 
 /**

@@ -57,31 +57,7 @@ import {
 } from "@connectai/database";
 import { readSecret, deleteSecret } from "@connectai/vault";
 import { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "@connectai/connections";
-
-const CONNECTOR_KEY_BY_PROVIDER: Partial<Record<string, string>> = {
-  GMAIL: "gmail",
-  GOOGLE_CALENDAR: "google_calendar",
-  GRANOLA: "granola",
-  SLACK: "slack",
-  NOTION: "notion",
-  CALENDLY: "calendly",
-  LINEAR: "linear",
-  GITHUB: "github",
-  INTERCOM: "intercom",
-  QUICKBOOKS_ONLINE: "quickbooks_online",
-  JIRA: "jira",
-  ZOOM: "zoom",
-  STRIPE: "stripe",
-  ATTIO: "attio",
-  HUBSPOT: "hubspot",
-  DISCORD: "discord",
-  MICROSOFT_365: "microsoft_365",
-  PAPERCLIP: "paperclip",
-};
-
-export function connectorKeyForDisconnectProvider(provider: string): string | undefined {
-  return CONNECTOR_KEY_BY_PROVIDER[provider];
-}
+import { PROVIDER_TO_CONNECTOR_KEY } from "../query/connection-context.js";
 
 export interface DisconnectResult {
   readonly provider: ExternalProvider;
@@ -238,7 +214,7 @@ export async function disconnectProvider(
           where: { workspaceId, connectionId: pc.id },
           data: { status: DbConnectionStatus.NOT_CONNECTED, credentialId: null, lastError: null },
         });
-        const connectorKey = connectorKeyForDisconnectProvider(provider);
+        const connectorKey = PROVIDER_TO_CONNECTOR_KEY[provider];
         if (connectorKey) {
           await tx.connection.updateMany({
             where: {
