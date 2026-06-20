@@ -86,10 +86,15 @@ export function runUpScript(dir, { verbose = false, spinner = ui.spinner } = {})
         spin.succeed('Stack is up.')
         // up.sh emits advisory WARNING/ERROR lines (console-not-serving, remote
         // origin / scheme misconfig) that do NOT fail the boot. They must surface
-        // even on success, so a green spinner never hides a real problem.
-        const warnings = captured.filter((line) => /^\s*(WARNING|ERROR):/.test(line))
-        for (const line of warnings) ui.warn(line.replace(/^\s*(WARNING|ERROR):\s*/, ''))
-        if (warnings.length > 0) {
+        // even on success, so a green spinner never hides a real problem. Route
+        // each by its own severity rather than flattening ERROR down to a warning.
+        const advisories = captured.filter((line) => /^\s*(WARNING|ERROR):/.test(line))
+        for (const line of advisories) {
+          const text = line.replace(/^\s*(WARNING|ERROR):\s*/, '')
+          if (/^\s*ERROR:/.test(line)) ui.error(text)
+          else ui.warn(text)
+        }
+        if (advisories.length > 0) {
           ui.detail('Re-run with --verbose for the full boot output.')
         }
         finish(0)
