@@ -144,6 +144,18 @@ export function __setRawByoFactoryForTests(
 }
 
 /**
+ * Drop the cached BYO provider so the NEXT call rebuilds it from the current
+ * process env. The self-host setup wizard calls this after it materializes a
+ * changed operator inference config into the env (new base URL / API key), so a
+ * runtime reconfiguration takes effect without a process restart. Unlike the
+ * test seam above, this is production-safe (it only clears the cache; it never
+ * swaps the factory) and so carries no NODE_ENV guard.
+ */
+export function resetByoProviderCacheForConfigChange(): void {
+  _rawByoProvider = null;
+}
+
+/**
  * The BYO provider the runners import. Same call shape as the gateway
  * provider: `byoProvider(slug)` builds a text model;
  * `byoProvider.textEmbeddingModel(slug)` builds an embedding model. No

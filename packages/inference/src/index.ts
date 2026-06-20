@@ -38,6 +38,7 @@ export {
   BYO_INFERENCE_BASE_URL_ENV,
   BYO_INFERENCE_API_KEY_ENV,
   ByoInferenceMisconfiguredError,
+  resetByoProviderCacheForConfigChange,
 } from "./byo.js";
 
 // The chokepoint + its public types and error codes.
