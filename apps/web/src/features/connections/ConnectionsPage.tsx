@@ -112,6 +112,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth", description: "Tracks tickets, sprints, and project status." },
   { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth", description: "Indexes meeting recordings and transcripts." },
   { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth", description: "Adds payments, subscriptions, and revenue signals." },
+  { slug: "discord", provider: "DISCORD", label: "Discord", icon: "plug", mechanism: "key", description: "Reads community and support channel context." },
   { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth", description: "Reads CRM records, contacts, and deal context." },
   { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
   { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", icon: "file", mechanism: "oauth", description: "Reads Microsoft mail, calendar, documents, and Teams context." },
@@ -119,12 +120,17 @@ const PROVIDERS: ReadonlyArray<{
 ];
 
 const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
+  "DISCORD",
   "HUBSPOT",
   "QUICKBOOKS_ONLINE",
   "STRIPE",
   "ZOOM",
 ]);
-const DISPLAY_PROVIDERS = PROVIDERS.filter((provider) => !MVP_HIDDEN_PROVIDERS.has(provider.provider));
+
+function isVisibleProvider(provider: Provider, row: ConnectionRow | undefined): boolean {
+  if (!MVP_HIDDEN_PROVIDERS.has(provider)) return true;
+  return Boolean(row && row.status !== "NOT_CONNECTED");
+}
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
 type OauthProviderSlug = (typeof PROVIDERS)[number]["slug"];
@@ -522,13 +528,14 @@ export default function ConnectionsPage() {
 
   const filteredProviders = useMemo(() => {
     const query = toolSearch.trim().toLowerCase();
-    if (!query) return DISPLAY_PROVIDERS;
-    return DISPLAY_PROVIDERS.filter((p) => {
+    const visibleProviders = PROVIDERS.filter((p) => isVisibleProvider(p.provider, rowByProvider.get(p.provider)));
+    if (!query) return visibleProviders;
+    return visibleProviders.filter((p) => {
       return `${p.label} ${p.description} ${p.slug}`.toLowerCase().includes(query);
     });
-  }, [toolSearch]);
+  }, [rowByProvider, toolSearch]);
 
-  async function disconnect(provider: "GMAIL" | "GOOGLE_CALENDAR") {
+  async function disconnect(provider: Provider) {
     setBusyProvider(provider);
     try {
       await disconnectConnection({ provider });
@@ -598,7 +605,7 @@ export default function ConnectionsPage() {
           const view = statusView(row);
           const status = row?.status ?? "NOT_CONNECTED";
           const connected = status === "READY";
-          const disconnectable = p.provider === "GMAIL" || p.provider === "GOOGLE_CALENDAR";
+          const disconnectable = status !== "NOT_CONNECTED";
           const syncing = syncingProvider === p.provider;
           // Fix 2: suppress the "Data through <date>" line when the synced data is not searchable yet
           // (degraded), since that date would misrepresent what is actually answerable.
@@ -663,15 +670,17 @@ export default function ConnectionsPage() {
                       Connect
                     </a>
                   )
-                ) : status === "READY" && disconnectable ? (
+                ) : null}
+
+                {disconnectable ? (
                   <button
                     className="btn btn-ghost"
                     disabled={busyProvider === p.provider}
                     data-testid={`disconnect-${p.slug}`}
-                    onClick={() => void disconnect(p.provider as "GMAIL" | "GOOGLE_CALENDAR")}
+                    onClick={() => void disconnect(p.provider)}
                     type="button"
                   >
-                    Disconnect
+                    {busyProvider === p.provider ? "Disconnecting..." : "Disconnect"}
                   </button>
                 ) : null}
               </div>
