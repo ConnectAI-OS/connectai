@@ -43,6 +43,7 @@ import { ApiError, apiBaseUrl } from "@/services/api";
 import {
   listConnections,
   connectGranola,
+  connectDiscord,
   connectWithToken,
   disconnectConnection,
 } from "@/services/generated/api-client";
@@ -95,7 +96,7 @@ const PROVIDERS: ReadonlyArray<{
   provider: Provider;
   label: string;
   icon: IconName;
-  mechanism: "oauth" | "key" | "token";
+  mechanism: "oauth" | "key" | "discord" | "token";
   byo?: ByoProvider;
   description: string;
 }> = [
@@ -112,6 +113,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth", description: "Tracks tickets, sprints, and project status." },
   { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth", description: "Indexes meeting recordings and transcripts." },
   { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth", description: "Adds payments, subscriptions, and revenue signals." },
+  { slug: "discord", provider: "DISCORD", label: "Discord", icon: "plug", mechanism: "discord", description: "Reads community and support channel context." },
   { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth", description: "Reads CRM records, contacts, and deal context." },
   { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
   { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", icon: "file", mechanism: "oauth", description: "Reads Microsoft mail, calendar, documents, and Teams context." },
@@ -119,12 +121,17 @@ const PROVIDERS: ReadonlyArray<{
 ];
 
 const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
+  "DISCORD",
   "HUBSPOT",
   "QUICKBOOKS_ONLINE",
   "STRIPE",
   "ZOOM",
 ]);
-const DISPLAY_PROVIDERS = PROVIDERS.filter((provider) => !MVP_HIDDEN_PROVIDERS.has(provider.provider));
+
+function isVisibleProvider(provider: Provider, row: ConnectionRow | undefined): boolean {
+  if (!MVP_HIDDEN_PROVIDERS.has(provider)) return true;
+  return Boolean(row);
+}
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
 type OauthProviderSlug = (typeof PROVIDERS)[number]["slug"];
@@ -337,6 +344,141 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   );
 }
 
+function DiscordConnect({ onConnected }: { onConnected: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [botToken, setBotToken] = useState("");
+  const [guildIds, setGuildIds] = useState("");
+  const [channelIds, setChannelIds] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canSubmit = botToken.trim().length > 0;
+
+  const csv = (value: string): string[] | undefined => {
+    const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
+    return parts.length > 0 ? parts : undefined;
+  };
+
+  const submit = async () => {
+    const token = botToken.trim();
+    if (!token) {
+      setError("Paste your Discord bot token first.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await connectDiscord({
+        botToken: token,
+        ...(csv(guildIds) ? { guildIds: csv(guildIds) } : {}),
+        ...(csv(channelIds) ? { channelIds: csv(channelIds) } : {}),
+      });
+      setBotToken("");
+      setGuildIds("");
+      setChannelIds("");
+      setOpen(false);
+      onConnected();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not connect Discord.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <button className="btn btn-secondary" data-testid="connect-discord" onClick={() => setOpen(true)} type="button">
+        Connect
+      </button>
+      {open ? (
+        <div className="conn-modal-backdrop" role="presentation">
+          <form
+            aria-labelledby="discord-connect-title"
+            className="conn-modal"
+            role="dialog"
+            aria-modal="true"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void submit();
+            }}
+          >
+            <div className="conn-modal-head">
+              <div>
+                <div className="eyebrow">Bot token setup</div>
+                <h3 id="discord-connect-title">Connect Discord</h3>
+              </div>
+              <button
+                aria-label="Close Discord dialog"
+                className="btn btn-ghost"
+                disabled={busy}
+                onClick={() => setOpen(false)}
+                type="button"
+              >
+                Close
+              </button>
+            </div>
+
+            <p className="conn-modal-note">
+              Paste a Discord bot token with Read Message History and Message Content intent enabled.
+              Optionally limit ingest to comma-separated guild IDs or channel IDs.
+            </p>
+
+            <label className="conn-modal-field">
+              <span>Discord bot token</span>
+              <input
+                type="password"
+                placeholder="Bot token"
+                value={botToken}
+                onChange={(e) => setBotToken(e.target.value)}
+                disabled={busy}
+                data-testid="discord-bot-token-input"
+                aria-label="Discord bot token"
+                aria-invalid={Boolean(error)}
+              />
+            </label>
+            <label className="conn-modal-field">
+              <span>Guild IDs</span>
+              <input
+                type="text"
+                placeholder="optional, comma-separated"
+                value={guildIds}
+                onChange={(e) => setGuildIds(e.target.value)}
+                disabled={busy}
+                data-testid="discord-guild-ids-input"
+                aria-label="Discord guild IDs"
+              />
+            </label>
+            <label className="conn-modal-field">
+              <span>Channel IDs</span>
+              <input
+                type="text"
+                placeholder="optional, comma-separated"
+                value={channelIds}
+                onChange={(e) => setChannelIds(e.target.value)}
+                disabled={busy}
+                data-testid="discord-channel-ids-input"
+                aria-label="Discord channel IDs"
+              />
+            </label>
+
+            {error ? (
+              <div className="conn-modal-error" role="alert">
+                {error}
+              </div>
+            ) : null}
+
+            <div className="conn-modal-actions">
+              <span className="muted">The token is validated before it is stored.</span>
+              <button className="btn btn-primary" disabled={busy || !canSubmit} data-testid="discord-submit" type="submit">
+                {busy ? "Validating..." : "Validate & connect"}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 // BYO multi-field token connect (Paperclip, CON-115). Modeled on GranolaConnect's
 // modal, but renders the per-field TOKEN_SPEC and submits to POST /connections/token
 // as { provider, credentials } (CON-31). The inline error reuses the CON-99
@@ -522,13 +664,14 @@ export default function ConnectionsPage() {
 
   const filteredProviders = useMemo(() => {
     const query = toolSearch.trim().toLowerCase();
-    if (!query) return DISPLAY_PROVIDERS;
-    return DISPLAY_PROVIDERS.filter((p) => {
+    const visibleProviders = PROVIDERS.filter((p) => isVisibleProvider(p.provider, rowByProvider.get(p.provider)));
+    if (!query) return visibleProviders;
+    return visibleProviders.filter((p) => {
       return `${p.label} ${p.description} ${p.slug}`.toLowerCase().includes(query);
     });
-  }, [toolSearch]);
+  }, [rowByProvider, toolSearch]);
 
-  async function disconnect(provider: "GMAIL" | "GOOGLE_CALENDAR") {
+  async function disconnect(provider: Provider) {
     setBusyProvider(provider);
     try {
       await disconnectConnection({ provider });
@@ -598,7 +741,7 @@ export default function ConnectionsPage() {
           const view = statusView(row);
           const status = row?.status ?? "NOT_CONNECTED";
           const connected = status === "READY";
-          const disconnectable = p.provider === "GMAIL" || p.provider === "GOOGLE_CALENDAR";
+          const disconnectable = status !== "NOT_CONNECTED";
           const syncing = syncingProvider === p.provider;
           // Fix 2: suppress the "Data through <date>" line when the synced data is not searchable yet
           // (degraded), since that date would misrepresent what is actually answerable.
@@ -652,6 +795,8 @@ export default function ConnectionsPage() {
                 ) : status === "NOT_CONNECTED" ? (
                   p.mechanism === "key" ? (
                     <GranolaConnect onConnected={reload} />
+                  ) : p.mechanism === "discord" ? (
+                    <DiscordConnect onConnected={reload} />
                   ) : p.mechanism === "token" && p.byo ? (
                     <TokenConnect slug={p.slug} byo={p.byo} label={p.label} icon={p.icon} onConnected={reload} />
                   ) : (
@@ -663,15 +808,17 @@ export default function ConnectionsPage() {
                       Connect
                     </a>
                   )
-                ) : status === "READY" && disconnectable ? (
+                ) : null}
+
+                {disconnectable ? (
                   <button
                     className="btn btn-ghost"
                     disabled={busyProvider === p.provider}
                     data-testid={`disconnect-${p.slug}`}
-                    onClick={() => void disconnect(p.provider as "GMAIL" | "GOOGLE_CALENDAR")}
+                    onClick={() => void disconnect(p.provider)}
                     type="button"
                   >
-                    Disconnect
+                    {busyProvider === p.provider ? "Disconnecting..." : "Disconnect"}
                   </button>
                 ) : null}
               </div>

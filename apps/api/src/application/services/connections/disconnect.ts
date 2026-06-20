@@ -15,10 +15,11 @@
 //      commit together in a SINGLE transaction. Deleting the vault secret before
 //      the DB row means a later DB failure leaves at worst a dangling row
 //      pointer (harmless, retriable), NEVER an orphaned live token;
-//   3. flip ProviderConnection + ProviderAccount(s) to NOT_CONNECTED and detach
-//      the credential pointer (credentialId -> null), inside the same
-//      transaction as the Credential row deletes so the status flip does NOT
-//      commit unless the row deletes commit;
+//   3. flip ProviderConnection + ProviderAccount(s) + the brain Connection to
+//      NOT_CONNECTED and detach the credential pointer (credentialId -> null),
+//      inside the same transaction as the Credential row deletes so the status
+//      flip does NOT commit unless the row deletes commit. The brain row is kept
+//      but marked NOT_CONNECTED so sync.tick no longer schedules ingestion;
 //   4. KEEP the derived brain (the brain Connection + its facts / chunks /
 //      episodes). The durable knowledge is derived-only and breadcrumb-grounded
 //      (database.md sections 2, 3, 6); a "remove and forget" purge is a separate,
@@ -30,10 +31,9 @@
 // (statusHint 502) so the orphaned state is VISIBLE and the caller/agent can
 // retry, never silently reported as "disconnected" while a live token survives.
 //
-// The brain Connection is intentionally NOT flipped to NOT_CONNECTED here: the
-// freshness reader surfaces it as pending/stale until a reconnect, and the
-// derived answers stay grounded via breadcrumbs. (A future purge action would
-// own removing the brain.)
+// The brain Connection row is intentionally KEPT but flipped to NOT_CONNECTED:
+// this stops future ingestion while preserving previously derived rows for a
+// future purge/forget action. Reconnect paths set the same row back to READY.
 //
 // TENANCY (SR-1 / SR-2): the workspaceId is the session-bound tenant (never an
 // argument); every read/write carries it explicitly and runs under
@@ -57,6 +57,26 @@ import {
 } from "@connectai/database";
 import { readSecret, deleteSecret } from "@connectai/vault";
 import { revokeGoogleToken, revokeZoomToken, revokeHubSpotToken } from "@connectai/connections";
+
+const CONNECTOR_KEY_BY_PROVIDER: Partial<Record<ExternalProvider, string>> = {
+  GMAIL: "gmail",
+  GOOGLE_CALENDAR: "google_calendar",
+  GRANOLA: "granola",
+  SLACK: "slack",
+  NOTION: "notion",
+  CALENDLY: "calendly",
+  LINEAR: "linear",
+  GITHUB: "github",
+  INTERCOM: "intercom",
+  QUICKBOOKS_ONLINE: "quickbooks_online",
+  JIRA: "jira",
+  ZOOM: "zoom",
+  STRIPE: "stripe",
+  ATTIO: "attio",
+  HUBSPOT: "hubspot",
+  DISCORD: "discord",
+  MICROSOFT_365: "microsoft_365",
+};
 
 export interface DisconnectResult {
   readonly provider: ExternalProvider;
@@ -213,6 +233,16 @@ export async function disconnectProvider(
           where: { workspaceId, connectionId: pc.id },
           data: { status: DbConnectionStatus.NOT_CONNECTED, credentialId: null, lastError: null },
         });
+        const connectorKey = CONNECTOR_KEY_BY_PROVIDER[provider];
+        if (connectorKey) {
+          await tx.connection.updateMany({
+            where: {
+              workspaceId,
+              connectorType: { key: connectorKey },
+            },
+            data: { status: DbConnectionStatus.NOT_CONNECTED },
+          });
+        }
       }),
     );
   } catch {
