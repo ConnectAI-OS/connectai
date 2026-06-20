@@ -22,6 +22,7 @@ import { assertDeploymentInferenceCoherent, resolveDeploymentMode } from "@conne
 import { registerControllers } from "./transport/fastify-adapter.js";
 import { createAuthHook } from "./middleware/auth.js";
 import { createLicenseGuardHook } from "./middleware/license-guard.js";
+import { createEntitlementHook } from "./middleware/entitlement.js";
 import { resolveAuthMode } from "./auth/auth-mode.js";
 import { getSetupToken } from "./auth/setup-token.js";
 import { isNonProdEnv } from "./lib/env-mode.js";
@@ -201,26 +202,32 @@ export function buildServer(prisma: PrismaClient = defaultPrisma): FastifyInstan
   // (/health, /auth/*) short-circuit it. Registered before the routes so it applies to them.
   app.addHook("onRequest", createAuthHook(prisma));
 
-  // Billing enforcement is OFF: the paywall has been removed from the new-user
-  // flow (signup lands straight on /connections, no /billing route). The
-  // entitlement hook (createEntitlementHook) is intentionally NOT registered, so
-  // a brand-new workspace's core routes are never 403'd. The billing infra
-  // (entitlement.ts, Stripe checkout/portal/webhook, isWorkspaceEntitled) stays
-  // in tree, dormant, ready to re-wire here if the paywall is reinstated. The MCP
-  // bank-access endpoint keeps its OWN entitlement check inside its handler.
-
-  // CON-34 PR3 (CON-50): the self-host license write gate, registered AFTER the auth
-  // hook (so it sees the resolved request / deployment mode) and ONLY in self-host
-  // mode. It is the self-host analogue of createEntitlementHook and MUTUALLY EXCLUSIVE
-  // with it: the Stripe entitlement path governs `cloud`, this license path governs
-  // `selfhost`, and at most one is ever registered (gate.ts is the single switch that
-  // prevents double-gating). It blocks NEW connection-create writes (POST /connections/*)
-  // in a degraded/unlicensed/over-limit instance while leaving ALL reads ungated, and
-  // surfaces the evaluated decision on request.licenseWrite. In an OSS/eval self-host
-  // build with no bundled issuer keys the gate self-detects as dormant (allows), so a
-  // fresh `make selfhost` box is never bricked.
+  // Billing enforcement: the cloud Stripe entitlement gate and the self-host
+  // license write gate are the two enforcement points, MUTUALLY EXCLUSIVE by
+  // deployment mode (at most one is ever registered, so there is no double-gate).
+  // Both run AFTER the auth hook so they observe the resolved request / tenant ALS
+  // context. The MCP bank-access endpoint keeps its OWN entitlement check inside
+  // its handler regardless of which hook is registered here.
   if (resolveDeploymentMode() === "selfhost") {
+    // CON-34 PR3 (CON-50): the self-host license WRITE gate. It blocks NEW
+    // connection-create writes (POST /connections/*) in a degraded/unlicensed/
+    // over-limit instance while leaving ALL reads ungated, and surfaces the
+    // evaluated decision on request.licenseWrite. In an OSS/eval self-host build
+    // with no bundled issuer keys the gate self-detects as dormant (allows), so a
+    // fresh `make selfhost` box is never bricked.
     app.addHook("onRequest", createLicenseGuardHook(prisma));
+  } else {
+    // Cloud: the Stripe entitlement HARD gate. It 403s every core route for a
+    // workspace that is not entitled (no active/trialing subscription), while
+    // leaving the paths an unpaid/brand-new workspace needs OPEN (/billing/*,
+    // /auth/*, /oauth/*, /mcp, /health) so the owner can actually sign in and pay.
+    // It is governed by the BILLING_ENABLED kill-switch (entitlement.ts): with the
+    // switch OFF (the default), isWorkspaceEntitled returns true for everyone, so
+    // the hook is a no-op and the product stays open. Set BILLING_ENABLED=true (with
+    // STRIPE_* configured) to turn the paywall on. The web app pairs this with its
+    // own RequireSubscription guard (apps/web) so an unentitled user is routed to
+    // /billing rather than bounced off the app by API 403s.
+    app.addHook("onRequest", createEntitlementHook(prisma));
   }
 
   // Session establish/clear routes (authRequired:false). Registered directly (they need raw

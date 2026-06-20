@@ -31,6 +31,16 @@ export default function SignupPage() {
   const { status, signUp, signUpWithGoogle } = useAuth();
   const navigate = useNavigate();
 
+  // A freshly-provisioned account always lands on /connections (connecting a tool
+  // seeds the brain). The entitlement routing is owned by RequireSubscription, NOT
+  // hardcoded here: in cloud mode with billing ON, a brand-new (unentitled)
+  // workspace hitting /connections is transparently routed to /billing, which
+  // drives "Start 14-day trial" into the existing Stripe Checkout flow (POST
+  // /billing/checkout). When the billing kill-switch is OFF, GET /billing/status
+  // reports entitled and the guard renders /connections directly, so a free-launch
+  // signup is never bounced to a paywall. Self-host (local) is license-governed, so
+  // the guard is a no-op there too. Driving the redirect off the live entitlement
+  // state (not a hardcoded path) keeps the CTA correct in every billing posture.
   const [workspaceName, setWorkspaceName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
