@@ -12,6 +12,8 @@ console URL. There is no source clone and no local image build.
 
 ```mermaid
 flowchart TD
+  accTitle: Setup flow
+  accDescr: Run the installer, copy the setup token, open the setup page and paste it, create the first administrator, confirm inference, connect a source, and arrive at a queryable company brain.
   R["npx @connectai/selfhost run"] --> T["npx @connectai/selfhost token"]
   T --> SU["Open localhost:5273/setup<br/>paste the token"]
   SU --> AD["Create the first administrator"]

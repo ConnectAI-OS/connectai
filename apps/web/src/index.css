@@ -3516,45 +3516,6 @@ button:disabled {
    accent green, the same radii / line / motion tokens. No em dashes.
    ============================================================================ */
 
-/* Docs pill in the marketing nav (secondary-pill precedent from github button). */
-.query-docs-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  min-height: 36px;
-  padding: 0 15px;
-  border: 1px solid rgba(23, 32, 27, 0.16);
-  border-radius: var(--radius-full);
-  color: var(--fg);
-  background: rgba(255, 255, 255, 0.58);
-  font-size: 14px;
-  font-weight: 700;
-  text-decoration: none;
-  white-space: nowrap;
-  transition:
-    transform var(--dur-fast) var(--ease-out),
-    background var(--dur-base) var(--ease-out),
-    border-color var(--dur-base) var(--ease-out),
-    color var(--dur-base) var(--ease-out);
-}
-
-.query-marketing-links .query-docs-button {
-  margin-left: 0;
-}
-.query-docs-button svg {
-  width: 16px;
-  height: 16px;
-}
-.query-docs-button:hover {
-  transform: translateY(-1px);
-  color: var(--accent);
-  border-color: rgba(37, 109, 90, 0.4);
-  background: rgba(255, 255, 255, 0.82);
-}
-.query-docs-button:active {
-  transform: scale(0.98);
-}
-
 /* Docs shell + topbar */
 .docs-shell {
   min-height: 100vh;
@@ -3949,6 +3910,18 @@ button:disabled {
   color: var(--ink-soft, #6a746c);
   white-space: pre-wrap;
 }
+/* Distinguish a render failure from the still-loading state. */
+.docs-content .docs-mermaid.is-failed {
+  border-color: rgba(180, 90, 70, 0.4);
+  background: rgba(180, 90, 70, 0.05);
+}
+.docs-content .docs-mermaid.is-failed::before {
+  content: "Diagram could not be rendered; showing its source.";
+  display: block;
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: #9a5a48;
+}
 
 /* prev/next pager */
 .docs-content .pager {
@@ -4043,9 +4016,6 @@ button:disabled {
     display: none;
   }
   .docs-topbar .docs-search {
-    display: none;
-  }
-  .docs-topbar-links .query-docs-button {
     display: none;
   }
   .docs-mobilebar {

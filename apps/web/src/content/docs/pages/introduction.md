@@ -12,6 +12,8 @@ yourself.
 
 ```mermaid
 flowchart LR
+  accTitle: ConnectAI architecture
+  accDescr: Connected sources flow through connectors and ingest into the company brain (Postgres plus pgvector), which a read-only MCP server serves to your agents.
   S["Connected sources<br/>email, calendar, chat, CRM, docs"] --> I["Connectors + ingest"]
   I --> B["Company brain<br/>Postgres + pgvector"]
   B --> M["Read-only MCP server"]

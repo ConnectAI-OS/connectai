@@ -78,6 +78,13 @@ describe("parseDoc", () => {
     expect(image.alt).toBe("Setup console");
   });
 
+  it("ignores an optional image title and keeps src clean", () => {
+    const doc = parseDoc('![Setup](/docs/x.png "a title")', "fallback");
+    const image = blockOfType(doc.blocks, "image");
+    expect(image.src).toBe("/docs/x.png");
+    expect(image.alt).toBe("Setup");
+  });
+
   it("does not treat an image inside prose as a block (only standalone lines)", () => {
     const doc = parseDoc("see the ![x](/y.png) inline", "fallback");
     expect(doc.blocks.some((b) => b.type === "image")).toBe(false);
