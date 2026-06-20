@@ -38,7 +38,6 @@ import {
 } from "../application/services/setup/ollama-models.js";
 import { getPull } from "../application/services/setup/ollama-pull-registry.js";
 import {
-  localOllamaAdminBaseUrl,
   readSetupInferenceConfig,
   readSetupInferenceRuntimeConfig,
   saveSetupInferenceConfig,
@@ -130,8 +129,7 @@ export function registerSetupInferenceRoutes(app: FastifyInstance): void {
       }
 
       const probe = await probeRequiredModels({
-        baseUrl: localOllamaAdminBaseUrl(config.endpointUrl),
-        modelNames: { chat: config.chatModel, embed: config.embedModel },
+        timeoutMs: 1500,
       });
       return reply.code(STATUS.ok).send({
         ok: true,
@@ -179,11 +177,8 @@ export function registerSetupInferenceRoutes(app: FastifyInstance): void {
       // Only the two REQUIRED models are pullable: this is the wizard's model-readiness step, not an
       // arbitrary `ollama pull` primitive.
       const { model } = parsed.data;
-      if (!isRequiredModel(model, { chat: config.chatModel, embed: config.embedModel })) {
-        const { chat, embed } = requiredModelNames({
-          chat: config.chatModel,
-          embed: config.embedModel,
-        });
+      if (!isRequiredModel(model)) {
+        const { chat, embed } = requiredModelNames();
         return reply.code(STATUS.badRequest).send({
           ok: false,
           error: {
@@ -195,10 +190,8 @@ export function registerSetupInferenceRoutes(app: FastifyInstance): void {
 
       // Idempotent: if already present (per a fresh probe) or already pulling, return the current
       // status without starting a second pull.
-      const baseUrl = localOllamaAdminBaseUrl(config.endpointUrl);
       const probe = await probeRequiredModels({
-        baseUrl,
-        modelNames: { chat: config.chatModel, embed: config.embedModel },
+        timeoutMs: 1500,
       });
       const current = probe.models.find((m) => m.name === model);
       if (current && current.status === "present") {
@@ -212,7 +205,7 @@ export function registerSetupInferenceRoutes(app: FastifyInstance): void {
       }
 
       try {
-        const result = await startModelPull(model, { baseUrl });
+        const result = await startModelPull(model);
         return reply.code(STATUS.ok).send({ ok: true, data: { ...result } });
       } catch (err) {
         if (err instanceof OllamaUnreachableError) {
