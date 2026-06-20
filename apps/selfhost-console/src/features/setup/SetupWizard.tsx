@@ -24,9 +24,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
-import Button from "@mui/material/Button";
-import Typography from "@mui/material/Typography";
 import CircularProgress from "@mui/material/CircularProgress";
 
 import { useAuth } from "@/context/AuthContext";
@@ -114,7 +111,9 @@ export default function SetupWizard() {
 
   if (gate === "loading") {
     return (
-      <Box sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <Box
+        sx={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}
+      >
         <CircularProgress aria-label="Loading setup" />
       </Box>
     );
@@ -157,93 +156,101 @@ export default function SetupWizard() {
         : "Continue";
 
   return (
-    <Box sx={{ minHeight: "100vh", bgcolor: "background.default", py: { xs: 3, md: 6 } }}>
-      <Box sx={{ maxWidth: 920, mx: "auto", px: 3 }}>
-        <Box sx={{ mb: 3 }}>
-          <Typography
-            className="con-mono"
-            sx={{ fontSize: 11, letterSpacing: "0.12em", textTransform: "uppercase", color: "text.secondary" }}
+    <Box
+      sx={{
+        minHeight: "100vh",
+        bgcolor: "var(--bg)",
+        py: { xs: 3, md: 6 },
+        px: { xs: 2, md: 3 },
+      }}
+    >
+      <Box sx={{ maxWidth: 720, mx: "auto" }}>
+        {/* instrument stepper header: brand mark + numbered step chips */}
+        <Box
+          sx={{ display: "flex", alignItems: "center", gap: "14px", mb: "24px", flexWrap: "wrap" }}
+        >
+          <Box
+            sx={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 13,
+              letterSpacing: "0.04em",
+              fontWeight: 600,
+              color: "var(--fg)",
+            }}
           >
-            Connect<b>AI</b> Console
-          </Typography>
-          <Typography variant="h1" sx={{ mt: 0.5 }}>
-            First-run setup
-          </Typography>
-        </Box>
-
-        <Paper variant="outlined" sx={{ overflow: "hidden" }}>
-          <Box sx={{ display: "grid", gridTemplateColumns: { md: "240px 1fr" } }}>
-            <Box
-              sx={{
-                p: 3,
-                borderRight: { md: "1px solid" },
-                borderBottom: { xs: "1px solid", md: "none" },
-                borderColor: { xs: "divider", md: "divider" },
-                bgcolor: "background.paper",
-              }}
-            >
-              <Typography
-                className="con-mono"
-                sx={{ fontSize: 10, letterSpacing: "0.1em", textTransform: "uppercase", color: "text.disabled", mb: 2 }}
-              >
-                {`Step ${stepIndex + 1} / ${STEPS.length}`}
-              </Typography>
-              <StepIndicator steps={STEPS} currentIndex={stepIndex} />
-            </Box>
-
-            <Box sx={{ p: { xs: 3, md: 4 } }}>
-              {current.key === "welcome" ? <WelcomeStep /> : null}
-              {current.key === "auth" ? (
-                <AuthStep
-                  registerSubmit={registerAuthSubmit}
-                  onProvisioned={(email) => {
-                    setAdminEmail(email);
-                    advance();
-                  }}
-                  onAlreadyConfigured={() => navigate("/health", { replace: true })}
-                />
-              ) : null}
-              {current.key === "inference" ? (
-                <InferenceStep onReadyChange={setInferenceReady} />
-              ) : null}
-              {current.key === "done" ? (
-                <DoneStep
-                  adminEmail={adminEmail}
-                  inferenceMode={config.inferenceMode}
-                  modelsReady={inferenceReady}
-                />
-              ) : null}
+            <Box component="span">Connect</Box>
+            <Box component="span" sx={{ color: "var(--accent)" }}>
+              AI
+            </Box>{" "}
+            <Box component="span" sx={{ color: "var(--fg-subtle)", fontWeight: 500 }}>
+              · self-host console
             </Box>
           </Box>
+          <Box sx={{ ml: { md: "auto" } }}>
+            <StepIndicator steps={STEPS} currentIndex={stepIndex} />
+          </Box>
+        </Box>
 
+        <Box
+          sx={{
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-lg)",
+            background: "var(--surface)",
+            boxShadow: "var(--shadow-card)",
+            p: { xs: "24px", md: "32px" },
+          }}
+        >
+          {current.key === "welcome" ? <WelcomeStep /> : null}
+          {current.key === "auth" ? (
+            <AuthStep
+              registerSubmit={registerAuthSubmit}
+              onProvisioned={(email) => {
+                setAdminEmail(email);
+                advance();
+              }}
+              onAlreadyConfigured={() => navigate("/health", { replace: true })}
+            />
+          ) : null}
+          {current.key === "inference" ? <InferenceStep onReadyChange={setInferenceReady} /> : null}
+          {current.key === "done" ? (
+            <DoneStep
+              adminEmail={adminEmail}
+              inferenceMode={config.inferenceMode}
+              modelsReady={inferenceReady}
+            />
+          ) : null}
+
+          {/* footer: step count + the single Continue / Enter action, gated by per-step readiness */}
           <Box
             sx={{
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
               gap: 2,
-              px: { xs: 3, md: 4 },
-              py: 2,
-              borderTop: "1px solid",
-              borderColor: "divider",
-              bgcolor: "background.paper",
+              mt: "28px",
+              pt: "20px",
+              borderTop: "1px solid var(--line)",
             }}
           >
-            <Typography className="con-mono" sx={{ fontSize: 11, color: "text.secondary" }}>
-              {`SETUP ${stepIndex + 1} / ${STEPS.length}`}
+            <Box
+              component="span"
+              sx={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-subtle)" }}
+            >
+              {`Step ${stepIndex + 1} / ${STEPS.length}`}
               {current.key === "inference" && !inferenceReady ? " · waiting for models" : ""}
-            </Typography>
-            <Button
-              variant="contained"
-              size="large"
+            </Box>
+            <button
+              type="button"
+              className="btn btn-primary btn-lg"
               onClick={handleFooterAction}
               disabled={!canContinue}
               data-testid="wizard-continue"
+              style={!canContinue ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
             >
               {footerLabel}
-            </Button>
+            </button>
           </Box>
-        </Paper>
+        </Box>
       </Box>
     </Box>
   );

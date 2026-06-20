@@ -21,13 +21,12 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Box from "@mui/material/Box";
 import TextField from "@mui/material/TextField";
-import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
 
 import { useAuth } from "@/context/AuthContext";
 import { ApiError } from "@/services/api";
 import { bootstrapSetup } from "@/services/generated/api-client";
-import WizardNote from "@/features/setup/WizardNote";
+import { StepHeader } from "@/features/setup/StepHeader";
 
 const PASSWORD_MIN = 8;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -130,22 +129,61 @@ export default function AuthStep({
 
   return (
     <Box sx={{ display: "grid", gap: 2.5 }}>
-      <Box>
-        <Typography variant="h2" sx={{ mb: 0.5 }}>
-          Create your administrator
-        </Typography>
-        <Typography color="text.secondary">
-          Self-host uses a local password login. No Google, no external identity provider.
-        </Typography>
-      </Box>
+      <StepHeader title="Create your administrator">
+        Self-host uses a local password login. No Google, no external identity provider.
+      </StepHeader>
 
-      <WizardNote title="One-time setup token">
-        Copy it from your container logs:{" "}
-        <Box component="code" className="con-mono">
-          docker compose logs api | grep -i setup
+      <Box
+        sx={{
+          border: "1px solid var(--line)",
+          borderRadius: "var(--radius-md)",
+          background: "var(--panel-sunken)",
+          p: "16px",
+          display: "grid",
+          gap: "8px",
+        }}
+      >
+        <Box
+          component="label"
+          sx={{
+            fontFamily: "var(--font-mono)",
+            fontSize: 10,
+            letterSpacing: "0.1em",
+            textTransform: "uppercase",
+            color: "var(--fg-muted)",
+          }}
+        >
+          One-time setup token
         </Box>
-        . The token is invalidated the moment this administrator is created.
-      </WizardNote>
+        <TextField
+          label="One-time setup token"
+          value={token}
+          onChange={(e) => setToken(e.target.value)}
+          error={Boolean(fieldErrors.token)}
+          helperText={fieldErrors.token}
+          fullWidth
+          required
+          size="small"
+          autoComplete="off"
+          inputProps={{ "aria-label": "One-time setup token", className: "con-mono" }}
+        />
+        <Box
+          component="p"
+          sx={{
+            m: 0,
+            fontFamily: "var(--font-sans)",
+            fontSize: 12,
+            color: "var(--fg-subtle)",
+            lineHeight: 1.5,
+          }}
+        >
+          Copy it from your container logs:{" "}
+          <Box component="code" className="con-mono">
+            docker compose logs api | grep -i setup
+          </Box>
+          . It&apos;s invalidated the instant this administrator is created.
+        </Box>
+      </Box>
 
       {topError ? (
         <Alert severity="error" role="alert">
@@ -159,18 +197,6 @@ export default function AuthStep({
         data-testid="setup-auth-form"
         sx={{ display: "grid", gap: 2 }}
       >
-        <TextField
-          label="One-time setup token"
-          value={token}
-          onChange={(e) => setToken(e.target.value)}
-          error={Boolean(fieldErrors.token)}
-          helperText={fieldErrors.token}
-          fullWidth
-          required
-          size="small"
-          autoComplete="off"
-          inputProps={{ "aria-label": "One-time setup token", className: "con-mono" }}
-        />
         <TextField
           label="Administrator email"
           type="email"

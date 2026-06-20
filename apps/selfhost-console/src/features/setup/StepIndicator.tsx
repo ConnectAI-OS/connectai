@@ -1,20 +1,53 @@
 /**
- * StepIndicator: the left step rail of the first-run wizard (Swiss-grid, variant-2
- * mockup). A numbered list of steps with a done / active / upcoming state, each carrying
- * a text label (never color alone, design-brief accessibility). The current step is
- * marked aria-current.
+ * StepIndicator: the instrument stepper of the first-run wizard (redesign, DESIGN 6.2). A row
+ * of numbered step chips (Welcome, Administrator, Inference, Done) with done / active / upcoming
+ * states. Each chip carries its number and a text label (never color alone, design-brief
+ * accessibility). The current step is marked aria-current. Styled with the shared editorial
+ * tokens (mono labels, accent for the active/done state).
  *
  * No em dashes (CLAUDE.md).
  */
 
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
+import type { CSSProperties } from "react";
 
 export type StepState = "done" | "active" | "upcoming";
 
 export interface WizardStep {
   key: string;
   label: string;
+}
+
+function chipStyle(state: StepState): CSSProperties {
+  const base: CSSProperties = {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: 6,
+    fontFamily: "var(--font-mono)",
+    fontSize: 11,
+    letterSpacing: "0.04em",
+    padding: "5px 11px",
+    borderRadius: "var(--radius-full)",
+    border: "1px solid var(--line)",
+    whiteSpace: "nowrap",
+  };
+  if (state === "active") {
+    return {
+      ...base,
+      color: "#fff",
+      background: "var(--accent)",
+      borderColor: "var(--accent)",
+      fontWeight: 600,
+    };
+  }
+  if (state === "done") {
+    return {
+      ...base,
+      color: "var(--accent)",
+      background: "var(--accent-wash)",
+      borderColor: "var(--accent-ring)",
+    };
+  }
+  return { ...base, color: "var(--fg-subtle)", background: "var(--panel)" };
 }
 
 export default function StepIndicator({
@@ -25,72 +58,34 @@ export default function StepIndicator({
   currentIndex: number;
 }) {
   return (
-    <Box component="ol" aria-label="Setup steps" sx={{ listStyle: "none", m: 0, p: 0, display: "grid", gap: 1.25 }}>
+    <ol
+      aria-label="Setup steps"
+      style={{
+        listStyle: "none",
+        margin: 0,
+        padding: 0,
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        flexWrap: "wrap",
+      }}
+    >
       {steps.map((step, i) => {
-        const state: StepState = i < currentIndex ? "done" : i === currentIndex ? "active" : "upcoming";
+        const state: StepState =
+          i < currentIndex ? "done" : i === currentIndex ? "active" : "upcoming";
         return (
-          <Box
+          <li
             key={step.key}
-            component="li"
             aria-current={state === "active" ? "step" : undefined}
-            sx={{ display: "flex", alignItems: "center", gap: 1.25 }}
+            style={chipStyle(state)}
           >
-            <Box
-              aria-hidden
-              sx={{
-                width: 24,
-                height: 24,
-                flex: "none",
-                borderRadius: "50%",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                fontFamily: "var(--con-mono)",
-                fontSize: 12,
-                fontWeight: 600,
-                border: "1px solid",
-                borderColor: state === "upcoming" ? "divider" : "primary.main",
-                bgcolor: state === "active" ? "primary.main" : state === "done" ? "action.selected" : "transparent",
-                color:
-                  state === "active"
-                    ? "primary.contrastText"
-                    : state === "done"
-                      ? "primary.main"
-                      : "text.disabled",
-              }}
-            >
+            <span aria-hidden style={{ fontWeight: 600 }}>
               {state === "done" ? "✓" : i + 1}
-            </Box>
-            <Box sx={{ display: "grid" }}>
-              <Typography
-                sx={{
-                  fontFamily: "var(--con-mono)",
-                  fontSize: 9,
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
-                  color: "text.disabled",
-                  lineHeight: 1.2,
-                }}
-              >
-                {`Step ${i + 1}`}
-              </Typography>
-              <Typography
-                sx={{
-                  fontSize: 13,
-                  fontWeight: state === "active" ? 600 : 500,
-                  color: state === "upcoming" ? "text.secondary" : "text.primary",
-                  lineHeight: 1.3,
-                }}
-              >
-                {step.label}
-                <Box component="span" className="con-mono" sx={{ ml: 0.75, fontSize: 10, color: "text.disabled" }}>
-                  {state === "done" ? "(done)" : state === "active" ? "(current)" : ""}
-                </Box>
-              </Typography>
-            </Box>
-          </Box>
+            </span>
+            <span>{step.label}</span>
+          </li>
         );
       })}
-    </Box>
+    </ol>
   );
 }

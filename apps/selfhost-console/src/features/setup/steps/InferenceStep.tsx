@@ -36,6 +36,7 @@ import {
 } from "@/services/generated/api-client";
 import type { SetupInferenceConfig, SetupInferenceModels } from "@/services/generated/api-types";
 import WizardNote from "@/features/setup/WizardNote";
+import { StepHeader } from "@/features/setup/StepHeader";
 
 const POLL_MS = 1500;
 const LOCAL_DEFAULT_ENDPOINT = "http://127.0.0.1:11434/v1";
@@ -63,7 +64,12 @@ interface ConfigFieldErrors {
 
 function isLoopbackHostname(hostname: string): boolean {
   const normalized = hostname.trim().toLowerCase();
-  return normalized === "localhost" || normalized === "::1" || normalized === "[::1]" || normalized.startsWith("127.");
+  return (
+    normalized === "localhost" ||
+    normalized === "::1" ||
+    normalized === "[::1]" ||
+    normalized.startsWith("127.")
+  );
 }
 
 function validateEndpointUrl(provider: InferenceProvider, endpointUrl: string): string | undefined {
@@ -104,9 +110,14 @@ function normalizeDraft(draft: ConfigDraft) {
 }
 
 function StatusPill({ status }: { status: ModelItem["status"] }) {
-  const label = status === "present" ? "Ready" : status === "pulling" ? "Downloading" : "Not downloaded";
+  const label =
+    status === "present" ? "Ready" : status === "pulling" ? "Downloading" : "Not downloaded";
   const color =
-    status === "present" ? "success.main" : status === "pulling" ? "info.main" : "text.secondary";
+    status === "present"
+      ? "var(--ok)"
+      : status === "pulling"
+        ? "var(--accent)"
+        : "var(--fg-subtle)";
   return (
     <Box
       component="span"
@@ -114,7 +125,7 @@ function StatusPill({ status }: { status: ModelItem["status"] }) {
         display: "inline-flex",
         alignItems: "center",
         gap: 0.75,
-        fontFamily: "var(--con-mono)",
+        fontFamily: "var(--font-mono)",
         fontSize: 11,
         color,
       }}
@@ -189,14 +200,15 @@ export default function InferenceStep({
       // POST report 'pulling', but a poll tick that lands DURING the POST handshake can still read the
       // pre-handshake 'missing'; pruning then would drop the optimistic name, vanish the progress bar,
       // and re-enable Download (double-POST risk). Keep these until the POST is acked or rolled back.
-      setPullingNames((prev) =>
-        new Set(
-          [...prev].filter(
-            (n) =>
-              inFlightPullsRef.current.has(n) ||
-              data.models.find((m) => m.name === n)?.status === "pulling",
+      setPullingNames(
+        (prev) =>
+          new Set(
+            [...prev].filter(
+              (n) =>
+                inFlightPullsRef.current.has(n) ||
+                data.models.find((m) => m.name === n)?.status === "pulling",
+            ),
           ),
-        ),
       );
       return data;
     } catch (err) {
@@ -216,7 +228,9 @@ export default function InferenceStep({
       setConfigError(null);
     } catch (err) {
       if (!mountedRef.current) return;
-      setConfigError(err instanceof ApiError ? err.message : "Could not read the inference configuration.");
+      setConfigError(
+        err instanceof ApiError ? err.message : "Could not read the inference configuration.",
+      );
     }
   }, []);
 
@@ -326,7 +340,9 @@ export default function InferenceStep({
       await refresh();
     } catch (err) {
       if (!mountedRef.current) return;
-      setSaveError(err instanceof ApiError ? err.message : "Could not save the inference configuration.");
+      setSaveError(
+        err instanceof ApiError ? err.message : "Could not save the inference configuration.",
+      );
     } finally {
       if (mountedRef.current) setConfigBusy(false);
     }
@@ -335,8 +351,7 @@ export default function InferenceStep({
   if (!draft && !configError) {
     return (
       <Box sx={{ display: "grid", gap: 2 }}>
-        <Typography variant="h2">Confirm inference</Typography>
-        <Typography color="text.secondary">Loading your inference configuration...</Typography>
+        <StepHeader title="Confirm inference">Loading your inference configuration...</StepHeader>
         <LinearProgress aria-label="Loading inference status" />
       </Box>
     );
@@ -344,15 +359,10 @@ export default function InferenceStep({
 
   return (
     <Box sx={{ display: "grid", gap: 2.5 }}>
-      <Box>
-        <Typography variant="h2" sx={{ mb: 0.5 }}>
-          Confirm inference
-        </Typography>
-        <Typography color="text.secondary">
-          Choose the inference endpoint this self-host install should use, then confirm it is ready
-          before you continue.
-        </Typography>
-      </Box>
+      <StepHeader title="Confirm inference">
+        Generation and embeddings run on the model you configure here. No prompt or document content
+        leaves this box for ConnectAI&apos;s hosted inference.
+      </StepHeader>
 
       <WizardNote title="Your inference runs on your own infrastructure">
         All generation and embeddings run on the model you configure here. No prompt or document
@@ -364,7 +374,12 @@ export default function InferenceStep({
           severity="error"
           role="alert"
           action={
-            <Button color="inherit" size="small" onClick={() => void loadConfig()} data-testid="config-retry">
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => void loadConfig()}
+              data-testid="config-retry"
+            >
               Retry
             </Button>
           }
@@ -385,7 +400,12 @@ export default function InferenceStep({
           severity="error"
           role="alert"
           action={
-            <Button color="inherit" size="small" onClick={() => void refresh()} data-testid="load-retry">
+            <Button
+              color="inherit"
+              size="small"
+              onClick={() => void refresh()}
+              data-testid="load-retry"
+            >
               Retry
             </Button>
           }
@@ -402,9 +422,9 @@ export default function InferenceStep({
       {draft ? (
         <Box
           sx={{
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: 1,
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-md)",
+            background: "var(--panel)",
             p: 2,
             display: "grid",
             gap: 2,
@@ -420,9 +440,18 @@ export default function InferenceStep({
                   ? {
                       ...prev,
                       provider,
-                      endpointUrl: provider === "local" && !prev.endpointUrl.trim() ? LOCAL_DEFAULT_ENDPOINT : prev.endpointUrl,
-                      chatModel: provider === "local" && !prev.chatModel.trim() ? LOCAL_DEFAULT_CHAT_MODEL : prev.chatModel,
-                      embedModel: provider === "local" && !prev.embedModel.trim() ? LOCAL_DEFAULT_EMBED_MODEL : prev.embedModel,
+                      endpointUrl:
+                        provider === "local" && !prev.endpointUrl.trim()
+                          ? LOCAL_DEFAULT_ENDPOINT
+                          : prev.endpointUrl,
+                      chatModel:
+                        provider === "local" && !prev.chatModel.trim()
+                          ? LOCAL_DEFAULT_CHAT_MODEL
+                          : prev.chatModel,
+                      embedModel:
+                        provider === "local" && !prev.embedModel.trim()
+                          ? LOCAL_DEFAULT_EMBED_MODEL
+                          : prev.embedModel,
                       apiKey: provider === "local" ? "" : prev.apiKey,
                     }
                   : prev,
@@ -437,9 +466,16 @@ export default function InferenceStep({
             <TextField
               label="Endpoint URL"
               value={draft.endpointUrl}
-              onChange={(event) => setDraft((prev) => (prev ? { ...prev, endpointUrl: event.target.value } : prev))}
+              onChange={(event) =>
+                setDraft((prev) => (prev ? { ...prev, endpointUrl: event.target.value } : prev))
+              }
               error={Boolean(configFieldErrors.endpointUrl)}
-              helperText={configFieldErrors.endpointUrl ?? (draft.provider === "local" ? "Default starter endpoint: local Ollama /v1 on this host." : "Use your OpenAI-compatible HTTPS endpoint.")}
+              helperText={
+                configFieldErrors.endpointUrl ??
+                (draft.provider === "local"
+                  ? "Default starter endpoint: local Ollama /v1 on this host."
+                  : "Use your OpenAI-compatible HTTPS endpoint.")
+              }
               fullWidth
               size="small"
               inputProps={{ "aria-label": "Endpoint URL", className: "con-mono" }}
@@ -448,7 +484,9 @@ export default function InferenceStep({
               label="API key"
               type="password"
               value={draft.apiKey}
-              onChange={(event) => setDraft((prev) => (prev ? { ...prev, apiKey: event.target.value } : prev))}
+              onChange={(event) =>
+                setDraft((prev) => (prev ? { ...prev, apiKey: event.target.value } : prev))
+              }
               helperText={
                 draft.provider === "local"
                   ? "Not used for the local Ollama starter path."
@@ -464,7 +502,9 @@ export default function InferenceStep({
             <TextField
               label="Chat model"
               value={draft.chatModel}
-              onChange={(event) => setDraft((prev) => (prev ? { ...prev, chatModel: event.target.value } : prev))}
+              onChange={(event) =>
+                setDraft((prev) => (prev ? { ...prev, chatModel: event.target.value } : prev))
+              }
               error={Boolean(configFieldErrors.chatModel)}
               helperText={configFieldErrors.chatModel}
               fullWidth
@@ -474,7 +514,9 @@ export default function InferenceStep({
             <TextField
               label="Embedding model"
               value={draft.embedModel}
-              onChange={(event) => setDraft((prev) => (prev ? { ...prev, embedModel: event.target.value } : prev))}
+              onChange={(event) =>
+                setDraft((prev) => (prev ? { ...prev, embedModel: event.target.value } : prev))
+              }
               error={Boolean(configFieldErrors.embedModel)}
               helperText={configFieldErrors.embedModel}
               fullWidth
@@ -483,11 +525,59 @@ export default function InferenceStep({
             />
           </Box>
 
-          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 2, flexWrap: "wrap" }}>
-            <Typography color="text.secondary" sx={{ fontSize: 13 }}>
-              {isDirty ? "Save these settings to re-check readiness." : "The saved settings below are the values this console will use."}
+          {draft.provider === "byo" ? (
+            <Box
+              sx={{
+                border: "1px solid var(--line)",
+                borderRadius: "var(--radius-md)",
+                background: "var(--panel-sunken)",
+                p: "12px 14px",
+                display: "grid",
+                gap: "4px",
+              }}
+            >
+              <Box
+                component="span"
+                sx={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--fg-muted)" }}
+              >
+                BYO_INFERENCE_BASE_URL
+              </Box>
+              <Box
+                component="span"
+                sx={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: 12.5,
+                  color: "var(--fg-subtle)",
+                  lineHeight: 1.5,
+                }}
+              >
+                An OpenAI-compatible URL you host. The embed model must emit 1024-dim vectors.
+              </Box>
+            </Box>
+          ) : null}
+
+          <Box
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: 2,
+              flexWrap: "wrap",
+            }}
+          >
+            <Typography
+              sx={{ fontFamily: "var(--font-sans)", fontSize: 13, color: "var(--fg-muted)" }}
+            >
+              {isDirty
+                ? "Save these settings to re-check readiness."
+                : "The saved settings below are the values this console will use."}
             </Typography>
-            <Button variant="outlined" onClick={() => void handleSaveConfig()} disabled={configBusy || !isDirty} data-testid="save-inference-config">
+            <Button
+              variant="outlined"
+              onClick={() => void handleSaveConfig()}
+              disabled={configBusy || !isDirty}
+              data-testid="save-inference-config"
+            >
               {configBusy ? "Saving..." : "Save and check"}
             </Button>
           </Box>
@@ -497,16 +587,23 @@ export default function InferenceStep({
       {state && savedConfig && !isDirty ? (
         <Box
           sx={{
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: 1,
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-md)",
+            background: "var(--panel)",
             p: 2,
             display: "grid",
             gap: 0.5,
           }}
         >
           <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "baseline" }}>
-            <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+            <Typography
+              sx={{
+                fontFamily: "var(--font-sans)",
+                fontSize: 13,
+                fontWeight: 600,
+                color: "var(--fg)",
+              }}
+            >
               {state.mode === "local"
                 ? "Configured endpoint: local Ollama /v1"
                 : state.mode === "byo"
@@ -515,14 +612,19 @@ export default function InferenceStep({
             </Typography>
             <Box
               component="span"
-              className="con-mono"
-              sx={{ fontSize: 11, color: state.reachable ? "success.main" : "warning.main" }}
+              sx={{
+                fontFamily: "var(--font-mono)",
+                fontSize: 11,
+                color: state.reachable ? "var(--ok)" : "var(--warn)",
+              }}
             >
               {state.reachable ? "reachable" : "unreachable"}
             </Box>
           </Box>
           {state.detail ? (
-            <Typography variant="body2" color="text.secondary" className="con-mono" sx={{ fontSize: 12 }}>
+            <Typography
+              sx={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--fg-muted)" }}
+            >
               {state.detail}
             </Typography>
           ) : null}
@@ -531,28 +633,58 @@ export default function InferenceStep({
 
       {state?.mode === "local" && savedConfig && !isDirty ? (
         <Box sx={{ display: "grid", gap: 1.5 }}>
+          <Typography
+            sx={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 10,
+              letterSpacing: "0.1em",
+              textTransform: "uppercase",
+              color: "var(--fg-muted)",
+            }}
+          >
+            Required models
+          </Typography>
           {state.models.map((m) => (
             <Box
               key={m.name}
               data-testid={`model-row-${m.role}`}
               sx={{
-                border: "1px solid",
-                borderColor: "divider",
-                borderRadius: 1,
+                border: "1px solid var(--line)",
+                borderRadius: "var(--radius-md)",
+                background: "var(--panel)",
                 p: 2,
                 display: "grid",
                 gap: 1,
               }}
             >
-              <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 2 }}>
+              <Box
+                sx={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  gap: 2,
+                }}
+              >
                 <Box sx={{ display: "grid" }}>
                   <Typography
-                    className="con-mono"
-                    sx={{ fontSize: 13, fontWeight: 600 }}
+                    sx={{
+                      fontFamily: "var(--font-mono)",
+                      fontSize: 13,
+                      fontWeight: 600,
+                      color: "var(--fg)",
+                    }}
                   >
                     {m.name}
                   </Typography>
-                  <Typography sx={{ fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.disabled" }}>
+                  <Typography
+                    sx={{
+                      fontFamily: "var(--font-sans)",
+                      fontSize: 10,
+                      letterSpacing: "0.08em",
+                      textTransform: "uppercase",
+                      color: "var(--fg-subtle)",
+                    }}
+                  >
                     {m.role === "chat" ? "chat / generation" : "embeddings"}
                   </Typography>
                 </Box>
@@ -580,7 +712,9 @@ export default function InferenceStep({
                     value={m.progressPct ?? 0}
                     aria-label={`Downloading ${m.name}`}
                   />
-                  <Typography className="con-mono" sx={{ fontSize: 11, color: "text.secondary" }}>
+                  <Typography
+                    sx={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--fg-muted)" }}
+                  >
                     {typeof m.progressPct === "number" ? `${m.progressPct}%` : "starting..."}
                   </Typography>
                 </Box>
@@ -597,15 +731,17 @@ export default function InferenceStep({
           alignItems: "center",
           gap: 1,
           p: 1.5,
-          borderRadius: 1,
-          bgcolor: state?.ready ? "success.main" : "action.hover",
-          color: state?.ready ? "success.contrastText" : "text.secondary",
+          borderRadius: "var(--radius-md)",
+          border: "1px solid",
+          borderColor: state?.ready && !isDirty ? "var(--ok)" : "var(--line)",
+          bgcolor: state?.ready && !isDirty ? "var(--ok-wash)" : "var(--panel-sunken)",
+          color: state?.ready && !isDirty ? "var(--ok)" : "var(--fg-muted)",
         }}
       >
-        <Box aria-hidden sx={{ fontFamily: "var(--con-mono)", fontWeight: 700 }}>
+        <Box aria-hidden sx={{ fontFamily: "var(--font-mono)", fontWeight: 700 }}>
           {statusReady && !isDirty ? "✓" : "•"}
         </Box>
-        <Typography sx={{ fontSize: 13, fontWeight: 600 }}>
+        <Typography sx={{ fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 600 }}>
           {isDirty
             ? "Save the inference settings to continue"
             : statusReady
