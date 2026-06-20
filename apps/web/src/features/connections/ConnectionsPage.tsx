@@ -43,6 +43,7 @@ import { ApiError, apiBaseUrl } from "@/services/api";
 import {
   listConnections,
   connectGranola,
+  connectDiscord,
   connectWithToken,
   disconnectConnection,
 } from "@/services/generated/api-client";
@@ -63,24 +64,57 @@ type ConnectionRow = Connections["connections"][number];
 // new token cards must add an explicit field spec below.
 type ByoProvider = "paperclip";
 
-type TokenField = { name: string; label: string; placeholder: string; secret: boolean };
+type TokenField = {
+  name: string;
+  label: string;
+  placeholder: string;
+  secret: boolean;
+  required?: boolean;
+  testId?: string;
+};
+type TokenConnectSpec = {
+  eyebrow: string;
+  guidance: string;
+  actionNote: string;
+  fields: readonly TokenField[];
+  submitLabel: string;
+  busyLabel: string;
+};
 
 // Per-provider BYO-token field specs + guidance (mirrors the self-host console's
 // TOKEN_SPECS, CON-79). The guidance spells out the 3-modality base-URL hint.
-const TOKEN_SPECS: Record<ByoProvider, { guidance: string; fields: readonly TokenField[] }> = {
+const TOKEN_SPECS: Record<ByoProvider, TokenConnectSpec> = {
   // Paperclip (CON-115 / CON-79 / CON-78): one card serves all three modalities. The
   // operator pastes a long-lived Paperclip API key (minted from an agent page; see
   // CON-125) plus the base URL (host or IP, TLS-aware) and the companyId whose issues
   // to ingest. The base-URL helper spells out the local / team-tailnet / remote forms.
   paperclip: {
+    eyebrow: "Token setup",
     guidance:
       "Paste a long-lived Paperclip API key, your Paperclip base URL, and the companyId whose issues to ingest. Mint the key from a Paperclip agent page (Create API key); use the dedicated read-only ConnectAI-Ingest service agent. Base URL: Local -> localhost:<port>; Team/Tailscale -> your tailnet address; Remote -> your public HTTPS URL.",
+    actionNote: "Read-only, validated before it is stored.",
+    submitLabel: "Validate & connect",
+    busyLabel: "Validating...",
     fields: [
       { name: "baseUrl", label: "Paperclip API base URL", placeholder: "http://localhost:3100 or http://100.116.156.44:3100", secret: false },
       { name: "token", label: "Paperclip API key", placeholder: "long-lived API key from an agent page", secret: true },
       { name: "companyId", label: "Company ID", placeholder: "companyId whose issues to ingest", secret: false },
     ],
   },
+};
+
+const DISCORD_TOKEN_SPEC: TokenConnectSpec = {
+  eyebrow: "Bot token setup",
+  guidance:
+    "Paste a Discord bot token with Read Message History and Message Content intent enabled. Optionally limit ingest to comma-separated guild IDs or channel IDs.",
+  actionNote: "The token is validated before it is stored.",
+  submitLabel: "Validate & connect",
+  busyLabel: "Validating...",
+  fields: [
+    { name: "botToken", label: "Discord bot token", placeholder: "Bot token", secret: true, testId: "discord-bot-token-input" },
+    { name: "guildIds", label: "Guild IDs", placeholder: "optional, comma-separated", secret: false, required: false, testId: "discord-guild-ids-input" },
+    { name: "channelIds", label: "Channel IDs", placeholder: "optional, comma-separated", secret: false, required: false, testId: "discord-channel-ids-input" },
+  ],
 };
 
 // The provider catalog. The slug is the F4 :provider path segment; provider is
@@ -95,7 +129,7 @@ const PROVIDERS: ReadonlyArray<{
   provider: Provider;
   label: string;
   icon: IconName;
-  mechanism: "oauth" | "key" | "token";
+  mechanism: "oauth" | "key" | "discord" | "token";
   byo?: ByoProvider;
   description: string;
 }> = [
@@ -112,7 +146,7 @@ const PROVIDERS: ReadonlyArray<{
   { slug: "jira", provider: "JIRA", label: "Jira", icon: "plug", mechanism: "oauth", description: "Tracks tickets, sprints, and project status." },
   { slug: "zoom", provider: "ZOOM", label: "Zoom", icon: "video", mechanism: "oauth", description: "Indexes meeting recordings and transcripts." },
   { slug: "stripe", provider: "STRIPE", label: "Stripe", icon: "dollar", mechanism: "oauth", description: "Adds payments, subscriptions, and revenue signals." },
-  { slug: "discord", provider: "DISCORD", label: "Discord", icon: "plug", mechanism: "key", description: "Reads community and support channel context." },
+  { slug: "discord", provider: "DISCORD", label: "Discord", icon: "plug", mechanism: "discord", description: "Reads community and support channel context." },
   { slug: "attio", provider: "ATTIO", label: "Attio", icon: "file", mechanism: "oauth", description: "Reads CRM records, contacts, and deal context." },
   { slug: "hubspot", provider: "HUBSPOT", label: "HubSpot", icon: "dollar", mechanism: "oauth", description: "Adds CRM deals, contacts, and pipeline context." },
   { slug: "microsoft-365", provider: "MICROSOFT_365", label: "Microsoft 365", icon: "file", mechanism: "oauth", description: "Reads Microsoft mail, calendar, documents, and Teams context." },
@@ -129,7 +163,22 @@ const MVP_HIDDEN_PROVIDERS = new Set<Provider>([
 
 function isVisibleProvider(provider: Provider, row: ConnectionRow | undefined): boolean {
   if (!MVP_HIDDEN_PROVIDERS.has(provider)) return true;
-  return Boolean(row && row.status !== "NOT_CONNECTED");
+  return Boolean(row);
+}
+
+function csvList(value: string): string[] | undefined {
+  const parts = value.split(",").map((part) => part.trim()).filter(Boolean);
+  return parts.length > 0 ? parts : undefined;
+}
+
+function discordPayload(values: Record<string, string>) {
+  const guildIds = csvList(values.guildIds);
+  const channelIds = csvList(values.channelIds);
+  return {
+    botToken: values.botToken,
+    ...(guildIds ? { guildIds } : {}),
+    ...(channelIds ? { channelIds } : {}),
+  };
 }
 
 type OauthOutcome = "success" | "state_mismatch" | "unsupported" | "missing_config" | "error";
@@ -343,27 +392,25 @@ function GranolaConnect({ onConnected }: { onConnected: () => void }) {
   );
 }
 
-// BYO multi-field token connect (Paperclip, CON-115). Modeled on GranolaConnect's
-// modal, but renders the per-field TOKEN_SPEC and submits to POST /connections/token
-// as { provider, credentials } (CON-31). The inline error reuses the CON-99
-// clamp/classify contract: a bad base URL returns 422 PAPERCLIP_BASE_URL_UNREACHABLE
-// and a bad token returns 422 PAPERCLIP_TOKEN_INVALID (both non-401), so the API's
-// classified ApiError.message surfaces here verbatim and neither bounces to /login
-// nor reads a URL problem as "token invalid".
+// Multi-field token modal shared by Paperclip and Discord. Each caller owns its
+// endpoint; this only handles fields, required checks, and modal state.
 function TokenConnect({
   slug,
-  byo,
   label,
   icon,
+  spec,
+  submitCredentials,
+  submitTestId,
   onConnected,
 }: {
   slug: string;
-  byo: ByoProvider;
   label: string;
   icon: IconName;
+  spec: TokenConnectSpec;
+  submitCredentials: (values: Record<string, string>) => Promise<unknown>;
+  submitTestId?: string;
   onConnected: () => void;
 }) {
-  const spec = TOKEN_SPECS[byo];
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -378,7 +425,7 @@ function TokenConnect({
   const submit = async () => {
     const trimmed: Record<string, string> = {};
     for (const f of spec.fields) trimmed[f.name] = (values[f.name] ?? "").trim();
-    const missing = spec.fields.find((f) => !trimmed[f.name]);
+    const missing = spec.fields.find((f) => f.required !== false && !trimmed[f.name]);
     if (missing) {
       setError(`Enter ${missing.label} first.`);
       return;
@@ -386,7 +433,7 @@ function TokenConnect({
     setBusy(true);
     setError(null);
     try {
-      await connectWithToken({ provider: byo, credentials: trimmed });
+      await submitCredentials(trimmed);
       setValues({});
       setOpen(false);
       onConnected();
@@ -427,7 +474,7 @@ function TokenConnect({
           >
             <div className="conn-modal-head">
               <div>
-                <div className="eyebrow">Token setup</div>
+                <div className="eyebrow">{spec.eyebrow}</div>
                 <h3 id={titleId}>Connect {label}</h3>
               </div>
               <button
@@ -452,9 +499,9 @@ function TokenConnect({
                   value={values[f.name] ?? ""}
                   onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
                   disabled={busy}
-                  data-testid={`token-field-${slug}-${f.name}`}
+                  data-testid={f.testId ?? `token-field-${slug}-${f.name}`}
                   aria-label={f.label}
-                  aria-invalid={Boolean(error)}
+                  aria-invalid={f.required !== false && Boolean(error)}
                 />
               </label>
             ))}
@@ -468,15 +515,15 @@ function TokenConnect({
             <div className="conn-modal-actions">
               <span className="muted" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
                 <Icon name={icon} size={14} stroke={1.8} />
-                Read-only, validated before it is stored.
+                {spec.actionNote}
               </span>
               <button
                 className="btn btn-primary"
                 disabled={busy}
-                data-testid={`token-submit-${slug}`}
+                data-testid={submitTestId ?? `token-submit-${slug}`}
                 type="submit"
               >
-                {busy ? "Validating..." : "Validate & connect"}
+                {busy ? spec.busyLabel : spec.submitLabel}
               </button>
             </div>
           </form>
@@ -659,8 +706,25 @@ export default function ConnectionsPage() {
                 ) : status === "NOT_CONNECTED" ? (
                   p.mechanism === "key" ? (
                     <GranolaConnect onConnected={reload} />
+                  ) : p.mechanism === "discord" ? (
+                    <TokenConnect
+                      slug={p.slug}
+                      label={p.label}
+                      icon={p.icon}
+                      spec={DISCORD_TOKEN_SPEC}
+                      submitCredentials={(values) => connectDiscord(discordPayload(values))}
+                      submitTestId="discord-submit"
+                      onConnected={reload}
+                    />
                   ) : p.mechanism === "token" && p.byo ? (
-                    <TokenConnect slug={p.slug} byo={p.byo} label={p.label} icon={p.icon} onConnected={reload} />
+                    <TokenConnect
+                      slug={p.slug}
+                      label={p.label}
+                      icon={p.icon}
+                      spec={TOKEN_SPECS[p.byo]}
+                      submitCredentials={(credentials) => connectWithToken({ provider: p.byo!, credentials })}
+                      onConnected={reload}
+                    />
                   ) : (
                     <a
                       className="btn btn-secondary"

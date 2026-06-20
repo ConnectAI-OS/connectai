@@ -10,6 +10,7 @@ import {
   extendZodWithOpenApi,
 } from '@asteasolutions/zod-to-openapi';
 import * as zod from 'zod';
+import { DISCONNECT_PROVIDER_KEYS } from '../application/services/connections/disconnect-providers.js';
 import type { RouteSchema } from '../transport/types.js';
 
 extendZodWithOpenApi(zod);
@@ -1943,14 +1944,14 @@ registry.registerPath({
 
 export const DisconnectParamsSchema = z.object({
   provider: z
-    .enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365", "PAPERCLIP"])
+    .enum(DISCONNECT_PROVIDER_KEYS)
     .openapi({ param: { name: "provider", in: "path" } }),
 });
 
 export const DisconnectDataSchema = registry.register(
   'Disconnect',
   z.object({
-    provider: z.enum(["GMAIL", "GOOGLE_CALENDAR", "GRANOLA", "SLACK", "NOTION", "CALENDLY", "LINEAR", "GITHUB", "INTERCOM", "QUICKBOOKS_ONLINE", "JIRA", "ZOOM", "STRIPE", "ATTIO", "HUBSPOT", "DISCORD", "MICROSOFT_365", "PAPERCLIP"]),
+    provider: z.enum(DISCONNECT_PROVIDER_KEYS),
     // Always NOT_CONNECTED on success (the lifecycle status after disconnect).
     status: z.literal('NOT_CONNECTED'),
     // True when a vault credential was dropped (false when there was none).
