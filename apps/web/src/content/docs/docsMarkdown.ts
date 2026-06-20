@@ -23,7 +23,9 @@ export type DocBlock =
   | { type: "list"; ordered: boolean; items: InlineNode[][] }
   | { type: "code"; lang: string; code: string }
   | { type: "callout"; nodes: InlineNode[] }
-  | { type: "table"; headers: InlineNode[][]; rows: InlineNode[][][] };
+  | { type: "table"; headers: InlineNode[][]; rows: InlineNode[][][] }
+  | { type: "image"; src: string; alt: string }
+  | { type: "mermaid"; code: string };
 
 export type TocEntry = { id: string; text: string };
 
@@ -130,7 +132,8 @@ export function parseDoc(markdown: string, fallbackTitle: string): ParsedDoc {
       continue;
     }
 
-    // Fenced code block: ```lang ... ```
+    // Fenced block: ```lang ... ```. A ```mermaid fence renders as a diagram
+    // (architecture / setup-flow); every other lang is a styled code block.
     if (line.startsWith("```")) {
       flushParagraph();
       const lang = line.slice(3).trim();
@@ -140,7 +143,12 @@ export function parseDoc(markdown: string, fallbackTitle: string): ParsedDoc {
         codeLines.push(lines[index]);
         index += 1;
       }
-      blocks.push({ type: "code", lang, code: codeLines.join("\n") });
+      const code = codeLines.join("\n");
+      if (lang === "mermaid") {
+        blocks.push({ type: "mermaid", code });
+      } else {
+        blocks.push({ type: "code", lang, code });
+      }
       continue;
     }
 
@@ -243,6 +251,15 @@ export function parseDoc(markdown: string, fallbackTitle: string): ParsedDoc {
       }
       index -= 1;
       blocks.push({ type: "list", ordered, items: itemTexts.map(parseInline) });
+      continue;
+    }
+
+    // Standalone image line: `![alt](src)` alone on a line is a block-level figure
+    // (the docs screenshots). An image embedded in prose stays inline text.
+    const imageMatch = line.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imageMatch) {
+      flushParagraph();
+      blocks.push({ type: "image", alt: imageMatch[1].trim(), src: imageMatch[2].trim() });
       continue;
     }
 
