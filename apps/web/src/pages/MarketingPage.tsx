@@ -54,7 +54,7 @@ export default function MarketingPage() {
       data-theme="light"
       style={{ "--accent": "#256d5a" } as React.CSSProperties}
     >
-      <div style={{ minHeight: "100vh", background: "var(--bg)", color: "var(--fg)", fontFamily: "var(--font-sans)" }}>
+      <div style={{ minHeight: "100vh", color: "var(--fg)", fontFamily: "var(--font-sans)" }}>
         <Header getStartedPath={getStartedPath} />
         <AgentWindow v={demo} />
         <BuiltFor />

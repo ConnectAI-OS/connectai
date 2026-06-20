@@ -126,6 +126,14 @@ html[data-page='marketing'] body {
     radial-gradient(circle at 88% 8%, var(--page-gold-glow), transparent 26rem), var(--bg);
 }
 
+/* Marketing page canvas is the handoff warm oat (--c-paper-base #edeae0), not the
+   lighter cream --bg (#f6f4ed). Scope the body background so the area above the
+   first section, below the last, and any overscroll band reads as oat to match
+   .mkt-page. Do not touch the global --bg token, which other surfaces rely on. */
+html[data-page='marketing'][data-theme='light'] body {
+  background: #edeae0;
+}
+
 button,
 input {
   font: inherit;
