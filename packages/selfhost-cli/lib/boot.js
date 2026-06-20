@@ -32,39 +32,71 @@ export function runUpScript(dir, { verbose = false, spinner = ui.spinner } = {})
       return
     }
 
-    const spin = spinner(
-      'Booting the ConnectAI stack (this can take a few minutes on first run)',
-    )
+    const spin = spinner('Pulling prebuilt images (first run downloads several GB)')
     const captured = []
     const child = spawn('bash', [script], {
       stdio: ['ignore', 'pipe', 'pipe'],
       cwd: dir,
       env: { ...baseEnv, CONNECTAI_QUIET: '1' },
     })
-    let buf = ''
+
+    // Line-buffer both streams so a marker or a warning split across chunks is
+    // reassembled before we inspect it. PHASE:: lines drive the spinner; every
+    // other line is captured for the failure dump and the success warning scan.
+    let outBuf = ''
+    let errBuf = ''
+    const drain = (prev, chunk, onLine) => {
+      const lines = (prev + chunk).split('\n')
+      const remainder = lines.pop() ?? ''
+      for (const line of lines) onLine(line)
+      return remainder
+    }
     child.stdout.on('data', (chunk) => {
-      buf += chunk
-      const lines = buf.split('\n')
-      buf = lines.pop() ?? ''
-      for (const line of lines) {
+      outBuf = drain(outBuf, chunk, (line) => {
         if (line.startsWith('PHASE::')) spin.update(line.slice('PHASE::'.length))
         else captured.push(line)
-      }
+      })
     })
-    child.stderr.on('data', (chunk) => captured.push(String(chunk).replace(/\n$/, '')))
+    child.stderr.on('data', (chunk) => {
+      errBuf = drain(errBuf, chunk, (line) => captured.push(line))
+    })
+
+    // Resolve on 'close' (all stdio drained), not 'exit' (process gone but pipes
+    // may still hold the tail), so the dumped output on failure is complete. The
+    // `done` guard keeps a spawn 'error' from also running the close branch.
+    let exitCode = 0
+    let done = false
+    const finish = (code) => {
+      if (done) return
+      done = true
+      resolve(code)
+    }
     child.on('error', () => {
       spin.fail('could not start the boot engine.')
-      resolve(127)
+      finish(127)
     })
     child.on('exit', (code) => {
-      if (buf) captured.push(buf)
-      if ((code ?? 0) === 0) {
+      exitCode = code ?? 0
+    })
+    child.on('close', () => {
+      if (done) return
+      if (outBuf) captured.push(outBuf)
+      if (errBuf) captured.push(errBuf)
+      if (exitCode === 0) {
         spin.succeed('Stack is up.')
-        resolve(0)
+        // up.sh emits advisory WARNING/ERROR lines (console-not-serving, remote
+        // origin / scheme misconfig) that do NOT fail the boot. They must surface
+        // even on success, so a green spinner never hides a real problem.
+        const warnings = captured.filter((line) => /^\s*(WARNING|ERROR):/.test(line))
+        for (const line of warnings) ui.warn(line.replace(/^\s*(WARNING|ERROR):\s*/, ''))
+        if (warnings.length > 0) {
+          ui.detail('Re-run with --verbose for the full boot output.')
+        }
+        finish(0)
       } else {
-        spin.fail(`boot failed (exit ${code}). Full output below.`)
+        spin.fail(`boot failed (exit ${exitCode}). Full output below.`)
         for (const line of captured) ui.raw(line)
-        resolve(code ?? 1)
+        finish(exitCode || 1)
       }
     })
   })

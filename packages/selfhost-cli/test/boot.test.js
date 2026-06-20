@@ -58,6 +58,50 @@ test('quiet runUpScript dumps captured output on failure', async () => {
   assert.ok(logs.some((l) => l.includes('real docker error')))
 })
 
+test('quiet runUpScript surfaces WARNING lines even on a successful boot', async () => {
+  // up.sh emits advisory warnings (console-not-serving, remote-origin misconfig)
+  // without failing the boot; they must not be hidden behind a green spinner.
+  const dir = stubDir(
+    '#!/usr/bin/env bash\necho "PHASE::Starting services"\necho "WARNING: the console did not respond yet" >&2\nexit 0\n',
+  )
+  const warns = []
+  const origWarn = console.warn
+  console.warn = (...a) => warns.push(a.join(' '))
+  let code
+  try {
+    code = await runUpScript(dir, {
+      verbose: false,
+      spinner: () => ({ update() {}, succeed() {}, fail() {} }),
+    })
+  } finally {
+    console.warn = origWarn
+  }
+  assert.equal(code, 0)
+  assert.ok(warns.some((l) => l.includes('the console did not respond yet')))
+})
+
+test('quiet runUpScript preserves the captured tail on failure (drains on close)', async () => {
+  // The last line before a non-zero exit is the most diagnostic; resolving on
+  // close (not exit) guarantees it survives the dump.
+  const dir = stubDir(
+    '#!/usr/bin/env bash\nfor i in $(seq 1 200); do echo "layer line $i"; done\necho "FINAL: the real failure reason" >&2\nexit 5\n',
+  )
+  const logs = []
+  const orig = console.log
+  console.log = (...a) => logs.push(a.join(' '))
+  let code
+  try {
+    code = await runUpScript(dir, {
+      verbose: false,
+      spinner: () => ({ update() {}, succeed() {}, fail() {} }),
+    })
+  } finally {
+    console.log = orig
+  }
+  assert.equal(code, 5)
+  assert.ok(logs.some((l) => l.includes('FINAL: the real failure reason')))
+})
+
 test('printNextStep summary does not surface ghcr image paths', () => {
   const logs = []
   const orig = console.log
