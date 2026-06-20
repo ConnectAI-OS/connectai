@@ -9,23 +9,64 @@ import {
   SETUP_URL,
   API_HEALTH_URL,
   DEFAULT_CHAT_MODEL,
-  DEFAULT_IMAGE_TAG,
   EMBED_MODEL,
 } from './constants.js'
 import { ui } from './ui.js'
 
-// Run the bundled up.sh with inherited stdio so the operator sees live boot
-// progress. Resolves to the exit code; never throws.
-export function runUpScript(dir) {
+// Run the bundled up.sh and resolve to its exit code (never throws).
+//
+// Quiet (default): the docker pull / compose output is captured silently and the
+// operator sees a single spinner driven by the engine's `PHASE::<label>` markers,
+// then a one-line summary. On a non-zero exit the full captured output is dumped so
+// nothing is hidden when it matters. Verbose (`--verbose` / CONNECTAI_VERBOSE=1):
+// inherit stdio for the full live docker output, as before. The `spinner` factory
+// is injectable for tests.
+export function runUpScript(dir, { verbose = false, spinner = ui.spinner } = {}) {
   const script = path.join(dir, 'scripts', 'selfhost', 'up.sh')
+  const baseEnv = composeEnv(dir)
   return new Promise((resolve) => {
+    if (verbose) {
+      const child = spawn('bash', [script], { stdio: 'inherit', cwd: dir, env: baseEnv })
+      child.on('error', () => resolve(127))
+      child.on('exit', (code) => resolve(code ?? 0))
+      return
+    }
+
+    const spin = spinner(
+      'Booting the ConnectAI stack (this can take a few minutes on first run)',
+    )
+    const captured = []
     const child = spawn('bash', [script], {
-      stdio: 'inherit',
+      stdio: ['ignore', 'pipe', 'pipe'],
       cwd: dir,
-      env: composeEnv(dir),
+      env: { ...baseEnv, CONNECTAI_QUIET: '1' },
     })
-    child.on('error', () => resolve(127))
-    child.on('exit', (code) => resolve(code ?? 0))
+    let buf = ''
+    child.stdout.on('data', (chunk) => {
+      buf += chunk
+      const lines = buf.split('\n')
+      buf = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.startsWith('PHASE::')) spin.update(line.slice('PHASE::'.length))
+        else captured.push(line)
+      }
+    })
+    child.stderr.on('data', (chunk) => captured.push(String(chunk).replace(/\n$/, '')))
+    child.on('error', () => {
+      spin.fail('could not start the boot engine.')
+      resolve(127)
+    })
+    child.on('exit', (code) => {
+      if (buf) captured.push(buf)
+      if ((code ?? 0) === 0) {
+        spin.succeed('Stack is up.')
+        resolve(0)
+      } else {
+        spin.fail(`boot failed (exit ${code}). Full output below.`)
+        for (const line of captured) ui.raw(line)
+        resolve(code ?? 1)
+      }
+    })
   })
 }
 
@@ -33,7 +74,6 @@ export function runUpScript(dir) {
 // single next step.
 export function printNextStep(dir) {
   const tokenCmd = `npx @connectai/selfhost token --dir ${dir}`
-  const imageTag = process.env.CONNECTAI_IMAGE_TAG || DEFAULT_IMAGE_TAG
   ui.raw('')
   ui.raw(ui.bold(ui.green('============================================================')))
   ui.raw(ui.bold('  ConnectAI self-host is up.'))
@@ -42,7 +82,6 @@ export function printNextStep(dir) {
   ui.raw(`  Console:  ${ui.cyan(CONSOLE_URL)}`)
   ui.raw(`  Setup:    ${ui.cyan(SETUP_URL)}`)
   ui.raw(`  API:      ${ui.cyan(API_HEALTH_URL)}`)
-  ui.raw(`  Images:   ghcr.io/connectai-os/connectai-{app,console}:${imageTag}`)
   ui.raw(`  Default endpoint models: ${DEFAULT_CHAT_MODEL} + ${EMBED_MODEL}`)
   ui.raw('')
   ui.raw('  NEXT STEP: copy the one-time setup token, then open the setup URL.')
