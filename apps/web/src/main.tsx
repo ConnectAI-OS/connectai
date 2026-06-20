@@ -11,15 +11,19 @@ import "@connectai/ui/styles/tokens.css";
 import "./index.css";
 import "@connectai/ui/styles/app-kit.css";
 
-import { StrictMode, useEffect } from "react";
-import { createRoot } from "react-dom/client";
+import { StrictMode, useEffect, useState } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
 
 import { ThemeModeProvider } from "@/context/ThemeModeContext";
 import { router } from "@/App";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { LocalAuthProvider } from "@/context/LocalAuthContext";
-import { RuntimeConfigProvider } from "@/context/RuntimeConfigContext";
+import {
+  RuntimeConfigValueProvider,
+  fetchRuntimeConfig,
+  RUNTIME_CONFIG_FALLBACK,
+} from "@/context/RuntimeConfigContext";
 import type { RuntimeConfig } from "@/services/generated/api-types";
 import { setAuthTokenGetter, setOnUnauthorized } from "@/services/api";
 
@@ -117,20 +121,65 @@ function renderForMode(mode: AuthMode) {
   }
 }
 
+/**
+ * AuthRoot: the live SPA tree below ThemeModeProvider.
+ *
+ * Boot model (revised for SSG hydration): the public routes (/, /blog, /docs) are
+ * PRERENDERED to static HTML at build time (src/ssg) using the cloud default
+ * RuntimeConfig (RUNTIME_CONFIG_FALLBACK). For hydration to match that markup, the
+ * client's FIRST render must use the SAME config and the SAME route table, with NO
+ * blocking "Loading ConnectAI" splash in front of it. So we render IMMEDIATELY
+ * with the fallback config, then fetch GET /config and update once it resolves.
+ *
+ * Why this is safe for the authed app: the auth providers and the config provider
+ * render NO DOM of their own; the matched route (a public page, or the guarded
+ * group) produces identical markup regardless of which config/auth provider sits
+ * above it. So swapping the config value (or, on self-host, the auth provider)
+ * after /config resolves is a normal client re-render, never a hydration mismatch.
+ * On the cloud (where the prerendered marketing site is served), /config returns
+ * "firebase" and nothing remounts. The Firebase SDK is only ever initialized
+ * lazily and makes no network call until a sign-in action, which never happens on
+ * a public page. (This preserves the prior "fall back to firebase if /config
+ * cannot be reached" behavior: the fallback is simply the initial state now.)
+ *
+ * No em dashes (CLAUDE.md).
+ */
 function AuthRoot() {
+  const [config, setConfig] = useState<RuntimeConfig>(RUNTIME_CONFIG_FALLBACK);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchRuntimeConfig().then((cfg) => {
+      if (!cancelled) setConfig(cfg);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
-    <RuntimeConfigProvider
-      loading={<main className="route-loading">Loading ConnectAI</main>}
-    >
-      {(config) => renderForMode(config.authMode)}
-    </RuntimeConfigProvider>
+    <RuntimeConfigValueProvider config={config}>
+      {renderForMode(config.authMode)}
+    </RuntimeConfigValueProvider>
   );
 }
 
-createRoot(rootElement).render(
+const app = (
   <StrictMode>
     <ThemeModeProvider>
       <AuthRoot />
     </ThemeModeProvider>
-  </StrictMode>,
+  </StrictMode>
 );
+
+// The prerender pass (scripts/prerender.mjs) stamps the served HTML with this flag
+// on the matched PUBLIC routes. When present we hydrate the existing static
+// markup; otherwise (authed routes, the dev server, an un-prerendered build) we
+// mount fresh. Both paths render the SAME tree, so hydration matches.
+const isPrerendered = rootElement.dataset.ssg === "true";
+
+if (isPrerendered && rootElement.hasChildNodes()) {
+  hydrateRoot(rootElement, app);
+} else {
+  createRoot(rootElement).render(app);
+}

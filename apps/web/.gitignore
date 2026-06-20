@@ -4,3 +4,8 @@ playwright-report/
 
 # Firebase Auth emulator debug log (the e2e prereq emulator writes this).
 firebase-debug.log
+
+# SSR bundle for the SSG prerender pass (scripts/prerender.mjs). It is a transient
+# build artifact that the script removes after injecting the HTML; ignored in case
+# a build is interrupted before cleanup.
+dist-ssr/

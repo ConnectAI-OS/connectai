@@ -1,4 +1,14 @@
 {
+  "rewrites": [
+    { "source": "/login", "destination": "/app.html" },
+    { "source": "/signup", "destination": "/app.html" },
+    { "source": "/dashboard", "destination": "/app.html" },
+    { "source": "/ask", "destination": "/app.html" },
+    { "source": "/brain", "destination": "/app.html" },
+    { "source": "/billing", "destination": "/app.html" },
+    { "source": "/connections", "destination": "/app.html" },
+    { "source": "/connect", "destination": "/app.html" }
+  ],
   "headers": [
     {
       "source": "**",
