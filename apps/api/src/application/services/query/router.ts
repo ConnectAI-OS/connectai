@@ -1676,25 +1676,26 @@ async function runLoopExecution(
 
 /**
  * Options for routeAndAnswer. `deps` absorbs the previously-positional RouterDeps (injectable for
- * tests and proof scripts). AskRouter stays the 2-arg type, so MCP `ask` and POST /query
- * structurally cannot pass options. The product ALWAYS runs the bounded agent loop — there is no
- * option, env var, or entrypoint that selects any other strategy. S3 extends this with the
- * web-only `priorTurns`.
+ * tests and proof scripts). The 2-arg call form `routeAndAnswer(ctx, question)` means callers like
+ * POST /query structurally cannot pass options. The product ALWAYS runs the bounded agent loop —
+ * there is no option, env var, or entrypoint that selects any other strategy. S3 extends this with
+ * the web-only `priorTurns`. (The MCP server no longer composes: the `ask` tool was removed, so
+ * this path is non-MCP only.)
  */
 export interface RouteOptions {
   deps?: RouterDeps;
   /**
    * S3: the prior conversation turns, WEB-ONLY by construction (server-populated from the RLS-scoped
    * transcript, Invariant 5). Threaded into the loop decider + the compose so a referent resolves; the
-   * 2-arg AskRouter and POST /query pass no opts, so they cannot inject prior context.
+   * 2-arg callers (POST /query) pass no opts, so they cannot inject prior context.
    */
   priorTurns?: readonly ChatTurn[];
   /**
    * S4: true when the immediately-prior turn was itself a clarify. Set ONLY by the chats `append`
    * controller from the prior turn's persisted snapshot (the surface that owns cross-turn state); a
-   * still-ambiguous resume then falls back to the `ambiguous` decline instead of clarifying again. MCP
-   * `ask` and POST /query are stateless single-shot and never set it (the caller owns cross-turn), so
-   * they are bounded to one clarify PER CALL but not across calls.
+   * still-ambiguous resume then falls back to the `ambiguous` decline instead of clarifying again.
+   * POST /query is stateless single-shot and never sets it (the caller owns cross-turn), so it is
+   * bounded to one clarify PER CALL but not across calls.
    */
   priorTurnWasClarify?: boolean;
   /**
@@ -1731,8 +1732,8 @@ export async function routeAndAnswer(
   // var, or product entrypoint that can select anything else (CON-45 removed the oneshot pipeline and
   // the QUERY_LOOP_MODE kill-switch product-wide). It is the proven default (the golden-trajectory eval
   // passes 4/4 on both the Ollama floor and the prod Anthropic model); the 1-hop question is its fast
-  // path (the decider answers after one tool call). MCP `ask`, web `ask`, and POST /query pass no opts.
-  // priorTurns stays web-only by construction (the 2-arg AskRouter cannot pass it).
+  // path (the decider answers after one tool call). web `ask` and POST /query pass no opts.
+  // priorTurns stays web-only by construction (the 2-arg call form cannot pass it).
   const priorTurns = opts.priorTurns ?? [];
   const priorTurnWasClarify = opts.priorTurnWasClarify ?? false;
   const phase = await runLoopExecution(

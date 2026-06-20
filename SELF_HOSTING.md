@@ -714,24 +714,26 @@ the loop.
 
 Once data is flowing, your own AI agents can query the company brain over a
 read-only **MCP server** the instance already exposes at `POST {PUBLIC_BASE_URL}/mcp`
-(JSON-RPC 2.0, Streamable HTTP). The agent reads under this workspace's RLS and
-governed-raw egress controls, through the same recall layer the console's Ask bar
-uses. It is read-only: an agent can `search` and `ask`, never mutate, and never
-touches your provider APIs directly.
+(JSON-RPC 2.0, Streamable HTTP). The agent reads under this workspace's RLS,
+through the same recall layer the console's Ask bar uses. It is read-only: an agent
+can `search` and query the brain, never mutate, and never touches your provider APIs
+directly. The MCP server runs no ConnectAI inference: it returns the retrieved
+substrate (raw passages, facts, entities) with per-source citations, and your agent
+(Claude, Codex, Cursor) composes the answer.
 
 **Authentication is a Personal Access Token (PAT)**, the headless-friendly path
 (no browser sign-in for the agent). In the console, open **Agents**, give the
 token a name, and create it. The `cmcp_...` value is shown **once**: copy it then.
 Revoking it in the same page cuts the agent off immediately.
 
-> **Raw vs derived egress (governed-raw).** By DEFAULT the agent receives matched
-> sources, relevance, and breadcrumb links, but the RAW chunk text is **withheld**
-> (it follows the source links instead). This is the governed-raw security posture:
-> raw egress to an external agent is a deliberate opt-in. To let your agents receive
-> the raw text (self-host: you own the data and control encryption at rest), set
-> **`MCP_RAW_EGRESS_PROD_ENABLED=true`** in `deploy/selfhost/.env` and restart, with
-> the per-workspace `Workspace.mcpRawEgress` toggle on (the default). Leave it unset
-> to keep agents on derived-text + links only.
+> **Governed-raw egress (ungated, 2026-06-19).** The agent receives the matched RAW
+> chunk text along with per-source citations and breadcrumb links, so it can quote
+> and cite the actual source line. This is the owner pointing their own agent at
+> their own brain, scoped to their workspace by RLS (the owner reading their own
+> data). Storage stays governed: raw is encrypted at rest in a key-separated zone,
+> isolated per workspace, retention-controlled, and one-tap purgeable. There is no
+> egress toggle to enable (the prior `MCP_RAW_EGRESS_PROD_ENABLED` /
+> `Workspace.mcpRawEgress` withholding was removed).
 
 Point any MCP client at the endpoint with the token as a Bearer. For a client that
 speaks remote MCP (for example via `mcp-remote`):
@@ -760,7 +762,7 @@ curl -s -X POST https://your-instance.example.com/mcp \
   -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'
-# -> the read-only tool catalog (search, ask, ...). A revoked/absent token -> 401.
+# -> the read-only tool catalog (search, get_entity, ...). A revoked/absent token -> 401.
 ```
 
 > The `Accept: application/json, text/event-stream` header is required: the MCP

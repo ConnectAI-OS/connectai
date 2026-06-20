@@ -294,10 +294,11 @@ describe("M2 full OAuth grant (real HTTP, in-memory prisma)", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     const names = (body.result.tools as Array<{ name: string; annotations?: Record<string, unknown> }>).map((t) => t.name);
-    // The full M3 read-only surface is exposed.
-    for (const expected of ["search", "get_entity", "query_facts", "whats_changed", "structured_query", "list_sources", "ask"]) {
+    // The full M3 read-only surface is exposed (no `ask`: the MCP server runs no inference).
+    for (const expected of ["search", "get_entity", "query_facts", "whats_changed", "structured_query", "list_sources"]) {
       expect(names).toContain(expected);
     }
+    expect(names).not.toContain("ask");
     // All read-only.
     expect((body.result.tools as Array<{ annotations?: Record<string, unknown> }>).every((t) => t.annotations?.["readOnlyHint"] === true)).toBe(true);
     // SR-1 at the registration layer: NO tool's inputSchema exposes a workspaceId

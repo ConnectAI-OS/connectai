@@ -47,7 +47,10 @@ describe("toSearchToolResult", () => {
     expect(texts.length).toBe(3); // summary + 2 passages
     expect(links.length).toBe(1);
     expect(links[0]!["uri"]).toBe("https://mail.example/t1");
-    expect(links[0]!["name"]).toBe("GMAIL t1");
+    // The link title is the shared human-readable label (provider · date · snippet).
+    expect(links[0]!["name"]).toBe(
+      "Gmail · 2026-05-20 · The forearm cramp starts in my left forearm after long typing sessions.",
+    );
 
     // The RAW passage text is present (governed-raw egress, default raw).
     expect(texts.some((t) => String(t["text"]).includes("left forearm"))).toBe(true);
@@ -64,6 +67,21 @@ describe("toSearchToolResult", () => {
       "https://mail.example/t1",
     );
     expect(sc.freshness).toBe(freshness);
+  });
+
+  it("mirrors a unified per-passage citations[] (same McpCitation shape as the other tools)", () => {
+    const r = toSearchToolResult("forearm cramp", okResult());
+    const sc = r.structuredContent as { citations: Array<Record<string, unknown>> };
+    expect(sc.citations).toHaveLength(2);
+    expect(sc.citations[0]).toMatchObject({
+      id: "chunk_1",
+      label: "Gmail · 2026-05-20 · The forearm cramp starts in my left forearm after long typing sessions.",
+      snippet: "The forearm cramp starts in my left forearm after long typing sessions.",
+      occurredAt: "2026-05-20T10:00:00.000Z",
+      breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://mail.example/t1" },
+    });
+    // The second passage has no permalink but is still attributed.
+    expect(sc.citations[1]!["label"]).toBe("Slack · 2026-05-21 · No permalink on this one.");
   });
 
   it("maps a dispatch error to an in-band tool error with NO internal leak", () => {
@@ -94,27 +112,17 @@ describe("toSearchToolResult", () => {
     expect(String(content[0]!["text"])).toContain("Found 0 passages");
   });
 
-  it("derived-only (rawEgress=false): withholds the raw text but keeps chunkIds + breadcrumb links", () => {
-    const r = toSearchToolResult("forearm cramp", okResult(), false);
+  it("ungated egress (2026-06-19 posture): raw text is ALWAYS present, with no rawEgress flag and no withholding language", () => {
+    const r = toSearchToolResult("forearm cramp", okResult());
     expect(r.isError).toBeFalsy();
-    const content = r.content as Array<Record<string, unknown>>;
-    // No raw text block; the raw body must not have crossed the boundary.
     const blob = JSON.stringify(r);
-    expect(blob).not.toContain("left forearm");
-    // The breadcrumb link is still present (the agent can navigate to the source).
-    expect(content.filter((c) => c["type"] === "resource_link").length).toBeGreaterThanOrEqual(1);
-    const sc = r.structuredContent as { passages: Array<Record<string, unknown>>; rawEgress: boolean };
-    expect(sc.rawEgress).toBe(false);
-    expect(sc.passages[0]!["text"]).toBeUndefined(); // text withheld
-    expect(sc.passages[0]!["chunkId"]).toBe("chunk_1"); // id kept
-    // The summary discloses the withholding.
-    expect(String(content[0]!["text"]).toLowerCase()).toContain("withheld");
-  });
-
-  it("raw (rawEgress=true, default): the raw text IS present", () => {
-    const r = toSearchToolResult("forearm cramp", okResult(), true);
-    expect(JSON.stringify(r)).toContain("left forearm");
-    expect((r.structuredContent as { rawEgress: boolean }).rawEgress).toBe(true);
+    // Raw body always crosses to the owner's own workspace-scoped agent.
+    expect(blob).toContain("left forearm");
+    // No egress toggle leaks into the result, and the summary never mentions withholding.
+    const sc = r.structuredContent as Record<string, unknown>;
+    expect(sc["rawEgress"]).toBeUndefined();
+    const summary = String((r.content as Array<Record<string, unknown>>)[0]!["text"]).toLowerCase();
+    expect(summary).not.toContain("withheld");
   });
 
   it("does not throw on a malformed ok-result (null data / non-array passages)", () => {

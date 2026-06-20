@@ -300,11 +300,11 @@ model Workspace {
   name                 String
   tokenBudget          Int?
   dailySynthesisBudget Int?
-  // M4 (MCP): whether the remote MCP `search` tool may return RAW chunk text to
-  // the owner's external agent (governed-raw egress). Default true (the founder's
-  // raw-default decision); a cautious owner can set it false for derived-only. In
-  // PRODUCTION the effective value is additionally gated on the encryption-at-rest
-  // milestone (MCP_RAW_EGRESS_PROD_ENABLED), so prod is derived-only until then.
+  // DORMANT (posture change 2026-06-19, .claude/rules/database.md section 8): MCP
+  // egress is now UNGATED, so this per-workspace egress-withholding toggle is no
+  // longer read by application code. The column is retained (default true) to keep
+  // the storage/migration story intact; a future migration may drop it. The raw
+  // bodies that MCP returns are the owner reading their own workspace-scoped data.
   mcpRawEgress         Boolean  @default(true)
   createdAt            DateTime @default(now())
 

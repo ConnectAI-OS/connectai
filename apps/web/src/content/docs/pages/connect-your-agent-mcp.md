@@ -12,10 +12,12 @@ endpoint is `http://localhost:4000/mcp`; on a real deployment it is your public
 https API origin. The Agents page in the console shows the exact URL for your
 instance.
 
-The agent reads under this workspace's row-level security and governed-raw egress
-controls, through the same recall layer the console Ask bar uses. It is read-only:
-an agent can search and ask, never mutate, and never touches your provider APIs
-directly.
+The agent reads under this workspace's row-level security, through the same recall
+layer the console Ask bar uses. It is read-only: an agent can search and query,
+never mutate, and never touches your provider APIs directly. The MCP server runs no
+ConnectAI inference: it returns the retrieved substrate (raw passages, facts,
+entities) with per-source citations, and your agent (Claude, Codex, Cursor) composes
+the answer.
 
 ```mermaid
 flowchart LR
@@ -28,12 +30,11 @@ flowchart LR
 
 ## The read-only tool catalog
 
-The MCP server exposes seven read-only tools:
+The MCP server exposes six read-only tools:
 
 | Tool | What it does |
 | --- | --- |
-| `ask` | Natural-language question; returns a grounded, cited answer. |
-| `search` | Ranked raw passages from connected sources, with source links. |
+| `search` | Ranked raw passages from connected sources, with per-source citations and links. |
 | `list_sources` | The connected sources (provider and sync status) for this workspace. |
 | `get_entity` | Structured facts about a person, company, deal, project, or topic. |
 | `query_facts` | Look up current derived facts by key, entity type, or value. |
@@ -89,13 +90,12 @@ curl -s -X POST https://your-instance.example.com/mcp \
 
 ## Governed-raw egress
 
-By default the agent receives matched sources, relevance, and breadcrumb links, but
-the **raw chunk text is withheld** (the agent follows the source links instead).
-That is the governed-raw posture: raw egress to an external agent is a deliberate
-opt-in. To let your agents receive the raw text (on self-host you own the data and
-control encryption at rest), set `MCP_RAW_EGRESS_PROD_ENABLED=true` in
-`deploy/selfhost/.env` and restart, with the per-workspace `Workspace.mcpRawEgress`
-toggle on (its default). Leave it unset to keep agents on derived-text plus links.
+The agent receives the matched raw chunk text along with per-source citations and
+breadcrumb links, so it can quote and cite the actual source line. This is the owner
+pointing their own agent at their own brain, scoped to their own workspace by
+row-level security (the owner reading their own data). Storage stays governed: the
+raw is encrypted at rest in a key-separated zone, isolated per workspace, retention
+controlled, and one-tap purgeable. There is no separate egress toggle to enable.
 
 ## OAuth for third-party agent apps (advanced)
 

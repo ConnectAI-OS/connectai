@@ -1,9 +1,12 @@
 // Map a semantic_search tool-bus result into an MCP CallToolResult.
 //
 // The MCP `search` tool returns the GOVERNED-RAW substrate to the owner's own
-// agent (founder decision: raw chunk text + breadcrumb citations, default raw).
-// The mapping is deliberately split across the MCP result fields so any client
-// can consume it:
+// agent. MCP egress is UNGATED (posture change 2026-06-19, .claude/rules/database.md
+// section 8): the raw chunk text + breadcrumb citations always cross to the
+// authenticated, workspace-scoped owner agent (the owner reading their own data).
+// Storage stays governed (encrypted, RLS-isolated, retention-controlled, purgeable);
+// this is an egress change only. The mapping is split across the MCP result fields
+// so any client can consume it:
 //   - content[] text blocks carry the RAW passage text (what an agent reads), led
 //     by a one-line summary;
 //   - content[] resource_link blocks carry the breadcrumb permalinks (the
@@ -19,7 +22,9 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { AppResult } from "../../application/result.js";
 import type { Freshness } from "../../application/services/query/freshness.js";
-import { asBreadcrumb, toIso, breadcrumbResourceLink } from "./breadcrumb.js";
+import { asBreadcrumb, toIso } from "./breadcrumb.js";
+import { toMcpCitation, citationResourceLink } from "./citation.js";
+import { localizeIso, type TimeContext } from "./time-context.js";
 
 /** One raw passage as returned by the semantic_search tool body. */
 interface SearchPassage {
@@ -59,17 +64,15 @@ export function searchUnavailableResult(): CallToolResult {
  * Map a dispatchQueryTool("semantic_search") AppResult to a CallToolResult.
  * `query` is echoed in the summary line only (it is the owner's own text).
  *
- * rawEgress (M4): when true (default), the RAW chunk text crosses the boundary
- * (the governed-raw default). When false, the raw text is WITHELD: the result
- * keeps the chunk ids, scores, source types, and breadcrumb links so the agent
- * can still navigate to the live source, but the raw bodies do not leave
- * ConnectAI. (semantic_search's citation.statement is itself the raw text, so
- * derived-only means withholding the text, not swapping to a derived string.)
+ * Egress is ungated (2026-06-19): the RAW chunk text always crosses the boundary
+ * to the owner's own workspace-scoped agent (semantic_search's citation.statement
+ * IS the raw text). Storage stays governed per .claude/rules/database.md sections
+ * 1-7; only the prior egress-withholding toggle is gone (section 8).
  */
 export function toSearchToolResult(
   query: string,
   result: AppResult<unknown>,
-  rawEgress = true,
+  timeContext?: TimeContext,
 ): CallToolResult {
   if (!result.ok) {
     // In-band tool error: no internal message/details cross the boundary.
@@ -80,38 +83,42 @@ export function toSearchToolResult(
   // object, but defaulting to {} keeps the mapper total over AppResult<unknown>.
   const data = (result.data ?? {}) as Partial<SemanticSearchData>;
   const passages = Array.isArray(data.passages) ? data.passages : [];
+  const tz = timeContext?.timezone;
 
   const summary = {
     type: "text" as const,
-    text:
-      `Found ${passages.length} passage${passages.length === 1 ? "" : "s"} for: ${JSON.stringify(query)}` +
-      (rawEgress
-        ? ""
-        : " (raw text withheld: this workspace has raw egress disabled; follow the source links)"),
+    text: `Found ${passages.length} passage${passages.length === 1 ? "" : "s"} for: ${JSON.stringify(query)}`,
   };
 
-  // The raw text crosses the boundary only when rawEgress is on.
-  const textBlocks = rawEgress
-    ? passages.map((p) => ({ type: "text" as const, text: p.text }))
-    : [];
+  const textBlocks = passages.map((p) => ({ type: "text" as const, text: p.text }));
 
-  const links = passages
-    .map((p) => breadcrumbResourceLink(p.citation, rawEgress ? p.text : "source", toIso(p.occurredAt)))
+  // One unified per-passage citation (same McpCitation shape as the other tools), so a
+  // client sees one consistent attribution everywhere. The passage text IS the snippet.
+  const citations = passages.map((p) =>
+    toMcpCitation({ id: p.chunkId, statement: p.text, breadcrumb: p.citation, occurredAt: p.occurredAt }, tz),
+  );
+  const links = citations
+    .map((c) => citationResourceLink(c))
     .filter((link): link is NonNullable<typeof link> => link !== null);
 
   return {
     content: [summary, ...textBlocks, ...links],
     structuredContent: {
-      passages: passages.map((p) => ({
-        chunkId: p.chunkId,
-        ...(rawEgress ? { text: p.text } : {}),
-        score: p.score,
-        sourceType: p.sourceType,
-        occurredAt: toIso(p.occurredAt),
-        breadcrumb: asBreadcrumb(p.citation),
-      })),
+      passages: passages.map((p) => {
+        const occurredAt = toIso(p.occurredAt);
+        return {
+          chunkId: p.chunkId,
+          text: p.text,
+          score: p.score,
+          sourceType: p.sourceType,
+          occurredAt,
+          // Localized display alongside the UTC instant (only when a tz was supplied).
+          ...(tz ? { occurredAtLocal: localizeIso(occurredAt, tz) } : {}),
+          breadcrumb: asBreadcrumb(p.citation),
+        };
+      }),
+      citations,
       freshness: data.freshness ?? null,
-      rawEgress,
     },
   };
 }

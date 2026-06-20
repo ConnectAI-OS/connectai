@@ -19,6 +19,7 @@ import type { AppContext, AppLogger } from "../../application/context.js";
 import type { AppResult } from "../../application/result.js";
 import { dispatchQueryTool } from "../../application/services/query/tool-bus-binding.js";
 import { toSearchToolResult, searchUnavailableResult } from "./search-result.js";
+import { timeContextSchema, resolveTimeContext } from "./time-context.js";
 import type { McpPrincipal } from "./dev-principal.js";
 
 /** Provider source types the substrate can be filtered to (mirrors the bus). */
@@ -43,6 +44,9 @@ export const searchInputSchema = {
     .describe("Restrict to these provider source types."),
   dateFrom: z.string().optional().describe("ISO lower bound on occurredAt."),
   dateTo: z.string().optional().describe("ISO upper bound on occurredAt."),
+  // MCP-edge time context: localizes the result timestamps to the caller's tz. Stripped
+  // before the tool-bus dispatch (never reaches the SR-1 / drift-locked bus schema).
+  ...timeContextSchema,
 } as const;
 
 /** Read-only, closed-world annotations (hints; enforcement is server-side). */
@@ -63,6 +67,8 @@ type SearchArgs = {
   sourceTypes?: ("GMAIL" | "CALENDAR" | "SLACK" | "GRANOLA")[];
   dateFrom?: string;
   dateTo?: string;
+  timezone?: string;
+  as_of_local?: string;
 };
 
 /** The dispatch seam (defaults to the real tool-bus binding; injectable for tests). */
@@ -82,7 +88,6 @@ export function makeSearchHandler(
   principal: McpPrincipal,
   dispatch: QueryDispatch = dispatchQueryTool,
   logger?: AppLogger,
-  rawEgress = true,
 ) {
   return async function searchHandler(args: SearchArgs): Promise<CallToolResult> {
     // EVERYTHING the handler does is inside the try, so the no-internal-leak
@@ -94,9 +99,14 @@ export function makeSearchHandler(
       const ctx: AppContext = {
         requestId: randomUUID(),
         actor: { userId: principal.userId, workspaceId: principal.workspaceId },
+        // The clock stays server-bound. The MCP-edge time params drive a SEPARATE
+        // display/anchor TimeContext only, never ctx.now (time-context.ts invariant).
         now: new Date(),
         ...(logger ? { logger } : {}),
       };
+      const timeContext = resolveTimeContext(args, ctx.now);
+      // The time params are stripped here: the bus dispatch below never receives them, so
+      // the SR-1 forbidden-field / closed-schema / drift guards remain valid.
       const result = await dispatch(ctx, "semantic_search", {
         query: args.query,
         ...(args.topK !== undefined ? { topK: args.topK } : {}),
@@ -104,7 +114,7 @@ export function makeSearchHandler(
         ...(args.dateFrom !== undefined ? { dateFrom: args.dateFrom } : {}),
         ...(args.dateTo !== undefined ? { dateTo: args.dateTo } : {}),
       });
-      return toSearchToolResult(args.query, result, rawEgress);
+      return toSearchToolResult(args.query, result, timeContext);
     } catch (err) {
       // The tool-bus dispatch already fails closed to an AppResult, so a THROW here
       // is unexpected. Enforce the boundary guarantee anyway: never let an internal

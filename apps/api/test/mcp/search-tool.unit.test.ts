@@ -55,6 +55,49 @@ describe("makeSearchHandler", () => {
     });
   });
 
+  it("strips timezone / as_of_local before dispatch (the bus never sees a clock field), keeps date args", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({
+      ok: true,
+      data: { passages: [], freshness: {} as never },
+    }));
+    const handler = makeSearchHandler(principal, dispatch);
+    await handler({
+      query: "q",
+      dateFrom: "2026-01-01",
+      timezone: "America/New_York",
+      as_of_local: "2026-06-19T09:00:00-04:00",
+    });
+    const busArgs = dispatch.mock.calls[0]![2] as Record<string, unknown>;
+    expect(busArgs).toEqual({ query: "q", dateFrom: "2026-01-01" });
+    expect(busArgs).not.toHaveProperty("timezone");
+    expect(busArgs).not.toHaveProperty("as_of_local");
+  });
+
+  it("localizes the result timestamps when a timezone is supplied (UTC instant kept)", async () => {
+    const dispatch = async (): Promise<AppResult<unknown>> => ({
+      ok: true,
+      data: {
+        passages: [
+          {
+            chunkId: "c1",
+            text: "raw body",
+            score: 1,
+            sourceType: "GMAIL",
+            occurredAt: new Date("2026-05-20T02:00:00.000Z"),
+            citation: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" },
+          },
+        ],
+        freshness: {} as never,
+      },
+    });
+    const handler = makeSearchHandler(principal, dispatch);
+    const r = await handler({ query: "x", timezone: "America/New_York" });
+    const sc = r.structuredContent as { passages: Array<Record<string, unknown>>; citations: Array<Record<string, unknown>> };
+    expect(sc.passages[0]!["occurredAt"]).toBe("2026-05-20T02:00:00.000Z");
+    expect(sc.passages[0]!["occurredAtLocal"]).toContain("2026-05-19");
+    expect(sc.citations[0]!["label"]).toContain("2026-05-19"); // local date in the label
+  });
+
   it("returns the mapped CallToolResult on success", async () => {
     const dispatch = async (): Promise<AppResult<unknown>> => ({
       ok: true,
