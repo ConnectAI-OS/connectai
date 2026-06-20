@@ -893,8 +893,8 @@ docker compose -f docker-compose.selfhost.images.yml --env-file ./connectai.env 
 This is what the `npx` installer (CON-127) wraps. What it does differently from the
 source compose:
 
-- **Pull, never build.** The first-party services pin
-  `ghcr.io/connectai-os/connectai-{app,console}:${CONNECTAI_IMAGE_TAG}` (default
+- **Pull, never build.** The first-party services pin the prebuilt
+  `connectai-app` and `connectai-console` images at `${CONNECTAI_IMAGE_TAG}` (default
   `v0.1.0`). CON-194: the `api` and `loop-svc` services share ONE merged `app`
   image (two roles via `app-entrypoint.sh`), so there are two first-party images,
   not three. Pin a different published tag with `CONNECTAI_IMAGE_TAG=vX.Y.Z` in the
@@ -936,15 +936,15 @@ cookie domains, the rest of "Deploying beyond localhost") is the CON-130 follow-
 
 ### Building + publishing the images
 
-The release pipeline `.github/workflows/release-selfhost.yml` builds and pushes the
-images (the merged `app` and the `console`) to GHCR on a tagged release (or
-`git tag vX.Y.Z && git push --tags`, or a manual `workflow_dispatch` with a tag).
+The release pipeline (CI, wrapping `scripts/selfhost/build-images.sh`) builds and
+pushes the images (the merged `app` and the `console`) to the configured registry on
+a tagged release (or `git tag vX.Y.Z && git push --tags`, or a manual run with a tag).
 Images are **public** by default: the
 runtime license guard fails **closed** regardless of who pulls, so a public image
 gives away nothing licensed. To build/publish by hand:
 
 ```bash
-PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
+PUSH=1 REGISTRY=<your-registry> TAG=v0.1.0 \
   bash scripts/selfhost/build-images.sh
 # build only, no push: bash scripts/selfhost/build-images.sh
 ```
@@ -967,7 +967,7 @@ PUSH=1 REGISTRY=ghcr.io/connectai-os TAG=v0.1.0 \
 
 If you keep the repo and just want a faster `up` than a cold source build, point
 `docker-compose.selfhost.yml` at the published images: set
-`CONNECTAI_APP_IMAGE=ghcr.io/connectai-os/connectai-app:<tag>` in
+`CONNECTAI_APP_IMAGE=<your-registry>/connectai-app:<tag>` in
 `deploy/selfhost/.env` (both the `api` and `loop-svc` services read it, CON-194)
 and comment the api `build:` block; for the `console`, uncomment its `image:` line
 and comment its `build:` block, pinning the tag you published. The working default
