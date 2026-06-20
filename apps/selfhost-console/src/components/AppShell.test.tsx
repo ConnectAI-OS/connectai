@@ -1,59 +1,69 @@
 /**
- * AppShell + nav tests (S6 verification):
- *   - the shell renders the operator nav sections (Operate / Admin) and every
- *     operator section link (Setup / Health / Connections / Ask / Settings).
+ * AppShell + nav tests:
+ *   - the shell renders every operator nav link (Health / Connections / Ask /
+ *     Agents / License / Settings) plus the external Docs link.
  *   - the nav carries NO marketing / billing / pricing / signup entries (REQ-U5).
+ *   - Sign out triggers signOut + navigation to /login.
+ *   - the theme toggle flips document.documentElement.dataset.theme.
+ *
+ * The pre-auth setup wizard is a separate flow, so there is intentionally no
+ * "Setup" nav item.
  *
  * No em dashes (CLAUDE.md).
  */
 import { afterEach, describe, it, expect, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
-import AppShell, { NAV_SECTIONS } from "@/components/AppShell";
+import AppShell from "@/components/AppShell";
+import { ThemeModeProvider } from "@/context/ThemeModeContext";
 
-// jsdom has no matchMedia; MUI useMediaQuery falls back to false (desktop). For
-// the mobile-collapse test (CON-117) we install a mock that reports the rail
-// breakpoint as matched.
-function mockMatchMedia(matches: boolean) {
-  window.matchMedia = vi.fn().mockImplementation((query: string) => ({
-    matches,
-    media: query,
-    onchange: null,
-    addEventListener: vi.fn(),
-    removeEventListener: vi.fn(),
-    addListener: vi.fn(),
-    removeListener: vi.fn(),
-    dispatchEvent: vi.fn(),
-  }));
-}
+const signOut = vi.fn().mockResolvedValue(undefined);
+const navigate = vi.fn();
 
 vi.mock("@/context/AuthContext", () => ({
   useAuth: () => ({
     status: "authenticated",
     user: { email: "admin@example.com" },
     signIn: vi.fn(),
-    signOut: vi.fn(),
+    signOut,
     getIdToken: vi.fn(),
   }),
 }));
 
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
+  return { ...actual, useNavigate: () => navigate };
+});
+
+function renderShell() {
+  return render(
+    <ThemeModeProvider>
+      <MemoryRouter>
+        <AppShell />
+      </MemoryRouter>
+    </ThemeModeProvider>,
+  );
+}
+
 describe("AppShell nav", () => {
   afterEach(() => {
-    // @ts-expect-error reset the per-test matchMedia override
-    delete window.matchMedia;
+    vi.clearAllMocks();
+    delete document.documentElement.dataset.theme;
+    try {
+      window.localStorage?.clear();
+    } catch {
+      // jsdom can run with an opaque origin where localStorage is unavailable; the
+      // ThemeModeProvider tolerates that, so the test does too.
+    }
   });
 
   it("renders the operator section headings and links", () => {
-    render(
-      <MemoryRouter>
-        <AppShell />
-      </MemoryRouter>,
-    );
+    renderShell();
 
     expect(screen.getByText("Operate")).toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
-    for (const label of ["Setup", "Health", "Connections", "Ask", "Agents", "Settings", "License"]) {
+    for (const label of ["Health", "Connections", "Ask", "Agents", "License", "Settings"]) {
       expect(screen.getByRole("link", { name: label })).toBeInTheDocument();
     }
     // The signed-in operator email + sign-out are present.
@@ -61,15 +71,16 @@ describe("AppShell nav", () => {
     expect(screen.getByRole("button", { name: /sign out/i })).toBeInTheDocument();
   });
 
+  it("has NO 'Setup' nav item (the wizard is a separate pre-auth flow)", () => {
+    renderShell();
+    expect(screen.queryByRole("link", { name: "Setup" })).not.toBeInTheDocument();
+  });
+
   it("exposes a Docs nav item that links OUT to the web /docs surface (CON-141)", () => {
-    render(
-      <MemoryRouter>
-        <AppShell />
-      </MemoryRouter>,
-    );
+    renderShell();
 
     // Docs is an external anchor (not a router NavLink): it points at the web
-    // /docs route and opens in a new tab. Default target is the relative /docs.
+    // /docs route and opens in a new tab.
     const docs = screen.getByRole("link", { name: "Docs" });
     expect(docs).toBeInTheDocument();
     expect(docs).toHaveAttribute("href", "/docs");
@@ -78,34 +89,39 @@ describe("AppShell nav", () => {
   });
 
   it("has NO marketing / billing nav entries (REQ-U5)", () => {
-    const labels = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.label.toLowerCase()));
-    const targets = NAV_SECTIONS.flatMap((s) => s.items.map((i) => i.to.toLowerCase()));
+    renderShell();
+
+    const links = screen.getAllByRole("link");
+    const text = links.map((l) => (l.textContent ?? "").toLowerCase());
+    const hrefs = links.map((l) => (l.getAttribute("href") ?? "").toLowerCase());
     const forbidden = ["pricing", "billing", "marketing", "signup", "sign up", "upgrade", "plans"];
     for (const term of forbidden) {
-      expect(labels.some((l) => l.includes(term))).toBe(false);
-      expect(targets.some((t) => t.includes(term))).toBe(false);
+      expect(text.some((t) => t.includes(term))).toBe(false);
+      expect(hrefs.some((h) => h.includes(term))).toBe(false);
     }
   });
 
-  it("collapses the rail into a toggleable drawer at mobile widths (CON-117)", () => {
-    mockMatchMedia(true); // report the <=640px breakpoint as matched
+  it("signs out and navigates to /login", async () => {
+    renderShell();
 
-    render(
-      <MemoryRouter>
-        <AppShell />
-      </MemoryRouter>,
-    );
+    fireEvent.click(screen.getByRole("button", { name: /sign out/i }));
 
-    // The rail is collapsed: a hamburger toggle is the entry point, and the nav
-    // links are hidden inside the closed (aria-hidden) drawer so the content
-    // column gets the full width.
-    const menuButton = screen.getByRole("button", { name: /open navigation menu/i });
-    expect(menuButton).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Connections" })).not.toBeInTheDocument();
+    await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
+    expect(navigate).toHaveBeenCalledWith("/login", { replace: true });
+  });
 
-    // Opening the drawer surfaces the operator links.
-    fireEvent.click(menuButton);
-    expect(screen.getByRole("link", { name: "Connections" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Ask" })).toBeInTheDocument();
+  it("toggles the theme between light and dark", async () => {
+    renderShell();
+
+    // The provider initializes to light on mount.
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
+
+    const toggle = screen.getByTestId("theme-toggle");
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
+
+    fireEvent.click(toggle);
+    await waitFor(() => expect(document.documentElement.dataset.theme).toBe("light"));
   });
 });

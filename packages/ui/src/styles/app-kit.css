@@ -69,6 +69,18 @@
 .theme-toggle { margin-left: auto; width: 30px; height: 30px; border-radius: var(--radius-md); border: 1px solid var(--line-strong); background: var(--panel); color: var(--fg-muted); display: grid; place-items: center; flex: none; }
 .theme-toggle:hover { color: var(--fg); border-color: var(--line-strong); }
 
+/* Keyboard accessibility (selfhost-console-redesign S2): the collapsed rail
+   expands and reveals its labels on keyboard focus, not just pointer hover, and
+   nav items show a visible focus ring (WCAG 2.4.7). Additive: mirrors the :hover
+   reveal rules above and only triggers while a rail descendant is focused, so the
+   at-rest visual is unchanged for both apps/web and the console. */
+.app:has(.sidebar:focus-within) { grid-template-columns: 248px minmax(0, 1fr); }
+.app .sidebar:focus-within .side-brand .wm { opacity: 1; transform: translateX(0); transition-delay: 70ms; }
+.app .sidebar:focus-within .side-section { opacity: 1; transition-delay: 70ms; }
+.app .sidebar:focus-within .nav-item span { opacity: 1; transform: translateX(0); transition-delay: 70ms; }
+.app .sidebar:focus-within .side-foot .who { opacity: 1; transform: translateX(0); transition-delay: 70ms; }
+.nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
 /* ---- Main column -------------------------------------------------------- */
 .main { display: flex; flex-direction: column; overflow: hidden; }
 .topbar { display: flex; align-items: center; gap: 14px; padding: 14px 28px; border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); position: sticky; top: 0; z-index: 5; }

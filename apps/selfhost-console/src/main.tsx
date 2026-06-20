@@ -33,18 +33,17 @@ import "@connectai/ui/styles/app-kit.css";
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { RouterProvider } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import CssBaseline from "@mui/material/CssBaseline";
 import Box from "@mui/material/Box";
 import Paper from "@mui/material/Paper";
 import Typography from "@mui/material/Typography";
 
-import { createConnectAITheme, UiApiClientProvider } from "@connectai/ui";
+import { UiApiClientProvider } from "@connectai/ui";
 
 import { router } from "@/App";
 import { LocalAuthProvider } from "@/context/LocalAuthContext";
 import { useAuth } from "@/context/AuthContext";
 import { RuntimeConfigProvider } from "@/context/RuntimeConfigContext";
+import { ThemeModeProvider } from "@/context/ThemeModeContext";
 import type { RuntimeConfig } from "@/services/generated/api-types";
 import { setAuthTokenGetter, setOnUnauthorized } from "@/services/api";
 import { consoleUiClient } from "@/services/uiClient";
@@ -55,8 +54,6 @@ const rootElement = document.getElementById("root");
 if (!rootElement) {
   throw new Error('Root element "#root" not found in index.html');
 }
-
-const theme = createConnectAITheme("light");
 
 /**
  * AuthBridge: inject the AuthContext credential wiring into services/api.ts ONCE
@@ -99,11 +96,9 @@ function NonLocalNotice({ mode }: { mode: AuthMode }) {
           Self-host console
         </Typography>
         <Typography color="text.secondary">
-          This console is for a self-host instance (local auth). The connected API
-          reports auth mode <code className="con-mono">{mode}</code>, which this
-          console does not handle. Set{" "}
-          <code className="con-mono">AUTH_MODE=local</code> on the API to use this
-          console.
+          This console is for a self-host instance (local auth). The connected API reports auth mode{" "}
+          <code className="con-mono">{mode}</code>, which this console does not handle. Set{" "}
+          <code className="con-mono">AUTH_MODE=local</code> on the API to use this console.
         </Typography>
       </Paper>
     </Box>
@@ -135,9 +130,7 @@ function renderForMode(mode: AuthMode) {
 
 function AuthRoot() {
   return (
-    <RuntimeConfigProvider
-      loading={<div className="con-loading">Loading ConnectAI Console</div>}
-    >
+    <RuntimeConfigProvider loading={<div className="con-loading">Loading ConnectAI Console</div>}>
       {(config) => renderForMode(config.authMode)}
     </RuntimeConfigProvider>
   );
@@ -145,9 +138,8 @@ function AuthRoot() {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <ThemeProvider theme={theme}>
-      <CssBaseline />
+    <ThemeModeProvider>
       <AuthRoot />
-    </ThemeProvider>
+    </ThemeModeProvider>
   </StrictMode>,
 );

@@ -11,6 +11,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 
 import RequireAuth from "@/components/RequireAuth";
+import { ThemeModeProvider } from "@/context/ThemeModeContext";
 
 const authState = vi.hoisted(() => ({ status: "loading" as string }));
 vi.mock("@/context/AuthContext", () => ({
@@ -25,14 +26,16 @@ vi.mock("@/context/AuthContext", () => ({
 
 function renderGuard() {
   return render(
-    <MemoryRouter initialEntries={["/health"]}>
-      <Routes>
-        <Route element={<RequireAuth />}>
-          <Route path="/health" element={<div>health-body</div>} />
-        </Route>
-        <Route path="/login" element={<div>login-page</div>} />
-      </Routes>
-    </MemoryRouter>,
+    <ThemeModeProvider>
+      <MemoryRouter initialEntries={["/health"]}>
+        <Routes>
+          <Route element={<RequireAuth />}>
+            <Route path="/health" element={<div>health-body</div>} />
+          </Route>
+          <Route path="/login" element={<div>login-page</div>} />
+        </Routes>
+      </MemoryRouter>
+    </ThemeModeProvider>,
   );
 }
 
