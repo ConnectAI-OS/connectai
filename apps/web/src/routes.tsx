@@ -2,11 +2,13 @@ import { type RouteObject } from "react-router-dom";
 import { Navigate } from "react-router-dom";
 
 import RequireAuth from "@/components/RequireAuth";
+import RequireSubscription from "@/components/RequireSubscription";
 import LoginPage from "@/features/auth/LoginPage";
 import SignupPage from "@/features/auth/SignupPage";
 import ConnectAssistantPage from "@/features/connect/ConnectAssistantPage";
 import BrainPage from "@/features/brain/BrainPage";
 import ConnectionsPage from "@/features/connections/ConnectionsPage";
+import BillingPage from "@/features/billing/BillingPage";
 
 // The PUBLIC pages are imported EAGERLY (not via React.lazy). They are
 // PRERENDERED to static HTML (src/ssg) with the real component, so the client
@@ -35,11 +37,16 @@ import DocsPage from "@/pages/DocsPage";
  *                    then land straight on /connections).
  *   - the guarded group: <RequireAuth/> renders <AppShell/> (with its own
  *     <Outlet/>) when authed, else redirects to /login.
- *       - /dashboard   legacy redirect to /brain (the query-only Brain workbench).
- *       - /ask         legacy redirect to /brain (the query-only Brain workbench).
- *       - /brain       Brain (the query-only workbench over the read paths).
- *       - /connections the connect + status + health + reconnect surface.
- *       - /connect     connect your own agent (MCP server URL + tokens + status).
+ *       - /billing     the paywall + subscription management surface. Authed but
+ *                      NOT subscription-gated (an unentitled workspace must reach
+ *                      it to pay): POST /billing/checkout -> Stripe Checkout.
+ *       - <RequireSubscription/> wraps the core app: in cloud mode it routes an
+ *         unentitled workspace to /billing; in self-host it is a no-op.
+ *           - /dashboard   legacy redirect to /brain (the query-only Brain workbench).
+ *           - /ask         legacy redirect to /brain (the query-only Brain workbench).
+ *           - /brain       Brain (the query-only workbench over the read paths).
+ *           - /connections the connect + status + health + reconnect surface.
+ *           - /connect     connect your own agent (MCP server URL + tokens + status).
  *   - anything else -> redirect to /.
  *
  * This table is the SINGLE SOURCE OF TRUTH for the router. App.tsx wraps it in a
@@ -87,11 +94,22 @@ export const routes: RouteObject[] = [
   {
     element: <RequireAuth />,
     children: [
-      { path: "/dashboard", element: <Navigate to="/brain" replace /> },
-      { path: "/ask", element: <Navigate to="/brain" replace /> },
-      { path: "/brain", element: <BrainPage /> },
-      { path: "/connections", element: <ConnectionsPage /> },
-      { path: "/connect", element: <ConnectAssistantPage /> },
+      // Authed but NOT subscription-gated: the billing/paywall surface must stay
+      // reachable so an unentitled (or brand-new) workspace can actually pay.
+      { path: "/billing", element: <BillingPage /> },
+      // The core SaaS app, gated behind an active/trialing subscription in cloud
+      // mode (RequireSubscription routes an unentitled user to /billing). In
+      // self-host mode the guard is a no-op (license-governed, not Stripe).
+      {
+        element: <RequireSubscription />,
+        children: [
+          { path: "/dashboard", element: <Navigate to="/brain" replace /> },
+          { path: "/ask", element: <Navigate to="/brain" replace /> },
+          { path: "/brain", element: <BrainPage /> },
+          { path: "/connections", element: <ConnectionsPage /> },
+          { path: "/connect", element: <ConnectAssistantPage /> },
+        ],
+      },
     ],
   },
   {
