@@ -22,19 +22,19 @@ const POLL_MS = 1500;
 const getSetupInferenceConfig = vi.fn();
 const getSetupInferenceModels = vi.fn();
 const pullSetupInferenceModel = vi.fn();
-const updateSetupInferenceConfig = vi.fn();
+const saveSetupInferenceConfig = vi.fn();
 vi.mock("@/services/generated/api-client", () => ({
   getSetupInferenceConfig: (...a: unknown[]) => getSetupInferenceConfig(...a),
   getSetupInferenceModels: (...a: unknown[]) => getSetupInferenceModels(...a),
   pullSetupInferenceModel: (...a: unknown[]) => pullSetupInferenceModel(...a),
-  updateSetupInferenceConfig: (...a: unknown[]) => updateSetupInferenceConfig(...a),
+  saveSetupInferenceConfig: (...a: unknown[]) => saveSetupInferenceConfig(...a),
 }));
 
 beforeEach(() => {
   getSetupInferenceConfig.mockReset();
   getSetupInferenceModels.mockReset();
   pullSetupInferenceModel.mockReset();
-  updateSetupInferenceConfig.mockReset();
+  saveSetupInferenceConfig.mockReset();
 });
 
 afterEach(() => {
@@ -323,7 +323,7 @@ describe("InferenceStep (byo / hosted)", () => {
         pullable: false,
         models: [],
       });
-    updateSetupInferenceConfig.mockResolvedValue({
+    saveSetupInferenceConfig.mockResolvedValue({
       provider: "byo",
       endpointUrl: "https://llm.example.com/v1",
       chatModel: "gpt-4.1-mini",
@@ -341,7 +341,7 @@ describe("InferenceStep (byo / hosted)", () => {
     await userEvent.click(screen.getByTestId("save-inference-config"));
 
     expect(await screen.findByText(/Use HTTPS for non-loopback BYO endpoints/i)).toBeInTheDocument();
-    expect(updateSetupInferenceConfig).not.toHaveBeenCalled();
+    expect(saveSetupInferenceConfig).not.toHaveBeenCalled();
 
     await userEvent.clear(screen.getByLabelText("Endpoint URL"));
     await userEvent.type(screen.getByLabelText("Endpoint URL"), "https://llm.example.com/v1");
@@ -353,7 +353,7 @@ describe("InferenceStep (byo / hosted)", () => {
     await userEvent.click(screen.getByTestId("save-inference-config"));
 
     await waitFor(() =>
-      expect(updateSetupInferenceConfig).toHaveBeenCalledWith({
+      expect(saveSetupInferenceConfig).toHaveBeenCalledWith({
         provider: "byo",
         endpointUrl: "https://llm.example.com/v1",
         chatModel: "gpt-4.1-mini",
@@ -363,5 +363,9 @@ describe("InferenceStep (byo / hosted)", () => {
     );
     await waitFor(() => expect(onReadyChange).toHaveBeenCalledWith(true));
     expect(screen.getByTestId("ready-indicator")).toHaveTextContent(/ready to query/i);
-  });
+    // This case drives many keystrokes across multiple fields plus several waitFors;
+    // it runs ~5s and flakes at the default 5000ms timeout under full-suite parallel
+    // load (passes solo). Give it headroom so the suite is deterministic. Assertions
+    // are unchanged.
+  }, 15000);
 });

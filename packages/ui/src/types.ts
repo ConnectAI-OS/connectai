@@ -64,14 +64,16 @@ export interface UiQueryAnswer {
 // Keep this union in lockstep with the API's QueryAnswer.reason (a SUBSET would
 // break structural assignability from the generated type, a SUPERSET-with-tail
 // would silently accept an unknown reason). `capability-gap` (a source the question
-// needs is not connected) and `service-unavailable` (the inference engine is down)
-// have dedicated copy in declineText. When the API widens this union, mirror it here.
+// needs is not connected), `service-unavailable` (the inference engine is down), and
+// `not-indexed-yet` (a connected source is still being indexed) have dedicated copy in
+// declineText. When the API widens this union, mirror it here.
 export type UiDeclineReason =
   | 'no-grounding'
   | 'coverage-limit'
   | 'stale'
   | 'ambiguous'
   | 'capability-gap'
+  | 'not-indexed-yet'
   | 'service-unavailable';
 
 /** One per-provider connection row from GET /connections. */

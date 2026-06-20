@@ -62,6 +62,10 @@ export function declineText(reason: DeclineReason, connected: boolean): string {
       // no-data copy, and NOT a setup prompt: the data and connections are fine, the engine
       // is busy.
       return "I can't reach the analysis engine right now, so I can't answer this yet. This is temporary, please try again in a moment.";
+    case 'not-indexed-yet':
+      // A connected source is still being indexed (the brain is backfilling). NOT the
+      // no-grounding copy: the data is on its way in, it just is not searchable yet.
+      return 'A connected source is still being indexed, so I cannot answer this from it yet. This clears once indexing catches up, please try again shortly.';
     case 'no-grounding':
     default:
       return connected
