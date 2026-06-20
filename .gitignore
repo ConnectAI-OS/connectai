@@ -48,3 +48,4 @@ scripts/dev/.redesign-diffs/
 .devstack.log
 .firebase-emulator.log
 .ingest*.log
+.design-mockup/
