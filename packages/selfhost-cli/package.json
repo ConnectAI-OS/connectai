@@ -1,6 +1,6 @@
 {
   "name": "@connectai/selfhost",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "One-command self-host installer for ConnectAI. Takes a clean machine (only Docker + Node) to a running, health-checked company-brain in one command, with no source clone and no local image build: `npx @connectai/selfhost run`. Bundles the image-based docker-compose stack + boot scripts, generates a strong .env (CSPRNG ENCRYPTION_SECRET + POSTGRES_PASSWORD), and boots the stack.",
   "type": "module",
   "bin": {
