@@ -52,7 +52,6 @@ function makeFakePrisma() {
   return {
     // The auth hook resolves the __session subject to this workspace-bound user.
     user: { findUnique: async () => ({ id: "user_1", workspaceId: "ws_1" }) },
-    workspace: { findUnique: async () => ({ mcpRawEgress: true }) },
     // BILLING_ENABLED is unset in self-host => isWorkspaceEntitled short-circuits true
     // without reading this, but keep it defined for safety.
     subscription: { findUnique: async () => null },

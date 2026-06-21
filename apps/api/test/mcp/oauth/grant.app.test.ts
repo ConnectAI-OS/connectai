@@ -40,9 +40,6 @@ function makeFakePrisma() {
     user: {
       findUnique: async () => ({ id: "user_1", workspaceId: "ws_1" }),
     },
-    workspace: {
-      findUnique: async () => ({ mcpRawEgress: true }),
-    },
     mcpAccessLog: {
       create: async () => ({}),
       groupBy: async () => [] as unknown[],

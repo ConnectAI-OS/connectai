@@ -46,7 +46,6 @@ const auditRows: Array<{ workspaceId: string; clientId: string }> = [];
 
 const fakePrisma = {
   user: { findFirst: async () => ({ id: USER }) },
-  workspace: { findUnique: async () => ({ mcpRawEgress: true }) },
   mcpAccessLog: {
     create: async ({ data }: { data: { workspaceId: string; clientId: string } }) => {
       auditRows.push({ workspaceId: data.workspaceId, clientId: data.clientId });

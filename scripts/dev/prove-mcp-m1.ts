@@ -30,7 +30,6 @@ const PERMALINK = "https://mail.example/thread-ship-1";
 // resolveDevPrincipal succeeds without a database).
 const fakePrisma = {
   user: { findFirst: async () => ({ id: "user_dev" }) },
-  workspace: { findUnique: async () => ({ mcpRawEgress: true }) },
   mcpAccessLog: { create: async () => ({}) },
 } as unknown as PrismaClient;
 
