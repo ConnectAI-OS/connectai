@@ -61,7 +61,6 @@ import Skeleton from "@mui/material/Skeleton";
 
 import { ConnectionHealth, type ConnectionRow as UiConnectionRow } from "@connectai/ui";
 
-import PageHeader from "@/components/PageHeader";
 import { ApiError, apiBaseUrl } from "@/services/api";
 import {
   listConnections,
@@ -199,6 +198,43 @@ const METHOD_LABEL: Record<Method, string> = {
   "discord-token": "Bot token",
 };
 
+// Shared field treatment for the add-panel inputs: token-styled (mono, sunken
+// surface, token border) so they match the mockup's credential fields and stay
+// theme-aware. Applied via sx so the MUI TextField state/validation is untouched.
+const FIELD_SX = {
+  "& .MuiOutlinedInput-root": {
+    background: "var(--panel-sunken)",
+    "& fieldset": { borderColor: "var(--line-strong)" },
+    "&:hover fieldset": { borderColor: "var(--line-strong)" },
+    "&.Mui-focused fieldset": { borderColor: "var(--accent)" },
+  },
+  "& input, & textarea": { fontFamily: "var(--con-mono)", fontSize: 12, color: "var(--fg)" },
+} as const;
+
+/** The read-only-scopes reassurance note (mockup section 6.5), token-styled. */
+function ReadOnlyScopesNote() {
+  return (
+    <Box
+      sx={{
+        display: "flex",
+        alignItems: "center",
+        gap: 1.25,
+        p: "11px 14px",
+        background: "var(--accent-faint)",
+        borderRadius: "var(--radius-md)",
+      }}
+    >
+      <Box component="span" aria-hidden sx={{ color: "var(--accent)", fontSize: 14, lineHeight: 1 }}>
+        &#9737;
+      </Box>
+      <Typography sx={{ fontSize: 12.5, color: "var(--fg-muted)", lineHeight: 1.4 }}>
+        Read-only scopes. The server does one live read before storing anything, so a bad credential fails now, not at
+        first sync.
+      </Typography>
+    </Box>
+  );
+}
+
 /** The exact OAuth callback URL the operator registers with the provider (REQ-E2). */
 function callbackUrl(slug: string): string {
   return `${apiBaseUrl}/oauth/${slug}/callback`;
@@ -255,7 +291,7 @@ function CopyField({ label, value, testid }: { label: string; value: string; tes
   };
   return (
     <Box sx={{ display: "grid", gap: 0.5 }}>
-      <Typography sx={{ fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "text.disabled" }}>
+      <Typography sx={{ fontSize: 10, letterSpacing: "0.08em", textTransform: "uppercase", color: "var(--fg-subtle)" }}>
         {label}
       </Typography>
       <Stack direction="row" spacing={1} alignItems="center">
@@ -266,17 +302,23 @@ function CopyField({ label, value, testid }: { label: string; value: string; tes
             fontFamily: "var(--con-mono)",
             fontSize: 12,
             p: 1,
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: 1,
-            bgcolor: "action.hover",
+            border: "1px solid var(--line-strong)",
+            borderRadius: "var(--radius-md)",
+            background: "var(--panel-sunken)",
+            color: "var(--fg)",
             overflowX: "auto",
             whiteSpace: "nowrap",
           }}
         >
           {value}
         </Box>
-        <Button size="small" variant="outlined" onClick={() => void copy()} data-testid={`copy-${testid}`}>
+        <Button
+          className="btn btn-secondary"
+          onClick={() => void copy()}
+          data-testid={`copy-${testid}`}
+          disableRipple
+          sx={{ textTransform: "none", minWidth: 0, flex: "none" }}
+        >
           {copied ? "Copied" : "Copy"}
         </Button>
       </Stack>
@@ -321,23 +363,33 @@ function KeyConnect({
     }
   };
   return (
-    <Stack direction="row" spacing={1} alignItems="center">
-      <TextField
-        size="small"
-        type="password"
-        placeholder={placeholder}
-        value={value}
-        onChange={(e) => setValue(e.target.value)}
-        disabled={busy}
-        error={Boolean(error)}
-        helperText={error ?? undefined}
-        inputProps={{ "data-testid": `key-input-${slug}`, "aria-label": label }}
-        sx={{ flex: 1, "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
-      />
-      <Button size="small" variant="contained" disabled={busy} onClick={() => void submit()} data-testid={`connect-${slug}`}>
-        {busy ? "..." : "Connect"}
-      </Button>
-    </Stack>
+    <Box sx={{ display: "grid", gap: 1.25 }}>
+      <Stack direction="row" spacing={1} alignItems="flex-start">
+        <TextField
+          size="small"
+          type="password"
+          placeholder={placeholder}
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          disabled={busy}
+          error={Boolean(error)}
+          helperText={error ?? undefined}
+          inputProps={{ "data-testid": `key-input-${slug}`, "aria-label": label }}
+          sx={{ flex: 1, ...FIELD_SX }}
+        />
+        <Button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => void submit()}
+          data-testid={`connect-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none", minWidth: 0, flex: "none", mt: 0.25 }}
+        >
+          {busy ? "..." : "Connect"}
+        </Button>
+      </Stack>
+      <ReadOnlyScopesNote />
+    </Box>
   );
 }
 
@@ -386,8 +438,8 @@ function TokenConnect({
   };
 
   return (
-    <Box sx={{ display: "grid", gap: 1 }}>
-      <Typography variant="caption" color="text.secondary">
+    <Box sx={{ display: "grid", gap: 1.25 }}>
+      <Typography variant="caption" sx={{ color: "var(--fg-muted)", lineHeight: 1.5 }}>
         {spec.guidance}
       </Typography>
       {spec.fields.map((f) => (
@@ -401,7 +453,7 @@ function TokenConnect({
           onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
           disabled={busy}
           inputProps={{ "data-testid": `token-field-${slug}-${f.name}`, "aria-label": f.label }}
-          sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+          sx={FIELD_SX}
         />
       ))}
       {error ? (
@@ -409,8 +461,16 @@ function TokenConnect({
           {error}
         </Alert>
       ) : null}
+      <ReadOnlyScopesNote />
       <Box>
-        <Button size="small" variant="contained" disabled={busy} onClick={() => void submit()} data-testid={`token-submit-${slug}`}>
+        <Button
+          className="btn btn-primary"
+          disabled={busy}
+          onClick={() => void submit()}
+          data-testid={`token-submit-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
+        >
           {busy ? "Validating..." : "Validate & connect"}
         </Button>
       </Box>
@@ -694,12 +754,18 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
 
   return (
     <Box sx={{ display: "grid", gap: 1.25 }}>
-      <Typography variant="caption" color="text.secondary">
+      <Typography variant="caption" sx={{ color: "var(--fg-muted)", lineHeight: 1.5 }}>
         Connect Gmail and Google Calendar with a Google Workspace service account, no per-user OAuth. One key drives both.
       </Typography>
 
       <Box>
-        <Button size="small" variant="outlined" component="label" data-testid={`sa-upload-btn-${slug}`}>
+        <Button
+          component="label"
+          className="btn btn-secondary"
+          data-testid={`sa-upload-btn-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
+        >
           {fileName ? `Key: ${fileName}` : "Upload service-account JSON key"}
           <input
             hidden
@@ -712,11 +778,20 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
       </Box>
 
       {clientId ? (
-        <Box sx={{ display: "grid", gap: 0.75, p: 1.25, border: "1px solid", borderColor: "divider", borderRadius: 1 }}>
-          <Typography variant="caption" sx={{ fontWeight: 600 }}>
+        <Box
+          sx={{
+            display: "grid",
+            gap: 0.75,
+            p: 1.25,
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-md)",
+            background: "var(--panel-sunken)",
+          }}
+        >
+          <Typography variant="caption" sx={{ fontWeight: 600, color: "var(--fg)" }}>
             Authorize domain-wide delegation
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" sx={{ color: "var(--fg-muted)" }}>
             In Google Admin, Security, Access and data control, API controls, Domain-wide delegation, add a new client
             with this client id and these scopes:
           </Typography>
@@ -736,6 +811,7 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
         minRows={2}
         helperText="One per line or comma-separated. Each becomes a connected account."
         inputProps={{ "data-testid": `sa-subjects-${slug}`, "aria-label": "Mailboxes to impersonate" }}
+        sx={FIELD_SX}
       />
 
       {error ? (
@@ -744,16 +820,19 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
         </Alert>
       ) : null}
 
-      <Typography variant="caption" color="text.secondary">
+      <ReadOnlyScopesNote />
+
+      <Typography variant="caption" sx={{ color: "var(--fg-muted)" }}>
         Test runs a real read against the first mailbox to verify the domain-wide-delegation grant before you connect.
       </Typography>
       <Stack direction="row" spacing={1}>
         <Button
-          size="small"
-          variant="outlined"
+          className="btn btn-secondary"
           disabled={busy || !canTest || pfState.kind === "loading"}
           onClick={testConnection}
           data-testid={`preflight-google-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
         >
           {pfState.kind === "loading"
             ? "Testing..."
@@ -762,11 +841,12 @@ function SovereignGoogleConnect({ slug, onConnected }: { slug: string; onConnect
               : "Test connection"}
         </Button>
         <Button
-          size="small"
-          variant="contained"
+          className="btn btn-primary"
           disabled={busy}
           onClick={() => void submit()}
           data-testid={`sovereign-google-submit-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
         >
           {busy ? "Verifying delegation..." : "Verify & connect"}
         </Button>
@@ -885,7 +965,7 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
 
   return (
     <Box sx={{ display: "grid", gap: 1.25 }}>
-      <Typography variant="caption" color="text.secondary">
+      <Typography variant="caption" sx={{ color: "var(--fg-muted)", lineHeight: 1.5 }}>
         Connect Microsoft 365 with an Entra app registration (application permissions). Required Graph permissions:
         Mail.Read, Calendars.Read, User.Read.All, granted with admin consent.
       </Typography>
@@ -898,7 +978,7 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
         onChange={(e) => setTenantId(e.target.value)}
         disabled={busy}
         inputProps={{ "data-testid": `ms-tenant-${slug}`, "aria-label": "Tenant id" }}
-        sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+        sx={FIELD_SX}
       />
       <TextField
         size="small"
@@ -908,7 +988,7 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
         onChange={(e) => setClientId(e.target.value)}
         disabled={busy}
         inputProps={{ "data-testid": `ms-client-${slug}`, "aria-label": "Client id" }}
-        sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+        sx={FIELD_SX}
       />
       <TextField
         size="small"
@@ -919,13 +999,19 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
         onChange={(e) => setClientSecret(e.target.value)}
         disabled={busy}
         inputProps={{ "data-testid": `ms-secret-${slug}`, "aria-label": "Client secret" }}
-        sx={{ "& input": { fontFamily: "var(--con-mono)", fontSize: 12 } }}
+        sx={FIELD_SX}
       />
 
       {consentUrl ? (
-        <Typography variant="caption" color="text.secondary">
+        <Typography variant="caption" sx={{ color: "var(--fg-muted)" }}>
           Grant admin consent:{" "}
-          <Link href={consentUrl} target="_blank" rel="noreferrer" data-testid={`ms-consent-link-${slug}`}>
+          <Link
+            href={consentUrl}
+            target="_blank"
+            rel="noreferrer"
+            data-testid={`ms-consent-link-${slug}`}
+            sx={{ color: "var(--accent-ink)" }}
+          >
             open the admin-consent prompt
           </Link>
           .
@@ -934,11 +1020,12 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
 
       <Box>
         <Button
-          size="small"
-          variant="outlined"
+          className="btn btn-secondary"
           disabled={loadingUsers || !appFilled}
           onClick={() => void loadUsers()}
           data-testid={`ms-load-users-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
         >
           {loadingUsers ? "Loading users..." : users ? "Reload users" : "Load users"}
         </Button>
@@ -947,7 +1034,16 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
       {users && users.length > 0 ? (
         <Box
           data-testid={`ms-users-${slug}`}
-          sx={{ display: "grid", gap: 0.25, maxHeight: 200, overflowY: "auto", border: "1px solid", borderColor: "divider", borderRadius: 1, p: 1 }}
+          sx={{
+            display: "grid",
+            gap: 0.25,
+            maxHeight: 200,
+            overflowY: "auto",
+            border: "1px solid var(--line)",
+            borderRadius: "var(--radius-md)",
+            background: "var(--panel-sunken)",
+            p: 1,
+          }}
         >
           {users.map((u) => (
             <FormControlLabel
@@ -959,12 +1055,13 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
                   onChange={() => toggle(u.id)}
                   data-testid={`ms-user-${slug}-${u.id}`}
                   inputProps={{ "aria-label": u.email }}
+                  sx={{ color: "var(--fg-subtle)", "&.Mui-checked": { color: "var(--accent)" } }}
                 />
               }
               label={
-                <Typography variant="body2">
+                <Typography variant="body2" sx={{ color: "var(--fg)" }}>
                   {u.displayName ? `${u.displayName} ` : ""}
-                  <Box component="span" sx={{ color: "text.secondary", fontFamily: "var(--con-mono)", fontSize: 12 }}>
+                  <Box component="span" sx={{ color: "var(--fg-muted)", fontFamily: "var(--con-mono)", fontSize: 12 }}>
                     {u.email}
                   </Box>
                 </Typography>
@@ -980,17 +1077,20 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
         </Alert>
       ) : null}
 
-      <Typography variant="caption" color="text.secondary">
+      <ReadOnlyScopesNote />
+
+      <Typography variant="caption" sx={{ color: "var(--fg-muted)" }}>
         Test runs a real Graph read against the first selected user to verify the application permissions and admin
         consent before you connect.
       </Typography>
       <Stack direction="row" spacing={1}>
         <Button
-          size="small"
-          variant="outlined"
+          className="btn btn-secondary"
           disabled={busy || !canTest || pfState.kind === "loading"}
           onClick={testConnection}
           data-testid={`preflight-ms-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
         >
           {pfState.kind === "loading"
             ? "Testing..."
@@ -999,11 +1099,12 @@ function SovereignMicrosoftConnect({ slug, onConnected }: { slug: string; onConn
               : "Test connection"}
         </Button>
         <Button
-          size="small"
-          variant="contained"
+          className="btn btn-primary"
           disabled={busy}
           onClick={() => void submit()}
           data-testid={`sovereign-ms-submit-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
         >
           {busy ? "Connecting..." : "Connect selected users"}
         </Button>
@@ -1020,21 +1121,41 @@ function OauthConnect({ slug, label }: { slug: string; label: string }) {
   return (
     <>
       <CopyField label="Redirect URL to register with the provider" value={callbackUrl(slug)} testid={`redirect-url-${slug}`} />
+      <ReadOnlyScopesNote />
       <Box>
         <Button
-          variant="contained"
-          size="small"
+          className="btn btn-primary"
           onClick={() => window.location.assign(authorizeUrl(slug))}
           data-testid={`connect-${slug}`}
+          disableRipple
+          sx={{ textTransform: "none" }}
         >
           Connect {label}
         </Button>
-        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.75 }}>
+        <Typography variant="caption" sx={{ display: "block", mt: 0.75, color: "var(--fg-muted)" }}>
           Register the redirect URL above, then authorize. You will return here with a green check or a named error.
         </Typography>
       </Box>
     </>
   );
+}
+
+// -- per-provider glyph + tint (mockup card tile) ------------------------------
+// A small set of token-based tints cycled across the roster so each card carries
+// a distinct serif-initial tile. Tints are color-mix over the shared accent /
+// gold / clay / slate vars, so they stay theme-aware (no hardcoded hex).
+const TILE_TINTS: ReadonlyArray<{ tint: string; ink: string }> = [
+  { tint: "color-mix(in srgb, var(--accent) 16%, transparent)", ink: "var(--accent-ink)" },
+  { tint: "color-mix(in srgb, var(--gold) 18%, transparent)", ink: "var(--gold)" },
+  { tint: "color-mix(in srgb, var(--clay) 18%, transparent)", ink: "var(--clay)" },
+  { tint: "color-mix(in srgb, var(--slate) 18%, transparent)", ink: "var(--slate)" },
+];
+
+function tileFor(slug: string): { glyph: string; tint: string; ink: string } {
+  let hash = 0;
+  for (let i = 0; i < slug.length; i += 1) hash = (hash * 31 + slug.charCodeAt(i)) >>> 0;
+  const palette = TILE_TINTS[hash % TILE_TINTS.length]!;
+  return { glyph: slug.charAt(0).toUpperCase(), ...palette };
 }
 
 // -- the page ------------------------------------------------------------------
@@ -1143,23 +1264,43 @@ export default function ConnectionsPage() {
   };
 
   return (
-    <Box component="section" aria-labelledby="connections-title" sx={{ maxWidth: 880 }}>
-      <PageHeader
-        section="Operate"
-        title="Connections"
-        titleId="connections-title"
-        description="Connect each tool with OAuth, a pasted token, or a sovereign service account / tenant app. No .env edits. Connect as many as you like."
-      />
+    <Box component="section" aria-labelledby="connections-title" sx={{ maxWidth: 880, display: "grid", gap: 2.75 }}>
+      {/* Header: sovereign-by-default framing (mockup section 6.5). */}
+      <Box>
+        <Box component="span" className="eyebrow">
+          Connections
+        </Box>
+        <Typography
+          id="connections-title"
+          sx={{
+            fontFamily: "var(--font-serif)",
+            fontWeight: 500,
+            fontSize: 32,
+            lineHeight: 1.1,
+            letterSpacing: "-0.02em",
+            color: "var(--fg-strong)",
+            m: "2px 0 6px",
+          }}
+        >
+          Connect your first source
+        </Typography>
+        <Typography sx={{ fontSize: 15, color: "var(--fg-muted)", lineHeight: 1.55, maxWidth: 560 }}>
+          Sovereign by default. Credentials live in your own vault. ConnectAI ships no shared OAuth app and keeps no
+          copy. Connect each tool with OAuth, a pasted token, or a sovereign service account / tenant app, no .env
+          edits, as many as you like.
+        </Typography>
+      </Box>
 
-      <TextField
-        size="small"
-        type="search"
-        placeholder="Search connectors"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        inputProps={{ "aria-label": "Search connectors", "data-testid": "connections-search" }}
-        sx={{ mb: 2, width: 280 }}
-      />
+      <Box component="label" className="conn-search">
+        <input
+          type="search"
+          placeholder="Search connectors"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          aria-label="Search connectors"
+          data-testid="connections-search"
+        />
+      </Box>
 
       {notice ? (
         <Alert
@@ -1168,7 +1309,6 @@ export default function ConnectionsPage() {
           role={notice.outcome === "success" ? "status" : "alert"}
           aria-live={notice.outcome === "success" ? "polite" : undefined}
           onClose={() => setNotice(null)}
-          sx={{ mb: 2 }}
         >
           {noticeText(notice)}
         </Alert>
@@ -1178,7 +1318,6 @@ export default function ConnectionsPage() {
         <Alert
           severity="error"
           role="alert"
-          sx={{ mb: 2 }}
           action={
             <Button color="inherit" size="small" onClick={() => void reload()} data-testid="connections-retry">
               Retry
@@ -1189,9 +1328,9 @@ export default function ConnectionsPage() {
         </Alert>
       ) : null}
 
-      {loading && !data ? <LinearProgress aria-label="Loading connections" sx={{ mb: 2 }} /> : null}
+      {loading && !data ? <LinearProgress aria-label="Loading connections" /> : null}
 
-      <Stack spacing={1.5} data-testid="connections-list">
+      <Box component="div" className="conn-list" data-testid="connections-list">
         {filtered.map((p) => {
           const row = rowByProvider.get(p.provider);
           const status: Status = row?.status ?? "NOT_CONNECTED";
@@ -1212,68 +1351,88 @@ export default function ConnectionsPage() {
           const showAdd = !isReadyOrPending && (!needsReconnect || hasNonOauth);
           const active = method[p.slug] ?? p.methods[0]!;
           const addOpen = openAdd === p.slug;
+          const tile = tileFor(p.slug);
           return (
-            <Box
-              key={p.slug}
-              data-testid={`connection-${p.slug}`}
-              sx={{ border: "1px solid", borderColor: "divider", borderRadius: 1, p: 2 }}
-            >
-              <Box sx={{ display: "flex", alignItems: "center", gap: 2 }}>
-                <Box sx={{ flex: 1, minWidth: 0 }}>
-                  <Stack direction="row" spacing={1} alignItems="center">
-                    <Typography sx={{ fontWeight: 600, fontSize: 14 }}>{p.label}</Typography>
-                    <Box
-                      component="span"
-                      data-testid={`connection-state-${p.slug}`}
-                      sx={{
-                        fontFamily: "var(--con-mono)",
-                        fontSize: 11,
-                        color:
-                          view.tone === "ok" ? "success.main" : view.tone === "warn" ? "error.main" : "text.disabled",
-                      }}
-                    >
-                      {view.label}
-                    </Box>
-                  </Stack>
-                  <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
-                    {p.description}
-                  </Typography>
+            <Box component="div" className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
+              {/* The serif-initial provider tile (mockup card glyph). */}
+              <Box
+                className="ic"
+                sx={{
+                  background: tile.tint,
+                  color: tile.ink,
+                  borderColor: "transparent",
+                  fontFamily: "var(--font-serif)",
+                  fontWeight: 600,
+                  fontSize: 16,
+                }}
+                aria-hidden
+              >
+                {tile.glyph}
+              </Box>
+
+              <Box className="conn-copy">
+                <Box className="conn-title">
+                  <Box component="span" className="nm">
+                    {p.label}
+                  </Box>
+                  <Box
+                    component="span"
+                    className={`st ${view.tone}`}
+                    data-testid={`connection-state-${p.slug}`}
+                  >
+                    <Box component="span" className="dot" />
+                    {view.label}
+                  </Box>
                 </Box>
-                <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-                  {status === "READY" ? (
-                    <Button
-                      size="small"
-                      variant="text"
-                      onClick={() => syncNow(p.provider)}
-                      disabled={syncing === p.provider}
-                      data-testid={`sync-${p.slug}`}
-                    >
-                      {syncing === p.provider ? "Syncing..." : "Sync now"}
-                    </Button>
-                  ) : null}
-                  {showAdd ? (
-                    <Button
-                      size="small"
-                      variant="outlined"
-                      onClick={() => setOpenAdd((cur) => (cur === p.slug ? null : p.slug))}
-                      data-testid={`add-${p.slug}`}
-                    >
-                      {addOpen ? "Close" : needsReconnect ? "Fix" : "Add"}
-                    </Button>
-                  ) : null}
-                </Box>
+                <Typography component="p" className="desc">
+                  {p.description}
+                </Typography>
+              </Box>
+
+              <Box className="conn-actions">
+                {status === "READY" ? (
+                  <Button
+                    className={`conn-sync${syncing === p.provider ? " is-syncing" : ""}`}
+                    onClick={() => syncNow(p.provider)}
+                    disabled={syncing === p.provider}
+                    data-testid={`sync-${p.slug}`}
+                    disableRipple
+                    sx={{ minWidth: 0, p: 0 }}
+                  >
+                    {syncing === p.provider ? "Syncing..." : "Sync now"}
+                  </Button>
+                ) : null}
+                {showAdd ? (
+                  <Button
+                    className="btn btn-secondary"
+                    onClick={() => setOpenAdd((cur) => (cur === p.slug ? null : p.slug))}
+                    data-testid={`add-${p.slug}`}
+                    disableRipple
+                    sx={{ textTransform: "none", minWidth: 0 }}
+                  >
+                    {addOpen ? "Close" : needsReconnect ? "Fix" : "Add"}
+                  </Button>
+                ) : null}
               </Box>
 
               {/* The connected/connecting/stale status pill + disconnect/reconnect. */}
               {isReadyOrPending || needsReconnect ? (
-                <Box sx={{ mt: 1.5 }}>
+                <Box sx={{ gridColumn: "1 / -1", mt: 1.5 }}>
                   <ConnectionHealth row={uiRow} onDisconnected={() => void reload()} suppressReconnect={hasNonOauth} />
                 </Box>
               ) : null}
 
               {/* The add panel: a method switcher (when >1) then the selected form. */}
-              <Collapse in={addOpen} unmountOnExit>
-                <Box sx={{ mt: 1.5, display: "grid", gap: 1.5 }}>
+              <Collapse in={addOpen} unmountOnExit sx={{ gridColumn: "1 / -1" }}>
+                <Box
+                  sx={{
+                    mt: 1.5,
+                    pt: 1.5,
+                    borderTop: "1px solid var(--line)",
+                    display: "grid",
+                    gap: 1.5,
+                  }}
+                >
                   {p.methods.length > 1 ? (
                     <ToggleButtonGroup
                       size="small"
@@ -1284,6 +1443,30 @@ export default function ConnectionsPage() {
                       }}
                       aria-label={`Connect method for ${p.label}`}
                       data-testid={`method-${p.slug}`}
+                      sx={{
+                        alignSelf: "start",
+                        background: "var(--panel-sunken)",
+                        border: "1px solid var(--line)",
+                        borderRadius: "var(--radius-md)",
+                        p: "3px",
+                        gap: "4px",
+                        "& .MuiToggleButton-root": {
+                          border: "none",
+                          borderRadius: "var(--radius-sm)",
+                          color: "var(--fg-muted)",
+                          fontFamily: "var(--con-sans)",
+                          fontSize: 12.5,
+                          fontWeight: 600,
+                          px: 1.5,
+                          py: 0.5,
+                        },
+                        "& .MuiToggleButton-root.Mui-selected": {
+                          background: "var(--panel)",
+                          color: "var(--fg-strong)",
+                          boxShadow: "var(--shadow-xs)",
+                        },
+                        "& .MuiToggleButton-root.Mui-selected:hover": { background: "var(--panel)" },
+                      }}
                     >
                       {p.methods.map((m) => (
                         <ToggleButton key={m} value={m} data-testid={`method-${p.slug}-${m}`} sx={{ textTransform: "none" }}>
@@ -1332,11 +1515,11 @@ export default function ConnectionsPage() {
           );
         })}
         {filtered.length === 0 ? (
-          <Box role="status" sx={{ p: 2, color: "text.secondary" }}>
+          <Box className="conn-empty" role="status" sx={{ gridColumn: "1 / -1" }}>
             No connectors match that search.
           </Box>
         ) : null}
-      </Stack>
+      </Box>
     </Box>
   );
 }

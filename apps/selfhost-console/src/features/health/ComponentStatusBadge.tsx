@@ -8,8 +8,10 @@
  * label + glyph. The three states are visually distinct (filled / outlined / dotted)
  * beyond hue alone.
  *
- * One palette, semantic hues only (success / warning / error from the shared MUI
- * theme), per the Swiss-grid "functional color" rule.
+ * Re-skinned to the self-host redesign mockup (DESIGN section 6.4): a token-styled
+ * status pill colored by the shared --ok / --warn / --alert vars (defined in both
+ * the light and dark token sets), so the status reads correctly in either theme.
+ * One palette, semantic hues only, per the Swiss-grid "functional color" rule.
  *
  * No em dashes (CLAUDE.md).
  */
@@ -18,10 +20,11 @@ import Box from "@mui/material/Box";
 
 export type HealthState = "ok" | "degraded" | "down";
 
+// Semantic hue per state, sourced from the shared theme tokens (both palettes).
 const SPEC: Record<HealthState, { label: string; glyph: string; color: string }> = {
-  ok: { label: "OK", glyph: "●", color: "success.main" }, // filled circle
-  degraded: { label: "Degraded", glyph: "▲", color: "warning.main" }, // triangle
-  down: { label: "Down", glyph: "✕", color: "error.main" }, // cross
+  ok: { label: "OK", glyph: "●", color: "var(--ok)" }, // filled circle
+  degraded: { label: "Degraded", glyph: "▲", color: "var(--warn)" }, // triangle
+  down: { label: "Down", glyph: "✕", color: "var(--alert)" }, // cross
 };
 
 export default function ComponentStatusBadge({
@@ -41,14 +44,20 @@ export default function ComponentStatusBadge({
         display: "inline-flex",
         alignItems: "center",
         gap: 0.75,
+        px: 0.875,
+        py: 0.375,
+        borderRadius: "var(--radius-full)",
+        border: "1px solid",
+        borderColor: `color-mix(in srgb, ${spec.color} 32%, transparent)`,
+        background: `color-mix(in srgb, ${spec.color} 12%, transparent)`,
         fontFamily: "var(--con-mono)",
-        fontSize: 12,
+        fontSize: 11,
         fontWeight: 600,
         color: spec.color,
         whiteSpace: "nowrap",
       }}
     >
-      <Box aria-hidden component="span" sx={{ fontSize: 11, lineHeight: 1 }}>
+      <Box aria-hidden component="span" sx={{ fontSize: 10, lineHeight: 1 }}>
         {spec.glyph}
       </Box>
       <Box component="span">{labelOverride ?? spec.label}</Box>
