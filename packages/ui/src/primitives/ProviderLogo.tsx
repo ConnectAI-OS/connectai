@@ -25,12 +25,10 @@ import { PROVIDER_MARKS } from "./providerMarks";
  * badge rather than a generic glyph.
  */
 const FALLBACK_BRAND: Record<string, string> = {
-  calendly: "#006BFF",
-  intercom: "#1F8DED",
-  "quickbooks-online": "#2CA01C",
-  jira: "#2684FF",
+  // Attio has no official mark in the brand-SVG catalogs; Paperclip is an internal connector
+  // (no third-party brand). Both render a brand-color monogram. Every other provider has a
+  // vendored official mark in PROVIDER_MARKS above.
   attio: "#1A1A1A",
-  hubspot: "#FF7A59",
   paperclip: "#64748B",
 };
 

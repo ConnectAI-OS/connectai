@@ -20,14 +20,14 @@ describe("ProviderLogo", () => {
   });
 
   it("falls back to a brand-color monogram for a provider without a vendored mark", () => {
-    // hubspot is intentionally not in PROVIDER_MARKS (svgl had no clean official mark).
-    expect(PROVIDER_MARKS.hubspot).toBeUndefined();
-    const { container, getByText } = render(<ProviderLogo slug="hubspot" label="HubSpot" />);
+    // attio has no official mark in the brand-SVG catalogs, so it renders a monogram.
+    expect(PROVIDER_MARKS.attio).toBeUndefined();
+    const { container, getByText } = render(<ProviderLogo slug="attio" label="Attio" />);
     expect(container.querySelector("img")).toBeNull();
-    const initial = getByText("H");
+    const initial = getByText("A");
     expect(initial).toBeInTheDocument();
-    // brand color applied inline (HubSpot orange; jsdom may serialize the hex as rgb()).
-    expect(initial.getAttribute("style") ?? "").toMatch(/#ff7a59|rgb\(255,\s*122,\s*89\)/i);
+    // brand color applied inline (jsdom may serialize the hex as rgb()).
+    expect(initial.getAttribute("style") ?? "").toMatch(/#1a1a1a|rgb\(26,\s*26,\s*26\)/i);
   });
 
   it("uses the label initial and a neutral color for an unknown provider", () => {
@@ -36,17 +36,22 @@ describe("ProviderLogo", () => {
     expect(getByText("Z")).toBeInTheDocument();
   });
 
-  it("keeps the official-mark coverage stable (11 vendored providers)", () => {
+  it("keeps the official-mark coverage stable (16 vendored providers)", () => {
     expect(Object.keys(PROVIDER_MARKS).sort()).toEqual(
       [
+        "calendly",
         "discord",
         "github",
         "gmail",
         "google-calendar",
         "granola",
+        "hubspot",
+        "intercom",
+        "jira",
         "linear",
         "microsoft-365",
         "notion",
+        "quickbooks-online",
         "slack",
         "stripe",
         "zoom",
