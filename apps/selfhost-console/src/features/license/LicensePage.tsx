@@ -41,7 +41,6 @@ import {
   type FormEvent,
 } from "react";
 import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
 import Button from "@mui/material/Button";
 import Typography from "@mui/material/Typography";
 import Alert from "@mui/material/Alert";
@@ -57,6 +56,44 @@ import type { LicenseStatus } from "@/services/generated/api-types";
 type LicenseState = NonNullable<LicenseStatus["status"]>;
 type Severity = "success" | "warning" | "error" | "info";
 
+// The token card the mockup uses for every section (DESIGN 6.8): hairline border,
+// panel fill, soft card shadow, large radius. Light + dark both resolve from tokens.
+const cardSx = {
+  border: "1px solid var(--line)",
+  borderRadius: "var(--radius-lg)",
+  background: "var(--panel)",
+  boxShadow: "var(--shadow-card)",
+  p: 3,
+} as const;
+
+// A card section title: sans, 16px, weight 600, strong-fg (the mockup's <h2>).
+const cardTitleSx = {
+  fontFamily: "var(--font-sans)",
+  fontSize: 16,
+  fontWeight: 600,
+  color: "var(--fg-strong)",
+  m: 0,
+} as const;
+
+// A mono uppercase micro-label (detail-cell and meter labels in the mockup).
+const microLabelSx = {
+  fontFamily: "var(--con-mono)",
+  fontSize: 10,
+  letterSpacing: "0.06em",
+  textTransform: "uppercase" as const,
+  color: "var(--fg-subtle)",
+} as const;
+
+// The per-severity hue token, used to tint the status banner. --ok-wash exists on the
+// app-kit bridge; --warn-wash / --alert-wash do NOT on this branch, so warn/alert tints
+// are mixed inline from the base hue (matching ComponentStatusBadge / HealthPage).
+const SEVERITY_TONE: Record<Severity, string> = {
+  success: "var(--ok)",
+  warning: "var(--warn)",
+  error: "var(--alert)",
+  info: "var(--accent)",
+};
+
 // The per-state status token: label + glyph + severity. Accessibility (design-brief
 // C-3): NEVER color-only, the badge carries a text label AND a glyph alongside hue, and
 // the banner Alert below repeats the human sentence. The five states map to three
@@ -70,12 +107,7 @@ const STATE_SPEC: Record<LicenseState, { label: string; glyph: string; severity:
   frozen: { label: "Frozen", glyph: "✕", severity: "error" },
 };
 
-const SEVERITY_COLOR: Record<Severity, string> = {
-  success: "success.main",
-  warning: "warning.main",
-  error: "error.main",
-  info: "info.main",
-};
+const SEVERITY_COLOR: Record<Severity, string> = SEVERITY_TONE;
 
 function expiryLabel(iso: string | null): string {
   if (!iso) return "no expiry";
@@ -131,28 +163,39 @@ function UsageMeter({
   const atLimit = metered && used >= (limit as number);
   const pct = metered && (limit as number) > 0 ? Math.min(100, (used / (limit as number)) * 100) : 0;
   const key = label.toLowerCase();
+  // At/over the cap the fill turns alert so a near-limit operator sees it pre-numbers.
+  const fill = atLimit ? "var(--alert)" : "var(--accent)";
   return (
-    <Box data-testid={`license-meter-${key}`} sx={{ mb: 2, "&:last-of-type": { mb: 0 } }}>
-      <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", mb: 0.5 }}>
-        <Typography sx={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.disabled" }}>
+    <Box data-testid={`license-meter-${key}`} sx={{ display: "grid", gap: 1 }}>
+      <Box sx={{ display: "flex", alignItems: "baseline", justifyContent: "space-between" }}>
+        <Typography component="span" sx={microLabelSx}>
           {label}
         </Typography>
         <Typography
+          component="span"
           data-testid={`license-meter-${key}-count`}
-          sx={{ fontFamily: "var(--con-mono)", fontSize: 13, color: atLimit ? "error.main" : "text.primary" }}
+          sx={{ fontFamily: "var(--con-mono)", fontSize: 13, color: atLimit ? "var(--alert)" : "var(--fg)" }}
         >
           {metered ? `${used} / ${limit}` : `${used} used`}
-          {!metered ? <Box component="span" sx={{ color: "text.disabled" }}>{" "}/ unlimited</Box> : null}
+          {!metered ? <Box component="span" sx={{ color: "var(--fg-subtle)" }}>{" "}/ unlimited</Box> : null}
         </Typography>
       </Box>
       {metered ? (
-        <LinearProgress
-          variant="determinate"
-          value={pct}
-          color={atLimit ? "error" : "primary"}
+        <Box
+          role="progressbar"
           aria-label={`${label}: ${used} of ${limit} used`}
-          sx={{ height: 6, borderRadius: 3 }}
-        />
+          aria-valuenow={used}
+          aria-valuemin={0}
+          aria-valuemax={limit as number}
+          sx={{
+            height: 6,
+            borderRadius: "999px",
+            background: "color-mix(in srgb, var(--fg-subtle) 20%, transparent)",
+            overflow: "hidden",
+          }}
+        >
+          <Box sx={{ height: "100%", width: `${pct}%`, background: fill, borderRadius: "999px" }} />
+        </Box>
       ) : null}
     </Box>
   );
@@ -276,14 +319,13 @@ export default function LicensePage() {
   const writesBlocked = state?.writes === "block";
 
   return (
-    <Box component="section" aria-labelledby="license-title" sx={{ maxWidth: 760 }}>
+    <Box component="section" aria-labelledby="license-title" sx={{ maxWidth: 760, display: "grid", gap: 2.75 }}>
       <PageHeader
-        section="Admin"
+        section="Admin / license"
         title="License"
         titleId="license-title"
         description="Import a signed offline license and review this instance's entitlement state. No phone-home: licenses are verified on-box against the bundled trust bundle."
       />
-      <Box sx={{ mb: 1 }} />
 
       {/* Transport failure (the only error path for the read; the status endpoint itself
           never 500s the state). Plain language + retry, never a stack trace (C-5). */}
@@ -291,7 +333,6 @@ export default function LicensePage() {
         <Alert
           severity="error"
           role="alert"
-          sx={{ mb: 2 }}
           action={
             <Button color="inherit" size="small" onClick={() => void load()} data-testid="license-retry">
               Retry
@@ -321,35 +362,52 @@ export default function LicensePage() {
       {/* Armed: the full entitlement surface. */}
       {state && armed === true && spec ? (
         <>
-          {/* The load-bearing banner. Not a footnote: it is the primary status surface,
+          {/* The load-bearing status banner. Not a footnote: it is the primary status
+              surface, tinted by state (active=ok, grace=warn, expired/frozen=alert),
               aria-live so a screen reader hears a state change. */}
-          <Alert
-            severity={spec.severity}
+          <Box
             role="status"
             aria-live="polite"
             data-testid="license-banner"
-            sx={{ mb: 2 }}
-            icon={false}
+            sx={{
+              display: "flex",
+              alignItems: "center",
+              gap: 1.5,
+              flexWrap: "wrap",
+              p: "14px 18px",
+              borderRadius: "var(--radius-lg)",
+              border: "1px solid",
+              borderColor: `color-mix(in srgb, ${SEVERITY_TONE[spec.severity]} 32%, transparent)`,
+              background:
+                spec.severity === "success"
+                  ? "var(--ok-wash)"
+                  : `color-mix(in srgb, ${SEVERITY_TONE[spec.severity]} 9%, transparent)`,
+            }}
           >
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5, mb: state?.banner ? 0.5 : 0 }}>
-              <LicenseStatusBadge state={status as LicenseState} />
-              {state?.tier ? (
-                <Typography sx={{ fontFamily: "var(--con-mono)", fontSize: 12, color: "text.secondary" }}>
-                  {state.tier}
-                </Typography>
-              ) : null}
-            </Box>
+            <LicenseStatusBadge state={status as LicenseState} />
+            {state?.tier ? (
+              <Typography
+                component="span"
+                sx={{ fontFamily: "var(--con-mono)", fontSize: 12, color: "var(--fg-muted)", whiteSpace: "nowrap" }}
+              >
+                {state.tier}
+              </Typography>
+            ) : null}
             {state?.banner ? (
-              <Typography data-testid="license-banner-text" sx={{ fontWeight: 500 }}>
+              <Typography
+                component="span"
+                data-testid="license-banner-text"
+                sx={{ ml: { sm: "auto" }, fontFamily: "var(--font-sans)", fontSize: 13, fontWeight: 500, color: "var(--fg)" }}
+              >
                 {state.banner}
               </Typography>
             ) : null}
-          </Alert>
+          </Box>
 
           {/* Reads-always-work reassurance whenever writes are paused. The license layer is
               control-plane only; it never gates retrieval. */}
           {writesBlocked ? (
-            <Alert severity="info" role="note" data-testid="license-reads-note" sx={{ mb: 2 }}>
+            <Alert severity="info" role="note" data-testid="license-reads-note">
               New writes (connecting sources, ingestion, proposed actions) are paused until a
               valid license is imported. Reading and querying your existing brain are
               unaffected and continue to work normally.
@@ -357,8 +415,8 @@ export default function LicensePage() {
           ) : null}
 
           {/* License detail + limit/usage meters. */}
-          <Paper variant="outlined" sx={{ p: 3, mb: 3 }}>
-            <Typography variant="h2" sx={{ mb: 2 }}>
+          <Box sx={cardSx}>
+            <Typography component="h2" sx={{ ...cardTitleSx, mb: 2.25 }}>
               Entitlement
             </Typography>
 
@@ -366,11 +424,10 @@ export default function LicensePage() {
               sx={{
                 display: "grid",
                 gridTemplateColumns: { xs: "1fr", sm: "repeat(3, 1fr)" },
-                gap: 2,
-                mb: 3,
-                pb: 3,
-                borderBottom: "1px solid",
-                borderColor: "divider",
+                gap: 2.25,
+                mb: 2.5,
+                pb: 2.5,
+                borderBottom: "1px solid var(--line)",
               }}
             >
               <DetailCell label="Tier" value={state.tier ?? "(none)"} testid="license-detail-tier" />
@@ -383,41 +440,43 @@ export default function LicensePage() {
             </Box>
 
             {state.usage && state.limits ? (
-              <Box data-testid="license-meters">
+              <Box data-testid="license-meters" sx={{ display: "grid", gap: 2.25 }}>
                 <UsageMeter label="Workspaces" used={state.usage.workspaces} limit={state.limits.max_workspaces} />
                 <UsageMeter label="Seats" used={state.usage.seats} limit={state.limits.max_seats} />
                 <UsageMeter label="Connectors" used={state.usage.connectors} limit={state.limits.max_connectors} />
               </Box>
             ) : (
-              <Typography color="text.secondary" data-testid="license-no-meters">
+              <Typography sx={{ color: "var(--fg-muted)" }} data-testid="license-no-meters">
                 Limit and usage detail is unavailable for this license.
               </Typography>
             )}
-          </Paper>
+          </Box>
 
           {/* Import affordance: paste textarea + file upload. */}
-          <Paper variant="outlined" sx={{ p: 3 }}>
-            <Typography variant="h2" sx={{ mb: 0.5 }}>
-              Import a license
-            </Typography>
-            <Typography color="text.secondary" sx={{ mb: 2 }}>
-              Paste your signed license token, or upload the license file your ConnectAI
-              contact sent you. It is verified on-box; an unverifiable token is rejected and
-              never stored.
-            </Typography>
+          <Box sx={{ ...cardSx, display: "grid", gap: 1.75 }}>
+            <Box>
+              <Typography component="h2" sx={{ ...cardTitleSx, mb: 0.5 }}>
+                Import a license
+              </Typography>
+              <Typography sx={{ fontSize: 13, color: "var(--fg-muted)", lineHeight: 1.55 }}>
+                Paste your signed license token, or upload the license file your ConnectAI
+                contact sent you. It is verified on-box; an unverifiable token is rejected and
+                never stored.
+              </Typography>
+            </Box>
 
             {importSuccess ? (
-              <Alert severity="success" role="status" sx={{ mb: 2 }} onClose={() => setImportSuccess(false)} data-testid="license-import-success">
+              <Alert severity="success" role="status" onClose={() => setImportSuccess(false)} data-testid="license-import-success">
                 License imported. The entitlement state above reflects your new license.
               </Alert>
             ) : null}
             {importError ? (
-              <Alert severity="error" role="alert" sx={{ mb: 2 }} data-testid="license-import-error">
+              <Alert severity="error" role="alert" data-testid="license-import-error">
                 {importError}
               </Alert>
             ) : null}
 
-            <Box component="form" onSubmit={handleSubmit} data-testid="license-import-form" sx={{ display: "grid", gap: 2 }}>
+            <Box component="form" onSubmit={handleSubmit} data-testid="license-import-form" sx={{ display: "grid", gap: 1.75 }}>
               <TextField
                 label="License token"
                 value={token}
@@ -429,16 +488,25 @@ export default function LicensePage() {
                 placeholder="v4.public...."
                 inputProps={{ "aria-label": "License token", "data-testid": "license-token-input", spellCheck: false, style: { fontFamily: "var(--con-mono)", fontSize: 12 } }}
               />
-              <Box sx={{ display: "flex", gap: 1.5, alignItems: "center", flexWrap: "wrap" }}>
-                <Button type="submit" variant="contained" disabled={busy} data-testid="license-import-submit">
+              <Box sx={{ display: "flex", gap: 1.25, alignItems: "center", flexWrap: "wrap" }}>
+                <Button
+                  type="submit"
+                  className="btn btn-primary"
+                  disabled={busy}
+                  data-testid="license-import-submit"
+                  disableRipple
+                  sx={{ textTransform: "none" }}
+                >
                   {busy ? "Verifying..." : "Import license"}
                 </Button>
                 <Button
                   type="button"
-                  variant="outlined"
+                  className="btn btn-secondary"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={busy}
                   data-testid="license-upload-button"
+                  disableRipple
+                  sx={{ textTransform: "none" }}
                 >
                   Upload file
                 </Button>
@@ -453,7 +521,7 @@ export default function LicensePage() {
                 />
               </Box>
             </Box>
-          </Paper>
+          </Box>
         </>
       ) : null}
     </Box>
@@ -462,11 +530,11 @@ export default function LicensePage() {
 
 function DetailCell({ label, value, testid }: { label: string; value: string; testid: string }) {
   return (
-    <Box>
-      <Typography sx={{ fontSize: 11, letterSpacing: "0.06em", textTransform: "uppercase", color: "text.disabled", mb: 0.25 }}>
+    <Box sx={{ display: "grid", gap: 0.625 }}>
+      <Typography component="span" sx={microLabelSx}>
         {label}
       </Typography>
-      <Typography data-testid={testid} sx={{ fontFamily: "var(--con-mono)", fontSize: 14 }}>
+      <Typography component="span" data-testid={testid} sx={{ fontFamily: "var(--con-mono)", fontSize: 14, color: "var(--fg)" }}>
         {value}
       </Typography>
     </Box>
