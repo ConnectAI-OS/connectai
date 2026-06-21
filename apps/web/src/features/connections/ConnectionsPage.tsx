@@ -37,6 +37,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { ProviderLogo } from "@connectai/ui";
+
 import { Icon, type IconName } from "@/components/icons";
 import { useAsync } from "@/hooks/useAsync";
 import { ApiError, apiBaseUrl } from "@/services/api";
@@ -660,7 +662,7 @@ export default function ConnectionsPage() {
           return (
             <div className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
               <div className="ic">
-                <Icon name={p.icon} size={18} stroke={1.8} />
+                <ProviderLogo slug={p.slug} label={p.label} />
               </div>
               <div className="conn-copy">
                 <div className="conn-title">
