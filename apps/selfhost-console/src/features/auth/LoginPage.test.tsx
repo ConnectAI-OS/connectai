@@ -13,6 +13,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
 
 import LoginPage from "@/features/auth/LoginPage";
+import { ThemeModeProvider } from "@/context/ThemeModeContext";
 
 const navigate = vi.fn();
 vi.mock("react-router-dom", async (orig) => {
@@ -53,9 +54,11 @@ beforeEach(() => {
 describe("LoginPage (local auth)", () => {
   it("renders the password form and submit calls signIn then navigates home", async () => {
     render(
-      <MemoryRouter>
-        <LoginPage />
-      </MemoryRouter>,
+      <ThemeModeProvider>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </ThemeModeProvider>,
     );
 
     expect(screen.getByTestId("local-login-form")).toBeInTheDocument();
@@ -69,9 +72,11 @@ describe("LoginPage (local auth)", () => {
 
   it("has no Google / signup affordance (self-host only)", () => {
     render(
-      <MemoryRouter>
-        <LoginPage />
-      </MemoryRouter>,
+      <ThemeModeProvider>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </ThemeModeProvider>,
     );
     expect(screen.queryByText(/google/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/sign up/i)).not.toBeInTheDocument();
@@ -80,9 +85,11 @@ describe("LoginPage (local auth)", () => {
   it("renders a self-host notice when auth mode is not local", () => {
     authMode.value = "firebase";
     render(
-      <MemoryRouter>
-        <LoginPage />
-      </MemoryRouter>,
+      <ThemeModeProvider>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </ThemeModeProvider>,
     );
     expect(screen.queryByTestId("local-login-form")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(/self-host/i);
@@ -91,12 +98,14 @@ describe("LoginPage (local auth)", () => {
   it("redirects an unconfigured instance to the setup wizard (S7 pre-check)", async () => {
     bootstrapStatus.mockResolvedValue({ configured: false, authMode: "local" });
     render(
-      <MemoryRouter initialEntries={["/login"]}>
-        <Routes>
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/setup" element={<div data-testid="setup-wizard">wizard</div>} />
-        </Routes>
-      </MemoryRouter>,
+      <ThemeModeProvider>
+        <MemoryRouter initialEntries={["/login"]}>
+          <Routes>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/setup" element={<div data-testid="setup-wizard">wizard</div>} />
+          </Routes>
+        </MemoryRouter>
+      </ThemeModeProvider>,
     );
     expect(await screen.findByTestId("setup-wizard")).toBeInTheDocument();
   });

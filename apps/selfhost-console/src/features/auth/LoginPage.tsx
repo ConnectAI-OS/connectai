@@ -1,31 +1,31 @@
 /**
- * LoginPage (self-host console): the local-auth password form.
+ * LoginPage (self-host console): the local-auth password form, re-skinned to the
+ * shared onboarding card (.onb / .onb-card), the same surface apps/web's local-auth
+ * login uses. Editorial card: brand mark, "ConnectAI Console" eyebrow, serif "Sign
+ * in", lead, email + password, error banner, and the "no external identity provider"
+ * footer (DESIGN 6.3).
  *
- * The console is LOCAL-AUTH-FIRST (ADR-1, ADR-3, C-1): the operator reaches a
- * working login in <= 2 steps with no external identity provider. This renders the
- * email + password form that posts POST /auth/local/login via the LocalAuthProvider
- * signIn. NO Firebase, NO Google button, NO public self-signup (the first admin is
- * provisioned by the S2 bootstrap flow, not a signup page).
+ * The console is LOCAL-AUTH-FIRST (ADR-1, ADR-3, C-1): the operator reaches a working
+ * login in <= 2 steps with no external identity provider. This posts POST
+ * /auth/local/login via the LocalAuthProvider signIn. NO Firebase, NO Google button,
+ * NO public self-signup (the first admin is provisioned by the bootstrap wizard).
  *
- * If authMode is NOT "local" (it should never be for a self-host console), we show
- * a clear "this console is for self-host (local auth)" message instead of a sign-in
- * form, so a misconfiguration is obvious rather than silently broken. We never init
- * Firebase here.
+ * If authMode is NOT "local" (it should never be for a self-host console), we show a
+ * clear "this console is for self-host (local auth)" message instead of a sign-in
+ * form, so a misconfiguration is obvious. We never init Firebase here.
  *
  * No em dashes (CLAUDE.md).
  */
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import Box from "@mui/material/Box";
-import Paper from "@mui/material/Paper";
 import TextField from "@mui/material/TextField";
-import Button from "@mui/material/Button";
-import Typography from "@mui/material/Typography";
-import Alert from "@mui/material/Alert";
 
+import connectaiMark from "@/assets/connectai-mark.svg";
+import connectaiMarkPaper from "@/assets/connectai-mark-paper.svg";
 import { useAuth } from "@/context/AuthContext";
 import { useAuthMode } from "@/context/RuntimeConfigContext";
+import { useThemeMode } from "@/context/ThemeModeContext";
 import { ApiError } from "@/services/api";
 import { bootstrapStatus } from "@/services/generated/api-client";
 
@@ -42,6 +42,7 @@ function loginErrorMessage(err: unknown): string {
 export default function LoginPage() {
   const { status, signIn } = useAuth();
   const authMode = useAuthMode();
+  const { mode } = useThemeMode();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
@@ -54,8 +55,8 @@ export default function LoginPage() {
   const [toWizard, setToWizard] = useState(false);
 
   useEffect(() => {
-    // Pre-check (S7): a fresh, unconfigured instance routes to /setup, not /login. The wizard
-    // (public route) owns the bootstrap + auto-login. Only the local mode has a bootstrap concept;
+    // Pre-check: a fresh, unconfigured instance routes to /setup, not /login. The wizard
+    // (public route) owns the bootstrap + auto-login. Only local mode has a bootstrap concept;
     // a status failure is non-fatal (we just render the login form).
     let cancelled = false;
     if (authMode !== "local") return;
@@ -75,31 +76,29 @@ export default function LoginPage() {
     return <Navigate to="/setup" replace />;
   }
 
-  // Non-local mode: this console is a self-host (local-auth) artifact. Do not
-  // render a sign-in form or init any other provider; state the mismatch plainly.
+  const brandMark = mode === "dark" ? connectaiMarkPaper : connectaiMark;
+
+  // Non-local mode: this console is a self-host (local-auth) artifact. Do not render a
+  // sign-in form or init any other provider; state the mismatch plainly, on the same card.
   if (authMode !== "local") {
     return (
-      <Box
-        sx={{
-          minHeight: "100vh",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          p: 3,
-        }}
-      >
-        <Paper sx={{ p: 4, maxWidth: 460 }} role="alert">
-          <Typography variant="h2" sx={{ mb: 1 }}>
-            Self-host console
-          </Typography>
-          <Typography color="text.secondary">
-            This console is for a self-host instance (local auth). The connected API
-            reports auth mode <code className="con-mono">{authMode}</code>, which this
-            console does not handle. Set <code className="con-mono">AUTH_MODE=local</code>{" "}
-            on the API, or use the cloud app for Firebase/OIDC sign-in.
-          </Typography>
-        </Paper>
-      </Box>
+      <div className="onb">
+        <div className="onb-card" role="alert">
+          <div className="onb-brand">
+            <img src={brandMark} alt="" />
+            <span className="wm">
+              Connect<b>AI</b>
+            </span>
+          </div>
+          <h1>Self-host console</h1>
+          <p className="lead">
+            This console is for a self-host instance (local auth). The connected API reports
+            auth mode <code className="con-mono">{authMode}</code>, which this console does not
+            handle. Set <code className="con-mono">AUTH_MODE=local</code> on the API, or use the
+            cloud app for Firebase/OIDC sign-in.
+          </p>
+        </div>
+      </div>
     );
   }
 
@@ -122,47 +121,44 @@ export default function LoginPage() {
   };
 
   return (
-    <Box
-      sx={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        p: 3,
-      }}
-    >
-      <Paper sx={{ p: 4, width: "100%", maxWidth: 400 }}>
-        <Typography
-          component="div"
-          sx={{
-            fontFamily: "var(--con-mono)",
-            fontSize: 11,
-            letterSpacing: "0.12em",
-            textTransform: "uppercase",
-            color: "text.secondary",
-            mb: 0.5,
-          }}
-        >
+    <div className="onb">
+      <div className="onb-card">
+        <div className="onb-brand">
+          <img src={brandMark} alt="" />
+          <span className="wm">
+            Connect<b>AI</b>
+          </span>
+        </div>
+        <div className="eyebrow" style={{ marginBottom: 6 }}>
           ConnectAI Console
-        </Typography>
-        <Typography variant="h2" sx={{ mb: 0.5 }}>
-          Sign in
-        </Typography>
-        <Typography color="text.secondary" sx={{ mb: 3 }}>
-          Self-hosted ConnectAI. Sign in with your administrator credentials.
-        </Typography>
+        </div>
+        <h1>Sign in</h1>
+        <p className="lead">Self-hosted ConnectAI. Sign in with your administrator credentials.</p>
 
         {error ? (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <div
+            role="alert"
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              padding: "11px 14px",
+              marginBottom: 16,
+              borderRadius: "var(--radius-md)",
+              border: "1px solid var(--alert)",
+              background: "color-mix(in srgb, var(--alert) 10%, transparent)",
+              color: "var(--alert)",
+              fontSize: 13,
+            }}
+          >
             {error}
-          </Alert>
+          </div>
         ) : null}
 
-        <Box
-          component="form"
+        <form
           onSubmit={handleSubmit}
           data-testid="local-login-form"
-          sx={{ display: "flex", flexDirection: "column", gap: 2 }}
+          style={{ display: "flex", flexDirection: "column", gap: 16 }}
         >
           <TextField
             label="Email"
@@ -186,11 +182,28 @@ export default function LoginPage() {
             size="small"
             inputProps={{ "aria-label": "Password" }}
           />
-          <Button type="submit" variant="contained" disabled={busy} size="large">
+          <button
+            type="submit"
+            className="btn btn-primary btn-lg"
+            disabled={busy}
+            style={{ width: "100%", justifyContent: "center" }}
+          >
             {busy ? "Signing in..." : "Sign in"}
-          </Button>
-        </Box>
-      </Paper>
-    </Box>
+          </button>
+        </form>
+
+        <p
+          className="mono"
+          style={{
+            textAlign: "center",
+            marginTop: 18,
+            fontSize: 11,
+            color: "var(--fg-subtle)",
+          }}
+        >
+          No external identity provider, local password only
+        </p>
+      </div>
+    </div>
   );
 }
