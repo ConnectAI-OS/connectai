@@ -59,7 +59,7 @@ import Checkbox from "@mui/material/Checkbox";
 import FormControlLabel from "@mui/material/FormControlLabel";
 import Skeleton from "@mui/material/Skeleton";
 
-import { ConnectionHealth, type ConnectionRow as UiConnectionRow } from "@connectai/ui";
+import { ConnectionHealth, ProviderLogo, type ConnectionRow as UiConnectionRow } from "@connectai/ui";
 
 import { ApiError, apiBaseUrl } from "@/services/api";
 import {
@@ -1140,24 +1140,6 @@ function OauthConnect({ slug, label }: { slug: string; label: string }) {
   );
 }
 
-// -- per-provider glyph + tint (mockup card tile) ------------------------------
-// A small set of token-based tints cycled across the roster so each card carries
-// a distinct serif-initial tile. Tints are color-mix over the shared accent /
-// gold / clay / slate vars, so they stay theme-aware (no hardcoded hex).
-const TILE_TINTS: ReadonlyArray<{ tint: string; ink: string }> = [
-  { tint: "color-mix(in srgb, var(--accent) 16%, transparent)", ink: "var(--accent-ink)" },
-  { tint: "color-mix(in srgb, var(--gold) 18%, transparent)", ink: "var(--gold)" },
-  { tint: "color-mix(in srgb, var(--clay) 18%, transparent)", ink: "var(--clay)" },
-  { tint: "color-mix(in srgb, var(--slate) 18%, transparent)", ink: "var(--slate)" },
-];
-
-function tileFor(slug: string): { glyph: string; tint: string; ink: string } {
-  let hash = 0;
-  for (let i = 0; i < slug.length; i += 1) hash = (hash * 31 + slug.charCodeAt(i)) >>> 0;
-  const palette = TILE_TINTS[hash % TILE_TINTS.length]!;
-  return { glyph: slug.charAt(0).toUpperCase(), ...palette };
-}
-
 // -- the page ------------------------------------------------------------------
 
 export default function ConnectionsPage() {
@@ -1351,23 +1333,11 @@ export default function ConnectionsPage() {
           const showAdd = !isReadyOrPending && (!needsReconnect || hasNonOauth);
           const active = method[p.slug] ?? p.methods[0]!;
           const addOpen = openAdd === p.slug;
-          const tile = tileFor(p.slug);
           return (
             <Box component="div" className="conn" key={p.slug} data-testid={`connection-${p.slug}`}>
-              {/* The serif-initial provider tile (mockup card glyph). */}
-              <Box
-                className="ic"
-                sx={{
-                  background: tile.tint,
-                  color: tile.ink,
-                  borderColor: "transparent",
-                  fontFamily: "var(--font-serif)",
-                  fontWeight: 600,
-                  fontSize: 16,
-                }}
-                aria-hidden
-              >
-                {tile.glyph}
+              {/* Provider brand mark (official SVG, or a brand-color monogram fallback). */}
+              <Box className="ic">
+                <ProviderLogo slug={p.slug} label={p.label} />
               </Box>
 
               <Box className="conn-copy">

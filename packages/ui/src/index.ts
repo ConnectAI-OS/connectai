@@ -63,6 +63,7 @@ export { default as ViewSourceLink } from './primitives/ViewSourceLink';
 export { default as ClarifyChips, type ClarifyOption } from './primitives/ClarifyChips';
 export { default as CopyButton, type CopyButtonProps } from './primitives/CopyButton';
 export { default as CodeSnippet, type CodeSnippetProps } from './primitives/CodeSnippet';
+export { default as ProviderLogo, type ProviderLogoProps } from './primitives/ProviderLogo';
 
 // Shared feature components
 export { default as AnswerView } from './feature/AnswerView';
