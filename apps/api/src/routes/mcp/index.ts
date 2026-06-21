@@ -22,7 +22,6 @@ import { publicBase } from "../oauth/request-origin.js";
 import { resolveMcpPrincipal } from "./oauth/principal.js";
 import { isMcpOAuthEnabled } from "./oauth/index.js";
 import { protectedResourceMetadataUrl } from "./oauth/metadata.js";
-import { resolveRawEgress } from "./raw-egress.js";
 import { buildMcpServer } from "./server.js";
 import { isMcpOriginAllowed } from "./origin.js";
 import { rpcError, writeRawRpcError } from "./rpc.js";
@@ -94,18 +93,11 @@ async function handleMcpPost(
     return;
   }
 
-  // 4. Raw-egress (M4): the per-workspace toggle, gated in prod on the
-  // encryption-at-rest milestone. (Workspace is the tenant root, id == workspaceId,
-  // so this read is fine without the ALS context.)
-  const ws = await prisma.workspace.findUnique({
-    where: { id: principal.workspaceId },
-    select: { mcpRawEgress: true },
-  });
-  const rawEgress = resolveRawEgress(ws?.mcpRawEgress ?? true);
-
-  // 5. Stateless transport + a fresh server per request. enableJsonResponse: the
+  // 4. Stateless transport + a fresh server per request. enableJsonResponse: the
   // read-only bank answers synchronously, no SSE stream needed. Every tool call
-  // writes one McpAccessLog row (the governed-raw egress receipt).
+  // writes one McpAccessLog row (the governed-raw egress receipt). MCP egress is
+  // ungated (posture change 2026-06-19, .claude/rules/database.md section 8): the
+  // owner agent always reads the governed-raw substrate under its own RLS scope.
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined,
     enableJsonResponse: true,
@@ -113,8 +105,7 @@ async function handleMcpPost(
   const server = buildMcpServer(principal, {
     ...(dispatch ? { dispatch } : {}),
     logger: request.log,
-    rawEgress,
-    audit: { prisma, rawEgress, logger: request.log },
+    audit: { prisma, logger: request.log },
   });
 
   // Close the per-request server + transport exactly once, when the request

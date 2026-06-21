@@ -55,7 +55,7 @@ export const semanticSearchTool: ToolMetadata = defineTool({
   kind: 'QUERY',
   requirements: BRAIN_READ,
   description:
-    'Find the most relevant derived content across all connected sources for a natural-language query. Returns ranked passages with citations and a freshness stamp.',
+    'Find the most relevant content across all connected sources for a natural-language query. Returns ranked passages with citations and a freshness stamp.',
   inputSchema: {
     query: z.string().min(1),
     topK: z.number().int().min(1).max(25).default(8),

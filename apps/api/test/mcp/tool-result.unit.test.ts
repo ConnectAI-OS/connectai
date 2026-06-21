@@ -1,7 +1,7 @@
-// toGenericToolResult + toAskResult: the M3 generic result mappers.
+// toGenericToolResult: the M3 generic result mapper.
 
 import { describe, expect, it } from "vitest";
-import { toGenericToolResult, toAskResult } from "../../src/routes/mcp/tool-result.js";
+import { toGenericToolResult } from "../../src/routes/mcp/tool-result.js";
 import type { AppResult } from "../../src/application/result.js";
 
 const okGeneric: AppResult<unknown> = {
@@ -25,6 +25,47 @@ describe("toGenericToolResult", () => {
     const links = (r.content as Array<Record<string, unknown>>).filter((c) => c["type"] === "resource_link");
     expect(links).toHaveLength(1); // only f1 has a permalink
     expect(links[0]!["uri"]).toBe("https://m/t1");
+    // The resource_link title is the human-readable label (renders in Claude/Codex/Cursor).
+    expect(links[0]!["name"]).toBe("Gmail · Acme renews in Q4.");
+  });
+
+  it("normalizes every row to the shared per-item McpCitation shape (per-source attribution)", () => {
+    const r = toGenericToolResult("Query facts", okGeneric);
+    const sc = r.structuredContent as { citations: Array<Record<string, unknown>> };
+    // Both facts are attributed, each to its OWN source (not bundled).
+    expect(sc.citations).toHaveLength(2);
+    expect(sc.citations[0]).toMatchObject({
+      id: "f1",
+      label: "Gmail · Acme renews in Q4.",
+      snippet: "Acme renews in Q4.",
+      breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" },
+    });
+    expect(sc.citations[1]).toMatchObject({
+      id: "f2",
+      label: "Slack · no link here",
+      snippet: "no link here",
+      breadcrumb: { provider: "SLACK", externalId: "s1" },
+    });
+  });
+
+  it("includes the occurredAt date in the label when a citation carries occurredAt", () => {
+    const r = toGenericToolResult("What changed", {
+      ok: true,
+      data: {
+        citations: [
+          {
+            id: "c1",
+            statement: "Renewal date moved to Q4.",
+            occurredAt: "2026-05-20T10:00:00.000Z",
+            breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" },
+          },
+        ],
+        freshness: {},
+      },
+    });
+    const sc = r.structuredContent as { citations: Array<Record<string, unknown>> };
+    expect(sc.citations[0]!["label"]).toBe("Gmail · 2026-05-20 · Renewal date moved to Q4.");
+    expect(sc.citations[0]!["occurredAt"]).toBe("2026-05-20T10:00:00.000Z");
   });
 
   it("maps a dispatch error to a generic in-band error with no internal leak", () => {
@@ -63,111 +104,5 @@ describe("toGenericToolResult", () => {
     expect(JSON.stringify(sc)).not.toContain("orderBy key");
     // the rest of the payload still surfaces
     expect(sc["declined"]).toBe(true);
-  });
-});
-
-describe("toAskResult", () => {
-  it("returns the composed answer as text + citation links", () => {
-    const r = toAskResult({
-      ok: true,
-      data: {
-        answer: "Acme renews in Q4 and is healthy.",
-        citations: [{ statement: "Acme renews in Q4.", breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" } }],
-        freshness: { state: "fresh" },
-        coverage: {},
-        declined: false,
-      },
-    });
-    expect(r.isError).toBeFalsy();
-    expect((r.content as Array<Record<string, unknown>>)[0]!["text"]).toContain("Acme renews in Q4");
-    const links = (r.content as Array<Record<string, unknown>>).filter((c) => c["type"] === "resource_link");
-    expect(links).toHaveLength(1);
-  });
-
-  it("maps an error to a generic in-band error", () => {
-    const r = toAskResult({ ok: false, error: { code: "X", message: "boom" } });
-    expect(r.isError).toBe(true);
-    expect(JSON.stringify(r)).not.toContain("boom");
-  });
-
-  it("S3: a best-effort answer surfaces the caveat in BOTH the text block and structuredContent (agent-native parity)", () => {
-    const r = toAskResult({
-      ok: true,
-      data: {
-        answer: "Best-effort: a database outage occurred.",
-        caveat: "Heads up: this is a best-effort answer from limited information.",
-        citations: [{ statement: "outage", breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" } }],
-        freshness: { state: "fresh" },
-        coverage: {},
-        declined: false,
-      },
-    });
-    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
-    // A text-only MCP agent sees the caveat (not just the structuredContent reader).
-    expect(text).toContain("Best-effort answer");
-    expect(text).toContain("limited information");
-    expect(text).toContain("a database outage occurred");
-    expect((r.structuredContent as Record<string, unknown>)["caveat"]).toBe(
-      "Heads up: this is a best-effort answer from limited information.",
-    );
-  });
-
-  it("S4: a clarify renders the question as text plus the option labels, and carries the chips in structuredContent", () => {
-    const r = toAskResult({
-      ok: true,
-      data: {
-        answer: "Which account do you mean?",
-        citations: [],
-        freshness: {},
-        coverage: {},
-        declined: false,
-        clarifying: true,
-        options: [{ label: "Acme Corp", ref: "acme" }, { label: "Acme LLC", ref: "acme-llc" }],
-      },
-    });
-    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
-    expect(text).toContain("Which account do you mean?");
-    expect(text).toContain("Acme Corp");
-    expect(text).toContain("Acme LLC");
-    const sc = r.structuredContent as { clarifying?: boolean; options?: Array<{ label: string }> };
-    expect(sc.clarifying).toBe(true);
-    expect(sc.options?.map((o) => o.label)).toEqual(["Acme Corp", "Acme LLC"]);
-  });
-
-  it("S4: a clarify with NO options (free-text) renders the bare question, no dangling 'Options:' suffix", () => {
-    const r = toAskResult({
-      ok: true,
-      data: { answer: "What specifically do you mean?", citations: [], freshness: {}, coverage: {}, declined: false, clarifying: true, options: [] },
-    });
-    const text = (r.content as Array<Record<string, unknown>>)[0]!["text"] as string;
-    expect(text).toBe("What specifically do you mean?");
-    expect(text).not.toContain("Options:");
-    expect((r.structuredContent as { options?: unknown[] }).options).toEqual([]);
-  });
-
-  it("rawEgress=false: withholds the RAW citation statements (ask routes through semantic_search)", () => {
-    const result: AppResult<unknown> = {
-      ok: true,
-      data: {
-        answer: "Acme renews in Q4.",
-        citations: [
-          { statement: "RAW EMAIL BODY: ...starts in my left forearm", breadcrumb: { provider: "GMAIL", externalId: "t1", permalink: "https://m/t1" } },
-        ],
-        freshness: {},
-        declined: false,
-      },
-    };
-    const off = toAskResult(result, false);
-    const blob = JSON.stringify(off);
-    expect(blob).not.toContain("left forearm"); // raw body withheld
-    expect((off.structuredContent as { rawEgress: boolean }).rawEgress).toBe(false);
-    const sc = off.structuredContent as { citations: Array<Record<string, unknown>> };
-    expect(sc.citations[0]!["statement"]).toBeUndefined();
-    expect((sc.citations[0]!["breadcrumb"] as Record<string, unknown>)["permalink"]).toBe("https://m/t1");
-    // The breadcrumb link is still present.
-    expect((off.content as Array<Record<string, unknown>>).filter((c) => c["type"] === "resource_link")).toHaveLength(1);
-
-    // rawEgress=true (default) keeps the raw statement.
-    expect(JSON.stringify(toAskResult(result, true))).toContain("left forearm");
   });
 });

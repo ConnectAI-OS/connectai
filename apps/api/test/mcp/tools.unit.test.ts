@@ -1,15 +1,38 @@
-// M3 tool handlers: makeQueryToolHandler, makeAskHandler, makeListSourcesHandler.
+// M3 tool handlers: makeQueryToolHandler, makeListSourcesHandler.
 
 import { describe, expect, it, vi } from "vitest";
 import {
   makeQueryToolHandler,
-  makeAskHandler,
   makeListSourcesHandler,
+  registerExtraTools,
 } from "../../src/routes/mcp/tools.js";
+import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { AppContext } from "../../src/application/context.js";
 import type { AppResult } from "../../src/application/result.js";
 
 const principal = { userId: "user_1", workspaceId: "ws_1" };
+
+describe("registerExtraTools", () => {
+  it("registers the read-only primitives + list_sources, and NEVER an `ask` tool (no MCP inference)", () => {
+    const registered: string[] = [];
+    const fakeServer = {
+      registerTool: (name: string) => {
+        registered.push(name);
+      },
+    } as unknown as McpServer;
+
+    registerExtraTools(fakeServer, principal);
+
+    expect(registered).toEqual([
+      "get_entity",
+      "query_facts",
+      "whats_changed",
+      "structured_query",
+      "list_sources",
+    ]);
+    expect(registered).not.toContain("ask");
+  });
+});
 
 describe("makeQueryToolHandler", () => {
   it("dispatches the named bus tool with the principal-bound context (SR-1) and maps the result", async () => {
@@ -36,55 +59,46 @@ describe("makeQueryToolHandler", () => {
     expect(JSON.stringify(r)).not.toContain("secret-internal");
     expect(logger.error).toHaveBeenCalledTimes(1);
   });
+
+  it("a non-time-relevant tool forwards args verbatim (no time params, no stripping)", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({ ok: true, data: { citations: [], freshness: {} } }));
+    await makeQueryToolHandler(principal, "query_facts", "Query facts", dispatch)({ factKey: "acme.renewal" });
+    expect(dispatch.mock.calls[0]![2]).toEqual({ factKey: "acme.renewal" });
+  });
 });
 
-describe("makeAskHandler", () => {
-  it("calls the router with the question and the principal context, maps the answer", async () => {
-    const router = vi.fn(async (_ctx: AppContext, question: string): Promise<AppResult<unknown>> => ({
-      ok: true,
-      data: { answer: `echo: ${question}`, citations: [], freshness: {}, coverage: {}, declined: false },
-    }));
-    const r = await makeAskHandler(principal, router)({ question: "what changed?" });
-    expect(router).toHaveBeenCalledTimes(1);
-    expect(router.mock.calls[0]![1]).toBe("what changed?");
-    expect((r.content as Array<Record<string, unknown>>)[0]!["text"]).toBe("echo: what changed?");
+describe("makeQueryToolHandler (time-relevant)", () => {
+  it("strips timezone / as_of_local before dispatch (bus never sees a clock field)", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({ ok: true, data: { citations: [], freshness: {} } }));
+    const handler = makeQueryToolHandler(principal, "whats_changed", "What changed", dispatch, undefined, true);
+    await handler({ since: "2026-01-01T00:00:00.000Z", timezone: "America/New_York", as_of_local: "2026-06-19T09:00:00-04:00" });
+    const busArgs = dispatch.mock.calls[0]![2] as Record<string, unknown>;
+    expect(busArgs).not.toHaveProperty("timezone");
+    expect(busArgs).not.toHaveProperty("as_of_local");
+    expect(busArgs["since"]).toBe("2026-01-01T00:00:00.000Z");
   });
 
-  it("catches a thrown router into a generic in-band error", async () => {
-    const r = await makeAskHandler(principal, async () => {
-      throw new Error("router boom");
-    })({ question: "x" });
-    expect(r.isError).toBe(true);
-    expect(JSON.stringify(r)).not.toContain("router boom");
+  it("anchors whats_changed `until` to the caller's local now when as_of_local is given and until is absent", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({ ok: true, data: { citations: [], freshness: {} } }));
+    const handler = makeQueryToolHandler(principal, "whats_changed", "What changed", dispatch, undefined, true);
+    await handler({ since: "2026-01-01T00:00:00.000Z", as_of_local: "2026-06-19T09:00:00-04:00" });
+    const busArgs = dispatch.mock.calls[0]![2] as Record<string, unknown>;
+    // 09:00-04:00 == 13:00Z
+    expect(busArgs["until"]).toBe("2026-06-19T13:00:00.000Z");
   });
 
-  it("a caller priorTurns can NEVER reach the router (S3 typed-impossibility, Invariant 5)", async () => {
-    const router = vi.fn(async (_ctx: AppContext, question: string): Promise<AppResult<unknown>> => ({
-      ok: true,
-      data: { answer: `echo: ${question}`, citations: [], freshness: {}, coverage: {}, declined: false },
-    }));
-    // A hostile caller smuggles a priorTurns field. The 2-arg AskRouter handler reads ONLY args.question,
-    // so the router is invoked with exactly (ctx, question): no third arg, no prior context, structurally.
-    await makeAskHandler(principal, router)({ question: "x", priorTurns: [{ question: "leak", answer: "leak" }] } as unknown as { question: string });
-    expect(router).toHaveBeenCalledTimes(1);
-    expect(router.mock.calls[0]!).toHaveLength(2);
-    expect(router.mock.calls[0]![1]).toBe("x");
-    expect(JSON.stringify(router.mock.calls[0])).not.toContain("leak");
+  it("UTC fallback: with NO time params, no `until` is injected (byte-identical to today)", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({ ok: true, data: { citations: [], freshness: {} } }));
+    const handler = makeQueryToolHandler(principal, "whats_changed", "What changed", dispatch, undefined, true);
+    await handler({ since: "2026-01-01T00:00:00.000Z" });
+    expect(dispatch.mock.calls[0]![2]).toEqual({ since: "2026-01-01T00:00:00.000Z" });
   });
 
-  it("rawEgress=false withholds the raw citation statements from the ask result", async () => {
-    const router = async (): Promise<AppResult<unknown>> => ({
-      ok: true,
-      data: {
-        answer: "Derived synthesis.",
-        citations: [{ statement: "RAW BODY left forearm", breadcrumb: { permalink: "https://m/t1" } }],
-        freshness: {}, declined: false,
-      },
-    });
-    const off = await makeAskHandler(principal, router, undefined, false)({ question: "x" });
-    expect(JSON.stringify(off)).not.toContain("left forearm");
-    const on = await makeAskHandler(principal, router, undefined, true)({ question: "x" });
-    expect(JSON.stringify(on)).toContain("left forearm");
+  it("does not override an explicit `until` even when as_of_local is given", async () => {
+    const dispatch = vi.fn(async (): Promise<AppResult<unknown>> => ({ ok: true, data: { citations: [], freshness: {} } }));
+    const handler = makeQueryToolHandler(principal, "whats_changed", "What changed", dispatch, undefined, true);
+    await handler({ since: "2026-01-01", until: "2026-03-01T00:00:00.000Z", as_of_local: "2026-06-19T09:00:00-04:00" });
+    expect((dispatch.mock.calls[0]![2] as Record<string, unknown>)["until"]).toBe("2026-03-01T00:00:00.000Z");
   });
 });
 
@@ -96,9 +110,11 @@ describe("makeListSourcesHandler", () => {
     ]);
     const prismaGetter = () => ({ providerConnection: { findMany } }) as never;
     const r = await makeListSourcesHandler(principal, prismaGetter)();
-    const sc = r.structuredContent as { sources: Array<Record<string, unknown>> };
+    const sc = r.structuredContent as { sources: Array<Record<string, unknown>>; citations: unknown[] };
     expect(sc.sources).toHaveLength(2);
     expect(sc.sources[0]).toEqual({ provider: "GMAIL", status: "READY" });
+    // list_sources lists connections, not content: the one citation-less tool (uniform shape).
+    expect(sc.citations).toEqual([]);
     // The query is workspace-scoped and selects only provider + status.
     const arg = findMany.mock.calls[0]![0];
     expect(arg.where).toEqual({ workspaceId: "ws_1" });

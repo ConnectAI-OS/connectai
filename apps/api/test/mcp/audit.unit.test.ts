@@ -39,7 +39,9 @@ describe("extractReturnedIds", () => {
 });
 
 describe("redactMcpArgs", () => {
-  it("redacts the ask question (no bus tool)", () => {
+  it("defensively redacts a free-text question field for a non-bus tool (no bus redactor)", () => {
+    // No MCP tool sends `question` since `ask` was removed; the redactor keeps this
+    // branch as defense-in-depth so any future free-text field never lands raw.
     expect(redactMcpArgs(null, { question: "secret question" })).toEqual({ question: "[REDACTED:question]" });
   });
   it("passes through non-free-text args (list_sources)", () => {
@@ -67,10 +69,11 @@ describe("writeMcpAccessLog", () => {
     const prisma = { mcpAccessLog: { create } } as unknown as PrismaClient;
     await writeMcpAccessLog(prisma, {
       workspaceId: "ws_1", sub: "u", clientId: "c", tool: "search",
-      argsRedacted: { query: "[REDACTED:search-query]" }, returnedIds: ["c1"], rawEgress: true,
+      argsRedacted: { query: "[REDACTED:search-query]" }, returnedIds: ["c1"],
       correlationId: "corr-1", outcome: "SUCCESS",
     });
     expect(create.mock.calls[0]![0].data).toMatchObject({
+      // rawEgress is recorded as a constant true now that egress is ungated (2026-06-19).
       workspaceId: "ws_1", tool: "search", rawEgress: true, correlationId: "corr-1", outcome: "SUCCESS",
     });
   });
@@ -84,7 +87,7 @@ describe("auditedToolHandler", () => {
       content: [],
       structuredContent: { passages: [{ chunkId: "c9" }] },
     });
-    const handler = auditedToolHandler("search", "semantic_search", principal, inner, { prisma, rawEgress: true });
+    const handler = auditedToolHandler("search", "semantic_search", principal, inner, { prisma });
     const r = await handler({ query: "x" } as never);
     expect(r.structuredContent).toBeDefined();
     expect(create).toHaveBeenCalledTimes(1);
@@ -101,7 +104,7 @@ describe("auditedToolHandler", () => {
     const create = vi.fn().mockResolvedValue({});
     const prisma = { mcpAccessLog: { create } } as unknown as PrismaClient;
     const inner = async (): Promise<CallToolResult> => ({ content: [], isError: true });
-    await auditedToolHandler("ask", null, principal, inner, { prisma, rawEgress: false })({ question: "x" } as never);
+    await auditedToolHandler("list_sources", null, principal, inner, { prisma })({} as never);
     expect(create.mock.calls[0]![0].data.outcome).toBe("ERROR");
   });
 
@@ -109,7 +112,7 @@ describe("auditedToolHandler", () => {
     const logger = { error: vi.fn() };
     const prisma = { mcpAccessLog: { create: async () => { throw new Error("db down"); } } } as unknown as PrismaClient;
     const inner = async (): Promise<CallToolResult> => ({ content: [{ type: "text", text: "ok" }] });
-    const r = await auditedToolHandler("search", "semantic_search", principal, inner, { prisma, rawEgress: true, logger })({} as never);
+    const r = await auditedToolHandler("search", "semantic_search", principal, inner, { prisma, logger })({} as never);
     expect((r.content as Array<Record<string, unknown>>)[0]!["text"]).toBe("ok");
     expect(logger.error).toHaveBeenCalledTimes(1);
   });

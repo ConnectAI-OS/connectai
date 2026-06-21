@@ -211,6 +211,17 @@ describe("M1 MCP route (integration)", () => {
     expect(props["workspaceId"]).toBeUndefined();
   });
 
+  it("tools/list exposes exactly the 6 read-only tools and NO `ask` tool (the MCP server runs no inference)", async () => {
+    const res = await mcpFetch(rpc(20, "tools/list", {}));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const names = (body.result.tools as Array<Record<string, unknown>>).map((t) => t["name"]).sort();
+    expect(names).toEqual(
+      ["get_entity", "list_sources", "query_facts", "search", "structured_query", "whats_changed"].sort(),
+    );
+    expect(names).not.toContain("ask");
+  });
+
   it("tools/call search returns raw passages + a resource_link breadcrumb", async () => {
     const res = await mcpFetch(
       rpc(3, "tools/call", { name: "search", arguments: { query: "shipping delay parcel" } }),
@@ -232,6 +243,31 @@ describe("M1 MCP route (integration)", () => {
     const links = result.content.filter((c) => c["type"] === "resource_link");
     expect(links.length).toBeGreaterThanOrEqual(1);
     expect(links[0]!["uri"]).toBe("https://mail.example/thread-ship-1");
+  });
+
+  it("tools/call search with a timezone localizes the result timestamps (UTC instant kept) and yields unified citations", async () => {
+    const res = await mcpFetch(
+      rpc(21, "tools/call", {
+        name: "search",
+        arguments: { query: "shipping delay parcel", timezone: "America/New_York" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    const result = (await res.json()).result as {
+      structuredContent: {
+        passages: Array<Record<string, unknown>>;
+        citations: Array<Record<string, unknown>>;
+      };
+    };
+    const passage = result.structuredContent.passages.find((p) => p["chunkId"] === seededChunkId)!;
+    expect(passage).toBeDefined();
+    // The UTC instant is preserved and a localized display string is added alongside it.
+    expect(typeof passage["occurredAt"]).toBe("string");
+    expect(typeof passage["occurredAtLocal"]).toBe("string");
+    // The unified per-row citation shape is present with a human-readable label.
+    const citation = result.structuredContent.citations.find((c) => c["id"] === seededChunkId)!;
+    expect(citation).toBeDefined();
+    expect(String(citation["label"]).startsWith("Gmail · ")).toBe(true);
   });
 
   it("independent cross-check: recall() directly returns the same chunkId for the same query", async () => {

@@ -1,7 +1,7 @@
 # Database Privacy Rules: ConnectAI (binding)
 
-> **Status: BINDING. Posture = GOVERNED-RAW DEFAULT (founder decision, 2026-06-05).**
-> This supersedes the prior DERIVED-DURABLE, RAW-EPHEMERAL posture (founder decision 2026-05-29). The reversal is the deliberate, separately-approved privacy-rule change that the prior posture (section 1) always scoped as the path to governed-raw. Rationale and architecture: `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`. With zero users this is a clean design choice, not a migration.
+> **Status: BINDING. Posture = GOVERNED-RAW DEFAULT (founder decision, 2026-06-05); MCP egress UNGATED (founder decision, 2026-06-19, section 8).**
+> This supersedes the prior DERIVED-DURABLE, RAW-EPHEMERAL posture (founder decision 2026-05-29). The reversal is the deliberate, separately-approved privacy-rule change that the prior posture (section 1) always scoped as the path to governed-raw. Rationale and architecture: `planning/specs/prism-reframe/REFACTOR_PLAN_v3.md`. With zero users this is a clean design choice, not a migration. The 2026-06-19 MCP egress ungating (section 8) is an egress-only change layered on top: storage stays governed-raw exactly as sections 1-7 describe.
 > This is the authoritative privacy / data-handling rule for every durable ConnectAI table. It is referenced as binding by `planning/ERD.md` (sections 2, 4.5, 4.6, 4.7, 4.16), `planning/specs/company-brain-queryable-mvp/INGESTION.md`, and `planning/SELF_IMPROVING_COMPANY_PIVOT.md` section 5; those docs are now reconciled to governed-raw (the EpisodeRaw TTL-drop and "no durable raw" language in them is superseded by this rule). No em dashes (CLAUDE.md); use commas, colons, periods, or parentheses.
 
 ## 1. The posture
@@ -48,3 +48,13 @@ Grounding now cites the durable chunk directly: the raw content is held, so an a
 - **Cross-tenant isolation.** Every raw / vector / edge row is RLS-scoped to its workspace; the vector index is RLS-filtered (or per-tenant partitioned). No cross-tenant retrieval.
 - **Insider access.** Access audit on raw reads, least-privilege.
 - **Compliance.** DPA/subprocessor posture, lawful-basis story for processing third-party PII, GDPR Art 28/6 alignment. Pre-GA blocker.
+
+## 8. MCP egress is ungated (posture change, founder decision 2026-06-19)
+
+The read-only MCP tools always return the governed-raw chunk text (and per-source snippets) to the authenticated, workspace-scoped owner agent. This supersedes the prior egress-withholding posture: the per-workspace `Workspace.mcpRawEgress` toggle and the `MCP_RAW_EGRESS_PROD_ENABLED` prod gate (the old `resolveRawEgress` path, the `rawEgress=false` "raw text withheld" branch) are removed. The `mcpRawEgress` column is retained but dormant; the `McpAccessLog.rawEgress` egress-receipt column is retained and is now always true.
+
+**This is an EGRESS change only. Storage stays governed-raw.** Sections 1-7 are unchanged: durable raw is still encrypted at rest in the key-separated zone, RLS-isolated per workspace, retention-controlled, never trained on, and one-tap purgeable. Nothing about how raw is stored, encrypted, retained, or purged changes here; only the decision to withhold raw at the MCP boundary is reversed.
+
+**Rationale.** The MCP surface is the owner pointing their own agent (Claude, Codex, Cursor) at their own brain, RLS-scoped to their own workspace: the owner reading their own data. The query usability goal (best-effort-with-caveat, CLAUDE.md) and per-item citations both depend on the raw snippet being present at the point of use, so an agent can quote and cite the actual source line rather than a link alone. Withholding raw while still shipping plaintext ANN vectors (section 7, an acknowledged inversion surface) bought little real protection at a large usability cost. The residual risks in section 7 (breach blast radius, embedding-inversion, insider access) are unchanged by this decision, since durable raw and plaintext vectors already existed; the mitigations (encryption at rest, key separation, RLS, access audit on raw reads, the per-read `McpAccessLog` receipt) continue to apply and the receipt remains the egress audit trail.
+
+**Scope note (lifted prod gate).** Removing `MCP_RAW_EGRESS_PROD_ENABLED` means production no longer holds raw egress behind the column-level-encryption milestone. That milestone (envelope-per-workspace encryption on `rawText`, section 5) remains a documented upgrade; this decision accepts raw egress to the owner's own agent ahead of it, consistent with raw already being durable and the vectors already being a plaintext inversion surface. (Handled like the governed-raw flip and the answer-posture changes: a deliberate, dated posture change, not a silent one.)

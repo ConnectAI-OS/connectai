@@ -1,6 +1,7 @@
 // M4 over real HTTP (bare Fastify + registerMcpRoutes + injected dispatch, no DB):
-// the entitlement gate (403), one audit row per tool call, and the raw-egress-off
-// effect on search. The dev-token path supplies the principal.
+// the entitlement gate (403) and one audit row per tool call. The dev-token path
+// supplies the principal. Egress is ungated (posture change 2026-06-19): raw text
+// always crosses and the audit row records rawEgress=true.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
@@ -14,12 +15,10 @@ import type { AppResult } from "../../src/application/result.js";
 const DEV_TOKEN = "m4-dev-token";
 
 const auditRows: Array<Record<string, unknown>> = [];
-let mcpRawEgress = true;
 let subscriptionStatus = "active";
 
 const fakePrisma = {
   user: { findFirst: async () => ({ id: "user_1" }) },
-  workspace: { findUnique: async () => ({ mcpRawEgress }) },
   subscription: { findUnique: async () => ({ status: subscriptionStatus }) },
   mcpAccessLog: { create: async ({ data }: { data: Record<string, unknown> }) => { auditRows.push(data); return data; } },
 } as unknown as PrismaClient;
@@ -44,7 +43,6 @@ let base: string;
 
 beforeEach(async () => {
   auditRows.length = 0;
-  mcpRawEgress = true;
   subscriptionStatus = "active";
   vi.stubEnv("NODE_ENV", "development");
   vi.stubEnv("MCP_DEV_TOKEN", DEV_TOKEN);
@@ -93,14 +91,28 @@ describe("M4 over HTTP", () => {
     expect(JSON.stringify(row["argsRedacted"])).not.toContain("shipping");
   });
 
-  it("with mcpRawEgress=false the search result carries NO raw text (records rawEgress=false)", async () => {
-    mcpRawEgress = false;
+  it("ungated egress: the search result always carries the raw text (records rawEgress=true)", async () => {
     const res = await searchCall(2);
     const body = await res.json();
     const blob = JSON.stringify(body.result);
-    expect(blob).not.toContain("parcel shipment is delayed");
-    expect(body.result.structuredContent.rawEgress).toBe(false);
-    expect(auditRows[0]!["rawEgress"]).toBe(false);
+    expect(blob).toContain("parcel shipment is delayed");
+    expect(body.result.structuredContent.rawEgress).toBeUndefined();
+    expect(auditRows[0]!["rawEgress"]).toBe(true);
+  });
+
+  it("initialize advertises the inference-free + timezone guidance in the instructions field", async () => {
+    const res = await call({
+      jsonrpc: "2.0",
+      id: 9,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+    });
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const instructions = body.result.instructions as string;
+    expect(instructions).toContain("read-only");
+    expect(instructions).toContain("timezone");
+    expect(instructions).toContain("as_of_local");
   });
 
   it("rejects an unentitled workspace with 403 (billing enabled + inactive subscription)", async () => {

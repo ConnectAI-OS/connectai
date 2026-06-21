@@ -37,8 +37,9 @@ export function extractReturnedIds(result: CallToolResult): string[] {
 
 /**
  * Redact a tool's args for the audit. Bus-backed tools reuse the tool-bus
- * persistence redactor (keyed by the BUS tool name); ask redacts its free-text
- * question; everything else is recorded as-is (no free text).
+ * persistence redactor (keyed by the BUS tool name). For non-bus tools a free-text
+ * `question` field is redacted defensively (no MCP tool sends one today since `ask`
+ * was removed); everything else is recorded as-is (no free text).
  */
 export function redactMcpArgs(busTool: string | null, args: unknown): unknown {
   if (busTool) {
@@ -54,6 +55,9 @@ export function redactMcpArgs(busTool: string | null, args: unknown): unknown {
     }
   }
   const a = (args ?? {}) as Record<string, unknown>;
+  // INTENTIONAL defense-in-depth (not dead code): no non-bus MCP tool sends a free-text
+  // `question` today (list_sources sends no args; `ask` was removed), but this guard
+  // ensures any future non-bus tool with such a field never lands raw in the audit log.
   if (typeof a["question"] === "string") return { ...a, question: "[REDACTED:question]" };
   return a;
 }
@@ -65,7 +69,6 @@ export interface McpAccessLogEntry {
   tool: string;
   argsRedacted: unknown;
   returnedIds: string[];
-  rawEgress: boolean;
   correlationId: string;
   outcome: "SUCCESS" | "ERROR";
 }
@@ -79,7 +82,10 @@ export async function writeMcpAccessLog(prisma: PrismaClient, entry: McpAccessLo
       tool: entry.tool,
       argsRedacted: entry.argsRedacted as Prisma.InputJsonValue,
       returnedIds: entry.returnedIds as Prisma.InputJsonValue,
-      rawEgress: entry.rawEgress,
+      // Egress is ungated (posture change 2026-06-19): MCP reads always egress the
+      // governed-raw substrate to the owner agent. The McpAccessLog.rawEgress column
+      // is retained as the egress receipt and is now always true.
+      rawEgress: true,
       correlationId: entry.correlationId,
       outcome: entry.outcome,
     },
@@ -88,7 +94,6 @@ export async function writeMcpAccessLog(prisma: PrismaClient, entry: McpAccessLo
 
 export interface AuditWriter {
   prisma: PrismaClient;
-  rawEgress: boolean;
   logger?: AppLogger;
 }
 
@@ -116,7 +121,6 @@ export function auditedToolHandler<A>(
         tool: toolName,
         argsRedacted: redactMcpArgs(busTool, args),
         returnedIds: extractReturnedIds(result),
-        rawEgress: audit.rawEgress,
         correlationId,
         outcome: result.isError ? "ERROR" : "SUCCESS",
       });
