@@ -158,7 +158,9 @@ export default function AppShell() {
           </div>
         </header>
         <div className="scroll">
-          <Outlet />
+          <div className="scroll-page">
+            <Outlet />
+          </div>
         </div>
       </div>
     </div>
