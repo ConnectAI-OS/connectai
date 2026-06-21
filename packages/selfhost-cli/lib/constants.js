@@ -11,7 +11,7 @@ import path from 'node:path'
 // was not guaranteed to exist in GHCR, which broke `npx @connectai/selfhost run`
 // before first boot. Keep this pinned to a verified published tag; operators may
 // still override it with --tag / CONNECTAI_IMAGE_TAG.
-export const DEFAULT_IMAGE_TAG = 'v0.1.12'
+export const DEFAULT_IMAGE_TAG = 'v0.1.13'
 
 // CON-94 right-sized local defaults: a small chat model + the 1024-dim embedder.
 export const DEFAULT_CHAT_MODEL = 'qwen2.5:1.5b'
