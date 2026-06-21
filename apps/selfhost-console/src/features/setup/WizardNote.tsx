@@ -1,35 +1,48 @@
 /**
- * WizardNote: the info callout used across wizard steps (variant-2 mockup "wizard intro
- * note"). A quiet, bordered panel that states the truth the operator needs before acting
- * (e.g. where to find the setup token, that inference stays on their infra). Not an error
- * Alert: a neutral instrument-register note.
+ * WizardNote: the info callout used across wizard steps (redesign, DESIGN 6.2). A quiet,
+ * bordered panel that states the truth the operator needs before acting (e.g. where to find
+ * the setup token, that inference stays on their infra). Not an error Alert: a neutral
+ * instrument-register note, styled with the shared editorial tokens.
  *
  * No em dashes (CLAUDE.md).
  */
 
 import type { ReactNode } from "react";
-import Box from "@mui/material/Box";
-import Typography from "@mui/material/Typography";
 
 export default function WizardNote({ title, children }: { title?: string; children: ReactNode }) {
   return (
-    <Box
-      sx={{
-        p: 2,
-        borderRadius: 1,
-        border: "1px solid",
-        borderColor: "divider",
-        bgcolor: "action.hover",
+    <div
+      style={{
+        padding: "14px 16px",
+        borderRadius: "var(--radius-md)",
+        border: "1px solid var(--line)",
+        background: "var(--panel-sunken)",
         display: "grid",
-        gap: 0.5,
+        gap: "5px",
       }}
     >
       {title ? (
-        <Typography sx={{ fontSize: 13, fontWeight: 600 }}>{title}</Typography>
+        <span
+          style={{
+            fontFamily: "var(--font-sans)",
+            fontSize: 13,
+            fontWeight: 600,
+            color: "var(--fg)",
+          }}
+        >
+          {title}
+        </span>
       ) : null}
-      <Typography variant="body2" color="text.secondary" component="div">
+      <span
+        style={{
+          fontFamily: "var(--font-sans)",
+          fontSize: 13,
+          lineHeight: 1.55,
+          color: "var(--fg-muted)",
+        }}
+      >
         {children}
-      </Typography>
-    </Box>
+      </span>
+    </div>
   );
 }
