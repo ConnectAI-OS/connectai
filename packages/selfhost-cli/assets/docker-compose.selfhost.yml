@@ -96,7 +96,7 @@ services:
     # PREBUILT image (no build context, no source clone). api + loop-svc share one
     # merged backend image; the role is selected at runtime (api default, worker
     # via the loop-svc command override below).
-    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.7}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.12}
     restart: unless-stopped
     depends_on:
       db:
@@ -118,6 +118,17 @@ services:
       # console's local login + the guarded bootstrap surface only exist in
       # AUTH_MODE=local; the boot-time setup token is emitted only in local mode.
       AUTH_MODE: local
+      # MCP one-click install (the read-only agent connect path). Enable the OAuth 2.1
+      # authorization server for self-host so a client (Cursor, VS Code, Claude Code) can
+      # run the OAuth + consent dance and mint its OWN scoped, revocable token instead of
+      # pasting a long-lived PAT. PUBLIC_BASE_URL is the API's externally-reachable origin
+      # (the /mcp endpoint + OAuth redirect_uri / discovery are built from it). WEB_ORIGIN
+      # is the operator CONSOLE origin, so the authorize flow redirects an unauthenticated
+      # operator to the console login (not a cloud web app) and CORS allows the console.
+      # Override all three for a real deployment behind a domain/proxy (deploy/selfhost/.env).
+      MCP_OAUTH_ENABLED: ${MCP_OAUTH_ENABLED:-true}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:4000}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost:5273}
     ports:
       - "4000:4000"
     extra_hosts:
@@ -136,7 +147,7 @@ services:
       start_period: 60s
 
   loop-svc:
-    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.7}
+    image: ghcr.io/connectai-os/connectai-app:${CONNECTAI_IMAGE_TAG:-v0.1.12}
     command: ["/app/app-entrypoint.sh", "worker"]
     restart: unless-stopped
     depends_on:
@@ -171,7 +182,7 @@ services:
   # rewrites the origin at container start), which is BackendEngineer's follow-up
   # (CON-130 section 5). v1 = localhost default.
   console:
-    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.7}
+    image: ghcr.io/connectai-os/connectai-console:${CONNECTAI_IMAGE_TAG:-v0.1.12}
     restart: unless-stopped
     depends_on:
       # Wait for the api to be healthy so the console's first GET /config and the
