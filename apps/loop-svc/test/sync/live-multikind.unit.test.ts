@@ -9,7 +9,7 @@
 // returned WindowedRead to observe the read calls + the cursor round-trip.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ok, type AppResult } from "@connectai/result";
+import { err, ok, type AppResult } from "@connectai/result";
 import type { Connector, LakeRecord, ReadQuery, ReadResult, ReadWindow } from "@connectai/connectors-core";
 
 const mocks = vi.hoisted(() => ({
@@ -77,7 +77,7 @@ function stubConnector(
 function prismaWithConnectorKey(key: string) {
   return {
     connection: {
-      findFirst: vi.fn(async () => ({ connectorType: { key } })),
+      findFirst: vi.fn(async () => ({ status: "READY", connectorType: { key } })),
     },
     providerAccount: {
       findFirst: vi.fn(async () => ({ id: `pa-${key}` })),
@@ -218,6 +218,52 @@ describe("buildLiveSyncEffects multi-kind read", () => {
     const composite = decodeCompositeCursor(readResult.data.nextCursor);
     // document KEEPS its prior watermark (doc-7); email advanced to mail-3.
     expect(composite).toEqual({ "email.thread": "mail-3", "document": "doc-7" });
+  });
+
+  it("keeps ingesting successful Microsoft surfaces when one advertised surface lacks permission", async () => {
+    const reads: ReadQuery["kind"][] = ["email.thread", "calendar.event", "chat.thread"];
+    const connector = stubConnector(reads, async (query) => {
+      if (query.kind === "chat.thread") {
+        return err({
+          code: "MICROSOFT_365_FORBIDDEN",
+          message: "Graph denied Teams chat read",
+          statusHint: 403,
+        });
+      }
+      return ok({
+        records: [lakeRecord("microsoft-365", query.kind, `${query.kind}-r1`)],
+        nextCursor: `${query.kind}-cursor`,
+      });
+    });
+    mocks.resolveLiveConnector.mockResolvedValue(
+      ok({ connectorId: "microsoft-365", readKind: "email.thread", connector }),
+    );
+
+    const warnings: string[] = [];
+    const result = await buildLiveSyncEffects({
+      prisma: prismaWithConnectorKey("microsoft_365") as never,
+      workspaceId: "ws-1",
+      connectionId: "conn-1",
+      onWarn: (message) => warnings.push(message),
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+
+    const readResult = await result.data.read({
+      after: new Date("2026-05-01T00:00:00.000Z"),
+    });
+    expect(readResult.ok).toBe(true);
+    if (!readResult.ok) return;
+
+    expect(readResult.data.records.map((r) => r.kind).sort()).toEqual([
+      "calendar.event",
+      "email.thread",
+    ]);
+    expect(decodeCompositeCursor(readResult.data.nextCursor)).toEqual({
+      "email.thread": "email.thread-cursor",
+      "calendar.event": "calendar.event-cursor",
+    });
+    expect(warnings.join("\n")).toContain("chat.thread");
   });
 });
 
