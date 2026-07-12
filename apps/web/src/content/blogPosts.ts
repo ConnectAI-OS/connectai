@@ -6,6 +6,9 @@ import companyBrain from "./blog/2026-06-29-why-the-company-brain-is-the-durable
 import citations from "./blog/2026-06-30-why-citations-freshness-and-coverage-matter.md?raw";
 import editLearning from "./blog/2026-07-01-why-edit-driven-learning-is-the-moat.md?raw";
 import ownerHours from "./blog/2026-07-02-why-owner-hours-are-the-real-metric.md?raw";
+import readOnlyMcpServer from "./blog/2026-07-03-what-is-a-read-only-mcp-server.md?raw";
+import selfHostCompanyBrain from "./blog/2026-07-04-how-to-self-host-a-company-brain.md?raw";
+import approvalWorkflowChecklist from "./blog/2026-07-05-ai-approval-workflow-checklist.md?raw";
 
 export type BlogPost = {
   slug: string;
@@ -32,6 +35,9 @@ const rawPosts = [
   citations,
   editLearning,
   ownerHours,
+  readOnlyMcpServer,
+  selfHostCompanyBrain,
+  approvalWorkflowChecklist,
 ];
 
 function unquote(value: string): string {
