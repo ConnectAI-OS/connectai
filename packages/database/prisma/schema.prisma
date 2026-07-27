@@ -669,6 +669,9 @@ model Episode {
   @@index([workspaceId])
   @@index([connectionId])
   @@index([workspaceId, provider, externalId])
+  // Brain-graph scan: newest-N episodes per workspace walks this index instead of
+  // top-N sorting the whole workspace (apps/api brain-graph service).
+  @@index([workspaceId, occurredAt(sort: Desc)])
 }
 
 // ---------------------------------------------------------------------------
@@ -883,6 +886,9 @@ model BrainFact {
   @@index([workspaceId, factKey])
   @@index([derivedEntityId])
   @@index([episodeId])
+  // Brain-graph fact pool: currently-valid approved facts by confidence, so the
+  // top-N fetch stops at the cap (apps/api brain-graph service).
+  @@index([workspaceId, status, validTo, confidence(sort: Desc)])
 }
 
 // ---------------------------------------------------------------------------

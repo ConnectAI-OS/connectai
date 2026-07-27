@@ -1,3 +1,4 @@
+import { lazy, Suspense } from "react";
 import { type RouteObject } from "react-router-dom";
 import { Navigate } from "react-router-dom";
 
@@ -21,6 +22,12 @@ import MarketingPage from "@/pages/MarketingPage";
 import BlogPage from "@/pages/BlogPage";
 import DocsPage from "@/pages/DocsPage";
 
+// The brain graph is the FIRST LAZY AUTHED ROUTE. The eager-import rule above
+// applies only to the prerendered PUBLIC pages (SSG hydration); /graph renders
+// client-only behind RequireAuth, so a Suspense boundary cannot cause a
+// hydration mismatch, and the canvas engine stays out of the entry chunk.
+const GraphPage = lazy(() => import("@/features/graph/GraphPage"));
+
 /**
  * App route table (M5b: the placeholders are replaced by the real feature pages).
  *
@@ -38,6 +45,7 @@ import DocsPage from "@/pages/DocsPage";
  *       - /dashboard   legacy redirect to /brain (the query-only Brain workbench).
  *       - /ask         legacy redirect to /brain (the query-only Brain workbench).
  *       - /brain       Brain (the query-only workbench over the read paths).
+ *       - /graph       the Obsidian-style brain graph (lazy chunk; canvas engine).
  *       - /connections the connect + status + health + reconnect surface.
  *       - /connect     connect your own agent (MCP server URL + tokens + status).
  *   - anything else -> redirect to /.
@@ -90,6 +98,14 @@ export const routes: RouteObject[] = [
       { path: "/dashboard", element: <Navigate to="/brain" replace /> },
       { path: "/ask", element: <Navigate to="/brain" replace /> },
       { path: "/brain", element: <BrainPage /> },
+      {
+        path: "/graph",
+        element: (
+          <Suspense fallback={null}>
+            <GraphPage />
+          </Suspense>
+        ),
+      },
       { path: "/connections", element: <ConnectionsPage /> },
       { path: "/connect", element: <ConnectAssistantPage /> },
     ],

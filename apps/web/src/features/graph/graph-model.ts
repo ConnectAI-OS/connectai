@@ -1,0 +1,328 @@
+/**
+ * graph-model: pure view-model helpers for the brain graph page. No DOM, no
+ * canvas: everything here is unit-testable data mapping.
+ *
+ * The API returns entity / episode / fact nodes plus typed edges. The view
+ * layer renders FOUR groups (matching the design mockup): the three API types
+ * (episode renders as the "doc" group, "Documents & meetings") plus a
+ * client-side synthesized "source" hub node per distinct provider seen across
+ * the episode nodes, linked episode -> source. Edge kinds collapse to two
+ * render kinds: "derived" (short, strong spring) and "related" (long, weak,
+ * dashed, togglable).
+ *
+ * PRIVACY (BINDING): only the API-provided label / kind / provider fields ever
+ * reach the DOM or the canvas. Nothing here invents display text from ids.
+ *
+ * No em dashes (CLAUDE.md).
+ */
+
+import { toGraphBreadcrumb } from "@/features/graph/api";
+import type { BrainGraph, GraphBreadcrumb, GraphEdge, GraphNode } from "@/features/graph/api";
+
+/** Timeline resolution: the scrubber runs 0..TIME_STEPS like the mockup. */
+export const TIME_STEPS = 96;
+
+export type Group = "source" | "doc" | "entity" | "fact";
+
+export interface GroupVisibility {
+  source: boolean;
+  doc: boolean;
+  entity: boolean;
+  fact: boolean;
+}
+
+/** Group -> human label (rail rows) and CSS variable for its dot/chip color. */
+export const GROUP_LABELS: Record<Group, string> = {
+  source: "Connected source",
+  doc: "Document",
+  entity: "Entity",
+  fact: "Brain fact",
+};
+
+export const GROUP_CSS_VAR: Record<Group, string> = {
+  source: "var(--slate)",
+  doc: "var(--gold)",
+  entity: "var(--clay)",
+  fact: "var(--accent)",
+};
+
+/** Resolved (getComputedStyle) color strings handed to the canvas renderer. */
+export interface GraphColors {
+  source: string;
+  doc: string;
+  entity: string;
+  fact: string;
+  link: string;
+  linkHot: string;
+  particle: string;
+  label: string;
+  labelFocus: string;
+  ring: string;
+}
+
+export function nodeColor(group: Group, colors: GraphColors): string {
+  return colors[group];
+}
+
+export interface ViewNode {
+  id: string;
+  group: Group;
+  label: string;
+  kind: string;
+  provider: string | null;
+  occurredAt: string | null;
+  weight: number;
+  factCount: number;
+  breadcrumb: GraphBreadcrumb | null;
+  /** Degree across the rendered link set (drives node radius). */
+  deg: number;
+  /** Timeline step (0..TIME_STEPS) at which the node appears. Sources are 0. */
+  t: number;
+}
+
+export interface ViewLink {
+  source: string;
+  target: string;
+  kind: "derived" | "related";
+  weight: number;
+}
+
+export interface ViewGraph {
+  nodes: ViewNode[];
+  links: ViewLink[];
+  truncated: boolean;
+  minMs: number | null;
+  maxMs: number | null;
+}
+
+export function truncateLabel(label: string, max = 42): string {
+  if (label.length <= max) return label;
+  return `${label.slice(0, max - 2).trimEnd()}…`;
+}
+
+/** Dedupe-merge two API graphs: nodes by id, edges by source+target+kind. */
+export function mergeGraphs(a: BrainGraph, b: BrainGraph): BrainGraph {
+  const nodes = new Map<string, GraphNode>();
+  for (const n of [...a.nodes, ...b.nodes]) {
+    if (!nodes.has(n.id)) nodes.set(n.id, n);
+  }
+  // Visible delimiter mirroring the server's edge key; node ids cannot
+  // contain "|".
+  const edgeKey = (e: GraphEdge) => `${e.source}|${e.target}|${e.kind}`;
+  const edges = new Map<string, GraphEdge>();
+  for (const e of [...a.edges, ...b.edges]) {
+    if (!edges.has(edgeKey(e))) edges.set(edgeKey(e), e);
+  }
+  return {
+    nodes: [...nodes.values()],
+    edges: [...edges.values()],
+    truncated: a.truncated || b.truncated,
+  };
+}
+
+/** API node type -> render group (total over the API's node types). */
+export const GROUP_BY_TYPE: Record<GraphNode["type"], Group> = {
+  entity: "entity",
+  episode: "doc",
+  fact: "fact",
+};
+
+export function sourceNodeId(provider: string): string {
+  return `source:${provider}`;
+}
+
+/**
+ * Map an API edge kind onto the two render kinds. PARTICIPATES (entity to
+ * episode) and HAS_FACT (fact to episode) are grounding edges: "derived".
+ * SHARED_PARTICIPANT (episode to episode) and any entity-to-entity passthrough
+ * are "related".
+ */
+export function linkKind(
+  kind: string,
+  source: Pick<ViewNode, "group">,
+  target: Pick<ViewNode, "group">,
+): "derived" | "related" {
+  const k = kind.toUpperCase();
+  if (k === "PARTICIPATES" || k === "HAS_FACT" || k === "DERIVED") return "derived";
+  if (k === "SHARED_PARTICIPANT" || k === "RELATED") return "related";
+  if (source.group === "entity" && target.group === "entity") return "related";
+  return "derived";
+}
+
+function toMs(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? null : ms;
+}
+
+/**
+ * Assign each node its timeline step. Nodes with occurredAt map linearly onto
+ * 1..TIME_STEPS; nodes without one inherit the EARLIEST occurredAt among their
+ * direct neighbors, else appear at range start (step 1). Source hubs are step
+ * 0 so the connected tools are present before anything is derived. Mutates
+ * `nodes` in place; returns the [minMs, maxMs] range for the date labels.
+ */
+export function assignTimes(
+  nodes: ViewNode[],
+  links: ViewLink[],
+): { minMs: number | null; maxMs: number | null } {
+  const own = new Map<string, number>();
+  for (const n of nodes) {
+    const ms = toMs(n.occurredAt);
+    if (ms !== null) own.set(n.id, ms);
+  }
+  const inherited = new Map<string, number>();
+  for (const l of links) {
+    const a = own.get(l.source);
+    const b = own.get(l.target);
+    if (a !== undefined && !own.has(l.target)) {
+      inherited.set(l.target, Math.min(inherited.get(l.target) ?? Infinity, a));
+    }
+    if (b !== undefined && !own.has(l.source)) {
+      inherited.set(l.source, Math.min(inherited.get(l.source) ?? Infinity, b));
+    }
+  }
+  let minMs: number | null = null;
+  let maxMs: number | null = null;
+  for (const n of nodes) {
+    const ms = own.get(n.id) ?? inherited.get(n.id);
+    if (ms === undefined) continue;
+    minMs = minMs === null ? ms : Math.min(minMs, ms);
+    maxMs = maxMs === null ? ms : Math.max(maxMs, ms);
+  }
+  for (const n of nodes) {
+    if (n.group === "source") {
+      n.t = 0;
+      continue;
+    }
+    const ms = own.get(n.id) ?? inherited.get(n.id);
+    if (ms === undefined || minMs === null || maxMs === null || maxMs === minMs) {
+      n.t = 1;
+      continue;
+    }
+    n.t = 1 + Math.round(((ms - minMs) / (maxMs - minMs)) * (TIME_STEPS - 1));
+  }
+  return { minMs, maxMs };
+}
+
+/** Build the render view-model from an (accumulated) API graph. */
+export function buildViewGraph(graph: BrainGraph): ViewGraph {
+  const nodes: ViewNode[] = graph.nodes.map((n) => ({
+    id: n.id,
+    group: GROUP_BY_TYPE[n.type],
+    label: n.label,
+    kind: n.kind,
+    provider: n.provider,
+    occurredAt: n.occurredAt,
+    weight: n.weight,
+    factCount: n.factCount,
+    breadcrumb: toGraphBreadcrumb(n.breadcrumb),
+    deg: 0,
+    t: 1,
+  }));
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+
+  const links: ViewLink[] = [];
+  for (const e of graph.edges) {
+    const s = byId.get(e.source);
+    const t = byId.get(e.target);
+    if (!s || !t || s === t) continue;
+    links.push({ source: e.source, target: e.target, kind: linkKind(e.kind, s, t), weight: e.weight });
+    s.deg += 1;
+    t.deg += 1;
+  }
+
+  // Synthesized provider hubs: one per distinct provider across episode nodes,
+  // each episode linked to its hub with a "derived" edge. No API change.
+  const hubs = new Map<string, ViewNode>();
+  for (const n of nodes) {
+    if (n.group !== "doc" || !n.provider) continue;
+    let hub = hubs.get(n.provider);
+    if (!hub) {
+      hub = {
+        id: sourceNodeId(n.provider),
+        group: "source",
+        label: n.provider,
+        kind: GROUP_LABELS.source,
+        provider: n.provider,
+        occurredAt: null,
+        weight: 1,
+        factCount: 0,
+        breadcrumb: null,
+        deg: 0,
+        t: 0,
+      };
+      hubs.set(n.provider, hub);
+    }
+    links.push({ source: n.id, target: hub.id, kind: "derived", weight: 1 });
+    n.deg += 1;
+    hub.deg += 1;
+  }
+
+  const all = [...nodes, ...hubs.values()];
+  const { minMs, maxMs } = assignTimes(all, links);
+  return { nodes: all, links, truncated: graph.truncated, minMs, maxMs };
+}
+
+/** Date label for a scrubber position, or null when nothing carries a date. */
+export function dateForT(
+  view: Pick<ViewGraph, "minMs" | "maxMs">,
+  t: number,
+): string | null {
+  if (view.minMs === null || view.maxMs === null) return null;
+  const clamped = Math.min(TIME_STEPS, Math.max(1, t));
+  const ms =
+    view.maxMs === view.minMs
+      ? view.minMs
+      : view.minMs + ((clamped - 1) / (TIME_STEPS - 1)) * (view.maxMs - view.minMs);
+  const sameYear = new Date(view.minMs).getFullYear() === new Date(view.maxMs).getFullYear();
+  return new Intl.DateTimeFormat(undefined, {
+    month: "short",
+    day: "numeric",
+    ...(sameYear ? {} : { year: "numeric" }),
+  }).format(new Date(ms));
+}
+
+/** "N nodes / M links" for the HUD stat line, honoring groups + timeline. */
+export function visibleStats(
+  view: ViewGraph,
+  groups: GroupVisibility,
+  t: number,
+  related: boolean,
+): { nodes: number; links: number } {
+  const on = new Set<string>();
+  for (const n of view.nodes) {
+    if (groups[n.group] && n.t <= t) on.add(n.id);
+  }
+  let linkCount = 0;
+  for (const l of view.links) {
+    if (!on.has(l.source) || !on.has(l.target)) continue;
+    if (l.kind === "related" && !related) continue;
+    linkCount += 1;
+  }
+  return { nodes: on.size, links: linkCount };
+}
+
+/** Per-group node counts at a scrubber position (group toggles ignore hidden state). */
+export function groupCounts(view: ViewGraph, t: number): Record<Group, number> {
+  const counts: Record<Group, number> = { source: 0, doc: 0, entity: 0, fact: 0 };
+  for (const n of view.nodes) {
+    if (n.t <= t) counts[n.group] += 1;
+  }
+  return counts;
+}
+
+/** Derived-edge neighbors of a node (the selection panel's breadcrumb rows). */
+export function derivedNeighbors(view: ViewGraph, id: string, limit = 4): ViewNode[] {
+  const byId = new Map(view.nodes.map((n) => [n.id, n]));
+  const out: ViewNode[] = [];
+  for (const l of view.links) {
+    if (l.kind !== "derived") continue;
+    const otherId = l.source === id ? l.target : l.target === id ? l.source : null;
+    if (!otherId) continue;
+    const n = byId.get(otherId);
+    if (n && !out.some((x) => x.id === n.id)) out.push(n);
+    if (out.length >= limit) break;
+  }
+  return out;
+}

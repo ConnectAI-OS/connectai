@@ -8,6 +8,7 @@ import { defineRoute } from "../transport/types.js";
 import {
   GetBrainEntitiesSchema,
   GetBrainEntitySchema,
+  GetBrainGraphSchema,
   GetBrainSummariesSchema,
 } from "../openapi/registry.js";
 import { createBrainController } from "../controllers/brain.controller.js";
@@ -33,6 +34,15 @@ export function createBrainRoutes(prisma: PrismaClient): ControllerDefinition {
         tags: ["brain"],
         schema: GetBrainEntitySchema,
         handler: handlers.getEntity,
+        options: { authRequired: true },
+      }),
+      defineRoute({
+        method: "GET",
+        path: "/graph",
+        summary: "Get the brain graph (entities, episodes, facts + co-occurrence edges)",
+        tags: ["brain"],
+        schema: GetBrainGraphSchema,
+        handler: handlers.getGraph,
         options: { authRequired: true },
       }),
       defineRoute({
