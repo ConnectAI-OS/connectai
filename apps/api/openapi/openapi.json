@@ -1399,6 +1399,99 @@
           "summaries"
         ]
       },
+      "BrainGraph": {
+        "type": "object",
+        "properties": {
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "entity",
+                    "episode",
+                    "fact"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "provider": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurredAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "weight": {
+                  "type": "number"
+                },
+                "factCount": {
+                  "type": "number"
+                },
+                "breadcrumb": {}
+              },
+              "required": [
+                "id",
+                "type",
+                "label",
+                "kind",
+                "provider",
+                "occurredAt",
+                "weight",
+                "factCount"
+              ]
+            }
+          },
+          "edges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "source": {
+                  "type": "string"
+                },
+                "target": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "weight": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "source",
+                "target",
+                "kind",
+                "weight"
+              ]
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "nodes",
+          "edges",
+          "truncated"
+        ]
+      },
       "Policies": {
         "type": "object",
         "properties": {
@@ -4879,6 +4972,77 @@
                     },
                     "data": {
                       "$ref": "#/components/schemas/BrainSummaries"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "data"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/brain/graph": {
+      "get": {
+        "operationId": "getBrainGraph",
+        "tags": [
+          "brain"
+        ],
+        "summary": "Get the brain graph (entities, episodes, facts + co-occurrence edges)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(entity|episode|fact):\\S+$"
+            },
+            "required": false,
+            "name": "seed",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The workspace brain graph (derived labels + breadcrumbs only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    },
+                    "data": {
+                      "$ref": "#/components/schemas/BrainGraph"
                     }
                   },
                   "required": [

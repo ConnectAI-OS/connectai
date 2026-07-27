@@ -16,9 +16,11 @@ import type { PrismaClient } from "@connectai/database";
 import type { ApiRequest, ApiResponse } from "../transport/types.js";
 import { toAppContext } from "../transport/context.js";
 import { dispatchQueryTool } from "../application/services/query/tool-bus-binding.js";
+import { buildBrainGraph } from "../application/services/graph/brain-graph.js";
 import type {
   GetBrainEntitiesSchema,
   GetBrainEntitySchema,
+  GetBrainGraphSchema,
   GetBrainSummariesSchema,
 } from "../openapi/registry.js";
 
@@ -133,6 +135,18 @@ export function createBrainController(prisma: PrismaClient) {
           notFound: false,
         },
       };
+    },
+
+    async getGraph(
+      req: ApiRequest<GetBrainGraphSchema>,
+    ): Promise<ApiResponse<GetBrainGraphSchema>> {
+      // The service is workspace-scoped on every query (never $queryRaw); labels
+      // are derived-only (opaque entityKey / provider·kind / truncated statement).
+      const data = await buildBrainGraph(prisma, req.workspaceId, {
+        q: req.query.q,
+        seed: req.query.seed,
+      });
+      return { ok: true, data };
     },
 
     async listSummaries(

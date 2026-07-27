@@ -101,6 +101,23 @@ export async function bootstrapStatus(options: ApiCallOptions = {}): Promise<Api
   });
 }
 
+export async function getSetupInferenceConfig(options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferenceConfig> {
+  return apiRequest<ApiTypes.SetupInferenceConfig>(`/setup/inference/config`, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function saveSetupInferenceConfig(body: { "provider": "local" | "byo"; "endpointUrl"?: string; "chatModel"?: string; "embedModel"?: string; "apiKey"?: string; }, options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferenceConfig> {
+  return apiRequest<ApiTypes.SetupInferenceConfig>(`/setup/inference/config`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function getSetupInferenceModels(options: ApiCallOptions = {}): Promise<ApiTypes.SetupInferenceModels> {
   return apiRequest<ApiTypes.SetupInferenceModels>(`/setup/inference/models`, {
     method: "GET",
@@ -341,6 +358,22 @@ export async function listBrainSummaries(options: ApiCallOptions = {}): Promise<
   });
 }
 
+export async function getBrainGraph(params: { q?: string; seed?: string } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.BrainGraph> {
+  const query = new URLSearchParams();
+  if (params["q"] !== undefined) {
+    query.set("q", String(params["q"]));
+  }
+  if (params["seed"] !== undefined) {
+    query.set("seed", String(params["seed"]));
+  }
+  const requestPath = query.size > 0 ? `/brain/graph` + "?" + query.toString() : `/brain/graph`;
+  return apiRequest<ApiTypes.BrainGraph>(requestPath, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function listPolicies(params: { status?: "proposed" | "current" | "all" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Policies> {
   const query = new URLSearchParams();
   if (params["status"] !== undefined) {
@@ -358,6 +391,31 @@ export async function decidePolicy(params: { id: string }, body: { "decision": "
   return apiRequest<ApiTypes.PolicyDecision>(`/policies/${params.id}/decision`, {
     method: "POST",
     body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function importCompanySkill(body: { "slug": string; "displayName": string; "sourceKind": string; "sourceUrl"?: string; "manifest"?: {  [key: string]: unknown; }; }, options: ApiCallOptions = {}): Promise<ApiTypes.CompanySkillImportData> {
+  return apiRequest<ApiTypes.CompanySkillImportData>(`/company-skills/import`, {
+    method: "POST",
+    body,
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function approveCompanySkillRevision(params: { skillId: string; revisionId: string }, options: ApiCallOptions = {}): Promise<ApiTypes.CompanySkillRevision> {
+  return apiRequest<ApiTypes.CompanySkillRevision>(`/company-skills/${params.skillId}/revisions/${params.revisionId}/approve`, {
+    method: "POST",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
+export async function activateCompanySkillRevision(params: { skillId: string; revisionId: string }, options: ApiCallOptions = {}): Promise<ApiTypes.CompanySkillActivation> {
+  return apiRequest<ApiTypes.CompanySkillActivation>(`/company-skills/${params.skillId}/revisions/${params.revisionId}/activate`, {
+    method: "POST",
     authRequired: true,
     signal: options.signal
   });

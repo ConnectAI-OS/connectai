@@ -2364,6 +2364,86 @@ registry.registerPath({
   },
 });
 
+// Brain graph (the graph visualization page). Nodes are derived entities,
+// ranked episodes, and approved facts; edges are participant co-occurrence and
+// fact provenance. authRequired:true, session-scoped.
+//
+// PRIVACY (database.md section 2): node labels are the opaque entityKey
+// (entities), a "<provider> · <kind>" derived string (episodes), and the
+// derived fact statement truncated to 120 chars (facts). NO participant label,
+// personKey, or entity attributes are ever serialized.
+
+export const GraphNodeSchema = z.object({
+  // Prefixed node id: entity:<id>, episode:<id>, or fact:<id>.
+  id: z.string(),
+  type: z.enum(['entity', 'episode', 'fact']),
+  // Derived label only (opaque entityKey / provider·kind / truncated statement).
+  label: z.string(),
+  kind: z.string(),
+  provider: z.string().nullable(),
+  occurredAt: z.string().nullable(),
+  weight: z.number(),
+  factCount: z.number(),
+  // The re-fetch handle.
+  breadcrumb: z.unknown(),
+});
+
+export const GraphEdgeSchema = z.object({
+  source: z.string(),
+  target: z.string(),
+  kind: z.string(),
+  weight: z.number(),
+});
+
+export const BrainGraphDataSchema = registry.register(
+  'BrainGraph',
+  z.object({
+    nodes: z.array(GraphNodeSchema),
+    edges: z.array(GraphEdgeSchema),
+    // True whenever any cap trimmed the graph (nodes, edges, or scans).
+    truncated: z.boolean(),
+  }),
+);
+
+export const BrainGraphQuerySchema = z.object({
+  q: z
+    .string()
+    .trim()
+    .max(200)
+    .optional()
+    .openapi({ param: { name: 'q', in: 'query' } }),
+  seed: z
+    .string()
+    .regex(/^(entity|episode|fact):\S+$/, 'seed must be a prefixed node id')
+    .optional()
+    .openapi({ param: { name: 'seed', in: 'query' } }),
+});
+
+export const GetBrainGraphSchema = {
+  querystring: BrainGraphQuerySchema,
+  response: BrainGraphDataSchema,
+} satisfies RouteSchema;
+export type GetBrainGraphSchema = typeof GetBrainGraphSchema;
+
+registry.registerPath({
+  method: 'get',
+  path: '/brain/graph',
+  operationId: 'getBrainGraph',
+  tags: ['brain'],
+  summary: 'Get the brain graph (entities, episodes, facts + co-occurrence edges)',
+  security: bearerSecurity,
+  request: { query: BrainGraphQuerySchema },
+  responses: {
+    200: {
+      description: 'The workspace brain graph (derived labels + breadcrumbs only)',
+      content: {
+        'application/json': { schema: okEnvelope(BrainGraphDataSchema) },
+      },
+    },
+    401: { description: 'Unauthorized', ...apiError },
+  },
+});
+
 // ---------------------------------------------------------------------------
 // Policies (M10, AC-5 / AC-7): the policy/preference LEARNING thread surface.
 // GET /policies?status=proposed|current lists the workspace's ProceduralRecord

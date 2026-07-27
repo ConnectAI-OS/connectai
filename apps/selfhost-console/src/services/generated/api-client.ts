@@ -358,6 +358,22 @@ export async function listBrainSummaries(options: ApiCallOptions = {}): Promise<
   });
 }
 
+export async function getBrainGraph(params: { q?: string; seed?: string } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.BrainGraph> {
+  const query = new URLSearchParams();
+  if (params["q"] !== undefined) {
+    query.set("q", String(params["q"]));
+  }
+  if (params["seed"] !== undefined) {
+    query.set("seed", String(params["seed"]));
+  }
+  const requestPath = query.size > 0 ? `/brain/graph` + "?" + query.toString() : `/brain/graph`;
+  return apiRequest<ApiTypes.BrainGraph>(requestPath, {
+    method: "GET",
+    authRequired: true,
+    signal: options.signal
+  });
+}
+
 export async function listPolicies(params: { status?: "proposed" | "current" | "all" } = {}, options: ApiCallOptions = {}): Promise<ApiTypes.Policies> {
   const query = new URLSearchParams();
   if (params["status"] !== undefined) {

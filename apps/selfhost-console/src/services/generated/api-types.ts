@@ -71,6 +71,8 @@ export type BrainEntityDetail = { "entity": { "id": string; "label": string; "ki
 
 export type BrainSummaries = { "summaries": { "id": string; "granularity": string; "summaryText": string; "breadcrumbs"?: unknown; "createdAt": string; }[]; };
 
+export type BrainGraph = { "nodes": { "id": string; "type": "entity" | "episode" | "fact"; "label": string; "kind": string; "provider": string | null; "occurredAt": string | null; "weight": number; "factCount": number; "breadcrumb"?: unknown; }[]; "edges": { "source": string; "target": string; "kind": string; "weight": number; }[]; "truncated": boolean; };
+
 export type Policies = { "policies": { "id": string; "procedureKey": string; "title": string; "statement": string; "status": "PROPOSED" | "APPROVED" | "REJECTED"; "isCurrent": boolean; "validFrom": string | null; "breadcrumb"?: unknown; "createdAt": string; }[]; };
 
 export type PolicyDecision = { "procedureId": string; "currentId": string; "status": "APPROVED" | "REJECTED"; "procedureKey": string; "title": string; "statement": string; };
