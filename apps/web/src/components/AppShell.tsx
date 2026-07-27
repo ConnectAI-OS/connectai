@@ -24,6 +24,7 @@ type NavItem = { to: string; label: string; icon: IconName; end?: boolean };
 
 const NAV: ReadonlyArray<NavItem> = [
   { to: "/brain", label: "Query", icon: "brain" },
+  { to: "/graph", label: "Graph", icon: "graph" },
   { to: "/connections", label: "Connections", icon: "plug" },
   { to: "/connect", label: "Connect agent", icon: "spark" },
 ];
@@ -33,6 +34,7 @@ const TITLES: Record<string, { h: string; s: string }> = {
   "/dashboard": { h: "Query", s: "" },
   "/ask": { h: "Query", s: "" },
   "/brain": { h: "Query", s: "" },
+  "/graph": { h: "Brain graph", s: "company brain" },
   "/connections": { h: "Connections", s: "tool health" },
   "/connect": { h: "Connect agent", s: "your agent, your bank" },
 };

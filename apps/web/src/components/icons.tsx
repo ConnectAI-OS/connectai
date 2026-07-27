@@ -38,7 +38,8 @@ export type IconName =
   | "search"
   | "video"
   | "chevron"
-  | "refresh";
+  | "refresh"
+  | "graph";
 
 const PATHS: Record<IconName, JSX.Element> = {
   inbox: (
@@ -171,6 +172,14 @@ const PATHS: Record<IconName, JSX.Element> = {
       <path d="M3 20v-5h5" />
       <path d="M3 12A9 9 0 0 1 18.5 5.8L21 9" />
       <path d="M21 4v5h-5" />
+    </>
+  ),
+  graph: (
+    <>
+      <circle cx="18" cy="5" r="2.6" />
+      <circle cx="6" cy="12" r="2.6" />
+      <circle cx="18" cy="19" r="2.6" />
+      <path d="M8.4 10.7l7.2-4.2M8.4 13.3l7.2 4.2" />
     </>
   ),
 };
