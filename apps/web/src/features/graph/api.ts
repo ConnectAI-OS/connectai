@@ -1,15 +1,23 @@
 /**
- * TEMPORARY typed shim for GET /brain/graph.
+ * Typed facade over the generated client for GET /brain/graph.
  *
- * The API worker is building this route in a parallel worktree; at integration
- * this file is REPLACED by the generated client (services/generated/api-client
- * + api-types) and callers swap their imports. The shapes below are hand-typed
- * to the frozen contract so the swap is mechanical. Do not add logic here.
+ * The request itself is the generated `getBrainGraph` (services/generated).
+ * This module only re-exports it with graph-local type aliases, and narrows
+ * the generated `breadcrumb?: unknown` field into the concrete breadcrumb
+ * shape the UI renders ({ provider, externalId, permalink? }). Keeping the
+ * narrowing here gives the feature one seam for API types and lets tests
+ * mock "@/features/graph/api" without touching the generated client.
  *
  * No em dashes (CLAUDE.md).
  */
 
-import { apiRequest } from "@/services/api";
+import type * as ApiTypes from "@/services/generated/api-types";
+
+export { getBrainGraph } from "@/services/generated/api-client";
+
+export type BrainGraph = ApiTypes.BrainGraph;
+export type GraphNode = BrainGraph["nodes"][number];
+export type GraphEdge = BrainGraph["edges"][number];
 
 export interface GraphBreadcrumb {
   provider: string;
@@ -17,41 +25,14 @@ export interface GraphBreadcrumb {
   permalink?: string;
 }
 
-export interface GraphNode {
-  id: string;
-  type: "entity" | "episode" | "fact";
-  label: string;
-  kind: string;
-  provider: string | null;
-  occurredAt: string | null;
-  weight: number;
-  factCount: number;
-  breadcrumb: GraphBreadcrumb;
-}
-
-export interface GraphEdge {
-  source: string;
-  target: string;
-  kind: string;
-  weight: number;
-}
-
-export interface BrainGraph {
-  nodes: GraphNode[];
-  edges: GraphEdge[];
-  truncated: boolean;
-}
-
-export function getBrainGraph(
-  params: { q?: string; seed?: string } = {},
-  opts: { signal?: AbortSignal } = {},
-): Promise<BrainGraph> {
-  const search = new URLSearchParams();
-  if (params.q) search.set("q", params.q);
-  if (params.seed) search.set("seed", params.seed);
-  const qs = search.toString();
-  return apiRequest<BrainGraph>(`/brain/graph${qs ? `?${qs}` : ""}`, {
-    method: "GET",
-    signal: opts.signal,
-  });
+/** Narrow the generated `breadcrumb?: unknown` into a renderable breadcrumb. */
+export function toGraphBreadcrumb(value: unknown): GraphBreadcrumb | null {
+  if (typeof value !== "object" || value === null) return null;
+  const rec = value as Record<string, unknown>;
+  if (typeof rec.provider !== "string" || typeof rec.externalId !== "string") return null;
+  return {
+    provider: rec.provider,
+    externalId: rec.externalId,
+    permalink: typeof rec.permalink === "string" ? rec.permalink : undefined,
+  };
 }
