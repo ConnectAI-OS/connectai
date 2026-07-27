@@ -86,6 +86,20 @@ describe("mergeGraphs", () => {
     expect(merged.truncated).toBe(true);
   });
 
+  it("keys edges on source|target|kind: same endpoints, different kind stay distinct", () => {
+    const twoKinds: BrainGraph = {
+      nodes: [BASE.nodes[0], BASE.nodes[1]],
+      edges: [
+        { source: "entity:1", target: "episode:1", kind: "PARTICIPATES", weight: 1 },
+        { source: "entity:1", target: "episode:1", kind: "RELATED", weight: 1 },
+      ],
+      truncated: false,
+    };
+    const merged = mergeGraphs(twoKinds, twoKinds);
+    expect(merged.edges).toHaveLength(2);
+    expect(merged.edges.map((e) => e.kind).sort()).toEqual(["PARTICIPATES", "RELATED"]);
+  });
+
   it("is stable when merging a graph into itself", () => {
     const merged = mergeGraphs(BASE, BASE);
     expect(merged.nodes).toHaveLength(BASE.nodes.length);

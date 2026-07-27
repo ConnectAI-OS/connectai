@@ -13,7 +13,7 @@
  * No em dashes (CLAUDE.md).
  */
 
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 import {
   autoFitDistance,
@@ -70,9 +70,17 @@ export default function GraphCanvas(props: GraphCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Latest-props ref so the single RAF loop reads fresh values without being
-  // torn down per render.
+  // torn down per render. Written in a layout effect (never during render) so
+  // concurrent renders cannot leak an uncommitted props object into the loop.
   const propsRef = useRef(props);
-  propsRef.current = props;
+  // Repaint request for the idle short-circuit: anything that changes visual
+  // state marks dirty; when in doubt, mark dirty (a missed repaint is worse
+  // than a wasted frame).
+  const dirtyRef = useRef(true);
+  useLayoutEffect(() => {
+    propsRef.current = props;
+    dirtyRef.current = true;
+  });
 
   const graphRef = useRef<EngineGraph | null>(null);
   const camRef = useRef(createCamera());
@@ -129,6 +137,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
     };
 
     const onMouseDown = (e: MouseEvent) => {
+      dirtyRef.current = true;
       const n = pickAt(e);
       followRef.current = null;
       distTargetRef.current = null;
@@ -145,6 +154,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
     };
 
     const onWindowMove = (e: MouseEvent) => {
+      if (drag || orbit || pan) dirtyRef.current = true;
       if (drag) {
         const n = drag.node;
         const w = screenToWorldDelta(cam, e.clientX - drag.x, e.clientY - drag.y, n.pz);
@@ -168,6 +178,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
     };
 
     const onWindowUp = () => {
+      dirtyRef.current = true;
       drag = null;
       pan = null;
       orbit = null;
@@ -180,6 +191,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
       const id = n ? n.id : null;
       if (id !== hoverId) {
         hoverId = id;
+        dirtyRef.current = true;
         cv.style.cursor = n ? "pointer" : "grab";
         propsRef.current.onHoverChange?.(n ? n.label : null);
       }
@@ -187,11 +199,13 @@ export default function GraphCanvas(props: GraphCanvasProps) {
 
     const onMouseLeave = () => {
       hoverId = null;
+      dirtyRef.current = true;
       propsRef.current.onHoverChange?.(null);
     };
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      dirtyRef.current = true;
       distTargetRef.current = null;
       userZoomRef.current = true;
       cam.dist = Math.min(4200, Math.max(160, cam.dist * Math.exp(e.deltaY * 0.0012)));
@@ -204,7 +218,17 @@ export default function GraphCanvas(props: GraphCanvasProps) {
     window.addEventListener("mousemove", onWindowMove);
     window.addEventListener("mouseup", onWindowUp);
 
-    const draw = () => {
+    // A resize changes the backing-store size check inside draw; observe it so
+    // an idle scene still repaints promptly on layout changes.
+    let resizeObserver: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(() => {
+        dirtyRef.current = true;
+      });
+      resizeObserver.observe(cv);
+    }
+
+    const draw = (dt60: number) => {
       const g = graphRef.current;
       const { colors, groups, t, searchQuery, selectedId, settings } = propsRef.current;
       if (!g) return;
@@ -213,7 +237,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
       const w = cv.clientWidth;
       const h = cv.clientHeight;
       if (!w || !h) return;
-      if (cv.width !== Math.round(w * dpr)) {
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
         cv.width = Math.round(w * dpr);
         cv.height = Math.round(h * dpr);
       }
@@ -235,6 +259,7 @@ export default function GraphCanvas(props: GraphCanvasProps) {
         alphaRef.current,
         frame,
         drag?.node ?? null,
+        dt60,
       );
 
       if (followRef.current !== null) {
@@ -376,16 +401,42 @@ export default function GraphCanvas(props: GraphCanvasProps) {
       }
     };
 
-    const tick = () => {
-      time += 1 / 60;
+    // Frame-rate independence: derive a clamped dt from the RAF timestamp
+    // (identical to the old fixed step at 60Hz; clamped so a background tab
+    // resume does not jump the simulation).
+    let lastTs: number | null = null;
+    const tick = (ts: number) => {
+      const dt = lastTs === null ? 1 / 60 : Math.min(3 / 60, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+      time += dt;
       frame += 1;
-      draw();
+      // Idle short-circuit: skip the draw work while the scene is fully
+      // static. Any continuous animation (physics above its floor, spin, zoom
+      // glide, camera follow, pointer interaction, selection/hover pulses)
+      // counts as animating; dirtyRef catches one-shot changes, and the
+      // every-30th-frame repaint is a conservative safety net.
+      const p = propsRef.current;
+      const animating =
+        alphaRef.current > 0.021 ||
+        p.settings.spin ||
+        distTargetRef.current !== null ||
+        followRef.current !== null ||
+        drag !== null ||
+        pan !== null ||
+        orbit !== null ||
+        hoverId !== null ||
+        p.selectedId !== null;
+      if (animating || dirtyRef.current || frame % 30 === 0) {
+        dirtyRef.current = false;
+        draw(dt * 60);
+      }
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
 
     return () => {
       window.cancelAnimationFrame(raf);
+      resizeObserver?.disconnect();
       cv.removeEventListener("mousedown", onMouseDown);
       cv.removeEventListener("mousemove", onCanvasMove);
       cv.removeEventListener("mouseleave", onMouseLeave);

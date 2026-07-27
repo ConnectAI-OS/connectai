@@ -29,7 +29,9 @@ test("brain graph: canvas, toggles, timeline, search-to-detail, expand, privacy"
 }) => {
   // 1. Sign in (the connect.spec.ts auth pattern).
   await page.goto("/login");
-  await expect(page.getByRole("heading", { name: "ConnectAI" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Connect your tools, ask your company anything." }),
+  ).toBeVisible();
   await page.getByTestId("dev-owner-signin").click();
   await expect(page.getByTestId("signed-in-user")).toBeVisible();
 

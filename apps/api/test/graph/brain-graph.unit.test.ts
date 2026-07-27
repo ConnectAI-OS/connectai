@@ -1,15 +1,18 @@
 // Unit tests for the pure brain-graph helpers (no docker, no database):
 // participantsHash parsing, fact-label truncation, breadcrumb provider reads,
-// episode ranking (importance + tiebreak + forced seed neighborhood), and the
-// shared-participant co-occurrence pairing with the hub-key skip.
+// breadcrumb projection, entity adjacency, episode ranking (importance +
+// tiebreak + forced seed neighborhood), and the shared-participant
+// co-occurrence pairing with the hub-key skip.
 //
 // No em dashes (CLAUDE.md).
 
 import { describe, expect, it } from "vitest";
 import {
   HUB_PERSONKEY_CAP,
+  buildEntityAdjacency,
   buildSharedParticipantEdges,
   parseParticipantsHash,
+  projectBreadcrumb,
   providerFromBreadcrumb,
   rankEpisodes,
   truncateFactLabel,
@@ -65,6 +68,73 @@ describe("providerFromBreadcrumb", () => {
     expect(providerFromBreadcrumb({})).toBeNull();
     expect(providerFromBreadcrumb({ provider: "" })).toBeNull();
     expect(providerFromBreadcrumb({ provider: 3 })).toBeNull();
+  });
+});
+
+describe("projectBreadcrumb", () => {
+  it("keeps the documented { provider, externalId, permalink } keys", () => {
+    expect(
+      projectBreadcrumb({ provider: "gmail", externalId: "t1", permalink: "https://x/1" }),
+    ).toEqual({ provider: "gmail", externalId: "t1", permalink: "https://x/1" });
+  });
+
+  it("drops unknown keys so future breadcrumb fields never egress", () => {
+    const projected = projectBreadcrumb({
+      provider: "gmail",
+      externalId: "t1",
+      permalink: "p",
+      rawBody: "SECRET",
+      participantEmail: "jane@example.com",
+    });
+    expect(projected).toEqual({ provider: "gmail", externalId: "t1", permalink: "p" });
+    expect(JSON.stringify(projected)).not.toContain("SECRET");
+    expect(JSON.stringify(projected)).not.toContain("jane");
+  });
+
+  it("keeps a documented key only when it is a string", () => {
+    expect(
+      projectBreadcrumb({ provider: 7, externalId: ["t1"], permalink: "p" }),
+    ).toEqual({ permalink: "p" });
+    expect(projectBreadcrumb({ nothing: "here" })).toEqual({});
+  });
+
+  it("projects malformed breadcrumbs to null", () => {
+    expect(projectBreadcrumb(null)).toBeNull();
+    expect(projectBreadcrumb(undefined)).toBeNull();
+    expect(projectBreadcrumb("gmail")).toBeNull();
+    expect(projectBreadcrumb(42)).toBeNull();
+    expect(projectBreadcrumb(["gmail"])).toBeNull();
+  });
+});
+
+describe("buildEntityAdjacency", () => {
+  it("builds a symmetric neighbor map from directed edge rows", () => {
+    const adjacency = buildEntityAdjacency([
+      { fromEntityId: "a", toEntityId: "b" },
+      { fromEntityId: "b", toEntityId: "c" },
+    ]);
+    expect([...(adjacency.get("a") ?? [])]).toEqual(["b"]);
+    expect([...(adjacency.get("b") ?? [])].sort()).toEqual(["a", "c"]);
+    expect([...(adjacency.get("c") ?? [])]).toEqual(["b"]);
+  });
+
+  it("skips self-loops (metadata, not adjacency)", () => {
+    const adjacency = buildEntityAdjacency([{ fromEntityId: "a", toEntityId: "a" }]);
+    expect(adjacency.size).toBe(0);
+  });
+
+  it("dedupes parallel edges between the same pair", () => {
+    const adjacency = buildEntityAdjacency([
+      { fromEntityId: "a", toEntityId: "b" },
+      { fromEntityId: "b", toEntityId: "a" },
+      { fromEntityId: "a", toEntityId: "b" },
+    ]);
+    expect([...(adjacency.get("a") ?? [])]).toEqual(["b"]);
+    expect([...(adjacency.get("b") ?? [])]).toEqual(["a"]);
+  });
+
+  it("returns an empty map for no edges", () => {
+    expect(buildEntityAdjacency([]).size).toBe(0);
   });
 });
 

@@ -231,4 +231,22 @@ describe("autoFit / depth / radius / picking", () => {
     expect(pickNode(g, 102, 101)?.id).toBe("a");
     expect(pickNode(g, 400, 400)).toBeNull();
   });
+
+  it("pickNode prefers the front-most node when the cursor is within both radii", () => {
+    const g = buildEngineGraph(NODES, LINKS, undefined, seeded());
+    const [a, b] = g.nodes;
+    a.on = true;
+    a.projected = true;
+    a.px = 100;
+    a.py = 100;
+    a.pf = 1;
+    a.pz = 900; // behind, but its center is closer to the cursor
+    b.on = true;
+    b.projected = true;
+    b.px = 104;
+    b.py = 100;
+    b.pf = 1;
+    b.pz = 500; // in front
+    expect(pickNode(g, 100, 100)?.id).toBe("b");
+  });
 });

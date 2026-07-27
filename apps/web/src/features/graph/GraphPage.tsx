@@ -19,7 +19,9 @@
  * non-matching nodes on canvas.
  *
  * The timeline scrubber is client-side only: nodes map onto 0..96 steps from
- * occurredAt (graph-model.assignTimes); play advances ~0.55 step per frame.
+ * occurredAt (graph-model.assignTimes); play advances ~0.55 step per 60Hz
+ * frame, dt-scaled from the RAF timestamp so playback speed is frame-rate
+ * independent.
  *
  * Colors: CSS variables are resolved to concrete strings for the canvas and
  * re-resolved when the theme mode flips. PRIVACY (BINDING): only API-provided
@@ -39,6 +41,7 @@ import GraphCanvas, { type GraphSettings } from "@/features/graph/GraphCanvas";
 import LayerToggles from "@/features/graph/LayerToggles";
 import NodeDetailPanel from "@/features/graph/NodeDetailPanel";
 import {
+  GROUP_BY_TYPE,
   GROUP_CSS_VAR,
   TIME_STEPS,
   buildViewGraph,
@@ -111,8 +114,9 @@ export default function GraphPage() {
   // the canvas and expands accrete.
   const [graph, setGraph] = useState<BrainGraph>(EMPTY_GRAPH);
   useEffect(() => {
-    if (!fetched.data) return;
-    setGraph((current) => mergeGraphs(current, fetched.data as BrainGraph));
+    const data = fetched.data;
+    if (!data) return;
+    setGraph((current) => mergeGraphs(current, data));
   }, [fetched.data]);
 
   const view = useMemo(() => buildViewGraph(graph), [graph]);
@@ -136,20 +140,25 @@ export default function GraphPage() {
   useEffect(() => {
     if (!playing) return;
     let raf = 0;
-    const step = () => {
-      setT((prev) => {
-        const next = prev + 0.55;
-        if (next >= TIME_STEPS) {
-          setPlaying(false);
-          return TIME_STEPS;
-        }
-        return next;
-      });
+    let lastTs: number | null = null;
+    const step = (ts: number) => {
+      // dt-scaled advance (identical to the old fixed step at 60Hz, clamped
+      // so a background-tab resume does not jump the scrubber). The updater
+      // only clamps; completion detection lives in the effect below, since
+      // state updaters must stay pure.
+      const dt = lastTs === null ? 1 / 60 : Math.min(3 / 60, Math.max(0, (ts - lastTs) / 1000));
+      lastTs = ts;
+      setT((prev) => Math.min(TIME_STEPS, prev + 0.55 * dt * 60));
       raf = window.requestAnimationFrame(step);
     };
     raf = window.requestAnimationFrame(step);
     return () => window.cancelAnimationFrame(raf);
   }, [playing]);
+
+  // Stop playback once the scrubber reaches the end of the timeline.
+  useEffect(() => {
+    if (playing && t >= TIME_STEPS) setPlaying(false);
+  }, [playing, t]);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoverLabel, setHoverLabel] = useState<string | null>(null);
@@ -159,8 +168,36 @@ export default function GraphPage() {
   const [expanding, setExpanding] = useState(false);
   const [noNewFor, setNoNewFor] = useState<string | null>(null);
   const [expandError, setExpandError] = useState<string | null>(null);
+  // Expand outcome handoff: the seed merge runs inside the functional setGraph
+  // updater (so it can never discard a concurrent debounced-search merge). The
+  // updater stays pure: it only records whether the graph grew in this ref,
+  // and the nonce effect applies the no-new-connections state after commit,
+  // once the updater has definitely run.
+  const expandOutcomeRef = useRef<{ id: string; grew: boolean } | null>(null);
+  const [expandNonce, setExpandNonce] = useState(0);
+  useEffect(() => {
+    if (expandNonce === 0) return;
+    const outcome = expandOutcomeRef.current;
+    if (outcome) setNoNewFor(outcome.grew ? null : outcome.id);
+  }, [expandNonce]);
 
-  const colors = useMemo(() => resolveGraphColors(), [themeMode]);
+  // Canvas colors, re-resolved on theme flips. The theme provider writes
+  // data-theme in its OWN effect, which runs after this child effect in the
+  // same flush (React runs child effects first), so the re-resolve is
+  // deferred to a microtask: it then reads the CSS variables for the NEW
+  // theme, still before paint. Resolving during render (or directly in the
+  // effect body) would be one theme-flip behind.
+  const [colors, setColors] = useState(resolveGraphColors);
+  useEffect(() => {
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setColors(resolveGraphColors());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [themeMode]);
+
   const stats = useMemo(() => visibleStats(view, groups, t, related), [view, groups, t, related]);
   const counts = useMemo(() => groupCounts(view, t), [view, t]);
   const dateLabel = dateForT(view, t);
@@ -176,6 +213,8 @@ export default function GraphPage() {
     if (!query || !fetched.data) return [];
     const nodes = fetched.data.nodes;
     const byLabel = nodes.filter((n) => n.label.toLowerCase().includes(query));
+    // Server-side q already filtered this response, so when no label matches
+    // client-side the fallback to every returned node is intentional.
     const pool = byLabel.length > 0 ? byLabel : nodes;
     return pool
       .slice()
@@ -217,13 +256,15 @@ export default function GraphPage() {
     setExpandError(null);
     try {
       const sub = await getBrainGraph({ seed: id });
-      const merged = mergeGraphs(graph, sub);
-      if (merged.nodes.length === graph.nodes.length && merged.edges.length === graph.edges.length) {
-        setNoNewFor(id);
-      } else {
-        setNoNewFor(null);
-        setGraph(merged);
-      }
+      setGraph((current) => {
+        const merged = mergeGraphs(current, sub);
+        const grew =
+          merged.nodes.length !== current.nodes.length ||
+          merged.edges.length !== current.edges.length;
+        expandOutcomeRef.current = { id, grew };
+        return grew ? merged : current;
+      });
+      setExpandNonce((n) => n + 1);
     } catch (e) {
       setExpandError(e instanceof Error ? e.message : "Could not expand connections.");
     } finally {
@@ -312,11 +353,7 @@ export default function GraphPage() {
                 >
                   <span
                     className="dot"
-                    style={{
-                      background:
-                        GROUP_CSS_VAR[n.type === "episode" ? "doc" : (n.type as Group)] ??
-                        "var(--accent)",
-                    }}
+                    style={{ background: GROUP_CSS_VAR[GROUP_BY_TYPE[n.type]] }}
                     aria-hidden="true"
                   />
                   <span className="ttl">{n.label}</span>

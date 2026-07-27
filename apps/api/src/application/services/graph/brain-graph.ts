@@ -9,6 +9,8 @@
 // (episodes), and the derived BrainFact.statement truncated to 120 chars (facts).
 // EpisodeParticipant.label, personKey, and DerivedEntity.attributes are NEVER
 // serialized; personKey is read server-side ONLY to compute co-occurrence.
+// Breadcrumbs are projected to { provider, externalId, permalink } before
+// egress so unknown future breadcrumb keys never leave the server.
 //
 // No em dashes (CLAUDE.md).
 
@@ -19,6 +21,9 @@ export const MAX_GRAPH_ENTITIES = 200;
 export const MAX_GRAPH_EPISODES = 150;
 export const MAX_GRAPH_FACTS = 150;
 export const MAX_GRAPH_EDGES = 600;
+// EntityEdge scan budget: a few multiples of MAX_GRAPH_EDGES so co-occurrence
+// and adjacency still have enough edges to work with after node trimming.
+export const MAX_EDGE_SCAN = MAX_GRAPH_EDGES * 3;
 export const MAX_EPISODE_SCAN = 500;
 export const MAX_PARTICIPANT_SCAN = 3000;
 export const HUB_PERSONKEY_CAP = 30;
@@ -82,6 +87,33 @@ export function providerFromBreadcrumb(breadcrumb: unknown): string | null {
   }
   const provider = (breadcrumb as Record<string, unknown>)["provider"];
   return typeof provider === "string" && provider.length > 0 ? provider : null;
+}
+
+/** The only breadcrumb keys that ever egress (database.md section 2). */
+export interface ProjectedBreadcrumb {
+  provider?: string;
+  externalId?: string;
+  permalink?: string;
+}
+
+/**
+ * Project a breadcrumb JSON value to the documented { provider, externalId,
+ * permalink } shape, each key kept only when it is a string, so unknown future
+ * breadcrumb keys never egress. Malformed values project to null.
+ */
+export function projectBreadcrumb(breadcrumb: unknown): ProjectedBreadcrumb | null {
+  if (!breadcrumb || typeof breadcrumb !== "object" || Array.isArray(breadcrumb)) {
+    return null;
+  }
+  const source = breadcrumb as Record<string, unknown>;
+  const projected: ProjectedBreadcrumb = {};
+  const provider = source["provider"];
+  if (typeof provider === "string") projected.provider = provider;
+  const externalId = source["externalId"];
+  if (typeof externalId === "string") projected.externalId = externalId;
+  const permalink = source["permalink"];
+  if (typeof permalink === "string") projected.permalink = permalink;
+  return projected;
 }
 
 export interface RankableEpisode {
@@ -162,6 +194,31 @@ export function buildSharedParticipantEdges(
     }
   }
   return [...pairWeights.values()].sort((x, y) => y.weight - x.weight);
+}
+
+/**
+ * Symmetric entity adjacency built ONCE from the edge rows (self-loops are
+ * metadata, not adjacency), so neighbor lookups are O(1) per entity instead of
+ * a scan of the full edge list per matched entity.
+ */
+export function buildEntityAdjacency(
+  rows: readonly { fromEntityId: string; toEntityId: string }[],
+): Map<string, Set<string>> {
+  const adjacency = new Map<string, Set<string>>();
+  const link = (from: string, to: string): void => {
+    let set = adjacency.get(from);
+    if (!set) {
+      set = new Set();
+      adjacency.set(from, set);
+    }
+    set.add(to);
+  };
+  for (const row of rows) {
+    if (row.fromEntityId === row.toEntityId) continue;
+    link(row.fromEntityId, row.toEntityId);
+    link(row.toEntityId, row.fromEntityId);
+  }
+  return adjacency;
 }
 
 // ---------------------------------------------------------------------------
@@ -255,22 +312,39 @@ export async function buildBrainGraph(
     episodeRows.length = MAX_EPISODE_SCAN;
   }
 
-  // (b) Importance inputs: non-bulk participant count + APPROVED fact count per
-  // episode, plus APPROVED fact count per entity for the entity nodes.
+  const scannedEpisodeIds = episodeRows.map((r) => r.id);
+
+  // (b) Current (non-superseded) entities, newest-first so the page under the
+  // cap is deterministic.
+  const entityRows = await prisma.derivedEntity.findMany({
+    where: { workspaceId, supersededAt: null },
+    select: { id: true, entityKey: true, kind: true, breadcrumb: true },
+    orderBy: { createdAt: "desc" },
+    take: MAX_GRAPH_ENTITIES + 1,
+  });
+  if (entityRows.length > MAX_GRAPH_ENTITIES) {
+    truncated = true;
+    entityRows.length = MAX_GRAPH_ENTITIES;
+  }
+  const scannedEntityIds = entityRows.map((r) => r.id);
+
+  // (c) Importance inputs, scoped to the scanned candidates (never the whole
+  // workspace): non-bulk participant count + APPROVED fact count per scanned
+  // episode, plus APPROVED fact count per scanned entity.
   const [participantCounts, factCountsByEpisode, factCountsByEntity] = await Promise.all([
     prisma.episodeParticipant.groupBy({
       by: ["episodeId"],
-      where: { workspaceId, isBulk: false },
+      where: { workspaceId, isBulk: false, episodeId: { in: scannedEpisodeIds } },
       _count: { episodeId: true },
     }),
     prisma.brainFact.groupBy({
       by: ["episodeId"],
-      where: { workspaceId, status: "APPROVED", episodeId: { not: null } },
+      where: { workspaceId, status: "APPROVED", episodeId: { in: scannedEpisodeIds } },
       _count: { episodeId: true },
     }),
     prisma.brainFact.groupBy({
       by: ["derivedEntityId"],
-      where: { workspaceId, status: "APPROVED", derivedEntityId: { not: null } },
+      where: { workspaceId, status: "APPROVED", derivedEntityId: { in: scannedEntityIds } },
       _count: { derivedEntityId: true },
     }),
   ]);
@@ -278,30 +352,28 @@ export async function buildBrainGraph(
     participantCounts.map((r) => [r.episodeId, r._count.episodeId]),
   );
   const factCountByEpisode = new Map(
-    factCountsByEpisode
-      .filter((r) => r.episodeId != null)
-      .map((r) => [r.episodeId as string, r._count.episodeId]),
+    factCountsByEpisode.flatMap((r) =>
+      r.episodeId != null ? [[r.episodeId, r._count.episodeId] as const] : [],
+    ),
   );
   const factCountByEntity = new Map(
-    factCountsByEntity
-      .filter((r) => r.derivedEntityId != null)
-      .map((r) => [r.derivedEntityId as string, r._count.derivedEntityId]),
+    factCountsByEntity.flatMap((r) =>
+      r.derivedEntityId != null ? [[r.derivedEntityId, r._count.derivedEntityId] as const] : [],
+    ),
   );
 
-  // (c) Current (non-superseded) entities + the edge set.
-  const entityRows = await prisma.derivedEntity.findMany({
-    where: { workspaceId, supersededAt: null },
-    select: { id: true, entityKey: true, kind: true, breadcrumb: true },
-    take: MAX_GRAPH_ENTITIES + 1,
-  });
-  if (entityRows.length > MAX_GRAPH_ENTITIES) {
-    truncated = true;
-    entityRows.length = MAX_GRAPH_ENTITIES;
-  }
+  // (d) Entity edges, heaviest-first under the scan cap so co-occurrence and
+  // adjacency keep the strongest links when a workspace exceeds the budget.
   const entityEdgeRows = await prisma.entityEdge.findMany({
     where: { workspaceId },
     select: { fromEntityId: true, toEntityId: true, kind: true, weight: true },
+    orderBy: { weight: "desc" },
+    take: MAX_EDGE_SCAN + 1,
   });
+  if (entityEdgeRows.length > MAX_EDGE_SCAN) {
+    truncated = true;
+    entityEdgeRows.length = MAX_EDGE_SCAN;
+  }
 
   // (e) Top currently-valid APPROVED facts. Facts whose episode gets trimmed
   // stay in the graph (unattached is fine).
@@ -325,53 +397,77 @@ export async function buildBrainGraph(
     factRows.length = MAX_GRAPH_FACTS;
   }
 
-  // Candidate pools.
-  const episodes = new Map<string, EpisodeCandidate>();
-  for (const row of episodeRows) {
-    episodes.set(row.id, {
-      id: row.id,
-      provider: row.provider,
-      kind: row.kind,
-      occurredAt: row.occurredAt,
-      breadcrumb: row.breadcrumb,
-      participantsRaw: row.participantsHash,
-      entityKey: null,
-      participantCount: participantCountByEpisode.get(row.id) ?? 0,
-      factCount: factCountByEpisode.get(row.id) ?? 0,
-      importance: 0,
-    });
-  }
+  // Per-entity self-loop weight (metadata, never a serialized edge) and the
+  // symmetric adjacency map, both built ONCE from the edge rows.
   const selfLoopWeightByEntity = new Map<string, number>();
   for (const edge of entityEdgeRows) {
     if (edge.fromEntityId === edge.toEntityId) {
       selfLoopWeightByEntity.set(edge.fromEntityId, edge.weight);
     }
   }
+  const entityAdjacency = buildEntityAdjacency(entityEdgeRows);
+
+  // Candidate constructors, shared by the scan pools and the seed re-fetch.
+  const toEpisodeCandidate = (row: {
+    id: string;
+    provider: string;
+    kind: string;
+    occurredAt: Date;
+    participantsHash: unknown;
+    breadcrumb: unknown;
+  }): EpisodeCandidate => ({
+    id: row.id,
+    provider: row.provider,
+    kind: row.kind,
+    occurredAt: row.occurredAt,
+    breadcrumb: row.breadcrumb,
+    participantsRaw: row.participantsHash,
+    entityKey: null,
+    participantCount: participantCountByEpisode.get(row.id) ?? 0,
+    factCount: factCountByEpisode.get(row.id) ?? 0,
+    importance: 0,
+  });
+  const toEntityCandidate = (row: {
+    id: string;
+    entityKey: string;
+    kind: string;
+    breadcrumb: unknown;
+  }): EntityCandidate => ({
+    id: row.id,
+    entityKey: row.entityKey,
+    kind: row.kind,
+    breadcrumb: row.breadcrumb,
+    selfLoopWeight: selfLoopWeightByEntity.get(row.id) ?? 1,
+    factCount: factCountByEntity.get(row.id) ?? 0,
+    linkedEpisodeIds: new Set(),
+  });
+  const toFactCandidate = (row: {
+    id: string;
+    kind: string;
+    statement: string;
+    confidence: number;
+    validFrom: Date;
+    episodeId: string | null;
+    derivedEntityId: string | null;
+    breadcrumb: unknown;
+  }): FactCandidate => ({
+    id: row.id,
+    kind: row.kind,
+    statement: row.statement,
+    confidence: row.confidence,
+    validFrom: row.validFrom,
+    episodeId: row.episodeId,
+    derivedEntityId: row.derivedEntityId,
+    breadcrumb: row.breadcrumb,
+  });
+
+  // Candidate pools.
+  const episodes = new Map<string, EpisodeCandidate>();
+  for (const row of episodeRows) episodes.set(row.id, toEpisodeCandidate(row));
   const entities = new Map<string, EntityCandidate>();
-  for (const row of entityRows) {
-    entities.set(row.id, {
-      id: row.id,
-      entityKey: row.entityKey,
-      kind: row.kind,
-      breadcrumb: row.breadcrumb,
-      selfLoopWeight: selfLoopWeightByEntity.get(row.id) ?? 1,
-      factCount: factCountByEntity.get(row.id) ?? 0,
-      linkedEpisodeIds: new Set(),
-    });
-  }
+  for (const row of entityRows) entities.set(row.id, toEntityCandidate(row));
   const facts = new Map<string, FactCandidate>();
-  for (const row of factRows) {
-    facts.set(row.id, {
-      id: row.id,
-      kind: row.kind,
-      statement: row.statement,
-      confidence: row.confidence,
-      validFrom: row.validFrom,
-      episodeId: row.episodeId,
-      derivedEntityId: row.derivedEntityId,
-      breadcrumb: row.breadcrumb,
-    });
-  }
+  for (const row of factRows) facts.set(row.id, toFactCandidate(row));
 
   // Seed guarantee, part 1: the seed row itself must be in the pool even when
   // the scan / top-N missed it. Every fetch stays workspace-scoped.
@@ -389,18 +485,7 @@ export async function buildBrainGraph(
         },
       });
       if (row) {
-        episodes.set(row.id, {
-          id: row.id,
-          provider: row.provider,
-          kind: row.kind,
-          occurredAt: row.occurredAt,
-          breadcrumb: row.breadcrumb,
-          participantsRaw: row.participantsHash,
-          entityKey: null,
-          participantCount: participantCountByEpisode.get(row.id) ?? 0,
-          factCount: factCountByEpisode.get(row.id) ?? 0,
-          importance: 0,
-        });
+        episodes.set(row.id, toEpisodeCandidate(row));
       }
     } else if (seed.type === "entity" && !entities.has(seed.rowId)) {
       const row = await prisma.derivedEntity.findFirst({
@@ -408,19 +493,11 @@ export async function buildBrainGraph(
         select: { id: true, entityKey: true, kind: true, breadcrumb: true },
       });
       if (row) {
-        entities.set(row.id, {
-          id: row.id,
-          entityKey: row.entityKey,
-          kind: row.kind,
-          breadcrumb: row.breadcrumb,
-          selfLoopWeight: selfLoopWeightByEntity.get(row.id) ?? 1,
-          factCount: factCountByEntity.get(row.id) ?? 0,
-          linkedEpisodeIds: new Set(),
-        });
+        entities.set(row.id, toEntityCandidate(row));
       }
     } else if (seed.type === "fact" && !facts.has(seed.rowId)) {
       const row = await prisma.brainFact.findFirst({
-        where: { workspaceId, id: seed.rowId, status: "APPROVED" },
+        where: { workspaceId, id: seed.rowId, status: "APPROVED", validTo: null },
         select: {
           id: true,
           kind: true,
@@ -433,16 +510,7 @@ export async function buildBrainGraph(
         },
       });
       if (row) {
-        facts.set(row.id, {
-          id: row.id,
-          kind: row.kind,
-          statement: row.statement,
-          confidence: row.confidence,
-          validFrom: row.validFrom,
-          episodeId: row.episodeId,
-          derivedEntityId: row.derivedEntityId,
-          breadcrumb: row.breadcrumb,
-        });
+        facts.set(row.id, toFactCandidate(row));
       }
     }
   }
@@ -494,10 +562,8 @@ export async function buildBrainGraph(
     for (const entityId of matchedEntities) {
       const entity = entities.get(entityId)!;
       for (const episodeId of entity.linkedEpisodeIds) keepEpisodes.add(episodeId);
-      for (const edge of entityEdgeRows) {
-        if (edge.fromEntityId === edge.toEntityId) continue;
-        if (edge.fromEntityId === entityId) keepEntities.add(edge.toEntityId);
-        if (edge.toEntityId === entityId) keepEntities.add(edge.fromEntityId);
+      for (const neighborId of entityAdjacency.get(entityId) ?? []) {
+        keepEntities.add(neighborId);
       }
     }
     for (const fact of facts.values()) {
@@ -556,14 +622,8 @@ export async function buildBrainGraph(
       for (const fact of facts.values()) {
         if (fact.derivedEntityId === seed.rowId) forcedFactIds.add(fact.id);
       }
-      for (const edge of entityEdgeRows) {
-        if (edge.fromEntityId === edge.toEntityId) continue;
-        if (edge.fromEntityId === seed.rowId && entities.has(edge.toEntityId)) {
-          forcedEntityIds.add(edge.toEntityId);
-        }
-        if (edge.toEntityId === seed.rowId && entities.has(edge.fromEntityId)) {
-          forcedEntityIds.add(edge.fromEntityId);
-        }
+      for (const neighborId of entityAdjacency.get(seed.rowId) ?? []) {
+        if (entities.has(neighborId)) forcedEntityIds.add(neighborId);
       }
     } else if (seed.type === "fact" && facts.has(seed.rowId)) {
       forcedFactIds.add(seed.rowId);
@@ -621,7 +681,7 @@ export async function buildBrainGraph(
       occurredAt: null,
       weight: entity.linkedEpisodeIds.size + entity.selfLoopWeight,
       factCount: entity.factCount,
-      breadcrumb: entity.breadcrumb,
+      breadcrumb: projectBreadcrumb(entity.breadcrumb),
     });
   }
   for (const episodeId of keptEpisodeIds) {
@@ -639,7 +699,7 @@ export async function buildBrainGraph(
       occurredAt: episode.occurredAt.toISOString(),
       weight: episode.importance,
       factCount: episode.factCount,
-      breadcrumb: episode.breadcrumb,
+      breadcrumb: projectBreadcrumb(episode.breadcrumb),
     });
   }
   for (const fact of facts.values()) {
@@ -654,7 +714,7 @@ export async function buildBrainGraph(
       occurredAt: fact.validFrom.toISOString(),
       weight: fact.confidence,
       factCount: 0,
-      breadcrumb: fact.breadcrumb,
+      breadcrumb: projectBreadcrumb(fact.breadcrumb),
     });
   }
 

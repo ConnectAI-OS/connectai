@@ -184,7 +184,9 @@ export function updateVisibility(
 /**
  * One physics step over the visible set. Mutates positions/velocities and
  * returns the cooled alpha. `frame` gates the O(n^2) repulsion to every other
- * frame; `dragged` (if any) is position-pinned by the pointer.
+ * frame; `dragged` (if any) is position-pinned by the pointer. `dt60` is the
+ * elapsed frame time in 60Hz-frame units (1 at 60Hz) so the alpha cooling is
+ * frame-rate independent.
  */
 export function physicsStep(
   g: EngineGraph,
@@ -193,6 +195,7 @@ export function physicsStep(
   alpha: number,
   frame: number,
   dragged: EngineNode | null = null,
+  dt60 = 1,
 ): number {
   if (alpha <= 0.021) return alpha;
   const doRep = frame % 2 === 0;
@@ -269,7 +272,7 @@ export function physicsStep(
     p.y += p.vy;
     p.z += p.vz;
   }
-  return Math.max(0.02, alpha * 0.986);
+  return Math.max(0.02, alpha * Math.pow(0.986, dt60));
 }
 
 /** Perspective-project one node into screen space (mutates the cache fields). */
@@ -337,7 +340,11 @@ export function pickNode(g: EngineGraph, mx: number, my: number): EngineNode | n
   for (const n of g.nodes) {
     if (!n.on || !n.projected) continue;
     const d = Math.hypot(n.px - mx, n.py - my);
-    if (d < Math.max(nodeRadius(n) * n.pf + 7, 10) && d < bd) {
+    if (d >= Math.max(nodeRadius(n) * n.pf + 7, 10)) continue;
+    // The cursor is inside this node's pick radius. Among overlapping
+    // candidates prefer the front-most (smallest projected depth), then the
+    // closest center as the tiebreak.
+    if (best === null || n.pz < best.pz || (n.pz === best.pz && d < bd)) {
       bd = d;
       best = n;
     }
